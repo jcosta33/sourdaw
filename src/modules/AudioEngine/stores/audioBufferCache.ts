@@ -20,7 +20,7 @@ import {
     readCheckpointAudioRetention,
     readCheckpointAudioVersionKey,
 } from '../models/CheckpointAudioRetention';
-import { type BlobAudioPcm, type StoredAudioPcm } from '../models/SerializedAudioBuffer';
+import { isValidSerializedAudioBuffer, type BlobAudioPcm, type StoredAudioPcm } from '../models/SerializedAudioBuffer';
 import {
     isValidPreparedSerializedAudioBuffer,
     isValidStoredAudioPcm,
@@ -941,25 +941,27 @@ async function commitImportedPcmRows({
     }
 
     try {
-        if (!isCurrent()) {
-            throw new Error('Project audio persistence was superseded');
-        }
-        for (const row of rows) {
-            const pcmPut = store.put(row.data, row.id);
-            const metadataPut = metadata.put(row.metadata, row.id);
-            if (hasFolderPcm) {
-                pcmPut.onsuccess = check;
-                metadataPut.onsuccess = check;
+        try {
+            if (!isCurrent()) {
+                throw new Error('Project audio persistence was superseded');
             }
-        }
-        for (const key of stageKeys) {
-            store.delete(key).onsuccess = check;
+            for (const row of rows) {
+                const pcmPut = store.put(row.data, row.id);
+                const metadataPut = metadata.put(row.metadata, row.id);
+                if (hasFolderPcm) {
+                    pcmPut.onsuccess = check;
+                    metadataPut.onsuccess = check;
+                }
+            }
+            for (const key of stageKeys) {
+                store.delete(key).onsuccess = check;
+            }
+        } catch (error) {
+            revoke();
+            await settlement.catch(() => undefined);
+            throw error;
         }
         await settlement;
-    } catch (error) {
-        revoke();
-        await settlement.catch(() => undefined);
-        throw error;
     } finally {
         for (const signal of signals) {
             signal.removeEventListener('abort', revoke);
@@ -1471,10 +1473,6 @@ function isValidSerializedBuffer(data: unknown): data is SerializedBuffer {
     return isValidPreparedSerializedAudioBuffer(data);
 }
 
-function isFloat32Array(value: unknown): value is Float32Array {
-    return Object.prototype.toString.call(value) === '[object Float32Array]';
-}
-
 function readOrdinaryStoredBuffer(data: unknown): OrdinaryStoredBuffer | null {
     if (isValidStoredAudioPcm(data)) {
         return data;
@@ -1482,42 +1480,37 @@ function readOrdinaryStoredBuffer(data: unknown): OrdinaryStoredBuffer | null {
     if (data === null || typeof data !== 'object' || Array.isArray(data)) {
         return null;
     }
-    const candidate = data as Record<string, unknown>;
-    if ('format' in candidate || 'channelBlobs' in candidate) {
+    if ('format' in data || 'channelBlobs' in data) {
         return null;
     }
-    const channelData = candidate.channelData;
-    if (!Array.isArray(channelData) || !channelData.every(isFloat32Array)) {
+    const { sampleRate, numberOfChannels, channelData, lastAccessed, sizeInBytes } = data as Record<string, unknown>;
+    if (!Array.isArray(channelData)) {
         return null;
     }
-    const length = channelData[0]?.length ?? 0;
-    const sizeInBytes = channelData.reduce((total, channel) => total + channel.byteLength, 0);
-    if (
-        typeof candidate.sampleRate !== 'number' ||
-        !Number.isFinite(candidate.sampleRate) ||
-        candidate.sampleRate <= 0 ||
-        typeof candidate.numberOfChannels !== 'number' ||
-        !Number.isInteger(candidate.numberOfChannels) ||
-        candidate.numberOfChannels <= 0 ||
-        length <= 0 ||
-        channelData.length !== candidate.numberOfChannels ||
-        !channelData.every((channel) => channel.length === length) ||
-        (candidate.lastAccessed !== undefined &&
-            (typeof candidate.lastAccessed !== 'number' || !Number.isFinite(candidate.lastAccessed))) ||
-        (candidate.sizeInBytes !== undefined && candidate.sizeInBytes !== sizeInBytes)
-    ) {
+    if (lastAccessed !== undefined && (typeof lastAccessed !== 'number' || !Number.isFinite(lastAccessed))) {
+        return null;
+    }
+    const firstChannel: unknown = channelData[0];
+    const inferredSize = ArrayBuffer.isView(firstChannel) ? firstChannel.byteLength * channelData.length : 0;
+    const normalized = {
+        sampleRate,
+        numberOfChannels,
+        channelData,
+        sizeInBytes: sizeInBytes === undefined ? inferredSize : sizeInBytes,
+    };
+    if (!isValidSerializedAudioBuffer(normalized)) {
         return null;
     }
     const validated: OrdinaryStoredBuffer = {
-        sampleRate: candidate.sampleRate,
-        numberOfChannels: candidate.numberOfChannels,
-        channelData,
+        sampleRate: normalized.sampleRate,
+        numberOfChannels: normalized.numberOfChannels,
+        channelData: normalized.channelData,
     };
-    if (typeof candidate.lastAccessed === 'number') {
-        validated.lastAccessed = candidate.lastAccessed;
+    if (lastAccessed !== undefined) {
+        validated.lastAccessed = lastAccessed;
     }
-    if (typeof candidate.sizeInBytes === 'number') {
-        validated.sizeInBytes = candidate.sizeInBytes;
+    if (sizeInBytes !== undefined) {
+        validated.sizeInBytes = normalized.sizeInBytes;
     }
     return validated;
 }

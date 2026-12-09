@@ -13,13 +13,7 @@ import {
     type CheckpointAudioRetention,
     type CheckpointAudioVersionMetadata,
 } from '../models/CheckpointAudioRetention';
-import {
-    isValidStoredAudioPcm,
-    readPersistentPcmRevision,
-    readPreparedOwner,
-    requiresPromotionReconciliation,
-    type PreparedAudioBufferMetadata,
-} from '../transformers/audioBufferPersistenceIdentity';
+import { isValidStoredAudioPcm, readDurableAudioBufferRevision } from '../transformers/audioBufferPersistenceIdentity';
 
 import type { StoredAudioPcm } from '../models/SerializedAudioBuffer';
 
@@ -58,7 +52,6 @@ type ReleaseInput = {
 
 type OrdinaryPair = {
     data: StoredAudioPcm & { lastAccessed: number };
-    metadata: PreparedAudioBufferMetadata;
     persistenceRevision: string;
 };
 
@@ -104,36 +97,11 @@ async function abortThenThrow(
 }
 
 function readOrdinaryPair(data: unknown, metadata: unknown): OrdinaryPair | null {
-    if (!isValidStoredAudioPcm(data) || metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    if (!isValidStoredAudioPcm(data)) {
         return null;
     }
-    const candidate = metadata as Record<string, unknown>;
-    if (
-        typeof candidate.lastAccessed !== 'number' ||
-        !Number.isFinite(candidate.lastAccessed) ||
-        candidate.sizeInBytes !== data.sizeInBytes ||
-        (candidate.freezeProjectId !== undefined &&
-            (typeof candidate.freezeProjectId !== 'number' ||
-                !Number.isSafeInteger(candidate.freezeProjectId) ||
-                candidate.freezeProjectId < 0))
-    ) {
-        return null;
-    }
-    const owner = readPreparedOwner(metadata);
-    if (!(
-        owner === null ||
-        (owner !== 'invalid' && owner.status === 'project-owned' && !requiresPromotionReconciliation(owner))
-    )) {
-        return null;
-    }
-    if ('channelBlobs' in data && (owner !== null || candidate.freezeProjectId !== undefined)) {
-        return null;
-    }
-    const persistenceRevision = readPersistentPcmRevision(metadata);
-    if (persistenceRevision === null) {
-        return null;
-    }
-    return { data, metadata: metadata as PreparedAudioBufferMetadata, persistenceRevision };
+    const persistenceRevision = readDurableAudioBufferRevision(data, metadata);
+    return persistenceRevision === null ? null : { data, persistenceRevision };
 }
 
 function immutableVersionFromOrdinary(pair: OrdinaryPair): StoredAudioPcm {
