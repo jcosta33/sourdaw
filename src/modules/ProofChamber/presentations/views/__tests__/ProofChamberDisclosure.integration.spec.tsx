@@ -110,7 +110,9 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
             }
             expect(controls.getByRole('region', { name: 'Core' })).toBe(core);
             const currentSliders = within(core).getAllByRole('slider');
-            currentSliders.forEach((slider, index) => expect(slider).toBe(sliders[index]));
+            for (const [index, slider] of currentSliders.entries()) {
+                expect(slider).toBe(sliders[index]);
+            }
         }
         expect(controls.getByRole('slider', { name: 'Gravity' })).toHaveAttribute('aria-valuenow', '0.23');
         expect(within(otherPanel.container).getByRole('region', { name: 'Tone controls' })).toBeVisible();

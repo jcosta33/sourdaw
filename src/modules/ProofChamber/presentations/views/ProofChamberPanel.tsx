@@ -584,13 +584,13 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
 
     return (
         <div className="@container h-full min-h-0">
-            <div
-                role="region"
+            <Stack
+                as="section"
                 aria-label="Dutch Oven controls"
                 tabIndex={0}
                 className="proof-chamber-faceplate h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable]"
             >
-                <Stack gap={2} className="min-w-0">
+                <Stack gap={2} shrink={false} className="min-w-0">
                     <SectionCard title="Core">
                         <Row role="group" aria-label="Reverb algorithm" wrap gap={1}>
                             {ALGORITHMS.map((algorithm) => (
@@ -786,6 +786,9 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                 <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-1.5">
                                     {PROOF_CHAMBER_DECAY_EQ_BANDS.map((band, index) => {
                                         const label = DECAY_EQ_BAND_LABELS[index];
+                                        if (label === undefined) {
+                                            return null;
+                                        }
                                         return (
                                             <label
                                                 key={band}
@@ -1048,7 +1051,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                         </SectionCard>
                     </div>
                 </Stack>
-            </div>
+            </Stack>
         </div>
     );
 };

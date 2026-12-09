@@ -143,6 +143,14 @@ export const SignalFlowDiagram = ({
     const arrowheadId = `${diagramId}-arrowhead`;
     const descriptionId = `${diagramId}-description`;
     const { nodes, edges } = getFlowForAlgorithm(algorithm, shimmerEnabled, freezeEnabled);
+    const connections = edges.flatMap((edge) => {
+        const from = nodes.find((node) => node.id === edge.from);
+        const to = nodes.find((node) => node.id === edge.to);
+        return from && to ? [{ from, to, label: edge.label }] : [];
+    });
+    const description = connections
+        .map(({ from, to, label }) => `${from.label} to ${to.label}${label ? ` (${label})` : ''}.`)
+        .join(' ');
 
     return (
         <DawDiagramFrame
@@ -159,19 +167,14 @@ export const SignalFlowDiagram = ({
                 className="h-[65px] w-full"
                 xmlns="http://www.w3.org/2000/svg"
             >
-                <desc id={descriptionId}>{nodes.map((node) => node.label).join(', ')}</desc>
-                {edges.map((edge, index) => {
-                    const from = nodes.find((node) => node.id === edge.from);
-                    const to = nodes.find((node) => node.id === edge.to);
-                    if (!from || !to) {
-                        return null;
-                    }
+                <desc id={descriptionId}>{description}</desc>
+                {connections.map(({ from, to, label }) => {
                     const x1 = from.x + 30;
                     const y1 = from.y;
                     const x2 = to.x - 5;
                     const y2 = to.y;
                     return (
-                        <g key={index}>
+                        <g key={`${from.id}-${to.id}`}>
                             <line
                                 x1={x1}
                                 y1={y1}
@@ -181,7 +184,7 @@ export const SignalFlowDiagram = ({
                                 strokeWidth="1"
                                 markerEnd={`url(#${arrowheadId})`}
                             />
-                            {edge.label ? (
+                            {label ? (
                                 <text
                                     x={(x1 + x2) / 2}
                                     y={(y1 + y2) / 2 - 3}
@@ -189,7 +192,7 @@ export const SignalFlowDiagram = ({
                                     fontSize="6"
                                     textAnchor="middle"
                                 >
-                                    {edge.label}
+                                    {label}
                                 </text>
                             ) : null}
                         </g>
