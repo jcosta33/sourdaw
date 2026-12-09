@@ -4,6 +4,7 @@ import {
     openLoopStationWithStereoInput,
     type MarkerInputWindow,
 } from './loopStationAudioFixture';
+import { waitForLoopReplay } from './loopStationReplayObserver';
 import {
     assertPunchRecordingBackingReads,
     installPunchRecordingBackingObserver,
@@ -265,15 +266,7 @@ async function attachAudioWitness(page: Page, trackId: string, useSharedTap = fa
 }
 
 async function observeLoop(page: Page, launchIndex: number) {
-    await expect
-        .poll(() =>
-            page.evaluate((index) => {
-                const witness = (window as WitnessWindow).__firstPassWitness;
-                const launch = witness?.launches[index];
-                return !!launch && witness.outputFrames() >= launch.frame + 2 * launch.frames;
-            }, launchIndex)
-        )
-        .toBe(true);
+    await waitForLoopReplay(page, launchIndex);
     return page.evaluate((index) => {
         const witness = (window as WitnessWindow).__firstPassWitness;
         const launch = witness?.launches[index];
