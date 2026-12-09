@@ -108,6 +108,7 @@ import { useActiveDevicePanel, type ActiveDevicePanel } from '../hooks/useActive
 import { useAppEventHandlers } from '../hooks/useAppEventHandlers';
 import { useAppInitialization } from '../hooks/useAppInitialization';
 import { useEngineFallbackNotice } from '../hooks/useEngineFallbackNotice';
+import { MIXER_MIN_HEIGHT, useMixerDockHeight } from '../hooks/useMixerDockHeight';
 import { useNativeApplicationMenu } from '../hooks/useNativeApplicationMenu';
 import { useProjectLoadFailure } from '../hooks/useProjectLoadFailure';
 import { useProjectMutationRefusal } from '../hooks/useProjectMutationRefusal';
@@ -341,7 +342,6 @@ const BOTTOM_TAB_ID_PREFIX = 'bottom-dock-tab';
 const BOTTOM_TABPANEL_ID = 'bottom-dock-tabpanel';
 
 const EDITOR_MIN_HEIGHT = 280;
-const MIXER_MIN_HEIGHT = 120;
 // Outlasts LaunchScreen's 650 ms exit fade.
 const LAUNCH_EXIT_UNMOUNT_MS = 700;
 
@@ -419,6 +419,13 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
         setBottomTabState({ value, selectedClipId });
     };
     const activeBottomTab = bottomTab;
+    const mixerDock = useMixerDockHeight(
+        mixerOpen && activeBottomTab === 'mixer',
+        mixerHeight,
+        arrangementMinimumHeight,
+        virtualKeyboardOpen ? virtualKeyboardHeight : null
+    );
+    const bottomDockHeight = activeBottomTab === 'mixer' ? mixerDock.height : mixerHeight;
     const [requestedAgentRun, setRequestedAgentRun] = useState<{ runId: string } | null>(null);
     const reviewAgentRun = (runId: string): void => {
         setRequestedAgentRun({ runId });
@@ -552,6 +559,18 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
     const setAiWidth = makeDimSetter('aiPanelWidth', aiWidth);
     const setMixerHeight = makeDimSetter('mixerHeight', mixerHeight);
     const setEditorHeight = makeDimSetter('editorHeight', editorHeight);
+    const bottomDockResize =
+        activeBottomTab === 'mixer'
+            ? mixerDock.separatorProps
+            : {
+                  onResize: (delta: number) => {
+                      if (activeBottomTab === 'editor') {
+                          setEditorHeight((height) => Math.max(EDITOR_MIN_HEIGHT, height + delta));
+                      } else {
+                          setMixerHeight((height) => Math.max(MIXER_MIN_HEIGHT, height + delta));
+                      }
+                  },
+              };
 
     // §47.3 — Sidebar / Inspector / Chat / Ai panels render symmetrically on
     // both sides of the main content. Prior to this helper, each panel was
@@ -867,6 +886,7 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
                         dock and the keyboard on a short
                         screen) does this column scroll, as the last resort. */}
                     <Stack
+                        ref={mixerDock.columnRef}
                         grow
                         className="min-w-0 overflow-x-hidden overflow-y-auto"
                         style={{ minWidth: MIN_ARRANGE_COLUMN_WIDTH }}
@@ -886,23 +906,18 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
                         {mixerOpen ? (
                             <>
                                 <DragResizeHandle
+                                    ref={mixerDock.mixerSeparatorRef}
                                     side="top"
                                     aria-label={
                                         activeBottomTab === 'editor' ? 'Resize editor panel' : 'Resize mixer panel'
                                     }
-                                    onResize={(d) => {
-                                        if (activeBottomTab === 'editor') {
-                                            setEditorHeight((h) => Math.max(EDITOR_MIN_HEIGHT, h + d));
-                                        } else {
-                                            setMixerHeight((h) => Math.max(MIXER_MIN_HEIGHT, h + d));
-                                        }
-                                    }}
+                                    {...bottomDockResize}
                                 />
                                 <DawPanelSurface
                                     tone="dock"
                                     className="shrink contain-strict overflow-hidden"
                                     style={{
-                                        height: activeBottomTab === 'editor' ? editorHeight : mixerHeight,
+                                        height: activeBottomTab === 'editor' ? editorHeight : bottomDockHeight,
                                         minHeight: activeBottomTab === 'editor' ? EDITOR_MIN_HEIGHT : MIXER_MIN_HEIGHT,
                                     }}
                                 >
@@ -946,6 +961,7 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
                         {virtualKeyboardOpen ? (
                             <>
                                 <DragResizeHandle
+                                    ref={mixerDock.keyboardSeparatorRef}
                                     side="top"
                                     aria-label="Resize virtual keyboard"
                                     onResize={(d) => {

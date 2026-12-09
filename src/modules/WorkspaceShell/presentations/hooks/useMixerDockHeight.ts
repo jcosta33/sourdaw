@@ -1,0 +1,84 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+
+import { VIRTUAL_KEYBOARD_HEIGHT_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
+import { clamp } from '#/utils/Math/clamp';
+
+import { workspaceStore } from '../../stores/workspaceStore';
+import { updateWorkspaceState } from '../../useCases/workspaceState';
+
+export const MIXER_MIN_HEIGHT = 120;
+
+export function useMixerDockHeight(
+    visible: boolean,
+    preferredHeight: number,
+    arrangementMinHeight: number,
+    keyboardPreferredHeight: number | null
+) {
+    const columnRef = useRef<HTMLDivElement>(null);
+    const mixerSeparatorRef = useRef<HTMLDivElement>(null);
+    const keyboardSeparatorRef = useRef<HTMLDivElement>(null);
+    const keyboardVisible = keyboardPreferredHeight !== null;
+    const [panelSpace, setPanelSpace] = useState<number>();
+
+    useLayoutEffect(() => {
+        const column = columnRef.current;
+        const mixerSeparator = mixerSeparatorRef.current;
+        if (!visible || column === null || mixerSeparator === null) {
+            return;
+        }
+
+        const keyboardSeparator = keyboardVisible ? keyboardSeparatorRef.current : null;
+        const measure = (): void => {
+            if (column.getClientRects().length === 0) {
+                return;
+            }
+
+            const separatorHeight =
+                mixerSeparator.getBoundingClientRect().height +
+                (keyboardSeparator?.getBoundingClientRect().height ?? 0);
+            setPanelSpace(column.getBoundingClientRect().height - separatorHeight);
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(column, { box: 'border-box' });
+        observer.observe(mixerSeparator, { box: 'border-box' });
+        if (keyboardSeparator !== null) {
+            observer.observe(keyboardSeparator, { box: 'border-box' });
+        }
+        return () => observer.disconnect();
+    }, [visible, keyboardVisible]);
+
+    // Give the keyboard its preferred space while both panels fit. The column's
+    // existing flex shrink and overflow handle contention once Mixer reaches its floor.
+    const keyboardHeight =
+        keyboardPreferredHeight === null ? 0 : Math.max(VIRTUAL_KEYBOARD_HEIGHT_BOUNDS.min, keyboardPreferredHeight);
+    const maxHeight =
+        panelSpace === undefined
+            ? undefined
+            : Math.max(MIXER_MIN_HEIGHT, Math.floor(panelSpace - arrangementMinHeight - keyboardHeight));
+    const fit = (size: number): number => clamp(size, MIXER_MIN_HEIGHT, maxHeight ?? Infinity);
+
+    const resize = (requested: (current: number) => number): void => {
+        // Pointer events can arrive before the handle receives rerendered props.
+        const current = fit(workspaceStore.value?.mixerHeight ?? preferredHeight);
+        const next = fit(requested(current));
+        if (next !== current) {
+            updateWorkspaceState({ mixerHeight: next });
+        }
+    };
+
+    const height = fit(preferredHeight);
+    return {
+        columnRef,
+        mixerSeparatorRef,
+        keyboardSeparatorRef,
+        height,
+        separatorProps: {
+            'aria-valuenow': maxHeight === undefined ? undefined : height,
+            'aria-valuemin': maxHeight === undefined ? undefined : MIXER_MIN_HEIGHT,
+            'aria-valuemax': maxHeight,
+            onResize: (delta: number) => resize((current) => current + delta),
+            onSetSize: (size: number) => resize(() => size),
+        },
+    };
+}
