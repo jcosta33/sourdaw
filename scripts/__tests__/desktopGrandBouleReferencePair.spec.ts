@@ -14,6 +14,7 @@ const epoch = 8_000_000_000n;
 function captured({
     omit = false,
     omitAt = omission,
+    omittedFrames = period,
     delayFrames = 0,
     driftFrames = 0,
     silence = false,
@@ -34,7 +35,8 @@ function captured({
         bytes.writeUInt32LE(period, offset + 16);
     }
     for (let frame = 0; frame < frames; frame++) {
-        const shift = driftFrames > 0 ? period * Math.min(1, Math.max(0, (frame - omitAt) / driftFrames)) : period;
+        const shift =
+            driftFrames > 0 ? omittedFrames * Math.min(1, Math.max(0, (frame - omitAt) / driftFrames)) : omittedFrames;
         const toneFrame = frame + (omit && frame >= omitAt ? shift : 0);
         bytes.writeFloatLE(
             silence || frame < onset ? 0 : 0.06 * Math.sin((2 * Math.PI * 220 * (toneFrame - onset)) / rate),
@@ -73,6 +75,22 @@ describe('paired hosted Grand Boule reference', () => {
             captured({ omit: true, omitAt: omission + separation })
         );
         expect(result).toMatchObject({ status: 'inconclusive', reason: 'events-disagree' });
+    });
+
+    it('rejects measured phase steps inconsistent with every actual callback size', () => {
+        const broken = captured({ omit: true, omittedFrames: 64 });
+        const intact = captured();
+        const both = compareGrandBouleReferencePair(broken, broken);
+        const inputOnly = compareGrandBouleReferencePair(intact, broken);
+        for (const result of [both, inputOnly]) {
+            expect(result).toMatchObject({ status: 'inconclusive', reason: 'events-disagree' });
+            expect(result.input?.blocks).toEqual([{ frames: 128, callbacks: 1125 }]);
+            const [event] = result.input?.excursions ?? [];
+            expect(event?.hostNs).toBeCloseTo((omission * 1e9) / rate, -4);
+            expect(event?.radians).toBeCloseTo((64 * 2 * Math.PI * 220) / rate, 2);
+        }
+        expect(both.source?.excursions).toHaveLength(1);
+        expect(inputOnly.source?.excursions).toEqual([]);
     });
 
     it('declines to time a gradual phase drift as an abrupt omission', () => {
