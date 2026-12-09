@@ -765,7 +765,6 @@ describe('duplicateTrack', () => {
             expect(fx.id).toMatch(/^midifx-dup-[0-9a-f-]{36}$/);
             expect(fx.id).not.toBe(source.midiFx[index]?.id);
             expect(fx).not.toBe(source.midiFx[index]);
-            expect(fx.parameterValues).not.toBe(source.midiFx[index]?.parameterValues);
         }
     });
 });

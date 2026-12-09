@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { type AppAction } from '#/utils/handlerContract';
 
-import { createTrack } from '../../models/Track';
+import { createTrack, type MidiFxDevice } from '../../models/Track';
 import { defaultTrackState, trackStore } from '../../stores/trackStore';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
 import { getPlannedTrackState, plannedTrackByActionType } from '../getPlannedTrackState';
@@ -131,18 +131,18 @@ describe('getPlannedTrackState', () => {
 
     it('plans a duplicate with its source MIDI FX chain under fresh ids, independent of the source', () => {
         const base = createTrack({ id: 'source', name: 'Source', kind: 'midi', gain: 0.5 });
-        const midiFx = [
+        const midiFx: MidiFxDevice[] = [
             {
                 id: 'fx-arp',
                 name: 'Arpeggiator',
-                type: 'arp' as const,
+                type: 'arp',
                 bypassed: false,
                 parameterValues: { rate: 0.25 },
             },
             {
                 id: 'fx-vel',
                 name: 'Velocity',
-                type: 'velocity' as const,
+                type: 'velocity',
                 bypassed: true,
                 parameterValues: { scale: 0.5 },
             },

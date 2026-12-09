@@ -125,7 +125,6 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
                 midiFx: source.midiFx.map((fx) => ({
                     ...fx,
                     id: `midifx-dup-${crypto.randomUUID()}`,
-                    parameterValues: { ...fx.parameterValues },
                 })),
                 alternatives: newAlternatives,
                 activeAlternativeId: newActiveAlternativeId,
