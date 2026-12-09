@@ -43,6 +43,8 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'builtin-limiter': 'descriptor-v1:29b3d345',
     // The stereo widener declares its Steep Mono Bass switch (ADR 0067).
     'builtin-stereo-widener': 'descriptor-v1:79aea814',
+    // The Faust stereo widener declares the same switch after its rename (ADR 0067, issue 7693).
+    'faust-stereo-widener': 'descriptor-v1:a10cc8ca',
     // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value.
     fermenter: 'descriptor-v1:c7a69f07',
 };

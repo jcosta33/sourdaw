@@ -13,6 +13,11 @@ sources:
     - src/modules/AudioEngine/repositories/devices/modulation/createStereoWidener.ts
     - src/modules/AudioEngine/repositories/devices/modulation/applyStereoWidenerParams.ts
     - src/modules/AudioEngine/repositories/devices/modulation/__tests__/createStereoWidenerMonoBass.spec.ts
+    - src/modules/PluginHost/useCases/faustEngine/dsp/stereo-widener.dsp
+    - src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptors.ts
+    - src/modules/PluginHost/__tests__/faustSoundProfiles.ts
+    - src/modules/PluginHost/useCases/faustEngine/__tests__/shippedDspSoundPreservation.spec.ts
+    - src/modules/PluginHost/useCases/faustEngine/__tests__/stereoWidenerDspBehavior.spec.ts
 ---
 
 # 0067 — The stereo widener's steep mono-bass crossover is an explicit switch
@@ -59,6 +64,18 @@ track that printed it.
    switch, so a stored width layer would otherwise change sound with this decision. Its construction
    site hands the device `width-mono-bass-steep: 0` before the layer's translated parameters, and no
    other adjustment effect is touched.
+
+7. **The Faust Stereo Widener follows the same law** (issue 7693). `faust-stereo-widener` carries
+   `mono_bass_steep` (`bool`, 0..1, default 1, not automatable), declared in the DSP as an hslider so
+   its compiled default matches the descriptor. On, the side signal passes two cascaded 2nd-order
+   Butterworth high-passes (Linkwitz-Riley 4); off, the original first-order high-pass. A new
+   device starts on, and `STORED_PARAMETER_FILLS` reads a stored device without the key as off, so
+   saved projects keep the first-order sound. `mono_bass` 0 stays an exact identity at width 100.
+   The frozen pre-upgrade sound fixture records that saved sound is unchanged: the preservation
+   spec's post-capture control table (`POST_CAPTURE_CONTROLS`) declares this control with its
+   default, range and legacy value 0, renders the frozen widener cases with it off, and still
+   requires the frozen PCM within the unchanged tolerance and the rest of the compiled UI to equal
+   the frozen UI. No recipe, template or demo places this device, so no site restates the switch.
 
 ## Alternatives considered
 

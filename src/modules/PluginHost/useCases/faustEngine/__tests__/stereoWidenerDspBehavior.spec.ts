@@ -85,6 +85,20 @@ function sine(frequency: number, amplitude: number): (n: number) => number {
     return (n) => amplitude * Math.sin((2 * Math.PI * frequency * n) / SAMPLE_RATE);
 }
 
+/** Steady-state output side level over input side level for a pure-side sine. */
+async function sideGain(generator: FaustMonoDspGeneratorType, frequency: number, settings: Settings): Promise<number> {
+    const fromSample = Math.floor(MEASURE_FROM_S * SAMPLE_RATE);
+    const toSample = TOTAL_S * SAMPLE_RATE;
+    const side = sine(frequency, 0.5);
+    const { left, right } = await renderStereo(generator, [(n) => side(n), (n) => -side(n)], settings);
+    const outputSide = new Float32Array(toSample);
+    for (let i = 0; i < toSample; i++) {
+        outputSide[i] = ((left[i] ?? 0) - (right[i] ?? 0)) * 0.5;
+    }
+    const inputSide = Float32Array.from({ length: toSample }, (_, i) => side(i));
+    return rms(outputSide, fromSample, toSample) / rms(inputSide, fromSample, toSample);
+}
+
 describe('stereo-widener.dsp behavior (offline render)', () => {
     let generator: FaustMonoDspGeneratorType;
 
@@ -200,7 +214,7 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
         expect(ratio).toBeGreaterThan(0.95);
     });
 
-    it('scales cutoff frequency with mono_bass across intermediate crossover settings', async () => {
+    it('keeps the first-order slope across crossover settings when mono_bass_steep is off', async () => {
         const fromSample = Math.floor(MEASURE_FROM_S * SAMPLE_RATE);
         const toSample = TOTAL_S * SAMPLE_RATE;
         const inputSideSignal = sine(50, 0.5);
@@ -211,6 +225,7 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
             const { left, right } = await renderStereo(generator, [inputL, inputR], {
                 width: 100,
                 mono_bass: cutoff,
+                mono_bass_steep: 0,
             });
             const outputSide = new Float32Array(toSample);
             const inputSide = new Float32Array(toSample);
@@ -235,5 +250,45 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
         expect(ratio50).toBeGreaterThan(0.65);
         expect(ratio50).toBeLessThan(0.75);
         expect(ratio100).toBeGreaterThan(ratio500 * 3.5);
+    });
+
+    it('steep mono bass is a 24 dB/oct Linkwitz-Riley split by default (#7693)', async () => {
+        const settings = { width: 100, mono_bass: 200 };
+
+        const octaveBelow = await sideGain(generator, 100, settings);
+        const atCrossover = await sideGain(generator, 200, settings);
+        const wellAbove = await sideGain(generator, 2000, settings);
+
+        // LR4 theory: 0.0606 an octave below, 0.5 (-6 dB) at the crossover, 1 above.
+        expect(octaveBelow).toBeLessThan(0.07);
+        expect(atCrossover).toBeGreaterThan(0.47);
+        expect(atCrossover).toBeLessThan(0.53);
+        expect(wellAbove).toBeGreaterThan(0.99);
+        expect(wellAbove).toBeLessThan(1.01);
+    });
+
+    it('mono_bass_steep off keeps the first-order response of stored projects (#7693)', async () => {
+        const settings = { width: 100, mono_bass: 200, mono_bass_steep: 0 };
+
+        // First order: 100 / sqrt(100^2 + 200^2) ~ 0.447 an octave below, 0.707 at the crossover.
+        expect(await sideGain(generator, 100, settings)).toBeGreaterThan(0.43);
+        expect(await sideGain(generator, 100, settings)).toBeLessThan(0.46);
+        expect(await sideGain(generator, 200, settings)).toBeGreaterThan(0.69);
+        expect(await sideGain(generator, 200, settings)).toBeLessThan(0.72);
+    });
+
+    it('mono_bass 0 stays an exact identity with the steep switch on', async () => {
+        const inputL = sine(440, 0.5);
+        const inputR = sine(880, 0.5);
+        const { left, right } = await renderStereo(generator, [inputL, inputR], {
+            width: 100,
+            mono_bass: 0,
+            mono_bass_steep: 1,
+        });
+        let maxDiff = 0;
+        for (let i = 0; i < TOTAL_S * SAMPLE_RATE; i++) {
+            maxDiff = Math.max(maxDiff, Math.abs((left[i] ?? 0) - inputL(i)), Math.abs((right[i] ?? 0) - inputR(i)));
+        }
+        expect(maxDiff).toBeLessThan(1e-5);
     });
 });

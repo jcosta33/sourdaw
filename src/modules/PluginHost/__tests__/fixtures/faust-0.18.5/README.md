@@ -35,3 +35,8 @@ Audio comparison ceilings are maximum absolute error `1e-5` (-100 dBFS) and RMS 
 same small numeric ceilings in their own units. The spec also perturbs a copy of actual frozen PCM
 and rejects that drift, non-finite samples and truncation. These bounds admit small arithmetic
 rounding only; an audible, phase, onset, envelope or gain change must be investigated and repaired.
+
+A control declared in `POST_CAPTURE_CONTROLS` (`faustSoundProfiles.ts`) was added after capture: the
+spec renders the frozen cases with it held at its legacy value, removes exactly that declared control
+(address, default and range checked) from the compiled UI before comparing it with the frozen UI, and
+still requires the frozen PCM within the unchanged tolerance.

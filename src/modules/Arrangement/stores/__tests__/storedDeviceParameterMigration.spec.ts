@@ -340,6 +340,34 @@ describe('stored stereo widener reads Steep Mono Bass as off when the record pre
     });
 });
 
+describe('stored Faust stereo widener reads mono_bass_steep as off when the record predates it (#7693)', () => {
+    const legacy = { width: 150, mono_bass: 200 };
+
+    it('fills a record without the key as off and keeps a stored 1', () => {
+        const [filled, steep] = loadedDevices(
+            storedProjectWithDevices([
+                { type: 'faust-stereo-widener', parameterValues: legacy },
+                { type: 'faust-stereo-widener', parameterValues: { ...legacy, mono_bass_steep: 1 } },
+            ])
+        );
+        expect(filled).toEqual({ ...legacy, mono_bass_steep: 0 });
+        expect(steep?.mono_bass_steep).toBe(1);
+    });
+
+    it('declares a bool defaulting on, and encodes the fill back to absence', () => {
+        const plugin = getPluginById('faust-stereo-widener');
+        expect(plugin?.parameters.find((candidate) => candidate.id === 'mono_bass_steep')).toMatchObject({
+            type: 'bool',
+            defaultValue: 1,
+            minValue: 0,
+            maxValue: 1,
+            automatable: false,
+        });
+        const filled = migrateStoredDeviceParameterValues('faust-stereo-widener', legacy);
+        expect(encodeStoredDeviceParameterValues('faust-stereo-widener', filled)).toEqual(legacy);
+    });
+});
+
 /**
  * The fill runs on the CRDT projection, and the store writes its projected
  * value back through the reconciler. Without a stored encoding symmetric with
