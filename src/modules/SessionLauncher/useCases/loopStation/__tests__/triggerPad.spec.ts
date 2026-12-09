@@ -51,7 +51,7 @@ function baseState(): LoopStationState {
         activeScene: 0,
         armed: false,
         syncToTransport: true,
-        fixedLoopLength: 0,
+        fixedLoopLengthBars: 0,
     };
 }
 

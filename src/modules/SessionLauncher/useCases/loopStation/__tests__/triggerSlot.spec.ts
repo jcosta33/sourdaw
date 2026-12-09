@@ -71,7 +71,7 @@ describe('triggerSlot', () => {
             activeScene: 0,
             armed: true,
             syncToTransport: false,
-            fixedLoopLength: 0,
+            fixedLoopLengthBars: 0,
         });
     });
     afterEach(resetLoopStationForProject);
