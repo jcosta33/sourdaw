@@ -159,10 +159,13 @@ function snapshotUpdatedAt(preparedRevision: string | undefined, updatedAt: numb
     return updatedAt;
 }
 
-function serializeProjectRouting(): Pick<ProjectData, 'sidechainRoutes' | 'clapAuxReturn'> {
+function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRoutes' | 'clapAuxReturn'> {
+    const sidechainRoutes = getAllSidechainRoutes();
+    const clapAuxReturn = readPersistedClapAuxReturn();
     return {
-        sidechainRoutes: getAllSidechainRoutes(),
-        clapAuxReturn: readPersistedClapAuxReturn(),
+        version: Array.isArray(clapAuxReturn) ? PAIRED_CLAP_RETURNS_PROJECT_VERSION : CANONICAL_PROJECT_ID_VERSION,
+        sidechainRoutes,
+        clapAuxReturn,
     };
 }
 
@@ -289,11 +292,9 @@ export async function buildProjectData({
           }
         : undefined;
 
-    const routing = serializeProjectRouting();
+    const { version, ...routing } = serializeProjectRouting();
     const data: ProjectData = {
-        version: Array.isArray(routing.clapAuxReturn)
-            ? PAIRED_CLAP_RETURNS_PROJECT_VERSION
-            : CANONICAL_PROJECT_ID_VERSION,
+        version,
         meta: {
             projectId: project.projectId,
             name: project.name,
