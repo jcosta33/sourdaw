@@ -2173,6 +2173,15 @@ impl CaptureLifecycleDriver {
         self.render_pcm(frames).map(|_| ())
     }
 
+    pub fn bus_input(&self, id: usize, frames: usize) -> Option<(&[f32], &[f32])> {
+        self.renderer
+            .as_ref()?
+            .scheduler
+            .timeline()
+            .bus(id)
+            .map(|bus| bus.fixture_input(frames))
+    }
+
     pub fn render_pcm(&mut self, frames: usize) -> Result<&[f32], CaptureFixtureError> {
         if frames == 0 || frames > MAX_CALLBACK_FRAMES {
             return Err(CaptureFixtureError::FramesOutsideCapacity);

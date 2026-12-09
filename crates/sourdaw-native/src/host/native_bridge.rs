@@ -2414,7 +2414,7 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
                         HostedClapAuxOutput {
                             binding: ClapAuxOutputBinding {
                                 layout: auxiliary.layout,
-                                channel: auxiliary.channel,
+                                channels: auxiliary.channels,
                             },
                             mix_enabled: auxiliary.mix_enabled,
                             activation_invalidated: auxiliary.activation_invalidated,
