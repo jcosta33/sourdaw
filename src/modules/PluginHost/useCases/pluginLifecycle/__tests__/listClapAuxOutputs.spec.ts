@@ -1,18 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { desktopInvoke } from '#/utils/desktopBridge';
-
+import { loadPlugin as loadPluginFromHost } from '../../../repositories/pluginBridge/loadPlugin';
+import { readClapAuxOutputs } from '../../../repositories/pluginBridge/readClapAuxOutputs';
 import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { forgetRetiredPluginInstances } from '../forgetRetiredPluginInstances';
 import { listClapAuxOutputs } from '../listClapAuxOutputs';
 
-vi.mock('#/utils/desktopBridge', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/utils/desktopBridge')>()),
-    desktopInvoke: vi.fn(),
-    desktopListen: vi.fn(async () => () => undefined),
-    isDesktopRuntime: () => true,
-}));
+vi.mock('../../../repositories/pluginBridge/loadPlugin', () => ({ loadPlugin: vi.fn() }));
+vi.mock('../../../repositories/pluginBridge/readClapAuxOutputs', () => ({ readClapAuxOutputs: vi.fn() }));
 
 const INSTANCE_ID = 'loaded-instrument';
 const PLUGIN_ID = 'clap:fixture.instrument';
@@ -31,58 +27,57 @@ const LOADED_INSTRUMENT = {
 };
 
 async function activateInstrument() {
-    vi.mocked(desktopInvoke).mockResolvedValueOnce(LOADED_INSTRUMENT);
+    vi.mocked(loadPluginFromHost).mockResolvedValueOnce(LOADED_INSTRUMENT);
     const activation = await activateExternalPlugin({ pluginId: PLUGIN_ID, instanceId: INSTANCE_ID });
     expect(activation.status).toBe('active');
-    expect(desktopInvoke).toHaveBeenLastCalledWith('load_plugin', { pluginId: PLUGIN_ID, instanceId: INSTANCE_ID });
+    expect(loadPluginFromHost).toHaveBeenLastCalledWith(PLUGIN_ID, INSTANCE_ID);
 }
 
 describe('listClapAuxOutputs', () => {
     beforeEach(() => {
-        vi.mocked(desktopInvoke).mockReset();
+        vi.resetAllMocks();
         clearLoadedExternalPlugins();
     });
 
     afterEach(clearLoadedExternalPlugins);
 
-    it('avoids the native bridge when the instrument has not been loaded', async () => {
+    it('does not ask the host for outputs when the instrument has not been loaded', async () => {
         await expect(listClapAuxOutputs(INSTANCE_ID)).resolves.toEqual({
             outputs: [],
             reason: 'The plug-in is not loaded.',
         });
-        expect(desktopInvoke).not.toHaveBeenCalled();
+        expect(readClapAuxOutputs).not.toHaveBeenCalled();
     });
 
     it('returns the declared output IDs, names and layout witness of the active instrument', async () => {
         await activateInstrument();
         const outputs = [{ portId: 13, name: 'Return B', layoutWitness: '57' }, RETURN_A];
-        vi.mocked(desktopInvoke).mockResolvedValueOnce(outputs);
+        vi.mocked(readClapAuxOutputs).mockResolvedValueOnce(outputs);
 
         await expect(listClapAuxOutputs(INSTANCE_ID)).resolves.toEqual({ outputs, reason: null });
-        expect(desktopInvoke).toHaveBeenLastCalledWith('read_clap_aux_outputs', { instanceId: INSTANCE_ID });
+        expect(readClapAuxOutputs).toHaveBeenCalledExactlyOnceWith(INSTANCE_ID);
     });
 
-    it.each([
-        { description: 'a malformed port beside a valid port', reply: [RETURN_A, { ...RETURN_A, layoutWitness: '0' }] },
-        { description: 'more ports than the IPC contract allows', reply: Array.from({ length: 65 }, () => RETURN_A) },
-    ])('refuses the complete result for $description', async ({ reply }) => {
+    it('surfaces the reason a native output read was refused', async () => {
         await activateInstrument();
-        vi.mocked(desktopInvoke).mockResolvedValueOnce(reply);
+        vi.mocked(readClapAuxOutputs).mockRejectedValueOnce(
+            new TypeError('The native CLAP auxiliary output list is unavailable.')
+        );
 
         await expect(listClapAuxOutputs(INSTANCE_ID)).resolves.toEqual({
             outputs: [],
             reason: 'The native CLAP auxiliary output list is unavailable.',
         });
-        expect(desktopInvoke).toHaveBeenLastCalledWith('read_clap_aux_outputs', { instanceId: INSTANCE_ID });
+        expect(readClapAuxOutputs).toHaveBeenCalledExactlyOnceWith(INSTANCE_ID);
     });
 
     it('discards a delayed read after retirement and reactivation using the same instance ID', async () => {
         await activateInstrument();
         const delayed = Promise.withResolvers<(typeof RETURN_A)[]>();
-        vi.mocked(desktopInvoke).mockReturnValueOnce(delayed.promise);
+        vi.mocked(readClapAuxOutputs).mockReturnValueOnce(delayed.promise);
 
         const oldRead = listClapAuxOutputs(INSTANCE_ID);
-        expect(desktopInvoke).toHaveBeenLastCalledWith('read_clap_aux_outputs', { instanceId: INSTANCE_ID });
+        expect(readClapAuxOutputs).toHaveBeenCalledExactlyOnceWith(INSTANCE_ID);
         forgetRetiredPluginInstances([INSTANCE_ID]);
         await activateInstrument();
 
@@ -92,7 +87,7 @@ describe('listClapAuxOutputs', () => {
             reason: 'The loaded plug-in changed. Select a current output.',
         });
         const current = [{ ...RETURN_A, layoutWitness: '58' }];
-        vi.mocked(desktopInvoke).mockResolvedValueOnce(current);
+        vi.mocked(readClapAuxOutputs).mockResolvedValueOnce(current);
         await expect(listClapAuxOutputs(INSTANCE_ID)).resolves.toEqual({ outputs: current, reason: null });
     });
 });
