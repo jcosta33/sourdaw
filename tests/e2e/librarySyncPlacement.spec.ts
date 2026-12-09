@@ -43,6 +43,8 @@ function fourBarWav(): Buffer {
     return wav;
 }
 
+const FIXTURE_WAV = fourBarWav();
+
 async function chooseLibraryFolder(page: Page): Promise<void> {
     await page.evaluate(
         async ({ name, wav }) => {
@@ -57,7 +59,7 @@ async function chooseLibraryFolder(page: Page): Promise<void> {
                 value: () => Promise.resolve(folder),
             });
         },
-        { name: FIXTURE_NAME, wav: fourBarWav().toString('base64') }
+        { name: FIXTURE_NAME, wav: FIXTURE_WAV.toString('base64') }
     );
 }
 
@@ -176,7 +178,7 @@ test('dragging a Sync Library row places the source beat span in one undoable ed
 
 async function readPeerState(page: Page, assetHash: string, bufferId?: string, digest = false) {
     return page.evaluate(
-        async ({ entry, name, assetHash, bufferId, digest }) => {
+        async ({ entry, name, assetHash, bufferId, digest, wav }) => {
             const { arrangement, audio, collaboration, collaborationStore, crdt, project, transport }: HydrationEntry =
                 await import(entry);
             const doc = crdt.getCrdtDoc<{
@@ -193,6 +195,20 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
             const id = bufferId ?? projectedClips[0]?.audioBufferId;
             const buffer = id ? audio.getCachedAudioBuffer({ bufferId: id }) : undefined;
             const asset = collaboration.getAssetTransfer()?.getAsset(assetHash);
+            const maxPcmError = () => {
+                if (!buffer || !wav) return null;
+                const bytes = Uint8Array.from(atob(wav), (character) => character.charCodeAt(0));
+                const source = new DataView(bytes.buffer);
+                const samples = buffer.getChannelData(0);
+                let maxError = 0;
+                for (let frame = 0; frame < samples.length; frame++) {
+                    maxError = Math.max(
+                        maxError,
+                        Math.abs(samples[frame] - source.getInt16(44 + frame * 2, true) / 32768)
+                    );
+                }
+                return maxError;
+            };
             const sha256 = async (bytes: BufferSource) =>
                 Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
                     byte.toString(16).padStart(2, '0')
@@ -217,11 +233,19 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
                           sampleRate: buffer.sampleRate,
                           channels: buffer.numberOfChannels,
                           digest: digest ? await sha256(buffer.getChannelData(0).slice()) : null,
+                          maxError: digest ? maxPcmError() : null,
                       }
                     : null,
             };
         },
-        { entry: HYDRATION_ENTRY, name: FIXTURE_NAME, assetHash, bufferId, digest }
+        {
+            entry: HYDRATION_ENTRY,
+            name: FIXTURE_NAME,
+            assetHash,
+            bufferId,
+            digest,
+            wav: digest ? FIXTURE_WAV.toString('base64') : null,
+        }
     );
 }
 
@@ -252,7 +276,7 @@ test.describe('connected peer Sync placement', () => {
                 await setupWorkspace(page);
                 await launch_new_project_via_ui(page);
             }
-            const assetDigest = createHash('sha256').update(fourBarWav()).digest('hex');
+            const assetDigest = createHash('sha256').update(FIXTURE_WAV).digest('hex');
             const assetHash = `sha256:${assetDigest}`;
             const hostBeforeJoin = await readPeerState(host, assetHash);
             const peerBeforeJoin = await readPeerState(peer, assetHash);
@@ -365,6 +389,8 @@ test.describe('connected peer Sync placement', () => {
             expect(clip.audioBufferId).toBeTruthy();
             expect(placed.wavDigest).toBe(assetDigest);
             expect(placed.pcm).toMatchObject({ frames: 384_000, sampleRate: SAMPLE_RATE, channels: 1 });
+            // Browser decoders may normalize positive PCM by 32767 instead of 32768.
+            expect(placed.pcm?.maxError).toBeLessThanOrEqual(1 / 32767);
             await expect
                 .poll(
                     async () => {
@@ -389,7 +415,9 @@ test.describe('connected peer Sync placement', () => {
                 .toBe(true);
             const played = await readPeerState(peer, assetHash, clip.audioBufferId, true);
             expect(played.wavDigest).toBe(assetDigest);
-            expect(played.pcm).toEqual(placed.pcm);
+            expect(played.pcm).toMatchObject({ frames: 384_000, sampleRate: SAMPLE_RATE, channels: 1 });
+            expect(played.pcm?.maxError).toBeLessThanOrEqual(1 / 32767);
+            expect(played.pcm?.digest).toBe(placed.pcm?.digest);
             expect(played.rawClips).toEqual(placed.rawClips);
             expect(played.projectedClips).toEqual(placed.projectedClips);
         } finally {
