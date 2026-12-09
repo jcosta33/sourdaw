@@ -1,4 +1,4 @@
-import { clampClipFadeInDurationSeconds } from '#/utils/clipFadeScheduleClamp';
+import { readOverdubFadeFrames } from './readOverdubFadeFrames';
 
 type OverdubInput = {
     snapshot: AudioBuffer;
@@ -21,7 +21,7 @@ export function prepareLoopStationOverdub(input: OverdubInput): AudioBuffer | nu
     // Compensation can place the first captured input just before the initial loop downbeat.
     const phaseFromOrigin = relativeStart % period;
     const firstPhase = phaseFromOrigin < 0 ? phaseFromOrigin + period : phaseFromOrigin;
-    const fadeFrames = Math.floor(clampClipFadeInDurationSeconds(0, (period - 1) / sampleRate) * sampleRate);
+    const fadeFrames = readOverdubFadeFrames(snapshot);
     const channels = Math.max(snapshot.numberOfChannels, captured.numberOfChannels);
     const mixed = createBuffer(channels, period, sampleRate);
 

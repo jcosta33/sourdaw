@@ -27,6 +27,14 @@ type LoopWitness = {
     launches: Launch[];
     stops: number[];
     finalized: FinalizedTake | null;
+    previewReports: {
+        type: string;
+        renderFrame?: number;
+        frameBudget?: number;
+        reserve?: number;
+        frame?: number;
+        publishedThrough?: number;
+    }[];
     offsetFrames: number;
     latencySeconds: { input: number; base: number; output: number; track: number };
     rate: number;
@@ -127,6 +135,7 @@ async function attachAudioWitness(
                 launches: [],
                 stops: [],
                 finalized: null,
+                previewReports: [],
                 rate,
                 latencySeconds,
                 offsetFrames: Math.round(
@@ -197,6 +206,14 @@ async function attachAudioWitness(
             window.Worker = class extends OriginalWorker {
                 constructor(url: string | URL, options?: WorkerOptions) {
                     super(url, options);
+                    if (String(url).includes('loopStationOverdubWorker')) {
+                        this.addEventListener(
+                            'message',
+                            ({ data }: MessageEvent<LoopWitness['previewReports'][number]>) => {
+                                witness.previewReports.push(data);
+                            }
+                        );
+                    }
                     if (!String(url).includes('recordingWorker')) {
                         return;
                     }
@@ -840,13 +857,11 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
             const inputEnd = program.alignedStart + stopSamples / 2;
             const firstFull = program.firstWrap;
             const fullEnd = firstFull + 2 * period;
-            const duringDry = [firstFull, firstFull + period];
             const afterMix = [mixed.frame, mixed.frame + period, replay.frame];
             const channels = ([0, 1] as const).map((channel) => {
                 const inputLane = channel === 0 ? 2 : 3;
                 const dryFrame = base.frame;
                 let dryPeak = 0;
-                let dryError = 0;
                 let modelError = 0;
                 let stickyPlaybackError = 0;
                 let gain = 0;
@@ -887,7 +902,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
                         );
                     }
                 }
-                return { dryPeak, gain, dryError, modelError, stickyPlaybackError };
+                return { dryPeak, gain, modelError, stickyPlaybackError };
             });
             const inputs = program.markers.map(({ frame, left, right }) => {
                 const radius = Math.round(0.1 * witness.rate);
@@ -935,7 +950,6 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     }
     for (const channel of result.channels) {
         expect(channel.dryPeak).toBeGreaterThan(0.1);
-        expect(channel.dryError).toBeLessThan(1e-6);
         expect(channel.modelError).toBeLessThan(1e-5);
         expect(channel.stickyPlaybackError).toBeLessThan(1e-6);
     }
@@ -1088,7 +1102,13 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
                 }
                 return { dryPeak, gain, errors, audiblePeaks };
             });
-            return { rate: witness.rate, observed, channelResults };
+            return {
+                rate: witness.rate,
+                observed,
+                channelResults,
+                previewReports: witness.previewReports,
+                captureFrame: witness.captures[1]?.readFrames()?.frame ?? 0,
+            };
         },
         { base, program }
     );
@@ -1111,6 +1131,11 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
             expect.closeTo(0, 5),
         ]);
     }
+    const preview = measured.previewReports[0];
+    expect(measured.previewReports).toHaveLength(1);
+    expect(preview).toMatchObject({ type: 'ready', frameBudget: base.frames - program.compensation });
+    expect(preview.renderFrame).toBeLessThan(measured.captureFrame);
+    expect(preview.reserve).toBeLessThan(base.frames - program.compensation);
     await finish.click();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
 });

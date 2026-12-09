@@ -21,6 +21,15 @@ const audio = vi.hoisted(() => {
 });
 vi.mock('../createWebAudioEngine', () => ({ audioEngine: audio.audioEngine }));
 
+const preview = vi.hoisted(() => ({
+    prepare: vi.fn(),
+    finish: vi.fn(),
+    dispose: vi.fn(),
+    silenceAt: vi.fn(),
+    keepSoundingFrom: vi.fn(),
+}));
+vi.mock('../createLoopStationOverdubPreview', () => ({ createLoopStationOverdubPreview: () => preview }));
+
 function source() {
     return {
         buffer: null,
@@ -75,6 +84,33 @@ describe('Loop Station playback replacement', () => {
         expect(base.disconnect).toHaveBeenCalledTimes(1);
         expect(layer.disconnect).toHaveBeenCalledTimes(1);
         expect(audio.gain.disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('silences the live preview at the exact replacement frame and retires only its owner', () => {
+        const source1 = source();
+        const source2 = source();
+        audio.context.createBufferSource.mockReturnValueOnce(source1).mockReturnValueOnce(source2);
+        const base = pcm();
+        const loop = scheduleLoopStationBuffer({ trackId: 'track', buffer: base, volume: 1 });
+        loop.openOverdubPreview({
+            snapshot: base,
+            playbackDelay: 0,
+            feedback: 0.5,
+            fadeFrames: 0,
+            onFailure: vi.fn(),
+        });
+        audio.context.currentTime = 0.115;
+        loop.replaceBuffer(pcm());
+
+        expect(preview.silenceAt).toHaveBeenCalledExactlyOnceWith(210);
+        expect(source1.stop).toHaveBeenCalledExactlyOnceWith(0.21);
+        expect(source2.start).toHaveBeenCalledExactlyOnceWith(0.21, 0);
+        expect(preview.silenceAt.mock.invocationCallOrder[0]).toBeLessThan(source2.start.mock.invocationCallOrder[0]!);
+        expect(preview.dispose).not.toHaveBeenCalled();
+        source1.onended?.();
+        expect(preview.dispose).toHaveBeenCalledExactlyOnceWith();
+        loop.stop();
+        expect(preview.dispose).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the original source running when replacement start fails or PCM changes clock', () => {

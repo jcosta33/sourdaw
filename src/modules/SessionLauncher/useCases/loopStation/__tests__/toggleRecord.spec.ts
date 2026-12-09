@@ -136,6 +136,11 @@ const playback = () => ({
     ready: Promise.resolve(),
     isSounding: vi.fn(() => true),
     replaceBuffer: vi.fn(),
+    openOverdubPreview: vi.fn(() => ({
+        prepare: vi.fn().mockResolvedValue(undefined),
+        finish: vi.fn<() => number | undefined>(),
+        dispose: vi.fn(),
+    })),
     stop: vi.fn(),
 });
 
@@ -615,6 +620,7 @@ describe('Loop Station first-pass Record', () => {
             slotId: 'slot-a',
             trackId: 'track-a',
             inputId: 'chosen-input',
+            prepareLivePreview: expect.any(Function),
         });
         expect(live.stop).not.toHaveBeenCalled();
 
