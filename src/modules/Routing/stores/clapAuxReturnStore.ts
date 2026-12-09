@@ -58,10 +58,12 @@ export function isPersistedClapAuxReturn(value: unknown): value is PersistedClap
     if (!Array.isArray(value)) {
         return isClapAuxReturn(value);
     }
-    const [first, second] = value;
-    return (
-        value.length === 2 && isClapAuxReturn(first) && isClapAuxReturn(second) && isClapAuxReturnPair(first, second)
-    );
+    const routes: readonly unknown[] = value;
+    if (routes.length !== 2) {
+        return false;
+    }
+    const [first, second] = routes;
+    return isClapAuxReturn(first) && isClapAuxReturn(second) && isClapAuxReturnPair(first, second);
 }
 
 export function getClapAuxReturns(routesByBusId = clapAuxReturnStore.value?.routesByBusId): ClapAuxReturn[] {

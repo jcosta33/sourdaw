@@ -46,7 +46,9 @@ async function detachStagedReturn(backend: AudioGraphBackend, busId: string, eng
 async function admitReturn(backend: AudioGraphBackend, topology: AudioGraphApplyResult, route: ClapAuxReturn) {
     const { busId } = route;
     const witness = readClapAuxReturnWitness(route);
-    const ownsSelection = () => stillOwnsReturn(route, witness);
+    function ownsSelection() {
+        return stillOwnsReturn(route, witness);
+    }
 
     function refuse(reason: string) {
         if (ownsSelection()) {

@@ -3,6 +3,10 @@ import { clapAuxReturnStore, type readPersistedClapAuxReturn } from '../../store
 type SavedReturn = NonNullable<ReturnType<typeof readPersistedClapAuxReturn>>;
 
 export function restoreClapAuxReturnFromProject(saved: SavedReturn | null): void {
-    const routes = saved === null ? [] : 'busId' in saved ? [saved] : saved;
+    if (saved === null) {
+        clapAuxReturnStore.set({ routesByBusId: {} });
+        return;
+    }
+    const routes = 'busId' in saved ? [saved] : saved;
     clapAuxReturnStore.set({ routesByBusId: Object.fromEntries(routes.map((route) => [route.busId, route])) });
 }

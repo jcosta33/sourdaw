@@ -13,7 +13,11 @@ export function refuseUnsupportedClapAuxReturn(
         return;
     }
     const saved = project?.clapAuxReturn;
-    const routes = project ? (!saved ? [] : 'busId' in saved ? [saved] : saved) : getClapAuxReturns();
+    if (project && !saved) {
+        return;
+    }
+    const selection = saved ?? getClapAuxReturns();
+    const routes = 'busId' in selection ? [selection] : selection;
     const { tracks } = trackState;
     for (const route of routes) {
         const bus = tracks.find((track) => track.id === route.busId && track.kind === 'bus' && !track.disabled);
