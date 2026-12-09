@@ -4328,15 +4328,28 @@ describe('scheduleTrackClips — track MIDI FX', () => {
 
     it('renders the raw loop using the same seeded notes as the live Yeast route', async () => {
         mocks.shouldPlayMidiEvent.mockImplementation(shouldPlayMidiEvent);
-        const events = await runSchedule({
+        const loop = {
             notes: chord,
             midiFx: [device('probability', { chance: 50, seed: 8 })],
             loopLengthBeats: 2,
-        });
+        };
 
-        expect(playedNotes(events)).toEqual([
+        const direct = await runSchedule(loop);
+        const throughYeast = await runSchedule({ ...loop, withYeast: true });
+
+        const picked = [
             [64, 1, 1, 100],
             [60, 3, 1, 100],
+        ];
+        expect(playedNotes(direct)).toEqual(picked);
+        expect(playedNotes(throughYeast)).toEqual(picked);
+        const handed = mocks.processYeastMidi.mock.calls[0]?.[0] as
+            Parameters<OfflineYeastMidiProcessor>[0] | undefined;
+        expect(
+            handed?.events.flatMap((event) => (event.kind.type === 'noteOn' ? [[event.kind.note, event.timePpq]] : []))
+        ).toEqual([
+            [64, 1],
+            [60, 3],
         ]);
     });
 

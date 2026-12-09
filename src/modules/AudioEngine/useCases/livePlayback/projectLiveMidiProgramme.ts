@@ -60,7 +60,6 @@ import {
 import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
-import { type TrackMidiFxNote } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import {
     type AudioGraphDeviceTarget,
@@ -311,21 +310,6 @@ type ClipProjectionInput = Readonly<{
     projectBeatToSeconds: (beat: number) => number;
 }>;
 
-/** The track's MIDI FX chain over one pass of a clip's notes, the law the other routes run. */
-function applyPassMidiFx<TNote extends TrackMidiFxNote>(
-    input: LiveMidiProgrammeInput,
-    track: Track,
-    notes: readonly TNote[],
-    pass: { clipId: string; absoluteOccurrenceIndex: number }
-): readonly TNote[] {
-    return applyTrackMidiFx({
-        midiFx: track.midiFx,
-        notes,
-        pass: { projectProbabilitySeed: input.probabilitySeed, ...pass },
-        selectProbability: input.selectProbability,
-    });
-}
-
 function projectFrozenClipNotes({
     clip,
     track,
@@ -362,9 +346,13 @@ function projectFrozenClipNotes({
         if (!window) {
             throw new Error('Invalid frozen MIDI take window');
         }
-        const admitted = applyPassMidiFx(input, track, window.notes, {
-            clipId: source.sourceClipId,
+        const admitted = applyTrackMidiFx({
+            midiFx: track.midiFx,
+            notes: window.notes,
+            clip,
+            projectProbabilitySeed: input.probabilitySeed,
             absoluteOccurrenceIndex,
+            selectProbability: input.selectProbability,
         }).filter((note) =>
             input.selectProbability({
                 projectProbabilitySeed: input.probabilitySeed,
@@ -449,9 +437,13 @@ function projectClipNotes({
     const projected: ProjectedNote[] = [];
     for (let iteration = 0; iteration < loopPassGrid.passCount; iteration++) {
         const absoluteOccurrenceIndex = sourceOccurrenceOffset + iteration;
-        const admitted = applyPassMidiFx(input, track, sourceNotes, {
-            clipId: clip.id,
+        const admitted = applyTrackMidiFx({
+            midiFx: track.midiFx,
+            notes: sourceNotes,
+            clip,
+            projectProbabilitySeed: input.probabilitySeed,
             absoluteOccurrenceIndex,
+            selectProbability: input.selectProbability,
         }).filter((note) =>
             input.selectProbability({
                 projectProbabilitySeed: input.probabilitySeed,

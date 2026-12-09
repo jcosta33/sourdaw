@@ -136,20 +136,6 @@ function selectYeastNotesForSchedulerWindow({
         .sort((left, right) => orderByNote.get(left)! - orderByNote.get(right)!);
 }
 
-function applyPassMidiFx(
-    track: SchedulerTrack,
-    midiState: MidiStoreState,
-    notes: readonly ScheduledMidiNote[],
-    pass: { clipId: string; absoluteOccurrenceIndex: number }
-): readonly ScheduledMidiNote[] {
-    return applyTrackMidiFx({
-        midiFx: track.midiFx,
-        notes,
-        pass: { projectProbabilitySeed: midiState.probabilitySeed, ...pass },
-        selectProbability: shouldPlayMidiEvent,
-    });
-}
-
 function probableYeastNotes(
     notes: readonly ScheduledMidiNote[],
     midiState: MidiStoreState,
@@ -219,9 +205,13 @@ function prepareFrozenClipYeastIterations(
             continue;
         }
         const routeId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
-        const sourceNotes = applyPassMidiFx(track, midiState, window.notes, {
-            clipId: frozenSource.sourceClipId,
+        const sourceNotes = applyTrackMidiFx({
+            midiFx: track.midiFx,
+            notes: window.notes,
+            clip,
+            projectProbabilitySeed: midiState.probabilitySeed,
             absoluteOccurrenceIndex,
+            selectProbability: shouldPlayMidiEvent,
         }).map((note) => ({ ...note, startBeat: note.startBeat - passStart }));
         const descriptor = {
             routeId,
@@ -279,9 +269,13 @@ function prepareRawClipYeastIterations(
         const routeId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
         // The chain runs over the whole pass, not the window's candidates, so a chord arpeggiates the same
         // whichever window reaches it.
-        const passNotes = applyPassMidiFx(track, midiState, sourceNotes, {
-            clipId: clip.id,
+        const passNotes = applyTrackMidiFx({
+            midiFx: track.midiFx,
+            notes: sourceNotes,
+            clip,
+            projectProbabilitySeed: midiState.probabilitySeed,
             absoluteOccurrenceIndex,
+            selectProbability: shouldPlayMidiEvent,
         });
         const candidateNotes = selectYeastNotesForSchedulerWindow({
             notes: passNotes,
