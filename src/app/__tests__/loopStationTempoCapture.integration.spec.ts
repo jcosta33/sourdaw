@@ -1,6 +1,6 @@
-import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 
 import { trackStore, takeLaneStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
