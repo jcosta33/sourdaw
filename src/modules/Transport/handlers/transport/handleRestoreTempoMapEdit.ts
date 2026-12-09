@@ -1,5 +1,5 @@
-import { notifyUser } from '#/utils/Notification/notifyUser';
 import { createHandler } from '#/utils/createHandler';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { markTempoProjectWrite } from '../../useCases/markTempoProjectWrite';
 

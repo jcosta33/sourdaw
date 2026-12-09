@@ -3,7 +3,6 @@ import { createHandler } from '#/utils/createHandler';
 import { markTempoProjectWrite } from '../../useCases/markTempoProjectWrite';
 
 import { TEMPO_CAPTURE_BLOCKED_REASON } from './handleSetTempo';
-
 import {
     capturedTempoMapReplay,
     isTempoMapEditCapture,

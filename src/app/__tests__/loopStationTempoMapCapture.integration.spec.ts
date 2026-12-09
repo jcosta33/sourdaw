@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, takeLaneStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, getHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -22,11 +22,9 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { loopStationStore, type LoopStationState } from '#/modules/SessionLauncher/stores';
-import { getTransportHandlers } from '#/modules/Transport/useCases';
+import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-
-import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
 
@@ -110,8 +108,9 @@ describe('tempo map admission during Loop Station capture', () => {
         clearUndoHistory();
     });
     afterEach(() => {
-        if (originalLoopStation) loopStationStore.set(originalLoopStation);
-        vi.unstubAllGlobals();
+        if (originalLoopStation) {
+            loopStationStore.set(originalLoopStation);
+        }
         clearUndoHistory();
         clearHandlerRegistry();
         removeCrdtDoc('root');
@@ -128,7 +127,7 @@ describe('tempo map admission during Loop Station capture', () => {
         const before = structuredClone(tempoMapStore.value);
         const document = getCrdtDoc('root');
         const sources = structuredClone(trackStore.value);
-        const history = structuredClone(undoStore.value);
+        const history = structuredClone(undoHistoryStore.value);
         const seedId = tempoMapStore.value!.changes[0]!.id;
         const actualEdit = edit.type === 'update' || edit.type === 'remove' ? { ...edit, id: seedId } : edit;
         const action = { type: 'editTempoMap', payload: { edit: actualEdit } } as const;
@@ -136,24 +135,19 @@ describe('tempo map admission during Loop Station capture', () => {
         expect(tempoMapStore.value).toEqual(before);
         expect(getCrdtDoc('root')).toBe(document);
         expect(trackStore.value).toEqual(sources);
-        expect(undoStore.value).toEqual(history);
+        expect(undoHistoryStore.value).toEqual(history);
         setSlotState('playing', 'playing');
         await executeAppAction(action);
         const rows = tempoMapStore.value!.changes;
-        if (edit.type === 'add') {
-            expect(rows).toEqual([
-                ...before!.changes,
-                expect.objectContaining({ beat: 8, tempo: 137, curve: 'instant' }),
-            ]);
-        } else if (edit.type === 'update') {
-            expect(rows).toEqual([{ ...before!.changes[0], tempo: 137 }]);
-        } else if (edit.type === 'remove') {
-            expect(rows).toEqual([]);
-        } else {
-            expect(rows).toEqual([expect.objectContaining({ beat: 8, tempo: 137, curve: 'instant' })]);
-        }
+        const expectedRows = {
+            add: [...before!.changes, expect.objectContaining({ beat: 8, tempo: 137, curve: 'instant' })],
+            update: [{ ...before!.changes[0], tempo: 137 }],
+            remove: [],
+            replace: [expect.objectContaining({ beat: 8, tempo: 137, curve: 'instant' })],
+        };
+        expect(rows).toEqual(expectedRows[edit.type]);
         expect(trackStore.value?.tracks[0]?.clips[0]).toHaveProperty('audioOffsetSeconds');
-        expect(undoStore.value?.past).toHaveLength(1);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
     });
     it('allows true no-ops during capture', async () => {
         setSlotState('recording');
@@ -161,7 +155,7 @@ describe('tempo map admission during Loop Station capture', () => {
             type: 'editTempoMap',
             payload: { edit: { type: 'update', id: tempoMapStore.value!.changes[0]!.id, tempo: 112 } },
         });
-        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
     });
     it('warns for a user edit and retains replay history until capture ends', async () => {
         const action = { type: 'editTempoMap', payload: { edit: { type: 'add', beat: 8, tempo: 137 } } } as const;
@@ -171,23 +165,23 @@ describe('tempo map admission during Loop Station capture', () => {
         setSlotState('playing');
         await executeAppAction(action);
         const written = structuredClone(tempoMapStore.value);
-        const past = structuredClone(undoStore.value?.past);
+        const past = structuredClone(undoHistoryStore.value?.past);
         setSlotState('recording');
         vi.mocked(notifyUser).mockClear();
         await undo();
         expect(notifyUser).toHaveBeenCalledWith('Stop Loop Station capture before changing tempo.', 'warning');
         expect(tempoMapStore.value).toEqual(written);
-        expect(undoStore.value?.past).toEqual(past);
+        expect(undoHistoryStore.value?.past).toEqual(past);
         setSlotState('playing');
         await undo();
         const undone = structuredClone(tempoMapStore.value);
-        const future = structuredClone(undoStore.value?.future);
+        const future = structuredClone(undoHistoryStore.value?.future);
         setSlotState('overdubbing');
         vi.mocked(notifyUser).mockClear();
         await redo();
         expect(notifyUser).toHaveBeenCalledWith('Stop Loop Station capture before changing tempo.', 'warning');
         expect(tempoMapStore.value).toEqual(undone);
-        expect(undoStore.value?.future).toEqual(future);
+        expect(undoHistoryStore.value?.future).toEqual(future);
         setSlotState('playing');
         await redo();
         expect(tempoMapStore.value).toEqual(written);
@@ -198,31 +192,41 @@ describe('tempo map admission during Loop Station capture', () => {
         const map = structuredClone(tempoMapStore.value);
         const document = getCrdtDoc('root');
         const sources = structuredClone(trackStore.value);
-        const history = structuredClone(undoStore.value);
+        const history = structuredClone(undoHistoryStore.value);
         const action: Extract<AppAction, { type: 'editTempoMap' }> = {
             type: 'editTempoMap',
             payload: { edit: { type: 'add', beat: 8, tempo: 137 } },
         };
-        const handler = getTransportHandlers().editTempoMap;
-        if (handler.previewExecution !== 'isolated-project') throw new Error('Expected isolated preview handler');
+        const handler = getHandlerMap().editTempoMap;
+        if (handler?.previewExecution !== 'isolated-project') {
+            throw new Error('Expected isolated preview handler');
+        }
         const workspace = createCommandPreviewWorkspace(captureProjectRevision());
-        workspace.scope(() => {
-            handler.materializeCommandArguments?.(action);
-            const result = handler.execute(action, {
-                actions: [action],
-                actionIndex: 0,
-                executionMode: 'isolated-preview',
+        try {
+            workspace.scope(() => {
+                handler.materializeCommandArguments?.(action);
+                const result = handler.execute(action, {
+                    actions: [action],
+                    actionIndex: 0,
+                    executionMode: 'isolated-preview',
+                });
+                if (!result) {
+                    throw new Error('Expected a preview result');
+                }
+                try {
+                    expect(result.status).toBe('written');
+                    expect(tempoMapStore.value?.changes).toEqual([
+                        ...map!.changes,
+                        expect.objectContaining({ beat: 8, tempo: 137 }),
+                    ]);
+                    expect(trackStore.value?.tracks[0]?.clips[0]).toHaveProperty('audioOffsetSeconds');
+                } finally {
+                    result.commitValidation?.release();
+                }
             });
-            if (!result) throw new Error('Expected a preview result');
-            expect(result.status).toBe('written');
-            expect(tempoMapStore.value?.changes).toEqual([
-                ...map!.changes,
-                expect.objectContaining({ beat: 8, tempo: 137 }),
-            ]);
-            expect(trackStore.value?.tracks[0]?.clips[0]).toHaveProperty('audioOffsetSeconds');
-            result.commitValidation?.release();
-        });
-        workspace.release();
+        } finally {
+            workspace.release();
+        }
         expect(tempoMapStore.value).toEqual(map);
         expect(trackStore.value).toEqual(sources);
         setSlotState('recording');
@@ -231,13 +235,13 @@ describe('tempo map admission during Loop Station capture', () => {
         expect(tempoMapStore.value).toEqual(map);
         expect(getCrdtDoc('root')).toBe(document);
         expect(trackStore.value).toEqual(sources);
-        expect(undoStore.value).toEqual(history);
+        expect(undoHistoryStore.value).toEqual(history);
         setSlotState('playing');
         await executeAppAction(request);
         expect(tempoMapStore.value?.changes).toEqual([
             ...map!.changes,
             expect.objectContaining({ beat: 8, tempo: 137 }),
         ]);
-        expect(undoStore.value?.past).toHaveLength(1);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
     });
 });

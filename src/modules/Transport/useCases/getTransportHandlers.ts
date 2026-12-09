@@ -73,13 +73,15 @@ export type TransportHandlersMap = {
  * Merges Transport `ActionHandler` maps for Command. Does **not** call `createHandler` here.
  */
 export function getTransportHandlers(isCaptureActive?: () => boolean): TransportHandlersMap {
+    let restoreTempoMapEdit = handleRestoreTempoMapEdit;
+    if (isCaptureActive) {
+        restoreTempoMapEdit = createRestoreTempoMapEditHandler(isCaptureActive);
+    }
     return {
         setTempo: isCaptureActive ? createSetTempoHandler(isCaptureActive) : handleSetTempo,
         restoreTempoEdit: handleRestoreTempoEdit,
         editTempoMap: isCaptureActive ? createEditTempoMapHandler(isCaptureActive) : handleEditTempoMap,
-        restoreTempoMapEdit: isCaptureActive
-            ? createRestoreTempoMapEditHandler(isCaptureActive)
-            : handleRestoreTempoMapEdit,
+        restoreTempoMapEdit,
         togglePlayback: handleTogglePlayback,
         stopPlayback: handleStopPlayback,
         toggleRecording: handleToggleRecording,
