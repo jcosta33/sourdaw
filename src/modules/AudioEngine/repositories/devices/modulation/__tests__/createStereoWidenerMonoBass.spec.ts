@@ -178,7 +178,7 @@ async function renderWidener(
                 // The render stops on the write's frame, the write lands as a hand edit would, then it resumes.
                 void ctx.suspend(write.frame / sampleRate).then(() => {
                     widener.applyStereoWidenerParams(device, write.params);
-                    void ctx.resume();
+                    return ctx.resume();
                 });
             }
             const rendered = await ctx.startRendering();

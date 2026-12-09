@@ -324,7 +324,9 @@ describe('applyStereoWidenerParams', () => {
         function expectFade(gain: GainParamLike, expected: number[][]): void {
             const fade = lastFade(gain);
             expect(fade).toHaveLength(2);
-            fade.flat().forEach((value, index) => expect(value).toBeCloseTo(expected.flat()[index]!, 9));
+            for (const [index, value] of fade.flat().entries()) {
+                expect(value).toBeCloseTo(expected.flat()[index]!, 9);
+            }
         }
 
         it('crossfades a later toggle over 10 ms, a render quantum ahead, both ways, and never touches a filter', () => {
