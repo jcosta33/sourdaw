@@ -65,11 +65,11 @@ it('fits Mixer to both panels, keeps the preference at saturation, and resizes f
 
     act(() => result.current.separatorProps.onResize(10));
     expect(workspaceStore.value?.mixerHeight).toBe(236);
-    expect(result.current.separatorProps['aria-valuenow']).toBe(150);
+    expect(result.current.separatorProps).toMatchObject({ 'aria-valuenow': 150 });
 
     act(() => result.current.separatorProps.onResize(-10));
     expect(workspaceStore.value?.mixerHeight).toBe(140);
-    expect(result.current.separatorProps['aria-valuenow']).toBe(140);
+    expect(result.current.separatorProps).toMatchObject({ 'aria-valuenow': 140 });
     expect(result.current.style.height).toBe(140);
 
     columnBounds.mockReturnValue(new DOMRect(0, 0, 800, 465));
@@ -80,11 +80,11 @@ it('fits Mixer to both panels, keeps the preference at saturation, and resizes f
 
     columnBounds.mockReturnValue(columnRect);
     act(() => notifyResize());
-    expect(result.current.separatorProps['aria-valuenow']).toBe(140);
+    expect(result.current.separatorProps).toMatchObject({ 'aria-valuenow': 140 });
 
     act(() => result.current.separatorProps.onResize(-100));
     expect(workspaceStore.value?.mixerHeight).toBe(120);
-    expect(result.current.separatorProps['aria-valuenow']).toBe(120);
+    expect(result.current.separatorProps).toMatchObject({ 'aria-valuenow': 120 });
     unmount();
     expect(disconnect).toHaveBeenCalledOnce();
 });
