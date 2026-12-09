@@ -58,12 +58,10 @@ async function openYeastPanel(page: Page): Promise<void> {
 }
 
 async function expandGrooveProcessor(page: Page): Promise<void> {
-    await page.getByRole('button', { name: /Build/ }).click();
-    await page.getByRole('button', { name: '+ Groove' }).click();
-    await page
-        .locator('span')
-        .filter({ hasText: /^Groove$/ })
-        .click();
+    const panel = page.getByRole('region', { name: 'Yeast rack panel' });
+    await panel.getByRole('button', { name: 'Rack', exact: true }).click();
+    await panel.getByRole('button', { name: '+ Groove', exact: true }).click();
+    await panel.getByRole('button', { name: 'Inspect Groove', exact: true }).press('Enter');
     await expect(page.getByRole('combobox', { name: 'Groove template' })).toBeVisible();
 }
 

@@ -1,19 +1,7 @@
-/**
- * YeastPanel — MIDI Effects Rack with 5-level progressive disclosure.
- *
- * Level 1 (Play):   Arp on/off, mode, rate, latch
- * Level 2 (Shape):  Gate, swing, octave, velocity, scale/chord
- * Level 3 (Build):  Rack view with add/remove/reorder modules
- * Level 4 (Route):  Live note activity, CC routing
- * Level 5 (Lab):    Euclidean, Markov, mutation, groove template
- */
 import { type ComponentProps, type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginLed } from '#/components/daw/DawPluginLed';
-import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
-import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
 import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
@@ -38,7 +26,6 @@ import { PROCESSOR_PARAM_DEFAULTS, PROCESSOR_TYPES } from '../../models/Processo
 import { setActiveYeastDevice, yeastStore, type YeastProcessorInfo, type YeastState } from '../../stores/yeastStore';
 import { YEAST_GROOVE_OWNER_ID } from '../../useCases/getYeastGrooveAssignment';
 import { sendYeastProcessorCommand } from '../../useCases/sendYeastProcessorCommand';
-import { setYeastUiLevel } from '../../useCases/setYeastUiLevel';
 import { KeyboardSplit } from '../components/KeyboardSplit';
 import { ProcessorParams } from '../components/ProcessorParams';
 import { StepPatternEditor } from '../components/StepPatternEditor';
@@ -56,13 +43,8 @@ import { YeastPreviewSurface } from './YeastPreviewSurface';
 
 import type { YeastPreviewScope, YeastPreviewUnavailableReason } from '../YeastPreviewTypes';
 
-const LEVEL_OPTIONS = [
-    { level: 1 as const, label: 'Play', detail: 'Sprout' },
-    { level: 2 as const, label: 'Shape', detail: 'Drift' },
-    { level: 3 as const, label: 'Build', detail: 'Rack' },
-    { level: 4 as const, label: 'Route', detail: 'Notes' },
-    { level: 5 as const, label: 'Lab', detail: 'Mutate' },
-];
+const RACK_TASKS = ['Phrase', 'Rack', 'Notes'] as const;
+type RackTask = (typeof RACK_TASKS)[number];
 
 /**
  * How soon after a stroke ends the NEXT stroke may coalesce into the same undo
@@ -71,29 +53,6 @@ const LEVEL_OPTIONS = [
  * the mixer strip use.
  */
 const STEP_STROKE_COALESCE_WINDOW_MS = 500;
-
-const MetricTile = ({ label, value, detail }: { label: string; value: string; detail: string }): ReactElement => (
-    <DawPluginMetricTile className="yeast-window min-w-[92px]" label={label} value={value} detail={detail} />
-);
-
-const SideCard = ({
-    title,
-    detail,
-    children,
-}: {
-    title: string;
-    detail?: string;
-    children: ReactElement | ReactElement[];
-}): ReactElement => (
-    <DawPluginSectionCard
-        className="yeast-window shrink-0"
-        title={title}
-        detail={detail}
-        titleClassName="text-[var(--color-accent-rose)]/70"
-    >
-        <Stack gap={2}>{children}</Stack>
-    </DawPluginSectionCard>
-);
 
 const YeastChip = ({
     tone = 'rose',
@@ -105,72 +64,9 @@ const YeastChip = ({
     <DawPluginChip tone={tone} size={size} shape={shape} caps={caps} {...props} />
 );
 
-const YeastLed = ({ tone = 'rose', ...props }: ComponentProps<typeof DawPluginLed>): ReactElement => (
-    <DawPluginLed tone={tone} {...props} />
-);
-
 const YeastKnob = ({ tone = 'rose', ...props }: ComponentProps<typeof RotaryKnob>): ReactElement => (
     <RotaryKnob tone={tone} {...props} />
 );
-
-function getLevelMeta(level: YeastState['uiLevel']): { title: string; description: string } {
-    if (level === 1) {
-        return {
-            title: 'Note flow',
-            description: 'Immediate arp moves, latch, and rate stay right under the phrase view.',
-        };
-    }
-
-    if (level === 2) {
-        return {
-            title: 'Phrase shape',
-            description: 'Gate, swing, spread, and velocity should feel like motion, not raw values.',
-        };
-    }
-
-    if (level === 3) {
-        return {
-            title: 'Rack build',
-            description: 'The transform chain stays musical while you add, remove, or open modules.',
-        };
-    }
-
-    if (level === 4) {
-        return {
-            // No split-point parameter exists in the worker (checked NoteFilter and
-            // every other processor): the keyboard here shows live note activity,
-            // not a keyboard split, so the deck is named for what it actually
-            // renders rather than a control that was never wired to anything.
-            title: 'Note activity',
-            description: 'Sounding notes render in the same frame as the routing chain that shapes them.',
-        };
-    }
-
-    return {
-        title: 'Pattern lab',
-        description: 'Mutation, Markov, Euclid, and groove templates live in the strange corner on purpose.',
-    };
-}
-
-function renderDeck(state: YeastState, soundingNotes: readonly number[]): ReactElement {
-    if (state.uiLevel === 1) {
-        return <Level1Play state={state} />;
-    }
-
-    if (state.uiLevel === 2) {
-        return <Level2Shape state={state} />;
-    }
-
-    if (state.uiLevel === 3) {
-        return <Level3Build state={state} />;
-    }
-
-    if (state.uiLevel === 4) {
-        return <Level4Route state={state} soundingNotes={soundingNotes} />;
-    }
-
-    return <Level5Lab state={state} soundingNotes={soundingNotes} />;
-}
 
 type PreviewBinding = Readonly<{
     scope: YeastPreviewScope | null;
@@ -293,16 +189,6 @@ const GrooveAwareProcessorParams = ({ processor }: { processor: YeastProcessorIn
     );
 };
 
-/**
- * Rack chain row list — shared by every deck (Build, Route, Lab) that shows the
- * processor chain, so the header row, expand/collapse, bypass, remove, and
- * reorder controls stay defined once instead of drifting across three copies.
- *
- * Reorder is a pair of Up/Down buttons rather than drag-to-reorder: the rack is
- * a compact vertical list (not a wide drag surface), and buttons stay reachable
- * from the keyboard, matching how Sourdaw already exposes bypass and remove as
- * discrete controls on the same row instead of a gesture.
- */
 const ProcessorRackChain = ({
     processors,
     expandedId,
@@ -312,37 +198,34 @@ const ProcessorRackChain = ({
     expandedId: string | null;
     onToggleExpanded: (id: string) => void;
 }): ReactElement => (
-    <Stack gap={1}>
+    <Stack as="ol" gap={1} aria-label="Processor chain">
         {processors.map((proc, index) => (
-            <div key={proc.id} className="rounded bg-surface-base/50 border border-border/20 overflow-hidden">
-                <Row
-                    align="center"
-                    gap={2}
-                    className="px-2 py-1.5 cursor-pointer"
-                    onClick={() => onToggleExpanded(proc.id)}
-                >
-                    <span className="text-nano text-muted-foreground/50 w-3">{index + 1}</span>
-                    <span
-                        className={`text-[6px] ${expandedId === proc.id ? 'text-[var(--color-accent-peach)]' : 'text-muted-foreground/30'}`}
+            <li key={proc.id} className="rounded-md border border-border/30 bg-surface-base/50">
+                <Row align="center" gap={1} className="px-1 py-0.5">
+                    <Button
+                        variant="bare"
+                        size="bare"
+                        type="button"
+                        aria-label={`Inspect ${proc.name}`}
+                        aria-expanded={expandedId === proc.id}
+                        className="min-h-6 min-w-0 flex-1 justify-start gap-1.5 px-1 text-left text-dense whitespace-normal"
+                        onClick={() => onToggleExpanded(proc.id)}
                     >
-                        {expandedId === proc.id ? '▼' : '▶'}
-                    </span>
-                    <span
-                        className={`text-dense font-medium flex-1 ${proc.bypassed ? 'text-muted-foreground/40 line-through' : 'text-foreground'}`}
-                    >
-                        {proc.name}
-                    </span>
+                        <span aria-hidden="true" className="text-micro text-[var(--color-accent-peach)]">
+                            {expandedId === proc.id ? '▼' : '▶'}
+                        </span>
+                        <span className={proc.bypassed ? 'text-muted-foreground line-through' : undefined}>
+                            {proc.name}
+                        </span>
+                    </Button>
                     <Button
                         variant="bare"
                         size="bare"
                         type="button"
                         aria-label={`Move ${proc.name} up`}
                         disabled={index === 0}
-                        className="text-micro leading-none text-muted-foreground hover:text-[var(--color-accent-peach)] disabled:pointer-events-none disabled:opacity-25 cursor-pointer"
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            dispatchReorderYeastProcessor(proc.id, index - 1);
-                        }}
+                        className="size-6 text-muted-foreground hover:text-foreground"
+                        onClick={() => dispatchReorderYeastProcessor(proc.id, index - 1)}
                     >
                         ↑
                     </Button>
@@ -352,23 +235,19 @@ const ProcessorRackChain = ({
                         type="button"
                         aria-label={`Move ${proc.name} down`}
                         disabled={index === processors.length - 1}
-                        className="text-micro leading-none text-muted-foreground hover:text-[var(--color-accent-peach)] disabled:pointer-events-none disabled:opacity-25 cursor-pointer"
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            dispatchReorderYeastProcessor(proc.id, index + 1);
-                        }}
+                        className="size-6 text-muted-foreground hover:text-foreground"
+                        onClick={() => dispatchReorderYeastProcessor(proc.id, index + 1)}
                     >
                         ↓
                     </Button>
                     <DawPluginToggle
+                        aria-label={`${proc.name} enabled`}
                         pressed={!proc.bypassed}
                         tone="peach"
                         size="xs"
                         shape="soft"
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            dispatchSetYeastProcessorBypass(proc.id);
-                        }}
+                        className="min-h-6"
+                        onClick={() => dispatchSetYeastProcessorBypass(proc.id)}
                     >
                         {proc.bypassed ? 'Off' : 'On'}
                     </DawPluginToggle>
@@ -376,35 +255,25 @@ const ProcessorRackChain = ({
                         variant="bare"
                         size="bare"
                         type="button"
-                        className="text-nano text-muted-foreground hover:text-[var(--color-state-danger)] cursor-pointer"
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            dispatchRemoveYeastProcessor(proc.id);
-                        }}
+                        aria-label={`Remove ${proc.name}`}
+                        className="size-6 text-muted-foreground hover:text-[var(--color-state-danger)]"
+                        onClick={() => dispatchRemoveYeastProcessor(proc.id)}
                     >
                         ✕
                     </Button>
                 </Row>
 
                 {expandedId === proc.id ? (
-                    <div className="border-t border-border/10 bg-surface-app/30">
+                    <div className="border-t border-border/20 bg-surface-app/30 p-1">
                         <GrooveAwareProcessorParams processor={proc} />
                     </div>
                 ) : null}
-            </div>
+            </li>
         ))}
     </Stack>
 );
 
-/**
- * Arp pattern editor bound to the stored pattern.
- *
- * Every deck that exposes a pattern surface renders THIS, so the Build and Lab
- * decks edit one pattern instead of two private drafts that neither persisted
- * nor reached the Worker. Standard arp convention is a single pattern with a
- * length control — which the editor already carries — not one pattern per view.
- */
-const ArpPatternDeck = ({ state }: { state: YeastState }): ReactElement => {
+const ArpPattern = ({ state }: { state: YeastState }): ReactElement => {
     const arp = state.processors.find((processor) => processor.type === 'arpeggiator');
     // Stroke coalescing state: the open stroke's dispatch count plus when the
     // previous stroke settled. Every cell of one stroke joins the stroke's own
@@ -460,7 +329,7 @@ const ArpPatternDeck = ({ state }: { state: YeastState }): ReactElement => {
     };
 
     return (
-        // The deck binds the FIRST arpeggiator. Naming it is the only way a rack
+        // The pattern binds the FIRST arpeggiator. Naming it is the only way a rack
         // with two of them can tell whose persisted pattern is on screen.
         <div role="group" aria-label={`Arp pattern — ${arp.name}`}>
             <div className="text-nano text-muted-foreground/60">{arp.name}</div>
@@ -499,11 +368,9 @@ const ArpPatternDeck = ({ state }: { state: YeastState }): ReactElement => {
 export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): ReactElement => {
     const state = useStore(yeastStore, defaultYeastState);
     const trackState = useStore(trackStore, defaultTrackState);
-    // Fed by YeastPreviewSurface's own preview subscription — the panel has no
-    // other channel for "what is the rack playing right now", so the Route and
-    // Lab decks' KeyboardSplit reuses that existing stream instead of opening a
-    // second one.
+    const [task, setTask] = useState<RackTask>('Phrase');
     const [soundingNotes, setSoundingNotes] = useState<readonly number[]>([]);
+    const viewportRef = useRef<HTMLDivElement>(null);
 
     // Racks are per device instance (issue #2422). Pin the store to this
     // panel's device for the panel's lifetime; with no explicit device the
@@ -514,196 +381,142 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
         return () => setActiveYeastDevice(null);
     }, [deviceId]);
 
-    const { uiLevel } = state;
-    const levelMeta = getLevelMeta(uiLevel);
     const selectedTrack = trackState.tracks.find((candidate) => candidate.id === trackState.selectedTrackId);
     const effectiveDeviceId = deviceId ?? selectedTrack?.devices.find((device) => device.type === 'yeast')?.id ?? null;
     const previewBinding = resolvePreviewBinding(trackState, effectiveDeviceId);
 
-    const faceplate = (
-        <div
-            role="region"
-            aria-label="Yeast rack panel"
-            className="yeast-faceplate h-full min-h-0 overflow-auto rounded-[26px] p-3"
-        >
-            <Grid
-                gap={3}
-                className="min-h-0 grid-cols-1 @[900px]:h-full @[900px]:grid-cols-[12rem_minmax(0,1fr)_13rem]"
+    const arp = state.processors.find((processor) => processor.type === 'arpeggiator');
+    const enabledCount = state.processors.filter((processor) => !processor.bypassed).length;
+
+    function selectTask(nextTask: RackTask): void {
+        if (task === nextTask) {
+            return;
+        }
+        setTask(nextTask);
+        if (viewportRef.current) {
+            viewportRef.current.scrollTop = 0;
+        }
+    }
+
+    return (
+        <div className="@container h-full min-h-0">
+            <Stack
+                role="region"
+                aria-label="Yeast rack panel"
+                gap={1}
+                className="yeast-faceplate h-full min-h-0 rounded-xl p-1 @[480px]:gap-2 @[480px]:p-2"
             >
-                <aside className="min-h-0 pr-1 @[900px]:overflow-y-auto">
-                    <Stack gap={3}>
-                        <SideCard
-                            title="Rack frame"
-                            detail="Levels stay docked here so the instrument keeps one identity."
-                        >
-                            <Stack gap={1}>
-                                {LEVEL_OPTIONS.map((entry) => {
-                                    const active = uiLevel === entry.level;
-                                    return (
-                                        <Row
-                                            key={entry.label}
-                                            as="button"
-                                            justify="between"
-                                            gap={3}
-                                            className={`yeast-window px-3 py-2 text-left transition-all ${
-                                                active
-                                                    ? 'border-white/18 bg-white/[0.03]'
-                                                    : 'hover:border-white/12 hover:bg-white/[0.02]'
-                                            }`}
-                                            onClick={() => setYeastUiLevel(entry.level)}
-                                        >
-                                            <span className="text-compact font-medium text-foreground">
-                                                {entry.label}
-                                            </span>
-                                            <span className="text-micro uppercase tracking-[0.2em] text-muted-foreground/45">
-                                                {entry.detail}
-                                            </span>
-                                        </Row>
-                                    );
-                                })}
-                            </Stack>
-                        </SideCard>
+                <Row
+                    as="header"
+                    align="center"
+                    justify="between"
+                    gap={1}
+                    wrap
+                    className="yeast-window shrink-0 rounded-lg px-2 py-1"
+                >
+                    <Row align="center" gap={2} className="whitespace-nowrap">
+                        <h2 className="text-dense font-semibold text-foreground">Rack frame</h2>
+                        <span className="text-micro text-muted-foreground">
+                            {enabledCount}/{state.processors.length} enabled
+                        </span>
+                        {state.runtimeError ? (
+                            <span
+                                role="status"
+                                className="text-micro text-[var(--color-state-danger)]"
+                                title={state.runtimeError}
+                            >
+                                Error
+                            </span>
+                        ) : null}
+                    </Row>
+                    <Row role="group" aria-label="Rack tasks" gap={1}>
+                        {RACK_TASKS.map((entry) => (
+                            <YeastChip
+                                key={entry}
+                                active={task === entry}
+                                className="min-h-6"
+                                onClick={() => selectTask(entry)}
+                            >
+                                {entry}
+                            </YeastChip>
+                        ))}
+                    </Row>
+                    <DawPluginToggle
+                        pressed={arp !== undefined}
+                        tone="peach"
+                        shape="soft"
+                        caps={false}
+                        className="min-h-6"
+                        onClick={() => {
+                            if (arp) {
+                                dispatchRemoveYeastProcessor(arp.id);
+                            } else {
+                                dispatchAddYeastProcessor('arpeggiator');
+                            }
+                        }}
+                    >
+                        {arp ? 'Arp On' : 'Arp Off'}
+                    </DawPluginToggle>
+                </Row>
 
-                        <SideCard title="Sprout" detail="Keep a few immediate transforms one tap away.">
-                            <Row wrap gap={1.5}>
-                                {PROCESSOR_TYPES.filter((processor) => processor.level <= 2).map((processor) => (
-                                    <YeastChip
-                                        key={processor.type}
-                                        onClick={() => dispatchAddYeastProcessor(processor.type)}
-                                    >
-                                        + {processor.name}
-                                    </YeastChip>
-                                ))}
-                            </Row>
-                        </SideCard>
-                    </Stack>
-                </aside>
-
-                <Stack gap={3} className="min-h-0 min-w-0">
-                    <div className="yeast-window p-3">
-                        <Row justify="between" align="start" gap={3}>
-                            <Stack gap={2}>
-                                <div className="text-micro uppercase tracking-[0.26em] text-[var(--color-accent-peach)]/70">
-                                    Note rack
-                                </div>
-                                <div className="text-[16px] font-semibold text-foreground">{levelMeta.title}</div>
-                                <span className="sr-only">{levelMeta.description}</span>
-                            </Stack>
-
-                            <Row wrap justify="end" gap={2}>
-                                <MetricTile
-                                    label="Flow"
-                                    value={`${state.processors.length}`}
-                                    detail="Active transforms"
-                                />
-                                <MetricTile
-                                    label="Deck"
-                                    value={LEVEL_OPTIONS[uiLevel - 1]?.label ?? 'Play'}
-                                    detail="Current focus"
-                                />
-                                <MetricTile
-                                    label="Chord"
-                                    value={
-                                        state.processors.some((processor) => processor.type === 'chord') ? 'On' : 'Off'
-                                    }
-                                    detail="Harmony memory"
-                                />
-                            </Row>
-                        </Row>
+                <Stack
+                    as="section"
+                    ref={viewportRef}
+                    aria-label="Rack controls"
+                    tabIndex={0}
+                    className="min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-[var(--color-accent-peach)]"
+                >
+                    <div hidden={task !== 'Phrase'} className="shrink-0">
+                        <Grid gap={2} className="grid-cols-1 @[600px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                            <section aria-label="Arpeggiator controls" className="yeast-window min-w-0 rounded-lg p-2">
+                                <PhraseControls arp={arp} />
+                            </section>
+                            <section aria-label="Arp step pattern" className="yeast-window min-w-0 rounded-lg p-2">
+                                <ArpPattern state={state} />
+                            </section>
+                        </Grid>
                     </div>
-
-                    <YeastPreviewSurface
-                        scope={previewBinding.scope}
-                        unavailableReason={previewBinding.unavailableReason}
-                        processors={state.processors}
-                        runtimeStatus={state.runtimeStatus}
-                        runtimeError={state.runtimeError}
-                        onSoundingNotesChange={setSoundingNotes}
-                    />
-
-                    <div className="yeast-window min-h-[360px] flex-1 overflow-auto p-3">
-                        {renderDeck(state, soundingNotes)}
+                    <div hidden={task !== 'Rack'} className="shrink-0">
+                        <RackControls processors={state.processors} />
+                    </div>
+                    <div hidden={task !== 'Notes'} className="shrink-0">
+                        <Stack gap={2}>
+                            <section aria-label="Note activity" className="yeast-window min-w-0 rounded-lg p-2">
+                                <h3 className="mb-1 text-dense font-medium text-foreground">Note activity</h3>
+                                <KeyboardSplit height={32} soundingNotes={soundingNotes} />
+                            </section>
+                            <YeastPreviewSurface
+                                scope={previewBinding.scope}
+                                unavailableReason={previewBinding.unavailableReason}
+                                processors={state.processors}
+                                runtimeStatus={state.runtimeStatus}
+                                runtimeError={state.runtimeError}
+                                onSoundingNotesChange={setSoundingNotes}
+                            />
+                        </Stack>
                     </div>
                 </Stack>
-
-                <aside className="min-h-0 pr-1 @[900px]:overflow-y-auto">
-                    <SideCard title="Rack read" detail="Transforms stay visible even when you are focused on one deck.">
-                        <Stack gap={1.5}>
-                            {state.processors.length > 0 ? (
-                                state.processors.map((processor) => (
-                                    <Row
-                                        key={processor.id}
-                                        justify="between"
-                                        gap={3}
-                                        className="yeast-window px-3 py-2"
-                                    >
-                                        <Stack>
-                                            <div className="text-compact font-medium text-foreground">
-                                                {processor.name}
-                                            </div>
-                                            <div className="text-micro uppercase tracking-[0.18em] text-muted-foreground/45">
-                                                {processor.type}
-                                            </div>
-                                        </Stack>
-                                        <YeastLed className={processor.bypassed ? 'opacity-50' : undefined}>
-                                            {processor.bypassed ? 'Bypass' : 'Live'}
-                                        </YeastLed>
-                                    </Row>
-                                ))
-                            ) : (
-                                <div className="yeast-window px-3 py-3 text-dense leading-4 text-muted-foreground">
-                                    No processors yet. Add one from the sprout shelf and the note lanes will wake up.
-                                </div>
-                            )}
-                        </Stack>
-                    </SideCard>
-                </aside>
-            </Grid>
+            </Stack>
         </div>
     );
-
-    return <div className="@container h-full min-h-0">{faceplate}</div>;
 };
 
-// ── Level 1: Play ────────────────────────────────────────────────────────────
-
-const Level1Play = ({ state }: { state: YeastState }): ReactElement => {
+const PhraseControls = ({ arp }: { arp: YeastProcessorInfo | undefined }): ReactElement => {
     const paramActions = useYeastParamActions();
-    const arp = state.processors.find((param) => param.type === 'arpeggiator');
-    const hasArp = arp !== undefined;
     // Latch is processor param state, not view state: the guarded param action
     // commits it to yeastStore, and a reload or undo that restores the
     // arpeggiator must restore its latch with it.
     const latchOn = arp?.params?.latch === 1;
 
     return (
-        <Row align="center" justify="center" gap={8} className="flex-1 px-8">
-            {/* Arp On/Off */}
-            <DawPluginToggle
-                pressed={hasArp}
-                tone="peach"
-                size="sm"
-                shape="soft"
-                onLabel="Arp On"
-                offLabel="Arp Off"
-                caps
-                onClick={() => {
-                    if (arp) {
-                        dispatchRemoveYeastProcessor(arp.id);
-                    } else {
-                        dispatchAddYeastProcessor('arpeggiator');
-                    }
-                }}
-            >
-                {hasArp ? 'Arp On' : 'Arp Off'}
-            </DawPluginToggle>
+        <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))]">
             {/* Mode */}
             <Stack align="center" gap={1}>
                 <span className="text-micro text-muted-foreground uppercase tracking-widest">Mode</span>
                 <DawCompactSelect
                     size="micro"
                     tone="inset"
-                    className="min-w-[4.5rem]"
+                    className="w-full max-w-32"
                     aria-label="Mode"
                     onChange={(event) => {
                         if (arp) {
@@ -751,7 +564,7 @@ const Level1Play = ({ state }: { state: YeastState }): ReactElement => {
             <YeastChip
                 size="sm"
                 active={latchOn}
-                aria-pressed={latchOn}
+                className="place-self-center"
                 onClick={() => {
                     const next = !latchOn;
                     if (arp) {
@@ -761,18 +574,6 @@ const Level1Play = ({ state }: { state: YeastState }): ReactElement => {
             >
                 Latch
             </YeastChip>
-        </Row>
-    );
-};
-
-// ── Level 2: Shape ───────────────────────────────────────────────────────────
-
-const Level2Shape = ({ state }: { state: YeastState }): ReactElement => {
-    const paramActions = useYeastParamActions();
-    const arp = state.processors.find((param) => param.type === 'arpeggiator');
-
-    return (
-        <Row align="start" justify="around" className="flex-1 px-4 py-3">
             <KnobCol
                 label="Gate"
                 value={paramActions.displayValue(
@@ -849,143 +650,55 @@ const Level2Shape = ({ state }: { state: YeastState }): ReactElement => {
                 unit=""
                 defaultValue={PROCESSOR_PARAM_DEFAULTS.arpeggiator.fixed_velocity!}
             />
-        </Row>
+        </Grid>
     );
 };
 
-// ── Level 3: Build ───────────────────────────────────────────────────────────
-
-const Level3Build = ({ state }: { state: YeastState }): ReactElement => {
+const RackControls = ({ processors }: { processors: readonly YeastProcessorInfo[] }): ReactElement => {
     const [expandedId, setExpandedId] = useState<string | null>(null);
-    const hasArpPattern = state.processors.some((param) => param.type === 'arpeggiator');
+    const addGroups = [
+        { title: 'Standard', processors: PROCESSOR_TYPES.filter(({ level }) => level < 5) },
+        { title: 'Generative', processors: PROCESSOR_TYPES.filter(({ level }) => level >= 5) },
+    ];
 
     return (
-        <Stack gap={2} className="flex-1 px-3 py-2 overflow-y-auto [&>*]:shrink-0">
-            {/* Rack chain with expandable params */}
-            <ProcessorRackChain
-                processors={state.processors}
-                expandedId={expandedId}
-                onToggleExpanded={(id) => setExpandedId(expandedId === id ? null : id)}
-            />
-            {/* Arp pattern editor (when arp is present) */}
-            {hasArpPattern ? (
-                <Stack gap={1} className="border-t border-border/20 pt-2">
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-widest block">
-                        Arp Pattern
-                    </span>
-                    <ArpPatternDeck state={state} />
-                </Stack>
-            ) : null}
-            {/* Add processor */}
-            <Row wrap gap={1} className="pt-1 border-t border-border/20">
-                {PROCESSOR_TYPES.filter((pt) => pt.level <= 3).map((pt) => (
-                    <YeastChip key={pt.type} onClick={() => dispatchAddYeastProcessor(pt.type)} title={pt.description}>
-                        + {pt.name}
-                    </YeastChip>
+        <Grid gap={2} className="grid-cols-1 @[600px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <section aria-label="Rack chain" className="yeast-window min-w-0 rounded-lg p-2">
+                <h3 className="mb-1 text-dense font-medium text-foreground">Processor chain</h3>
+                {processors.length > 0 ? (
+                    <ProcessorRackChain
+                        processors={processors}
+                        expandedId={expandedId}
+                        onToggleExpanded={(id) => setExpandedId(expandedId === id ? null : id)}
+                    />
+                ) : (
+                    <p className="text-dense text-muted-foreground">No processors yet.</p>
+                )}
+            </section>
+            <Stack as="section" aria-label="Add processor" gap={2} className="yeast-window min-w-0 rounded-lg p-2">
+                <h3 className="text-dense font-medium text-foreground">Add processor</h3>
+                {addGroups.map(({ title, processors: choices }) => (
+                    <Stack key={title} gap={1}>
+                        <h4 className="text-micro text-muted-foreground">{title}</h4>
+                        <Row wrap gap={1} role="group" aria-label={title}>
+                            {choices.map((processor) => (
+                                <YeastChip
+                                    key={processor.type}
+                                    tone={title === 'Generative' ? 'mint' : 'rose'}
+                                    className="min-h-6"
+                                    onClick={() => dispatchAddYeastProcessor(processor.type)}
+                                    title={processor.description}
+                                >
+                                    + {processor.name}
+                                </YeastChip>
+                            ))}
+                        </Row>
+                    </Stack>
                 ))}
-            </Row>
-        </Stack>
+            </Stack>
+        </Grid>
     );
 };
-
-// ── Level 4: Route ───────────────────────────────────────────────────────────
-
-const Level4Route = ({
-    state,
-    soundingNotes,
-}: {
-    state: YeastState;
-    soundingNotes: readonly number[];
-}): ReactElement => {
-    const [expandedId, setExpandedId] = useState<string | null>(null);
-
-    return (
-        <Stack gap={2} className="flex-1 px-3 py-2 overflow-y-auto [&>*]:shrink-0">
-            {/* Keyboard visualization */}
-            <Stack gap={1}>
-                <span className="text-nano text-muted-foreground/60 uppercase tracking-widest block">Keyboard</span>
-                <KeyboardSplit width={500} height={32} soundingNotes={soundingNotes} />
-            </Stack>
-            {/* Rack chain with params */}
-            <ProcessorRackChain
-                processors={state.processors}
-                expandedId={expandedId}
-                onToggleExpanded={(id) => setExpandedId(expandedId === id ? null : id)}
-            />
-            {/* Add — includes Route-level processors */}
-            <Row wrap gap={1} className="pt-1 border-t border-border/20">
-                {PROCESSOR_TYPES.filter((pt) => pt.level <= 4).map((pt) => (
-                    <YeastChip key={pt.type} onClick={() => dispatchAddYeastProcessor(pt.type)} title={pt.description}>
-                        + {pt.name}
-                    </YeastChip>
-                ))}
-            </Row>
-        </Stack>
-    );
-};
-
-// ── Level 5: Lab ─────────────────────────────────────────────────────────────
-
-const Level5Lab = ({ state, soundingNotes }: { state: YeastState; soundingNotes: readonly number[] }): ReactElement => {
-    const [expandedId, setExpandedId] = useState<string | null>(null);
-
-    return (
-        <Row grow wrap className="min-h-0">
-            {/* Left: Rack + generative tools */}
-            <Stack gap={2} className="flex-1 px-3 py-2 overflow-y-auto [&>*]:shrink-0">
-                {/* Rack chain with params */}
-                <ProcessorRackChain
-                    processors={state.processors}
-                    expandedId={expandedId}
-                    onToggleExpanded={(id) => setExpandedId(expandedId === id ? null : id)}
-                />
-
-                {/* All processors */}
-                <Stack gap={1} className="pt-1 border-t border-border/20">
-                    <span className="w-full text-nano text-muted-foreground/50 uppercase tracking-widest">
-                        Generative
-                    </span>
-                    <Row wrap gap={1}>
-                        {PROCESSOR_TYPES.filter((pt) => pt.level === 5).map((pt) => (
-                            <YeastChip
-                                key={pt.type}
-                                tone="mint"
-                                onClick={() => dispatchAddYeastProcessor(pt.type)}
-                                title={pt.description}
-                            >
-                                + {pt.name}
-                            </YeastChip>
-                        ))}
-                    </Row>
-                    <span className="w-full text-nano text-muted-foreground/50 uppercase tracking-widest mt-1">
-                        Standard
-                    </span>
-                    <Row wrap gap={1}>
-                        {PROCESSOR_TYPES.filter((pt) => pt.level <= 4).map((pt) => (
-                            <YeastChip
-                                key={pt.type}
-                                onClick={() => dispatchAddYeastProcessor(pt.type)}
-                                title={pt.description}
-                            >
-                                + {pt.name}
-                            </YeastChip>
-                        ))}
-                    </Row>
-                </Stack>
-            </Stack>
-            {/* Right: Pattern editor + keyboard */}
-            <Stack gap={2} className="w-[280px] max-w-full shrink-0 border-l border-border/20 p-2 overflow-y-auto">
-                <span className="text-nano text-muted-foreground/60 uppercase tracking-widest">Pattern Editor</span>
-                <ArpPatternDeck state={state} />
-
-                <span className="text-nano text-muted-foreground/60 uppercase tracking-widest mt-2">Keyboard</span>
-                <KeyboardSplit width={260} height={28} soundingNotes={soundingNotes} />
-            </Stack>
-        </Row>
-    );
-};
-
-// ── Shared ────────────────────────────────────────────────────────────────────
 
 /** Render the value readout: percent units scale to 0-100, everything else keeps its raw magnitude. */
 function formatKnobReadout(value: number, unit: string, step: number): string {

@@ -13,7 +13,7 @@ type Props = {
     heldNotes?: readonly number[];
     /** Notes currently sounding (from arp/processor output). */
     soundingNotes?: readonly number[];
-    width: number;
+    width?: number;
     height: number;
 };
 
@@ -35,7 +35,7 @@ export const KeyboardSplit = ({ heldNotes = [], soundingNotes = [], width, heigh
         }
     }
 
-    const whiteKeyWidth = width / whiteKeys.length;
+    const whiteKeyWidth = 100 / whiteKeys.length;
 
     // Map note → x position
     const noteToX = (note: number): number => {
@@ -56,7 +56,10 @@ export const KeyboardSplit = ({ heldNotes = [], soundingNotes = [], width, heigh
     const soundingSet = new Set(soundingNotes);
 
     return (
-        <div className="relative rounded overflow-hidden" style={{ width, height, background: '#0a0a0a' }}>
+        <div
+            className="relative rounded overflow-hidden"
+            style={{ width: '100%', maxWidth: width, height, background: '#0a0a0a' }}
+        >
             {/* White keys */}
             {whiteKeys.map((note) => {
                 const x = noteToX(note);
@@ -86,8 +89,8 @@ export const KeyboardSplit = ({ heldNotes = [], soundingNotes = [], width, heigh
                         key={note}
                         className="absolute bottom-0 border-r border-border/20"
                         style={{
-                            left: x,
-                            width: whiteKeyWidth - 1,
+                            left: `${x}%`,
+                            width: `${whiteKeyWidth}%`,
                             height,
                             background: whiteKeyColor(),
                             opacity: whiteKeyOpacity(),
@@ -117,8 +120,8 @@ export const KeyboardSplit = ({ heldNotes = [], soundingNotes = [], width, heigh
                         key={note}
                         className="absolute top-0"
                         style={{
-                            left: x,
-                            width: whiteKeyWidth * 0.6,
+                            left: `${x}%`,
+                            width: `${whiteKeyWidth * 0.6}%`,
                             height: height * 0.6,
                             background: blackKeyColor(),
                             borderRadius: '0 0 2px 2px',
@@ -139,7 +142,7 @@ export const KeyboardSplit = ({ heldNotes = [], soundingNotes = [], width, heigh
                     <span
                         key={oct}
                         className="absolute text-[5px] text-muted-foreground/30"
-                        style={{ left: x + 2, bottom: 1, zIndex: 2 }}
+                        style={{ left: `${x}%`, marginLeft: 2, bottom: 1, zIndex: 2 }}
                     >
                         C{oct}
                     </span>
