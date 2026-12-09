@@ -188,6 +188,13 @@ describe('agent campaign evidence baseline', () => {
         });
     });
 
+    it('commits a non-empty capability inventory file', () => {
+        const absolute = resolve(REPOSITORY_ROOT, CAPABILITY_INVENTORY_PATH);
+
+        expect(existsSync(absolute), `${CAPABILITY_INVENTORY_PATH} is missing`).toBe(true);
+        expect(readFileSync(absolute, 'utf8').trim()).not.toBe('');
+    });
+
     it('commits the capability inventory the application publishes, one entry per line', async () => {
         const live = liveInventory();
 

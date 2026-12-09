@@ -321,18 +321,18 @@ per entry, sorted, with no header, count or aggregate digest. A contract line is
 line is `operation <contract id> <name> <version> <availability>`; the `command` contract's
 operations are the executable commands. Registering, retiring or changing one entry therefore edits
 one line, so changes to entries that are not neighbours in sort order merge without a re-stamp,
-which a single manifest digest could not allow. The inventory is a value of the running application, evaluated where the `#/`
-module alias resolves: `src/app/__tests__/agentCampaignBaseline.spec.ts` compares the live inventory
-with the committed file and fails naming every added, removed and changed entry.
+which a single manifest digest could not allow. The inventory is a value of the running
+application, evaluated where the `#/` module alias resolves:
+`src/app/__tests__/agentCampaignBaseline.spec.ts` compares the live inventory with the committed
+file and fails naming every added, removed and changed entry, and fails on a missing or empty file.
 `pnpm test:run src/app/__tests__/agentCampaignBaseline.spec.ts --update` regenerates the file; it is
-the only writer. Under CI a missing file fails like a differing one; outside CI, Vitest writes a
-missing file. The manifest names the file rather than pinning its digest, so the runner never
+the only writer. The manifest names the file rather than pinning its digest, so the runner never
 evaluates the application.
 
 The runner writes one record per executed gate to `evidence/agent-campaign/records/<id>.json`. A
 record names the suite, its task, the command, the commit the run integrated, the SHA-256 of the
-capability inventory file's bytes, the fixture and environment digests the run observed, the closure it observed
-(each closure file with its digest, and one digest over that sorted list; null for a blocked run),
+capability inventory file's bytes, the fixture and environment digests the run observed, the
+closure it observed (each closure file with its digest, and one digest over that sorted list; null for a blocked run),
 its start time, duration, exit code, and outcome (`passed`, `failed`, or `blocked`). Records are run output, not source: they
 are not committed.
 
