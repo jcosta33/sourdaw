@@ -335,7 +335,7 @@ const PresetRail = ({
         return matchesCategory && matchesQuery;
     });
     return (
-        <Stack as="aside" gap={2} aria-label="Bacteria presets" className="bacteria-window min-w-0 p-2.5">
+        <Stack as="aside" id={pickerId} gap={2} aria-label="Bacteria presets" className="bacteria-window min-w-0 p-2.5">
             <SectionHeader
                 eyebrow="Presets"
                 title="Cultures"

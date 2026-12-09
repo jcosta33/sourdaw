@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bacteriaStore, DEFAULT_BACTERIA_STATE } from '../../../stores/bacteriaStore';
 import { BacteriaPanel } from '../BacteriaPanel';
@@ -30,7 +30,12 @@ describe('BacteriaPanel', () => {
     });
 
     it('opens and dismisses the preset picker while keeping search available', () => {
-        render(<BacteriaPanel deviceId="dev-1" />);
+        const ancestorKeyDown = vi.fn();
+        render(
+            <div onKeyDown={ancestorKeyDown}>
+                <BacteriaPanel deviceId="dev-1" />
+            </div>
+        );
         const search = screen.getByRole('searchbox', { name: 'Search Bacteria presets' });
         fireEvent.focus(search);
         expect(screen.getByRole('complementary', { name: 'Bacteria presets' })).toBeVisible();
@@ -41,8 +46,10 @@ describe('BacteriaPanel', () => {
         expect(screen.getByRole('button', { name: /Tube Crunch/ })).toBeVisible();
         fireEvent.keyDown(search, { key: 'Escape' });
         expect(search).toHaveValue('');
-        const secondEscape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-        expect(search.dispatchEvent(secondEscape)).toBe(true);
+        expect(ancestorKeyDown).not.toHaveBeenCalled();
+        fireEvent.keyDown(search, { key: 'Escape' });
+        expect(ancestorKeyDown).toHaveBeenCalledTimes(1);
+        expect(ancestorKeyDown.mock.calls[0]?.[0].key).toBe('Escape');
         expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
     });
 
