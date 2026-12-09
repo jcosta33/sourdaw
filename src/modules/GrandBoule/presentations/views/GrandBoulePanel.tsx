@@ -57,6 +57,7 @@ import { MidiCalibrationPanel } from '../components/MidiCalibrationPanel';
 import { MorphPanel } from '../components/MorphPanel';
 import { PerNoteEditor } from '../components/PerNoteEditor';
 import { GRAND_BOULE_PER_NOTE_AVAILABLE } from '../helpers/perNoteAvailability';
+import { scrollGrandBouleControls } from '../helpers/scrollGrandBouleControls';
 import { useGrandBouleRuntime } from '../hooks/useGrandBouleRuntime';
 
 const SectionCard = ({
@@ -368,6 +369,7 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                 role="region"
                 aria-label="Grand Boule controls"
                 tabIndex={0}
+                onKeyDown={scrollGrandBouleControls}
             >
                 <div className="grand-boule-window grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-2.5 py-1.5">
                     <Row wrap gap={1.5} role="group" aria-label="Grand Boule presets" className="min-w-0">
