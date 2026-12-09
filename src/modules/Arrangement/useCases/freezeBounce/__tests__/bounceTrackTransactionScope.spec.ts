@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
+
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -115,6 +119,8 @@ describe('bounceTrack storage transaction scope (issue #2544)', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         doc = {};
         trackMutations = [];
         configureAutomergeStoragePort({

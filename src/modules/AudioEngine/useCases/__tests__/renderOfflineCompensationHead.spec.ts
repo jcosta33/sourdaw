@@ -15,6 +15,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { LEGACY_MIDI_PROBABILITY_SEED, type MidiStoreState } from '#/modules/MIDI/stores';
 import { type TransportState } from '#/modules/Transport/stores';
@@ -24,6 +25,7 @@ import {
     type NativeGraphTransport,
     type RenderGraphOfflineInput,
 } from '../../repositories/nativeGraph/nativeGraphTransport';
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { externalLatencyRegistry } from '../latencyCompensation/compensation/externalLatencyRegistry';
 import { captureOfflineRenderInput } from '../offlineRender/captureOfflineRenderInput';
 import { renderOfflineInput } from '../offlineRender/renderOfflineInput';
@@ -364,6 +366,7 @@ const exportOptions = { durationBeats: REGION_SECONDS, sampleRate: SAMPLE_RATE, 
 describe('an export prints its latency compensation from the head', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         createdContextFrames.length = 0;
         vi.stubGlobal('AudioBuffer', SnapshotAudioBuffer);
         vi.stubGlobal('OfflineAudioContext', PrintingOfflineAudioContext);
