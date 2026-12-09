@@ -406,6 +406,7 @@ export const legacyLoopAnchorInverseByActionType: {
     elasticToggleMarkerLock: keepAction,
     elasticSetTool: keepAction,
     toggleNodeView: keepAction,
+    setClapAuxReturn: keepAction,
     setControlSurface: keepAction,
     addCvOutput: keepAction,
     removeCvOutput: keepAction,

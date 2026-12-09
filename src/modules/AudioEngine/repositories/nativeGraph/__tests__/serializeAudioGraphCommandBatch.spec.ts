@@ -73,6 +73,31 @@ describe('serializeAudioGraphCommandBatch', () => {
         expect(wire.commands[0]).not.toHaveProperty('write.value');
     });
 
+    it('keeps the hosted return endpoint on connection and only the command tag on release', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'connect-clap-aux-return',
+                    sourceTrackId: 'keys',
+                    busId: 'return',
+                    source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portId: 12 },
+                },
+                { kind: 'disconnect-clap-aux-return' },
+            ],
+        });
+
+        expect(wire.commands).toEqual([
+            {
+                kind: 'connect-clap-aux-return',
+                sourceTrackId: 'keys',
+                busId: 'return',
+                source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portId: 12 },
+            },
+            { kind: 'disconnect-clap-aux-return' },
+        ]);
+    });
+
     it('serializes every command kind onto the graph.rs wire spellings', () => {
         const buffer = fakeAudioBuffer(16);
         const batch: AudioGraphCommandBatch = {

@@ -189,6 +189,24 @@ pub struct DetectorInput<'a> {
     pub samples: &'a [f32],
 }
 
+/// An activated CLAP output addressed by the control side. Only a process
+/// claim on its exact runtime can report a stale activation, even if geometry
+/// has silenced mixing into the Bus.
+pub struct ClapAuxOutput<'a> {
+    pub layout: u64,
+    pub channel: usize,
+    pub mix_enabled: bool,
+    pub activation_invalidated: &'a mut bool,
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
+#[derive(Default)]
+pub struct PluginAudioPorts<'a> {
+    pub detector: Option<DetectorInput<'a>>,
+    pub auxiliary: Option<ClapAuxOutput<'a>>,
+}
+
 /// Trait for a plugin that can process audio on the real-time thread.
 pub trait NativePlugin: Any + Send {
     /// Process a block of stereo audio in-place.
@@ -219,16 +237,15 @@ pub trait NativePlugin: Any + Send {
         self.process_audio(left, right, num_samples);
     }
 
-    /// The hosted detector route is optional. Slots that only handle programme
-    /// retain their established process entry point.
-    fn process_with_detector(
+    /// The optional hosted ports travel with the one programme process call.
+    fn process_with_ports(
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
         num_samples: usize,
         midi_events: &[MidiNoteEvent],
         transport: &TransportState,
-        _detector: Option<DetectorInput<'_>>,
+        _ports: PluginAudioPorts<'_>,
     ) {
         self.process_with_events(left, right, num_samples, midi_events, transport);
     }

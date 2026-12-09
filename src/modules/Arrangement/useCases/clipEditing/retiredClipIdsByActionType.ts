@@ -395,6 +395,7 @@ const retiredClipIdsByActionType: {
     elasticToggleMarkerLock: retiresNoClip,
     elasticSetTool: retiresNoClip,
     toggleNodeView: retiresNoClip,
+    setClapAuxReturn: retiresNoClip,
     setControlSurface: retiresNoClip,
     addCvOutput: retiresNoClip,
     removeCvOutput: retiresNoClip,

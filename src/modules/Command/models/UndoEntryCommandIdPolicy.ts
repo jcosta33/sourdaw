@@ -376,6 +376,7 @@ export const undoEntryStoresCommandIdByActionType: { readonly [Type in AppAction
     elasticToggleMarkerLock: false,
     elasticSetTool: false,
     toggleNodeView: false,
+    setClapAuxReturn: false,
     setControlSurface: false,
     addCvOutput: false,
     removeCvOutput: false,

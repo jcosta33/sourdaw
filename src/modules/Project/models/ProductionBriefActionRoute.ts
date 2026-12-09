@@ -381,6 +381,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     elasticToggleMarkerLock: 'content',
     elasticSetTool: 'content',
     toggleNodeView: 'content',
+    setClapAuxReturn: 'content',
     setControlSurface: 'content',
     addCvOutput: 'content',
     removeCvOutput: 'content',

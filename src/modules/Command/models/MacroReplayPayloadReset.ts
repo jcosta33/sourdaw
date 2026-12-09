@@ -447,6 +447,7 @@ export const macroReplayPayloadResetByActionType: {
     elasticToggleMarkerLock: keepRecordedPayload,
     elasticSetTool: keepRecordedPayload,
     toggleNodeView: keepRecordedPayload,
+    setClapAuxReturn: keepRecordedPayload,
     setControlSurface: keepRecordedPayload,
     addCvOutput: keepRecordedPayload,
     removeCvOutput: keepRecordedPayload,

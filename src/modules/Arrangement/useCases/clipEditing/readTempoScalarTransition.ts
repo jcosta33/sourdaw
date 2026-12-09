@@ -396,6 +396,7 @@ const tempoScalarTransitionByActionType: {
     elasticToggleMarkerLock: notATempoAction,
     elasticSetTool: notATempoAction,
     toggleNodeView: notATempoAction,
+    setClapAuxReturn: notATempoAction,
     setControlSurface: notATempoAction,
     addCvOutput: notATempoAction,
     removeCvOutput: notATempoAction,

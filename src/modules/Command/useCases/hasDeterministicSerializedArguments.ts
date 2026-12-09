@@ -396,6 +396,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     elasticToggleMarkerLock: anyArguments,
     elasticSetTool: anyArguments,
     toggleNodeView: anyArguments,
+    setClapAuxReturn: anyArguments,
     setControlSurface: anyArguments,
     addCvOutput: anyArguments,
     removeCvOutput: anyArguments,

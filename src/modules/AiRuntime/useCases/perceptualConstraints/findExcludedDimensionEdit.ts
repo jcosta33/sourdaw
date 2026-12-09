@@ -557,6 +557,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     elasticToggleMarkerLock: readEffectDeclaredEdits,
     elasticSetTool: readEffectDeclaredEdits,
     toggleNodeView: readEffectDeclaredEdits,
+    setClapAuxReturn: readEffectDeclaredEdits,
     setControlSurface: readEffectDeclaredEdits,
     addCvOutput: readEffectDeclaredEdits,
     removeCvOutput: readEffectDeclaredEdits,

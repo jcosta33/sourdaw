@@ -560,6 +560,7 @@ export const grooveTemplateProjectorByActionType: {
     elasticToggleMarkerLock: leaveGrooveTemplateStateUnchanged,
     elasticSetTool: leaveGrooveTemplateStateUnchanged,
     toggleNodeView: leaveGrooveTemplateStateUnchanged,
+    setClapAuxReturn: leaveGrooveTemplateStateUnchanged,
     setControlSurface: leaveGrooveTemplateStateUnchanged,
     addCvOutput: leaveGrooveTemplateStateUnchanged,
     removeCvOutput: leaveGrooveTemplateStateUnchanged,

@@ -818,7 +818,7 @@ vi.mock('#/modules/PunchRecording/useCases', () => ({
 }));
 
 vi.mock('#/modules/Routing/useCases', () => ({
-    getNodeViewHandlers: sentinelHandlers('NodeView'),
+    getRoutingHandlers: sentinelHandlers('NodeView'),
 }));
 
 vi.mock('#/modules/SampleLibrary/useCases', () => ({

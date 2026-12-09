@@ -578,6 +578,7 @@ export const trackProjectionByActionType: {
     elasticToggleMarkerLock: keepTrack,
     elasticSetTool: keepTrack,
     toggleNodeView: keepTrack,
+    setClapAuxReturn: keepTrack,
     setControlSurface: keepTrack,
     addCvOutput: keepTrack,
     removeCvOutput: keepTrack,

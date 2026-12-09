@@ -384,6 +384,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     elasticToggleMarkerLock: 'none',
     elasticSetTool: 'none',
     toggleNodeView: 'none',
+    setClapAuxReturn: 'none',
     setControlSurface: 'none',
     addCvOutput: 'none',
     removeCvOutput: 'none',

@@ -381,6 +381,7 @@ export const productionBriefRefusalByActionType: { readonly [Type in AppActionTy
     elasticToggleMarkerLock: 'none',
     elasticSetTool: 'none',
     toggleNodeView: 'none',
+    setClapAuxReturn: 'none',
     setControlSurface: 'none',
     addCvOutput: 'none',
     removeCvOutput: 'none',

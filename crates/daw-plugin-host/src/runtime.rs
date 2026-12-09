@@ -14,10 +14,11 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapDetectorBinding, EditorWindowAsks,
-    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedDetectorBinding,
-    HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequestNotifier,
-    ProcessingGate, ServiceChange, SharedEditorWindow, Vst3LiveAudioPortId,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutput, ClapAuxOutputBinding,
+    ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
+    HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
+    Vst3LiveAudioPortId,
 };
 use crate::vst3_wrapper::{PreparedVst3Detector, Vst3Wrapper};
 use std::ffi::c_void;
@@ -57,6 +58,14 @@ impl HostedRuntime {
             Self::Vst3(_) => None,
         }
     }
+    /// Control-side scratch address for a named stereo CLAP auxiliary output.
+    pub fn resolve_clap_aux_output(&self, port_id: u32) -> Option<ClapAuxOutputBinding> {
+        match self {
+            Self::Clap(plugin) => plugin.resolve_aux_output(port_id),
+            Self::Vst3(_) => None,
+        }
+    }
+
     pub fn prepare_vst3_detector_input(
         &mut self,
         identity: Vst3LiveAudioPortId,
@@ -297,6 +306,34 @@ impl HostedPluginRuntime for HostedRuntime {
                 midi_events,
                 parameter_updates,
                 detector,
+            ),
+        }
+    }
+
+    fn process_with_clap_aux_output(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        auxiliary: ClapAuxOutput<'_>,
+    ) {
+        match self {
+            Self::Clap(plugin) => plugin.process_with_aux_output(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+                auxiliary,
+            ),
+            Self::Vst3(plugin) => plugin.process_with_midi_and_parameters(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
             ),
         }
     }

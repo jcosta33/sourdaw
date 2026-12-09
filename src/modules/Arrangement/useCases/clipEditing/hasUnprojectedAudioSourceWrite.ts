@@ -436,6 +436,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     elasticToggleMarkerLock: noUnprojectedWrite,
     elasticSetTool: noUnprojectedWrite,
     toggleNodeView: noUnprojectedWrite,
+    setClapAuxReturn: noUnprojectedWrite,
     setControlSurface: noUnprojectedWrite,
     addCvOutput: noUnprojectedWrite,
     removeCvOutput: noUnprojectedWrite,

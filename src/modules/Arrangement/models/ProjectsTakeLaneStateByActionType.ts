@@ -376,6 +376,7 @@ export const projectsTakeLaneStateByActionType: { readonly [Type in AppActionTyp
     elasticToggleMarkerLock: false,
     elasticSetTool: false,
     toggleNodeView: false,
+    setClapAuxReturn: false,
     setControlSurface: false,
     addCvOutput: false,
     removeCvOutput: false,

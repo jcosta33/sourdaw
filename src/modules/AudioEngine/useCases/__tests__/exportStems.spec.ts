@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
 import { createAppError } from '#/infra/errors/createAppError';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import {
     projectPpqEndpoints,
     restoreTimelineMapSnapshot,
@@ -14,9 +15,11 @@ import { exportStems } from '../exportStems';
 import { clearAllReportedLatency } from '../latencyCompensation/compensation/externalLatencyRegistry';
 import { reportLatency } from '../latencyCompensation/compensation/reportLatency';
 import { acquireRenderLock } from '../offlineRender/acquireRenderLock';
+import { captureOfflineRenderInput } from '../offlineRender/captureOfflineRenderInput';
 import { cancelExport } from '../offlineRender/exportCancellation';
 import { exportCancellationState } from '../offlineRender/exportCancellationState';
 import { isExportActive } from '../offlineRender/isExportActive';
+import { type OfflineRenderProjectSource } from '../offlineRender/OfflineRenderSource';
 
 import type { BuildDeviceChainContext, BuildDeviceChainOutput } from '../buildDeviceChain';
 
@@ -52,6 +55,7 @@ const offlineRenderMocks = vi.hoisted(() => ({
     resolveRenderContext: vi.fn(),
     scheduleTrackClips: vi.fn(),
     sidechainStore: { value: { routes: [] as Array<Record<string, unknown>> } },
+    clapAuxReturnStore: { value: { route: null as import('#/modules/Routing/events').ClapAuxReturn | null } },
     connectOfflineSidechainRoutes: vi.fn(),
     prepareOfflineSidechainCompressor: vi.fn(() => Promise.resolve()),
     getSidechainKeyDelay: vi.fn(() => 0),
@@ -145,7 +149,9 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 }));
 
 vi.mock('#/modules/Routing/stores', () => ({
+    readClapAuxReturnWitness: vi.fn(() => undefined),
     sidechainStore: offlineRenderMocks.sidechainStore,
+    clapAuxReturnStore: offlineRenderMocks.clapAuxReturnStore,
 }));
 
 vi.mock('../../repositories/offlineRouting/connectOfflineSidechainRoutes', () => ({
@@ -252,6 +258,54 @@ function createFakeStemContext(finishOnResume = true): FakeStemContext {
     };
 }
 
+const clapAuxReturn = {
+    busId: 'receiving-bus',
+    sourceTrackId: 'keys',
+    deviceId: 'generator',
+    pluginId: 'clap',
+    direction: 'output',
+    portId: 12,
+} as const;
+
+function clapAuxExportTracks() {
+    return {
+        source: {
+            ...createTrack({ id: clapAuxReturn.sourceTrackId, name: 'Keys', kind: 'midi', withoutDefaultDevice: true }),
+            devices: [
+                {
+                    id: clapAuxReturn.deviceId,
+                    name: 'CLAP instrument',
+                    type: 'external-plugin',
+                    parameterValues: {},
+                    bypassed: false,
+                    externalPluginId: clapAuxReturn.pluginId,
+                },
+            ],
+        },
+        bus: createTrack({ id: clapAuxReturn.busId, name: 'Return', kind: 'bus' }),
+        ordinary: createTrack({ id: 'backing', name: 'Backing', kind: 'audio' }),
+    };
+}
+
+function capturedClapAuxProject(tracks: Track[]): OfflineRenderProjectSource {
+    return {
+        tracks: { tracks, selectedTrackId: null },
+        midi: null,
+        transport: null,
+        tempoMap: null,
+        timeSignatureMap: null,
+        automationLanes: [],
+        takeLanes: null,
+        gainEnvelopes: {},
+        sidechainRoutes: [],
+        vcaGroups: [],
+        grooveTemplates: null,
+        chordTrack: null,
+        yeastProcessorsByDevice: {},
+        clapAuxReturn,
+    };
+}
+
 describe('exportStems', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -280,6 +334,88 @@ describe('exportStems', () => {
                 durationSeconds: endPpq - startPpq,
             }),
         });
+    });
+
+    it('refuses stems with both live auxiliary return endpoints', async () => {
+        const { source, bus, ordinary } = clapAuxExportTracks();
+        offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext([source, bus, ordinary]));
+        offlineRenderMocks.clapAuxReturnStore.value.route = clapAuxReturn;
+        try {
+            await expect(exportStems(4)).rejects.toThrow('Audio export cannot include the CLAP auxiliary return');
+        } finally {
+            offlineRenderMocks.clapAuxReturnStore.value.route = null;
+        }
+    });
+
+    it('refuses mixdown when the selected captured project has both endpoints and the live project has no return', async () => {
+        const { source, bus, ordinary } = clapAuxExportTracks();
+        const { resolveRenderContext } = await vi.importActual<typeof import('../offlineRender/resolveRenderContext')>(
+            '../offlineRender/resolveRenderContext'
+        );
+        offlineRenderMocks.resolveRenderContext.mockImplementationOnce(resolveRenderContext);
+
+        expect(() =>
+            captureOfflineRenderInput(
+                { durationBeats: 4 },
+                {
+                    project: capturedClapAuxProject([source, bus, ordinary]),
+                }
+            )
+        ).toThrow('Audio export cannot include the CLAP auxiliary return');
+    });
+
+    it.each(['Bus', 'source device'] as const)(
+        'captures the ordinary mix after the saved return loses its %s',
+        async (missing) => {
+            const { source, bus, ordinary } = clapAuxExportTracks();
+            const tracks = missing === 'Bus' ? [source, ordinary] : [{ ...source, devices: [] }, bus, ordinary];
+            const { resolveRenderContext } = await vi.importActual<
+                typeof import('../offlineRender/resolveRenderContext')
+            >('../offlineRender/resolveRenderContext');
+            // The current project has the complete edge. It must not override the captured project.
+            trackStore.set({ tracks: [source, bus, ordinary], selectedTrackId: null });
+            offlineRenderMocks.clapAuxReturnStore.value.route = clapAuxReturn;
+            offlineRenderMocks.resolveRenderContext.mockImplementationOnce(resolveRenderContext);
+            try {
+                const captured = captureOfflineRenderInput(
+                    { durationBeats: 4 },
+                    { project: capturedClapAuxProject(tracks) }
+                );
+                expect(captured.renderContext.tracks?.tracks).toEqual(tracks);
+            } finally {
+                trackStore.set(null);
+                offlineRenderMocks.clapAuxReturnStore.value.route = null;
+            }
+        }
+    );
+
+    it('renders the ordinary stems while their saved auxiliary return has no receiving Bus', async () => {
+        const { source, ordinary } = clapAuxExportTracks();
+        offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext([source, ordinary]));
+        offlineRenderMocks.createOfflineTrackStrip.mockResolvedValue({
+            inputNode: {},
+            faderNode: {},
+            panNode: {},
+            outputNode: { connect: vi.fn() },
+            deviceEntries: [],
+        });
+        offlineRenderMocks.renderWithTimeout.mockResolvedValue({ id: 'stem' });
+        vi.stubGlobal(
+            'OfflineAudioContext',
+            vi.fn(function OfflineContext() {
+                return { destination: {} };
+            })
+        );
+        offlineRenderMocks.clapAuxReturnStore.value.route = clapAuxReturn;
+        try {
+            const stems = await exportStems(4);
+            expect([...stems.keys()].sort()).toEqual([ordinary.id, source.id].sort());
+            expect(offlineRenderMocks.createOfflineTrackStrip).toHaveBeenCalledTimes(2);
+            expect(offlineRenderMocks.clapAuxReturnStore.value.route).toEqual(clapAuxReturn);
+        } finally {
+            offlineRenderMocks.clapAuxReturnStore.value.route = null;
+            vi.unstubAllGlobals();
+        }
     });
 
     it('returns empty map when track or midi state is missing', async () => {

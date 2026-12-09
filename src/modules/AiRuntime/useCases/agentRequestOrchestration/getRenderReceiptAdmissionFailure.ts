@@ -391,6 +391,7 @@ const renderReceiptGateByActionType: GateLookup = {
     elasticToggleMarkerLock: notRenderReceiptGated,
     elasticSetTool: notRenderReceiptGated,
     toggleNodeView: notRenderReceiptGated,
+    setClapAuxReturn: notRenderReceiptGated,
     setControlSurface: notRenderReceiptGated,
     addCvOutput: notRenderReceiptGated,
     removeCvOutput: notRenderReceiptGated,

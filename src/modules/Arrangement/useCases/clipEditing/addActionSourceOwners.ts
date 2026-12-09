@@ -552,6 +552,7 @@ const addActionSourceOwnersByActionType: {
     elasticToggleMarkerLock: addNoOwners,
     elasticSetTool: addNoOwners,
     toggleNodeView: addNoOwners,
+    setClapAuxReturn: addNoOwners,
     setControlSurface: addNoOwners,
     addCvOutput: addNoOwners,
     removeCvOutput: addNoOwners,

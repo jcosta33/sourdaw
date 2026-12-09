@@ -214,6 +214,12 @@ pub(crate) enum GraphRefusal {
     TimelineOwnedElsewhere,
     TimelineLeaseRequired,
 
+    ClapAuxEndpoint,
+    ClapAuxUnavailable,
+    ClapAuxRequiresStopped,
+    ClapAuxStandalone,
+    ClapAuxOffline,
+
     DetectorEndpoint,
     DetectorStale,
     DetectorPort,
@@ -660,6 +666,11 @@ impl fmt::Display for GraphRefusal {
                 f.write_str("Graph batch requires a timeline material lease")
             }
 
+            Self::ClapAuxEndpoint => f.write_str("The CLAP instrument or receiving Bus is absent from the native graph"),
+            Self::ClapAuxUnavailable => f.write_str("The selected CLAP auxiliary output is stale or unavailable. Select a current stereo output"),
+            Self::ClapAuxRequiresStopped => f.write_str("CLAP auxiliary returns require a settled stopped transport"),
+            Self::ClapAuxStandalone => f.write_str("A CLAP auxiliary return must be changed after the native topology has settled"),
+            Self::ClapAuxOffline => f.write_str("Offline rendering does not support CLAP auxiliary returns"),
             Self::DetectorEndpoint => f.write_str("Hosted detector source, strip or live effect is absent"),
             Self::DetectorStale => f.write_str("Hosted detector endpoint generation or identity is stale"),
             Self::DetectorPort => f.write_str("Hosted detector needs a unique mono auxiliary input on a stereo effect"),

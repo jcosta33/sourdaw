@@ -409,6 +409,7 @@ export const deviceChainProjectorByActionType: {
     elasticToggleMarkerLock: null,
     elasticSetTool: null,
     toggleNodeView: null,
+    setClapAuxReturn: null,
     setControlSurface: null,
     addCvOutput: null,
     removeCvOutput: null,

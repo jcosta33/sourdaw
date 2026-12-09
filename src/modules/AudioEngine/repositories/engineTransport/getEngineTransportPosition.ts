@@ -233,6 +233,10 @@ function readGraphObservation(payload: Record<string, unknown>, position: Engine
     if (incarnation !== undefined) {
         position.engineIncarnation = incarnation;
     }
+    const readiness = payload.clapAuxReturnReadiness;
+    if (readiness === 'ready' || readiness === 'needs-latency-alignment' || readiness === 'activation-invalidated') {
+        position.clapAuxReturnReadiness = readiness;
+    }
     if (typeof payload.inputMonitorReady === 'boolean') {
         position.inputMonitorReady = payload.inputMonitorReady;
     }

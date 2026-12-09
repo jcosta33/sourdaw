@@ -520,6 +520,7 @@ const projectTakeLaneOwnersByActionType: {
     elasticToggleMarkerLock: keepOwners,
     elasticSetTool: keepOwners,
     toggleNodeView: keepOwners,
+    setClapAuxReturn: keepOwners,
     setControlSurface: keepOwners,
     addCvOutput: keepOwners,
     removeCvOutput: keepOwners,

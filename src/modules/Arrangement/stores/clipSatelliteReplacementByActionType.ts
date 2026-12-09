@@ -385,6 +385,7 @@ export const clipSatelliteReplacementByActionType: {
     elasticToggleMarkerLock: noReplacements,
     elasticSetTool: noReplacements,
     toggleNodeView: noReplacements,
+    setClapAuxReturn: noReplacements,
     setControlSurface: noReplacements,
     addCvOutput: noReplacements,
     removeCvOutput: noReplacements,

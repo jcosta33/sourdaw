@@ -428,6 +428,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     elasticToggleMarkerLock: ruleDrivenArguments,
     elasticSetTool: ruleDrivenArguments,
     toggleNodeView: ruleDrivenArguments,
+    setClapAuxReturn: ruleDrivenArguments,
     setControlSurface: ruleDrivenArguments,
     addCvOutput: ruleDrivenArguments,
     removeCvOutput: ruleDrivenArguments,

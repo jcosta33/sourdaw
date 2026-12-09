@@ -389,6 +389,7 @@ export const rangeOverlapByActionType: {
     elasticToggleMarkerLock: rangeOverlapRules.none,
     elasticSetTool: rangeOverlapRules.none,
     toggleNodeView: rangeOverlapRules.none,
+    setClapAuxReturn: rangeOverlapRules.none,
     setControlSurface: rangeOverlapRules.none,
     addCvOutput: rangeOverlapRules.none,
     removeCvOutput: rangeOverlapRules.none,
