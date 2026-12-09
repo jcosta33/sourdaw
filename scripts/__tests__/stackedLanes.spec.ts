@@ -218,12 +218,25 @@ type Recorder = {
 function timingRecorder(): Recorder {
     const origin = process.hrtime.bigint();
     let ordinal = 0;
-    const emit = (message: string) => {
+    let descriptor: 1 | 2 | undefined = 2;
+    const tryWrite = (fd: 1 | 2, message: string): boolean => {
         try {
-            writeSync(2, `[stack-fixture] ${message}\n`);
+            writeSync(fd, message);
+            return true;
         } catch {
-            // Diagnostics must not change the test outcome.
+            return false;
         }
+    };
+    const emit = (message: string) => {
+        if (descriptor === undefined) return;
+        const record = `[stack-fixture] ${message}\n`;
+        if (tryWrite(descriptor, record)) return;
+        if (descriptor === 2) {
+            descriptor = 1;
+            if (tryWrite(1, '[stack-fixture-recorder] stderr unavailable, using stdout\n') && tryWrite(1, record))
+                return;
+        }
+        descriptor = undefined;
     };
     const offset = (time: bigint) => Number(time - origin) / 1e6;
     return {
