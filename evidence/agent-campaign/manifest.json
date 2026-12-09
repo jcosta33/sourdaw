@@ -162,7 +162,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/versionedCommandContract.spec.ts",
-                    "digest": "43df17ba7cd4c55d71801a1cb63620dd0107521954968eb4a72fb2346c4f4a35"
+                    "digest": "bceb4d5876aaeed59bb1879d926478b3cdd3d469c8747443ace46fc9475ace2e"
                 }
             ]
         },
