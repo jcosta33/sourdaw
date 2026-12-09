@@ -82,7 +82,9 @@ function assertStereoReplay(
             right: Math.round(right * 100) / 100,
         }))
     ).toEqual(expected.markers.map((marker) => ({ ...marker, frames: 2048 })));
-    const [before, first, second] = replay.input;
+    const before = replay.input.at(0);
+    const first = replay.input.at(1);
+    const second = replay.input.at(2);
     expect(replay.input).toHaveLength(3);
     if (!before || !first || !second) {
         throw new Error('Missing actual recorder-inlet markers');
@@ -103,7 +105,8 @@ function assertStereoReplay(
         expect(Math.sign(marker.right)).toBe(Math.sign(input.right));
         expect(marker.left / marker.right).toBeCloseTo(input.left / input.right, 3);
     }
-    const [firstPass, , secondPass] = replay.output;
+    const firstPass = replay.output.at(0);
+    const secondPass = replay.output.at(2);
     if (!firstPass || !secondPass) {
         throw new Error('Missing the rendered first and second repetitions');
     }

@@ -232,12 +232,16 @@ function requestFinish(pass: FirstPass, end: CaptureEnd | undefined): void {
     pass.capture.stop();
 }
 
+function resolveFixedEnd(fixed: FixedEnd, sampleZeroContextFrame: number): CaptureEnd {
+    if (fixed.kind === 'absolute') {
+        return fixed.end;
+    }
+    return { frame: sampleZeroContextFrame + fixed.frames, lengthBeats: fixed.lengthBeats };
+}
+
 function finishAtFixedEnd(pass: FirstPass, fixed: FixedEnd, firstFrame: FirstFrame): void {
     const { sampleRate, sampleZeroContextFrame } = firstFrame;
-    const end =
-        fixed.kind === 'absolute'
-            ? fixed.end
-            : { frame: sampleZeroContextFrame + fixed.frames, lengthBeats: fixed.lengthBeats };
+    const end = resolveFixedEnd(fixed, sampleZeroContextFrame);
     if (
         sampleRate !== pass.timing.context.sampleRate ||
         !Number.isSafeInteger(sampleZeroContextFrame) ||

@@ -44,9 +44,10 @@ export async function attachFixedCaptureProbe(page: Page): Promise<void> {
                             return null;
                         }
                         const result = readRecordingPublication(control);
-                        return result.status === 'stable' && result.sampleZeroContextFrame !== null
-                            ? { start: result.sampleZeroContextFrame, samples: result.sampleCount }
-                            : null;
+                        if (result.status !== 'stable' || result.sampleZeroContextFrame === null) {
+                            return null;
+                        }
+                        return { start: result.sampleZeroContextFrame, samples: result.sampleCount };
                     },
                 };
                 captures.push(capture);
@@ -75,10 +76,11 @@ export async function attachFixedCaptureProbe(page: Page): Promise<void> {
     });
 
     await page.evaluate(() => {
-        const capture = (window as FixedPassWindow).__fixedCapture;
-        if (!capture) {
+        const witness = (window as FixedPassWindow).__fixedCapture;
+        if (!witness) {
             throw new Error('The test capture observer is unavailable');
         }
+        const capture = witness;
         const RealWorker = window.Worker;
         window.Worker = class extends RealWorker {
             constructor(url: string | URL, options?: WorkerOptions) {
@@ -260,7 +262,7 @@ export async function readFixedReplay(
                 const left = pcm.at(index);
                 const right = pcm.at(index + 1);
                 if (stamps[slot + 1] !== frame + 1 || left === undefined || right === undefined) {
-                    throw new Error('Missing stereo PCM at render frame ' + String(frame));
+                    throw new Error(`Missing stereo PCM at render frame ${frame}`);
                 }
                 if (Math.abs(left) < 0.001 && Math.abs(right) < 0.001) {
                     span = undefined;
