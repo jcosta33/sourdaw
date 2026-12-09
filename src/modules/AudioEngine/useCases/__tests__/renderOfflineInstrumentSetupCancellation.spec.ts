@@ -33,9 +33,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/Routing/stores', () => ({
+    clapAuxReturnKey: () => 'null',
     sidechainStore: mocks.sidechainStore,
     getClapAuxReturns: () => [],
     readPersistedClapAuxReturn: () => undefined,
+    readClapAuxReturn: () => null,
     readClapAuxReturnWitness: vi.fn(() => undefined),
 }));
 vi.mock('../offlineRender/resolveRenderContext', () => ({ resolveRenderContext: mocks.resolveRenderContext }));

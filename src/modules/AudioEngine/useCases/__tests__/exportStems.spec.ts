@@ -149,6 +149,11 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 }));
 
 vi.mock('#/modules/Routing/stores', () => ({
+    clapAuxReturnKey: () => 'null',
+    readClapAuxReturn: (busId: string) => {
+        const route = offlineRenderMocks.clapAuxReturnStore.value.route;
+        return route?.busId === busId ? route : null;
+    },
     readClapAuxReturnWitness: vi.fn(() => undefined),
     sidechainStore: offlineRenderMocks.sidechainStore,
     getClapAuxReturns: () => {
