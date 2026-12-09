@@ -2057,7 +2057,9 @@ pub(crate) struct EngineReleaseResult {
 impl GraphRegistry {
     #[cfg(test)]
     pub(crate) fn bus_native_id(&self, id: &str) -> Option<usize> {
-        self.strips.get(id).map(|strip| strip.native_id)
+        self.strips
+            .get(id)
+            .and_then(|strip| (strip.kind == StripKind::Bus).then_some(strip.native_id))
     }
 
     /// Control-side only. Clones and topology replacements keep this namespace;

@@ -1731,7 +1731,7 @@ pub struct TimelineBus {
 
 impl TimelineBus {
     #[cfg(feature = "command-capture-fixture")]
-    pub fn fixture_input(&self, frames: usize) -> (&[f32], &[f32]) {
+    pub(crate) fn fixture_input(&self, frames: usize) -> (&[f32], &[f32]) {
         (&self.input_left[..frames], &self.input_right[..frames])
     }
 

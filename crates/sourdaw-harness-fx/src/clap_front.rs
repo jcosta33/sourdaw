@@ -1,4 +1,4 @@
-//! The CLAP front end: `clap_entry`, a factory with eleven classes, and the
+//! The CLAP front end: `clap_entry`, a fixture factory, and the
 //! extensions the host's process-mode path reads.
 //!
 //! The second class differs only in its `clap.render` answer: it declares a

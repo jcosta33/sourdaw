@@ -2174,6 +2174,9 @@ impl CaptureLifecycleDriver {
     }
 
     pub fn bus_input(&self, id: usize, frames: usize) -> Option<(&[f32], &[f32])> {
+        if frames == 0 || frames > MAX_CALLBACK_FRAMES {
+            return None;
+        }
         self.renderer
             .as_ref()?
             .scheduler
