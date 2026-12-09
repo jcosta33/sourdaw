@@ -4,6 +4,8 @@ import { lstat, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { devNull, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
+import { PACKAGED_RUNTIME_VERSION_FIELD } from '../electron/packagedRuntimeVersion.ts';
+
 import { MAX_JSON_BYTES, checkReleaseAssetLimit, hashChunks, readCandidateFile } from './desktopReleaseFile.ts';
 import {
     MACOS_ELECTRON_FFMPEG_PATH,
@@ -16,6 +18,7 @@ import { parseJsonWithUniqueKeys } from './strictJson.ts';
 const MANIFEST = 'desktop-release-assets.json';
 const SOURCE_REVISION = /^[0-9a-f]{40}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
+const RUNTIME_VERSION = new RegExp(`^${PACKAGED_RUNTIME_VERSION_FIELD}$`, 'u');
 const RENDERER_URL = 'app://sourdaw/';
 const FFMPEG_PATHS = {
     darwin: MACOS_ELECTRON_FFMPEG_PATH,
@@ -180,6 +183,8 @@ function checkSmokeObservations(
 }
 
 type RuntimeContract = {
+    electronVersion: string;
+    nodeVersion: string;
     revision: string;
     ffmpeg: { revision: string };
     licenseSha256: string;
@@ -188,7 +193,7 @@ type RuntimeContract = {
 
 function readRuntimeContract(source: string): RuntimeContract {
     const value = parseJsonWithUniqueKeys<unknown>(source, 'pinned Electron runtime contract');
-    if (!isRecord(value) || !isRecord(value.ffmpeg) || !Array.isArray(value.targets)) {
+    if (!isRecord(value) || !isRecord(value.node) || !isRecord(value.ffmpeg) || !Array.isArray(value.targets)) {
         fail('strict provenance: invalid pinned runtime contract');
     }
     const targets = value.targets.map((entry) => {
@@ -202,6 +207,14 @@ function readRuntimeContract(source: string): RuntimeContract {
         }
         return { platform: entry.platform, arch: entry.arch, noticesSha256: entry.noticesSha256 };
     });
+    const nodeVersion = typeof value.node.version === 'string' ? value.node.version.replace(/^v/u, '') : '';
+    if (
+        typeof value.version !== 'string' ||
+        !RUNTIME_VERSION.test(value.version) ||
+        !RUNTIME_VERSION.test(nodeVersion)
+    ) {
+        fail('strict provenance: invalid pinned Node or Electron version');
+    }
     if (
         typeof value.revision !== 'string' ||
         typeof value.ffmpeg.revision !== 'string' ||
@@ -210,11 +223,47 @@ function readRuntimeContract(source: string): RuntimeContract {
         fail('strict provenance: invalid pinned runtime revisions and digests');
     }
     return {
+        electronVersion: value.version,
+        nodeVersion,
         revision: value.revision,
         ffmpeg: { revision: value.ffmpeg.revision },
         licenseSha256: value.licenseSha256,
         targets,
     };
+}
+
+function checkRuntimeObservation(
+    value: unknown,
+    asset: DesktopAsset,
+    revision: string,
+    expected: RuntimeContract,
+    label: string
+): void {
+    if (
+        !isRecord(value) ||
+        Object.keys(value).length !== 8 ||
+        value.channel !== 'stdout' ||
+        typeof value.node !== 'string' ||
+        !RUNTIME_VERSION.test(value.node) ||
+        typeof value.electron !== 'string' ||
+        !RUNTIME_VERSION.test(value.electron)
+    ) {
+        fail(`${label}: expected exactly one valid packaged runtime version observation from stdout`);
+    }
+    if (
+        value.artifactSha256 !== asset.sha256 ||
+        value.head !== revision ||
+        value.platform !== asset.target.platform ||
+        value.arch !== asset.target.arch ||
+        value.launchMethod !== asset.target.launchMethod
+    ) {
+        fail(`${label}: packaged runtime version observation has the wrong artifact or launch binding`);
+    }
+    if (value.node !== expected.nodeVersion || value.electron !== expected.electronVersion) {
+        fail(
+            `${label}: packaged runtime version observation does not match pinned Node ${expected.nodeVersion} and Electron ${expected.electronVersion}`
+        );
+    }
 }
 
 function validateRuntimeProvenance(
@@ -458,12 +507,9 @@ async function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: str
     }
     checkSmokeObservations(receipt, target.platform, label);
     if (strict) {
-        validateRuntimeProvenance(
-            receipt.runtimeProvenance,
-            await expectedRuntime(revision, target.platform, target.arch),
-            FFMPEG_PATHS[target.platform],
-            label
-        );
+        const expected = await expectedRuntime(revision, target.platform, target.arch);
+        checkRuntimeObservation(receipt.runtimeObservation, asset, revision, expected.contract, label);
+        validateRuntimeProvenance(receipt.runtimeProvenance, expected, FFMPEG_PATHS[target.platform], label);
     }
 }
 
@@ -545,7 +591,7 @@ async function main(args: readonly string[]): Promise<void> {
         }
     }
     process.stdout.write(
-        `Verified four desktop asset digests and smoke receipts for ${version} at ${revision}${strict ? ', including installed runtime provenance' : ''}\n`
+        `Verified four desktop asset digests and smoke receipts for ${version} at ${revision}${strict ? ', including installed runtime provenance and observed Node and Electron versions' : ''}\n`
     );
 }
 
