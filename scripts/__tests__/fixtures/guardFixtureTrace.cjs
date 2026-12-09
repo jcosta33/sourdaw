@@ -6,8 +6,14 @@ function mark(directory, stage) {
         const temporary = join(directory, `${stage}.tmp`);
         writeFileSync(temporary, String(Date.now()), { flag: 'wx', mode: 0o600 });
         renameSync(temporary, join(directory, stage));
+        return true;
     } catch {
-        // Diagnostics must not change fixture admission or lifecycle.
+        try {
+            writeFileSync(join(directory, 'trace-write-error'), String(Date.now()), { flag: 'wx', mode: 0o600 });
+        } catch {
+            return false;
+        }
+        return false;
     }
 }
 

@@ -137,8 +137,14 @@ function isAlive(pid: number): boolean {
     }
 }
 
-async function waitUntil(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
+async function waitUntil(
+    predicate: () => boolean,
+    timeoutMs = 10_000,
+    onStart?: (startedAt: number) => void
+): Promise<void> {
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutMs;
+    onStart?.(startedAt);
     while (!predicate()) {
         if (Date.now() >= deadline) {
             throw new Error('storage fixture condition timed out');
@@ -1343,7 +1349,16 @@ setInterval(() => {}, 1000);
                 'mark("parent-entry");',
                 'if (!fs.existsSync(lifetime)) process.exit(0);',
                 'fs.writeFileSync(rootMarker, String(process.pid));',
-                'setTimeout(() => { if (!fs.existsSync(lifetime)) return; try { const child = require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter], { detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } }); child.on("spawn", () => mark("descendant-spawned")); child.on("error", () => mark("descendant-spawn-error")); child.unref(); } catch { mark("descendant-spawn-error"); } }, 2_000);',
+                'setTimeout(() => {',
+                'if (!fs.existsSync(lifetime)) return;',
+                'try {',
+                'const child = require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter],',
+                '{ detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } });',
+                'child.on("spawn", () => mark("descendant-spawned"));',
+                'child.on("error", () => mark("descendant-spawn-error"));',
+                'child.unref();',
+                '} catch { mark("descendant-spawn-error"); }',
+                '}, 2_000);',
                 'const timer = setInterval(() => { if (!fs.existsSync(lifetime) || (fs.existsSync(marker) && exitWhenMarker === "true")) { clearInterval(timer); process.exit(0); } }, 5);',
             ].join(' ');
             // The multiline variant rides a newline-containing argument on the descendant's command
@@ -1378,7 +1393,20 @@ setInterval(() => {}, 1000);
                 [
                     '--input-type=module',
                     '-e',
-                    `const [trace, traceWriter, guardPath, resultPath] = process.argv.slice(1); const { createRequire } = await import('node:module'); const mark = (stage) => createRequire(import.meta.url)(traceWriter).mark(trace, stage); mark('supervisor-entry'); try { const { writeFileSync } = await import('node:fs'); const { runGuardedCommand } = await import(guardPath); mark('guard-imported'); const result = await runGuardedCommand(${JSON.stringify(options)}); mark('guard-result-' + (result.reason ?? 'completed')); writeFileSync(resultPath, JSON.stringify(result)); } catch { mark('supervisor-error'); process.exitCode = 1; }`,
+                    [
+                        'const [trace, traceWriter, guardPath, resultPath] = process.argv.slice(1);',
+                        "const { createRequire } = await import('node:module');",
+                        'const mark = (stage) => createRequire(import.meta.url)(traceWriter).mark(trace, stage);',
+                        "mark('supervisor-entry');",
+                        'try {',
+                        "const { writeFileSync } = await import('node:fs');",
+                        'const { runGuardedCommand } = await import(guardPath);',
+                        "mark('guard-imported');",
+                        `const result = await runGuardedCommand(${JSON.stringify(options)});`,
+                        "mark('guard-result-' + (result.reason ?? 'completed'));",
+                        'writeFileSync(resultPath, JSON.stringify(result));',
+                        "} catch { mark('supervisor-error'); process.exitCode = 1; }",
+                    ].join(' '),
                     trace,
                     fixtureTracePath,
                     guardPath,
@@ -1417,27 +1445,46 @@ setInterval(() => {}, 1000);
                 'descendant-entry',
                 'marker-published',
                 'marker-error',
+                'trace-write-error',
             ];
+            const readinessTimeoutMs = 10_000;
+            let waitStartedAt = observationStartedAt;
+            let lastPollAt = observationStartedAt;
+            let observationEndedAt = observationStartedAt;
             let lastMarkerPresent = false;
             let outcome = 'ready';
             try {
-                await waitUntil(() => {
-                    lastMarkerPresent = existsSync(marker);
-                    return lastMarkerPresent;
-                });
+                await waitUntil(
+                    () => {
+                        lastMarkerPresent = existsSync(marker);
+                        lastPollAt = Date.now();
+                        return lastMarkerPresent;
+                    },
+                    readinessTimeoutMs,
+                    (startedAt) => {
+                        waitStartedAt = startedAt;
+                    }
+                );
+                observationEndedAt = Date.now();
             } catch (error) {
+                observationEndedAt = Date.now();
                 outcome = 'timeout';
                 rmSync(lifetime, { force: true });
                 throw new Error('detached fixture readiness timed out', { cause: error });
             } finally {
-                const observedAt = Date.now();
+                const traceReadErrors: string[] = [];
                 const observations = stages.flatMap((stage) => {
+                    const path = join(trace, stage);
                     try {
-                        const timestamp = Number(readFileSync(join(trace, stage), 'utf8'));
-                        return Number.isSafeInteger(timestamp)
-                            ? [{ stage, elapsedMs: timestamp - observationStartedAt }]
-                            : [];
-                    } catch {
+                        const timestamp = Number(readFileSync(path, 'utf8'));
+                        if (Number.isSafeInteger(timestamp))
+                            return [{ stage, elapsedMs: timestamp - observationStartedAt }];
+                        traceReadErrors.push(stage);
+                        return [];
+                    } catch (error) {
+                        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+                            traceReadErrors.push(stage);
+                        }
                         return [];
                     }
                 });
@@ -1447,10 +1494,13 @@ setInterval(() => {}, 1000);
                             scenario,
                             program,
                             outcome,
-                            deadlineMs: 10_000,
-                            elapsedMs: observedAt - observationStartedAt,
+                            deadlineMs: readinessTimeoutMs,
+                            waitStartedMs: waitStartedAt - observationStartedAt,
+                            lastPollMs: lastPollAt - observationStartedAt,
+                            observationEndedMs: observationEndedAt - observationStartedAt,
                             lastMarkerPresent,
                             observations,
+                            traceReadErrors,
                         },
                     })
                 );
