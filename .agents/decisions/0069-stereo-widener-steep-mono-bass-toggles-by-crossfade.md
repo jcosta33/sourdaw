@@ -4,7 +4,7 @@ id: 0069
 title: The stereo widener's Steep Mono Bass switch crossfades two parallel filter paths
 status: accepted
 date: 2026-12-09
-owner: The Sourdaw team (supersedes decision 4 of ADR 0067, issue 7727)
+owner: The Sourdaw team (supersedes decision 4 and decision 1's off graph of ADR 0067, issue 7727)
 sources:
     - .agents/decisions/0067-stereo-widener-steep-mono-bass-is-an-explicit-switch.md
     - src/modules/AudioEngine/repositories/devices/modulation/createStereoWidener.ts
@@ -21,12 +21,15 @@ sources:
 ADR 0067 made the widener's 4th-order Linkwitz-Riley mono-bass crossover an explicit switch,
 `width-mono-bass-steep`, and realised it with one pair of high-pass stages whose coefficients the
 applier rewrote: Butterworth Q on both stages for on, the default Q and a 0 dB `peaking` identity
-for off (its decision 4). A `BiquadFilterNode` keeps its state across a coefficient change, so a
+for off (its decision 1 names that off graph, its decision 4 the switching). A `BiquadFilterNode` keeps its state across a coefficient change, so a
 hand toggle during playback stepped the side waveform in one sample. On a side tone at a 200 Hz
 crossover the step measured about 14 times the tone's steady slope in a Chromium render: an
 audible click on bass-side content (issue 7727).
 
-ADR 0067's other decisions (the switch, its defaults, the stored fill, the sites that state it on,
+This ADR supersedes ADR 0067's decision 4 and the off graph its decision 1 describes (stage one a
+high-pass at the default Q followed by a 0 dB `peaking` identity stage): off is now a separate
+legacy filter path, reached by a gain crossfade. The rest of decision 1 (the switch, its range and
+its on Q), ADR 0067's other decisions (its defaults, the stored fill, the sites that state it on,
 the adjustment layer's legacy filter) and both responses are unchanged.
 
 ## Decision

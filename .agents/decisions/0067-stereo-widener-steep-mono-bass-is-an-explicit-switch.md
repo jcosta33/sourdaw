@@ -2,7 +2,7 @@
 type: adr
 id: 0067
 title: The stereo widener's steep mono-bass crossover is an explicit switch
-status: accepted; superseded in part by 0069 (decision 4's coefficient-switched filter pair and the alternatives that argued for it)
+status: accepted; superseded in part by 0069 (decision 1's off graph, stage one at the default Q followed by a 0 dB peaking identity stage; decision 4's coefficient-switched filter pair; and the alternatives that argued for it)
 date: 2026-12-04
 owner: The Sourdaw team (extends ADR 0064 to the widener's mono-bass filter, issue 7555)
 sources:
