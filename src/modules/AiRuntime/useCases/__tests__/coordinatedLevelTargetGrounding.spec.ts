@@ -1910,6 +1910,8 @@ describe('a protection grounds what main grounds outside its object forms', () =
             'turn the Drums down 3 dB and keep "Clip Art" punchy; keep Loop A unchanged',
             // The clip noun another clause states leaves this one inert.
             'turn the Drums down 3 dB and keep the Kick level punchy; leave the Loop A clip alone',
+            // The clip an earlier clause protects stays out of the quality clause after it.
+            'turn the Drums down 3 dB; keep Loop A unchanged; keep the Kick level punchy',
         ])('grounds "%s" on the compiled bridge and batch routes', (prompt) => {
             expect(bridgeCompiledGainList(prompt, [drums], context)).toMatchObject({
                 actions: [gainAction(drums.id, { deltaDb: -3 })],
