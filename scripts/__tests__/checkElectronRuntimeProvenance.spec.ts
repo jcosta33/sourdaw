@@ -325,7 +325,7 @@ describe('Electron runtime provenance', () => {
                 `vars = {\n${validOther}\n${correct}\n  **{'${key}': 'wrong'},\n}`,
                 `vars = {\n${validOther}\n${correct}\n  '${key}' 'suffix': 'wrong',\n}`,
                 `vars = {\n${validOther}\n${correct}\n} | {'${key}': 'wrong'}`,
-                `message = \"\"\"\nvars = {\n${correct}\n}\n\"\"\"\nvars = {\n${validOther}\n}`,
+                `message = """\nvars = {\n${correct}\n}\n"""\nvars = {\n${validOther}\n}`,
 
                 `vars = {\n${validOther}\n  'nested': {\n    '${key}': '${value}',\n  },\n}`,
                 `other = {\n${correct}\n}\nvars = {\n${validOther}\n}`,

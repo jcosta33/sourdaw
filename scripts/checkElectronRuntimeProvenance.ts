@@ -88,7 +88,9 @@ function depsTokens(source: string): DepsToken[] | undefined {
                     closed = true;
                     break;
                 } else if (source[index] === '\n') {
-                    if (quote.length === 1) return undefined;
+                    if (quote.length === 1) {
+                        return undefined;
+                    }
                     index++;
                     column = 0;
                 } else {
@@ -96,13 +98,17 @@ function depsTokens(source: string): DepsToken[] | undefined {
                     column++;
                 }
             }
-            if (!closed) return undefined;
+            if (!closed) {
+                return undefined;
+            }
             tokens.push({ text: source.slice(start, index), column: startColumn, end: index });
         } else {
             const start = index;
             const startColumn = column;
             if (/[A-Za-z_]/u.test(char ?? '')) {
-                while (index < source.length && /[A-Za-z_0-9]/u.test(source[index] ?? '')) index++;
+                while (index < source.length && /[A-Za-z_0-9]/u.test(source[index] ?? '')) {
+                    index++;
+                }
             } else {
                 index++;
             }
@@ -115,21 +121,31 @@ function depsTokens(source: string): DepsToken[] | undefined {
 
 function hasDepsVars(source: string, expected: Readonly<Record<string, string>>): boolean {
     const tokens = depsTokens(source);
-    if (tokens === undefined) return false;
+    if (tokens === undefined) {
+        return false;
+    }
     const assignments = tokens.flatMap((token, index) =>
         token.text === 'vars' && token.column === 0 && tokens[index + 1]?.text === '=' ? [index] : []
     );
-    if (assignments.length !== 1) return false;
+    if (assignments.length !== 1) {
+        return false;
+    }
     const start = assignments[0];
-    if (start === undefined || tokens[start + 2]?.text !== '{') return false;
+    if (start === undefined || tokens[start + 2]?.text !== '{') {
+        return false;
+    }
     const found = new Map<string, string[]>();
     const closers: Record<string, string> = { '}': '{', ']': '[', ')': '(' };
     let index = start + 3;
     while (index < tokens.length) {
         const keyToken = tokens[index];
-        if (keyToken === undefined) return false;
+        if (keyToken === undefined) {
+            return false;
+        }
         if (keyToken.text === '}') {
-            if (!/^[ \t]*(?:#.*)?(?:\r?\n|$)/u.test(source.slice(keyToken.end))) return false;
+            if (!/^[ \t]*(?:#.*)?(?:\r?\n|$)/u.test(source.slice(keyToken.end))) {
+                return false;
+            }
             return Object.entries(expected).every(([key, value]) => {
                 const matches = found.get(key);
                 return matches?.length === 1 && matches[0] === value;
@@ -138,14 +154,20 @@ function hasDepsVars(source: string, expected: Readonly<Record<string, string>>)
         // The published maps have simple quoted keys. Refuse computed keys,
         // unpacking, concatenation and escapes rather than guessing their meaning.
         const key = /^(['"])([A-Za-z_0-9.-]+)\1$/u.exec(keyToken.text)?.[2];
-        if (key === undefined || tokens[index + 1]?.text !== ':') return false;
+        if (key === undefined || tokens[index + 1]?.text !== ':') {
+            return false;
+        }
         index += 2;
         const valueStart = index;
         const stack: string[] = [];
         while (index < tokens.length) {
             const token = tokens[index]?.text;
-            if (token === undefined) return false;
-            if (stack.length === 0 && (token === ',' || token === '}')) break;
+            if (token === undefined) {
+                return false;
+            }
+            if (stack.length === 0 && (token === ',' || token === '}')) {
+                break;
+            }
             if (token === '{' || token === '[' || token === '(') {
                 stack.push(token);
             } else if (Object.hasOwn(closers, token) && stack.pop() !== closers[token]) {
@@ -153,7 +175,9 @@ function hasDepsVars(source: string, expected: Readonly<Record<string, string>>)
             }
             index++;
         }
-        if (stack.length !== 0 || index === valueStart || tokens[index]?.text !== ',') return false;
+        if (stack.length > 0 || index === valueStart || tokens[index]?.text !== ',') {
+            return false;
+        }
         if (Object.hasOwn(expected, key)) {
             const literal = /^(['"])([^'"\\\n]*)\1$/u.exec(tokens[valueStart]?.text ?? '');
             const value = index === valueStart + 1 ? literal?.[2] : undefined;
