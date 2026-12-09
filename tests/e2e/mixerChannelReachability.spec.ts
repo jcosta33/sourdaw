@@ -1,5 +1,7 @@
-import { type FrameLocator, type Page } from '@playwright/test';
+import assert from 'node:assert/strict';
 import { platform } from 'node:process';
+
+import { type FrameLocator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
@@ -24,7 +26,8 @@ async function setScaleTo125(page: Page, app: FrameLocator): Promise<void> {
     await expect(scale).toHaveAttribute('aria-valuenow', '125');
     await preferences.getByRole('button', { name: 'Done', exact: true }).click();
     const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame());
-    await expect.poll(() => frame?.evaluate(() => innerWidth)).toBe(1152);
+    assert(frame !== undefined, 'application iframe frame is missing after changing UI scale');
+    await expect.poll(() => frame.evaluate(() => innerWidth)).toBe(1152);
 }
 
 test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page }) => {
@@ -67,8 +70,8 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
     await setScaleTo125(page, app);
     await page.setViewportSize({ width: 1024, height: 768 });
     const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame());
-    expect(frame).toBeDefined();
-    await expect.poll(() => frame!.evaluate(() => [innerWidth, innerHeight])).toEqual([819, 614]);
+    assert(frame !== undefined, 'application iframe frame is missing after narrowing the browser');
+    await expect.poll(() => frame.evaluate(() => [innerWidth, innerHeight])).toEqual([819, 614]);
 
     const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
     const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
@@ -76,8 +79,8 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
         .poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth))
         .toBeGreaterThan(0);
     const viewportBox = await viewport.boundingBox();
-    expect(viewportBox).not.toBeNull();
-    await page.mouse.move(viewportBox!.x + viewportBox!.width / 2, viewportBox!.y + viewportBox!.height / 2);
+    assert(viewportBox !== null, 'Mixer scroll viewport has no rendered geometry');
+    await page.mouse.move(viewportBox.x + viewportBox.width / 2, viewportBox.y + viewportBox.height / 2);
 
     const horizontalScrollbar = mixer.locator('[data-slot="scroll-area-scrollbar"][data-orientation="horizontal"]');
     await expect(horizontalScrollbar).toHaveCount(1);
@@ -90,11 +93,11 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
     }));
     const trackBox = await horizontalScrollbar.boundingBox();
     const thumbBox = await thumb.boundingBox();
-    expect(trackBox).not.toBeNull();
-    expect(thumbBox).not.toBeNull();
-    await page.mouse.move(thumbBox!.x + thumbBox!.width / 2, thumbBox!.y + thumbBox!.height / 2);
+    assert(trackBox !== null, 'Mixer horizontal scrollbar has no rendered geometry');
+    assert(thumbBox !== null, 'Mixer horizontal scrollbar thumb has no rendered geometry');
+    await page.mouse.move(thumbBox.x + thumbBox.width / 2, thumbBox.y + thumbBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(trackBox!.x + trackBox!.width - thumbBox!.width / 2, thumbBox!.y + thumbBox!.height / 2);
+    await page.mouse.move(trackBox.x + trackBox.width - thumbBox.width / 2, thumbBox.y + thumbBox.height / 2);
     await page.mouse.up();
     await expect.poll(() => viewport.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
     await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBe(before.scrollTop);
@@ -108,14 +111,14 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
 
     const masterMute = master.getByRole('button', { name: 'Mute', exact: true });
     const masterMuteBox = await masterMute.boundingBox();
-    expect(masterMuteBox).not.toBeNull();
+    assert(masterMuteBox !== null, 'Master Mute control has no rendered geometry');
     const masterHit = await masterMute.evaluate((element) => {
         const rect = element.getBoundingClientRect();
         const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
         return hit === element || (hit !== null && element.contains(hit));
     });
     expect(masterHit).toBe(true);
-    await page.mouse.click(masterMuteBox!.x + masterMuteBox!.width / 2, masterMuteBox!.y + masterMuteBox!.height / 2);
+    await page.mouse.click(masterMuteBox.x + masterMuteBox.width / 2, masterMuteBox.y + masterMuteBox.height / 2);
     await expect(master.getByRole('button', { name: 'Unmute', exact: true })).toHaveAttribute('data-active', 'true');
     await expect
         .poll(() =>
