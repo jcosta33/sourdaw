@@ -6,6 +6,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import {
@@ -13,7 +14,6 @@ import {
     migrateStoredDeviceParameterValues,
 } from '../models/StoredDeviceParameterMigration';
 import { normalizeTrack } from '../models/Track';
-import { breakTrackParentCycles } from '../models/TrackParentCycles';
 
 import {
     captureTempoAudioSourceTrackMetadata,

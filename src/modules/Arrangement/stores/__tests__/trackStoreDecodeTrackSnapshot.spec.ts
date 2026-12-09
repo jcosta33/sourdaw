@@ -193,3 +193,17 @@ describe('decodeTrackSnapshot', () => {
         expect(decodeTrackSnapshot(value)).toBeNull();
     });
 });
+
+describe('sanitizeTrackSnapshot parent cycles', () => {
+    it('keeps every track and breaks the cycle two folders form through each other', () => {
+        const folderA = { ...fullTrack, id: 'folder-a', kind: 'folder', parentId: 'folder-b' };
+        const folderB = { ...fullTrack, id: 'folder-b', kind: 'folder', parentId: 'folder-a' };
+
+        const sanitized = sanitizeTrackSnapshot({ tracks: [folderA, folderB], selectedTrackId: null });
+
+        expect(sanitized.tracks.map((track) => [track.id, track.parentId])).toEqual([
+            ['folder-a', null],
+            ['folder-b', 'folder-a'],
+        ]);
+    });
+});

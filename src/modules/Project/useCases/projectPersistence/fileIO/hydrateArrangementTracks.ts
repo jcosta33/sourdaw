@@ -1,5 +1,5 @@
-import { breakTrackParentCycles } from '#/modules/Arrangement/stores';
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
+import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
 import {
     type ProjectClip as SerializedProjectClip,

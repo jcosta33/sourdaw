@@ -50,8 +50,8 @@ describe('hydrateArrangementTracks parent cycles', () => {
         ]);
 
         expect(hydrated.map((track) => [track.id, track.parentId])).toEqual([
-            ['a', 'b'],
-            ['b', null],
+            ['a', null],
+            ['b', 'a'],
         ]);
     });
 

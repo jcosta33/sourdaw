@@ -92,4 +92,19 @@ describe('revealClip on tracks whose parents form a cycle', () => {
 
         expect(toggleFolderCollapse).not.toHaveBeenCalled();
     });
+
+    it('stops on a track whose parent sits in a cycle it is not part of', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'tail', parentId: 'folder-a', clips: [{ ...clip, trackId: 'tail' }] }),
+                TrackDummy.create({ id: 'folder-a', kind: 'folder', collapsed: true, parentId: 'folder-b' }),
+                TrackDummy.create({ id: 'folder-b', kind: 'folder', collapsed: true, parentId: 'folder-a' }),
+            ],
+            selectedTrackId: null,
+        });
+
+        expect(() => revealClip(clip.id)).not.toThrow();
+
+        expect(vi.mocked(toggleFolderCollapse).mock.calls).toEqual([['folder-a'], ['folder-b']]);
+    });
 });

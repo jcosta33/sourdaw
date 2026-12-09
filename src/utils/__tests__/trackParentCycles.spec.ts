@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { breakTrackParentCycles } from '../TrackParentCycles';
+import { breakTrackParentCycles } from '../trackParentCycles';
 
 type Row = { id: string; parentId: string | null };
 
@@ -9,22 +9,22 @@ const row = (id: string, parentId: string | null): Row => ({ id, parentId });
 const parentsOf = (rows: readonly Row[]) => rows.map((track) => [track.id, track.parentId]);
 
 describe('breakTrackParentCycles', () => {
-    it('clears the link that closes a two-track cycle, found walking from the first track', () => {
+    it('clears the link of the smallest id in a two-track cycle', () => {
         const result = breakTrackParentCycles([row('a', 'b'), row('b', 'a')]);
 
         expect(parentsOf(result)).toEqual([
-            ['a', 'b'],
-            ['b', null],
+            ['a', null],
+            ['b', 'a'],
         ]);
     });
 
-    it('clears one link of a three-track cycle, the one that closes it from the first track', () => {
-        const result = breakTrackParentCycles([row('a', 'b'), row('b', 'c'), row('c', 'a')]);
+    it('clears the link of the smallest id in a three-track cycle', () => {
+        const result = breakTrackParentCycles([row('b', 'c'), row('c', 'a'), row('a', 'b')]);
 
         expect(parentsOf(result)).toEqual([
-            ['a', 'b'],
             ['b', 'c'],
-            ['c', null],
+            ['c', 'a'],
+            ['a', null],
         ]);
     });
 
@@ -38,31 +38,44 @@ describe('breakTrackParentCycles', () => {
     });
 
     it('keeps a tail that hangs off a cycle attached to it', () => {
-        const result = breakTrackParentCycles([row('tail', 'a'), row('a', 'b'), row('b', 'a')]);
+        const result = breakTrackParentCycles([row('tail', 'b'), row('a', 'b'), row('b', 'a')]);
 
         expect(parentsOf(result)).toEqual([
-            ['tail', 'a'],
-            ['a', 'b'],
-            ['b', null],
+            ['tail', 'b'],
+            ['a', null],
+            ['b', 'a'],
         ]);
     });
 
     it('breaks every disjoint cycle', () => {
         const result = breakTrackParentCycles([
-            row('a', 'b'),
             row('b', 'a'),
-            row('c', 'd'),
+            row('a', 'b'),
             row('d', 'c'),
+            row('c', 'd'),
             row('e', 'e'),
         ]);
 
         expect(parentsOf(result)).toEqual([
-            ['a', 'b'],
-            ['b', null],
-            ['c', 'd'],
-            ['d', null],
+            ['b', 'a'],
+            ['a', null],
+            ['d', 'c'],
+            ['c', null],
             ['e', null],
         ]);
+    });
+
+    it.each([
+        ['two tracks', [row('a', 'b'), row('b', 'a')]],
+        ['three tracks', [row('a', 'b'), row('b', 'c'), row('c', 'a')]],
+        ['a cycle with a tail', [row('tail', 'c'), row('a', 'b'), row('b', 'c'), row('c', 'a')]],
+    ])('repairs %s to the same hierarchy whatever the row order', (_name, tracks) => {
+        const parentById = (rows: readonly Row[]) => new Map(rows.map((track) => [track.id, track.parentId]));
+
+        const forward = parentById(breakTrackParentCycles([...tracks]));
+        const reversed = parentById(breakTrackParentCycles([...tracks].reverse()));
+
+        expect(reversed).toEqual(forward);
     });
 
     it('returns an acyclic forest as the same array with the same rows', () => {
