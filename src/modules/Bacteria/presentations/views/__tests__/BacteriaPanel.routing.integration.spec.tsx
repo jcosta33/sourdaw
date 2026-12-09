@@ -94,8 +94,8 @@ describe('Bacteria crossover and band routing', () => {
 
     it('switches Build from LR4 to Linear and back on the panel’s own track and device', async () => {
         const { bass, guitar } = renderPanels();
-        fireEvent.click(bass.getByRole('button', { name: 'Build' }));
-        fireEvent.click(guitar.getByRole('button', { name: 'Build' }));
+        fireEvent.click(bass.getByRole('button', { name: 'Split' }));
+        fireEvent.click(guitar.getByRole('button', { name: 'Split' }));
         const lr4 = bass.getByRole('button', { name: 'LR4', pressed: true });
         const linear = bass.getByRole('button', { name: 'Linear', pressed: false });
 

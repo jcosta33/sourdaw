@@ -197,6 +197,7 @@ describe('Bacteria factory preset history', () => {
 
         const factoryScalars = { bandCount: 3, crossoverFreq1: 400, crossoverFreq2: 4000, band2_bitDepth: 4 };
         const factoryPatch = expect.objectContaining({ ...factoryScalars, modAssignments: [] });
+        fireEvent.focus(screen.getByRole('searchbox', { name: 'Search Bacteria presets' }));
         fireEvent.click(screen.getByRole('button', { name: /Bitcrush Cascade/ }));
         await waitFor(() =>
             expect(rawDevice().parameterValues).toHaveProperty('band2_bitDepth', factoryScalars.band2_bitDepth)

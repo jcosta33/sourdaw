@@ -281,8 +281,8 @@ describe('Bacteria panel parameter writes', () => {
         });
 
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Lab', pressed: false }));
-        expect(screen.getByRole('button', { name: 'Lab', pressed: true })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Mod', pressed: false }));
+        expect(screen.getByRole('button', { name: 'Mod', pressed: true })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'LFO1 Sq', pressed: true })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'LFO2 Saw', pressed: true })).toBeInTheDocument();
 

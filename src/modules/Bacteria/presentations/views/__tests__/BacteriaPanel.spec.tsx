@@ -18,6 +18,53 @@ describe('BacteriaPanel', () => {
         expect(screen.getByText('Band energy')).toBeInTheDocument();
     });
 
+    it.each([1, 2, 3, 4, 5] as const)('keeps task navigation local for legacy level %s', (uiLevel) => {
+        bacteriaStore.set({ 'dev-1': { ...DEFAULT_BACTERIA_STATE, uiLevel } });
+        render(<BacteriaPanel deviceId="dev-1" />);
+
+        expect(screen.getByRole('button', { name: 'Morph', pressed: true })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Route' }));
+        expect(screen.getByRole('button', { name: 'Route', pressed: true })).toBeInTheDocument();
+        expect(screen.getByRole('searchbox', { name: 'Search Bacteria presets' })).toBeVisible();
+        expect(bacteriaStore.value?.['dev-1']?.uiLevel).toBe(uiLevel);
+    });
+
+    it('opens and dismisses the preset picker while keeping search available', () => {
+        render(<BacteriaPanel deviceId="dev-1" />);
+        const search = screen.getByRole('searchbox', { name: 'Search Bacteria presets' });
+        fireEvent.focus(search);
+        expect(screen.getByRole('complementary', { name: 'Bacteria presets' })).toBeVisible();
+        fireEvent.keyDown(search, { key: 'Escape' });
+        expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
+        fireEvent.change(search, { target: { value: 'Tube' } });
+        expect(screen.getByRole('complementary', { name: 'Bacteria presets' })).toBeVisible();
+        expect(screen.getByRole('button', { name: /Tube Crunch/ })).toBeVisible();
+        fireEvent.keyDown(search, { key: 'Escape' });
+        expect(search).toHaveValue('');
+        const secondEscape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        expect(search.dispatchEvent(secondEscape)).toBe(true);
+        expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
+    });
+
+    it('associates each open preset picker with its own search field', () => {
+        render(
+            <>
+                <BacteriaPanel deviceId="one" />
+                <BacteriaPanel deviceId="two" />
+            </>
+        );
+        const searches = screen.getAllByRole('searchbox', { name: 'Search Bacteria presets' });
+        fireEvent.focus(searches[0]!);
+        fireEvent.focus(searches[1]!);
+        const pickerIds = searches.map((search) => search.getAttribute('aria-controls'));
+        expect(pickerIds[0]).toBeTruthy();
+        expect(pickerIds[1]).toBeTruthy();
+        expect(pickerIds[0]).not.toBe(pickerIds[1]);
+        for (const id of pickerIds) {
+            expect(document.getElementById(id!)).toHaveAttribute('aria-label', 'Bacteria presets');
+        }
+    });
+
     it('preserves Band 6 and Body when returning from Lab to Shape', () => {
         bacteriaStore.set({
             'dev-1': {
@@ -27,7 +74,7 @@ describe('BacteriaPanel', () => {
         });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Shape' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
         fireEvent.click(screen.getByRole('button', { name: 'Band 6' }));
         fireEvent.click(screen.getByRole('button', { name: 'Body' }));
         expect(screen.getByRole('group', { name: 'Body' })).toBeInTheDocument();
@@ -35,11 +82,11 @@ describe('BacteriaPanel', () => {
             within(screen.getByRole('grid', { name: 'Bands' })).getByRole('row', { name: 'Band 6' })
         ).toHaveAttribute('aria-selected', 'true');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Lab' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Mod' }));
         expect(screen.getByRole('slider', { name: 'Speed' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Band 6' })).toHaveAttribute('aria-pressed', 'true');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Shape' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
         expect(
             within(screen.getByRole('grid', { name: 'Bands' })).getByRole('row', { name: 'Band 6' })
         ).toHaveAttribute('aria-selected', 'true');
