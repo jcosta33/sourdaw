@@ -131,8 +131,7 @@ function insertAdjustmentBusChains({
         // A moving blend would need per-block crossfade writes through the
         // live bus node's slewed API; until that exists, a steady layer is
         // rendered and a moving one is skipped — loudly, never silently.
-        const steadyDsp = composition.dsp.filter((layer) => layer.constant);
-        if (steadyDsp.length !== composition.dsp.length) {
+        if (composition.dsp.some((layer) => !layer.constant)) {
             if (!warnedMovingDsp) {
                 warnedMovingDsp = true;
                 onWarning?.(
@@ -140,6 +139,8 @@ function insertAdjustmentBusChains({
                 );
             }
         }
+        // A fully dry layer must keep the direct path. A new bus slews its dry gain up from silence.
+        const steadyDsp = composition.dsp.filter((layer) => layer.constant && layer.blend !== 0);
         if (steadyDsp.length === 0) {
             continue;
         }

@@ -236,7 +236,7 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
                 ...earlyLayer,
                 id: 'steady-eq',
                 effectType: 'eq',
-                regions: [],
+                regions: [{ id: 'steady', startBeat: 0, endBeat: 16, blend: 1, fadeInBeats: 0, fadeOutBeats: 0 }],
                 parameters: [{ name: 'Low Gain', value: 6, min: -24, max: 24, unit: 'dB' }],
             };
             const endBeat = fadeStart + 2;
@@ -274,15 +274,16 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
                     onWarning,
                 });
                 const filters = ctx.createBiquadFilter.mock.results.map(({ value }) => value);
-                expect(filters.map((node) => node.type)).toEqual(
-                    moving ? ['peaking', 'peaking', 'peaking'] : ['peaking', 'peaking', 'peaking', 'lowpass']
-                );
+                const expectedWarnings = moving ? [[MOVING_DSP_WARNING]] : [];
+                expect(onWarning.mock.calls).toEqual(expectedWarnings);
+                expect(filters.map((node) => node.type)).toEqual(['peaking', 'peaking', 'peaking']);
                 expect(filters[0]?.gain.value).toBe(6);
                 const output = graph.trackStripsById.get(track.id)!.outputNode;
                 const busInput = vi.mocked(output.connect).mock.calls.at(-1)?.[0] as unknown as ReturnType<typeof node>;
                 expect(busInput.connect).toHaveBeenCalledWith(filters[0]);
-                const expectedWarnings = moving ? [[MOVING_DSP_WARNING]] : [];
-                expect(onWarning.mock.calls).toEqual(expectedWarnings);
+                const wet = filters[2]!.connect.mock.calls[0]![0] as ReturnType<typeof node>;
+                const busOutput = wet.connect.mock.calls[0]![0] as ReturnType<typeof node>;
+                expect(busOutput.connect).toHaveBeenCalledWith(masterNode);
             } finally {
                 backend.dispose();
             }
