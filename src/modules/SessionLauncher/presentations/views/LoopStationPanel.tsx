@@ -41,14 +41,18 @@ const emptyLoopState: LoopStationState = {
     activeScene: 0,
     armed: false,
     syncToTransport: true,
+    recordQuantization: 'bar',
     fixedLoopLength: 0,
 };
 
 const SLOT_STATE_VARIANT: Record<LoopSlotState, 'cyan' | 'mint' | 'amber' | 'red'> = {
     empty: 'cyan',
     waiting: 'cyan',
+    queuedRecord: 'amber',
     recording: 'red',
+    queuedFinish: 'amber',
     finishing: 'amber',
+    ready: 'mint',
     overdubbing: 'red',
     playing: 'mint',
     stopped: 'amber',
@@ -57,15 +61,35 @@ const SLOT_STATE_VARIANT: Record<LoopSlotState, 'cyan' | 'mint' | 'amber' | 'red
 const SLOT_STATE_LABEL: Record<LoopSlotState, string> = {
     empty: 'Empty',
     waiting: 'Waiting',
+    queuedRecord: 'Record queued',
     recording: 'Rec',
+    queuedFinish: 'Finish queued',
     finishing: 'Finishing',
+    ready: 'Ready',
     overdubbing: 'Dub',
     playing: 'Play',
     stopped: 'Stop',
 };
 
+const PENDING_RECORD_STATES = new Set<LoopSlotState>(['queuedRecord', 'queuedFinish', 'finishing']);
+const FINISH_RECORD_STATES = new Set<LoopSlotState>(['recording', 'queuedFinish']);
+
+function describeRecordButton(slot: LoopSlot, canStartCapture: boolean, row: number) {
+    const { state, layers } = slot;
+    const pending = PENDING_RECORD_STATES.has(state);
+    const canFinish = FINISH_RECORD_STATES.has(state);
+    if (state === 'ready' || !(canStartCapture || pending || canFinish || state === 'waiting' || layers.length > 0)) {
+        return null;
+    }
+    return {
+        pending,
+        label: `${canFinish ? 'Finish' : 'Record or overdub'} slot ${row + 1}`,
+        filled: canFinish || state === 'overdubbing',
+    };
+}
+
 function getSlotBackgroundClass(state: LoopSlotState): string {
-    if (state === 'recording' || state === 'overdubbing') {
+    if (state === 'recording' || state === 'queuedFinish' || state === 'overdubbing') {
         return 'bg-[var(--color-state-record)]/15';
     }
     if (state === 'playing') {
@@ -198,12 +222,7 @@ const LoopStationSlotCell = ({
     const variant = SLOT_STATE_VARIANT[slot.state];
     const stateLabel = SLOT_STATE_LABEL[slot.state];
     const hasContent = slot.layers.length > 0 || slot.state !== 'empty';
-    const showRecord =
-        canStartCapture ||
-        slot.state === 'waiting' ||
-        slot.state === 'recording' ||
-        slot.state === 'finishing' ||
-        slot.layers.length > 0;
+    const recordButton = describeRecordButton(slot, canStartCapture, row);
 
     return (
         <div
@@ -214,7 +233,7 @@ const LoopStationSlotCell = ({
         >
             <Row gap={1}>
                 <LED on={hasContent} variant={variant} size="sm" />
-                <span className="text-[9px] font-semibold uppercase tracking-wider text-text-secondary">
+                <span role="status" className="text-[9px] font-semibold uppercase tracking-wider text-text-secondary">
                     {stateLabel}
                 </span>
                 <span className="ml-auto font-mono text-[9px] text-muted-foreground tabular-nums">
@@ -222,13 +241,13 @@ const LoopStationSlotCell = ({
                 </span>
             </Row>
             <Row gap={0.5}>
-                {showRecord ? (
+                {recordButton ? (
                     <Button
                         variant="ghost"
                         size="icon-xs"
                         className="size-5"
-                        aria-label={`Record or overdub slot ${row + 1}`}
-                        disabled={slot.state === 'finishing'}
+                        aria-label={recordButton.label}
+                        disabled={recordButton.pending}
                         onClick={() => {
                             void executeUserAppAction({ type: 'toggleLoopRecord', payload: { slotId: slot.id } }).catch(
                                 (error: unknown) =>
@@ -239,7 +258,7 @@ const LoopStationSlotCell = ({
                         <Circle
                             className={cn(
                                 'size-2.5',
-                                slot.state === 'recording' || slot.state === 'overdubbing'
+                                recordButton.filled
                                     ? 'fill-[var(--color-state-record)] text-[var(--color-state-record)]'
                                     : 'text-text-primary'
                             )}

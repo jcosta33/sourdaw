@@ -13,28 +13,25 @@ export function toggleRecord(slotId: string): void {
     if (!slot) {
         return;
     }
-    switch (slot.state) {
-        case 'empty':
-            beginLoopStationFirstPass(slot);
-            return;
-        case 'stopped':
-            if (slot.layers.length === 0) {
-                beginLoopStationFirstPass(slot);
-            } else {
-                triggerSlot(slotId);
-            }
-            return;
-        case 'finishing':
-            return;
-        case 'waiting':
-        case 'recording':
-            finishRecording(slotId);
-            return;
-        case 'playing':
-            notifyUser('This slot already holds a first pass.', 'info');
-            return;
-        case 'overdubbing':
-            updateLoopSlot(slotId, (current) => ({ ...current, state: 'playing' }));
+    const { state } = slot;
+    if (state === 'empty' || (state === 'stopped' && slot.layers.length === 0)) {
+        beginLoopStationFirstPass(slot);
+        return;
+    }
+    if (state === 'stopped') {
+        triggerSlot(slotId);
+        return;
+    }
+    if (state === 'waiting' || state === 'recording') {
+        finishRecording(slotId);
+        return;
+    }
+    if (state === 'ready' || state === 'playing') {
+        notifyUser('This slot already holds a first pass.', 'info');
+        return;
+    }
+    if (state === 'overdubbing') {
+        updateLoopSlot(slotId, (current) => ({ ...current, state: 'playing' }));
     }
 }
 

@@ -246,6 +246,41 @@ describe('createWebAudioOfflineBackend', () => {
         expect(strip?.panNode.pan.value).toBe(-1);
     });
 
+    it.each([
+        {
+            kind: 'connect-clap-aux-return',
+            sourceTrackId: 'keys',
+            busId: 'return',
+            source: { deviceId: 'instrument', instanceId: 'live', layoutWitness: '57', portId: 12 },
+        },
+        { kind: 'disconnect-clap-aux-return' },
+    ] satisfies AudioGraphCommand[])('refuses $kind before applying an earlier strip', async (control) => {
+        const { backend } = backendUnderTest();
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 'keys',
+                    name: 'Keys',
+                    state: REST,
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                control,
+            ],
+        });
+
+        expect(result).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('CLAP auxiliary returns require native desktop playback'),
+        });
+        expect(backend.getTrackStrip('keys')).toBeUndefined();
+        expect(buildDeviceChain).not.toHaveBeenCalled();
+    });
+
     it('refuses the whole batch when one command names something an offline render cannot do', async () => {
         const { backend } = backendUnderTest();
 

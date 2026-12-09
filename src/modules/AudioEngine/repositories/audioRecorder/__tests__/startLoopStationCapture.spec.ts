@@ -29,6 +29,9 @@ vi.mock('../../createWebAudioEngine', () => ({
         resume: vi.fn().mockResolvedValue(undefined),
         context: {
             sampleRate: 48000,
+            get currentTime() {
+                return contextTime;
+            },
             createBuffer: vi.fn(),
             createMediaStreamSource: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
         },
@@ -87,6 +90,7 @@ class RecorderWorker {
     }
 }
 
+let contextTime = 0;
 const nodes: RecorderNode[] = [];
 const workers: RecorderWorker[] = [];
 const removeEntry = vi.fn<(name: string) => Promise<void>>();
@@ -151,8 +155,8 @@ function complete(
     });
 }
 
-function startSlot(slotId: string, inputId = 'microphone') {
-    const handle = startLoopStationCapture({ slotId, trackId: 'same-track', inputId }, audioEngine);
+function startSlot(slotId: string, inputId = 'microphone', startFrame?: number) {
+    const handle = startLoopStationCapture({ slotId, trackId: 'same-track', inputId, startFrame }, audioEngine);
     void handle.firstFrame.catch(async (error: unknown) => {
         const terminal = await handle.terminal;
         if (terminal.kind === 'completed') {
@@ -165,6 +169,7 @@ function startSlot(slotId: string, inputId = 'microphone') {
 beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
+    contextTime = 0;
     nodes.length = 0;
     workers.length = 0;
     backings.clear();
@@ -309,6 +314,79 @@ describe('startLoopStationCapture', () => {
         expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
         expect(nodes[0]!.port.close).toHaveBeenCalledTimes(1);
         expect(stereo.track.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('drains the actual late Finish receipt and reads only its requested contiguous prefix', async () => {
+        getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+        const startFrame = 120;
+        const slot = startSlot('late-finish', 'microphone', startFrame);
+        await vi.advanceTimersByTimeAsync(0);
+        workers[0]!.emit({ type: 'ready' });
+        expect(nodes[0]!.port.postMessage).toHaveBeenLastCalledWith({ type: 'start', startFrame });
+        nodes[0]!.port.publish(startFrame, 12);
+        slot.stop(124);
+        expect(nodes[0]!.port.postMessage).toHaveBeenLastCalledWith({ type: 'stop', endFrame: 124 });
+        const backing = makeBacking(12);
+        new Float32Array(backing, WAV_HEADER_BYTES).set([1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]);
+        complete(0, startFrame, 12, 2, backing);
+
+        const result = await slot.terminal;
+        if (result.kind !== 'completed') {
+            throw new Error(`Expected complete prefix, received ${result.kind}`);
+        }
+        expect(workers[0]!.postMessage).toHaveBeenLastCalledWith({ type: 'stop', expectedFinalSampleCount: 12 });
+        expect(result.buffer.length).toBe(4);
+        expect(Array.from(result.buffer.getChannelData(0))).toEqual([1, 2, 3, 4]);
+        expect(Array.from(result.buffer.getChannelData(1))).toEqual([-1, -2, -3, -4]);
+        expect(readWindow.mock.calls.map(([, from, to]) => [from, to])).toEqual([[44, 76]]);
+    });
+
+    it.each([
+        [121, 10],
+        [120, 6],
+    ])('refuses a wrong-origin or short timed take (%s, %s)', async (origin, samples) => {
+        getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+        const slot = startSlot('out-of-window', 'microphone', 120);
+        await vi.advanceTimersByTimeAsync(0);
+        workers[0]!.emit({ type: 'ready' });
+        nodes[0]!.port.publish(origin, samples);
+        slot.stop(124);
+        complete(0, origin, samples, 2);
+
+        await expect(slot.terminal).resolves.toMatchObject({ kind: 'failed' });
+        expect(workers[0]!.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'stop' }));
+        expect(getFileHandle).not.toHaveBeenCalled();
+    });
+
+    it('rejects missed admission without recording a later start', async () => {
+        getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+        const slot = startSlot('missed', 'microphone', 48000);
+        await vi.advanceTimersByTimeAsync(0);
+        contextTime = 1.5;
+        workers[0]!.emit({ type: 'ready' });
+        await expect(slot.terminal).resolves.toMatchObject({
+            kind: 'failed',
+            reason: expect.stringMatching(/Record boundary/),
+        });
+        expect(nodes[0]!.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'start' }));
+    });
+
+    it('does not charge a slow bar to the bounded post-boundary flush', async () => {
+        getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+        const slot = startSlot('slow', 'microphone', 480000);
+        await vi.advanceTimersByTimeAsync(0);
+        workers[0]!.emit({ type: 'ready' });
+        await vi.advanceTimersByTimeAsync(10000);
+        nodes[0]!.port.publish(480000, 4);
+        contextTime = 10;
+        await vi.advanceTimersByTimeAsync(16);
+        await expect(slot.firstFrame).resolves.toMatchObject({ sampleZeroContextFrame: 480000 });
+
+        slot.stop(960000);
+        await vi.advanceTimersByTimeAsync(10000 + STOP_FLUSH_TIMEOUT_MS - 1);
+        expect(workers[0]!.terminate).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(slot.terminal).resolves.toMatchObject({ kind: 'failed', reason: expect.stringMatching(/time/) });
     });
 
     it('deinterleaves 65,673 stereo frames from exactly three bounded reads and reaches EOF', async () => {

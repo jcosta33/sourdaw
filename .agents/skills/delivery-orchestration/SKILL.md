@@ -81,6 +81,7 @@ open. The author must commit a conventional subject and a clean lane before publ
 Write for a teammate outside the session. A product change with any handwritten path under
 `src/modules/`, `src/components/`, or `electron/` teaches what to do in the app and what to see or
 hear. Put a launch in the step that uses it. For internal work, show the tool's observable result.
+A GitHub-hosted screenshot beside a written step can help the reader find a control or recognize a result.
 Only test-only changes name specs. [Titles, body rules and refusals](references/lane-publication.md#titles-and-pull-request-bodies)
 
 ### e. Wait for push checks and mergeability
@@ -166,9 +167,29 @@ Only after publishing a validated blocker:
 
 ### l. Gate and deliver
 
+#### Manually validate the reviewed changes
+
+After the final review round and approval, the agent responsible for delivery must manually
+test each changed behavior it can exercise on the approved head. Start with the PR's How to
+test steps and cover any changed behavior they omit. Use the normal entry point with tools
+available in the environment. For example, perform the edited workflow in the app, invoke a
+changed command with representative input, or follow revised instructions as a reader would.
+
+For each check, compare the observed result with the expected result. Record what you tried
+and what happened in the manual test report for the pre-merge PR comment. If part of the change cannot be exercised, name
+that part and the concrete limitation, and continue with the feasible checks. A passing suite
+or a written test plan alone does not establish a manual result.
+
+If a check reveals a defect in the change, hold delivery and return to review and repair.
+Repeat manual validation after the revised head passes review.
+
+#### Deliver the approved head
+
 Confirm the whole `Health gates` workflow succeeded on the exact approved head. From the primary,
-run `pnpm deliver <pr>`. It validates the live head, review authorization and resolved threads and
-squash-merges into `main` as the author App.
+run `pnpm deliver <pr> --manual-test-report '<json>'`. Supply the approved head SHA and the
+checks you actually performed. The author App posts the report in the delivery receipt on the PR
+and verifies the receipt before the squash merge.
+[Report fields and an example](references/delivery-checks.md#manual-test-report)
 
 #### Validation order
 

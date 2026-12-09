@@ -32,7 +32,7 @@ import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getVersionControlHandlers } from '#/modules/ProjectVersioning/useCases';
 import { getProofHandlers } from '#/modules/Proof/useCases';
 import { getPunchRecordingHandlers } from '#/modules/PunchRecording/useCases';
-import { getNodeViewHandlers } from '#/modules/Routing/useCases';
+import { getRoutingHandlers } from '#/modules/Routing/useCases';
 import { getSampleLibraryHandlers } from '#/modules/SampleLibrary/useCases';
 import { getSessionLauncherHandlers } from '#/modules/SessionLauncher/useCases';
 import { getSetlistHandlers } from '#/modules/Setlist/useCases';
@@ -83,7 +83,7 @@ export function getProductionCommandHandlerMaps(input: { canMutateBranchMetadata
         getGlutenHandlers(),
         getGrinderHandlers(),
         getProofHandlers(),
-        getNodeViewHandlers(),
+        getRoutingHandlers(),
         getWebMidiInputHandlers(),
         getRaveHandlers(),
         getControlRoomHandlers(),

@@ -614,7 +614,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/agentGraphBoundary.spec.ts",
-                    "digest": "0b84252f3f202201cc201fd325f8a9d558cbbccc628f12bce0c3fc9c90aea86b"
+                    "digest": "df4ebaa49a225de72b8589d4c46b8056895bb9486192e0385da8755e99caba5b"
                 },
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/singleAudioContextInvariant.spec.ts",
@@ -842,7 +842,7 @@
             "fixtures": [
                 {
                     "path": "electron/__tests__/commands.spec.ts",
-                    "digest": "a58addce6274171b210298a24b731195ed07a2473ae11853627b56cc27ec0e38"
+                    "digest": "30941b3618034a0386ab5dc92cee48a86df6d6782ff883646d89a0fa03a327c7"
                 },
                 {
                     "path": "electron/__tests__/webviewSecurity.spec.ts",

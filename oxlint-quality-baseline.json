@@ -661,16 +661,10 @@
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 6
         },
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 2
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 2
         },
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        },
-        "typescript/no-unnecessary-type-parameters": {
             "count": 1
         }
     },
@@ -840,7 +834,7 @@
     },
     "scripts/prContract.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 8
+            "count": 2
         }
     },
     "scripts/prValidationScope.ts": {
@@ -12988,19 +12982,11 @@
         }
     },
     "src/modules/Crust/presentations/views/CrustPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         },
         "sourdaw-craft/no-positional-boolean-flags": {
             "count": 1
-        }
-    },
-    "src/modules/Crust/presentations/views/__tests__/CrustControls.integration.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 2
         }
     },
     "src/modules/Crust/useCases/__tests__/createCrustParameterGesture.spec.ts": {
@@ -13613,12 +13599,7 @@
             "count": 1
         },
         "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 4
-        }
-    },
-    "src/modules/Gluten/presentations/views/__tests__/GlutenDisclosure.integration.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 8
+            "count": 2
         }
     },
     "src/modules/Gluten/presentations/views/__tests__/glutenDiodeRecoveryHint.spec.tsx": {
@@ -13943,14 +13924,6 @@
     "src/modules/Levain/presentations/components/__tests__/RotaryAccessibleNames.spec.tsx": {
         "vitest/expect-expect": {
             "count": 4
-        }
-    },
-    "src/modules/Levain/presentations/views/LevainPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/Levain/repositories/sampleLoader/__tests__/createDecodedBankResource.spec.ts": {

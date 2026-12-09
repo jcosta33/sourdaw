@@ -73,6 +73,31 @@ describe('serializeAudioGraphCommandBatch', () => {
         expect(wire.commands[0]).not.toHaveProperty('write.value');
     });
 
+    it('keeps the hosted return endpoint on connection and only the command tag on release', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'connect-clap-aux-return',
+                    sourceTrackId: 'keys',
+                    busId: 'return',
+                    source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portId: 12 },
+                },
+                { kind: 'disconnect-clap-aux-return' },
+            ],
+        });
+
+        expect(wire.commands).toEqual([
+            {
+                kind: 'connect-clap-aux-return',
+                sourceTrackId: 'keys',
+                busId: 'return',
+                source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portId: 12 },
+            },
+            { kind: 'disconnect-clap-aux-return' },
+        ]);
+    });
+
     it('serializes every command kind onto the graph.rs wire spellings', () => {
         const buffer = fakeAudioBuffer(16);
         const batch: AudioGraphCommandBatch = {
@@ -992,7 +1017,7 @@ describe('native NAM protocol migration', () => {
                 },
             ],
         };
-        const materials = { lease: 'consumer-lease', versions: new Map([['take-1', 'publication-7']]) };
+        const materials = { lease: 'consumer-lease', placements: new Map([[1, { materialVersion: 'publication-7' }]]) };
         expect(serializeAudioGraphCommandBatch(batch, materials)).toEqual({
             schemaVersion: 2,
             timelineLease: 'consumer-lease',
@@ -1021,7 +1046,7 @@ describe('native NAM protocol migration', () => {
                 },
             ],
         });
-        expect(() => serializeAudioGraphCommandBatch(batch, { ...materials, versions: new Map() })).toThrow(
+        expect(() => serializeAudioGraphCommandBatch(batch, { ...materials, placements: new Map() })).toThrow(
             'Native clip source "take-1" has no exact material version'
         );
     });

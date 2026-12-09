@@ -530,7 +530,11 @@ async function readProjectDirectoryForReopen(
             }
             return { decoded, frozen };
         },
-        { checkCurrent }
+        {
+            checkCurrent,
+            readMedia: async (entry) =>
+                projectOriginalMedia.read(await openStoredFile(directory, entry, checkCurrent), entry, checkCurrent),
+        }
     );
 }
 

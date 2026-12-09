@@ -63,10 +63,11 @@ use crate::scanner::{category_from_clap_features, owned_feature_list, ScanError}
 use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
     AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortLayoutUnavailable,
-    AudioPortRole, AudioPortUnavailable, ClapDetectorBinding, EditorClosed, EditorVisibility,
-    EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport,
-    HostedPluginRuntime, PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate,
-    ProgrammeBinding, ServiceChange, SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
+    AudioPortRole, AudioPortUnavailable, ClapAuxOutput, ClapAuxOutputBinding, ClapDetectorBinding,
+    EditorClosed, EditorVisibility, EditorWindowAsks, EditorWindowResizer, HostMidiEvent,
+    HostParameterUpdate, HostTransport, HostedPluginRuntime, PluginError,
+    PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
+    SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::entry::clap_plugin_entry;
@@ -353,6 +354,12 @@ unsafe impl Sync for ClapWrapper {}
 /// descriptors the plugin is handed.
 type PortBuffers = (Box<[f32]>, Vec<*mut f32>, Vec<clap_audio_buffer>);
 
+#[derive(Default)]
+struct ClapProcessPorts<'a> {
+    detector: Option<(ClapDetectorBinding, &'a [f32])>,
+    auxiliary: Option<ClapAuxOutput<'a>>,
+}
+
 /// The plugin's declared audio port layout and the preallocated buffers that
 /// honour it.
 ///
@@ -370,6 +377,7 @@ type PortBuffers = (Box<[f32]>, Vec<*mut f32>, Vec<clap_audio_buffer>);
 struct AudioBusLayout {
     generation: u64,
     previous_detector_channel: Option<usize>,
+    aux_return_allowed: bool,
     ports: Vec<AudioPort>,
     programme_input: Option<ClapProgramme>,
     programme_output: Option<ClapProgramme>,
@@ -430,6 +438,7 @@ impl AudioBusLayout {
         Self {
             generation: 0,
             previous_detector_channel: None,
+            aux_return_allowed: false,
             ports: Vec::new(),
             programme_input: None,
             programme_output: None,
@@ -514,6 +523,7 @@ impl AudioBusLayout {
         Ok(Self {
             generation: NEXT_AUDIO_LAYOUT.fetch_add(1, Ordering::Relaxed),
             previous_detector_channel: None,
+            aux_return_allowed: false,
             ports: input_descriptions,
             programme_input,
             programme_output,
@@ -1551,7 +1561,7 @@ impl ClapWrapper {
             unsafe { Self::query_extension::<clap_plugin_tail>(plugin_ref, CLAP_EXT_TAIL) };
         // SAFETY: the instance is live, initialised and not yet activated (activation
         // is step 9 below), and this is the loading (main) thread.
-        let audio = match unsafe { Self::read_audio_bus_layout(plugin_ref) } {
+        let mut audio = match unsafe { Self::read_audio_bus_layout(plugin_ref) } {
             Ok(audio) => audio,
             Err(error) => {
                 // SAFETY: the live, initialised, never-activated instance created
@@ -1605,6 +1615,9 @@ impl ClapWrapper {
         let processing = Arc::new(ProcessingGate::default());
         if activated {
             processing.request_start();
+            // SAFETY: the load thread still holds the newly activated instance exclusively.
+            audio.aux_return_allowed =
+                is_instrument && unsafe { read_latency_ext(latency_ext, plugin) } == 0;
         }
 
         eprintln!("[CLAP] Loaded plugin: {} (activated={})", name, activated);
@@ -2956,6 +2969,36 @@ impl ClapWrapper {
         })
     }
 
+    /// Resolve a declared stereo output while holding the instance's control claim.
+    pub(crate) fn resolve_aux_output(&self, port_id: u32) -> Option<ClapAuxOutputBinding> {
+        if !self.activated || !self.audio.aux_return_allowed || self.has_pending_latency_change() {
+            return None;
+        }
+        let identity = AudioPortIdentity::Clap(port_id);
+        let mut outputs = self
+            .audio
+            .ports
+            .iter()
+            .filter(|port| port.direction == AudioPortDirection::Output);
+        let row = outputs.position(|port| {
+            port.availability.as_ref() == Ok(&identity)
+                && port.role == Some(AudioPortRole::Auxiliary)
+                && port.connection == AudioPortConnection::Disconnected
+                && port.channels == Some(2)
+        })?;
+        if self.audio.output_buffers.get(row)?.channel_count != 2 {
+            return None;
+        }
+        let channel = self.audio.output_buffers[..row]
+            .iter()
+            .map(|output| output.channel_count as usize)
+            .sum();
+        Some(ClapAuxOutputBinding {
+            layout: self.audio.generation,
+            channel,
+        })
+    }
+
     /// Process audio with MIDI and CLAP parameter events.
     ///
     /// RT-safe: reuses preallocated MIDI and parameter scratch vectors. Values beyond
@@ -3003,6 +3046,58 @@ impl ClapWrapper {
         parameter_updates: &[HostParameterUpdate],
         detector: Option<(ClapDetectorBinding, &[f32])>,
     ) {
+        self.process_with_ports(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+            ClapProcessPorts {
+                detector,
+                auxiliary: None,
+            },
+        );
+    }
+
+    pub(crate) fn process_with_aux_output(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        auxiliary: ClapAuxOutput<'_>,
+    ) {
+        let binding = auxiliary.binding;
+        let current = self.audio.aux_return_allowed
+            && binding.layout == self.audio.generation
+            && binding.channel < self.audio.output_channel_ptrs.len().saturating_sub(1);
+        if !current {
+            *auxiliary.activation_invalidated = true;
+        }
+        let auxiliary = (current && auxiliary.mix_enabled).then_some(auxiliary);
+        self.process_with_ports(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+            ClapProcessPorts {
+                detector: None,
+                auxiliary,
+            },
+        );
+    }
+
+    fn process_with_ports(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        ports: ClapProcessPorts<'_>,
+    ) {
         if !self.activated
             || self.plugin.is_null()
             || (midi_events.is_empty()
@@ -3015,7 +3110,7 @@ impl ClapWrapper {
                 num_samples,
                 &EMPTY_INPUT_EVENTS,
                 BlockHostWrites::NONE,
-                detector,
+                ports,
             );
             return;
         }
@@ -3140,7 +3235,7 @@ impl ClapWrapper {
             num_samples,
             &input_events,
             host_writes,
-            detector,
+            ports,
         );
     }
 
@@ -3262,7 +3357,7 @@ impl ClapWrapper {
         num_samples: usize,
         in_events: &clap_input_events,
         host_writes: BlockHostWrites,
-        detector: Option<(ClapDetectorBinding, &[f32])>,
+        ports: ClapProcessPorts<'_>,
     ) {
         if !self.activated || self.plugin.is_null() {
             copy_inputs_to_outputs(inputs, outputs, num_samples);
@@ -3354,7 +3449,7 @@ impl ClapWrapper {
         // rest as the silence they were zeroed to at load, and one declaring
         // fewer reads the leading channels. No allocation on the RT path.
         fill_input_scratch(&mut self.audio, inputs, n_samp);
-        fill_detector_scratch(&mut self.audio, detector, n_samp);
+        fill_detector_scratch(&mut self.audio, ports.detector, n_samp);
         // Zero the whole output scratch: the plugin is not obliged to write
         // every channel it was handed, and the previous block's audio must not
         // leak into this one.
@@ -3443,6 +3538,13 @@ impl ClapWrapper {
         }
 
         self.observe_tail_status(status);
+
+        if let Some(auxiliary) = ports
+            .auxiliary
+            .filter(|_| !self.has_pending_latency_change())
+        {
+            sum_aux_output(&self.audio, auxiliary, n_samp);
+        }
 
         if self.audio.output_buffers.is_empty() {
             // A successful process with no declared output bus is an
@@ -3619,13 +3721,26 @@ fn fill_detector_scratch(
     }
 }
 
+fn sum_aux_output(audio: &AudioBusLayout, auxiliary: ClapAuxOutput<'_>, frames: usize) {
+    let binding = auxiliary.binding;
+    for (channel, target) in [auxiliary.left, auxiliary.right].into_iter().enumerate() {
+        let offset = (binding.channel + channel) * MAX_BUFFER;
+        for (dst, src) in target
+            .iter_mut()
+            .zip(&audio.output_scratch[offset..][..frames])
+        {
+            *dst += *src;
+        }
+    }
+}
+
 /// Copy the declared output scratch back onto the engine's stereo bus.
 ///
 /// Only the *main* output port — the first declared one — is the engine's
 /// stereo return. Its own channel count decides how many scratch channels are
 /// copied, and every later port is auxiliary: its buses go to their own
-/// scratch, which nothing reads, because an unconnected auxiliary signal that
-/// leaked into the return would sit directly in the mix. Declared channel 0 is
+/// scratch. Only an explicitly routed auxiliary is read, separately from
+/// programme, into its receiving Bus. Declared channel 0 is
 /// the engine's left and channel 1 its right. A main port declaring a single
 /// channel is mono, and a mono plugin on a stereo bus sounds from the middle —
 /// every DAW duplicates it to both channels, where a literal copy would leave
@@ -3960,6 +4075,9 @@ impl ClapWrapper {
     /// this cycle needs, and why the off-audio-thread fallback is used and
     /// counted here. Restarting is left to the first block after the cycle.
     pub fn reactivate_for_latency(&mut self) -> Result<u32, ClapError> {
+        // This restart keeps the old port table. It supplies no witness for
+        // routing that table's auxiliary outputs in the new activation.
+        self.audio.aux_return_allowed = false;
         if self.plugin.is_null() {
             return Ok(self.latency_samples());
         }

@@ -17,8 +17,8 @@ use crate::midi_fx::{
 };
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
 use crate::plugin_slot::{
-    CaptureInputBlock, DetectorInput, MidiChannelMessage, MidiControlEvent, MidiNoteEvent,
-    NativePlugin, TransportState,
+    CaptureInputBlock, ClapAuxOutput, DetectorInput, MidiChannelMessage, MidiControlEvent,
+    MidiNoteEvent, NativePlugin, PluginAudioPorts, TransportState,
 };
 pub use crate::stock_bitcrusher::StockBitcrusherBody;
 pub use crate::stock_delay::StockDelayBody;
@@ -28,11 +28,12 @@ pub use crate::stock_modulation::{StockModulationBody, StockModulationKind};
 #[cfg(test)]
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
-    AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipPlacement, ClipPlayback,
-    CompensationDevices, DetectorRoute, DeviceChain, DeviceParam, DeviceParamEvent,
-    DeviceParamQueue, DeviceParamTarget, LoopPass, MonitorInput, RetiredTimelineObject,
-    RouteTarget, SendTap, TimelineBus, TimelineClip, TimelineGraph, TimelineRtDiagnosticsSnapshot,
-    TimelineTrack, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
+    AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClapAuxReturnReadiness,
+    ClapAuxReturnRoute, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
+    DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix,
+    LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
+    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
+    MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
 use daw_dsp::bacteria::engine::BacteriaEngine;
@@ -151,6 +152,7 @@ pub struct TransportPositionSnapshot {
     /// publish is the only thing that makes the pairing true, whatever order a
     /// reader takes its reads in.
     pub batches_applied: u64,
+    pub clap_aux_return_readiness: Option<ClapAuxReturnReadiness>,
     /// The tempo in force at the playhead — the tempo map's answer while a map
     /// is installed, the flat scalar otherwise.
     pub tempo: f64,
@@ -808,6 +810,7 @@ pub enum GraphCommand {
     RemoveTrack(usize),
     SetTrackOutput(usize, RouteTarget),
     SetDetectorRoute(Option<DetectorRoute>),
+    SetClapAuxReturn(Option<ClapAuxReturnRoute>),
     /// Include the native capture feed at this track's input.
     SetTrackInputMonitoring(usize, bool),
     ReleaseTrackInputCarrier(usize),
@@ -1095,6 +1098,7 @@ impl GraphCommand {
             | Self::RemoveTrack(..)
             | Self::SetTrackOutput(..)
             | Self::SetDetectorRoute(..)
+            | Self::SetClapAuxReturn(..)
             | Self::SetTrackInputMonitoring(..)
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
@@ -1166,7 +1170,8 @@ impl GraphCommand {
             | Self::RemoveBusSend { .. }
             | Self::AddBus(..)
             | Self::RemoveBus(..)
-            | Self::SetBusOutput(..) => true,
+            | Self::SetBusOutput(..)
+            | Self::SetClapAuxReturn(..) => true,
             // An effect leaving the table stops contributing its latency to
             // whatever chain still lists it, so its departure moves arrivals
             // exactly as taking it out of the chain would.
@@ -6810,6 +6815,7 @@ impl AudioScheduler {
             playhead_frame: self.playhead_frames,
             loop_wraps: self.loop_wraps,
             batches_applied: self.batches_applied,
+            clap_aux_return_readiness: self.timeline.clap_aux_return_readiness(),
             tempo: self.transport.tempo,
             time_sig_num: self.transport.time_sig_num,
             time_sig_denom: self.transport.time_sig_denom,
@@ -7074,6 +7080,7 @@ impl AudioScheduler {
                 }
                 GraphCommand::RemovePlugin(id) => {
                     self.timeline.clear_detector_for_effect(id);
+                    self.timeline.clear_clap_aux_return_for_effect(id);
                     self.remove_effect(id).map(RetiredGraphObjects::effect)
                 }
                 GraphCommand::SetGrinderModel {
@@ -7417,6 +7424,7 @@ impl AudioScheduler {
                     // re-sends it) keeps the pass it is in.
                     if region != self.loop_region {
                         self.loop_pass = LoopPass::Entry;
+                        self.timeline.advance_window_playback_epoch();
                     }
                     self.loop_region = region;
                     None
@@ -7448,6 +7456,10 @@ impl AudioScheduler {
                             _track: track,
                         })
                     })
+                }
+                GraphCommand::SetClapAuxReturn(route) => {
+                    self.timeline.set_clap_aux_return(route);
+                    None
                 }
                 GraphCommand::SetDetectorRoute(route) => {
                     self.timeline.set_detector_route(route);
@@ -7504,6 +7516,7 @@ impl AudioScheduler {
                     effect_id,
                 } => {
                     if self.timeline.remove_track_device(track_id, effect_id) {
+                        self.timeline.clear_clap_aux_return_for_effect(effect_id);
                         // Return it to its home only when its placement is
                         // the one this track owns, for the reason given on
                         // `RemoveTrack`.
@@ -7519,6 +7532,7 @@ impl AudioScheduler {
                     // refused removal could final-drop an effect another chain
                     // is running.
                     if self.timeline.remove_track_device(track_id, effect_id) {
+                        self.timeline.clear_clap_aux_return_for_effect(effect_id);
                         self.remove_effect(effect_id)
                             .map(RetiredGraphObjects::effect)
                     } else {
@@ -7673,6 +7687,7 @@ impl AudioScheduler {
                         // its block.
                         self.owe_all_releases();
                     }
+                    self.timeline.advance_window_playback_epoch();
                     self.timeline.seek(frame);
                     self.playhead_frames = frame;
                     self.loop_pass = LoopPass::Entry;
@@ -8413,11 +8428,13 @@ impl AudioScheduler {
     fn begin_entry_pass_on_start(&mut self, is_playing: bool) {
         if is_playing && !self.transport.is_playing {
             self.loop_pass = LoopPass::Entry;
+            self.timeline.advance_window_playback_epoch();
         }
     }
 
     fn stop_playback(&mut self) {
         if self.transport.is_playing {
+            self.timeline.advance_window_playback_epoch();
             // A stopped playhead never reaches a ramp's target or a
             // scheduled release. Hold the automation and settle the ordinary
             // notes after the drain, when placement and bypass are final.
@@ -8873,6 +8890,7 @@ impl AudioScheduler {
                 self.loop_wraps = self.loop_wraps.wrapping_add(1);
                 self.last_wrap_frame = next;
                 self.loop_pass = LoopPass::AfterWrap;
+                self.timeline.advance_window_playback_epoch();
                 // The wrap takes the playhead back over the loop, so a
                 // stored note whose note-off lies past the seam never gets
                 // one. Releasing on the seam is where a musician hears the
@@ -8949,7 +8967,14 @@ impl AudioScheduler {
             // so it lands on the buffer's final sample instead — the nearest
             // frame that exists, and the only one a plugin may be handed.
             let seam_offset = offset.min(frames - 1);
+            let wraps = self.loop_wraps;
             self.advance_playhead(block_start, span_frames, seam_offset);
+            if offset == frames && self.loop_wraps != wraps {
+                let next_span =
+                    self.frames_until_loop_end(self.playhead_frames, MAX_CALLBACK_FRAMES);
+                self.timeline
+                    .prime_windowed_clips(self.playhead_frames, next_span, self.loop_pass);
+            }
         }
 
         (spans, count)
@@ -9040,6 +9065,7 @@ impl AudioScheduler {
                     right,
                     frames,
                     detector: None,
+                    auxiliary: None,
                 },
             );
         }
@@ -9090,6 +9116,7 @@ impl AudioScheduler {
                     right: discard_right,
                     frames,
                     detector: None,
+                    auxiliary: None,
                 },
             );
         }
@@ -9234,6 +9261,7 @@ struct DeviceAudioSpan<'a> {
     right: &'a mut [f32],
     frames: usize,
     detector: Option<DetectorInput<'a>>,
+    auxiliary: Option<ClapAuxOutput<'a>>,
 }
 
 /// Run a device's own pass: the MIDI it is holding, then its audio.
@@ -9253,6 +9281,7 @@ fn process_device(
         right,
         frames,
         detector,
+        auxiliary,
     }: DeviceAudioSpan<'_>,
 ) {
     effect.probability_evaluator.process_midi_with_diagnostics(
@@ -9366,13 +9395,16 @@ fn process_device(
             // playhead moves. The event slice is the block's honest set —
             // empty most blocks for an effect — so transport delivery never
             // rides a dummy note.
-            plugin.process_with_detector(
+            plugin.process_with_ports(
                 left,
                 right,
                 frames,
                 effect.pending_midi.as_slice(),
                 transport,
-                detector,
+                PluginAudioPorts {
+                    detector,
+                    auxiliary,
+                },
             );
             effect.pending_midi.clear();
         }
@@ -9438,6 +9470,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
                 right,
                 frames,
                 detector,
+                auxiliary: None,
             },
         );
     }
@@ -9445,11 +9478,14 @@ impl DeviceChain for TrackDeviceChain<'_> {
     fn run_generator(
         &mut self,
         effect_id: usize,
-        scratch_left: &mut [f32],
-        scratch_right: &mut [f32],
-        left: &mut [f32],
-        right: &mut [f32],
+        GeneratorMix {
+            scratch_left,
+            scratch_right,
+            left,
+            right,
+        }: GeneratorMix<'_>,
         frames: usize,
+        auxiliary: Option<ClapAuxOutput<'_>>,
     ) {
         let Some(effect) = resolve_effect(self.effects, self.effect_index, effect_id) else {
             return;
@@ -9485,6 +9521,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
                     right: scratch_right,
                     frames,
                     detector: None,
+                    auxiliary,
                 },
             );
         }

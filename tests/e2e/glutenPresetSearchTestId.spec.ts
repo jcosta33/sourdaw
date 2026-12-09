@@ -41,32 +41,39 @@ test.describe('Gluten panel — preset search filtering', () => {
         await openGlutenPanel(page);
     });
 
-    test('control detail reveals cumulative controls and retains the current values', async ({ page }) => {
-        const disclosure = page.getByRole('group', { name: 'Effect control detail' });
-        await expect(disclosure.getByRole('button', { name: 'play', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
-        const threshold = page.getByRole('slider', { name: 'Threshold', exact: true });
+    test('opens each task with primary controls and live readouts retained', async ({ page }) => {
+        const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
+        const sections = dialog.getByRole('group', { name: 'Gluten editor sections' });
+        await expect(sections.getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
+        const threshold = dialog.getByRole('slider', { name: 'Threshold', exact: true });
         const before = await threshold.getAttribute('aria-valuenow');
         if (before === null) {
             throw new Error('The Threshold control must expose its current value');
         }
-        await expect(page.getByRole('slider', { name: 'Attack', exact: true })).toHaveCount(0);
-        await disclosure.getByRole('button', { name: 'shape', exact: true }).click();
-        await expect(page.getByRole('slider', { name: 'Attack', exact: true })).toBeVisible();
-        await expect(threshold).toBeVisible();
-        await disclosure.getByRole('button', { name: 'lab', exact: true }).click();
-        await expect(page.getByRole('button', { name: '4×', exact: true })).toBeVisible();
-        await expect(page.getByRole('slider', { name: 'SC HPF', exact: true })).toBeVisible();
-        await disclosure.getByRole('button', { name: 'play', exact: true }).click();
-        await expect(page.getByRole('slider', { name: 'Attack', exact: true })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: '4×', exact: true })).toHaveCount(0);
-        await expect(threshold).toHaveAttribute('aria-valuenow', before);
-        await expect(page.getByLabel('Search Gluten presets')).toBeVisible();
+        await expect(dialog.getByRole('slider', { name: 'Attack', exact: true })).toBeVisible();
+        const meter = dialog.getByRole('meter', { name: /gain reduction meter/ });
+        const tasks = [
+            { name: 'Detector', role: 'button', control: 'PEAK' },
+            { name: 'Sidechain', role: 'slider', control: 'SC HPF' },
+            { name: 'Routing', role: 'button', control: 'Dual mono' },
+            { name: 'Advanced', role: 'button', control: '4×' },
+            { name: 'Presets', role: 'searchbox', control: 'Search Gluten presets' },
+        ] as const;
+        for (const { name, role, control } of tasks) {
+            await sections.getByRole('button', { name, exact: true }).press('Enter');
+            await expect(dialog.getByRole(role, { name: control, exact: true })).toBeVisible();
+            await expect(threshold).toHaveAttribute('aria-valuenow', before);
+            await expect(meter).toBeVisible();
+        }
+        await sections.getByRole('button', { name: 'Dynamics' }).click();
+        await expect(dialog.getByRole('slider', { name: 'Stage 2', exact: true })).toBeVisible();
     });
 
     test('narrow query drops the preset count and clearing restores it', async ({ page }) => {
+        await page
+            .getByRole('group', { name: 'Gluten editor sections' })
+            .getByRole('button', { name: 'Presets' })
+            .click();
         const search = page.getByLabel('Search Gluten presets');
         await expect(search).toBeVisible();
 
@@ -85,79 +92,69 @@ test.describe('Gluten panel — preset search filtering', () => {
         await expect(page.getByRole('button', { name: /Bus Glue/ })).toBeVisible();
     });
 
-    test('scrolls to the last control card in both wide and stacked layouts', async ({ page }) => {
+    test('aligns the wide surfaces and reaches controls through one scroller at the host floor', async ({ page }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
         const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
         const panelBody = dialog.getByTestId('floating-device-panel-body');
         const workspace = panelBody.getByRole('region', { name: 'Gluten workspace', exact: true });
-        const grid = workspace.locator(':scope > div').first();
-        const disclosure = workspace.getByRole('group', { name: 'Effect control detail' });
-        await disclosure.getByRole('button', { name: 'lab', exact: true }).click();
-        await expect(workspace.getByRole('slider', { name: 'SC HPF', exact: true })).toBeVisible();
+        const primary = workspace.getByRole('region', { name: 'Compressor controls', exact: true });
+        const signal = workspace.getByRole('region', { name: 'Signal', exact: true });
 
-        const stageTwo = workspace.locator('section').filter({
-            has: page.getByText('Stage two', { exact: true }),
-        });
-        const fet = stageTwo.getByRole('button', { name: 'FET', exact: true });
-        await expect(fet).toBeEnabled();
+        await expect
+            .poll(async () => {
+                const a = await primary.boundingBox();
+                const b = await signal.boundingBox();
+                return (
+                    a !== null &&
+                    b !== null &&
+                    b.x >= a.x + a.width &&
+                    Math.abs(a.y - b.y) < 1 &&
+                    Math.abs(a.y + a.height - b.y - b.height) < 1
+                );
+            })
+            .toBe(true);
+        const sections = dialog.getByRole('group', { name: 'Gluten editor sections' });
+        await sections.getByRole('button', { name: 'Sidechain' }).click();
 
-        for (const layout of [
-            { width: 1440, height: 900, columns: 3 },
-            { width: 900, height: 700, columns: 1 },
-        ]) {
-            await test.step(`${layout.columns}-column workspace`, async () => {
-                await page.setViewportSize({ width: layout.width, height: layout.height });
-                await expect
-                    .poll(() =>
-                        grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)
-                    )
-                    .toBe(layout.columns);
-                if (layout.columns === 3) {
-                    await expect
-                        .poll(() => workspace.evaluate((element) => element.getBoundingClientRect().width))
-                        .toBeGreaterThanOrEqual(896);
-                } else {
-                    await expect
-                        .poll(() => panelBody.evaluate((element) => element.scrollWidth - element.clientWidth))
-                        .toBe(0);
-                    await expect
-                        .poll(() => workspace.evaluate((element) => element.scrollWidth - element.clientWidth))
-                        .toBe(0);
-                }
+        await dialog.getByLabel('Resize Gluten width', { exact: true }).press('Home');
+        await dialog.getByLabel('Resize Gluten height', { exact: true }).press('Home');
+        await expect
+            .poll(() => dialog.evaluate((element) => Math.round(element.getBoundingClientRect().width)))
+            .toBe(320);
+        await expect
+            .poll(() => dialog.evaluate((element) => Math.round(element.getBoundingClientRect().height)))
+            .toBe(160);
 
-                const readWorkspaceScroll = () => workspace.evaluate((element) => element.scrollTop);
-                await expect.poll(readWorkspaceScroll).toBe(0);
-                await expect(fet).not.toBeInViewport();
+        await sections.getByRole('button', { name: 'Dynamics' }).press('Enter');
+        await expect
+            .poll(async () => {
+                const a = await primary.boundingBox();
+                const b = await signal.boundingBox();
+                return a !== null && b !== null && b.y >= a.y + a.height;
+            })
+            .toBe(true);
 
-                // Wheel over the workspace padding to avoid targeting a nested scroll area.
-                const point = await workspace.evaluate((element) => {
-                    const bounds = element.getBoundingClientRect();
-                    const padding = Number.parseFloat(getComputedStyle(element).paddingLeft);
-                    const x = bounds.left + element.clientLeft + padding / 2;
-                    const y = bounds.top + Math.min(100, element.clientHeight / 2);
-                    return { x, y, hitsWorkspace: document.elementFromPoint(x, y) === element };
-                });
-                expect(point.hitsWorkspace).toBe(true);
-                await page.mouse.move(point.x, point.y);
-                await page.mouse.wheel(0, 5000);
-
-                await expect.poll(readWorkspaceScroll).toBeGreaterThan(0);
-                await expect(stageTwo).toBeInViewport({ ratio: 0.99 });
-                await expect
-                    .poll(() =>
-                        fet.evaluate((element) => {
-                            const { left, top, width, height } = element.getBoundingClientRect();
-                            return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
-                        })
-                    )
-                    .toBe(true);
-                expect(await panelBody.evaluate((element) => element.scrollTop)).toBe(0);
-
-                if (layout.columns === 3) {
-                    await page.mouse.wheel(0, -5000);
-                    await expect.poll(readWorkspaceScroll).toBe(0);
-                }
-            });
+        for (const surface of [panelBody, workspace]) {
+            await expect.poll(() => surface.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
         }
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+        await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBe(0);
+        const presets = sections.getByRole('button', { name: 'Presets', exact: true });
+        await expect(presets).toBeInViewport();
+        await presets.focus();
+        await page.keyboard.press('Tab');
+        await expect(workspace).toBeFocused();
+        await page.keyboard.press('PageDown');
+        await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+        const sidechain = sections.getByRole('button', { name: 'Sidechain' });
+        await sidechain.press('Enter');
+        await expect(sidechain).toHaveAttribute('aria-pressed', 'true');
+        const filter = workspace.getByRole('slider', { name: 'SC HPF', exact: true });
+        await filter.focus();
+        await expect(filter).toBeFocused();
+        await filter.hover();
+        await expect(filter).toBeInViewport({ ratio: 0.9 });
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
     });
 });

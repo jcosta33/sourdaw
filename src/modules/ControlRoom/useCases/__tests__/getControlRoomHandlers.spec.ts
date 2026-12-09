@@ -6,7 +6,7 @@ describe('getControlRoomHandlers', () => {
     it('exposes the three live control-room handlers', () => {
         const map = getControlRoomHandlers();
         const keys = Object.keys(map).sort();
-        expect(keys).toEqual(['switchMonitor', 'toggleControlRoomDim', 'toggleControlRoomMono']);
+        expect(keys).toEqual(['setAuditionOutput', 'switchMonitor', 'toggleControlRoomDim', 'toggleControlRoomMono']);
     });
 
     it('returns a fresh map per call (no shared reference)', () => {

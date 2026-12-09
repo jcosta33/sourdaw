@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
+import { markOfflineFaustNoteTarget } from '#/infra/audioWorklet/offlineFaustNoteTargets';
+
 import { createFaustDevice } from '../../faustDeviceFactory';
 import { makeOfflineFrameScheduler } from '../makeOfflineFrameScheduler';
+import { prepareOfflineFaustNotes } from '../prepareOfflineFaustNotes';
 
 const SAMPLE_RATE = 48_000;
 // Far below half a sample frame (1 / 96_000 s), so the two times stay in one frame.
@@ -46,6 +49,7 @@ function makeContextDouble(options: ContextDoubleOptions = {}): ContextDouble {
 
     class OfflineAudioContextDouble {
         readonly sampleRate = resolvedSampleRate;
+        readonly length = resolvedSampleRate * 2;
         currentTime = options.currentTime ?? 0;
 
         suspend(time: number): Promise<void> {
@@ -115,41 +119,49 @@ describe('makeOfflineFrameScheduler — one scheduler per OfflineAudioContext', 
         expect(makeOfflineFrameScheduler(first.ctx)).not.toBe(makeOfflineFrameScheduler(second.ctx));
     });
 
-    it('runs a Faust note and a frame-addressed write due on the same frame together, firing neither early', async () => {
+    it('admits an offline Faust note without adding a suspend against a frame-addressed write', async () => {
         const { ctx, ContextClass, suspends } = makeContextDouble();
         vi.stubGlobal('OfflineAudioContext', ContextClass);
+        const port = Object.assign(new EventTarget(), { postMessage: vi.fn(), start: vi.fn() });
         const keyOn = vi.fn();
+        const node = Object.assign(new EventTarget(), { port, keyOn, destroy: vi.fn() });
+        markOfflineFaustNoteTarget(node as unknown as AudioWorkletNode);
         const write = vi.fn();
-
-        // The Faust caller reaches the scheduler through the factory's own
-        // offline branch, exactly as `createFaustDevice` builds its
-        // `scheduleCall` — not a private copy of the scheduler.
         const device = await createFaustDevice({
             ctx,
             faustModuleId: 'faust',
             compileFaustDSP: vi.fn().mockResolvedValue(true),
-            createFaustNode: vi.fn().mockResolvedValue({ keyOn, keyOff: vi.fn() }),
+            createFaustNode: vi.fn().mockResolvedValue(node),
         });
-        // The frame-addressed caller registers its write the way
-        // `scheduleCurveWritePoints` does: through the scheduler for this
-        // context, which is what the render root asks the factory for.
-        const scheduleFrame = makeOfflineFrameScheduler(ctx);
 
         device!.wamControls!.keyOn!(0, 60, 100, 1);
-        scheduleFrame(1, write);
+        device!.wamControls!.keyOff!(7, 72, 0, 1);
+        makeOfflineFrameScheduler(ctx)(1, write);
+        const admitted = prepareOfflineFaustNotes(ctx, {
+            isCancelled: () => false,
+            createCancelError: () => new Error('cancelled'),
+        });
 
-        // Both calls share the context's one scheduler, so one suspend covers
-        // the frame. With a scheduler apiece the second suspend would throw and
-        // its fallback would fire `write` at once, at frame 0.
         expect(suspends).toHaveLength(1);
+        expect(port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'admit-offline-faust-notes',
+            renderFrames: 96_000,
+            notes: [
+                { type: 'keyOn', frame: 48_000, channel: 0, pitch: 60, velocity: 100 },
+                { type: 'keyOff', frame: 48_000, channel: 7, pitch: 72, velocity: 0 },
+            ],
+        });
         expect(keyOn).not.toHaveBeenCalled();
         expect(write).not.toHaveBeenCalled();
 
+        port.dispatchEvent(new MessageEvent('message', { data: { type: 'ready' } }));
+        await admitted;
         suspends[0]!.resolve();
         await flushMicrotasks();
 
-        expect(keyOn).toHaveBeenCalledWith(0, 60, 100);
+        expect(keyOn).not.toHaveBeenCalled();
         expect(write).toHaveBeenCalledTimes(1);
+        device!.wamControls!.destroy!();
     });
 });
 

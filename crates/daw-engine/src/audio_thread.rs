@@ -6093,6 +6093,9 @@ mod device_output_tests {
         }
     }
 
+    #[path = "playback_window_tests.rs"]
+    mod playback_window_tests;
+
     /// A track holding one clip with asymmetric material from frame zero —
     /// the smallest schedule whose device output is unmistakably non-zero.
     /// The left and right channels differ in magnitude and sign so that a
