@@ -14,7 +14,6 @@ export { scratchPadStore } from './scratchPadStore';
 export type { ScratchPadStoreState } from './scratchPadStore';
 
 export { isValidTakePlacement } from './isValidTakePlacement';
-export { breakTrackParentCycles } from '../models/TrackParentCycles';
 export { takeLaneStore } from './takeLaneStore';
 export type { TakeLaneStoreState } from './takeLaneStore';
 
