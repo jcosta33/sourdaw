@@ -4,7 +4,10 @@ import { createSlotPlaybackProgressReader } from '../createSlotPlaybackProgressR
 import { loopSlotAudio } from '../loopSlotAudio';
 
 const audio = vi.hoisted(() => ({ getAudioContext: vi.fn(), getCachedAudioBuffer: vi.fn() }));
-vi.mock('#/modules/AudioEngine/useCases', () => audio);
+vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getAudioContext: audio.getAudioContext,
+    getCachedAudioBuffer: audio.getCachedAudioBuffer,
+}));
 
 const context = { currentTime: 0, sampleRate: 48000, state: 'running' };
 const cacheHold = { retain: vi.fn(), release: vi.fn() };
@@ -77,7 +80,7 @@ describe('createSlotPlaybackProgressReader', () => {
         expect(fresh?.()).toBeNull();
         context.state = 'running';
         const contextReader = createSlotPlaybackProgressReader('slot');
-        audio.getAudioContext.mockReturnValue({ ...context });
+        audio.getAudioContext.mockReturnValue({ ...context, currentTime: 0 });
         expect(contextReader?.()).toBeNull();
         audio.getAudioContext.mockReturnValue(context);
         const replacedOwnerReader = createSlotPlaybackProgressReader('slot');

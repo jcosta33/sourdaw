@@ -66,6 +66,10 @@ vi.mock('../../../stores/loopStationStore', () => ({
     loopStationStore: { __id: 'loop' },
 }));
 
+vi.mock('../../../useCases/loopStation/createSlotPlaybackProgressReader', () => ({
+    createSlotPlaybackProgressReader: () => null,
+}));
+
 vi.mock('#/modules/Transport/stores', () => ({
     transportStore: { __id: 'transport' },
     playheadPositionRef: { current: 0 },

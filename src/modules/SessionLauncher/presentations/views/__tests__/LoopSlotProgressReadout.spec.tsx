@@ -8,7 +8,10 @@ import type { LoopSlot } from '../../../stores/loopStationStore';
 
 const audio = vi.hoisted(() => ({ getAudioContext: vi.fn(), getCachedAudioBuffer: vi.fn() }));
 const playhead = vi.hoisted(() => ({ current: 10 }));
-vi.mock('#/modules/AudioEngine/useCases', () => audio);
+vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getAudioContext: audio.getAudioContext,
+    getCachedAudioBuffer: audio.getCachedAudioBuffer,
+}));
 vi.mock('#/modules/Transport/stores', () => ({ playheadPositionRef: playhead }));
 
 const context = { currentTime: 0, sampleRate: 48000, state: 'running' };
@@ -75,7 +78,7 @@ describe('LoopSlotProgressReadout', () => {
         expect(progress).toHaveTextContent('1.3');
         play(120000);
         context.currentTime = 120000 / 48000;
-        view.rerender(<LoopSlotProgressReadout slot={{ ...slot }} numerator={4} discretePlayheadPosition={10} />);
+        view.rerender(<LoopSlotProgressReadout slot={slot} numerator={4} discretePlayheadPosition={10} />);
         expect(progress).toHaveTextContent('1.1 0 passes');
     });
 });
