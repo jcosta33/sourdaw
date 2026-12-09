@@ -229,7 +229,7 @@ it('adds deterministic checksums for the selected mixed set', () => {
 
 it('reserves the checksum name only when checksums are enabled', () => {
     const input = fixture();
-    input.selection.attachments[3].name = 'sha256sums';
+    input.selection.attachments[3] = { kind: 'evidence', path: evidencePath, name: 'sha256sums' };
     write(input.selectionPath, JSON.stringify(input.selection));
     refuse(input, run(input, { version, revision }, undefined, true), 'duplicate attachment name');
     expect(run(input).status).toBe(0);
