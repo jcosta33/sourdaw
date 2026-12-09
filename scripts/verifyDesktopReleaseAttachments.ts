@@ -41,7 +41,7 @@ async function plan(path: string): Promise<string[]> {
         size += chunk.length;
     }
     if (size > MAX_JSON_BYTES) {
-        fail('plan exceeds 16384 bytes');
+        fail(`plan exceeds ${MAX_JSON_BYTES} bytes`);
     }
     const value: unknown = parseJsonWithUniqueKeys(
         new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)),
@@ -88,11 +88,7 @@ async function census(root: string, names: string[]) {
         }
     }
 }
-async function verify(root: string, names: string[]) {
-    const directory = await lstat(root, { bigint: true });
-    if (!directory.isDirectory()) {
-        fail('staging root must be a directory');
-    }
+async function verify(root: string, names: string[], directory: BigIntStats) {
     await census(root, names);
     const initial = [];
     for (const name of names) {
@@ -159,7 +155,7 @@ async function main() {
         fail('plan must be outside staging directory');
     }
     const names = await plan(resolve(planPath));
-    console.log(JSON.stringify(await verify(root, names)));
+    console.log(JSON.stringify(await verify(root, names, directoryStat)));
 }
 main().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));

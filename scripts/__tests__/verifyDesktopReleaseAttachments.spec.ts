@@ -82,7 +82,7 @@ it('rejects a symlink as the staging root', () => {
     refusal(run(link, plan), 'staging root must be a directory');
 });
 it('rejects a plan inside the stage, including through a parent alias', () => {
-    const { root, stage, plan } = fixture();
+    const { root, stage } = fixture();
     const inside = join(stage, 'plan.json');
     writeFileSync(inside, JSON.stringify({ schemaVersion: 1, attachments: Object.keys(entries) }));
     refusal(run(stage, inside), 'plan must be outside staging directory');

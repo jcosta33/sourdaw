@@ -9,12 +9,11 @@ import {
     MACOS_MINIMUM_SYSTEM_VERSION,
     type ElectronReleaseTarget,
 } from './electronRuntimeContract.ts';
-import { checkReleaseAssetLimit, hashChunks, readCandidateFile } from './desktopReleaseFile.ts';
+import { MAX_JSON_BYTES, checkReleaseAssetLimit, hashChunks, readCandidateFile } from './desktopReleaseFile.ts';
 import { formatSemanticVersion, parseSemanticVersion } from './releaseVersion.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 const MANIFEST = 'desktop-release-assets.json';
-const MAX_JSON_BYTES = 16 * 1024;
 const SOURCE_REVISION = /^[0-9a-f]{40}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
 const RENDERER_URL = 'app://sourdaw/';
