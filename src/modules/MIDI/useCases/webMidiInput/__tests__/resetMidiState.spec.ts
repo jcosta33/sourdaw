@@ -22,7 +22,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
 type ResetEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: Pick<AudioContext, 'currentTime'> };
 
-const getTrackStrip = vi.fn<AudioEngine['getTrackStrip']>();
+const getTrackStrip = vi.fn();
 let engine: ResetEngine;
 
 describe('resetMidiState', () => {
@@ -47,9 +47,11 @@ describe('resetMidiState', () => {
             getCurrentTime: () => number;
             getTrackStrip: (trackId: string) => unknown;
         };
-        input.getTrackStrip('track-9');
+        const strip = { trackId: 'track-9' };
+        getTrackStrip.mockReturnValue(strip);
         engine.context.currentTime = 6.25;
 
+        expect(input.getTrackStrip('track-9')).toBe(strip);
         expect(input.getCurrentTime()).toBe(6.25);
         expect(getTrackStrip).toHaveBeenCalledExactlyOnceWith('track-9');
     });

@@ -93,7 +93,8 @@ describe('panicLiveNotes', () => {
     });
 
     it('releases held notes against the live audio clock and broadcasts downstream', () => {
-        get_track_strip.mockReturnValue({ deviceNodes: [] });
+        const strip = { deviceNodes: [] };
+        get_track_strip.mockReturnValue(strip);
 
         panicLiveNotes();
 
@@ -103,7 +104,7 @@ describe('panicLiveNotes', () => {
         };
         engine.context.currentTime = 8.5;
         expect(input.getCurrentTime()).toBe(8.5);
-        input.getTrackStrip('track-1');
+        expect(input.getTrackStrip('track-1')).toBe(strip);
         expect(get_track_strip).toHaveBeenCalledWith('track-1');
         expect(send_panic_to_midi_outputs).toHaveBeenCalledTimes(1);
     });

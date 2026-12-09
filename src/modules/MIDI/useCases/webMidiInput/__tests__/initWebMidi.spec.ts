@@ -152,9 +152,7 @@ import { pendingYeastRelease } from '../../../repositories/webMidi/pendingYeastR
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import * as subject from '../initWebMidi';
 
-type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
-
-const getTrackStripMock = vi.fn<AudioEngine['getTrackStrip']>();
+const getTrackStripMock = vi.fn();
 
 describe('initWebMidi', () => {
     beforeEach(() => {
@@ -259,7 +257,9 @@ describe('initWebMidi', () => {
 
         expect(routeYeastNoteOffsMock).toHaveBeenCalledTimes(1);
         expect(routeYeastNoteOffsMock.mock.calls[0]?.[1]).toEqual([leftover]);
-        routeYeastNoteOffsMock.mock.calls[0]?.[2].getTrackStrip('track-a');
+        const strip = { trackId: 'track-a' };
+        getTrackStripMock.mockReturnValue(strip);
+        expect(routeYeastNoteOffsMock.mock.calls[0]?.[2].getTrackStrip('track-a')).toBe(strip);
         expect(getTrackStripMock).toHaveBeenCalledExactlyOnceWith('track-a');
         expect(routeYeastNoteOffsMock.mock.calls[0]?.[0]).toEqual({
             id: 'track-a',

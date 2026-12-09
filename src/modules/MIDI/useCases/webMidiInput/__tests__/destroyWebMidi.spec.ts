@@ -21,7 +21,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
 type TeardownEngine = Pick<AudioEngine, 'getTrackStrip'>;
 
-const getTrackStrip = vi.fn<AudioEngine['getTrackStrip']>();
+const getTrackStrip = vi.fn();
 
 describe('destroyWebMidi', () => {
     beforeEach(() => {
@@ -44,8 +44,10 @@ describe('destroyWebMidi', () => {
             getTrackStrip: (trackId: string) => unknown;
         };
 
-        input.getTrackStrip('track-1');
+        const strip = { trackId: 'track-1' };
+        getTrackStrip.mockReturnValue(strip);
 
+        expect(input.getTrackStrip('track-1')).toBe(strip);
         expect(getTrackStrip).toHaveBeenCalledExactlyOnceWith('track-1');
     });
 
