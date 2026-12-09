@@ -34,7 +34,12 @@ import { FuseV1Options, type FuseState } from '@electron/fuses';
 import { Unzip, UnzipInflate } from 'fflate';
 
 import { checkReleaseInventory, readReleaseInventory, type ReleaseInventory } from './checkReleaseInventory.ts';
-import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from './electronRuntimeContract.ts';
+import {
+    ELECTRON_RUNTIME_CONTRACT,
+    MACOS_ELECTRON_FFMPEG_PATH,
+    MACOS_ELECTRON_FRAMEWORK_VERSION_PATH,
+    type ElectronRuntimeContract,
+} from './electronRuntimeContract.ts';
 import { findFuseMismatches, REQUIRED_FUSES } from './flipElectronFuses.ts';
 import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
@@ -44,13 +49,12 @@ const PROOF_FILE = 'release-proof.json';
 const DESKTOP_APP_ROOT = 'Sourdaw.app';
 const DESKTOP_RESOURCE_ROOT = `${DESKTOP_APP_ROOT}/Contents/Resources`;
 const DESKTOP_EXECUTABLE = `${DESKTOP_APP_ROOT}/Contents/MacOS/Sourdaw`;
-const DESKTOP_FRAMEWORK_EXECUTABLE = `${DESKTOP_APP_ROOT}/Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Sourdaw Framework`;
-const DESKTOP_FFMPEG = `${DESKTOP_APP_ROOT}/Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Libraries/libffmpeg.dylib`;
+const DESKTOP_FRAMEWORK_EXECUTABLE = `${DESKTOP_APP_ROOT}/${MACOS_ELECTRON_FRAMEWORK_VERSION_PATH}/Electron Framework`;
+const DESKTOP_FFMPEG = `${DESKTOP_APP_ROOT}/${MACOS_ELECTRON_FFMPEG_PATH}`;
 const DESKTOP_NATIVE_ADDON = `${DESKTOP_RESOURCE_ROOT}/sourdaw-native.node`;
 const DESKTOP_SCAN_HELPER = `${DESKTOP_RESOURCE_ROOT}/sourdaw-plugin-scan-helper`;
 const DESKTOP_ASAR = `${DESKTOP_RESOURCE_ROOT}/app.asar`;
-const ELECTRON_RUNTIME_FFMPEG =
-    'node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib';
+const ELECTRON_RUNTIME_FFMPEG = `node_modules/electron/dist/Electron.app/${MACOS_ELECTRON_FFMPEG_PATH}`;
 const FUSE_SENTINEL = Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');
 const MACH_HEADER_64_SIZE = 32;
 const CPU_TYPE_ARM64 = 0x0100000c;

@@ -99,7 +99,7 @@ app and save the original library outside that copy. Use a replacement built
 for the same platform and CPU that preserves the Electron FFmpeg interface.
 
 - **macOS arm64.** Copy `Sourdaw.app` from the mounted DMG or extracted ZIP.
-  Replace `Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Libraries/libffmpeg.dylib`
+  Replace `Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib`
   inside the copy. Apply ad-hoc signing to the changed library, its enclosing
   framework, and the app, in that order. Preserve the existing entitlements and
   hardened runtime flags where present. Run `codesign --verify --deep --strict`

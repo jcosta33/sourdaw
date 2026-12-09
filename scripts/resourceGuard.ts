@@ -20,13 +20,14 @@ import { freemem, platform, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, extname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { locateGuardWorktree, readCustomLaneId } from './customLanePath.ts';
 import {
     readServingCheckoutMarker,
     SOURDAW_E2E_PORT_ENV,
     SOURDAW_E2E_RUN_TOKEN_ENV,
     originAnswers,
 } from './e2eServerIdentity.ts';
-import { resolvePrimaryRoot, spawnCapture } from './githubAppIdentity.ts';
+import { spawnCapture } from './githubAppIdentity.ts';
 import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import {
@@ -2648,38 +2649,36 @@ export type DetectedLane = {
     worktreePath: string;
 };
 
-const defaultCapture = (command: string, args: string[], cwd?: string): string => spawnCapture(command, args, { cwd });
+const defaultCapture = (command: string, args: string[], cwd?: string): string =>
+    spawnCapture(command, args, { cwd, trim: false });
 
 export function detectAuthorLane(
     cwd: string = process.cwd(),
     capture: (command: string, args: string[], cwd?: string) => string = defaultCapture,
     resolveExisting: (path: string) => string = realpathSync
 ): DetectedLane | undefined {
+    let checkout: ReturnType<typeof locateGuardWorktree>;
     try {
-        const primaryRoot = resolvePrimaryRoot(capture, cwd, resolveExisting);
-        const worktreesDir = canonicalPath(join(primaryRoot, '.agents', 'worktrees'), resolveExisting);
-        const canonicalCwd = canonicalPath(cwd, resolveExisting);
-        if (!containsPath(worktreesDir, canonicalCwd) || canonicalCwd === worktreesDir) {
-            return undefined;
-        }
-        const toplevel = capture('git', ['rev-parse', '--show-toplevel'], cwd).trim();
-        const canonicalToplevel = canonicalPath(toplevel, resolveExisting);
-        if (!containsPath(worktreesDir, canonicalToplevel) || canonicalToplevel === worktreesDir) {
-            return undefined;
-        }
-        const laneName = basename(toplevel);
-        const branch = capture('git', ['rev-parse', '--abbrev-ref', 'HEAD'], cwd).trim();
-        const headSha = capture('git', ['rev-parse', 'HEAD'], cwd).trim();
-        return {
-            primaryRoot,
-            laneName,
-            branch,
-            headSha,
-            worktreePath: toplevel,
-        };
+        checkout = locateGuardWorktree(cwd, capture, resolveExisting);
     } catch {
         return undefined;
     }
+    if (checkout === undefined) {
+        return undefined;
+    }
+    const { primaryRoot, toplevel, canonicalToplevel, managed } = checkout;
+    // Invalid registration is a refusal. Running without a receipt would bypass recovery.
+    const laneName = readCustomLaneId(primaryRoot, canonicalToplevel) ?? (managed ? basename(toplevel) : undefined);
+    if (laneName === undefined) {
+        return undefined;
+    }
+    return {
+        primaryRoot,
+        laneName,
+        branch: capture('git', ['rev-parse', '--abbrev-ref', 'HEAD'], cwd).trim(),
+        headSha: capture('git', ['rev-parse', 'HEAD'], cwd).trim(),
+        worktreePath: managed ? toplevel : canonicalToplevel,
+    };
 }
 
 export type WriteGuardFailureReceiptPorts = {
