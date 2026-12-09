@@ -21,8 +21,7 @@ const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
 type HydrationEntry = typeof import('./persistedHydrationEntry');
 type Track = NonNullable<HydrationEntry['arrangement']['trackStore']['value']>['tracks'][number];
 
-function fourBarWav(): Buffer {
-    const quarterFrames = SAMPLE_RATE / 2;
+function fourBarWav(quarterFrames = SAMPLE_RATE / 2): Buffer {
     const dataBytes = SOURCE_BEATS * quarterFrames * 2;
     const wav = Buffer.alloc(44 + dataBytes);
     wav.write('RIFF', 0);
@@ -45,23 +44,98 @@ function fourBarWav(): Buffer {
 
 const FIXTURE_WAV = fourBarWav();
 
-async function chooseLibraryFolder(page: Page): Promise<void> {
+async function chooseLibraryFolder(page: Page, includeOther = false): Promise<void> {
     await page.evaluate(
-        async ({ name, wav }) => {
+        async ({ name, wav, otherWav, includeOther }) => {
             const root = await navigator.storage.getDirectory();
             const folder = await root.getDirectoryHandle('Sync placement samples', { create: true });
-            const file = await folder.getFileHandle(`${name}.wav`, { create: true });
-            const writer = await file.createWritable();
-            await writer.write(Uint8Array.from(atob(wav), (character) => character.charCodeAt(0)));
-            await writer.close();
+            for (const filename of [`${name}.wav`, ...(includeOther ? ['Other loop.wav'] : [])]) {
+                const file = await folder.getFileHandle(filename, { create: true });
+                const writer = await file.createWritable();
+                await writer.write(
+                    Uint8Array.from(atob(filename === 'Other loop.wav' ? otherWav : wav), (character) =>
+                        character.charCodeAt(0)
+                    )
+                );
+                await writer.close();
+            }
             Object.defineProperty(window, 'showDirectoryPicker', {
                 configurable: true,
                 value: () => Promise.resolve(folder),
             });
         },
-        { name: FIXTURE_NAME, wav: FIXTURE_WAV.toString('base64') }
+        {
+            name: FIXTURE_NAME,
+            wav: FIXTURE_WAV.toString('base64'),
+            otherWav: fourBarWav(32_000).toString('base64'),
+            includeOther,
+        }
     );
 }
+
+test('keeps each Source BPM draft across Browser tabs until the Browser closes', async ({ page }) => {
+    await setupWorkspace(page);
+    await launch_new_project(page);
+    const panel = page.getByRole('complementary', { name: 'Browser panel' });
+    if (!(await panel.isVisible())) {
+        await page.getByRole('button', { name: /Toggle browser/i }).click();
+    }
+    await panel.getByRole('tab', { name: 'Library', exact: true }).click();
+    await chooseLibraryFolder(page, true);
+    await panel.getByRole('button', { name: 'Connect Folder', exact: true }).first().click();
+    const row = panel.getByRole('option', { name: `Sample ${FIXTURE_NAME}`, exact: true });
+    const other = panel.getByRole('option', { name: 'Sample Other loop', exact: true });
+    await expect(row).toBeVisible();
+    await expect(other).toBeVisible();
+    const sync = panel.getByRole('checkbox', { name: 'Sync to project tempo' });
+    const bpm = panel.getByRole('spinbutton', { name: 'Source BPM' });
+    await sync.check();
+    await row.focus();
+    await bpm.fill('120');
+    await other.focus();
+    await expect(bpm).toHaveValue('');
+    await bpm.fill('90');
+    for (const [away, back] of [
+        ['Instruments', 'Library'],
+        ['Imported', 'Folders'],
+    ]) {
+        await panel.getByRole('tab', { name: away, exact: true }).click();
+        await panel.getByRole('tab', { name: back, exact: true }).click();
+        await expect(sync).not.toBeChecked();
+        await sync.check();
+        await row.focus();
+        await expect(bpm).toHaveValue('120');
+        await other.focus();
+        await expect(bpm).toHaveValue('90');
+    }
+    await page.evaluate(
+        async ({ name, wav }) => {
+            const root = await navigator.storage.getDirectory();
+            const folder = await root.getDirectoryHandle('Sync placement samples');
+            const file = await folder.getFileHandle(`${name}.wav`);
+            const before = (await file.getFile()).lastModified;
+            const writer = await file.createWritable();
+            await writer.write(Uint8Array.from(atob(wav), (character) => character.charCodeAt(0)));
+            await writer.close();
+            if ((await file.getFile()).lastModified === before) {
+                throw new Error('Replacement must have a distinct modification time');
+            }
+        },
+        { name: FIXTURE_NAME, wav: FIXTURE_WAV.toString('base64') }
+    );
+    await panel.getByRole('button', { name: 'Rescan Sync placement samples' }).click();
+    await row.focus();
+    await expect(bpm).toHaveValue('');
+    await other.focus();
+    await expect(bpm).toHaveValue('90');
+    await page.getByRole('button', { name: /Toggle browser/i }).click();
+    await page.getByRole('button', { name: /Toggle browser/i }).click();
+    await panel.getByRole('tab', { name: 'Library', exact: true }).click();
+    await expect(sync).not.toBeChecked();
+    await sync.check();
+    await other.focus();
+    await expect(bpm).toHaveValue('');
+});
 
 async function readPlacement(page: Page) {
     return page.evaluate(
