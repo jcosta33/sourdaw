@@ -564,11 +564,6 @@
       "count": 1
     }
   },
-  "src/modules/Proof/presentations/views/ProofPanel.tsx": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 1

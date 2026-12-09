@@ -12,6 +12,7 @@ import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getAudioSampleRate } from '#/modules/AudioEngine/useCases';
 import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
+
 import { getLinkedBandValues } from '../../models/LinkedBandValues';
 import { proofDisclosureLevelFromState } from '../../models/ProofDisclosure';
 import { getProofLoudnessAlert } from '../../models/ProofLoudnessAlert';
@@ -503,75 +504,105 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     <ProofQuickReadMeters deviceId={deviceId} />
                 </DawPluginReadoutList>
                 <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
-                <section aria-label={`${section} controls`} className="proof-window min-w-0 p-3">
-                    {section === 'Macros' && (
-                        <ProofMacros
-                            patch={patch}
-                            deviceId={deviceId}
-                            gestureOwner={gestureOwner}
-                            gestureAuthority={gestureAuthority}
-                            onPatchChange={handlePatchChange}
-                        />
-                    )}
-                    {section === 'EQ' && (
-                        <ProofEqSection
-                            patch={patch}
-                            gestureOwner={gestureOwner}
-                            gestureAuthority={gestureAuthority}
-                            onPatchChange={handlePatchChange}
-                        />
-                    )}
-                    {section === 'Dynamics' && (
-                        <ProofDynSectionWithMeters
-                            patch={patch}
-                            deviceId={deviceId}
-                            gestureOwner={gestureOwner}
-                            gestureAuthority={gestureAuthority}
-                            onPatchChange={handlePatchChange}
-                        />
-                    )}
-                    {section === 'Imager' && (
-                        <ProofImagerSectionWithMeters
-                            patch={patch}
-                            deviceId={deviceId}
-                            gestureOwner={gestureOwner}
-                            gestureAuthority={gestureAuthority}
-                            onPatchChange={handlePatchChange}
-                        />
-                    )}
-                    {section === 'Exciter' && (
-                        <ProofExciterSection
-                            patch={patch}
-                            gestureOwner={gestureOwner}
-                            gestureAuthority={gestureAuthority}
-                            onPatchChange={handlePatchChange}
-                        />
-                    )}
-                    {section === 'Limiter' && (
-                        <ProofLimiterSectionWithMeters
-                            patch={patch}
-                            deviceId={deviceId}
-                            gestureOwner={gestureOwner}
-                            gestureAuthority={gestureAuthority}
-                            onPatchChange={handlePatchChange}
-                        />
-                    )}
-                    {section === 'Signal Chain' && (
-                        <ProofSignalChain
-                            patch={patch}
-                            deviceId={deviceId}
-                            gestureOwner={gestureOwner}
-                            gestureAuthority={gestureAuthority}
-                            onPatchChange={handlePatchChange}
-                            onChainReorder={handleChainReorder}
-                        />
-                    )}
-                    {section === 'Metering' && <ProofMetering patch={patch} deviceId={deviceId} />}
-                </section>
+                <ProofSectionContent
+                    section={section}
+                    patch={patch}
+                    deviceId={deviceId}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    onPatchChange={handlePatchChange}
+                    onChainReorder={handleChainReorder}
+                />
             </Stack>
         </Stack>
     );
 };
+
+type ProofSectionContentProps = {
+    section: ProofSection;
+    patch: ProofPatch;
+    deviceId: string;
+    gestureOwner: number;
+    gestureAuthority: GestureAuthority;
+    onPatchChange: ProofPatchChange;
+    onChainReorder: (order: ProofPatch['chainOrder']) => void;
+};
+
+const ProofSectionContent = ({
+    section,
+    patch,
+    deviceId,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+    onChainReorder,
+}: ProofSectionContentProps): ReactElement => (
+    <section aria-label={`${section} controls`} className="proof-window min-w-0 p-3">
+        {section === 'Macros' && (
+            <ProofMacros
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'EQ' && (
+            <ProofEqSection
+                patch={patch}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Dynamics' && (
+            <ProofDynSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Imager' && (
+            <ProofImagerSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Exciter' && (
+            <ProofExciterSection
+                patch={patch}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Limiter' && (
+            <ProofLimiterSectionWithMeters
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+        )}
+        {section === 'Signal Chain' && (
+            <ProofSignalChain
+                patch={patch}
+                deviceId={deviceId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+                onChainReorder={onChainReorder}
+            />
+        )}
+        {section === 'Metering' && <ProofMetering patch={patch} deviceId={deviceId} />}
+    </section>
+);
 
 // ── Macros ───────────────────────────────────────────────────────────
 
