@@ -215,19 +215,7 @@ describe('prepareTempoSyncedPreview', () => {
         expect(programme?.segments[0]?.startTime).toBe(580_803 / sampleRate);
     });
 
-    it.each([
-        {
-            name: 'unchanged marker off new grid',
-            markers: [
-                { id: 'a', beat: 4, numerator: 3, denominator: 4 },
-                { id: 'b', beat: 8, numerator: 3, denominator: 4 },
-            ],
-            steps: [
-                { id: 'start', beat: 0, tempo: 100, curve: 'instant' as const },
-                { id: 'step', beat: 6, tempo: 120, curve: 'instant' as const },
-            ],
-        },
-    ])('refuses $name in a cycle', ({ markers, steps }) => {
+    it('refuses an unchanged marker off the new grid in a stepped cycle', () => {
         transportStore.set({
             ...defaultTransportState,
             isPlaying: true,
@@ -236,8 +224,16 @@ describe('prepareTempoSyncedPreview', () => {
             loopStart: 0,
             loopEnd: 10,
         });
-        timeSignatureMapStore.set({ changes: markers });
-        publishAnchor(steps);
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'a', beat: 4, numerator: 3, denominator: 4 },
+                { id: 'b', beat: 8, numerator: 3, denominator: 4 },
+            ],
+        });
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 6, tempo: 120, curve: 'instant' },
+        ]);
         const unavailable = vi.fn();
         expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
         expect(unavailable).toHaveBeenCalledWith('looping');
@@ -298,7 +294,9 @@ describe('prepareTempoSyncedPreview', () => {
                 expect(segment.sourceOffset).toBe(offsets[index]);
                 expect(segment.playbackRate).toBe(tempos[index]! / 120);
             }
-            expect(edge - start).toBe(extent);
+            expect(
+                Math.round((programme!.segments.at(-1)!.endTime - programme!.segments[0].startTime) * sampleRate)
+            ).toBe(extent);
         }
     );
 
