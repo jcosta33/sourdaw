@@ -416,7 +416,14 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
         setBottomTabState({ value, selectedClipId });
     };
     const activeBottomTab = bottomTab;
-    const bottomDock = useBottomDockResize(activeBottomTab, workspaceState, arrangementMinimumHeight);
+    const centerColumnRef = useRef<HTMLDivElement>(null);
+    const bottomDockSeparatorRef = useRef<HTMLDivElement>(null);
+    const keyboardSeparatorRef = useRef<HTMLDivElement>(null);
+    const bottomDock = useBottomDockResize(activeBottomTab, workspaceState, arrangementMinimumHeight, {
+        columnRef: centerColumnRef,
+        mixerSeparatorRef: bottomDockSeparatorRef,
+        keyboardSeparatorRef,
+    });
     const [requestedAgentRun, setRequestedAgentRun] = useState<{ runId: string } | null>(null);
     const reviewAgentRun = (runId: string): void => {
         setRequestedAgentRun({ runId });
@@ -862,7 +869,7 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
                         dock and the keyboard on a short
                         screen) does this column scroll, as the last resort. */}
                     <Stack
-                        ref={bottomDock.columnRef}
+                        ref={centerColumnRef}
                         grow
                         className="min-w-0 overflow-x-hidden overflow-y-auto"
                         style={{ minWidth: MIN_ARRANGE_COLUMN_WIDTH }}
@@ -881,7 +888,11 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
                         {/* Mixer bottom panel */}
                         {mixerOpen ? (
                             <>
-                                <DragResizeHandle side="top" {...bottomDock.separatorProps} />
+                                <DragResizeHandle
+                                    ref={bottomDockSeparatorRef}
+                                    side="top"
+                                    {...bottomDock.separatorProps}
+                                />
                                 <DawPanelSurface
                                     tone="dock"
                                     className="shrink contain-strict overflow-hidden"
@@ -927,7 +938,7 @@ export const AppShell = ({ children }: AppShellProps): ReactElement => {
                         {virtualKeyboardOpen ? (
                             <>
                                 <DragResizeHandle
-                                    ref={bottomDock.keyboardSeparatorRef}
+                                    ref={keyboardSeparatorRef}
                                     side="top"
                                     aria-label="Resize virtual keyboard"
                                     onResize={(d) => {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useLayoutEffect, useState } from 'react';
 
 import { VIRTUAL_KEYBOARD_HEIGHT_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
@@ -10,15 +10,19 @@ import { updateWorkspaceState } from '../../useCases/workspaceState';
 const EDITOR_MIN_HEIGHT = 280;
 const MIXER_MIN_HEIGHT = 120;
 
+type BottomDockElements = {
+    columnRef: RefObject<HTMLDivElement | null>;
+    mixerSeparatorRef: RefObject<HTMLDivElement | null>;
+    keyboardSeparatorRef: RefObject<HTMLDivElement | null>;
+};
+
 function useMixerDockHeight(
     visible: boolean,
     preferredHeight: number,
     arrangementMinHeight: number,
-    keyboardPreferredHeight: number | null
+    keyboardPreferredHeight: number | null,
+    { columnRef, mixerSeparatorRef, keyboardSeparatorRef }: BottomDockElements
 ) {
-    const columnRef = useRef<HTMLDivElement>(null);
-    const mixerSeparatorRef = useRef<HTMLDivElement>(null);
-    const keyboardSeparatorRef = useRef<HTMLDivElement>(null);
     const keyboardVisible = keyboardPreferredHeight !== null;
     const [panelSpace, setPanelSpace] = useState<number>();
 
@@ -26,7 +30,7 @@ function useMixerDockHeight(
         const column = columnRef.current;
         const mixerSeparator = mixerSeparatorRef.current;
         if (!visible || column === null || mixerSeparator === null) {
-            return;
+            return undefined;
         }
 
         const keyboardSeparator = keyboardVisible ? keyboardSeparatorRef.current : null;
@@ -48,7 +52,7 @@ function useMixerDockHeight(
             observer.observe(keyboardSeparator, { box: 'border-box' });
         }
         return () => observer.disconnect();
-    }, [visible, keyboardVisible]);
+    }, [visible, keyboardVisible, columnRef, mixerSeparatorRef, keyboardSeparatorRef]);
 
     // Give the keyboard its preferred space while both panels fit. The column's
     // existing flex shrink and overflow handle contention once Mixer reaches its floor.
@@ -71,9 +75,6 @@ function useMixerDockHeight(
 
     const height = fit(preferredHeight);
     return {
-        columnRef,
-        mixerSeparatorRef,
-        keyboardSeparatorRef,
         height,
         separatorProps: {
             'aria-valuenow': maxHeight === undefined ? undefined : height,
@@ -99,7 +100,8 @@ export function useBottomDockResize(
         virtualKeyboardOpen,
         virtualKeyboardHeight,
     }: BottomDockPreferences,
-    arrangementMinHeight: number
+    arrangementMinHeight: number,
+    elements: BottomDockElements
 ) {
     const isMixer = activeTab === 'mixer';
     const isEditor = activeTab === 'editor';
@@ -107,7 +109,8 @@ export function useBottomDockResize(
         mixerOpen && isMixer,
         mixerHeight,
         arrangementMinHeight,
-        virtualKeyboardOpen ? virtualKeyboardHeight : null
+        virtualKeyboardOpen ? virtualKeyboardHeight : null,
+        elements
     );
 
     const height = isEditor ? editorHeight : mixerHeight;
@@ -118,10 +121,7 @@ export function useBottomDockResize(
     };
 
     return {
-        columnRef: mixer.columnRef,
-        keyboardSeparatorRef: mixer.keyboardSeparatorRef,
         separatorProps: {
-            ref: mixer.mixerSeparatorRef,
             'aria-label': isEditor ? 'Resize editor panel' : 'Resize mixer panel',
             ...(isMixer ? mixer.separatorProps : { onResize: onLegacyResize }),
         },
