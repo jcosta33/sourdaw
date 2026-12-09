@@ -43,15 +43,19 @@ function openEditor() {
 
 function getTitleWithPointerCapture() {
     const title = screen.getByRole('button', { name: 'Move Sampler panel' });
+    mockPointerCapture(title);
+    return title;
+}
+
+function mockPointerCapture(element: HTMLElement): void {
     const captured = new Set<number>();
-    vi.spyOn(title, 'setPointerCapture').mockImplementation((id) => {
+    vi.spyOn(element, 'setPointerCapture').mockImplementation((id) => {
         captured.add(id);
     });
-    vi.spyOn(title, 'releasePointerCapture').mockImplementation((id) => {
+    vi.spyOn(element, 'releasePointerCapture').mockImplementation((id) => {
         captured.delete(id);
     });
-    Object.defineProperty(title, 'hasPointerCapture', { value: (id: number) => captured.has(id) });
-    return title;
+    Object.defineProperty(element, 'hasPointerCapture', { value: (id: number) => captured.has(id) });
 }
 
 describe('FloatingDevicePanel', () => {
@@ -92,7 +96,7 @@ describe('FloatingDevicePanel', () => {
         fireEvent.keyDown(title, { key: 'Escape', code: 'Escape', repeat: true });
         fireEvent.blur(title, { bubbles: true });
         fireEvent.pointerMove(title, { ...pointer, clientX: 220, clientY: 120 });
-        expect(panel).toHaveStyle({ left: '204px', top: '74px' });
+        expect(panel).toHaveStyle({ left: '184px', top: '54px', translate: '20px 20px' });
         const nextOwner = vi.fn();
         window.addEventListener('keydown', nextOwner, true);
         try {
@@ -101,6 +105,8 @@ describe('FloatingDevicePanel', () => {
             window.removeEventListener('keydown', nextOwner, true);
         }
         expect(panel).toBeInTheDocument();
+        expect(panel).toHaveStyle({ left: '204px', top: '74px' });
+        expect(panel.style.translate).toBe('');
         expect(nextOwner).not.toHaveBeenCalled();
         fireEvent.pointerMove(title, { ...pointer, clientX: 290, clientY: 190 });
         expect(panel).toHaveStyle({ left: '204px', top: '74px' });
@@ -109,21 +115,131 @@ describe('FloatingDevicePanel', () => {
         expect(panel).not.toBeInTheDocument();
     });
 
-    it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture', 'blur', 'unmount', 'Escape'] as const)(
+    it.each([
+        { axis: 'width', initial: 1200, clientX: 100, clientY: 0, movedX: 130, movedY: 0 },
+        { axis: 'height', initial: 760, clientX: 0, clientY: 100, movedX: 0, movedY: 130 },
+    ])(
+        'ends a captured $axis resize on the first plain Escape and closes on the next',
+        ({ axis, initial, clientX, clientY, movedX, movedY }) => {
+            vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(1000);
+            render(<Workspace />);
+            const panel = openEditor();
+            const separator = screen.getByRole('separator', { name: `Resize Sampler ${axis}` });
+            mockPointerCapture(separator);
+            separator.focus();
+            const pointer = { pointerId: 7, button: 0, isPrimary: true };
+            const escape = { key: 'Escape', code: 'Escape' };
+            fireEvent.pointerDown(separator, { ...pointer, clientX, clientY });
+            expect(separator.hasPointerCapture(7)).toBe(true);
+            fireEvent.keyDown(separator, { ...escape, shiftKey: true });
+            fireEvent.keyDown(separator, { ...escape, repeat: true });
+            fireEvent.blur(separator, { bubbles: true });
+            fireEvent.pointerMove(separator, { ...pointer, clientX: movedX, clientY: movedY });
+            expect(panel).toHaveStyle({ [axis]: `${initial + 30}px` });
+
+            fireEvent.keyDown(separator, escape);
+            expect(panel).toBeInTheDocument();
+            expect(separator).toHaveFocus();
+            expect(separator.hasPointerCapture(7)).toBe(false);
+            fireEvent.pointerMove(separator, { ...pointer, clientX, clientY });
+            expect(panel).toHaveStyle({ [axis]: `${initial + 30}px` });
+            expect(isDragGestureActive()).toBe(false);
+
+            fireEvent.pointerUp(separator, pointer);
+            fireEvent.pointerDown(separator, { ...pointer, clientX, clientY });
+            fireEvent.pointerMove(separator, { ...pointer, clientX: movedX, clientY: movedY });
+            fireEvent.pointerUp(separator, pointer);
+            expect(panel).toHaveStyle({ [axis]: `${initial + 60}px` });
+            fireEvent.keyDown(separator, escape);
+            expect(panel).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
+        }
+    );
+
+    it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture', 'blur', 'close'] as const)(
+        'clears only the captured resize on %s',
+        (finish) => {
+            render(<Workspace />);
+            const panel = openEditor();
+            const separator = screen.getByRole('separator', { name: 'Resize Sampler width' });
+            mockPointerCapture(separator);
+            const pointer = { pointerId: 7, button: 0, isPrimary: true };
+            const endForeign = beginDragGesture();
+            try {
+                fireEvent.pointerDown(separator, pointer);
+                fireEvent.pointerCancel(document, { pointerId: 9 });
+                fireEvent.lostPointerCapture(separator, { pointerId: 9 });
+                expect(separator.hasPointerCapture(7)).toBe(true);
+                expect(document.documentElement).toHaveAttribute('data-drag-gesture-active', '2');
+
+                if (finish === 'close') {
+                    fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
+                } else if (finish === 'blur') {
+                    fireEvent.blur(window);
+                } else {
+                    if (finish === 'lostPointerCapture') {
+                        separator.releasePointerCapture(7);
+                    }
+                    fireEvent[finish](separator, pointer);
+                }
+
+                expect(separator.hasPointerCapture(7)).toBe(false);
+                expect(isDragGestureActive()).toBe(true);
+            } finally {
+                endForeign();
+            }
+            expect(isDragGestureActive()).toBe(false);
+            if (finish !== 'close') {
+                fireEvent.keyDown(separator, { key: 'Escape' });
+            }
+            expect(panel).not.toBeInTheDocument();
+        }
+    );
+
+    it.each(['uncaptured pointer', 'secondary pointer', 'mouse', 'keyboard'] as const)(
+        'keeps Escape dismissal after input from %s',
+        (input) => {
+            render(<Workspace />);
+            const panel = openEditor();
+            const separator = screen.getByRole('separator', { name: 'Resize Sampler width' });
+            if (input === 'mouse') {
+                fireEvent.mouseDown(separator, { button: 0 });
+            } else if (input === 'keyboard') {
+                fireEvent.keyDown(separator, { key: 'ArrowRight' });
+            } else {
+                if (input === 'secondary pointer') {
+                    mockPointerCapture(separator);
+                }
+                fireEvent.pointerDown(separator, {
+                    pointerId: 7,
+                    button: 0,
+                    isPrimary: input === 'uncaptured pointer',
+                });
+            }
+
+            fireEvent.keyDown(separator, { key: 'Escape' });
+            expect(panel).not.toBeInTheDocument();
+        }
+    );
+
+    it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture', 'blur', 'Escape'] as const)(
         'releases only the title drag on %s',
         (finish) => {
-            const { unmount } = render(<Workspace />);
-            openEditor();
+            vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+            render(<Workspace />);
+            const panel = openEditor();
             const title = getTitleWithPointerCapture();
             const endForeign = beginDragGesture();
             try {
                 fireEvent.pointerDown(title, { pointerId: 8, button: 0, clientX: 200, clientY: 100 });
+                fireEvent.pointerMove(title, { pointerId: 8, clientX: 220, clientY: 120 });
+                expect(panel).toHaveStyle({ left: '184px', top: '54px', translate: '20px 20px' });
                 fireEvent.pointerCancel(title, { pointerId: 9 });
                 expect(title.hasPointerCapture(8)).toBe(true);
                 expect(document.documentElement).toHaveAttribute('data-drag-gesture-active', '2');
-                if (finish === 'unmount') {
-                    unmount();
-                } else if (finish === 'blur') {
+                if (finish === 'blur') {
                     fireEvent.blur(window);
                 } else if (finish === 'Escape') {
                     fireEvent.keyDown(title, { key: 'Escape', code: 'Escape' });
@@ -133,6 +249,8 @@ describe('FloatingDevicePanel', () => {
                     }
                     fireEvent[finish](title, { pointerId: 8 });
                 }
+                expect(panel).toHaveStyle({ left: '204px', top: '74px' });
+                expect(panel.style.translate).toBe('');
                 expect(title.hasPointerCapture(8)).toBe(false);
                 expect(isDragGestureActive()).toBe(true);
             } finally {
@@ -141,6 +259,217 @@ describe('FloatingDevicePanel', () => {
             expect(isDragGestureActive()).toBe(false);
         }
     );
+
+    it('releases only the title drag on unmount', () => {
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+        const { unmount } = render(<Workspace />);
+        const panel = openEditor();
+        const title = getTitleWithPointerCapture();
+        const endForeign = beginDragGesture();
+        try {
+            fireEvent.pointerDown(title, { pointerId: 8, button: 0, clientX: 200, clientY: 100 });
+            fireEvent.pointerMove(title, { pointerId: 8, clientX: 220, clientY: 120 });
+            expect(panel).toHaveStyle({ left: '184px', top: '54px', translate: '20px 20px' });
+            fireEvent.pointerCancel(title, { pointerId: 9 });
+            expect(title.hasPointerCapture(8)).toBe(true);
+            expect(document.documentElement).toHaveAttribute('data-drag-gesture-active', '2');
+            unmount();
+            expect(panel).not.toBeInTheDocument();
+            expect(title.hasPointerCapture(8)).toBe(false);
+            expect(isDragGestureActive()).toBe(true);
+        } finally {
+            endForeign();
+        }
+        expect(isDragGestureActive()).toBe(false);
+    });
+
+    it('keeps capture when keyboard movement or resize occurs during a title drag', () => {
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+        render(<Workspace />);
+        const panel = openEditor();
+        const title = getTitleWithPointerCapture();
+        fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+        fireEvent.pointerMove(title, { pointerId: 1, clientX: 220, clientY: 120 });
+        fireEvent.keyDown(title, { key: 'ArrowRight' });
+        expect(panel).toHaveStyle({ left: '214px', top: '74px', translate: '0px 0px' });
+        expect(title.hasPointerCapture(1)).toBe(true);
+        const width = screen.getByRole('separator', { name: 'Resize Sampler width' });
+        fireEvent.keyDown(width, { key: 'Home' });
+        expect(panel).toHaveStyle({ width: '320px' });
+        expect(title.hasPointerCapture(1)).toBe(true);
+        fireEvent.pointerMove(title, { pointerId: 1, clientX: 230, clientY: 130 });
+        expect(panel).toHaveStyle({ width: '1200px' });
+        fireEvent.pointerUp(title, { pointerId: 1 });
+        expect(panel).toHaveStyle({ left: '214px', top: '84px', width: '1200px' });
+        expect(panel.style.translate).toBe('');
+    });
+
+    it('uses the displayed title position for resize End while capture remains active', () => {
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+        render(<Workspace />);
+        const panel = openEditor();
+        const title = getTitleWithPointerCapture();
+        fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+        fireEvent.pointerMove(title, { pointerId: 1, clientX: 180, clientY: 100 });
+        const width = screen.getByRole('separator', { name: 'Resize Sampler width' });
+        act(() => width.focus());
+        expect(width).toHaveAttribute('aria-valuemax', '1404');
+        fireEvent.keyDown(width, { key: 'End' });
+        expect(panel).toHaveStyle({ left: '164px', width: '1404px' });
+        expect(title.hasPointerCapture(1)).toBe(true);
+        fireEvent.pointerMove(title, { pointerId: 1, clientX: 170, clientY: 100 });
+        expect(width).toHaveAttribute('aria-valuemax', '1414');
+        fireEvent.keyDown(width, { key: 'End' });
+        expect(panel).toHaveStyle({ left: '154px', width: '1414px' });
+        fireEvent.pointerUp(title, { pointerId: 1 });
+        expect(panel.style.translate).toBe('');
+    });
+
+    it('clamps a captured drag on workspace resize and settles it when the editor closes', () => {
+        let availableWidth = 1568;
+        let measure: () => void = () => {
+            throw new Error('Workspace observer missing');
+        };
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => availableWidth);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(callback: () => void) {
+                    measure = callback;
+                }
+                observe() {}
+                disconnect() {}
+            }
+        );
+        render(<Workspace />);
+        const panel = openEditor();
+        const title = getTitleWithPointerCapture();
+        fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+        fireEvent.pointerMove(title, { pointerId: 1, clientX: 350, clientY: 120 });
+        expect(panel).toHaveStyle({ left: '184px', translate: '150px 20px' });
+        availableWidth = 1450;
+        act(measure);
+        expect(panel).toHaveStyle({ left: '125px', translate: '125px 20px' });
+        fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
+        const reopened = openEditor();
+        expect(reopened).toHaveStyle({ left: '250px', top: '74px' });
+        expect(reopened.style.translate).toBe('');
+    });
+
+    it.each([
+        ['before release', { left: '184px', top: '54px', translate: '150px 40px' }],
+        ['after reopen', { left: '334px', top: '94px', translate: 'none' }],
+    ] as const)('restores the last sampled drag position and size when the workspace grows %s', (grow, expected) => {
+        let availableWidth = 1568;
+        let availableHeight = 868;
+        let measure: () => void = () => {
+            throw new Error('Workspace observer missing');
+        };
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => availableWidth);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => availableHeight);
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(callback: () => void) {
+                    measure = callback;
+                }
+                observe() {}
+                disconnect() {}
+            }
+        );
+        render(<Workspace />);
+        let panel = openEditor();
+        const title = getTitleWithPointerCapture();
+        fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+        fireEvent.pointerMove(title, { pointerId: 1, clientX: 350, clientY: 140 });
+        availableWidth = 1450;
+        availableHeight = 600;
+        act(measure);
+        expect(panel).toHaveStyle({
+            width: '1200px',
+            height: '600px',
+            left: '125px',
+            top: '0px',
+            translate: '125px 0px',
+        });
+        if (grow === 'after reopen') {
+            fireEvent.pointerUp(title, { pointerId: 1 });
+            fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
+            panel = openEditor();
+        }
+        availableWidth = 1568;
+        availableHeight = 868;
+        act(measure);
+        expect(panel).toHaveStyle({ width: '1200px', height: '760px', ...expected });
+        if (grow === 'before release') {
+            fireEvent.pointerUp(title, { pointerId: 1 });
+        }
+        expect(panel).toHaveStyle({ width: '1200px', height: '760px', left: '334px', top: '94px' });
+        expect(panel.style.translate).toBe('');
+        fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
+        panel = openEditor();
+        expect(panel).toHaveStyle({ width: '1200px', height: '760px', left: '334px', top: '94px' });
+    });
+
+    it('does not write geometry or leave translation for an untouched capture', () => {
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+        const setGeometry = vi.fn();
+        render(
+            <FloatingDevicePanel
+                label="Sampler"
+                labelColor="text-primary"
+                borderColor="border-primary"
+                otherSurfaceOwnsEscape={() => false}
+                geometry={null}
+                setGeometry={setGeometry}
+                onClose={() => {}}
+            >
+                Device
+            </FloatingDevicePanel>
+        );
+        const panel = screen.getByRole('dialog', { name: 'Sampler' });
+        const title = getTitleWithPointerCapture();
+        fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+        fireEvent.pointerMove(title, { pointerId: 1, clientX: 200, clientY: 100 });
+        fireEvent.pointerUp(title, { pointerId: 1 });
+        expect(setGeometry).not.toHaveBeenCalled();
+        expect(panel.style.translate).toBe('');
+    });
+
+    it('keeps the pointer-sampled panel size visible when a narrow workspace grows during drag', () => {
+        let availableWidth = 1000;
+        let measure: () => void = () => {
+            throw new Error('Workspace observer missing');
+        };
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => availableWidth);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(callback: () => void) {
+                    measure = callback;
+                }
+                observe() {}
+                disconnect() {}
+            }
+        );
+        render(<Workspace />);
+        const panel = openEditor();
+        const title = getTitleWithPointerCapture();
+        fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+        fireEvent.pointerMove(title, { pointerId: 1, clientX: 200, clientY: 120 });
+        availableWidth = 1568;
+        act(measure);
+        expect(panel).toHaveStyle({ width: '1000px' });
+        fireEvent.pointerUp(title, { pointerId: 1 });
+        expect(panel).toHaveStyle({ width: '1000px' });
+        expect(panel.style.translate).toBe('');
+    });
 
     it('recovers usable bounds after workspace changes and retains movement and size on reopen', () => {
         let availableWidth = 1568;

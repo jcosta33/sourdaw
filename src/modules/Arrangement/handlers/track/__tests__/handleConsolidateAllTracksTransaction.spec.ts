@@ -40,7 +40,8 @@ vi.mock('#/infra/logger/appLogger', () => ({
 
 // The offline render is gated per call so a test can move project state
 // between the loop's bounces; the engine graph itself is not under test here.
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     cacheAudioBuffer: mocks.cacheAudioBuffer,
 }));
 

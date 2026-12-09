@@ -570,3 +570,69 @@ export function splitRangeAtTempoChanges(
         toBeat: boundaries[index + 1]!,
     }));
 }
+
+/** Flat tempo spans over a half-open range, or null when any part is ramping. */
+export function getFlatTempoSpans(
+    changes: readonly TempoChange[],
+    fromBeat: number,
+    toBeat: number,
+    options: { defaultTempo: number; maxSpans: number }
+): { fromBeat: number; toBeat: number; tempo: number }[] | null {
+    const sorted = sortTempoChanges(changes);
+    const spans: { fromBeat: number; toBeat: number; tempo: number }[] = [];
+    let start = fromBeat;
+    for (const change of sorted) {
+        if (change.beat <= start || change.beat >= toBeat) {
+            continue;
+        }
+        if (!appendFlatSpan(spans, sorted, { fromBeat: start, toBeat: change.beat }, options)) {
+            return null;
+        }
+        start = change.beat;
+    }
+    if (!appendFlatSpan(spans, sorted, { fromBeat: start, toBeat }, options)) {
+        return null;
+    }
+    return spans;
+}
+
+function appendFlatSpan(
+    spans: { fromBeat: number; toBeat: number; tempo: number }[],
+    sorted: readonly TempoChange[],
+    range: { fromBeat: number; toBeat: number },
+    { defaultTempo, maxSpans }: { defaultTempo: number; maxSpans: number }
+): boolean {
+    const { fromBeat, toBeat } = range;
+    const { startTempo, active, target } = getSegmentShape(sorted, fromBeat, defaultTempo);
+    if (active?.curve === 'linear' && target && target.tempo !== active.tempo) {
+        return false;
+    }
+    const previous = spans.at(-1);
+    if (previous && previous.tempo === startTempo) {
+        previous.toBeat = toBeat;
+    } else {
+        spans.push({ fromBeat, toBeat, tempo: startTempo });
+    }
+    return spans.length <= maxSpans;
+}
+
+/** Return the one BPM governing the entire half-open range, when it is flat. */
+export function getConstantTempoInRange(
+    changes: readonly TempoChange[],
+    fromBeat: number,
+    toBeat: number,
+    defaultTempo: number
+): number | null {
+    if (!Number.isFinite(fromBeat) || !Number.isFinite(toBeat) || fromBeat >= toBeat) {
+        return null;
+    }
+    const sorted = sortTempoChanges(changes);
+    const tempo = getTempoAtBeatFromSorted(sorted, fromBeat, defaultTempo);
+    for (const range of splitRangeAtTempoChanges(changes, fromBeat, toBeat)) {
+        const { startTempo, active, target } = getSegmentShape(sorted, range.fromBeat, defaultTempo);
+        if (startTempo !== tempo || (active?.curve === 'linear' && target && target.tempo !== active.tempo)) {
+            return null;
+        }
+    }
+    return tempo;
+}

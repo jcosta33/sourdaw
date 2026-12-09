@@ -1629,6 +1629,94 @@ describe('lane publish', () => {
         expect(bodies.at(-1)).toContain(`### 🧪 How to test\n${observable}`);
     });
 
+    describe('screenshots in --test', () => {
+        const attachment = 'https://github.com/user-attachments/assets/12345678-1234-4abc-89ab-123456789abc';
+        const screenshot = `![Mixer showing output meters for the tracks Kick and CI.](${attachment})`;
+        const pastedScreenshot = `<img width="540" alt="Mixer output meters" src="${attachment}">`;
+        const instructions = [
+            '1. Open the mixer and confirm the left and right output meters are visible.',
+            '',
+            `   ${screenshot}`,
+            '',
+            '2. Start playback and confirm both meters move.',
+        ].join('\n');
+
+        it('publishes an attachment with its alt text and placement intact', () => {
+            const { port, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+
+            expect(publishLane(12, port, undefined, instructions, DEFAULT_SUMMARY)).toBe(88);
+
+            expect(bodies.at(-1)).toContain(
+                `### 🧪 How to test\n${instructions}\n\n### 📌 Related issues & additional notes`
+            );
+        });
+
+        it.each([
+            ['Markdown', instructions],
+            ['HTML from GitHub paste', instructions.replace(screenshot, pastedScreenshot)],
+        ])('preserves an existing %s screenshot when --test is omitted', (_format, savedInstructions) => {
+            const { port, bodies } = fakePort({
+                existing: 41,
+                existingBody: composePublishBody(12, DEFAULT_SUBJECT, DEFAULT_SUMMARY, savedInstructions),
+                changedPaths: [PRODUCT_SCOPE_PATH],
+            });
+
+            expect(publishLane(12, port)).toBe(41);
+
+            expect(bodies.at(-1)).toContain(
+                `### 🧪 How to test\n${savedInstructions}\n\n### 📌 Related issues & additional notes`
+            );
+        });
+
+        it.each([
+            ['numbered list', `1. ![Mixer output meters](${attachment})\n2. ![Track controls](${attachment})`],
+            ['linked image', `[![Mixer output meters](${attachment})](${attachment})`],
+        ])('refuses an image-only %s before any branch push', (_format, imagesOnly) => {
+            const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+
+            expect(() => publishLane(12, port, undefined, imagesOnly, DEFAULT_SUMMARY)).toThrow(/written test steps/);
+            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+        });
+
+        it('preserves ordinary links and quoted examples in its written steps', () => {
+            const { port, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+            const steps =
+                'Open the [mixer](https://example.org/help/mixer) and confirm the track named `![Lead](lead.png)` appears.';
+
+            expect(publishLane(12, port, undefined, steps, DEFAULT_SUMMARY)).toBe(88);
+
+            expect(bodies.at(-1)).toContain(steps);
+        });
+
+        it('still refuses a check command on the same line as a screenshot', () => {
+            const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+
+            expect(() => publishLane(12, port, undefined, `\`pnpm typecheck\` ${screenshot}`, DEFAULT_SUMMARY)).toThrow(
+                CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
+            );
+            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+        });
+
+        it.each([
+            ['empty alt text', `![](${attachment})`],
+            ['HTML from GitHub paste', pastedScreenshot],
+            ['a Markdown reference', `![Mixer output meters][mixer]\n\n[mixer]: ${attachment}`],
+            ['an external image host', '![Output meters](https://example.org/meter.png)'],
+            [
+                'a host that resembles GitHub',
+                `![Output meters](${attachment.replace('github.com', 'github.com.example.org')})`,
+            ],
+        ])('refuses a screenshot with %s before any branch push', (_case, image) => {
+            const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+            const steps = `Open the mixer and confirm both meters appear.\n\n${image}`;
+
+            expect(() => publishLane(12, port, undefined, steps, DEFAULT_SUMMARY)).toThrow(
+                /alt text.*GitHub attachment URL/
+            );
+            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+        });
+    });
+
     it('refuses an explicit command-only --test on a product-scope update of an existing pull request', () => {
         const { port, calls } = fakePort({ existing: 41, changedPaths: [PRODUCT_SCOPE_PATH] });
 

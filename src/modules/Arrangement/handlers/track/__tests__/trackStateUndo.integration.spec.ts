@@ -14,7 +14,7 @@ vi.mock('../../../useCases/freezeBounce/renderOffline', () => ({
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -52,6 +52,7 @@ beforeEach(() => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
@@ -61,19 +62,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         commitPitchEdit: vi.fn(),
-        captureOfflineRenderSessionSource: vi.fn(() => {
-            throw new Error('Unexpected selection render capture in this fixture');
-        }),
+        captureOfflineRenderSessionSource: actual.captureOfflineRenderSessionSource,
         describeSubgraphPrintInput: vi.fn(),
         readLiveOfflineRenderProjectModels: vi.fn(),
         readLiveOfflineRenderSessionModels: vi.fn(),
         selectSubgraphPrintInput: vi.fn(),
-        captureOfflineRenderProjectSource: vi.fn(() => {
-            throw new Error('Unexpected selection render capture in this fixture');
-        }),
-        captureOfflineRenderRuntimeInput: vi.fn(() => {
-            throw new Error('Unexpected selection render capture in this fixture');
-        }),
+        captureOfflineRenderProjectSource: actual.captureOfflineRenderProjectSource,
+        captureOfflineRenderRuntimeInput: actual.captureOfflineRenderRuntimeInput,
         builtinSynthVoice: { read: vi.fn() },
         rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
         startFaustNote: vi.fn(),
@@ -764,22 +759,23 @@ describe('track-state guarded undo integration', () => {
             expect(track('track-1')?.disabled).toBe(true);
         });
 
-        // `disabled` holds two states, so an edit landing after the action can only move it
-        // to the value undo was going to write anyway. That makes the guard's *conflict*
-        // branch unreachable from the store for this action — `isNoop` absorbs the
-        // divergence first — and leaves the no-op branch as the one worth pinning: undo
-        // must recognise the work as already done rather than write over it.
-        it('treats a disabled state already back at the pre-action value as nothing left to undo', async () => {
+        it('conflicts rather than silently consuming an undo whose disabled state a later edit reverted', async () => {
             await run({ type: 'disableTrack', payload: { trackId: 'track-1', disabled: true } });
             divergeTrack('track-1', { disabled: false });
 
-            await undo();
+            expect((await undo()).headConsumed).toBe(false);
             expect(track('track-1')?.disabled).toBe(false);
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(undoStore.value?.future ?? []).toEqual([]);
+            expect(notifyUserMock).toHaveBeenCalledWith(
+                'Cannot undo "Disable track": project state has changed',
+                'warning'
+            );
 
-            // The entry is spent, not retried: redo must move the track forward again
-            // rather than find an empty future.
+            // The conflicted entry stayed on past, so redo has nothing to re-apply and leaves
+            // the live disabled state untouched.
             await redo();
-            expect(track('track-1')?.disabled).toBe(true);
+            expect(track('track-1')?.disabled).toBe(false);
         });
     });
 

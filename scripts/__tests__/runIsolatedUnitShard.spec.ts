@@ -1,19 +1,32 @@
-import { spawnSync } from 'node:child_process';
-import { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { spawnSync, ChildProcess } from 'node:child_process';
+import {
+    accessSync,
+    constants,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    statSync,
+    utimesSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+    launchMonitoredUnitPhase,
     launchUnitPhase,
     prepareUnitIsolation,
     runUnitPhase,
+    type MonitoredUnitIsolationPorts,
     type UnitIsolationContext,
     type UnitIsolationPorts,
 } from '../runIsolatedUnitShard';
 import { ownCheckoutDirectories, type DirectoryPorts } from '../unitShardCheckoutOwnership';
-import { sweepIsolatedAccount } from '../unitShardExecution';
+import { readIsolatedVitestProgress, sweepIsolatedAccount } from '../unitShardExecution';
+import { recordVitestProgressAt } from '../vitestProgressDiagnostics';
 import { appendUnitShardExclusions } from '../vitestUnitShardExclusions';
 
 const root = '/checkout';
@@ -337,9 +350,9 @@ describe('required unit account isolation', () => {
             return original?.(file, args, options) ?? { status: 1, stdout: '', stderr: '' };
         });
         expect(
-            launchUnitPhase(`${root}/.agents/guard-storage-fixtures/unit-account-${nonce}.json`, 'shard', '3/4', ports)
+            launchUnitPhase(`${root}/.agents/guard-storage-fixtures/unit-account-${nonce}.json`, 'shard', '3/6', ports)
         ).toBe(7);
-        expect(run.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(['-e', 'shard', '3/4']));
+        expect(run.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(['-e', 'shard', '3/6']));
         const metadata = ports.metadata;
         ports.metadata = (path) => {
             if (path.endsWith('.json')) {
@@ -373,8 +386,8 @@ describe('required unit account isolation', () => {
             return original?.(file, args, options) ?? { status: 1, stdout: '', stderr: '' };
         });
 
-        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/4', ports)).toBe(0);
-        expect(run.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(['coverage-shard', '3/4']));
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/6', ports)).toBe(0);
+        expect(run.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(['coverage-shard', '3/6']));
         const [headFile, headArgs] = run.mock.calls.find(([, args]) => args.includes('/usr/bin/head')) ?? [];
         expect(headFile).toBe('/usr/bin/sudo');
         expect(headArgs).toEqual(
@@ -410,7 +423,7 @@ describe('required unit account isolation', () => {
             }
             return original?.(file, args, options) ?? { status: 1, stdout: '', stderr: '' };
         });
-        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/4', ports)).toBe(7);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/6', ports)).toBe(7);
         const failureCalls = run.mock.calls.slice(successfulCallCount);
         expect(failureCalls.filter(([file]) => file === '/usr/bin/sudo')).toHaveLength(1);
         expect(failureCalls.some(([, args]) => args.includes('/usr/bin/head'))).toBe(false);
@@ -419,7 +432,7 @@ describe('required unit account isolation', () => {
 
     it('activates PR coverage placement only in the final Istanbul shard child', () => {
         const { ports, run } = runtimePorts();
-        expect(runUnitPhase(context, 'coverage-shard', '2/4', ports)).toBe(0);
+        expect(runUnitPhase(context, 'coverage-shard', '2/6', ports)).toBe(0);
         const standardOptions = { cwd: context.workspace, env: ports.env, inheritOutput: true };
         const guardOptions = { ...standardOptions, env: { ...ports.env, VITEST_MAX_WORKERS: '1' } };
         expect(run.mock.calls).toEqual([
@@ -429,7 +442,7 @@ describe('required unit account isolation', () => {
                 [
                     'run',
                     'test:run',
-                    '--shard=2/4',
+                    '--shard=2/6',
                     ...sequentialGuardSpecs.map((spec) => `--exclude=${spec}`),
                     '--coverage',
                     '--coverage.provider=istanbul',
@@ -444,7 +457,7 @@ describe('required unit account isolation', () => {
     it('rejects a coverage placement marker supplied before runtime identity admission', () => {
         const { ports, run } = runtimePorts();
         ports.env.SOURDAW_PR_UNIT_COVERAGE_SHARD = '1';
-        expect(() => runUnitPhase(context, 'coverage-shard', '2/4', ports)).toThrow(
+        expect(() => runUnitPhase(context, 'coverage-shard', '2/6', ports)).toThrow(
             'unit runtime isolation environment is invalid'
         );
         expect(run).not.toHaveBeenCalled();
@@ -471,7 +484,7 @@ describe('required unit account isolation', () => {
         expect(setup.run.mock.calls.some(([, args]) => args.includes('install'))).toBe(false);
     });
 
-    it.each(['1/4', '2/4', '3/4', '4/4'])(
+    it.each(['1/6', '2/6', '3/6', '4/6', '5/6', '6/6'])(
         'proves all three whole guard specs sequentially before parallel shard %s under the same account and store',
         (shard) => {
             const { ports, run } = runtimePorts();
@@ -532,7 +545,7 @@ describe('required unit account isolation', () => {
             run.mockReturnValueOnce({ status: guardStatus, stdout: '', stderr: '' });
             const receipt = vi.spyOn(console, 'info').mockImplementation(() => {});
             try {
-                expect(runUnitPhase(context, 'shard', '1/4', ports)).toBe(guardStatus ?? 1);
+                expect(runUnitPhase(context, 'shard', '1/6', ports)).toBe(guardStatus ?? 1);
                 expect(run.mock.calls.map(([file, args]) => [file, args])).toEqual(
                     sequentialGuardSpecs.slice(0, index + 1).map((spec) => [context.pnpm, ['run', 'test:run', spec]])
                 );
@@ -549,17 +562,17 @@ describe('required unit account isolation', () => {
             run.mockReturnValueOnce({ status: 0, stdout: '', stderr: '' });
         }
         run.mockReturnValueOnce({ status: null, stdout: '', stderr: '' });
-        expect(runUnitPhase(context, 'shard', '2/4', ports)).toBe(1);
+        expect(runUnitPhase(context, 'shard', '2/6', ports)).toBe(1);
         expect(run).toHaveBeenCalledTimes(4);
         expect(run.mock.calls[3]?.[1]).toEqual([
             'run',
             'test:run',
-            '--shard=2/4',
+            '--shard=2/6',
             ...sequentialGuardSpecs.map((spec) => `--exclude=${spec}`),
         ]);
     });
 
-    it('collects all three guard specs sequentially and every other selected file once across four shards', () => {
+    it('collects all three guard specs sequentially and every other selected file once across six shards', () => {
         const targets = [
             ...sequentialGuardSpecs,
             'scripts/__tests__/runIsolatedUnitShard.spec.ts',
@@ -603,7 +616,7 @@ describe('required unit account isolation', () => {
         expect(control).toEqual([...targets].sort());
         const sharded: string[] = [];
         let isolated: string[] = [];
-        for (const shard of ['1/4', '2/4', '3/4', '4/4']) {
+        for (const shard of ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']) {
             const { ports, run } = runtimePorts();
             expect(runUnitPhase(context, 'shard', shard, ports)).toBe(0);
             const commands = run.mock.calls.map(([, args]) => args.slice(2));
@@ -612,7 +625,7 @@ describe('required unit account isolation', () => {
             if (shardArgs === undefined) {
                 throw new Error('all three guard and normal shard producers are required');
             }
-            if (shard === '1/4') {
+            if (shard === '1/6') {
                 isolated = commands.slice(0, 3).flatMap((args) => collect(args));
             }
             const selected = collect([...shardArgs, ...targets]);
@@ -636,7 +649,7 @@ describe('required unit account isolation', () => {
                 context.pnpm,
                 ['install', '--frozen-lockfile', '--store-dir', context.store],
             ]);
-            expect(runUnitPhase(context, 'shard', '4/4', ports)).toBe(9);
+            expect(runUnitPhase(context, 'shard', '6/6', ports)).toBe(9);
             expect(run.mock.calls[1]?.slice(0, 2)).toEqual([
                 context.pnpm,
                 ['run', 'test:run', 'scripts/__tests__/resourceGuardStorage.spec.ts'],
@@ -739,7 +752,7 @@ describe('required unit account isolation', () => {
                 actualContext.store,
             ]);
             expect(runUnitPhase(actualContext, 'verify', undefined, ports)).toBe(0);
-            expect(runUnitPhase(actualContext, 'shard', '3/4', ports)).toBe(0);
+            expect(runUnitPhase(actualContext, 'shard', '3/6', ports)).toBe(0);
             expect(observations).toEqual(
                 Array.from({ length: 6 }, () => ({ version: pinnedVersion, store: actualContext.store }))
             );
@@ -749,11 +762,11 @@ describe('required unit account isolation', () => {
         }
     }, 20_000);
 
-    it.each(['1/4 --context=/private', '--shard=1/4'])(
-        'rejects helper arguments embedded in the Vitest shard %s before launching pnpm',
+    it.each(['1/6 --context=/private', '--shard=1/6', '1/4', '7/6'])(
+        'rejects invalid or embedded Vitest shard %s before launching pnpm',
         (shard) => {
             const { ports, run } = runtimePorts();
-            expect(() => runUnitPhase(context, 'shard', shard, ports)).toThrow('unit shard must remain one of four');
+            expect(() => runUnitPhase(context, 'shard', shard, ports)).toThrow('unit shard must remain one of six');
             expect(run).not.toHaveBeenCalled();
         }
     );
@@ -909,7 +922,7 @@ describe('isolated account sweep after a unit phase', () => {
     it('prints nothing and issues no kill when the account owns nothing after a passing phase', () => {
         const { ports, killCalls, output, order, censusCalls } = sweepScenario(0, [table(ownRow, ...foreignRows)]);
 
-        expect(launchUnitPhase(contextPath, 'shard', '1/4', ports)).toBe(0);
+        expect(launchUnitPhase(contextPath, 'shard', '1/6', ports)).toBe(0);
 
         expect(censusCalls).toEqual([censusArguments]);
         expect(killCalls()).toEqual([]);
@@ -923,7 +936,7 @@ describe('isolated account sweep after a unit phase', () => {
             table(ownRow, ...foreignRows),
         ]);
 
-        expect(launchUnitPhase(contextPath, 'shard', '1/4', ports)).toBe(0);
+        expect(launchUnitPhase(contextPath, 'shard', '1/6', ports)).toBe(0);
 
         expect(output().filter((line) => line.startsWith('left running:'))).toEqual([
             'left running: 4242 03:11 vitest',
@@ -946,7 +959,7 @@ describe('isolated account sweep after a unit phase', () => {
             table(ownRow, stragglers[0]!),
         ]);
 
-        expect(launchUnitPhase(contextPath, 'shard', '1/4', ports)).not.toBe(0);
+        expect(launchUnitPhase(contextPath, 'shard', '1/6', ports)).not.toBe(0);
 
         expect(killCalls()).toHaveLength(1);
         expect(output().some((line) => line.startsWith('still running after sweep: 4242 03:11 vitest'))).toBe(true);
@@ -977,7 +990,7 @@ describe('isolated account sweep after a unit phase', () => {
     ])('fails the phase with one line and kills nothing on %s', (_name, census) => {
         const { ports, killCalls, output } = sweepScenario(0, [census]);
 
-        expect(launchUnitPhase(contextPath, 'shard', '1/4', ports)).not.toBe(0);
+        expect(launchUnitPhase(contextPath, 'shard', '1/6', ports)).not.toBe(0);
 
         expect(killCalls()).toEqual([]);
         expect(output().filter((line) => line.includes('process census'))).toHaveLength(1);
@@ -986,7 +999,7 @@ describe('isolated account sweep after a unit phase', () => {
     it('never lists or kills for rows owned by the runner, root, or another account', () => {
         const { ports, killCalls, output } = sweepScenario(0, [table(ownRow, ...foreignRows)]);
 
-        expect(launchUnitPhase(contextPath, 'shard', '1/4', ports)).toBe(0);
+        expect(launchUnitPhase(contextPath, 'shard', '1/6', ports)).toBe(0);
 
         expect(killCalls()).toEqual([]);
         expect(output().join('\n')).not.toMatch(/runner|systemd|other-job/);
@@ -995,7 +1008,7 @@ describe('isolated account sweep after a unit phase', () => {
     it('does not let a process name inject a second output line', () => {
         const { ports, output } = sweepScenario(0, [table(ownRow, '4242 20000 03:11 a::error::x\tb'), table(ownRow)]);
 
-        launchUnitPhase(contextPath, 'shard', '1/4', ports);
+        launchUnitPhase(contextPath, 'shard', '1/6', ports);
 
         expect(output()).toContain('left running: 4242 03:11 a::error::x?b');
     });
@@ -1003,7 +1016,7 @@ describe('isolated account sweep after a unit phase', () => {
     it('sweeps a coverage shard before the coverage export, and exports only after a clean sweep', () => {
         const { ports, order, write } = sweepScenario(0, [table(ownRow, stragglers[0]!), table(ownRow)]);
 
-        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/4', ports)).toBe(0);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/6', ports)).toBe(0);
 
         expect(order).toEqual(['phase', 'census', 'kill', 'census', 'export']);
         expect(write).toHaveBeenCalledTimes(1);
@@ -1012,7 +1025,7 @@ describe('isolated account sweep after a unit phase', () => {
     it('exports no coverage when the sweep fails', () => {
         const { ports, order, write } = sweepScenario(0, [table(ownRow, stragglers[0]!)]);
 
-        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/4', ports)).not.toBe(0);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/6', ports)).not.toBe(0);
 
         expect(order).not.toContain('export');
         expect(write).not.toHaveBeenCalled();
@@ -1096,4 +1109,394 @@ describe('checkout directory ownership', () => {
             expect(close.mock.calls).toEqual([[2], [1]]);
         }
     );
+});
+
+describe('monitored unit phase watchdog and signal diagnostics', () => {
+    const contextPath = `${root}/.agents/guard-storage-fixtures/unit-account-${nonce}.json`;
+
+    class FakeMonitorChild extends ChildProcess {
+        readonly signals: string[] = [];
+        ignoreSigterm = false;
+
+        override kill(signal: NodeJS.Signals | number = 'SIGTERM'): boolean {
+            const name = String(signal);
+            this.signals.push(name);
+            if (name === 'SIGTERM' && !this.ignoreSigterm) {
+                this.exitWith(null, 'SIGTERM');
+            } else if (name === 'SIGKILL') {
+                this.exitWith(null, 'SIGKILL');
+            }
+            return true;
+        }
+
+        exitWith(code: number | null, signal: NodeJS.Signals | null = null): void {
+            Object.defineProperty(this, 'exitCode', { value: code, configurable: true });
+            Object.defineProperty(this, 'signalCode', { value: signal, configurable: true });
+            this.emit('exit', code, signal);
+        }
+    }
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+    });
+
+    function createMonitoredHarness(options?: {
+        ignoreSigterm?: boolean;
+        stallTimeoutMs?: number;
+        stallPollMs?: number;
+        killGraceMs?: number;
+        progressSequence?: Array<Record<string, unknown> | undefined>;
+        psDetailOutput?: string;
+        psSweepOutputs?: string[];
+    }) {
+        const { ports, run, write } = setupPorts();
+        ports.env.RUNNER_TEMP = '/runner-temp';
+        ports.env.GITHUB_RUN_ID = '1891';
+        ports.env.GITHUB_RUN_ATTEMPT = '2';
+
+        const child = new FakeMonitorChild();
+        child.ignoreSigterm = options?.ignoreSigterm ?? false;
+
+        let currentNow = 0;
+        let pollCallback: (() => void) | undefined;
+        let clearedTimer = false;
+        const signalListeners = new Map<'SIGINT' | 'SIGTERM', Set<() => void>>();
+        const signalUnsubscribes: string[] = [];
+        const errors: string[] = [];
+        vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+            errors.push(args.map(String).join(' '));
+        });
+
+        let progressCall = 0;
+        const progressSequence = options?.progressSequence ?? [
+            {
+                progressDir: `${context.home}/.cache/sourdaw/vitest-progress/vitest-progress-xyz`,
+                newestMtimeMs: 1_000,
+                inFlightModules: ['src/slow.spec.ts', 'src/second\nspec.ts'],
+                lastCompletedFile: 'src/done.spec.ts',
+                lastCompletedAt: '2026-12-06T12:00:00.000Z',
+                activeCase: 'hangs forever\tcase',
+                activeCaseAt: '2026-12-06T12:00:01.000Z',
+                runEndDetail: 'remaining=2',
+                runEndAt: '2026-12-06T12:05:00.000Z',
+            },
+        ];
+        const psDetailOutput =
+            options?.psDetailOutput ??
+            '777 1 1001 00:05 Ss runner-node\n4242 4200 20000 10:05 S vitest\t::error::x\n4243 4242 20000 09:59 R node\n';
+        const psSweepOutputs = options?.psSweepOutputs ?? [
+            '777 1001 00:05 node\n4242 20000 10:05 vitest\n',
+            '777 1001 00:05 node\n',
+        ];
+        let sweepPsCall = 0;
+        const spawnCalls: Array<{ file: string; args: string[]; cwd: string; stdio: string }> = [];
+
+        run.mockImplementation((file, args) => {
+            if (file === '/usr/bin/git') {
+                return { status: 0, stdout: sourceHead, stderr: '' };
+            }
+            if (file === '/usr/bin/ps') {
+                if (args.includes('pid=,ppid=,uid=,etime=,stat=,comm=')) {
+                    return { status: 0, stdout: psDetailOutput, stderr: '' };
+                }
+                const stdout = psSweepOutputs[Math.min(sweepPsCall, psSweepOutputs.length - 1)] ?? '';
+                sweepPsCall += 1;
+                return { status: 0, stdout, stderr: '' };
+            }
+            if (file === '/usr/bin/sudo') {
+                if (args.includes('/usr/bin/head')) {
+                    return {
+                        status: 0,
+                        stdout: JSON.stringify({ [join(context.workspace, 'src/a.ts')]: { s: { 0: 1 } } }),
+                        stderr: '',
+                    };
+                }
+                if (args.includes('/usr/bin/kill')) {
+                    return { status: 0, stdout: '', stderr: '' };
+                }
+                if (args.includes(context.home)) {
+                    const entry = progressSequence[Math.min(progressCall, progressSequence.length - 1)];
+                    progressCall += 1;
+                    return {
+                        status: 0,
+                        stdout: entry === undefined ? '' : JSON.stringify(entry),
+                        stderr: '',
+                    };
+                }
+            }
+            return { status: 0, stdout: '', stderr: '' };
+        });
+
+        const fakeTimer = {} as ReturnType<typeof setInterval>;
+        const monitoredPorts: MonitoredUnitIsolationPorts = {
+            ...ports,
+            spawn: (file, args, opts) => {
+                spawnCalls.push({ file, args, ...opts });
+                return child;
+            },
+            now: () => currentNow,
+            setInterval: (fn) => {
+                pollCallback = fn;
+                return fakeTimer;
+            },
+            clearInterval: (timer) => {
+                if (timer === fakeTimer) {
+                    clearedTimer = true;
+                }
+            },
+            onSignal: (signal, listener) => {
+                const listeners = signalListeners.get(signal) ?? new Set();
+                listeners.add(listener);
+                signalListeners.set(signal, listeners);
+                return () => {
+                    listeners.delete(listener);
+                    signalUnsubscribes.push(signal);
+                };
+            },
+            stallTimeoutMs: options?.stallTimeoutMs ?? 600,
+            stallPollMs: options?.stallPollMs ?? 200,
+            killGraceMs: options?.killGraceMs ?? 50,
+        };
+
+        return {
+            monitoredPorts,
+            child,
+            run,
+            write,
+            spawnCalls,
+            errors,
+            setNow: (ms: number) => {
+                currentNow = ms;
+            },
+            tickPoll: () => {
+                pollCallback?.();
+            },
+            emitSignal: (signal: 'SIGINT' | 'SIGTERM') => {
+                const listeners = signalListeners.get(signal);
+                if (listeners !== undefined) {
+                    for (const listener of [...listeners]) {
+                        listener();
+                    }
+                }
+            },
+            wasCleared: () => clearedTimer,
+            unsubscribedSignals: () => signalUnsubscribes,
+        };
+    }
+
+    it('dumps progress and active uid processes on silence stall, escalates SIGTERM->SIGKILL, sweeps account, and returns 1', async () => {
+        vi.useFakeTimers();
+        const harness = createMonitoredHarness({
+            ignoreSigterm: true,
+            stallTimeoutMs: 600,
+            stallPollMs: 200,
+            killGraceMs: 50,
+        });
+
+        const running = launchMonitoredUnitPhase(contextPath, 'coverage-shard', '3/6', harness.monitoredPorts);
+        expect(harness.spawnCalls).toHaveLength(1);
+        expect(harness.spawnCalls[0]?.file).toBe('/usr/bin/sudo');
+        expect(harness.spawnCalls[0]?.stdio).toBe('inherit');
+
+        harness.setNow(200);
+        harness.tickPoll();
+        harness.setNow(500);
+        harness.tickPoll();
+        expect(harness.child.signals).toEqual([]);
+
+        harness.setNow(800);
+        harness.tickPoll();
+        await vi.advanceTimersByTimeAsync(60);
+
+        const status = await running;
+        expect(status).toBe(1);
+        expect(harness.child.signals).toEqual(['SIGTERM', 'SIGKILL']);
+        expect(harness.run.mock.calls.some(([, args]) => args.includes('/usr/bin/kill'))).toBe(true);
+        expect(harness.write).not.toHaveBeenCalled();
+        expect(harness.wasCleared()).toBe(true);
+        expect(harness.unsubscribedSignals().sort()).toEqual(['SIGINT', 'SIGTERM']);
+
+        const dump = harness.errors.join('\n');
+        expect(dump).toContain('stalled for 1 s without progress');
+        expect(dump).not.toContain('pid=777');
+        expect(dump).not.toContain('runner-node');
+        expect(dump).toContain('pid=4242 ppid=4200 elapsed=10:05 state=S cmd=vitest?::error::x');
+        expect(dump).toContain('src/slow.spec.ts, src/second?spec.ts');
+        expect(dump).toContain('src/done.spec.ts (2026-12-06T12:00:00.000Z)');
+        expect(dump).toContain('hangs forever?case (2026-12-06T12:00:01.000Z)');
+        expect(dump).toContain('remaining=2 (2026-12-06T12:05:00.000Z)');
+
+        // Progress lookup ran dropped-identity as context.uid with context.home passed via argv.
+        const progressCall = harness.run.mock.calls.find(
+            ([file, args]) => file === '/usr/bin/sudo' && args.includes(context.home)
+        );
+        expect(progressCall?.[1]).toEqual(
+            expect.arrayContaining([
+                '/usr/bin/setpriv',
+                `--reuid=${context.uid}`,
+                '/usr/bin/env',
+                '-i',
+                context.node,
+                '-e',
+            ])
+        );
+    });
+
+    it.each(['SIGTERM', 'SIGINT'] as const)(
+        'dumps diagnostics and sweeps isolated account immediately when interrupted by %s',
+        async (signal) => {
+            const harness = createMonitoredHarness();
+
+            const running = launchMonitoredUnitPhase(contextPath, 'shard', '2/6', harness.monitoredPorts);
+            harness.emitSignal(signal);
+
+            const status = await running;
+            expect(status).toBe(1);
+            expect(harness.child.signals).toEqual(['SIGTERM']);
+            expect(harness.run.mock.calls.some(([, args]) => args.includes('/usr/bin/kill'))).toBe(true);
+            expect(harness.wasCleared()).toBe(true);
+            expect(harness.unsubscribedSignals().sort()).toEqual(['SIGINT', 'SIGTERM']);
+
+            const dump = harness.errors.join('\n');
+            expect(dump).toContain(`interrupted by ${signal}`);
+            expect(dump).not.toContain('pid=777');
+            expect(dump).not.toContain('runner-node');
+            expect(dump).toContain('pid=4242 ppid=4200 elapsed=10:05 state=S cmd=vitest?::error::x');
+            expect(dump).toContain('src/slow.spec.ts');
+            expect(dump).toContain('src/done.spec.ts (2026-12-06T12:00:00.000Z)');
+            expect(dump).toContain('hangs forever?case');
+        }
+    );
+
+    it('resets silence when progress advances and exports coverage on clean exit 0', async () => {
+        const dir = `${context.home}/.cache/sourdaw/vitest-progress/vitest-progress-xyz`;
+        const harness = createMonitoredHarness({
+            stallTimeoutMs: 600,
+            stallPollMs: 200,
+            psSweepOutputs: ['777 1001 00:05 node\n'],
+            progressSequence: [
+                { progressDir: dir, newestMtimeMs: 100, inFlightModules: ['src/a.spec.ts'] },
+                { progressDir: dir, newestMtimeMs: 100, inFlightModules: ['src/a.spec.ts'] },
+                { progressDir: dir, newestMtimeMs: 700, inFlightModules: ['src/b.spec.ts'] },
+                // Keep newestMtimeMs unchanged at 700 so the poll reaches the silence check (1100 - 700 = 400 < 600).
+                { progressDir: dir, newestMtimeMs: 700, inFlightModules: ['src/b.spec.ts'] },
+            ],
+        });
+
+        const running = launchMonitoredUnitPhase(contextPath, 'coverage-shard', '3/6', harness.monitoredPorts);
+        harness.setNow(200);
+        harness.tickPoll();
+        harness.setNow(500);
+        harness.tickPoll();
+        // Total elapsed is 700 > stallTimeoutMs (600), but progress moved from 100 -> 700, resetting silence.
+        harness.setNow(700);
+        harness.tickPoll();
+        // Elapsed is now 1100 >= 600, while silence since the t=700 reset is only 400 < 600.
+        harness.setNow(1_100);
+        harness.tickPoll();
+        expect(harness.child.signals).toEqual([]);
+
+        harness.child.exitWith(0);
+        const status = await running;
+        expect(status).toBe(0);
+        expect(harness.errors).toEqual([]);
+        expect(harness.wasCleared()).toBe(true);
+        expect(harness.unsubscribedSignals().sort()).toEqual(['SIGINT', 'SIGTERM']);
+        expect(harness.write).toHaveBeenCalledWith(
+            '/runner-temp/unit-coverage-shard/shard-3.json',
+            expect.any(String),
+            0o600
+        );
+    });
+
+    it('executes READ_PROGRESS_SCRIPT against real progress files under dropped-identity node and returns undefined when absent', () => {
+        const tempHome = mkdtempSync(join(tmpdir(), 'sourdaw-progress-reader-'));
+        try {
+            const realHomeContext: UnitIsolationContext = {
+                ...context,
+                home: tempHome,
+            };
+            const { ports, run } = setupPorts();
+            run.mockImplementation((file, args, options) => {
+                expect(file).toBe('/usr/bin/sudo');
+                expect(options?.cwd).toBe('/');
+                expect(options?.maxBuffer).toBeGreaterThan(0);
+                const envIdx = args.indexOf('/usr/bin/env');
+                expect(envIdx).toBeGreaterThan(-1);
+                expect(args.slice(0, envIdx)).toEqual(
+                    expect.arrayContaining([
+                        '/usr/bin/setpriv',
+                        `--reuid=${realHomeContext.uid}`,
+                        `--regid=${realHomeContext.gid}`,
+                        '--no-new-privs',
+                    ])
+                );
+                expect(args[envIdx + 1]).toBe('-i');
+                expect(args[envIdx + 2]).toBe(realHomeContext.node);
+                expect(args[envIdx + 3]).toBe('-e');
+                const script = args[envIdx + 4] ?? '';
+                const argHome = args[envIdx + 5] ?? '';
+                expect(argHome).toBe(tempHome);
+                const res = spawnSync(process.execPath, ['-e', script, argHome], {
+                    encoding: 'utf8',
+                    maxBuffer: options?.maxBuffer,
+                });
+                return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+            });
+
+            // Negative control: no progress directory exists yet.
+            expect(readIsolatedVitestProgress(ports, realHomeContext)).toBeUndefined();
+
+            const cacheRoot = join(tempHome, '.cache', 'sourdaw', 'vitest-progress');
+            const olderDir = join(cacheRoot, 'vitest-progress-older');
+            const progressDir = join(cacheRoot, 'vitest-progress-newer');
+            mkdirSync(olderDir, { recursive: true });
+            mkdirSync(progressDir, { recursive: true });
+            recordVitestProgressAt(olderDir, 'case-ready', 'stale case');
+            const past = new Date(Date.now() - 60_000);
+            utimesSync(join(olderDir, 'case-ready.json'), past, past);
+            utimesSync(olderDir, past, past);
+
+            recordVitestProgressAt(progressDir, 'modules-in-flight', '', undefined, undefined, [
+                'src/one.spec.ts',
+                'src/two.spec.ts',
+            ]);
+            recordVitestProgressAt(progressDir, 'module-ended', 'src/finished.spec.ts');
+            recordVitestProgressAt(progressDir, 'case-ready', 'current active case');
+            recordVitestProgressAt(progressDir, 'run-end', 'remaining=2');
+
+            const endedJson: { recordedAt: string } = JSON.parse(
+                readFileSync(join(progressDir, 'module-ended.json'), 'utf8')
+            );
+            const caseJson: { recordedAt: string } = JSON.parse(
+                readFileSync(join(progressDir, 'case-ready.json'), 'utf8')
+            );
+            const runEndJson: { recordedAt: string } = JSON.parse(
+                readFileSync(join(progressDir, 'run-end.json'), 'utf8')
+            );
+            const newestMtimeMs = Math.max(
+                statSync(progressDir).mtimeMs,
+                statSync(join(progressDir, 'modules-in-flight.json')).mtimeMs,
+                statSync(join(progressDir, 'module-ended.json')).mtimeMs,
+                statSync(join(progressDir, 'case-ready.json')).mtimeMs,
+                statSync(join(progressDir, 'run-end.json')).mtimeMs
+            );
+
+            const progress = readIsolatedVitestProgress(ports, realHomeContext);
+            expect(progress).toEqual({
+                progressDir,
+                newestMtimeMs,
+                inFlightModules: ['src/one.spec.ts', 'src/two.spec.ts'],
+                lastCompletedFile: 'src/finished.spec.ts',
+                lastCompletedAt: endedJson.recordedAt,
+                activeCase: 'current active case',
+                activeCaseAt: caseJson.recordedAt,
+                runEndDetail: 'remaining=2',
+                runEndAt: runEndJson.recordedAt,
+            });
+        } finally {
+            rmSync(tempHome, { recursive: true, force: true });
+        }
+    });
 });

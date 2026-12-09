@@ -516,6 +516,26 @@ export type AudioGraphSetTrackOutputCommand = Readonly<{
     target: AudioGraphRouteTarget;
 }>;
 
+export type AudioGraphSetTrackInputMonitoringCommand = Readonly<{
+    kind: 'set-track-input-monitoring';
+    trackId: AudioGraphStripId;
+    enabled: boolean;
+}>;
+
+export type AudioGraphClapAuxReturnCommand =
+    | Readonly<{
+          kind: 'connect-clap-aux-return';
+          sourceTrackId: string;
+          busId: string;
+          source: Readonly<{ deviceId: string; instanceId: string; portId: number; layoutWitness: string }>;
+      }>
+    | Readonly<{ kind: 'disconnect-clap-aux-return' }>;
+
+export type AudioGraphReleaseTrackInputCarrierCommand = Readonly<{
+    kind: 'release-track-input-carrier';
+    trackId: AudioGraphStripId;
+}>;
+
 export type AudioGraphAddSendCommand = Readonly<{
     kind: 'add-send';
     trackId: AudioGraphStripId;
@@ -971,6 +991,9 @@ export type AudioGraphCommand =
     | AudioGraphCreateTrackStripCommand
     | AudioGraphCreateBusStripCommand
     | AudioGraphSetTrackOutputCommand
+    | AudioGraphClapAuxReturnCommand
+    | AudioGraphSetTrackInputMonitoringCommand
+    | AudioGraphReleaseTrackInputCarrierCommand
     | AudioGraphAddSendCommand
     | AudioGraphRemoveSendCommand
     | AudioGraphInsertDeviceCommand

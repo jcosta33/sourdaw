@@ -31,10 +31,14 @@ pub mod midi;
 pub mod midi_fx;
 pub mod offline;
 pub mod pdc;
+pub mod playback_windows;
 pub mod plugin_slot;
 pub mod scheduler;
+mod stock_bitcrusher;
+mod stock_delay;
 mod stock_eq;
 mod stock_filter;
+mod stock_modulation;
 pub mod timeline;
 pub mod transport_map;
 
@@ -314,6 +318,7 @@ pub struct EngineHandle {
     /// callback still holds, so the next registration is admitted here and
     /// then refused where nobody can hear it.
     capture_consumers: Vec<usize>,
+    timeline_monitors_input: bool,
     /// One attempt per nonempty input-holder period, including a refused open.
     capture_period_requested: bool,
     capture_period_used: bool,
@@ -484,6 +489,7 @@ impl EngineHandle {
             // start from a zeroed snapshot.
             reconciled_effect_refusals: 0,
             capture_consumers: Vec::with_capacity(CRUMBS_CAPTURE_RESERVE),
+            timeline_monitors_input: false,
             capture_period_requested: false,
             capture_period_used: false,
             capture_period_revoked: spawned.capture_period_revoked,
@@ -606,9 +612,28 @@ impl EngineHandle {
         self.close_unused_capture();
     }
 
+    /// The admitted timeline graph holds capture while any track monitors it.
+    pub fn set_timeline_input_monitoring(&mut self, enabled: bool) {
+        self.timeline_monitors_input = enabled;
+        if enabled {
+            self.request_capture_open();
+        } else {
+            self.close_unused_capture();
+        }
+    }
+
+    pub fn timeline_input_monitor_ready(&self) -> bool {
+        if !self.timeline_monitors_input {
+            return false;
+        }
+        let period = self.capture_period.snapshot();
+        self.capture_period.monitor_ready() && !period.closed && period.failure.is_none()
+    }
+
     fn close_unused_capture(&mut self) {
         if !self.capture_period_requested
             || !self.capture_consumers.is_empty()
+            || self.timeline_monitors_input
             || self.retrospective.target_track_id().is_some()
         {
             return;
@@ -1806,6 +1831,7 @@ fn engine_handle_fixture(
         effect_registrations: 0,
         reconciled_effect_refusals: 0,
         capture_consumers: Vec::with_capacity(CRUMBS_CAPTURE_RESERVE),
+        timeline_monitors_input: false,
         capture_period_requested: false,
         capture_period_used: false,
         capture_period_revoked: Arc::new(AtomicBool::new(false)),

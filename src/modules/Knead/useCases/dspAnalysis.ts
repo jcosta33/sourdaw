@@ -1,6 +1,33 @@
+import { DEFAULT_NOTE_BLOB_TUNING } from '../models/KneadClipDefaults';
 import { type NoteBlob } from '../stores/kneadStore';
 
 import { updateTransientClipKneadState } from './updateTransientClipKneadState';
+
+type PitchPoint = { cents: number; confidence: number; time: number };
+
+// Fallback hop used only when a run is too short to observe a cadence.
+const DEFAULT_HOP_SECONDS = 0.01;
+
+/**
+ * Estimates the analysis hop (seconds per frame) from a run's own
+ * timestamps so the emitted interval covers the final frame's window
+ * rather than ending one hop early. Uses the smallest positive gap, which
+ * is the per-frame cadence even when a run bridges a voiced gap.
+ */
+function estimateHopSeconds(points: readonly PitchPoint[]): number {
+    let hop = Infinity;
+    for (let i = 1; i < points.length; i++) {
+        const current = points[i];
+        const previous = points[i - 1];
+        if (current && previous) {
+            const delta = current.time - previous.time;
+            if (delta > 0 && delta < hop) {
+                hop = delta;
+            }
+        }
+    }
+    return Number.isFinite(hop) ? hop : DEFAULT_HOP_SECONDS;
+}
 
 /**
  * Parses raw analysis frames from the Rust/WASM engine and converts them
@@ -26,30 +53,9 @@ export function ingestDspAnalysis(
     // marks a note boundary: it is a new pitch, not micro-pitch movement within
     // one note. The split test is `>=` so an exactly-one-semitone step counts.
     const PITCH_SPLIT_CENTS = 100;
-    // Fallback hop used only when a run is too short to observe a cadence.
-    const DEFAULT_HOP_SECONDS = 0.01;
-
-    type PitchPoint = { cents: number; confidence: number; time: number };
 
     let currentPitchPoints: PitchPoint[] = [];
     let gapCounter = 0;
-
-    /**
-     * Estimates the analysis hop (seconds per frame) from a run's own
-     * timestamps so the emitted interval covers the final frame's window
-     * rather than ending one hop early. Uses the smallest positive gap, which
-     * is the per-frame cadence even when a run bridges a voiced gap.
-     */
-    function estimateHopSeconds(points: PitchPoint[]): number {
-        let hop = Infinity;
-        for (let i = 1; i < points.length; i++) {
-            const delta = points[i]!.time - points[i - 1]!.time;
-            if (delta > 0 && delta < hop) {
-                hop = delta;
-            }
-        }
-        return Number.isFinite(hop) ? hop : DEFAULT_HOP_SECONDS;
-    }
 
     function emitBlob(points: PitchPoint[]): void {
         if (points.length < MIN_BLOB_FRAMES) {
@@ -71,12 +77,18 @@ export function ingestDspAnalysis(
             return;
         }
 
+        const first = points[0];
+        const last = points[points.length - 1];
+        if (!first || !last) {
+            return;
+        }
+
         const avgCents = Math.round(totalWeightedCents / totalConfidence);
-        const startTime = points[0]!.time;
+        const startTime = first.time;
         // The last frame covers a full hop of audio, so its interval ends one
         // hop after its timestamp. Ending at the timestamp itself would
         // deactivate a hop early at the tail of the blob.
-        const endTime = points[points.length - 1]!.time + estimateHopSeconds(points);
+        const endTime = last.time + estimateHopSeconds(points);
 
         blobs.push({
             id: crypto.randomUUID(),
@@ -86,12 +98,7 @@ export function ingestDspAnalysis(
             originalPitchCenterCents: avgCents,
             pitchCurveCents: points.map((param) => Math.round(param.cents - avgCents)),
             voicedConfidence: totalConfidence / points.length,
-            driftPercent: 0,
-            vibratoDepthPercent: 0,
-            vibratoRateHz: 0,
-            formantShiftCents: 0,
-            gainDb: 0,
-            muted: false,
+            ...DEFAULT_NOTE_BLOB_TUNING,
         });
     }
 
@@ -103,10 +110,14 @@ export function ingestDspAnalysis(
         // worklet would apply one uniform shift across what were two notes.
         let segmentStart = 0;
         for (let i = 1; i < currentPitchPoints.length; i++) {
-            const jump = Math.abs(currentPitchPoints[i]!.cents - currentPitchPoints[i - 1]!.cents);
-            if (jump >= PITCH_SPLIT_CENTS) {
-                emitBlob(currentPitchPoints.slice(segmentStart, i));
-                segmentStart = i;
+            const current = currentPitchPoints[i];
+            const previous = currentPitchPoints[i - 1];
+            if (current && previous) {
+                const jump = Math.abs(current.cents - previous.cents);
+                if (jump >= PITCH_SPLIT_CENTS) {
+                    emitBlob(currentPitchPoints.slice(segmentStart, i));
+                    segmentStart = i;
+                }
             }
         }
         emitBlob(currentPitchPoints.slice(segmentStart));
@@ -116,10 +127,8 @@ export function ingestDspAnalysis(
     }
 
     for (const frame of frames) {
-        const isVoiced = frame.f0 !== null && frame.periodicity > 0.6;
-
-        if (isVoiced) {
-            const midiNote = 69 + 12 * Math.log2(frame.f0! / 440);
+        if (frame.f0 !== null && frame.periodicity > 0.6) {
+            const midiNote = 69 + 12 * Math.log2(frame.f0 / 440);
             currentPitchPoints.push({
                 cents: midiNote * 100,
                 confidence: frame.periodicity,

@@ -128,7 +128,7 @@ describe('Transient Shaper native carrier admission', () => {
     it('retains existing monitoring and unrelated web-only obstructions', () => {
         const audio = {
             ...createTrack({ id: 'audio', name: 'Drums', kind: 'audio' }),
-            devices: [shaper, { ...shaper, id: 'web', type: 'builtin-autopan' }],
+            devices: [shaper, { ...shaper, id: 'web', type: 'builtin-flanger' }],
         };
         expect(project([audio]).carriers.get('audio')).toMatchObject({ carrier: 'web' });
         expect(

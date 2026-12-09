@@ -73,28 +73,21 @@ function schedulePatternStep({
             return false;
         }
         const gridStartBeat = stepIdx * stepDurationBeats;
-        const padParams = Object.entries(step.paramLocks)
+        // Both parameter locks and the sound lock ride the engine's per-hit
+        // overlay, which `note_on` consumes and clears on every hit (#4636).
+        // Every retrigger hit therefore carries the full lock set and no
+        // restore write follows.
+        const scheduledPadParams = Object.entries(step.paramLocks)
             .filter(([key]) => !key.startsWith('_'))
             .map(([name, value]) => ({ name, value }));
-        let lockedEngineIdx: number | null = null;
-        if (step.soundLock) {
-            lockedEngineIdx = TOASTER_ENGINE_MAP[step.soundLock];
+        if (step.soundLock && Object.hasOwn(TOASTER_ENGINE_MAP, step.soundLock)) {
+            scheduledPadParams.push({ name: 'engineType', value: TOASTER_ENGINE_MAP[step.soundLock] });
         }
         const padIndex = track.padIndex;
 
         for (const hit of projection.hits) {
             const projectedStartBeat = hit.startBeat + hit.loopOffsetBeats;
             const totalDelayMs = Math.max(0, gridDelayMs + (projectedStartBeat - gridStartBeat) * (60_000 / bpm));
-            let scheduledPadParams: Array<{ name: string; value: number }> = [];
-            if (hit.retriggerIndex === 0) {
-                // The sound lock rides the same per-hit overlay as the param
-                // locks: the engine picks the locked engine for this hit only,
-                // so no restore write follows the hit (#4636).
-                scheduledPadParams = padParams;
-                if (lockedEngineIdx !== null) {
-                    scheduledPadParams = [...padParams, { name: 'engineType', value: lockedEngineIdx }];
-                }
-            }
             scheduleToasterHit({
                 deviceId,
                 padIndex,

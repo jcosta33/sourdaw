@@ -375,11 +375,6 @@
       "count": 1
     }
   },
-  "src/modules/Crust/presentations/views/CrustPanel.tsx": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "src/modules/ElasticAudio/presentations/views/ElasticEditorPanel.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1

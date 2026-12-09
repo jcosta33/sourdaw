@@ -332,13 +332,16 @@ pub struct PairedParameterEvents {
 
 /// Fold one drained batch against the gestures this instance already has open.
 ///
-/// Three things a consumer must never be handed, because each one leaves a
+/// Four things a consumer must never be handed, because each one leaves a
 /// recorder in a state the plugin never asked for:
 ///
 /// * a second begin for a parameter already open — it would nest a gesture that
 ///   has no nesting, and the first end would close only the inner one;
 /// * an end for a parameter that was never opened — it would release a touch
 ///   nobody took, which in latch mode is what ends a pass;
+/// * a non-finite value event — JSON IPC cannot carry `NaN` or `±Inf`, and the
+///   renderer rejects an entire batch that contains one, discarding valid edits
+///   and `gesture_end` boundaries alongside it;
 /// * an open gesture left standing after a lossy drain. A dropped event can be
 ///   an end, and a touch the host never releases holds its lane in write mode
 ///   for the rest of the instance's life. So any drop closes every gesture still
@@ -367,7 +370,11 @@ pub fn pair_gestures(
                     continue;
                 }
             }
-            PluginParameterEventKind::Value => {}
+            PluginParameterEventKind::Value => {
+                if !event.value.is_finite() {
+                    continue;
+                }
+            }
         }
         events.push(event);
     }
@@ -526,6 +533,49 @@ mod tests {
             ]
         );
         assert!(open.is_empty(), "a closed gesture leaves nothing open");
+    }
+
+    /// Defense in depth at the pairing boundary: even if a backend ever queued a
+    /// non-finite value event, pairing drops it so the IPC batch cannot be
+    /// discarded whole by the renderer along with its gesture boundaries.
+    #[test]
+    fn pairing_drops_non_finite_values_while_keeping_valid_values_and_gestures() {
+        let mut open = HashSet::new();
+        let batch = pair_gestures(
+            &mut open,
+            vec![
+                PluginParameterEvent::gesture_begin(4),
+                PluginParameterEvent::value(4, 0.2),
+                PluginParameterEvent::value(4, f64::NAN),
+                PluginParameterEvent::value(4, f64::INFINITY),
+                PluginParameterEvent::value(4, f64::NEG_INFINITY),
+                PluginParameterEvent::value(4, 0.6),
+                PluginParameterEvent::gesture_end(4),
+            ],
+            0,
+        );
+
+        assert_eq!(
+            batch.events,
+            vec![
+                PluginParameterEvent::gesture_begin(4),
+                PluginParameterEvent::value(4, 0.2),
+                PluginParameterEvent::value(4, 0.6),
+                PluginParameterEvent::gesture_end(4),
+            ]
+        );
+        assert_eq!(batch.dropped, 0);
+        assert!(open.is_empty());
+
+        let only_non_finite = pair_gestures(
+            &mut open,
+            vec![
+                PluginParameterEvent::value(4, f64::NAN),
+                PluginParameterEvent::value(4, f64::INFINITY),
+            ],
+            0,
+        );
+        assert!(is_empty_batch(&only_non_finite));
     }
 
     /// A gesture that spans two drains is still one gesture: the open set is

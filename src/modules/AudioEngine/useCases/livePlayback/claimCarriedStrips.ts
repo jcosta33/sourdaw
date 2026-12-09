@@ -7,6 +7,7 @@
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { setNativeCarriedTracks } from '../trackAudioControls/setNativeCarriedTracks';
 
+import { isNativeProgrammeOutputOwned } from './isNativeProgrammeOutputOwned';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
 function indexStripRoutes(topology: readonly AudioGraphCommand[]): ReadonlyMap<string, readonly string[]> {
@@ -33,14 +34,13 @@ function indexStripRoutes(topology: readonly AudioGraphCommand[]): ReadonlyMap<s
 
 function downstreamStripIds(
     sourceStripIds: ReadonlySet<string>,
-    topology: readonly AudioGraphCommand[]
+    routes: ReadonlyMap<string, readonly string[]>
 ): ReadonlySet<string> {
     const downstream = new Set<string>();
     if (sourceStripIds.size === 0) {
         return downstream;
     }
 
-    const routes = indexStripRoutes(topology);
     const stripsToVisit = [...sourceStripIds];
     for (const stripId of stripsToVisit) {
         for (const destination of routes.get(stripId) ?? []) {
@@ -54,8 +54,14 @@ function downstreamStripIds(
     return downstream;
 }
 
-export function claimCarriedStrips(stripIds: ReadonlySet<string>, topology: readonly AudioGraphCommand[] = []): void {
+export function claimCarriedStrips(stripIds: ReadonlySet<string>, topology?: readonly AudioGraphCommand[]): void {
+    if (topology) {
+        nativeLiveGraphSession.stripRoutes = indexStripRoutes(topology);
+    }
     nativeLiveGraphSession.carriedStripIds = stripIds;
-    nativeLiveGraphSession.downstreamStripIds = downstreamStripIds(stripIds, topology);
-    setNativeCarriedTracks(stripIds);
+    nativeLiveGraphSession.downstreamStripIds = downstreamStripIds(stripIds, nativeLiveGraphSession.stripRoutes);
+    setNativeCarriedTracks(
+        stripIds,
+        () => nativeLiveGraphSession.carriedStripIds.size > 0 || isNativeProgrammeOutputOwned()
+    );
 }

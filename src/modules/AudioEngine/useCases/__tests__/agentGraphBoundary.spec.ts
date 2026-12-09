@@ -18,6 +18,7 @@ import { renderOffline } from '../renderOffline';
 
 const previewSeamMocks = vi.hoisted(() => ({
     getAudioContext: vi.fn(),
+    auditionMainOutput: { role: 'live-main-output' },
     createBufferSource: vi.fn(),
     resolveRenderContext: vi.fn(),
     scheduleTrackClips: vi.fn(),
@@ -32,7 +33,10 @@ vi.mock('../engineAccess/getAudioContext', async () => {
     const intents = createAudioPreviewIntents();
     return {
         getAudioContext: previewSeamMocks.getAudioContext,
-        audioEngine: { beginAudioPreviewIntent: () => intents.beginOrdinary() },
+        audioEngine: {
+            beginAudioPreviewIntent: () => intents.beginOrdinary(),
+            auditionMainOutput: previewSeamMocks.auditionMainOutput,
+        },
     };
 });
 vi.mock('../engineAccess/readAudioEngine', async () => {
@@ -787,7 +791,8 @@ describe('agent runtime graph boundary — preview isolation from offline render
         if (!playback) {
             throw new Error('Expected live preview playback.');
         }
-        expect(livePreviewSource.connect).toHaveBeenCalledWith(livePreviewDestination);
+        expect(livePreviewSource.connect).toHaveBeenCalledWith(previewSeamMocks.auditionMainOutput);
+        expect(livePreviewSource.connect).not.toHaveBeenCalledWith(livePreviewDestination);
 
         vi.stubGlobal('OfflineAudioContext', RecordingOfflineAudioContext);
 
@@ -803,6 +808,7 @@ describe('agent runtime graph boundary — preview isolation from offline render
             expect(offlineConnectsAfterMasterGain).toBeGreaterThan(0);
             expect(recordedOfflineConnectArgs).not.toContain(livePreviewSource);
             expect(recordedOfflineConnectArgs).not.toContain(livePreviewDestination);
+            expect(recordedOfflineConnectArgs).not.toContain(previewSeamMocks.auditionMainOutput);
         } finally {
             playback.stop();
         }

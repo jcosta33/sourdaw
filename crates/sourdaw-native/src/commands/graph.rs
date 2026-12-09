@@ -161,9 +161,9 @@ use crate::commands::offline_plugins::{
     build_offline_instances, leaves_processing_on_drop, offline_note_store, InFlightRender,
     OfflinePluginInstances, OfflinePluginSeams, ScheduledNoteEvents, OFFLINE_NOTE_EVENT_CEILING,
 };
-use crate::host::native_bridge::SharedHostedPlugin;
+use crate::host::native_bridge::{ControlVisit, SharedHostedPlugin};
 use crate::host::ui_thread::UiThread;
-use crate::state::{AppState, TimelineSample, TimelineSamplePool};
+use crate::state::{AppState, EnginePluginInstanceData, TimelineSample, TimelineSamplePool};
 use daw_dsp::grand_boule::parameters::midi_to_key;
 use daw_dsp::grinder::nam::native_admission::{
     next_native_nam_request, NativeGrinderModelRequest, NativeNamLease, NativeNamPlan,
@@ -181,17 +181,21 @@ use daw_engine::plugin_slot::{
 use daw_engine::scheduler::{
     precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
     GraphProgressSnapshot, GrinderModelUpdate, PluginCore, ScoringReading, ScoringTelemetry,
-    StockEqBody, StockFilterBody, StockGainBody, TIMELINE_CHAIN_SLOT_BUDGET,
+    StockBitcrusherBody, StockDelayBody, StockEqBody, StockFilterBody, StockGainBody,
+    TIMELINE_CHAIN_SLOT_BUDGET,
 };
 use daw_engine::timeline::{
-    AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
-    ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, DeviceKind, DeviceParam,
-    DeviceParamTarget, RampShape, RouteTarget, TimelineBus, TimelineClip,
-    TimelineRtDiagnosticsSnapshot, TimelineTrack, AUTOMATION_QUEUE_CAPACITY,
-    DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
-    MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry,
+    ClapAuxReturnRoute, ClipFade, ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow,
+    DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, DeviceParam, DeviceParamTarget,
+    RampShape, RouteTarget, TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot,
+    TimelineTrack, AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES,
+    MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
+use daw_plugin_host::traits::Vst3LiveAudioPortId;
+use daw_plugin_host::vst3_wrapper::PreparedVst3Detector;
+use daw_plugin_host::HostedRuntime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -200,6 +204,7 @@ use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Weak;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Headroom the fader allows above unity, in decibels — the mirror of
 /// `FADER_HEADROOM_DB` in `src/utils/audioLevelLaw.ts`, the definition of
@@ -463,6 +468,42 @@ pub enum GraphCommandPayload {
         target: RouteTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
+    ConnectClapAuxReturn {
+        source_track_id: String,
+        bus_id: String,
+        source: ClapAuxSourcePayload,
+    },
+    DisconnectClapAuxReturn,
+    #[serde(rename_all = "camelCase")]
+    ConnectClapDetector {
+        source_strip_id: String,
+        source_channel: DetectorChannelPayload,
+        target: ClapDetectorTargetPayload,
+    },
+    #[serde(rename_all = "camelCase")]
+    DisconnectClapDetector {
+        target: ClapDetectorTargetPayload,
+    },
+    #[serde(rename_all = "camelCase")]
+    ConnectVst3Detector {
+        source_strip_id: String,
+        source_channel: DetectorChannelPayload,
+        target: Vst3DetectorTargetPayload,
+    },
+    #[serde(rename_all = "camelCase")]
+    DisconnectVst3Detector {
+        target: Vst3DetectorTargetPayload,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetTrackInputMonitoring {
+        track_id: String,
+        enabled: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    ReleaseTrackInputCarrier {
+        track_id: String,
+    },
+    #[serde(rename_all = "camelCase")]
     AddSend {
         track_id: String,
         bus_id: String,
@@ -470,7 +511,10 @@ pub enum GraphCommandPayload {
         level: f64,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveSend { track_id: String, bus_id: String },
+    RemoveSend {
+        track_id: String,
+        bus_id: String,
+    },
     #[serde(rename_all = "camelCase")]
     InsertDevice {
         track_id: String,
@@ -478,9 +522,15 @@ pub enum GraphCommandPayload {
         index: u32,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveDevice { track_id: String, device_id: String },
+    RemoveDevice {
+        track_id: String,
+        device_id: String,
+    },
     #[serde(rename_all = "camelCase")]
-    SetStripVcaMultiplier { track_id: String, multiplier: f64 },
+    SetStripVcaMultiplier {
+        track_id: String,
+        multiplier: f64,
+    },
     #[serde(rename_all = "camelCase")]
     WriteParameter {
         target: StripParameterTargetPayload,
@@ -717,13 +767,17 @@ pub enum GraphCommandPayload {
         to_time: Option<f64>,
     },
     #[serde(rename_all = "camelCase")]
-    ScheduleClip { playback: ClipPlaybackPayload },
+    ScheduleClip {
+        playback: ClipPlaybackPayload,
+    },
     /// Take every clip this registry scheduled off a track strip, so a
     /// producer can re-place a strip's programme in the same batch — the
     /// loop region moving under a running play re-cuts every compensated clip
     /// at its seam.
     #[serde(rename_all = "camelCase")]
-    ClearClips { track_id: String },
+    ClearClips {
+        track_id: String,
+    },
     #[serde(rename_all = "camelCase")]
     SetTransport {
         playing: bool,
@@ -750,7 +804,9 @@ pub enum GraphCommandPayload {
     /// batch — and because the cutover has to be expressible on a session
     /// that is already rolling.
     #[serde(rename_all = "camelCase")]
-    SetMonitorShadow { shadowed: bool },
+    SetMonitorShadow {
+        shadowed: bool,
+    },
     /// The master fader, as a linear amplitude on the same scale a strip's
     /// `gain` uses (`1.0` is unity, and the ceiling is the fader's headroom
     /// rather than unity). Session-level like the monitor gate: it addresses
@@ -759,7 +815,9 @@ pub enum GraphCommandPayload {
     /// engine takes it as a target to approach rather than as a change stamped
     /// at a frame.
     #[serde(rename_all = "camelCase")]
-    SetMasterGain { gain: f64 },
+    SetMasterGain {
+        gain: f64,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -892,6 +950,81 @@ pub struct ModAssignmentPayload {
     pub source_id: u8,
     pub target_param: u16,
     pub amount: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DetectorChannelPayload {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClapAuxSourcePayload {
+    device_id: String,
+    instance_id: String,
+    port_id: u32,
+    layout_witness: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ClapDetectorTargetPayload {
+    device_id: String,
+    instance_id: String,
+    engine_plugin_id: usize,
+    engine_incarnation: String,
+    port_id: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Vst3DetectorTargetPayload {
+    device_id: String,
+    instance_id: String,
+    engine_plugin_id: usize,
+    engine_incarnation: String,
+    port_identity: Vst3LiveAudioPortId,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DetectorEndpointPort {
+    Clap(u32),
+    Vst3(Vst3LiveAudioPortId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DetectorTarget {
+    device_id: String,
+    instance_id: String,
+    engine_plugin_id: usize,
+    engine_incarnation: String,
+    port: DetectorEndpointPort,
+}
+
+impl From<&ClapDetectorTargetPayload> for DetectorTarget {
+    fn from(target: &ClapDetectorTargetPayload) -> Self {
+        Self {
+            device_id: target.device_id.clone(),
+            instance_id: target.instance_id.clone(),
+            engine_plugin_id: target.engine_plugin_id,
+            engine_incarnation: target.engine_incarnation.clone(),
+            port: DetectorEndpointPort::Clap(target.port_id),
+        }
+    }
+}
+
+impl From<&Vst3DetectorTargetPayload> for DetectorTarget {
+    fn from(target: &Vst3DetectorTargetPayload) -> Self {
+        Self {
+            device_id: target.device_id.clone(),
+            instance_id: target.instance_id.clone(),
+            engine_plugin_id: target.engine_plugin_id,
+            engine_incarnation: target.engine_incarnation.clone(),
+            port: DetectorEndpointPort::Vst3(target.port_identity),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1458,6 +1591,21 @@ struct StripEntry {
     output: StripOutput,
 }
 
+impl StripEntry {
+    const fn route_target(&self) -> StripOutput {
+        match self.kind {
+            StripKind::Track => StripOutput::Track(self.native_id),
+            StripKind::Bus => StripOutput::Bus(self.native_id),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct AdmittedDetectorRoute {
+    source_strip_id: String,
+    target: DetectorTarget,
+}
+
 /// Where a chain device's effect came from.
 ///
 /// Written at registration from what [`map_device`] actually built, and it is
@@ -1846,7 +1994,10 @@ fn prepare_native_grinders(
 pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,
     strips: HashMap<String, StripEntry>,
+    input_monitor_tracks: HashSet<usize>,
     devices: HashMap<String, DeviceEntry>,
+    detector_route: Option<AdmittedDetectorRoute>,
+    clap_aux_return: Option<ClapAuxReturnRoute>,
     track_count: usize,
     bus_count: usize,
     next_node_id: usize,
@@ -1877,7 +2028,10 @@ impl Default for GraphRegistry {
         Self {
             timeline_owner: None,
             strips: HashMap::new(),
+            input_monitor_tracks: HashSet::new(),
             devices: HashMap::new(),
+            detector_route: None,
+            clap_aux_return: None,
             track_count: 0,
             bus_count: 0,
             next_node_id: 1,
@@ -1901,6 +2055,13 @@ pub(crate) struct EngineReleaseResult {
 }
 
 impl GraphRegistry {
+    #[cfg(test)]
+    pub(crate) fn bus_native_id(&self, id: &str) -> Option<usize> {
+        self.strips
+            .get(id)
+            .and_then(|strip| (strip.kind == StripKind::Bus).then_some(strip.native_id))
+    }
+
     /// Control-side only. Clones and topology replacements keep this namespace;
     /// retirement advances the epoch, and a new NativeHost gets a new namespace.
     pub(crate) fn engine_incarnation(&self) -> Option<String> {
@@ -2012,8 +2173,8 @@ impl GraphRegistry {
         id
     }
 
-    /// Whether routing `from` at `target` closes a cycle, walking the outputs
-    /// and the sends this registry has recorded. The engine refuses cycles too,
+    /// Whether routing `from` at `target` closes a cycle, walking outputs,
+    /// sends and the detector edge. The engine refuses cycles too,
     /// but its refusal is a counted drop on the audio thread; the contract
     /// demands the *batch* refuse instead, so the walk happens here first.
     fn would_cycle(&self, from: &StripEntry, target: StripOutput) -> bool {
@@ -2042,6 +2203,27 @@ impl GraphRegistry {
                 continue;
             };
             stack.push(next.output);
+            if let Some(route) = &self.detector_route {
+                if self
+                    .strips
+                    .get(&route.source_strip_id)
+                    .is_some_and(|source| source.native_id == next_native)
+                {
+                    if let Some(target) = self
+                        .devices
+                        .get(&route.target.device_id)
+                        .and_then(|device| self.strips.get(&device.strip_id))
+                    {
+                        stack.push(target.route_target());
+                    }
+                }
+            }
+            if let Some(route) = self
+                .clap_aux_return
+                .filter(|route| route.source_track_id == next_native)
+            {
+                stack.push(StripOutput::Bus(route.bus_id));
+            }
             // A bus's sends are edges exactly as a track's are.
             for bus_id in &next.send_bus_ids {
                 let Some(bus) = self.strips.get(bus_id) else {
@@ -2051,6 +2233,74 @@ impl GraphRegistry {
             }
         }
         false
+    }
+
+    /// Prove zero arrival independently on both sides of the detector. A
+    /// device anywhere upstream could start declaring latency after admission.
+    /// Check both programme fan-ins and the source strip's own chain.
+    fn validate_detector_arrival(&self) -> Result<(), GraphRefusal> {
+        let Some(route) = &self.detector_route else {
+            return Ok(());
+        };
+        let source = self
+            .strips
+            .get(&route.source_strip_id)
+            .ok_or(GraphRefusal::DetectorEndpoint)?;
+        let device = self
+            .devices
+            .get(&route.target.device_id)
+            .ok_or(GraphRefusal::DetectorEndpoint)?;
+        let target = self
+            .strips
+            .get(&device.strip_id)
+            .ok_or(GraphRefusal::DetectorEndpoint)?;
+        if target.device_ids.first() != Some(&route.target.device_id) {
+            return Err(GraphRefusal::DetectorArrival);
+        }
+
+        let mut pending = vec![source, target];
+        let mut visited = HashSet::new();
+        while let Some(strip) = pending.pop() {
+            if !visited.insert(strip.native_id) {
+                continue;
+            }
+            if self.input_monitor_tracks.contains(&strip.native_id) {
+                return Err(GraphRefusal::DetectorScheduledOnly);
+            }
+            if strip.native_id != target.native_id && !strip.device_ids.is_empty() {
+                return Err(GraphRefusal::DetectorArrival);
+            }
+            for upstream in self.strips.values() {
+                let sends_here = upstream
+                    .send_bus_ids
+                    .iter()
+                    .filter_map(|id| self.strips.get(id))
+                    .any(|bus| bus.native_id == strip.native_id);
+                if upstream.output == strip.route_target() || sends_here {
+                    pending.push(upstream);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
+        if self
+            .clap_aux_return
+            .is_some_and(|route| route.source_effect_id == effect_id)
+        {
+            self.clap_aux_return = None;
+        }
+    }
+
+    pub(crate) fn clear_detector_for_effect(&mut self, effect_id: usize) {
+        if self
+            .detector_route
+            .as_ref()
+            .is_some_and(|route| route.target.engine_plugin_id == effect_id)
+        {
+            self.detector_route = None;
+        }
     }
 
     /// Retire everything this registry built, returning the engine ops that do
@@ -2099,7 +2349,10 @@ impl GraphRegistry {
 
         self.timeline_owner = None;
         self.strips.clear();
+        self.input_monitor_tracks.clear();
         self.devices.clear();
+        self.detector_route = None;
+        self.clap_aux_return = None;
         self.track_count = 0;
         self.bus_count = 0;
         self.automation_pending.clear();
@@ -2165,6 +2418,8 @@ impl GraphRegistry {
     /// owes the same way `map_batch` builds its own — from the registry as it
     /// stands once the release actually commits.
     pub(crate) fn release_engine_plugin(&mut self, engine_plugin_id: usize) -> EngineReleaseResult {
+        self.clear_detector_for_effect(engine_plugin_id);
+        self.clear_clap_aux_return_for_effect(engine_plugin_id);
         let mut released: Vec<String> = self
             .devices
             .iter()
@@ -2918,6 +3173,37 @@ fn stock_gain_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, 
     builtin_named_parameter(key, device_id)
 }
 
+fn stock_modulation_parameter(
+    key: &str,
+    device_id: &str,
+) -> Result<BuiltinParamName, GraphRefusal> {
+    if !matches!(key, "rate_hz" | "depth" | "shape") {
+        return Err(GraphRefusal::NoStockModulationParameter {
+            device_id: device_id.to_string(),
+            key: key.to_string(),
+        });
+    }
+    builtin_named_parameter(key, device_id)
+}
+
+fn stock_scalar_refusal(device_id: &str, key: &str) -> GraphRefusal {
+    GraphRefusal::NoStockScalarParameter {
+        device_id: device_id.to_string(),
+        key: key.to_string(),
+    }
+}
+
+fn stock_scalar_parameter(
+    normalize: fn(&str, f64) -> Option<f64>,
+    key: &str,
+    device_id: &str,
+) -> Result<BuiltinParamName, GraphRefusal> {
+    if normalize(key, 0.0).is_none() {
+        return Err(stock_scalar_refusal(device_id, key));
+    }
+    builtin_named_parameter(key, device_id)
+}
+
 fn normalized_builtin_parameter_value(
     builtin: Option<BuiltinEffectType>,
     key: &str,
@@ -2943,6 +3229,18 @@ fn normalized_builtin_parameter_value(
                 device_id: device_id.to_string(),
                 key: key.to_string(),
             }),
+        Some(BuiltinEffectType::StockModulation(kind)) => kind
+            .normalize_parameter(key, value)
+            .ok_or_else(|| GraphRefusal::NoStockModulationParameter {
+                device_id: device_id.to_string(),
+                key: key.to_string(),
+            }),
+        Some(BuiltinEffectType::StockDelay) => StockDelayBody::normalize_parameter(key, value)
+            .ok_or_else(|| stock_scalar_refusal(device_id, key)),
+        Some(BuiltinEffectType::StockBitcrusher) => {
+            StockBitcrusherBody::normalize_parameter(key, value)
+                .ok_or_else(|| stock_scalar_refusal(device_id, key))
+        }
         Some(BuiltinEffectType::TransientShaper) => Ok(value.clamp(0.0, 2.0)),
         _ => Ok(value),
     }
@@ -3121,6 +3419,17 @@ fn builtin_parameter(
         }
         BuiltinEffectType::StockGain => {
             stock_gain_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockModulation(_) => {
+            stock_modulation_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockDelay => {
+            stock_scalar_parameter(StockDelayBody::normalize_parameter, key, device_id)
+                .map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockBitcrusher => {
+            stock_scalar_parameter(StockBitcrusherBody::normalize_parameter, key, device_id)
+                .map(DeviceParam::BuiltinNamed)
         }
         BuiltinEffectType::Knead => {
             DeviceParam::from_name(key).ok_or_else(|| GraphRefusal::KneadUnmapped {
@@ -3410,6 +3719,7 @@ enum HostedBindingLaw {
 pub(crate) struct HostedInstances {
     law: HostedBindingLaw,
     instances: HashMap<String, HostedInstance>,
+    engine_incarnation: Option<String>,
     /// Instance id → the first device that bound it. Offline only.
     bound: BTreeMap<String, String>,
 }
@@ -3461,6 +3771,7 @@ impl Eq for BoundHostedInstance {}
 
 impl HostedInstances {
     /// The live engine's own instances.
+    #[cfg(test)]
     fn engine(instances: HashMap<String, EngineOwnedDevice>) -> Self {
         Self {
             law: HostedBindingLaw::Engine,
@@ -3477,19 +3788,19 @@ impl HostedInstances {
                     )
                 })
                 .collect(),
+            engine_incarnation: None,
             bound: BTreeMap::new(),
         }
     }
 
-    /// The instances attached to the engine, as an offline render rebinds
-    /// them. Read off `engine_plugins` once, before the batch maps.
-    pub(crate) fn offline(state: &AppState) -> Result<Self, GraphRefusal> {
-        let engine_plugins = state
-            .engine_plugins
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
-        Ok(Self {
-            law: HostedBindingLaw::Offline,
+    fn snapshot(
+        law: HostedBindingLaw,
+        engine_incarnation: Option<String>,
+        engine_plugins: &HashMap<String, EnginePluginInstanceData>,
+    ) -> Self {
+        Self {
+            law,
+            engine_incarnation,
             instances: engine_plugins
                 .iter()
                 .map(|(instance_id, instance)| {
@@ -3507,7 +3818,70 @@ impl HostedInstances {
                 })
                 .collect(),
             bound: BTreeMap::new(),
-        })
+        }
+    }
+
+    /// The instances attached to the engine, as an offline render rebinds them.
+    pub(crate) fn offline(state: &AppState) -> Result<Self, GraphRefusal> {
+        let registry = state
+            .graph
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("graph registry", &error))?;
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
+        Ok(Self::snapshot(
+            HostedBindingLaw::Offline,
+            registry.engine_incarnation(),
+            &engine_plugins,
+        ))
+    }
+
+    fn detector_runtime(
+        &self,
+        target: &DetectorTarget,
+    ) -> Result<Arc<SharedHostedPlugin>, GraphRefusal> {
+        if self.engine_incarnation.as_deref() != Some(target.engine_incarnation.as_str()) {
+            return Err(GraphRefusal::DetectorStale);
+        }
+        let instance = self
+            .instances
+            .get(&target.instance_id)
+            .ok_or(GraphRefusal::DetectorEndpoint)?;
+        if instance.device.engine_plugin_id != target.engine_plugin_id {
+            return Err(GraphRefusal::DetectorStale);
+        }
+        if instance.device.chain_kind != DeviceKind::Effect {
+            return Err(GraphRefusal::DetectorPort);
+        }
+        instance
+            .live_runtime
+            .upgrade()
+            .ok_or(GraphRefusal::DetectorStale)
+    }
+
+    fn map_detector(&self, target: &DetectorTarget) -> Result<DetectorPort, GraphRefusal> {
+        let runtime = self.detector_runtime(target)?;
+        match target.port {
+            DetectorEndpointPort::Clap(port_id) => runtime
+                .try_with_control(Duration::from_millis(20), |plugin| {
+                    let binding = plugin
+                        .resolve_clap_detector_input(port_id)
+                        .ok_or(GraphRefusal::DetectorPort)?;
+                    Ok(DetectorPort::Clap {
+                        port_id,
+                        layout: binding.layout,
+                        channel: binding.channel,
+                    })
+                })
+                .map_err(detector_control_refusal),
+            // Mapping remains read-only. The live admission replaces this
+            // token with the activated identity after its stopped UI visit.
+            DetectorEndpointPort::Vst3(identity) => Ok(DetectorPort::Vst3 {
+                token: identity.token(),
+            }),
+        }
     }
 
     /// What a device naming `instance_id` splices as, or `None` when it is
@@ -3684,6 +4058,16 @@ fn map_device(
         else {
             return Ok(None);
         };
+        // The scheduler owns one placement per native effect. Reject aliases
+        // at each splice so removing the first claimant later in this batch
+        // cannot leave a registry row the audio graph refused to install.
+        if registry.devices.values().any(|placed| {
+            placed.origin == DeviceOrigin::Hosted && placed.native_effect_id == effect_id
+        }) {
+            return Err(GraphRefusal::HostedInstanceAlreadyInChain {
+                instance_id: instance_id.to_owned(),
+            });
+        }
         charge_chain_slot(registry, &device.id)?;
         if device.bypassed {
             ops.push(GraphCommand::SetBypass(effect_id, true));
@@ -3963,6 +4347,29 @@ fn map_device(
             resolved_param_writes(device, |key| stock_gain_parameter(key, &device.id))
                 .map(|patch| (PluginCore::stock_gain_with_patch(&patch), Vec::new()))
         }
+        BuiltinEffectType::StockModulation(kind) => {
+            resolved_param_writes(device, |key| stock_modulation_parameter(key, &device.id)).map(
+                |patch| {
+                    (
+                        PluginCore::stock_modulation_with_patch(kind, sample_rate, &patch),
+                        Vec::new(),
+                    )
+                },
+            )
+        }
+        BuiltinEffectType::StockDelay => resolved_param_writes(device, |key| {
+            stock_scalar_parameter(StockDelayBody::normalize_parameter, key, &device.id)
+        })
+        .map(|patch| {
+            (
+                PluginCore::stock_delay_with_patch(sample_rate, &patch),
+                Vec::new(),
+            )
+        }),
+        BuiltinEffectType::StockBitcrusher => resolved_param_writes(device, |key| {
+            stock_scalar_parameter(StockBitcrusherBody::normalize_parameter, key, &device.id)
+        })
+        .map(|patch| (PluginCore::stock_bitcrusher_with_patch(&patch), Vec::new())),
         BuiltinEffectType::Scoring => {
             resolved_param_writes(device, |key| builtin_named_parameter(key, &device.id)).map(
                 |patch| {
@@ -4298,6 +4705,113 @@ pub(crate) fn live_strip_reports(
     Ok(reports)
 }
 
+fn detector_control_refusal(
+    error: crate::host::native_bridge::PluginControlError<GraphRefusal>,
+) -> GraphRefusal {
+    match error {
+        crate::host::native_bridge::PluginControlError::Operation(reason) => reason,
+        _ => GraphRefusal::DetectorUnavailable,
+    }
+}
+
+/// A VST3 activation is provisional until its detector graph fence can be queued.
+struct Vst3DetectorAdmission<'a> {
+    runtime: &'a SharedHostedPlugin,
+    visit: ControlVisit<'a, HostedRuntime>,
+    ui: &'a dyn UiThread,
+    preparation: Option<PreparedVst3Detector>,
+}
+
+impl<'a> Vst3DetectorAdmission<'a> {
+    fn begin(
+        runtime: &'a SharedHostedPlugin,
+        ui: &'a dyn UiThread,
+        identity: Vst3LiveAudioPortId,
+    ) -> Result<Self, GraphRefusal> {
+        let visit = runtime
+            .try_control_visit()
+            .map_err(|_| GraphRefusal::DetectorUnavailable)?;
+        let preparation = visit
+            .on_ui_thread_within(
+                ui,
+                Duration::from_secs(2),
+                Duration::from_secs(2),
+                move |plugin| plugin.prepare_vst3_detector_input(identity),
+            )
+            .map_err(|_| GraphRefusal::DetectorUnavailable)?
+            .map_err(|error| GraphRefusal::DetectorVst3Setup(error.to_string()))?
+            .ok_or(GraphRefusal::DetectorPort)?;
+        Ok(Self {
+            runtime,
+            visit,
+            ui,
+            preparation: Some(preparation),
+        })
+    }
+
+    fn binding(&self) -> Result<DetectorPort, GraphRefusal> {
+        self.runtime
+            .ensure_public_control_allowed()
+            .map_err(|_| GraphRefusal::DetectorStale)?;
+        let identity = self
+            .preparation
+            .as_ref()
+            .ok_or(GraphRefusal::DetectorStale)?
+            .identity();
+        self.visit
+            .with_seam(Duration::from_millis(20), |plugin| {
+                if !plugin.has_vst3_detector_input(identity) {
+                    return Err(GraphRefusal::DetectorStale);
+                }
+                Ok(DetectorPort::Vst3 {
+                    token: identity.token(),
+                })
+            })
+            .map_err(detector_control_refusal)
+    }
+
+    fn accept(mut self) {
+        self.preparation = None;
+    }
+}
+
+impl Drop for Vst3DetectorAdmission<'_> {
+    fn drop(&mut self) {
+        let Some(preparation) = self.preparation.take() else {
+            return;
+        };
+        let result = self.visit.on_ui_thread_within(
+            self.ui,
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            move |plugin| plugin.discard_vst3_detector_input(preparation),
+        );
+        match result {
+            Ok(Ok(())) => {}
+            Ok(Err(reason)) => eprintln!("[VST3] Could not restore programme after rejected detector setup: {reason}"),
+            Err(reason) => eprintln!("[VST3] Could not reach the plugin to restore programme after rejected detector setup: {reason}"),
+        }
+    }
+}
+
+fn is_clap_aux_return_edit(command: &GraphCommandPayload) -> bool {
+    matches!(
+        command,
+        GraphCommandPayload::ConnectClapAuxReturn { .. }
+            | GraphCommandPayload::DisconnectClapAuxReturn
+    )
+}
+
+fn is_detector_edit(command: &GraphCommandPayload) -> bool {
+    matches!(
+        command,
+        GraphCommandPayload::ConnectClapDetector { .. }
+            | GraphCommandPayload::DisconnectClapDetector { .. }
+            | GraphCommandPayload::ConnectVst3Detector { .. }
+            | GraphCommandPayload::DisconnectVst3Detector { .. }
+    )
+}
+
 /// Map a whole batch. `registry` is the caller's working clone; on `Err`
 /// nothing built here may be applied and the clone is discarded — including
 /// the queue ledger, which is written back onto the clone only on success.
@@ -4373,7 +4887,15 @@ fn map_batch(
     let mut refusals: Vec<(usize, GraphRefusal)> = Vec::new();
     let mut budgets = QueueBudgets::seeded_from(registry);
 
+    let mut playing = false;
     for (index, command) in batch.commands.iter().enumerate() {
+        if let GraphCommandPayload::SetTransport { playing: next, .. } = command {
+            playing = *next;
+        }
+        if playing && is_detector_edit(command) {
+            refusals.push((index, GraphRefusal::DetectorRequiresStopped));
+            continue;
+        }
         if let Err(reason) = map_command(
             command,
             registry,
@@ -4396,6 +4918,8 @@ fn map_batch(
     if !refusals.is_empty() {
         return Err(GraphRefusal::Commands(refusals));
     }
+
+    registry.validate_detector_arrival()?;
 
     registry.automation_pending = budgets.automation;
     registry.device_param_pending = budgets.device_params;
@@ -4442,6 +4966,147 @@ const fn route_target_for(output: StripOutput) -> RouteTarget {
         StripOutput::Track(native_id) => RouteTarget::Track(native_id),
         StripOutput::Bus(native_id) => RouteTarget::Bus(native_id),
     }
+}
+
+fn connect_clap_aux_return(
+    source_track_id: &str,
+    bus_id: &str,
+    source: &ClapAuxSourcePayload,
+    registry: &mut GraphRegistry,
+    hosted: &HostedInstances,
+) -> Result<ClapAuxReturnRoute, GraphRefusal> {
+    let track = registry
+        .strips
+        .get(source_track_id)
+        .filter(|track| track.kind == StripKind::Track && track.contributes_audio)
+        .ok_or(GraphRefusal::ClapAuxEndpoint)?;
+    let bus = registry
+        .strips
+        .get(bus_id)
+        .filter(|bus| bus.kind == StripKind::Bus)
+        .ok_or(GraphRefusal::ClapAuxEndpoint)?;
+    let device = registry
+        .devices
+        .get(&source.device_id)
+        .filter(|device| {
+            device.strip_id == source_track_id && device.origin == DeviceOrigin::Hosted
+        })
+        .ok_or(GraphRefusal::ClapAuxEndpoint)?;
+    let instance = hosted
+        .instances
+        .get(&source.instance_id)
+        .filter(|instance| {
+            instance.device.engine_plugin_id == device.native_effect_id
+                && instance.device.chain_kind == DeviceKind::Generator
+        })
+        .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+    let runtime = instance
+        .live_runtime
+        .upgrade()
+        .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+    let binding = runtime
+        .try_with_control(Duration::from_millis(20), |plugin| {
+            plugin
+                .resolve_clap_aux_output(source.port_id)
+                .filter(|binding| binding.layout.to_string() == source.layout_witness)
+                .ok_or(GraphRefusal::ClapAuxUnavailable)
+        })
+        .map_err(|_| GraphRefusal::ClapAuxUnavailable)?;
+
+    // The next edge replaces this one. Exclude the old edge from the cycle
+    // walk, and preserve it if the candidate route fails admission.
+    let old = registry.clap_aux_return.take();
+    let closes_cycle = registry.would_cycle(track, bus.route_target());
+    registry.clap_aux_return = old;
+    if closes_cycle {
+        return Err(GraphRefusal::ClosesCycle {
+            command: "connect-clap-aux-return",
+            strip_id: source_track_id.to_owned(),
+        });
+    }
+    Ok(ClapAuxReturnRoute {
+        source_track_id: track.native_id,
+        source_effect_id: device.native_effect_id,
+        bus_id: bus.native_id,
+        layout: binding.layout,
+        channels: binding.channels,
+    })
+}
+
+fn connect_detector(
+    source_strip_id: &str,
+    source_channel: DetectorChannelPayload,
+    target: DetectorTarget,
+    registry: &mut GraphRegistry,
+    hosted: &HostedInstances,
+    ops: &mut Vec<GraphCommand>,
+) -> Result<(), GraphRefusal> {
+    if registry.detector_route.is_some() {
+        return Err(GraphRefusal::DetectorDuplicate);
+    }
+    let source = registry
+        .strips
+        .get(source_strip_id)
+        .ok_or(GraphRefusal::DetectorEndpoint)?;
+    let device = registry
+        .devices
+        .get(&target.device_id)
+        .ok_or(GraphRefusal::DetectorEndpoint)?;
+    if device.origin != DeviceOrigin::Hosted || device.native_effect_id != target.engine_plugin_id {
+        return Err(GraphRefusal::DetectorStale);
+    }
+    let destination = registry
+        .strips
+        .get(&device.strip_id)
+        .ok_or(GraphRefusal::DetectorEndpoint)?;
+    let destination_route = destination.route_target();
+    if registry.would_cycle(source, destination_route) {
+        return Err(GraphRefusal::ClosesCycle {
+            command: match target.port {
+                DetectorEndpointPort::Clap(_) => "connect-clap-detector",
+                DetectorEndpointPort::Vst3(_) => "connect-vst3-detector",
+            },
+            strip_id: source_strip_id.to_owned(),
+        });
+    }
+    let port = hosted.map_detector(&target)?;
+    let source_route = source.route_target();
+    registry.detector_route = Some(AdmittedDetectorRoute {
+        source_strip_id: source_strip_id.to_owned(),
+        target: target.clone(),
+    });
+    if let Err(reason) = registry.validate_detector_arrival() {
+        registry.detector_route = None;
+        return Err(reason);
+    }
+    ops.push(GraphCommand::SetDetectorRoute(Some(DetectorRoute {
+        source: route_target_for(source_route),
+        source_channel: match source_channel {
+            DetectorChannelPayload::Left => DetectorSourceChannel::Left,
+            DetectorChannelPayload::Right => DetectorSourceChannel::Right,
+        },
+        target: route_target_for(destination_route),
+        effect_id: target.engine_plugin_id,
+        port,
+    })));
+    Ok(())
+}
+
+fn disconnect_detector(
+    target: DetectorTarget,
+    registry: &mut GraphRegistry,
+    ops: &mut Vec<GraphCommand>,
+) -> Result<(), GraphRefusal> {
+    if !registry
+        .detector_route
+        .as_ref()
+        .is_some_and(|route| route.target == target)
+    {
+        return Err(GraphRefusal::DetectorStale);
+    }
+    registry.detector_route = None;
+    ops.push(GraphCommand::SetDetectorRoute(None));
+    Ok(())
 }
 
 #[allow(clippy::too_many_lines)]
@@ -4688,6 +5353,71 @@ fn map_command(
             Ok(())
         }
 
+        GraphCommandPayload::ConnectClapAuxReturn {
+            source_track_id,
+            bus_id,
+            source,
+        } => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::ClapAuxOffline);
+            }
+            let route = connect_clap_aux_return(source_track_id, bus_id, source, registry, hosted)?;
+            registry.clap_aux_return = Some(route);
+            ops.push(GraphCommand::SetClapAuxReturn(Some(route)));
+            Ok(())
+        }
+
+        GraphCommandPayload::DisconnectClapAuxReturn => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::ClapAuxOffline);
+            }
+            registry.clap_aux_return = None;
+            ops.push(GraphCommand::SetClapAuxReturn(None));
+            Ok(())
+        }
+
+        GraphCommandPayload::ConnectClapDetector {
+            source_strip_id,
+            source_channel,
+            target,
+        } => connect_detector(
+            source_strip_id,
+            *source_channel,
+            target.into(),
+            registry,
+            hosted,
+            ops,
+        ),
+
+        GraphCommandPayload::ConnectVst3Detector {
+            source_strip_id,
+            source_channel,
+            target,
+        } => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::DetectorOfflineVst3);
+            }
+            connect_detector(
+                source_strip_id,
+                *source_channel,
+                target.into(),
+                registry,
+                hosted,
+                ops,
+            )
+        }
+
+        GraphCommandPayload::DisconnectClapDetector { target } => {
+            disconnect_detector(target.into(), registry, ops)
+        }
+
+        GraphCommandPayload::DisconnectVst3Detector { target } => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::DetectorOfflineVst3);
+            }
+            disconnect_detector(target.into(), registry, ops)
+        }
+
         GraphCommandPayload::SetTrackOutput { track_id, target } => {
             let output = resolve_route_target(registry, target)?;
             let strip = registry
@@ -4717,6 +5447,42 @@ fn map_command(
                     strip_id: track_id.clone(),
                 })?
                 .output = output;
+            Ok(())
+        }
+
+        GraphCommandPayload::SetTrackInputMonitoring { track_id, enabled } => {
+            if !enabled && !registry.strips.contains_key(track_id) {
+                return Ok(());
+            }
+            let strip = registry
+                .strips
+                .get(track_id)
+                .filter(|strip| {
+                    strip.kind == StripKind::Track && (!enabled || strip.contributes_audio)
+                })
+                .ok_or_else(|| GraphRefusal::InputMonitorNeedsCarriedTrack {
+                    track_id: track_id.clone(),
+                })?;
+            let id = strip.native_id;
+            if *enabled {
+                registry.input_monitor_tracks.insert(id);
+            } else {
+                registry.input_monitor_tracks.remove(&id);
+            }
+            ops.push(GraphCommand::SetTrackInputMonitoring(id, *enabled));
+            Ok(())
+        }
+
+        GraphCommandPayload::ReleaseTrackInputCarrier { track_id } => {
+            if let Some(strip) = registry
+                .strips
+                .get_mut(track_id)
+                .filter(|strip| strip.kind == StripKind::Track)
+            {
+                registry.input_monitor_tracks.remove(&strip.native_id);
+                ops.push(GraphCommand::ReleaseTrackInputCarrier(strip.native_id));
+                strip.contributes_audio = false;
+            }
             Ok(())
         }
 
@@ -4957,6 +5723,8 @@ fn map_command(
             }
             ops.push(remove_device_op(strip.kind, strip.native_id, &device));
             registry.devices.remove(device_id);
+            registry.clear_detector_for_effect(device.native_effect_id);
+            registry.clear_clap_aux_return_for_effect(device.native_effect_id);
             // A retirement takes the device's `DeviceParamQueue` with it,
             // pending changes and all, and graph effect ids are never reused
             // (the allocator is monotonic) — so the ledger's window for this
@@ -6190,15 +6958,17 @@ pub async fn apply_graph_commands(
     state: &AppState,
     crumbs: &CrumbsState,
 ) -> Result<Value, String> {
-    apply_live_batch(batch, state, crumbs)
+    let ui = crate::host::plugin_host_requests::registered_ui_thread();
+    apply_live_batch(batch, state, crumbs, ui.as_deref())
         .await
         .map_err(|refusal| refusal.to_string())
 }
 
-async fn apply_live_batch(
+pub(super) async fn apply_live_batch(
     batch: Value,
     state: &AppState,
     crumbs: &CrumbsState,
+    detector_ui: Option<&dyn UiThread>,
 ) -> Result<Value, GraphRefusal> {
     // A batch that does not even deserialize is a refusal, not a transport
     // error: the contract's one failure vocabulary is the `rejected` result,
@@ -6207,6 +6977,42 @@ async fn apply_live_batch(
     let batch = match parse_batch(batch) {
         Ok(batch) => batch,
         Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason.to_string())),
+    };
+
+    let has_aux_edit = batch.commands.iter().any(is_clap_aux_return_edit);
+    if has_aux_edit && (batch.commands.len() != 1 || batch.replace_topology) {
+        return result_json(&GraphApplyResultPayload::rejected(
+            GraphRefusal::ClapAuxStandalone.to_string(),
+        ));
+    }
+
+    let vst3_setup = batch.commands.iter().find_map(|command| match command {
+        GraphCommandPayload::ConnectVst3Detector { target, .. } => Some(target),
+        _ => None,
+    });
+    if vst3_setup.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
+        return result_json(&GraphApplyResultPayload::rejected(
+            GraphRefusal::DetectorVst3Standalone.to_string(),
+        ));
+    }
+    // Ordinary batches can still prepare concurrently with each other. While
+    // VST3 activation releases the graph locks for a UI-thread hop, a normal
+    // graph writer (including Play) refuses promptly instead of racing it or
+    // blocking the UI thread needed by the activation.
+    let (_setup, _batch) = if vst3_setup.is_some() {
+        let Ok(setup) = state.detector_setup.try_write() else {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::DetectorVst3Busy.to_string(),
+            ));
+        };
+        (Some(setup), None)
+    } else {
+        let Ok(batch) = state.detector_setup.try_read() else {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::DetectorVst3Busy.to_string(),
+            ));
+        };
+        (None, Some(batch))
     };
 
     let native_inputs = match native_grinder_inputs(&batch) {
@@ -6251,6 +7057,10 @@ async fn apply_live_batch(
         native_plans.push(plan);
     }
 
+    // A rejected activation rolls back after the engine, registry and material
+    // locks have dropped. The plugin control visit alone crosses the UI hop.
+    let detector_runtime;
+    let mut prepared_detector = None;
     let mut registry_guard = state
         .graph
         .lock()
@@ -6388,23 +7198,17 @@ async fn apply_live_batch(
     // lookup and binds on the *next* batch instead. That one-batch lag is the
     // cost of never reporting an engine-owned plugin on a rejected result, and
     // the producer resends its topology on every play.
-    let mut hosted = HostedInstances::engine(
-        state
+    let mut hosted = {
+        let instances = state
             .engine_plugins
             .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?
-            .iter()
-            .map(|(instance_id, instance)| {
-                (
-                    instance_id.clone(),
-                    EngineOwnedDevice {
-                        engine_plugin_id: instance.engine_plugin_id,
-                        chain_kind: instance.chain_kind,
-                    },
-                )
-            })
-            .collect(),
-    );
+            .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
+        HostedInstances::snapshot(
+            HostedBindingLaw::Engine,
+            registry_guard.engine_incarnation(),
+            &instances,
+        )
+    };
 
     // The Crumbs instances a device may be spliced onto, read here for the
     // same reason. Unlike hosted plugins, the attach that can add to this
@@ -6457,6 +7261,25 @@ async fn apply_live_batch(
             "Native NAM fence exceeds JSON safe integer range".into(),
         ));
     }
+    // This snapshot pairs stopped state with the fence that published it.
+    // An earlier queued Play is authoritative even before it reaches the callback.
+    let has_detector_edit = batch.commands.iter().any(is_detector_edit);
+    if has_detector_edit {
+        let position = engine.transport_position_snapshot();
+        if position.playing || position.batches_applied != baseline_fence {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::DetectorRequiresStopped.to_string(),
+            ));
+        }
+    }
+    if has_aux_edit {
+        let position = engine.transport_position_snapshot();
+        if position.playing || position.batches_applied != baseline_fence {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxRequiresStopped.to_string(),
+            ));
+        }
+    }
     let correlation = batch.correlation.clone();
     let mut working = registry_guard.clone();
     let mut mapped = match map_batch(
@@ -6491,11 +7314,44 @@ async fn apply_live_batch(
     // A preview-only batch has nothing to prepare, so its lookup and fence
     // share the same guards. An unrelated batch cannot invalidate an exact
     // release to a Grand Boule it leaves in place.
-    let native_receipts = if preview_only {
+    let native_receipts = if preview_only
+        || has_aux_edit
+        || (has_detector_edit && native_transaction.is_none() && vst3_setup.is_none())
+    {
         Vec::new()
     } else {
         drop(engine_guard);
         drop(registry_guard);
+        if let Some(target) = vst3_setup {
+            let preparation_target = match hosted.detector_runtime(&target.into()) {
+                Ok(runtime) => runtime,
+                Err(reason) => {
+                    return result_json(
+                        &GraphApplyResultPayload::rejected(reason.to_string())
+                            .reporting_attached_crumbs(
+                                attached_crumbs.named_with(&attached_crumbs_this_batch),
+                            ),
+                    )
+                }
+            };
+            detector_runtime = preparation_target;
+            let preparation = detector_ui
+                .ok_or(GraphRefusal::DetectorUnavailable)
+                .and_then(|ui| {
+                    Vst3DetectorAdmission::begin(&detector_runtime, ui, target.port_identity)
+                });
+            prepared_detector = match preparation {
+                Ok(admission) => Some(admission),
+                Err(reason) => {
+                    return result_json(
+                        &GraphApplyResultPayload::rejected(reason.to_string())
+                            .reporting_attached_crumbs(
+                                attached_crumbs.named_with(&attached_crumbs_this_batch),
+                            ),
+                    )
+                }
+            };
+        }
         let receipts = match &native_transaction {
             None => Vec::new(),
             Some(transaction) => match prepare_native_grinders(
@@ -6553,6 +7409,35 @@ async fn apply_live_batch(
                     attached_crumbs.named_with(&attached_crumbs_this_batch),
                 ),
             );
+        }
+    }
+
+    if has_detector_edit {
+        // If this batch prepared a model, the guards were temporarily released.
+        // Revalidate the actual stopped callback and the still live binding.
+        let position = engine.transport_position_snapshot();
+        if position.playing || position.batches_applied != baseline_fence {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::DetectorRequiresStopped.to_string(),
+            ));
+        }
+        if let Some(route) = &working.detector_route {
+            let binding = match &prepared_detector {
+                Some(admission) => admission.binding(),
+                None => hosted.map_detector(&route.target),
+            };
+            let port = match binding {
+                Ok(port) => port,
+                Err(reason) => {
+                    return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+                }
+            };
+            for op in mapped.ops.iter_mut().rev() {
+                if let GraphCommand::SetDetectorRoute(Some(route)) = op {
+                    route.port = port;
+                    break;
+                }
+            }
         }
     }
 
@@ -6648,6 +7533,10 @@ async fn apply_live_batch(
         }
     }
 
+    if let Some(admission) = prepared_detector.take() {
+        admission.accept();
+    }
+
     samples.residency.record_graph_replacement(
         registry_guard.timeline_owner.as_deref(),
         working.timeline_owner.as_deref(),
@@ -6662,6 +7551,7 @@ async fn apply_live_batch(
     // under a new native id resolves here. Registry, then engine, then the
     // recorded arm — the order the arm command takes them in too.
     crate::commands::engine_retrospective::apply_desired_retrospective_arm(state, &working, engine);
+    engine.set_timeline_input_monitoring(!working.input_monitor_tracks.is_empty());
 
     // The batch is fenced, so this call is `applied` and nothing below can turn
     // it into anything else. That is the whole reason a hosted plugin loaded
@@ -7267,7 +8157,22 @@ fn render_offline_ops(
             .register(&mut renderer, &scheduled_note_events(&ops))
             .map_err(GraphRefusal::OfflineRender)?;
     }
-    for op in ops {
+    for mut op in ops {
+        if let GraphCommand::SetDetectorRoute(Some(route)) = &mut op {
+            let DetectorPort::Clap {
+                port_id,
+                layout,
+                channel,
+            } = &mut route.port
+            else {
+                return Err(GraphRefusal::DetectorOfflineVst3);
+            };
+            let binding = plugins
+                .and_then(|plugins| plugins.resolve_clap_detector(route.effect_id, *port_id))
+                .ok_or(GraphRefusal::DetectorOfflinePort)?;
+            *layout = binding.layout;
+            *channel = binding.channel;
+        }
         renderer.push(op).map_err(GraphRefusal::OfflineCommand)?;
     }
     let head_frames = match head {
@@ -7446,6 +8351,15 @@ pub(crate) async fn render_graph_offline_with(
         head,
     } = request;
     let batch = parse_batch(batch)?;
+    if batch.commands.iter().any(|command| {
+        matches!(
+            command,
+            GraphCommandPayload::SetTrackInputMonitoring { .. }
+                | GraphCommandPayload::ReleaseTrackInputCarrier { .. }
+        )
+    }) {
+        return Err(GraphRefusal::InputMonitorLiveOnly);
+    }
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
         return Err(GraphRefusal::OfflineSampleRateOutOfRange { sample_rate });
     }
@@ -7529,6 +8443,8 @@ mod tests {
     use crate::commands::plugins::serialize_against_exclusive_gate_holds;
     use crate::host::plugin_window::NoWindowHost;
     use serde_json::json;
+
+    const UNREGISTERED_DEVICE_TYPE: &str = "test-unregistered-device";
 
     #[test]
     fn audition_incarnation_keeps_its_namespace_until_engine_retirement() {
@@ -9261,7 +10177,7 @@ mod tests {
 
         let alien_device = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
-              "devices": [ { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} } ],
+              "devices": [ { "id": "d1", "type": UNREGISTERED_DEVICE_TYPE, "bypassed": false, "parameterValues": {} } ],
               "honorMuted": true, "contributesAudio": true }
         ]));
         let refusal = map_unbound_batch(
@@ -9279,7 +10195,7 @@ mod tests {
         let batch = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
               "devices": [
-                  { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} },
+                  { "id": "d1", "type": UNREGISTERED_DEVICE_TYPE, "bypassed": false, "parameterValues": {} },
                   { "id": "d2", "type": "knead", "bypassed": false, "parameterValues": {} }
               ],
               "honorMuted": true, "contributesAudio": false }
@@ -9323,7 +10239,7 @@ mod tests {
         let degraded = map_unbound_batch(
             &batch(json!([
                 { "kind": "insert-device", "trackId": "t1", "index": 0,
-                  "device": { "id": "d-alien", "type": "builtin-autopan", "bypassed": false,
+                  "device": { "id": "d-alien", "type": UNREGISTERED_DEVICE_TYPE, "bypassed": false,
                               "parameterValues": {} } }
             ])),
             &mut registry,
@@ -9774,6 +10690,80 @@ mod tests {
         json!({ "kind": "create-track-strip", "trackId": track, "name": "T",
                 "state": strip_state(1.0), "devices": [],
                 "honorMuted": true, "contributesAudio": true })
+    }
+
+    fn assert_monitored_graph_closes_capture(release: Value) {
+        let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        // Drop the command producer before the driver reclaims its ring.
+        let state = AppState::default();
+        let crumbs = CrumbsState::default();
+        *state.engine.lock().unwrap() = Some(engine);
+        let render_input = |enabled| json!({ "kind": "set-track-input-monitoring", "trackId": "t1", "enabled": enabled });
+        let first = block_on_test(apply_graph_commands(
+            json!({ "schemaVersion": 1, "commands": [track_strip("t1"), render_input(true)] }),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(first["application"], "applied", "{first}");
+        assert!(!state
+            .engine
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .timeline_input_monitor_ready());
+
+        driver.service_owner_commands();
+        let mut input = [0.0; 1024];
+        for frame in input.as_chunks_mut::<2>().0 {
+            *frame = [0.125, -0.25];
+        }
+        for _ in 0..4 {
+            driver.deliver_input(&input, 2).unwrap();
+        }
+        let pcm = driver.render_pcm(128).unwrap();
+        assert!(pcm
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|frame| *frame == [0.125, -0.25]));
+        let position =
+            block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+                .unwrap();
+        assert_eq!(position.input_monitor_ready, Some(true));
+
+        let stopped = block_on_test(apply_graph_commands(
+            json!({ "schemaVersion": 1, "commands": [release] }),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(stopped["application"], "applied", "{stopped}");
+        driver.service_owner_commands();
+        assert!(matches!(
+            driver.deliver_input(&input, 2),
+            Err(daw_engine::audio_thread::CaptureFixtureError::InputNotOpen)
+        ));
+        assert!(driver
+            .render_pcm(128)
+            .unwrap()
+            .iter()
+            .all(|sample| *sample == 0.0));
+    }
+
+    #[test]
+    fn disabling_monitoring_closes_default_capture() {
+        assert_monitored_graph_closes_capture(
+            json!({ "kind": "set-track-input-monitoring", "trackId": "t1", "enabled": false }),
+        );
+    }
+
+    #[test]
+    fn releasing_track_input_carrier_closes_default_capture() {
+        assert_monitored_graph_closes_capture(
+            json!({ "kind": "release-track-input-carrier", "trackId": "t1" }),
+        );
     }
 
     /// The RT-side automation queue holds eight pending writes per parameter
@@ -17338,6 +18328,73 @@ mod tests {
     }
 
     #[test]
+    fn stock_delay_and_bitcrusher_refuse_unknown_patch_parameters_naming_the_device() {
+        for (device_type, foreign_name) in
+            [("builtin-delay", "bits"), ("builtin-bitcrusher", "time_ms")]
+        {
+            let refusal = map_unbound_batch(
+                &batch(strip_with_device(
+                    "d-stock",
+                    device_type,
+                    json!({ (foreign_name): 3 }),
+                )),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                48_000.0,
+            )
+            .expect_err("the stock device rejects keys belonging to another device");
+            assert!(
+                refusal.contains(&format!(
+                    "device 'd-stock' has no stock parameter '{foreign_name}'"
+                )),
+                "{refusal}"
+            );
+        }
+    }
+
+    #[test]
+    fn stock_modulation_renders_saved_values_and_a_rolling_depth_write() {
+        const RATE: f32 = 48_000.0;
+        const BLOCK: usize = 1_200;
+        let samples = sample_pool();
+        let cases = [
+            ("builtin-tremolo", 20, (0.75, 0.75), BLOCK / 2, (0.0, 0.0)),
+            ("builtin-autopan", 10, (0.5625, 0.4375), 0, (0.75, 0.25)),
+        ];
+        for (device_type, rate, first, at, next) in cases {
+            let mut commands = strip_with_device(
+                "d-mod",
+                device_type,
+                json!({ "rate_hz": rate, "depth": 0.5, "shape": 1 }),
+            );
+            commands.as_array_mut().unwrap().extend([
+                json!({ "kind": "schedule-clip", "playback": {
+                    "trackId": "t1", "source": { "sourceId": "source-a" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.1,
+                    "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 } } }),
+                json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+            ]);
+            let mut registry = GraphRegistry::default();
+            let mut renderer = OfflineRenderer::new(RATE, BLOCK);
+            admit_and_send(&mut registry, &mut renderer, commands, &samples).unwrap();
+            let (left, right) = renderer.render(BLOCK);
+            assert_eq!((left[BLOCK / 2], right[BLOCK / 2]), first, "{device_type}");
+            admit_and_send(
+                &mut registry,
+                &mut renderer,
+                json!([{ "kind": "set-device-parameters", "trackId": "t1", "deviceId": "d-mod",
+                        "values": { "depth": 1 } }]),
+                &samples,
+            )
+            .unwrap();
+            let (left, right) = renderer.render(BLOCK);
+            assert!((left[at] - next.0).abs() < 1e-5, "{device_type} left");
+            assert!((right[at] - next.1).abs() < 1e-5, "{device_type} right");
+            assert!(renderer.transport_position().playing, "{device_type}");
+        }
+    }
+
+    #[test]
     fn stock_gain_refuses_an_unknown_patch_parameter_naming_the_device() {
         let refusal = map_unbound_batch(
             &batch(strip_with_device(
@@ -17598,7 +18655,7 @@ mod tests {
         let refusal = map_unbound_batch(
             &batch(strip_with_device(
                 "d-unbuildable",
-                "builtin-autopan",
+                UNREGISTERED_DEVICE_TYPE,
                 json!({}),
             )),
             &mut GraphRegistry::default(),
@@ -17608,7 +18665,7 @@ mod tests {
         .expect_err("a type with no native body must refuse a contributing strip");
 
         assert!(
-            refusal.contains("d-unbuildable") && refusal.contains("builtin-autopan"),
+            refusal.contains("d-unbuildable") && refusal.contains(UNREGISTERED_DEVICE_TYPE),
             "the refusal must name the device and the type it read, got: {refusal}"
         );
     }

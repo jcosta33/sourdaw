@@ -15,12 +15,13 @@ export const LIVE_TEMPO_MAP = [
     { id: 'live-start', beat: 0, tempo: 60, curve: 'instant' as const },
     { id: 'live-slow', beat: 10, tempo: 60, curve: 'instant' as const },
 ];
+export const PREFIX_TEMPO_BPM = 127;
+
 /** What the prefix batch's `setTempo` leaves in the prefix document: the event at the playhead rewritten. */
 export const PREFIX_TEMPO_MAP = [
-    { id: 'live-start', beat: 0, tempo: 120, curve: 'instant' as const },
+    { id: 'live-start', beat: 0, tempo: PREFIX_TEMPO_BPM, curve: 'instant' as const },
     { id: 'live-slow', beat: 10, tempo: 60, curve: 'instant' as const },
 ];
-export const PREFIX_TEMPO_BPM = 120;
 export const SECTIONS = [
     { id: 'verse', name: 'Verse', startBeat: 0, endBeat: 8, color: '#ffffff' },
     { id: 'chorus', name: 'Chorus', startBeat: 8, endBeat: 16, color: '#ffffff' },
