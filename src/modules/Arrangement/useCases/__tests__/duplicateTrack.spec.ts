@@ -744,7 +744,7 @@ describe('duplicateTrack', () => {
         expect(copiedDevice.id).not.toBe('device-native');
     });
 
-    it('copies the MIDI FX chain with fresh ids and no shared references', () => {
+    it('copies the MIDI FX chain under fresh ids with distinct fx records', () => {
         const source = createTrack({
             id: 'track-source',
             midiFx: [

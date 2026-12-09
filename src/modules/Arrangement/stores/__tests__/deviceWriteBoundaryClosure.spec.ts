@@ -1313,10 +1313,7 @@ const DEVICE_DATA_COUNTS = {
         // executeAppAction, the same shape as setExternalPluginState above.
         'src/modules/Arrangement/useCases/device/setDeviceState.ts': 1,
         'src/modules/Arrangement/useCases/device/updateMidiFxParam.ts': 1,
-        // Count provenance: 1 -> 2, measured. The added site is the duplicated MIDI FX
-        // chain's `parameterValues: { ...fx.parameterValues }` copy (#7924), written with
-        // the `devices:` copy through the one `updateTrack` write that duplicates a track.
-        'src/modules/Arrangement/useCases/duplicateTrack.ts': 2,
+        'src/modules/Arrangement/useCases/duplicateTrack.ts': 1,
         'src/modules/Arrangement/useCases/freezeBounce/bounceTrack.ts': 2,
         'src/modules/Arrangement/useCases/freezeBounce/flattenTrack.ts': 1,
         // Count provenance: 0 -> 1. Freeze now sizes its tail from the device
