@@ -36,6 +36,7 @@ export const devServerOnlySpecs: readonly string[] = [
     'tests/e2e/metricGoalAdmission.spec.ts',
     'tests/e2e/modulationHaloInteraction.spec.ts',
     'tests/e2e/monoModulationInput.spec.ts',
+    'tests/e2e/offlineFaustNoteTiming.spec.ts',
     'tests/e2e/midiCycleTakeAcceptance.spec.ts',
     'tests/e2e/pianoRollDockAcceptance.spec.ts',
     'tests/e2e/pianoRollNoteViewportAcceptance.spec.ts',

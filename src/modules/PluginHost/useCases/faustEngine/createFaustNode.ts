@@ -4,6 +4,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { type FaustModule } from '../../models/FaustEngineTypes';
 
+import { createOfflineFaustNode } from '../../engine/createOfflineFaustNode';
 import { faustEngineState } from './faustEngineState';
 import { getFaustErrorMessage } from './getFaustErrorMessage';
 
@@ -38,6 +39,19 @@ async function attemptCreateNode(
     const generator = module.generator;
     if (!generator) {
         return null;
+    }
+
+    if (
+        generator instanceof FaustPolyDspGenerator &&
+        typeof OfflineAudioContext !== 'undefined' &&
+        context instanceof OfflineAudioContext
+    ) {
+        try {
+            return await createOfflineFaustNode(context, generator, POLY_VOICES_DEFAULT);
+        } catch (error) {
+            logger.warn(`[Faust] Offline node creation failed for "${module.name}":`, getFaustErrorMessage(error));
+            return null;
+        }
     }
 
     function invoke(activeGenerator: NonNullable<FaustModule['generator']>) {
