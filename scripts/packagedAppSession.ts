@@ -29,6 +29,7 @@ import { findAppPageTarget, type AppPageTarget } from './desktopLatencyReadings.
 import { sleep } from './desktopLatencySleep.ts';
 
 const QUIT_GRACE_MS = 10_000;
+const OUTPUT_CLOSE_TIMEOUT_MS = 2_000;
 const APP_READY_TIMEOUT_MS = 30_000;
 const APP_URL_PREFIX = 'app://sourdaw/';
 
@@ -362,11 +363,57 @@ async function connectToRenderer(
     }
 }
 
+export type PackagedAppOutput = { stdout: string; stderr: string };
+
+export function capturePackagedAppOutput(child: ChildProcess) {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const collected: string[] = [];
+
+    const collect = (channel: string[]) => (chunk: Buffer) => {
+        const text = chunk.toString('utf8');
+        channel.push(text);
+        collected.push(text);
+    };
+    child.stdout?.on('data', collect(stdout));
+    child.stderr?.on('data', collect(stderr));
+    const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+
+    return {
+        output: (): string => collected.join(''),
+        outputAfterClose: async (timeoutMs = OUTPUT_CLOSE_TIMEOUT_MS): Promise<PackagedAppOutput | undefined> => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+                const drained = await Promise.race([
+                    closed.then(() => true),
+                    new Promise<false>((resolve) => {
+                        timer = setTimeout(() => resolve(false), timeoutMs);
+                    }),
+                ]);
+                if (!drained) {
+                    // A descendant can keep the inherited pipes open after app exit.
+                    child.stdout?.destroy();
+                    child.stderr?.destroy();
+                    return undefined;
+                }
+                if (!child.stdout?.readableEnded || !child.stderr?.readableEnded) {
+                    return undefined;
+                }
+                return { stdout: stdout.join(''), stderr: stderr.join('') };
+            } finally {
+                clearTimeout(timer);
+            }
+        },
+    };
+}
+
 export type PackagedApp = {
     page: Page;
     version: CdpVersion;
     /** Everything the packaged process has written to stdout and stderr so far. */
     output: () => string;
+    /** Resolves after both output streams end, or yields no evidence if they fail to drain. */
+    outputAfterClose: () => Promise<PackagedAppOutput | undefined>;
     quitObserved: () => Promise<{ code: number | null; signal: string | null; forced: boolean }>;
     /** Closes the CDP connection, quits the app, removes the profile directory, and releases the signal handlers. */
     quit: () => Promise<void>;
@@ -400,10 +447,7 @@ export async function launchPackagedApp(
         env: spawnEnv,
         cwd,
     });
-    const collected: string[] = [];
-    child.stdout?.on('data', (chunk: Buffer) => collected.push(chunk.toString('utf8')));
-    child.stderr?.on('data', (chunk: Buffer) => collected.push(chunk.toString('utf8')));
-    const output = (): string => collected.join('');
+    const { output, outputAfterClose } = capturePackagedAppOutput(child);
 
     // An async spawn failure (the binary present but not executable, for
     // instance) fires `child`'s own 'error' event; with no listener that is
@@ -458,6 +502,7 @@ export async function launchPackagedApp(
         page: connected.page,
         version: connected.version,
         output,
+        outputAfterClose,
         quitObserved: async () => {
             const { promise: closeDeadline, resolve } = Promise.withResolvers<void>();
             const timer = setTimeout(resolve, 2000);

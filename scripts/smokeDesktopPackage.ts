@@ -24,6 +24,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep, toNamespac
 import { type Page } from 'playwright';
 
 import { type SourdawBridge } from '../electron/channels.ts';
+import { PACKAGED_RUNTIME_MARKER, PACKAGED_RUNTIME_VERSION_FIELD } from '../electron/packagedRuntimeVersion.ts';
 
 import { type Diagnostics, emptyDiagnostics, printDiagnostics } from './desktopLatencyDiagnostics.ts';
 import { waitForVisibleLaunchScreen } from './desktopLatencyLaunch.ts';
@@ -36,7 +37,7 @@ import {
 } from './electronRuntimeContract.ts';
 import { ELECTRON_LEGAL_FILES } from './flipElectronFuses.ts';
 import { harnessPluginDestination } from './installHarnessPlugin.ts';
-import { launchPackagedApp, step } from './packagedAppSession.ts';
+import { launchPackagedApp, step, type PackagedAppOutput } from './packagedAppSession.ts';
 
 const FORMATS = {
     dmg: { extension: '.dmg', platform: 'darwin', arch: 'arm64', method: 'mount read-only and launch Sourdaw.app' },
@@ -77,7 +78,18 @@ type AppImageMount = {
     appImage: string | undefined;
     filesystem: string;
 };
-type DirectAppImageEvidence = { filesystem: string; runtimeProvenance: PackagedRuntimeProvenance };
+type DirectAppImageMountEvidence = { filesystem: string; runtimeProvenance: PackagedRuntimeProvenance };
+type DirectAppImageEvidence = DirectAppImageMountEvidence & { output?: PackagedAppOutput };
+type RuntimeObservation = {
+    node: string;
+    electron: string;
+    channel: 'stdout';
+    artifactSha256: string;
+    head: string;
+    platform: string;
+    arch: string;
+    launchMethod: string;
+};
 
 const STARTUP_TIMEOUT_MS = 45_000;
 const SCAN_TIMEOUT_MS = 60_000;
@@ -343,7 +355,7 @@ export function verifyAppImageMount(expectedAppImage: string, observed: AppImage
     return observed.filesystem;
 }
 
-async function readMountedAppImage(page: Page, artifact: string): Promise<DirectAppImageEvidence> {
+async function readMountedAppImage(page: Page, artifact: string): Promise<DirectAppImageMountEvidence> {
     const browser = page.context().browser();
     assert(browser !== null, 'expected a browser CDP connection for the direct AppImage');
     const session = await browser.newBrowserCDPSession();
@@ -398,16 +410,18 @@ async function verifyInstalledApp(
     scratch: string,
     pluginPath: string,
     diagnostics: Diagnostics,
-    observeMount?: (page: Page) => Promise<DirectAppImageEvidence>
-): Promise<DirectAppImageEvidence | undefined> {
+    observeMount?: (page: Page) => Promise<DirectAppImageMountEvidence>
+): Promise<{ mount: DirectAppImageMountEvidence | undefined; output: PackagedAppOutput | undefined }> {
     await access(binary, constants.X_OK);
     const app = await launchPackagedApp(binary, join(scratch, 'profile'), diagnostics, scratch);
+    let mount: DirectAppImageMountEvidence | undefined;
+    let output: PackagedAppOutput | undefined;
     try {
         await waitForVisibleLaunchScreen(app.page, STARTUP_TIMEOUT_MS);
         assert(app.page.url().startsWith(RENDERER_URL_PREFIX), 'expected the packaged app:// renderer');
         await verifyBundledSample(app.page);
         await verifyNativePluginScan(app.page, pluginPath);
-        return await observeMount?.(app.page);
+        mount = await observeMount?.(app.page);
     } finally {
         try {
             if (observeMount === undefined) {
@@ -415,10 +429,15 @@ async function verifyInstalledApp(
             } else {
                 await app.quitObserved();
             }
+            output = await app.outputAfterClose();
+            if (output === undefined) {
+                console.warn('Packaged app output did not drain. Runtime version evidence is unavailable.');
+            }
         } finally {
             process.stdout.write(`\n--- packaged app output ---\n${app.output().trim()}\n`);
         }
     }
+    return { mount, output };
 }
 
 async function verifyDirectAppImage(
@@ -429,13 +448,58 @@ async function verifyDirectAppImage(
 ): Promise<DirectAppImageEvidence> {
     await checkDirectAppImagePrerequisites();
     console.log(`Executing copied AppImage ${artifact.name} (${artifact.sha256})`);
-    const evidence = await withFreshHarnessPlugin((pluginPath) =>
+    const { mount, output } = await withFreshHarnessPlugin((pluginPath) =>
         verifyInstalledApp(copy, scratch, pluginPath, diagnostics, (page) =>
             step('verify the live AppImage FUSE mount and runtime files', () => readMountedAppImage(page, copy))
         )
     );
-    assert(evidence !== undefined, 'direct launch must observe the running AppImage mount');
-    return evidence;
+    assert(mount !== undefined, 'direct launch must observe the running AppImage mount');
+    return { ...mount, output };
+}
+
+const RUNTIME_LINE = new RegExp(
+    `^${PACKAGED_RUNTIME_MARKER} node=(${PACKAGED_RUNTIME_VERSION_FIELD}) electron=(${PACKAGED_RUNTIME_VERSION_FIELD})\r?$`,
+    'u'
+);
+
+function bindRuntimeObservation(
+    output: PackagedAppOutput | undefined,
+    artifact: PackageArtifact | undefined,
+    binding: Pick<RuntimeObservation, 'head' | 'platform' | 'arch' | 'launchMethod'>
+): { runtimeObservation?: RuntimeObservation } {
+    if (output === undefined || artifact === undefined) {
+        return {};
+    }
+    const lines = output.stdout.split('\n');
+    const incompleteLine = lines.pop();
+    const records = lines.filter((line) => line.includes(PACKAGED_RUNTIME_MARKER));
+    const record = records[0];
+    const match = records.length === 1 && record !== undefined ? RUNTIME_LINE.exec(record) : null;
+    const node = match?.[1];
+    const electron = match?.[2];
+    if (
+        node === undefined ||
+        electron === undefined ||
+        incompleteLine?.includes(PACKAGED_RUNTIME_MARKER) ||
+        output.stderr.includes(PACKAGED_RUNTIME_MARKER)
+    ) {
+        console.warn('Expected one complete packaged runtime version line on stdout and no marker on stderr.');
+        return {};
+    }
+
+    const { head, platform, arch, launchMethod } = binding;
+    return {
+        runtimeObservation: {
+            node,
+            electron,
+            channel: 'stdout',
+            artifactSha256: artifact.sha256,
+            head,
+            platform,
+            arch,
+            launchMethod,
+        },
+    };
 }
 
 function observedLaunchEvidence(runtimeProvenance: PackagedRuntimeProvenance) {
@@ -455,7 +519,8 @@ export function packageReceipt(
     format: Format,
     status: ReceiptStatus,
     artifact: PackageArtifact | undefined,
-    runtimeProvenance: PackagedRuntimeProvenance | undefined
+    runtimeProvenance: PackagedRuntimeProvenance | undefined,
+    output?: PackagedAppOutput
 ) {
     const receipt = {
         head,
@@ -471,7 +536,10 @@ export function packageReceipt(
     }
 
     assert(runtimeProvenance !== undefined, 'successful smoke must observe the installed runtime files');
-    const launchEvidence = observedLaunchEvidence(runtimeProvenance);
+    const launchEvidence = {
+        ...observedLaunchEvidence(runtimeProvenance),
+        ...bindRuntimeObservation(output, artifact, receipt),
+    };
     if (FORMATS[format].platform === 'darwin') {
         return { ...receipt, minimumSystemVersion: MACOS_MINIMUM_SYSTEM_VERSION, ...launchEvidence };
     }
@@ -503,6 +571,7 @@ export function directAppImageReceipt(
         status: 'passed',
         filesystem: evidence.filesystem,
         ...observedLaunchEvidence(evidence.runtimeProvenance),
+        ...bindRuntimeObservation(evidence.output, artifact, receipt),
     } as const;
 }
 
@@ -534,6 +603,7 @@ async function main(): Promise<void> {
     let artifact: PackageArtifact | undefined;
     let runtimeProvenance: PackagedRuntimeProvenance | undefined;
     let runner: AppImageRunner | undefined;
+    let outputAfterLaunch: PackagedAppOutput | undefined;
     let directEvidence: DirectAppImageEvidence | undefined;
     let completed = false;
     try {
@@ -561,14 +631,15 @@ async function main(): Promise<void> {
             await withFreshHarnessPlugin((pluginPath) =>
                 withInstalledPackage(format, copy, scratch, async (binary) => {
                     runtimeProvenance = await readPackagedRuntimeProvenance(binary, target);
-                    await verifyInstalledApp(binary, scratch, pluginPath, diagnostics);
+                    const launch = await verifyInstalledApp(binary, scratch, pluginPath, diagnostics);
+                    outputAfterLaunch = launch.output;
                 })
             );
             if (directFuse) {
                 await writeReceipt(
                     receipts,
                     format,
-                    packageReceipt(head, format, 'passed', artifact, runtimeProvenance)
+                    packageReceipt(head, format, 'passed', artifact, runtimeProvenance, outputAfterLaunch)
                 );
                 status = 'passed';
                 directEvidence = await verifyDirectAppImage(copy, artifact, scratch, diagnostics);
@@ -581,7 +652,11 @@ async function main(): Promise<void> {
     } finally {
         printDiagnostics(diagnostics);
         if (!directFuse || status === 'failed') {
-            await writeReceipt(receipts, format, packageReceipt(head, format, status, artifact, runtimeProvenance));
+            await writeReceipt(
+                receipts,
+                format,
+                packageReceipt(head, format, status, artifact, runtimeProvenance, outputAfterLaunch)
+            );
         }
         if (directFuse) {
             await writeReceipt(
