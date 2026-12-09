@@ -896,13 +896,13 @@ describe('exportStems', () => {
             ).length;
 
         it.each([
-            { source: 'direct', bypassed: false, routed: true, expected: true },
-            { source: 'indirect', bypassed: false, routed: true, expected: true },
-            { source: 'direct', bypassed: true, routed: true, expected: false },
-            { source: 'direct', bypassed: false, routed: false, expected: false },
+            { source: 'direct', bypassed: false, routed: true, expected: true, expectedKeyRegistration: true },
+            { source: 'indirect', bypassed: false, routed: true, expected: true, expectedKeyRegistration: true },
+            { source: 'direct', bypassed: true, routed: true, expected: false, expectedKeyRegistration: false },
+            { source: 'direct', bypassed: false, routed: false, expected: false, expectedKeyRegistration: undefined },
         ])(
             'registers the rate module before building a $source key (bypassed=$bypassed, routed=$routed)',
-            async ({ source, bypassed, routed, expected }) => {
+            async ({ source, bypassed, routed, expected, expectedKeyRegistration }) => {
                 const { bitcrusherRateProcessorUrl } = await import('../../engine/workletProcessorUrls');
                 primeStemRender();
                 const bitcrusher = { id: 'key-crusher', type: 'builtin-bitcrusher', bypassed };
@@ -920,16 +920,21 @@ describe('exportStems', () => {
                     tracks.push({ ...tracks[0]!, id: 'trigger', devices: [bitcrusher] });
                 }
                 offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(tracks));
-                offlineRenderMocks.sidechainStore.value = {
-                    routes: routed
-                        ? [
-                              { sourceTrackId: 'kick', targetTrackId: 'bass', targetDeviceId: 'comp-1' },
-                              ...(source === 'indirect'
-                                  ? [{ sourceTrackId: 'trigger', targetTrackId: 'kick', targetDeviceId: 'key-comp' }]
-                                  : []),
-                          ]
-                        : [],
-                };
+                offlineRenderMocks.sidechainStore.value = { routes: [] };
+                if (routed) {
+                    offlineRenderMocks.sidechainStore.value.routes.push({
+                        sourceTrackId: 'kick',
+                        targetTrackId: 'bass',
+                        targetDeviceId: 'comp-1',
+                    });
+                    if (source === 'indirect') {
+                        offlineRenderMocks.sidechainStore.value.routes.push({
+                            sourceTrackId: 'trigger',
+                            targetTrackId: 'kick',
+                            targetDeviceId: 'key-comp',
+                        });
+                    }
+                }
                 const modulesByContext = new WeakMap<object, Set<string>>();
                 class Context {
                     readonly destination = { id: 'destination' };
@@ -972,12 +977,7 @@ describe('exportStems', () => {
                 const keyBuild = stripBuilds.find(
                     (build) => build.ctx === bassBuild!.ctx && build.trackId === keyTrackId
                 );
-                if (routed) {
-                    expect(keyBuild).toBeDefined();
-                    expect(keyBuild!.rateRegistered).toBe(expected);
-                } else {
-                    expect(keyBuild).toBeUndefined();
-                }
+                expect(keyBuild?.rateRegistered).toBe(expectedKeyRegistration);
                 expect(bassBuild!.rateRegistered).toBe(expected);
             }
         );
