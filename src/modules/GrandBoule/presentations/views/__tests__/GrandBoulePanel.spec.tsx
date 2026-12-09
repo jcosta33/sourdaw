@@ -134,11 +134,12 @@ describe('GrandBoulePanel', () => {
         vi.clearAllMocks();
     });
 
-    it('renders the panel window with the expected heading', () => {
+    it('gives keyboard users a focusable Grand Boule controls region', () => {
         render(<GrandBoulePanel deviceId="dev-1" />);
-        // The panel renders a grand-boule-window with content.
-        const window = document.querySelector('.grand-boule-window');
-        expect(window).not.toBeNull();
+        const controls = screen.getByRole('region', { name: 'Grand Boule controls' });
+        expect(controls).toHaveAttribute('tabindex', '0');
+        controls.focus();
+        expect(controls).toHaveFocus();
     });
 
     it('renders the engine readiness tile as "idle" with no live engine', () => {
@@ -431,23 +432,56 @@ describe('GrandBoulePanel', () => {
         expect(piano).toHaveAttribute('aria-expanded', 'false');
     });
 
-    it('applies shrink-0 to Grand Boule section cards including MorphPanel', () => {
+    it('switches named edit sections while keeping core controls and a held piano accessible', () => {
         render(<GrandBoulePanel deviceId="dev-1" />);
 
-        const [morphTitle] = screen.getAllByText('Morph', { selector: 'div' });
-        expect(morphTitle).toBeDefined();
-        if (!morphTitle) {
-            throw new Error('Morph title not found');
-        }
-        const morphSection = morphTitle.closest('section');
-        expect(morphSection).not.toBeNull();
-        expect(morphSection).toHaveClass('shrink-0');
+        const controls = within(screen.getByRole('region', { name: 'Grand Boule controls' }));
+        const navigation = within(controls.getByRole('navigation', { name: 'Grand Boule sections' }));
+        const performance = navigation.getByRole('button', { name: 'Performance', pressed: true });
+        const sustain = controls.getByRole('slider', { name: 'Sustain' });
+        expect(sustain).toBeVisible();
+        expect(controls.getByRole('combobox', { name: 'Temperament' })).toHaveValue('0');
+        expect(controls.queryByRole('group', { name: 'Model A' })).not.toBeInTheDocument();
+        expect(controls.queryByRole('slider', { name: 'Velocity Curve' })).not.toBeInTheDocument();
 
-        const sections = document.querySelectorAll('section.grand-boule-window.shrink-0');
-        expect(sections.length).toBe(10);
-        expect(screen.getByText('MIDI Calibration', { exact: true })).toBeInTheDocument();
-        for (const section of sections) {
-            expect(section).toHaveClass('shrink-0');
-        }
+        const piano = controls.getByRole('button', { name: 'Piano keyboard' });
+        fireEvent.click(piano);
+        const canvas = controls.getByLabelText('Grand Boule interactive piano');
+        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 480));
+        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 100, clientY: 400 });
+
+        const morph = navigation.getByRole('button', { name: 'Morph', pressed: false });
+        morph.focus();
+        fireEvent.click(morph);
+        expect(morph).toHaveFocus();
+        expect(morph).toHaveAttribute('aria-pressed', 'true');
+        expect(performance).toHaveAttribute('aria-pressed', 'false');
+        expect(controls.getByRole('group', { name: 'Model A' })).toBeVisible();
+        expect(controls.queryByRole('slider', { name: 'Sustain' })).not.toBeInTheDocument();
+        expect(piano).toHaveAttribute('aria-disabled', 'true');
+        expect(controls.getByLabelText('Grand Boule interactive piano')).toBe(canvas);
+        expect(canvas).toBeVisible();
+        const presets = within(controls.getByRole('group', { name: 'Grand Boule presets' }));
+        expect(presets.getByRole('button', { name: 'Classic Miche', pressed: true })).toHaveAccessibleDescription();
+        expect(controls.getByRole('slider', { name: 'Master' })).toBeVisible();
+        expect(controls.getByRole('slider', { name: 'Curve' })).toBeVisible();
+        expect(controls.getByRole('button', { name: 'Panic' })).toBeVisible();
+
+        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        expect(piano).not.toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(performance);
+        expect(sustain).toBeVisible();
+        expect(controls.queryByRole('group', { name: 'Model A' })).not.toBeInTheDocument();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('sets the chosen historical temperament from the Performance section', () => {
+        render(<GrandBoulePanel deviceId="dev-1" />);
+
+        const temperament = screen.getByRole('combobox', { name: 'Temperament' });
+        const vallotti = within(temperament).getByRole('option', { name: 'Vallotti' });
+        fireEvent.change(temperament, { target: { value: vallotti.getAttribute('value') } });
+
+        expect(createGrandBouleStore('dev-1').value?.temperament).toBe(3);
     });
 });
