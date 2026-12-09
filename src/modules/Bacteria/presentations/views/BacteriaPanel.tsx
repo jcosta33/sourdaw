@@ -313,6 +313,7 @@ const PresetRail = ({
     onCategoryChange,
     onSelect,
     pickerId,
+    onDismiss,
 }: {
     deviceId: string;
     state: BacteriaState;
@@ -321,6 +322,7 @@ const PresetRail = ({
     onCategoryChange: (value: string) => void;
     onSelect: () => void;
     pickerId: string;
+    onDismiss: () => void;
 }): ReactElement => {
     const categories = getPresetCategories();
     const filteredPresets = BACTERIA_PRESETS.filter((preset) => {
@@ -335,7 +337,19 @@ const PresetRail = ({
         return matchesCategory && matchesQuery;
     });
     return (
-        <Stack as="aside" id={pickerId} gap={2} aria-label="Bacteria presets" className="bacteria-window min-w-0 p-2.5">
+        <Stack
+            as="aside"
+            id={pickerId}
+            gap={2}
+            aria-label="Bacteria presets"
+            className="bacteria-window min-w-0 p-2.5"
+            onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    onDismiss();
+                }
+            }}
+        >
             <SectionHeader
                 eyebrow="Presets"
                 title="Cultures"
@@ -375,7 +389,7 @@ const PresetRail = ({
                                         active ? 'border-[var(--color-accent-mint-bright)]/35' : ''
                                     }`}
                                     onClick={() => {
-                                        selectBacteriaFactoryPreset(deviceId, preset.id);
+                                        void selectBacteriaFactoryPreset(deviceId, preset.id);
                                         onSelect();
                                     }}
                                 >
@@ -1904,24 +1918,16 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 </Row>
             </Stack>
             {pickerOpen ? (
-                <div
-                    onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                            event.stopPropagation();
-                            closePicker();
-                        }
-                    }}
-                >
-                    <PresetRail
-                        deviceId={deviceId}
-                        state={state}
-                        query={presetQuery}
-                        category={presetCategory}
-                        onCategoryChange={(value) => startFilterTransition(() => setPresetCategory(value))}
-                        onSelect={closePicker}
-                        pickerId={pickerId}
-                    />
-                </div>
+                <PresetRail
+                    deviceId={deviceId}
+                    state={state}
+                    query={presetQuery}
+                    category={presetCategory}
+                    onCategoryChange={(value) => startFilterTransition(() => setPresetCategory(value))}
+                    onSelect={closePicker}
+                    onDismiss={closePicker}
+                    pickerId={pickerId}
+                />
             ) : null}
             <Grid gap={2.5} className="@[52rem]/bacteria-controls:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
                 <section className="bacteria-window min-w-0">{renderHero(deviceId, state, task)}</section>

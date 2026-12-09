@@ -53,6 +53,23 @@ describe('BacteriaPanel', () => {
         expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
     });
 
+    it('returns focus to search when Escape is pressed on a preset result', () => {
+        const ancestorKeyDown = vi.fn();
+        render(
+            <div onKeyDown={ancestorKeyDown}>
+                <BacteriaPanel deviceId="dev-1" />
+            </div>
+        );
+        const search = screen.getByRole('searchbox', { name: 'Search Bacteria presets' });
+        fireEvent.focus(search);
+        const preset = screen.getByRole('button', { name: /Tube Crunch/ });
+        preset.focus();
+        fireEvent.keyDown(preset, { key: 'Escape' });
+        expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
+        expect(search).toHaveFocus();
+        expect(ancestorKeyDown).not.toHaveBeenCalled();
+    });
+
     it('associates each open preset picker with its own search field', () => {
         render(
             <>
