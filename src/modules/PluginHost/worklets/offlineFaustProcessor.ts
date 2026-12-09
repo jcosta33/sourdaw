@@ -98,7 +98,7 @@ async function prepareOfflineFaust({
         process(
             inputs: Float32Array[][],
             outputs: Float32Array[][],
-            parameters?: Record<string, Float32Array>
+            parameters: Record<string, Float32Array>
         ): boolean {
             this.started = true;
             const notes = this.notes;
