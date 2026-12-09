@@ -19,7 +19,9 @@ function fixture() {
     roots.push(root);
     const stage = join(root, 'stage');
     mkdirSync(stage);
-    for (const [name, bytes] of Object.entries(entries)) writeFileSync(join(stage, name), bytes);
+    for (const [name, bytes] of Object.entries(entries)) {
+        writeFileSync(join(stage, name), bytes);
+    }
     const plan = join(root, 'plan.json');
     const writePlan = (names: string[]) =>
         writeFileSync(plan, JSON.stringify({ schemaVersion: 1, attachments: names }));
@@ -37,7 +39,9 @@ function refusal(result: ReturnType<typeof run>, message: string) {
     expect(result.stderr).toContain(message);
 }
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+    for (const root of roots.splice(0)) {
+        rmSync(root, { recursive: true, force: true });
+    }
 });
 it('reports the exact mixed set with on-disk sizes and hashes', () => {
     const { stage, plan } = fixture();
@@ -61,23 +65,42 @@ it('rejects missing and unexpected entries', () => {
     refusal(run(stage, plan), 'extra');
 });
 it.each([
-    ['source.tar.gz', 'source.tar.gz'],
-    ['source.tar.gz', 'SOURCE.TAR.GZ'],
-    ['../evil'],
-    ['CON.txt'],
-    ['bad;name'],
-])('rejects unsafe or colliding plan %j', (...names) => {
+    [['source.tar.gz', 'source.tar.gz'], 'duplicate attachment name'],
+    [['source.tar.gz', 'SOURCE.TAR.GZ'], 'duplicate attachment name'],
+    [['../evil'], 'unsafe attachment name'],
+    [['CON.txt'], 'unsafe attachment name'],
+    [['bad;name'], 'unsafe attachment name'],
+])('rejects invalid plan %j for its actual reason', (names, reason) => {
     const { stage, plan, writePlan } = fixture();
     writePlan(names);
-    refusal(run(stage, plan), 'attachment');
+    refusal(run(stage, plan), reason);
+});
+it('rejects a symlink as the staging root', () => {
+    const { root, stage, plan } = fixture();
+    const link = join(root, 'stage-link');
+    symlinkSync(stage, link);
+    refusal(run(link, plan), 'staging root must be a directory');
+});
+it('rejects a plan inside the stage, including through a parent alias', () => {
+    const { root, stage, plan } = fixture();
+    const inside = join(stage, 'plan.json');
+    writeFileSync(inside, JSON.stringify({ schemaVersion: 1, attachments: Object.keys(entries) }));
+    refusal(run(stage, inside), 'plan must be outside staging directory');
+    const alias = join(root, 'alias');
+    symlinkSync(stage, alias);
+    refusal(run(stage, join(alias, 'plan.json')), 'plan must be outside staging directory');
 });
 it.each(['directory', 'symlink', 'empty'])('rejects %s entries', (kind) => {
     const { stage, plan } = fixture();
     const path = join(stage, 'source.tar.gz');
     rmSync(path);
-    if (kind === 'directory') mkdirSync(path);
-    else if (kind === 'symlink') symlinkSync(join(stage, 'NOTICE.txt'), path);
-    else writeFileSync(path, '');
+    if (kind === 'directory') {
+        mkdirSync(path);
+    } else if (kind === 'symlink') {
+        symlinkSync(join(stage, 'NOTICE.txt'), path);
+    } else {
+        writeFileSync(path, '');
+    }
     refusal(run(stage, plan), 'source.tar.gz');
 });
 it.each([2_147_483_648, 2_147_483_649])('rejects sparse %i-byte files before streaming', (size) => {
@@ -86,7 +109,19 @@ it.each([2_147_483_648, 2_147_483_649])('rejects sparse %i-byte files before str
     const preload = join(root, 'preload.mjs');
     writeFileSync(
         preload,
-        `import fs from 'node:fs/promises'; import { syncBuiltinESMExports } from 'node:module'; const open = fs.open; fs.open = async (path, ...args) => { const file = await open(path, ...args); if (path === ${JSON.stringify(target)}) file.createReadStream = () => { throw Error('stream sentinel'); }; return file; }; syncBuiltinESMExports();`
+        `
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const open = fs.open;
+fs.open = async (path, ...args) => {
+    const file = await open(path, ...args);
+    if (path === ${JSON.stringify(target)}) {
+        file.createReadStream = () => { throw Error('stream sentinel'); };
+    }
+    return file;
+};
+syncBuiltinESMExports();
+`
     );
     refusal(run(stage, plan, preload), 'stream sentinel');
     truncateSync(target, size);
@@ -101,9 +136,27 @@ it('rejects same-length replacement before opening the captured attachment', () 
     const preload = join(root, 'replace.mjs');
     writeFileSync(
         preload,
-        `import fs from 'node:fs/promises'; import { syncBuiltinESMExports } from 'node:module'; const open = fs.open; fs.open = async (path, ...args) => { if (path === ${JSON.stringify(target)}) { await fs.rename(path, path + '.old'); await fs.writeFile(path, 'SOURCE'); } return open(path, ...args); }; syncBuiltinESMExports();`
+        `
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const open = fs.open;
+fs.open = async (path, ...args) => {
+    if (path === ${JSON.stringify(target)}) {
+        await fs.rename(path, ${JSON.stringify(join(root, 'retired'))});
+        await fs.writeFile(path, 'SOURCE');
+    }
+    const file = await open(path, ...args);
+    if (path === ${JSON.stringify(target)}) {
+        file.createReadStream = () => { throw Error('stream sentinel'); };
+    }
+    return file;
+};
+syncBuiltinESMExports();
+`
     );
-    refusal(run(stage, plan, preload), 'source.tar.gz: attachment changed');
+    const result = run(stage, plan, preload);
+    refusal(result, 'source.tar.gz: attachment changed');
+    expect(result.stderr).not.toContain('stream sentinel');
 });
 it('rejects an in-place same-length rewrite while streaming', () => {
     const { root, stage, plan } = fixture();
@@ -112,7 +165,53 @@ it('rejects an in-place same-length rewrite while streaming', () => {
     const preload = join(root, 'rewrite.mjs');
     writeFileSync(
         preload,
-        `import fs from 'node:fs/promises'; import { syncBuiltinESMExports } from 'node:module'; const open = fs.open; fs.open = async (path, ...args) => { const file = await open(path, ...args); if (path === ${JSON.stringify(target)}) { const read = file.createReadStream.bind(file); file.createReadStream = (...args) => { const stream = read(...args); stream.once('data', () => { requireRewrite(); }); return stream; }; } return file; }; function requireRewrite() { process.getBuiltinModule('fs').writeFileSync(${JSON.stringify(target)}, Buffer.alloc(131072, 2)); } syncBuiltinESMExports();`
+        `
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const open = fs.open;
+fs.open = async (path, ...args) => {
+    const file = await open(path, ...args);
+    if (path === ${JSON.stringify(target)}) {
+        const read = file.createReadStream.bind(file);
+        file.createReadStream = (...options) => {
+            const stream = read(...options);
+            stream.once('data', () => process.getBuiltinModule('fs').writeFileSync(${JSON.stringify(target)}, Buffer.alloc(131072, 2)));
+            return stream;
+        };
+    }
+    return file;
+};
+syncBuiltinESMExports();
+`
     );
     refusal(run(stage, plan, preload), 'source.tar.gz: attachment changed');
+});
+
+it('rechecks an earlier attachment after a later attachment is read', () => {
+    const { root, stage, plan } = fixture();
+    const earlier = join(stage, 'Sourdaw Setup 1.exe');
+    const later = join(stage, 'source.tar.gz');
+    const preload = join(root, 'later.mjs');
+    writeFileSync(
+        preload,
+        `
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const open = fs.open;
+fs.open = async (path, ...args) => {
+    const file = await open(path, ...args);
+    if (path === ${JSON.stringify(later)}) {
+        const read = file.createReadStream.bind(file);
+        file.createReadStream = (...options) => {
+            const stream = read(...options);
+            stream.once('data', () => process.getBuiltinModule('fs').writeFileSync(${JSON.stringify(earlier)}, 'INSTALLER'));
+            return stream;
+        };
+    }
+    return file;
+};
+syncBuiltinESMExports();
+`
+    );
+    refusal(run(stage, plan, preload), 'Sourdaw Setup 1.exe: attachment changed');
 });

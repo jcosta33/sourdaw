@@ -1,7 +1,9 @@
-import { lstat, readdir } from 'node:fs/promises';
-import { dirname, basename, join, resolve } from 'node:path';
+import type { BigIntStats } from 'node:fs';
+import { lstat, readdir, realpath } from 'node:fs/promises';
+import { dirname, basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import {
+    MAX_JSON_BYTES,
     checkReleaseAssetLimit,
     hashChunks,
     openRegularFile,
@@ -10,32 +12,15 @@ import {
 } from './desktopReleaseFile.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
-const MAX_PLAN_BYTES = 16 * 1024;
-type Snapshot = Awaited<ReturnType<typeof snapshot>>;
-
-async function snapshot(path: string) {
-    const stat = await lstat(path, { bigint: true });
-    return {
-        dev: stat.dev,
-        ino: stat.ino,
-        mode: stat.mode,
-        size: stat.size,
-        mtime: stat.mtimeNs,
-        ctime: stat.ctimeNs,
-        nlink: stat.nlink,
-        regular: stat.isFile(),
-    };
-}
-function same(a: Snapshot, b: Snapshot): boolean {
+function same(a: BigIntStats, b: BigIntStats): boolean {
     return (
         a.dev === b.dev &&
         a.ino === b.ino &&
         a.mode === b.mode &&
         a.size === b.size &&
-        a.mtime === b.mtime &&
-        a.ctime === b.ctime &&
-        a.nlink === b.nlink &&
-        a.regular === b.regular
+        a.mtimeNs === b.mtimeNs &&
+        a.ctimeNs === b.ctimeNs &&
+        a.nlink === b.nlink
     );
 }
 function safeName(value: unknown): value is string {
@@ -55,7 +40,9 @@ async function plan(path: string): Promise<string[]> {
         chunks.push(chunk);
         size += chunk.length;
     }
-    if (size > MAX_PLAN_BYTES) fail('plan exceeds 16384 bytes');
+    if (size > MAX_JSON_BYTES) {
+        fail('plan exceeds 16384 bytes');
+    }
     const value: unknown = parseJsonWithUniqueKeys(
         new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)),
         'plan'
@@ -70,13 +57,18 @@ async function plan(path: string): Promise<string[]> {
         !('attachments' in value) ||
         !Array.isArray(value.attachments) ||
         value.attachments.length === 0
-    )
+    ) {
         fail('invalid attachment plan');
+    }
     const names: string[] = [];
     const seen = new Set<string>();
     for (const name of value.attachments) {
-        if (!safeName(name)) fail(`unsafe attachment name: ${JSON.stringify(name)}`);
-        if (seen.has(name.toLowerCase())) fail(`duplicate attachment name: ${JSON.stringify(name)}`);
+        if (!safeName(name)) {
+            fail(`unsafe attachment name: ${JSON.stringify(name)}`);
+        }
+        if (seen.has(name.toLowerCase())) {
+            fail(`duplicate attachment name: ${JSON.stringify(name)}`);
+        }
         seen.add(name.toLowerCase());
         names.push(name);
     }
@@ -85,76 +77,87 @@ async function plan(path: string): Promise<string[]> {
 async function census(root: string, names: string[]) {
     const actual = await readdir(root);
     const expected = new Set(names);
-    for (const name of names) if (!actual.includes(name)) fail(`${name}: missing attachment`);
-    for (const name of actual) if (!expected.has(name)) fail(`unexpected attachment: ${JSON.stringify(name)}`);
+    for (const name of names) {
+        if (!actual.includes(name)) {
+            fail(`${name}: missing attachment`);
+        }
+    }
+    for (const name of actual) {
+        if (!expected.has(name)) {
+            fail(`unexpected attachment: ${JSON.stringify(name)}`);
+        }
+    }
 }
 async function verify(root: string, names: string[]) {
-    const directory = await snapshot(root);
-    await census(root, names);
-    const initial = new Map<string, Snapshot>();
-    for (const name of names) {
-        const stat = await snapshot(join(root, name));
-        if (!stat.regular) fail(`${name}: expected a regular file`);
-        checkReleaseAssetLimit(name, stat.size);
-        if (stat.size === 0n) fail(`${name}: attachment is empty`);
-        initial.set(name, stat);
+    const directory = await lstat(root, { bigint: true });
+    if (!directory.isDirectory()) {
+        fail('staging root must be a directory');
     }
-    const attachments = [];
+    await census(root, names);
+    const initial = [];
     for (const name of names) {
         const path = join(root, name);
-        const expected = initial.get(name);
-        if (expected === undefined) fail(`${name}: missing snapshot`);
-        const file = await openRegularFile(path, name);
+        const stat = await lstat(path, { bigint: true });
+        if (!stat.isFile()) {
+            fail(`${name}: expected a regular file`);
+        }
+        checkReleaseAssetLimit(name, stat.size);
+        if (stat.size === 0n) {
+            fail(`${name}: attachment is empty`);
+        }
+        initial.push({ name, path, stat });
+    }
+    const attachments = [];
+    for (const { name, path, stat } of initial) {
+        const { file, metadata } = await openRegularFile(path, name);
         try {
-            const stat = await file.stat({ bigint: true });
-            const opened = {
-                dev: stat.dev,
-                ino: stat.ino,
-                mode: stat.mode,
-                size: stat.size,
-                mtime: stat.mtimeNs,
-                ctime: stat.ctimeNs,
-                nlink: stat.nlink,
-                regular: stat.isFile(),
-            };
-            if (!same(expected, opened) || !same(expected, await snapshot(path))) fail(`${name}: attachment changed`);
-            const result = await hashChunks(readFileChunks(file, name, Number(expected.size)));
-            const after = await file.stat({ bigint: true });
-            const finished = {
-                dev: after.dev,
-                ino: after.ino,
-                mode: after.mode,
-                size: after.size,
-                mtime: after.mtimeNs,
-                ctime: after.ctimeNs,
-                nlink: after.nlink,
-                regular: after.isFile(),
-            };
-            if (
-                result.size !== Number(expected.size) ||
-                !same(expected, finished) ||
-                !same(expected, await snapshot(path))
-            )
+            if (!same(stat, metadata) || !same(stat, await lstat(path, { bigint: true }))) {
                 fail(`${name}: attachment changed`);
+            }
+            const result = await hashChunks(readFileChunks(file, name, Number(stat.size)));
+            if (
+                result.size !== Number(stat.size) ||
+                !same(stat, await file.stat({ bigint: true })) ||
+                !same(stat, await lstat(path, { bigint: true }))
+            ) {
+                fail(`${name}: attachment changed`);
+            }
             attachments.push({ name, ...result });
         } finally {
             await file.close();
         }
     }
     await census(root, names);
-    for (const name of names) {
-        const expected = initial.get(name);
-        if (expected === undefined || !same(expected, await snapshot(join(root, name))))
+    for (const { name, path, stat } of initial) {
+        if (!same(stat, await lstat(path, { bigint: true }))) {
             fail(`${name}: attachment changed`);
+        }
     }
-    if (!same(directory, await snapshot(root))) fail('staging directory changed');
+    if (!same(directory, await lstat(root, { bigint: true }))) {
+        fail('staging directory changed');
+    }
     return { schemaVersion: 1, attachments };
 }
+
 async function main() {
     const [directory, planPath, ...extra] = process.argv.slice(2);
-    if (directory === undefined || planPath === undefined || extra.length > 0)
+    if (directory === undefined || planPath === undefined || extra.length > 0) {
         fail('usage: verifyDesktopReleaseAttachments <staging-dir> <plan.json>');
+    }
     const root = resolve(directory);
+    const directoryStat = await lstat(root, { bigint: true });
+    if (!directoryStat.isDirectory()) {
+        fail('staging root must be a directory');
+    }
+    const canonicalRoot = await realpath(root);
+    const canonicalPlanParent = await realpath(dirname(resolve(planPath)));
+    const planParentRelative = relative(canonicalRoot, canonicalPlanParent);
+    if (
+        planParentRelative === '' ||
+        (!isAbsolute(planParentRelative) && planParentRelative !== '..' && !planParentRelative.startsWith(`..${sep}`))
+    ) {
+        fail('plan must be outside staging directory');
+    }
     const names = await plan(resolve(planPath));
     console.log(JSON.stringify(await verify(root, names)));
 }

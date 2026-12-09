@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants;
-const MAX_JSON_BYTES = 16 * 1024;
+export const MAX_JSON_BYTES = 16 * 1024;
 const GITHUB_RELEASE_ASSET_LIMIT_BYTES = 2 * 1024 ** 3;
 function fail(message: string): never {
     throw new Error(message);
@@ -20,28 +21,28 @@ export async function openRegularFile(path: string, name: string) {
     const file = await open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     try {
         const metadata = await file.stat({ bigint: true });
-        if (!metadata.isFile()) fail(`${name}: expected a regular file`);
+        if (!metadata.isFile()) {
+            fail(`${name}: expected a regular file`);
+        }
         if (O_NOFOLLOW === 0) {
             const entry = await lstat(path, { bigint: true });
             if (!entry.isFile() || entry.dev !== metadata.dev || entry.ino !== metadata.ino) {
                 fail(`${name}: expected a regular file`);
             }
         }
-        return file;
+        return { file, metadata };
     } catch (error) {
         await file.close();
         throw error;
     }
 }
 
-export async function* readFileChunks(
-    file: Awaited<ReturnType<typeof openRegularFile>>,
-    name: string,
-    end: number
-): AsyncGenerator<Buffer> {
+export async function* readFileChunks(file: FileHandle, name: string, end: number): AsyncGenerator<Buffer> {
     const stream: AsyncIterable<unknown> = file.createReadStream({ start: 0, end, autoClose: false });
     for await (const chunk of stream) {
-        if (!Buffer.isBuffer(chunk)) fail(`${name}: expected binary input`);
+        if (!Buffer.isBuffer(chunk)) {
+            fail(`${name}: expected binary input`);
+        }
         yield chunk;
     }
 }
@@ -51,9 +52,8 @@ export async function* readCandidateFile(
     name: string,
     expectedAssetSize?: number
 ): AsyncGenerator<Buffer> {
-    const file = await openRegularFile(join(root, name), name);
+    const { file, metadata } = await openRegularFile(join(root, name), name);
     try {
-        const metadata = await file.stat({ bigint: true });
         if (expectedAssetSize === undefined) {
             if (metadata.size > MAX_JSON_BYTES) {
                 fail(`${name}: exceeds ${MAX_JSON_BYTES} bytes`);
