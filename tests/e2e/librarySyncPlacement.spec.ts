@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { env } from 'node:process';
 
 import { type Page } from '@playwright/test';
@@ -5,7 +6,7 @@ import { type Page } from '@playwright/test';
 import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
 import { expect, test } from './e2eTest';
-import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
+import { add_midi_track, launch_new_project, launch_new_project_via_ui, setupWorkspace } from './e2eUtils';
 
 const FIXTURE_NAME = 'Four bar click loop';
 const SAMPLE_RATE = 48_000;
@@ -91,11 +92,7 @@ async function readPlacement(page: Page) {
     );
 }
 
-test('dragging a Sync Library row places the source beat span in one undoable edit', async ({ page }) => {
-    await setupWorkspace(page);
-    await launch_new_project(page);
-    await add_midi_track(page);
-
+async function setProjectTempo(page: Page): Promise<void> {
     const tempoToggle = page.getByRole('button', { name: 'Toggle tempo map' });
     await tempoToggle.click();
     const tempo = page.getByRole('dialog', { name: 'Tempo map editor' });
@@ -104,7 +101,9 @@ test('dragging a Sync Library row places the source beat span in one undoable ed
     await tempo.getByRole('button', { name: 'Add tempo change', exact: true }).click();
     await expect(tempo.getByRole('button', { name: `${PROJECT_BPM} BPM at beat 0. Click to edit.` })).toBeVisible();
     await tempoToggle.click();
+}
 
+async function dragSyncedLoop(page: Page): Promise<void> {
     const panel = page.getByRole('complementary', { name: 'Browser panel' });
     if (!(await panel.isVisible())) {
         await page.getByRole('button', { name: /Toggle browser/i }).click();
@@ -135,11 +134,20 @@ test('dragging a Sync Library row places the source beat span in one undoable ed
         { entry: HYDRATION_ENTRY, beat: DROP_BEAT + 0.6 }
     );
 
-    const before = await readPlacement(page);
-    expect(before.rawClips).toEqual([]);
     await row.getByText(FIXTURE_NAME, { exact: true }).dragTo(timeline, {
         targetPosition: { x: dropX, y: bounds.height - 28 },
     });
+}
+
+test('dragging a Sync Library row places the source beat span in one undoable edit', async ({ page }) => {
+    await setupWorkspace(page);
+    await launch_new_project(page);
+    await add_midi_track(page);
+
+    await setProjectTempo(page);
+    const before = await readPlacement(page);
+    expect(before.rawClips).toEqual([]);
+    await dragSyncedLoop(page);
     await expect.poll(async () => (await readPlacement(page)).rawClips.length).toBe(1);
     await expect(page.getByText('Importing audio…', { exact: true })).toBeHidden();
     const placed = await readPlacement(page);
@@ -164,4 +172,229 @@ test('dragging a Sync Library row places the source beat span in one undoable ed
 
     await page.getByTestId('transport-redo').click();
     await expect.poll(() => readPlacement(page)).toEqual(placed);
+});
+
+async function readPeerState(page: Page, assetHash: string, bufferId?: string, digest = false) {
+    return page.evaluate(
+        async ({ entry, name, assetHash, bufferId, digest }) => {
+            const { arrangement, audio, collaboration, collaborationStore, crdt, project, transport }: HydrationEntry =
+                await import(entry);
+            const doc = crdt.getCrdtDoc<{
+                tracks?: { tracks: Track[] };
+                projectMeta?: { projectId: string };
+                tempoMap?: { changes: { beat: number; tempo: number }[] };
+            }>('root');
+            const raw = doc?.tracks?.tracks;
+            const projected = arrangement.trackStore.value?.tracks;
+            if (!raw || !projected) throw new Error('Missing live project authorities');
+            const clips = (tracks: Track[]) =>
+                tracks.flatMap((track) => track.clips.filter((clip) => clip.name === name));
+            const projectedClips = clips(projected);
+            const id = bufferId ?? projectedClips[0]?.audioBufferId;
+            const buffer = id ? audio.getCachedAudioBuffer({ bufferId: id }) : undefined;
+            const asset = collaboration.getAssetTransfer()?.getAsset(assetHash);
+            const sha256 = async (bytes: BufferSource) =>
+                Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+                    byte.toString(16).padStart(2, '0')
+                ).join('');
+            return {
+                rawClips: clips(raw),
+                projectedClips,
+                connectionStatus: collaborationStore.value?.connectionStatus,
+                peerCount: collaborationStore.value?.peers.filter((peer) => peer.isConnected).length ?? 0,
+                workingProjectId: project.projectStore.value?.projectId,
+                rawProjectId: doc?.projectMeta?.projectId,
+                rawIds: raw.map((track) => track.id),
+                projectedIds: projected.map((track) => track.id),
+                rawTempo: doc?.tempoMap?.changes?.find((change) => change.beat === 0)?.tempo ?? null,
+                tempo: transport.readTempoAtBeat({ beat: 4 }),
+                beat: transport.playheadPositionRef.current,
+                bytes: asset?.size ?? null,
+                wavDigest: digest && asset ? await sha256(await asset.arrayBuffer()) : null,
+                pcm: buffer
+                    ? {
+                          frames: buffer.length,
+                          sampleRate: buffer.sampleRate,
+                          channels: buffer.numberOfChannels,
+                          digest: digest ? await sha256(buffer.getChannelData(0).slice()) : null,
+                      }
+                    : null,
+            };
+        },
+        { entry: HYDRATION_ENTRY, name: FIXTURE_NAME, assetHash, bufferId, digest }
+    );
+}
+
+async function openCollaboration(page: Page) {
+    await page.getByTestId('toggle-collaboration').click();
+    const panel = page.getByRole('dialog', { name: 'Collaborate' });
+    await expect(panel).toBeVisible();
+    return panel;
+}
+
+test.describe('connected peer Sync placement', () => {
+    test('converges placement and source media through ordinary peer playback', async ({ browser, baseURL }) => {
+        test.setTimeout(120_000);
+        const hostContext = await browser.newContext({ baseURL });
+        const peerContext = await browser.newContext({ baseURL });
+        try {
+            const host = await hostContext.newPage();
+            const peer = await peerContext.newPage();
+            for (const page of [host, peer]) {
+                await page.addInitScript(() => {
+                    const NativePeerConnection = window.RTCPeerConnection;
+                    window.RTCPeerConnection = class extends NativePeerConnection {
+                        constructor(configuration?: RTCConfiguration) {
+                            super({ ...configuration, iceServers: [] });
+                        }
+                    };
+                });
+                await setupWorkspace(page);
+                await launch_new_project_via_ui(page);
+            }
+            const assetDigest = createHash('sha256').update(fourBarWav()).digest('hex');
+            const assetHash = `sha256:${assetDigest}`;
+            const hostBeforeJoin = await readPeerState(host, assetHash);
+            const peerBeforeJoin = await readPeerState(peer, assetHash);
+            expect(hostBeforeJoin.workingProjectId).toBeTruthy();
+            expect(peerBeforeJoin.workingProjectId).toBeTruthy();
+            expect(peerBeforeJoin.workingProjectId).not.toBe(hostBeforeJoin.workingProjectId);
+            const hostPanel = await openCollaboration(host);
+            await hostPanel.getByRole('button', { name: 'Start Session', exact: true }).click();
+            const peerPanel = await openCollaboration(peer);
+            await hostPanel.getByRole('button', { name: 'Copy Invite', exact: true }).click();
+            const invite = await hostPanel.locator('code[aria-label]').getAttribute('aria-label');
+            if (!invite) throw new Error('Host invite was absent');
+            await peerPanel.getByPlaceholder('Paste invite', { exact: true }).fill(invite);
+            await peerPanel.getByRole('button', { name: 'Join Session', exact: true }).click();
+            const answer = await peerPanel.locator('code[aria-label]').getAttribute('aria-label');
+            if (!answer) throw new Error('Peer answer was absent');
+            await hostPanel.getByPlaceholder('Paste answer here', { exact: true }).fill(answer);
+            await hostPanel.getByRole('button', { name: 'Accept Answer', exact: true }).click();
+            for (const page of [host, peer]) {
+                await expect
+                    .poll(
+                        async () => {
+                            const state = await readPeerState(page, assetHash);
+                            return [
+                                state.connectionStatus,
+                                state.peerCount,
+                                state.workingProjectId,
+                                state.rawProjectId,
+                            ];
+                        },
+                        { message: 'connected peers adopt the host project', timeout: 38_000 }
+                    )
+                    .toEqual(['connected', 1, hostBeforeJoin.workingProjectId, hostBeforeJoin.workingProjectId]);
+                if (await page.getByRole('dialog', { name: 'Collaborate' }).isVisible()) {
+                    await page.getByTestId('toggle-collaboration').click();
+                }
+            }
+
+            const initial = await readPeerState(host, assetHash);
+            const peerInitial = await readPeerState(peer, assetHash);
+            expect(initial.rawClips).toEqual([]);
+            expect(peerInitial.rawClips).toEqual([]);
+            expect(peerInitial.bytes).toBeNull();
+            await add_midi_track(host);
+            let trackId = '';
+            await expect
+                .poll(
+                    async () => {
+                        const state = await readPeerState(host, assetHash);
+                        trackId =
+                            state.rawIds.find(
+                                (id) => !initial.rawIds.includes(id) && state.projectedIds.includes(id)
+                            ) ?? '';
+                        return trackId !== '';
+                    },
+                    { message: 'host ordinary track edit reaches both authorities', timeout: 38_000 }
+                )
+                .toBe(true);
+            await expect
+                .poll(
+                    async () => {
+                        const state = await readPeerState(peer, assetHash);
+                        return state.rawIds.includes(trackId) && state.projectedIds.includes(trackId);
+                    },
+                    { message: 'peer ordinary track edit converges', timeout: 38_000 }
+                )
+                .toBe(true);
+            expect((await readPeerState(host, assetHash)).tempo).toBe(SOURCE_BPM);
+            expect((await readPeerState(peer, assetHash)).tempo).toBe(SOURCE_BPM);
+            await setProjectTempo(host);
+            for (const page of [host, peer]) {
+                await expect
+                    .poll(
+                        async () => {
+                            const state = await readPeerState(page, assetHash);
+                            return [state.rawTempo, state.tempo];
+                        },
+                        { message: 'beat-zero and projected drop tempo converge', timeout: 38_000 }
+                    )
+                    .toEqual([100, 100]);
+            }
+
+            await dragSyncedLoop(host);
+            await expect
+                .poll(
+                    async () => {
+                        const state = await readPeerState(host, assetHash);
+                        return (
+                            state.rawClips.length === 1 &&
+                            state.projectedClips.length === 1 &&
+                            !!state.bytes &&
+                            !!state.pcm
+                        );
+                    },
+                    { message: 'host synced placement and source media', timeout: 38_000 }
+                )
+                .toBe(true);
+            const placed = await readPeerState(host, assetHash, undefined, true);
+            expect(placed.rawClips).toEqual(placed.projectedClips);
+            const clip = placed.rawClips[0];
+            expect(clip).toMatchObject({
+                assetHash,
+                startBeat: 4,
+                endBeat: 20,
+                stretchMode: 'repitch',
+                stretchRatio: 5 / 6,
+                audioOffsetSeconds: 0,
+            });
+            expect(clip.id).toBeTruthy();
+            expect(clip.audioBufferId).toBeTruthy();
+            expect(placed.wavDigest).toBe(assetDigest);
+            expect(placed.pcm).toMatchObject({ frames: 384_000, sampleRate: SAMPLE_RATE, channels: 1 });
+            await expect
+                .poll(
+                    async () => {
+                        const state = await readPeerState(peer, assetHash, clip.audioBufferId);
+                        return [state.rawClips, state.projectedClips];
+                    },
+                    { message: 'peer synced placement converges in both authorities', timeout: 38_000 }
+                )
+                .toEqual([placed.rawClips, placed.projectedClips]);
+            const beforePlay = await readPeerState(peer, assetHash, clip.audioBufferId);
+            expect(beforePlay.bytes).toBeNull();
+            expect(beforePlay.pcm).toBeNull();
+            await peer.getByTestId('transport-play').click();
+            await expect
+                .poll(
+                    async () => {
+                        const state = await readPeerState(peer, assetHash, clip.audioBufferId);
+                        return state.beat >= DROP_BEAT && !!state.bytes && !!state.pcm;
+                    },
+                    { message: 'peer playback crosses placement and receives media', timeout: 38_000 }
+                )
+                .toBe(true);
+            const played = await readPeerState(peer, assetHash, clip.audioBufferId, true);
+            expect(played.wavDigest).toBe(assetDigest);
+            expect(played.pcm).toEqual(placed.pcm);
+            expect(played.rawClips).toEqual(placed.rawClips);
+            expect(played.projectedClips).toEqual(placed.projectedClips);
+        } finally {
+            await hostContext.close();
+            await peerContext.close();
+        }
+    });
 });
