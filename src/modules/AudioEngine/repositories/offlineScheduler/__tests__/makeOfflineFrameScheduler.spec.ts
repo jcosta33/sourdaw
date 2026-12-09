@@ -135,6 +135,7 @@ describe('makeOfflineFrameScheduler — one scheduler per OfflineAudioContext', 
         });
 
         device!.wamControls!.keyOn!(0, 60, 100, 1);
+        device!.wamControls!.keyOff!(7, 72, 0, 1);
         makeOfflineFrameScheduler(ctx)(1, write);
         const admitted = prepareOfflineFaustNotes(ctx, {
             isCancelled: () => false,
@@ -145,7 +146,10 @@ describe('makeOfflineFrameScheduler — one scheduler per OfflineAudioContext', 
         expect(port.postMessage).toHaveBeenCalledExactlyOnceWith({
             type: 'admit-offline-faust-notes',
             renderFrames: 96_000,
-            notes: [{ type: 'keyOn', frame: 48_000, channel: 0, pitch: 60, velocity: 100 }],
+            notes: [
+                { type: 'keyOn', frame: 48_000, channel: 0, pitch: 60, velocity: 100 },
+                { type: 'keyOff', frame: 48_000, channel: 7, pitch: 72, velocity: 0 },
+            ],
         });
         expect(keyOn).not.toHaveBeenCalled();
         expect(write).not.toHaveBeenCalled();

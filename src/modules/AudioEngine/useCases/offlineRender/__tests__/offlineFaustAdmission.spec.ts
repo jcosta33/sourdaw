@@ -76,6 +76,7 @@ describe('offline Faust note admission', () => {
 
         const first = render();
         const second = render();
+        expect(() => plan.schedule(strike)).toThrow('Faust offline note plan is closed');
 
         await expect(second).rejects.toThrow('Faust offline context was already claimed for rendering');
         expect(startRendering).not.toHaveBeenCalled();
@@ -146,6 +147,20 @@ describe('offline Faust note admission', () => {
         expect(startRendering).not.toHaveBeenCalled();
         expect(close).toHaveBeenCalledTimes(1);
         expect(vi.getTimerCount()).toBe(0);
+        plan.dispose();
+    });
+    it('fails before rendering if the processor port cannot post the note plan', async () => {
+        const { node, plan, strike, render, startRendering, close } = fixture();
+        plan.schedule(strike);
+        node.port.postMessage.mockImplementationOnce(() => {
+            throw new DOMException('Note plan could not be posted', 'DataCloneError');
+        });
+
+        await expect(render()).rejects.toThrow(
+            'Offline device processor failed: DataCloneError: Note plan could not be posted'
+        );
+        expect(startRendering).not.toHaveBeenCalled();
+        expect(close).toHaveBeenCalledTimes(1);
         plan.dispose();
     });
 });
