@@ -50,8 +50,12 @@ async function observe(page: Page): Promise<void> {
         const arrayBuffer = Blob.prototype.arrayBuffer;
         Blob.prototype.arrayBuffer = async function () {
             const range = ranges.get(this);
-            if (!range) return arrayBuffer.call(this);
-            if (range.end - range.start > max) throw new Error('Unbounded PCM read');
+            if (!range) {
+                return arrayBuffer.call(this);
+            }
+            if (range.end - range.start > max) {
+                throw new Error('Unbounded PCM read');
+            }
             evidence.peak = Math.max(evidence.peak, ++evidence.inFlight);
             try {
                 const bytes = await arrayBuffer.call(this);
@@ -64,7 +68,9 @@ async function observe(page: Page): Promise<void> {
         const createWritable = FileSystemFileHandle.prototype.createWritable;
         FileSystemFileHandle.prototype.createWritable = async function (...args) {
             const writable = await createWritable.apply(this, args);
-            if (!/^channel\.[a-f0-9]{64}\.f32le$/.test(this.name)) return writable;
+            if (!/^channel\.[a-f0-9]{64}\.f32le$/.test(this.name)) {
+                return writable;
+            }
             const name = this.name;
             const write = writable.write.bind(writable);
             writable.write = async (chunk) => {
@@ -72,16 +78,16 @@ async function observe(page: Page): Promise<void> {
                     typeof chunk === 'object' && chunk !== null && 'type' in chunk && chunk.type === 'write'
                         ? chunk.data
                         : chunk;
-                const size =
-                    payload instanceof Blob
-                        ? payload.size
-                        : ArrayBuffer.isView(payload)
-                          ? payload.byteLength
-                          : payload instanceof ArrayBuffer
-                            ? payload.byteLength
-                            : undefined;
+                let size: number | undefined;
+                if (payload instanceof Blob) {
+                    size = payload.size;
+                } else if (ArrayBuffer.isView(payload) || payload instanceof ArrayBuffer) {
+                    size = payload.byteLength;
+                }
                 if (size !== undefined) {
-                    if (size > max) throw new Error('Unbounded PCM write');
+                    if (size > max) {
+                        throw new Error('Unbounded PCM write');
+                    }
                     evidence.writes.push({ name, bytes: size });
                 }
                 await write(chunk);
@@ -117,7 +123,9 @@ async function grantFolder(page: Page, folder: string): Promise<void> {
             void (async () => {
                 const item = Array.from(event.dataTransfer?.items ?? []).find((candidate) => candidate.kind === 'file');
                 const handle = await item?.getAsFileSystemHandle();
-                if (!handle || handle.kind !== 'directory') throw new Error('Missing folder handle');
+                if (!handle || handle.kind !== 'directory') {
+                    throw new Error('Missing folder handle');
+                }
                 Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => handle });
                 target.dataset.status = 'captured';
             })().catch(() => {
@@ -129,8 +137,9 @@ async function grantFolder(page: Page, folder: string): Promise<void> {
     const session = await page.context().newCDPSession(page);
     try {
         const data = { items: [], files: [folder], dragOperationsMask: 1 };
-        for (const type of ['dragEnter', 'dragOver', 'drop'] as const)
+        for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
             await session.send('Input.dispatchDragEvent', { type, x: 80, y: 80, data });
+        }
         await expect(page.locator('#folder-drop')).toHaveAttribute('data-status', 'captured');
     } finally {
         await session.detach();
@@ -139,7 +148,9 @@ async function grantFolder(page: Page, folder: string): Promise<void> {
         const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
         const read = await handle.queryPermission({ mode: 'read' });
         let write = await handle.queryPermission({ mode: 'readwrite' });
-        if (write !== 'granted') write = await handle.requestPermission({ mode: 'readwrite' });
+        if (write !== 'granted') {
+            write = await handle.requestPermission({ mode: 'readwrite' });
+        }
         return { read, write };
     });
     expect(permission).toEqual({ read: 'granted', write: 'granted' });
@@ -156,8 +167,12 @@ async function capture(page: Page, trackId: string, install = false) {
                 .find((track) => track.id === id)
                 ?.clips.find((item) => item.type === 'audio' && item.audioBufferId);
             const buffer = clip && audioBufferCache.get(clip.audioBufferId);
-            if (!buffer || !clip) return null;
-            if (install) Reflect.set(window, '__recordingFolderBuffer', buffer);
+            if (!buffer || !clip) {
+                return null;
+            }
+            if (install) {
+                Reflect.set(window, '__recordingFolderBuffer', buffer);
+            }
             const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer.getChannelData(0)));
             return {
                 projectId: projectStore.value.projectId,
@@ -183,7 +198,9 @@ async function clearFallback(page: Page, name: string, projectId: string, trackI
         async ({ name, projectId, trackId, clipId }) => {
             const raw = JSON.parse(localStorage.getItem('sourdaw-recent-projects') ?? 'null');
             const key = (raw.json ?? raw).find((entry: { name: string }) => entry.name === name)?.key;
-            if (!key) throw new Error('Recent project missing');
+            if (!key) {
+                throw new Error('Recent project missing');
+            }
             await new Promise<void>((resolve, reject) => {
                 const request = indexedDB.deleteDatabase('sourdaw-crdt-docs');
                 request.onsuccess = () => resolve();
@@ -213,7 +230,9 @@ async function clearFallback(page: Page, name: string, projectId: string, trackI
             const { projectDirectoryBinding } =
                 await import('/src/modules/Project/repositories/project/projectDirectoryBinding.ts');
             const binding = await projectDirectoryBinding.loadProjectDirectoryBinding(`recent:${key}`);
-            if (!binding || binding.projectId !== projectId) throw new Error('Saved folder binding identity differs');
+            if (!binding || binding.projectId !== projectId) {
+                throw new Error('Saved folder binding identity differs');
+            }
             const directory = await projectDirectoryBinding.openProjectDirectory(
                 binding.root,
                 binding.projectId,
@@ -231,7 +250,9 @@ async function clearFallback(page: Page, name: string, projectId: string, trackI
                 }[];
             };
             const clip = tracks.tracks.find((track) => track.id === trackId)?.clips.find((item) => item.id === clipId);
-            if (!clip) throw new Error('Saved document clip missing');
+            if (!clip) {
+                throw new Error('Saved document clip missing');
+            }
             return {
                 fallbackAbsent,
                 lastAbsent,
@@ -251,7 +272,9 @@ async function clearFallback(page: Page, name: string, projectId: string, trackI
 
 test('records through external folder reopen and plays the located source frames', async ({ baseURL }, testInfo) => {
     test.setTimeout(120_000);
-    if (!baseURL) throw new Error('Missing application origin');
+    if (!baseURL) {
+        throw new Error('Missing application origin');
+    }
     const folder = testInfo.outputPath('external-project-root');
     await mkdir(folder, { recursive: true });
     const context = await chromium.launchPersistentContext(testInfo.outputPath('external-browser-profile'), {
@@ -279,12 +302,15 @@ test('records through external folder reopen and plays the located source frames
         const trackId = await page.evaluate(async () => {
             const { trackStore } = await import('/src/modules/Arrangement/stores/trackStore.ts');
             const track = trackStore.value?.tracks.find((item) => item.kind === 'audio');
-            if (!track) throw new Error('Audio track was not created');
+            if (!track) {
+                throw new Error('Audio track was not created');
+            }
             return track.id;
         });
         const monitor = page.getByRole('button', { name: /^Input monitoring for Audio 1:/ });
-        for (let click = 0; click < 3 && !(await monitor.getAttribute('aria-label'))?.endsWith(': Off'); click++)
+        for (let click = 0; click < 3 && !(await monitor.getAttribute('aria-label'))?.endsWith(': Off'); click++) {
             await monitor.click();
+        }
         await expect(monitor).toHaveAttribute('aria-label', 'Input monitoring for Audio 1: Off');
         const rate = await page.evaluate(async () => {
             const { getAudioContext, resumeEngine } = await import('/src/modules/AudioEngine/useCases/index.ts');
@@ -328,7 +354,9 @@ test('records through external folder reopen and plays the located source frames
         await expect(page.getByTestId('transport-record')).toHaveAttribute('aria-pressed', 'false');
         await expect.poll(() => capture(page, trackId), { timeout: 40_000 }).not.toBeNull();
         const stopped = await capture(page, trackId);
-        if (!stopped) throw new Error('Recorded clip is missing');
+        if (!stopped) {
+            throw new Error('Recorded clip is missing');
+        }
         expect(stopped.channels).toBe(1);
         expect(stopped.frames).toBeGreaterThan(8 * rate);
         await page.getByTestId(`track-arm-${trackId}`).click();
@@ -380,7 +408,9 @@ test('records through external folder reopen and plays the located source frames
         await expect.poll(() => capture(page, trackId), { timeout: 40_000 }).not.toBeNull();
         const reopened = await capture(page, trackId, true);
         expect(reopened).toEqual(stopped);
-        if (!reopened) throw new Error('Reopened clip missing');
+        if (!reopened) {
+            throw new Error('Reopened clip missing');
+        }
         const evidence = await page.evaluate(() => Reflect.get(window, '__recordingFolderEvidence') as Observation);
         expect(evidence.peak).toBe(1);
         expect(evidence.reads.length).toBeGreaterThan(3);
@@ -409,7 +439,9 @@ test('records through external folder reopen and plays the located source frames
         expect(view.changes).toEqual([]);
         const ruler = page.getByLabel('Beat ruler', { exact: true });
         const bounds = await ruler.boundingBox();
-        if (!bounds) throw new Error('Beat ruler is missing');
+        if (!bounds) {
+            throw new Error('Beat ruler is missing');
+        }
         const x = (reopened.startBeat + 8) * (view.pixelsPerBeat ?? 12) - (view.scrollX ?? 0);
         expect(x).toBeGreaterThan(3);
         expect(x).toBeLessThan(bounds.width - 3);
