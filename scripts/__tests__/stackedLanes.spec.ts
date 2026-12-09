@@ -228,13 +228,18 @@ function timingRecorder(): Recorder {
         }
     };
     const emit = (message: string) => {
-        if (descriptor === undefined) return;
+        if (descriptor === undefined) {
+            return;
+        }
         const record = `[stack-fixture] ${message}\n`;
-        if (tryWrite(descriptor, record)) return;
+        if (tryWrite(descriptor, record)) {
+            return;
+        }
         if (descriptor === 2) {
             descriptor = 1;
-            if (tryWrite(1, '[stack-fixture-recorder] stderr unavailable, using stdout\n') && tryWrite(1, record))
+            if (tryWrite(1, '[stack-fixture-recorder] stderr unavailable, using stdout\n') && tryWrite(1, record)) {
                 return;
+            }
         }
         descriptor = undefined;
     };
