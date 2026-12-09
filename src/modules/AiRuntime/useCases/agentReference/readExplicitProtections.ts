@@ -1,7 +1,6 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
-import { hasNumericTrackPositionSyntax, NUMERIC_TRACK_POSITION_SYNTAX } from './hasNumericTrackPositionSyntax';
 import { protectionAccumulator, type ProtectionAccumulator } from './protectionAccumulator';
 import { protectionCandidates } from './protectionCandidates';
 import {
@@ -15,12 +14,13 @@ import {
     type ProtectableObjectName,
     type Token,
 } from './protectionObjectForms';
+import { RESERVED_SELECTION, SELECTION_PHRASES } from './protectionSelectionPhrases';
 import { protectsNothing } from './protectsNothing';
 import { readProtectionPromptMasks } from './readProtectionPromptMasks';
 import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
-import { readTrackPosition } from './readTrackPosition';
+import { blankTrackPositions, readTrackPosition, statesTrackPosition } from './readTrackPosition';
 import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 import { type BoundMember, type SelectionMember, type SlotReading } from './SlotReading';
 
@@ -66,25 +66,6 @@ export type ProtectionReading = {
 
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
 
-const SELECTION_PHRASES: ReadonlyMap<string, 'any' | 'track'> = new Map([
-    ['it', 'any'],
-    ['its', 'any'],
-    ['this', 'any'],
-    ['this one', 'any'],
-    ['selected', 'any'],
-    ['selected one', 'any'],
-    ['current one', 'any'],
-    ['this track', 'track'],
-    ['this channel', 'track'],
-    ['selected track', 'track'],
-    ['selected channel', 'track'],
-    ['current track', 'track'],
-    ['current channel', 'track'],
-]);
-const RESERVED_SELECTION = new RegExp(
-    `\\b(?:${[...SELECTION_PHRASES.keys()].toSorted((left, right) => right.length - left.length).join('|')})\\b`,
-    'giu'
-);
 const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
 const PROTECTION_VERB_WORD = new RegExp(String.raw`^${PROTECTION_VERB}$`, 'u');
 
@@ -104,8 +85,6 @@ function countLeadingVerbs(tokens: readonly Token[]): number {
     return firstOther === -1 ? tokens.length : firstOther;
 }
 
-const NUMERIC_POSITIONS = new RegExp(NUMERIC_TRACK_POSITION_SYNTAX.source, 'giu');
-
 const isBoundToken = (token: Token) => token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);
 /** A control word, or in a state prohibition a state verb a member states of its own owner ("or bypass Drums"). */
 const isMemberControl = (word: string, slot: Slot) =>
@@ -120,27 +99,23 @@ type MemberInput = {
 };
 
 /**
- * Whether a member of a negated state verb states only a numeric track position ("don't mute track 2", "or #2", "the
- * 2nd track"). The compiled-target authority's negated-action reading holds that position within its own sentence, so
- * the protection reader neither binds it nor reports it unresolved.
+ * Whether a member of a negated state verb states only a track position ("don't mute track 2", "or #2", "the 2nd
+ * track", "the second track"). The compiled-target authority's negated-action reading holds that position within its
+ * own sentence, so the protection reader neither binds it nor reports it unresolved.
  */
-function handsOffNumericPosition(input: MemberInput): boolean {
+function handsOffTrackPosition(input: MemberInput): boolean {
     const { phrase, slot, tokens } = input;
-    if (slot.stateVerb === null || tokens.some(isBoundToken) || !hasNumericTrackPositionSyntax(phrase)) {
+    if (slot.stateVerb === null || tokens.some(isBoundToken) || !statesTrackPosition(phrase)) {
         return false;
     }
-    const leftover =
-        phrase
-            .toLocaleLowerCase()
-            .replaceAll(NUMERIC_POSITIONS, ' ')
-            .match(/[\p{L}\p{N}]+/gu) ?? [];
+    const leftover = blankTrackPositions(phrase.toLocaleLowerCase()).match(/[\p{L}\p{N}]+/gu) ?? [];
     return leftover.every((word) => CONNECTIVE_WORDS.has(word) || KIND_NOUNS.has(word) || isMemberControl(word, slot));
 }
 
 /** What one member of a protection's list names: a position, a selection, a bound object, or an unbound object form. */
 function readMember(input: MemberInput): MemberReading {
     const { phrase, slot, possessive, objects } = input;
-    if (handsOffNumericPosition(input)) {
+    if (handsOffTrackPosition(input)) {
         return { kind: 'handed-off' };
     }
     const tokens = input.tokens.slice(countLeadingVerbs(input.tokens));

@@ -5112,6 +5112,49 @@ describe('a negated state verb protects only the state it names', () => {
     });
 });
 
+describe('a negated state verb ends once it names its owner by the selection or by position', () => {
+    const mute = (track: ProjectTrack) => trackItem('muteTrack', track, { muted: true });
+    const solo = (track: ProjectTrack) => trackItem('soloTrack', track, { soloed: true });
+    const keysSelected: ProjectContext = { ...mixContext, selectedTrackId: mixKeys.id };
+
+    it.each([
+        ["Don't mute this track, solo Drums.", mixDrums, solo(mixDrums)],
+        ["Don't mute it, arm Bass", mixBass, trackItem('armTrack', mixBass, { armed: true })],
+        ["Don't mute the selected track, mute Drums", mixDrums, mute(mixDrums)],
+    ])('admits the instruction after "%s" with Keys selected', (prompt, track, item) => {
+        const result = compileAndBridge(prompt, [item], [], keysSelected);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([track.id]);
+    });
+
+    it('refuses the selected Keys mute in "Don\'t mute this track, solo Drums."', () => {
+        const result = compileAndBridge("Don't mute this track, solo Drums.", [mute(mixKeys)], [], keysSelected);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it.each([
+        ["Don't mute the second track, mute Drums", mixDrums, mute(mixDrums)],
+        ["Mute Vocals and don't mute the second track.", mixVocals, mute(mixVocals)],
+        ["Don't mute the second track, mute Vocals.", mixVocals, mute(mixVocals)],
+        ["Don't mute the first track, solo Drums.", mixDrums, solo(mixDrums)],
+    ])('admits the instruction beside the position in "%s"', (prompt, track, item) => {
+        const result = compileMix(prompt, [item]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([track.id]);
+    });
+
+    it('refuses the Keys mute "Don\'t mute the second track, mute Drums" forbids', () => {
+        const result = compileMix("Don't mute the second track, mute Drums", [mute(mixKeys)]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+});
+
 describe('a whole name is stated only where the request writes it whole (#5351)', () => {
     it('grounds only Bass DI for "set Bass DI volume to 50%" beside Bass', () => {
         const { context, track } = namedTracksContext(['Bass', 'Bass DI']);

@@ -53,3 +53,16 @@ describe('getNamedReferenceSpans reads names as the shared finder does', () => {
         ]);
     });
 });
+
+describe('getNamedReferenceSpans gives a range to the name that states it most closely', () => {
+    const kick = { id: 'kick', name: 'Kick' };
+    const indexedKick = { id: 'k01', name: '01 Kick' };
+
+    it.each([
+        ['mute Kick', { start: 5, end: 9, id: kick.id }],
+        ['mute kick', { start: 5, end: 9, id: kick.id }],
+        ['mute 01 Kick', { start: 5, end: 12, id: indexedKick.id }],
+    ])('reads "%s" beside Kick and 01 Kick as %o', (text, expected) => {
+        expect(getNamedReferenceSpans(text, [kick, indexedKick])).toEqual([expected]);
+    });
+});

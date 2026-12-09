@@ -9931,6 +9931,8 @@ describe('a negated state verb protects only the state it names on a direct call
         ["set Vocals volume to 75% and don't bypass the Vocals EQ", 'the Vocals gain', true, vocalsGain],
         ["set Vocals volume to 75% and don't bypass the Vocals EQ", 'the Vocals EQ bypass', false, eqBypass],
         ["set Vocals volume to 75% and don't bypass Vocals", 'the Vocals EQ bypass', false, eqBypass],
+        ["Mute Vocals and don't mute track 2.", 'the Vocals mute', true, mute(vocals.id)],
+        ["Mute Vocals and don't mute the second track.", 'the Vocals mute', true, mute(vocals.id)],
     ])('"%s" with %s admitted: %s', (prompt, _label, admitted, call) => {
         const result = bridge([call], prompt);
 

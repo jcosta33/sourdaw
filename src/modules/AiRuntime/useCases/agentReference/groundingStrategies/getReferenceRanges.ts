@@ -1,4 +1,4 @@
-import { findAgentReferenceNameSpans } from '../findAgentReferenceNameSpans';
+import { findAgentReferenceNameSpans, type AgentReferenceNameSpan } from '../findAgentReferenceNameSpans';
 
 export type ReferenceRange = {
     end: number;
@@ -6,15 +6,20 @@ export type ReferenceRange = {
 };
 
 /**
- * Every range of the command that states the reference, read by the shared name finder admission reads
- * names with, so no path takes a name to be something admission does not.
+ * Every range of the command that states the reference, with how closely it states it, read by the shared name
+ * finder admission reads names with, so no path takes a name to be something admission does not.
  */
-export function getReferenceRanges(commandSource: string, reference: string): ReferenceRange[] {
-    const ranges: ReferenceRange[] = [];
-    for (const { start, end } of findAgentReferenceNameSpans(commandSource, reference, 'exact', [])) {
-        if (!ranges.some((range) => range.start === start && range.end === end)) {
-            ranges.push({ start, end });
+export function getReferenceSpans(commandSource: string, reference: string): AgentReferenceNameSpan[] {
+    const spans: AgentReferenceNameSpan[] = [];
+    for (const span of findAgentReferenceNameSpans(commandSource, reference, 'exact', [])) {
+        if (!spans.some((range) => range.start === span.start && range.end === span.end)) {
+            spans.push(span);
         }
     }
-    return ranges;
+    return spans;
+}
+
+/** Every range of the command that states the reference, as {@link getReferenceSpans} reads it. */
+export function getReferenceRanges(commandSource: string, reference: string): ReferenceRange[] {
+    return getReferenceSpans(commandSource, reference).map(({ start, end }) => ({ start, end }));
 }
