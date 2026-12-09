@@ -1,4 +1,5 @@
 import {
+    readDurableAudioBufferRevision,
     readPreparedOwner,
     requiresPromotionReconciliation,
     type PreparedAudioBufferMetadata,
@@ -945,9 +946,10 @@ export function createPreparedAudioBufferLifecycle(host: PreparedAudioBufferLife
                 } else if (
                     currentData !== undefined &&
                     currentMetadata !== undefined &&
-                    host.isValidSerializedBuffer(currentData) &&
-                    Number.isFinite(currentMetadata.lastAccessed) &&
-                    currentMetadata.sizeInBytes === currentData.sizeInBytes
+                    ((host.isValidSerializedBuffer(currentData) &&
+                        Number.isFinite(currentMetadata.lastAccessed) &&
+                        currentMetadata.sizeInBytes === currentData.sizeInBytes) ||
+                        readDurableAudioBufferRevision(currentData, currentMetadata) !== null)
                 ) {
                     const currentOwner = readPreparedOwner(currentMetadata);
                     if (currentOwner === null) {
