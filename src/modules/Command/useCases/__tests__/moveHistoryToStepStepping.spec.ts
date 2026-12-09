@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 
 import { AppActionConflictError } from '../../errors/AppActionExecutionError';
@@ -99,6 +100,7 @@ function conflictOn(...actionTypes: readonly string[]): void {
 
 describe('moveHistoryToStep never steps over a conflicted head (#2881)', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         mocks.undoStoreValue.value = { past: [], future: [] };
         mocks.executeAppAction.mockResolvedValue(undefined);

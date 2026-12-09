@@ -11,6 +11,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProductionBrief } from './ProductionBrief';
 
+export type ProjectClapAuxReturn = NonNullable<Extract<AppAction, { type: 'setClapAuxReturn' }>['payload']['route']>;
+
 /** MIDI's take-source wire value, read off a take-lane action because a model may not import `events/`. */
 type MidiTakeSourceSnapshot = NonNullable<
     Extract<
@@ -136,6 +138,7 @@ export type ProjectData = {
     timeSignatureMap?: ProjectTimeSignatureMap;
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
+    clapAuxReturn?: ProjectClapAuxReturn;
     /**
      * Durable half of ControlSurface's MIDI Learn state (the same projection
      * its CRDT slot persists): the learned controller mappings, without the

@@ -117,6 +117,13 @@ export type StripAutomationWritesInput = Readonly<{
     projectBeatToSeconds: (beat: number) => number;
     sampleRate: number;
     compensationDelaySec: number;
+    /**
+     * Frame clamp horizon (in seconds) forwarded to `scheduleTrackAutomation` for
+     * `segments`-bound streams. Omitted in offline renders (defaults to `durationSeconds`);
+     * set to `durationSeconds + compensationDelaySec` by live loop projection so delayed
+     * overhang segments survive past `durationSeconds` until the seam folder wraps them.
+     */
+    segmentFrameHorizonSeconds?: number;
     vcaMultiplier: number;
     slewTickSeconds: number;
     resolveLaneCeiling: (lane: Pick<AutomationLane, 'parameterId' | 'minValue' | 'maxValue' | 'clipId'>) => number;
@@ -278,6 +285,7 @@ export function projectStripAutomationWrites(input: StripAutomationWritesInput):
         projectBeatToSeconds,
         sampleRate,
         compensationDelaySec,
+        segmentFrameHorizonSeconds,
         vcaMultiplier,
         slewTickSeconds,
         resolveLaneCeiling,
@@ -325,6 +333,7 @@ export function projectStripAutomationWrites(input: StripAutomationWritesInput):
         projectBeatToSeconds,
         sampleRate,
         compensationDelaySec,
+        segmentFrameHorizonSeconds,
         clipBoundsById: clipBoundsById(track),
         vcaMultiplier,
         resolveLaneCeiling,

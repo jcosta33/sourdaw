@@ -101,6 +101,10 @@ const wasmStub = vi.hoisted(() => {
         get_right_ptr(): number {
             return RIGHT_PTR;
         }
+
+        free(): void {
+            this.phases.clear();
+        }
     }
 
     return { memory, GrandBouleInstanceStub };

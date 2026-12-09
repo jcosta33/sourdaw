@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
@@ -22,6 +23,10 @@ import { transportStore } from '#/modules/Transport/stores';
 
 import { handleRepairProjectData } from '../../handlers/project/handleRepairProjectData';
 import { repairProjectData } from '../repairProjectData';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -168,7 +173,6 @@ describe('repairProjectData while a MIDI take is recording', () => {
 
     afterEach(() => {
         agentProjectRepairStateStore.set(null);
-        agentProjectInspectionPort.setProvider(null);
         clearHandlerRegistry();
         clearUndoHistory();
         resetActionReplayAuthority();

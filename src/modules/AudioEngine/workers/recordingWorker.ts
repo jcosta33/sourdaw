@@ -6,10 +6,10 @@ import {
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
 } from '../models/RecordingRingProtocol';
-import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../models/RecordingWavLimits';
+import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../models/RecordingWavLimits';
 /**
  * Recording OPFS Worker — drains the SAB ring buffer to an OPFS temp file
- * during capture, then transfers the complete PCM Float32Array to the main
+ * during capture, then reports the finalized capture metadata to the main
  * thread on stop.
  *
  * Keeping OPFS writes on this background thread means the main thread sees
@@ -17,20 +17,16 @@ import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../models/RecordingWavLimits';
  *
  * Port protocol (self.onmessage):
  *   ← { type: 'init',  sab: SharedArrayBuffer, sampleRate: number,
- *       tempFile: string }   (OPFS entry name, minted by the main thread)
+ *       tempFile: string, channelCount?: 1 | 2 }   (OPFS entry name, minted by the main thread)
  *   → { type: 'ready' }
  *   ← { type: 'start' }
  *   ← { type: 'stop'  }
- *   → { type: 'wav',   buffer: ArrayBuffer,
- *       sampleZeroContextFrame: number | null, sampleRate: number } (transferable)
+ *   → { type: 'finalized', frameCount: number, channelCount: 1 | 2,
+ *       sampleZeroContextFrame: number | null, sampleRate: number }
  *   → { type: 'error', message: string }                            (on failure)
  *
  * Integrity policy: the main thread mints the temp file's name at session
- * creation and owns the entry's removal after settlement, on every path — a
- * terminated worker never resumes its in-flight removeEntry, so removal can
- * never be this worker's sole responsibility. Removing right after posting
- * the WAV stays as a fast path; if settlement removes it first, the redundant
- * removeEntry here merely reports a missing entry, which is ignored.
+ * creation and owns the entry through readback and retirement.
  */
 
 const POLL_MS = 50; // drain interval — plenty of margin ahead of worklet writes
@@ -41,10 +37,8 @@ const POLL_MS = 50; // drain interval — plenty of margin ahead of worklet writ
  * reservation (before init) sizes its estimates for that rate.
  */
 const DEFAULT_RECORDING_SAMPLE_RATE = 48_000;
+let workerChannelCount: 1 | 2 = 1;
 
-/** Canonical WAV/RIFF header size, in bytes. The PCM payload begins here so the
- *  header can be patched in place on stop without clobbering the first samples. */
-export const WAV_HEADER_BYTES = 44;
 export function canAppendWavSamples(currentSamples: number, appendedSamples: number): boolean {
     return (
         Number.isInteger(currentSamples) &&
@@ -56,21 +50,28 @@ export function canAppendWavSamples(currentSamples: number, appendedSamples: num
 }
 
 /**
- * Build a 44-byte WAV/RIFF header for mono 32-bit IEEE-float PCM.
- *
- * Pure: takes the final sample count and sample rate, returns the header bytes.
- * Exported so the byte layout is verifiable independently of OPFS I/O.
+ * Build a 44-byte WAV/RIFF header for interleaved 32-bit IEEE-float PCM.
+ * The count is scalar samples across all channels. The worker format is set
+ * once at init; callers testing the encoding can pass the channel count.
  */
-export function buildWavHeader(totalSamples: number, sampleRate: number): ArrayBuffer {
+export function buildWavHeader(
+    totalSamples: number,
+    sampleRate: number,
+    channelCount: 1 | 2 = workerChannelCount
+): ArrayBuffer {
     if (!Number.isInteger(totalSamples) || totalSamples < 0 || totalSamples > MAX_MONO_FLOAT32_RIFF_SAMPLES) {
-        throw new RangeError(`WAV sample count ${String(totalSamples)} is outside the mono float32 RIFF range`);
+        throw new RangeError(`WAV sample count ${String(totalSamples)} is outside the float32 RIFF range`);
     }
-    if (!isCaptureSampleRate(sampleRate)) {
+    if ((channelCount !== 1 && channelCount !== 2) || totalSamples % channelCount !== 0) {
+        throw new RangeError('WAV PCM must contain complete mono or stereo frames');
+    }
+    if (!isCaptureSampleRate(sampleRate, channelCount)) {
         throw new RangeError(`WAV sample rate ${String(sampleRate)} is invalid`);
     }
     const header = new ArrayBuffer(WAV_HEADER_BYTES);
     const view = new DataView(header);
-    const dataBytes = totalSamples * 4;
+    const dataBytes = totalSamples * Float32Array.BYTES_PER_ELEMENT;
+    const frameBytes = channelCount * Float32Array.BYTES_PER_ELEMENT;
 
     view.setUint32(0, 0x52494646, false); // "RIFF"
     view.setUint32(4, 36 + dataBytes, true);
@@ -78,10 +79,10 @@ export function buildWavHeader(totalSamples: number, sampleRate: number): ArrayB
     view.setUint32(12, 0x666d7420, false); // "fmt "
     view.setUint32(16, 16, true);
     view.setUint16(20, 3, true); // IEEE float
-    view.setUint16(22, 1, true); // Mono
+    view.setUint16(22, channelCount, true);
     view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 4, true);
-    view.setUint16(32, 4, true);
+    view.setUint32(28, sampleRate * frameBytes, true);
+    view.setUint16(32, frameBytes, true);
     view.setUint16(34, 32, true);
     view.setUint32(36, 0x64617461, false); // "data"
     view.setUint32(40, dataBytes, true);
@@ -204,11 +205,10 @@ let workerSampleRate = DEFAULT_RECORDING_SAMPLE_RATE;
 let sampleZeroContextFrame: number | null = null;
 let headerReserved = false;
 // Set when a ring overrun abandons the take: no further drains run and no
-// 'wav' is ever produced for the recording.
+// finalized receipt is ever produced for the recording.
 let takeAbandoned = false;
 
 let opfsWritable: FileSystemWritableFileStream | null = null;
-let opfsFileHandle: FileSystemFileHandle | null = null;
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let active = false;
@@ -216,16 +216,24 @@ let stopRequested = false;
 let initializationPromise: Promise<void> | null = null;
 let drainInFlight: Promise<DrainResult> | null = null;
 
-// OPFS entry name this session drains into — minted by the main thread,
-// delivered in `init`, and removed by the main thread after settlement.
-let tmpName = '';
-
-async function initWorker(sab: SharedArrayBuffer, sampleRate: number, tempFile: string): Promise<void> {
-    if (!isCaptureSampleRate(sampleRate)) {
+async function initWorker(
+    sab: SharedArrayBuffer,
+    sampleRate: number,
+    tempFile: string,
+    channelCount: 1 | 2
+): Promise<void> {
+    if (channelCount !== 1 && channelCount !== 2) {
+        throw new RangeError('Recording requires mono or stereo PCM');
+    }
+    if (!isCaptureSampleRate(sampleRate, channelCount)) {
         throw new RangeError(`Recording sample rate ${String(sampleRate)} is invalid`);
     }
     control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
     ring = new Float32Array(sab, RECORDING_RING_CONTROL_BYTES);
+    if (ring.length === 0 || ring.length % channelCount !== 0) {
+        throw new RangeError('Recording ring must hold complete PCM frames');
+    }
+    workerChannelCount = channelCount;
     localReadHead = 0;
     totalSamplesWritten = 0;
     headerReserved = false;
@@ -233,14 +241,23 @@ async function initWorker(sab: SharedArrayBuffer, sampleRate: number, tempFile: 
     stopRequested = false;
     workerSampleRate = sampleRate;
     sampleZeroContextFrame = null;
-    tmpName = tempFile;
 
     const root = await navigator.storage.getDirectory();
-    opfsFileHandle = await root.getFileHandle(tmpName, { create: true });
-    opfsWritable = await opfsFileHandle.createWritable();
+    const handle = await root.getFileHandle(tempFile, { create: true });
+    opfsWritable = await handle.createWritable();
 }
 
 type DrainResult = 'drained' | 'empty' | 'retry' | 'failed';
+
+function getPcmChunkError(chunkSamples: number, totalSamples: number, channelCount: 1 | 2): string | null {
+    if (chunkSamples % channelCount !== 0) {
+        return 'Recording ring contained an incomplete PCM frame; take abandoned';
+    }
+    if (!canAppendWavSamples(totalSamples, chunkSamples)) {
+        return `Recording exceeds the float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`;
+    }
+    return null;
+}
 
 async function drain(): Promise<DrainResult> {
     if (!ring || !control || !opfsWritable || takeAbandoned) {
@@ -287,10 +304,9 @@ async function drain(): Promise<DrainResult> {
     }
 
     const chunkSamples = chunk.byteLength / Float32Array.BYTES_PER_ELEMENT;
-    if (!canAppendWavSamples(totalSamplesWritten, chunkSamples)) {
-        abandonTake(
-            `Recording exceeds the mono float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`
-        );
+    const chunkError = getPcmChunkError(chunkSamples, totalSamplesWritten, workerChannelCount);
+    if (chunkError !== null) {
+        abandonTake(chunkError);
         return 'failed';
     }
     const nextTotalSamples = totalSamplesWritten + chunkSamples;
@@ -322,8 +338,7 @@ async function runDrain(): Promise<DrainResult> {
  * thread on the established error channel — it tears the session down on
  * 'error'. The main thread owns the abandoned take's temp file: it minted the
  * name, and this worker is terminated on 'error' before any removal here
- * could run. No 'wav' is ever produced, so overwritten history is never
- * presented as a recording.
+ * could run. Abandoned history is never finalized.
  */
 function abandonTake(message: string): void {
     if (takeAbandoned) {
@@ -388,83 +403,48 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
         );
     }
 
-    await opfsWritable?.close();
-    opfsWritable = null;
-
-    if (takeAbandoned) {
-        // The error was posted when the take was abandoned; never send a
-        // 'wav' for it. The main thread removes the temp file at settlement.
+    const writable = opfsWritable;
+    if (!writable) {
+        abandonTake('OPFS writable missing on stop');
         return;
     }
-
-    if (!opfsFileHandle) {
-        self.postMessage({ type: 'error', message: 'OPFS file handle missing on stop' });
-        return;
-    }
-
-    // Re-open the stream to patch the WAV header at the beginning. The 44-byte
-    // slot was reserved by the first drain (see `headerReserved`), so the PCM
-    // payload begins at byte WAV_HEADER_BYTES — patching position 0 here leaves
-    // every sample intact.
-    const patchStream = await opfsFileHandle.createWritable({ keepExistingData: true });
-    const header = buildWavHeader(totalSamplesWritten, workerSampleRate);
-
-    await patchStream.write({ type: 'write', position: 0, data: header });
-    await patchStream.close();
-
-    // Read back the full WAV file and transfer ownership to the main thread.
-    const file = await opfsFileHandle.getFile();
-    const arrayBuffer = await file.arrayBuffer();
 
     if (totalSamplesWritten > 0 && sampleZeroContextFrame === null) {
         abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
+    }
+    if (takeAbandoned) {
         return;
     }
 
-    self.postMessage(
-        {
-            type: 'wav',
-            buffer: arrayBuffer,
-            sampleZeroContextFrame,
-            sampleRate: workerSampleRate,
-        },
-        [arrayBuffer]
-    );
+    // Patch the reserved header in the original stream. Opening a preserving
+    // writer would copy all existing PCM into a second file.
+    const header = buildWavHeader(totalSamplesWritten, workerSampleRate);
+    await writable.write({ type: 'write', position: 0, data: header });
+    await writable.close();
+    opfsWritable = null;
 
-    await discardTempFile();
-}
-
-/**
- * Fast-path removal of this session's OPFS temp file right after the WAV was
- * posted. The main thread owns the removal after settlement, so a missing
- * entry (already removed there, or never created) is non-fatal.
- */
-async function discardTempFile(): Promise<void> {
-    if (!opfsFileHandle) {
-        return;
-    }
-    try {
-        const root = await navigator.storage.getDirectory();
-        await root.removeEntry(tmpName);
-    } catch {
-        // ignore
-    }
-    opfsFileHandle = null;
+    self.postMessage({
+        type: 'finalized',
+        frameCount: totalSamplesWritten / workerChannelCount,
+        channelCount: workerChannelCount,
+        sampleZeroContextFrame,
+        sampleRate: workerSampleRate,
+    });
 }
 
 type WorkerMessage =
-    | { type: 'init'; sab: SharedArrayBuffer; sampleRate: number; tempFile: string }
+    | { type: 'init'; sab: SharedArrayBuffer; sampleRate: number; tempFile: string; channelCount?: 1 | 2 }
     | { type: 'start' }
     | { type: 'stop'; expectedFinalSampleCount: number };
 
-function isCaptureSampleRate(value: number): boolean {
-    return Number.isInteger(value) && value > 0 && value <= 0x3fff_ffff;
+function isCaptureSampleRate(value: number, channelCount: 1 | 2): boolean {
+    return Number.isInteger(value) && value > 0 && value * channelCount * Float32Array.BYTES_PER_ELEMENT <= 0xffff_ffff;
 }
 
 self.onmessage = ({ data }: MessageEvent<WorkerMessage>): void => {
     switch (data.type) {
         case 'init':
-            initializationPromise = initWorker(data.sab, data.sampleRate, data.tempFile);
+            initializationPromise = initWorker(data.sab, data.sampleRate, data.tempFile, data.channelCount ?? 1);
             void initializationPromise
                 .then(() => {
                     if (!stopRequested) {
@@ -482,7 +462,11 @@ self.onmessage = ({ data }: MessageEvent<WorkerMessage>): void => {
             startPolling();
             break;
         case 'stop':
-            void stopWorker(data.expectedFinalSampleCount);
+            void stopWorker(data.expectedFinalSampleCount).catch((error: unknown) => {
+                abandonTake(
+                    `Recording storage finalization failed: ${error instanceof Error ? error.message : String(error)}`
+                );
+            });
             break;
     }
 };

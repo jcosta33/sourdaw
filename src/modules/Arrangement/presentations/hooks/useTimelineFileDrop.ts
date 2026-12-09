@@ -13,6 +13,7 @@ import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { isAudioFile } from '#/utils/audioFileExtensions';
 import { AI_RENDER_DRAG_MIME_TYPE, PLUGIN_DRAG_MIME_TYPE, SAMPLE_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { parseSampleDragTiming } from '#/utils/sampleDragTiming';
 
 import { createTrack } from '../../models/Track';
 import { trackStore } from '../../stores/trackStore';
@@ -96,8 +97,7 @@ function parseSample(raw: string): LibrarySamplePayload {
     const obj = asRecord(raw);
     let durationSeconds: number | undefined;
     if (obj.durationSeconds !== undefined) {
-        // Only a present-but-invalid duration is rejected; absence is allowed
-        // (the drop handler falls back to a default beat length).
+        // Older rows can omit duration; supplied metadata still has to be finite.
         durationSeconds = requireFiniteNumber(obj.durationSeconds, 'durationSeconds');
     }
     return {
@@ -107,6 +107,7 @@ function parseSample(raw: string): LibrarySamplePayload {
         libraryRootId: parseOptionalString(obj.libraryRootId, 'libraryRootId'),
         audioBufferId: parseOptionalString(obj.audioBufferId, 'audioBufferId'),
         durationSeconds,
+        timing: parseSampleDragTiming(obj.timing),
     };
 }
 

@@ -4,6 +4,7 @@ import { affectsTrack } from './affectsTrack';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
 import { listPrintedFieldRefs } from './listPrintedFieldRefs';
 import { listPrintedTakeLaneRefs } from './listPrintedTakeLaneRefs';
+import { listPrintedTrackRefs } from './listPrintedTrackRefs';
 import { listToasterPadOrderRefs } from './listToasterPadOrderRefs';
 import { type OfflineRenderProjectSource, type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { readPrintedAdjustmentLayer } from './readPrintedAdjustmentLayer';
@@ -99,10 +100,7 @@ export function selectSubgraphPrintInput({
             isTarget: track.id === targetTrackId,
             honoursMute: muteHonoringTrackIds.has(track.id),
         });
-        refs.push(track.id);
-        for (const [field, value] of Object.entries(printed).toSorted(([left], [right]) => left.localeCompare(right))) {
-            refs.push(field, value);
-        }
+        refs.push(track.id, ...listPrintedTrackRefs(printed));
     }
     const sourceTracks = tracks.filter((track) => track.id !== targetTrackId);
     const allTrackIds = (source.tracks?.tracks ?? []).map((track) => track.id);
@@ -142,7 +140,9 @@ export function selectSubgraphPrintInput({
             }
             return source.adjustmentLayers
                 .filter((layer) => affectsTrack(layer, track.id, allTrackIds))
-                .map((layer) => takePrinted(layer, listPrintedFieldRefs(readPrintedAdjustmentLayer(layer))));
+                .map((layer) =>
+                    takePrinted(layer, [track.id, ...listPrintedFieldRefs(readPrintedAdjustmentLayer(layer))])
+                );
         }),
         modulators: source.modulators
             .filter((modulator) => modulator.mappings.some((mapping) => memberIds.has(mapping.targetTrackId)))

@@ -14,9 +14,12 @@ vi.mock('#/modules/Transport/useCases', () => ({
     stopPlayback: vi.fn(),
     seekPlayhead: vi.fn(),
     setLoopRegion: vi.fn(),
+    panicAllNotes: vi.fn(),
+}));
+
+vi.mock('#/modules/SessionLauncher/useCases', () => ({
     stopAllSlots: vi.fn(),
     triggerPad: vi.fn(),
-    panicAllNotes: vi.fn(),
 }));
 
 vi.mock('../trackShortcuts/clearSolos', () => ({ clearSolos: vi.fn() }));

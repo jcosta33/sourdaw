@@ -43,6 +43,7 @@ const expectedByFlag = {
         'setTrackOutput',
         'addSidechainRoute',
         'removeSidechainRoute',
+        'setClapAuxReturn',
     ],
     project: [
         'setTempo',
@@ -99,6 +100,7 @@ const expectedByFlag = {
         'setTrackOutput',
         'addSidechainRoute',
         'removeSidechainRoute',
+        'setClapAuxReturn',
     ],
     noAudio: [
         'addMarker',

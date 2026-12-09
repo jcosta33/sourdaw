@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -34,6 +35,10 @@ import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/a
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { TrackContextMenu } from '../TrackContextMenu';
 import { TrackListView } from '../TrackListView';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * Creating a track or a clip from the menus must be undoable.
@@ -262,7 +267,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
-        soundsNativeNotes: () => false,
+        takesCarriedNativeNotes: () => false,
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         isDrumDevice: actual.isDrumDevice,

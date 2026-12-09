@@ -54,6 +54,9 @@ export type EngineTransportPosition = {
      * was taken after that batch reached the audio thread.
      */
     batchesApplied: number;
+    /** The native default input served a block for the installed monitor graph. */
+    inputMonitorReady?: boolean;
+    clapAuxReturnReadiness?: 'ready' | 'needs-latency-alignment' | 'activation-invalidated';
     tempo: number;
     timeSigNum: number;
     timeSigDenom: number;

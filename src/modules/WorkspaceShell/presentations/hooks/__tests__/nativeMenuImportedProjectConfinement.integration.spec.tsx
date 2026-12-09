@@ -5,6 +5,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     installNativePreparationWorker,
     settleNativePreparationWorkers,
@@ -26,6 +27,10 @@ import { nativeMenuImportPlatform as platform } from './helpers/nativeMenuImport
 
 import type { NotifyPayload, ConfirmPayload, PromptPayload } from '#/utils/Notification/notificationEventBus';
 import type { ApplicationMenuTemplateItem } from '../../../../../../electron/applicationMenu';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('electron', async () => {
     const { nativeMenuImportPlatform } = await import('./helpers/nativeMenuImportPlatform');

@@ -3,6 +3,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { isCanonicalProjectId } from '../../models/ProjectData';
 import { projectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { addToRecentProjects } from '../recentProjects/addToRecentProjects';
 
@@ -14,6 +15,12 @@ import { prepareProjectDirectoryRead } from './projectDirectoryRead';
 import { saveProjectBeforeReplacement } from './saveProject/saveProjectBeforeReplacement';
 
 const { beginProjectDirectorySelection, bindProjectDirectoryRoot } = projectDirectoryBinding;
+
+function notifyOpenProjectDirectoryError(): void {
+    if (!projectLoadFailureStore.value) {
+        notifyUser('Could not open the project folder.', 'error');
+    }
+}
 
 /** Open a saved project folder through the same validated CRDT authority path as Recent and boot. */
 export async function openProjectDirectoryFromPicker(): Promise<boolean> {
@@ -74,7 +81,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
             return false;
         }
         logger.error(new Error('Project folder could not be opened', { cause: error }));
-        notifyUser('Could not open the project folder.', 'error');
+        notifyOpenProjectDirectoryError();
         return false;
     }
 }

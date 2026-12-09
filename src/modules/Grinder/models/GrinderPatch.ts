@@ -400,7 +400,7 @@ export const DEFAULT_PATCH: GrinderPatch = {
 function cloneMic(mic: Partial<GrinderMic> | undefined, defaults: GrinderMic): GrinderMic {
     return {
         ...defaults,
-        ...(mic ?? {}),
+        ...mic,
     };
 }
 
@@ -409,7 +409,7 @@ function clonePedal(pedal: Partial<GrinderPedal>, index: number): GrinderPedal {
         id: pedal.id ?? `pedal-${index}`,
         type: pedal.type ?? 'overdrive',
         enabled: pedal.enabled ?? false,
-        params: { ...(pedal.params ?? {}) },
+        params: { ...pedal.params },
     };
 }
 
@@ -417,8 +417,8 @@ function cloneSnapshot(snapshot: Partial<GrinderSnapshot>, index: number): Grind
     return {
         id: snapshot.id ?? `snapshot-${index}`,
         name: snapshot.name ?? `Snapshot ${index + 1}`,
-        paramOverrides: { ...(snapshot.paramOverrides ?? {}) },
-        bypassStates: { ...(snapshot.bypassStates ?? {}) },
+        paramOverrides: { ...snapshot.paramOverrides },
+        bypassStates: { ...snapshot.bypassStates },
     };
 }
 

@@ -13,6 +13,7 @@ import {
 } from '../pruneRemoteBranches.ts';
 import {
     deleteRemoteBranch,
+    listLiveLedgerMeasurementBranches,
     parsePullRequestListing,
     queryBaseDependents,
     type BranchPullRequest,
@@ -211,6 +212,8 @@ type FakePortInput = {
     recordedMeasurementRevisions?: () => string[];
     baseBranchTip?: () => RemoteBranch;
     branchHoldsRevision?: (branch: RemoteBranch, revision: string) => boolean;
+    openPullRequestHeads?: () => { heads: string[]; complete: boolean };
+    liveLedgerMeasurementBranches?: () => string[];
 };
 function toListing(value: FakePullRequestsResult | undefined): PullRequestListing {
     if (value === undefined) {
@@ -254,6 +257,8 @@ function fakePort(input: FakePortInput): {
             input.branches.find((candidate) => candidate.name === 'main') ??
             input.branches[0] ?? { name: 'main', tip: 'tip-main' },
         branchHoldsRevision: (branch, revision) => input.branchHoldsRevision?.(branch, revision) ?? false,
+        openPullRequestHeads: () => input.openPullRequestHeads?.() ?? { heads: [], complete: true },
+        liveLedgerMeasurementBranches: () => input.liveLedgerMeasurementBranches?.() ?? [],
     };
     return { port, deleteCalls, pullRequestBatchSizes, branchTipCalls };
 }
@@ -731,6 +736,8 @@ describe('pruneRemoteBranches', () => {
             recordedMeasurementRevisions: () => [],
             baseBranchTip: () => branch('main', 'tip-main'),
             branchHoldsRevision: () => false,
+            openPullRequestHeads: () => expect.fail('no ledger-measurement branch is listed'),
+            liveLedgerMeasurementBranches: () => expect.fail('no ledger-measurement branch is listed'),
         };
         const { log, lines } = collectingLog();
         const code = pruneRemoteBranches(dryArgs(), port, log);
@@ -1302,6 +1309,210 @@ describe('runPruneRemoteBranchesCli launcher binding', () => {
     ])('refuses %s before authenticating', async (_label, env) => {
         await expect(runPruneRemoteBranchesCli(['--apply'], env)).rejects.toThrow(
             'branch:prune must run through the protected primary checkout launcher'
+        );
+    });
+});
+
+describe('ledger-measurement branches', () => {
+    const HEAD = 'b'.repeat(40);
+    const MOVED_HEAD = 'f'.repeat(40);
+    const MAIN = 'c'.repeat(40);
+    const OLD_MAIN = 'd'.repeat(40);
+    const CURRENT = `ledger-measurement/${HEAD}/${MAIN}`;
+    const OLD = `ledger-measurement/${HEAD}/${OLD_MAIN}`;
+
+    function ledgerPort(input: {
+        branches: RemoteBranch[];
+        openHeads?: string[];
+        openComplete?: boolean;
+        live?: string[][];
+    }) {
+        const liveReads = input.live?.slice() ?? [[]];
+        const queried: string[][] = [];
+        const fake = fakePort({
+            branches: [branch('main', MAIN), ...input.branches],
+            pullRequestsFor: (names) => {
+                queried.push(names);
+                return new Map();
+            },
+            openPullRequestHeads: () => ({ heads: input.openHeads ?? [HEAD], complete: input.openComplete ?? true }),
+            liveLedgerMeasurementBranches: () => (liveReads.length > 1 ? liveReads.shift() : liveReads[0]) ?? [],
+        });
+        return { ...fake, queried };
+    }
+
+    it('deletes the branch of a head whose pull request closed unmerged', () => {
+        const { port, deleteCalls } = ledgerPort({ branches: [branch(CURRENT, MAIN)], openHeads: [] });
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+
+        expect(deleteCalls).toEqual([CURRENT]);
+        expect(lines).toContain(`stale ${CURRENT}: head ${HEAD} is the head of no open pull request`);
+    });
+
+    it('deletes the branch of a head its pull request moved past', () => {
+        const { port, deleteCalls } = ledgerPort({ branches: [branch(CURRENT, MAIN)], openHeads: [MOVED_HEAD] });
+
+        expect(pruneRemoteBranches(applyArgs(), port, collectingLog().log)).toBe(0);
+
+        expect(deleteCalls).toEqual([CURRENT]);
+    });
+
+    it('deletes the branch of an open head measured on a main that is no longer current', () => {
+        const { port, deleteCalls } = ledgerPort({ branches: [branch(OLD, OLD_MAIN), branch(CURRENT, MAIN)] });
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+
+        expect(deleteCalls).toEqual([OLD]);
+        expect(lines).toContain(`stale ${OLD}: main ${OLD_MAIN} is not current main ${MAIN}`);
+        expect(lines).toContain(`kept ${CURRENT}: ledger measurement still current or running`);
+    });
+
+    it('keeps a stale branch whose run is queued or in progress', () => {
+        const { port, deleteCalls } = ledgerPort({
+            branches: [branch(OLD, OLD_MAIN)],
+            openHeads: [],
+            live: [[OLD]],
+        });
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(dryArgs(), port, log)).toBe(0);
+
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain(`kept ${OLD}: ledger measurement still current or running`);
+        expect(lines.some((line) => line.startsWith(`stale ${OLD}`))).toBe(false);
+    });
+
+    it('keeps a stale branch whose run started between the plan and the delete', () => {
+        const { port, deleteCalls } = ledgerPort({ branches: [branch(OLD, OLD_MAIN)], live: [[], [OLD]] });
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain(`kept ${OLD}: a ledger measurement started at re-check`);
+    });
+
+    it('keeps every measurement branch when open pull requests are not fully listed', () => {
+        const { port, deleteCalls } = ledgerPort({
+            branches: [branch(OLD, OLD_MAIN)],
+            openHeads: [],
+            openComplete: false,
+        });
+
+        expect(pruneRemoteBranches(applyArgs(), port, collectingLog().log)).toBe(0);
+
+        expect(deleteCalls).toEqual([]);
+    });
+
+    it('keeps every measurement branch when a live listing stops short of its total', () => {
+        const { port, deleteCalls } = ledgerPort({ branches: [branch(OLD, OLD_MAIN)], openHeads: [] });
+        port.liveLedgerMeasurementBranches = () =>
+            listLiveLedgerMeasurementBranches(
+                () => JSON.stringify([{ total_count: 1001, workflow_runs: [] }]),
+                'ledger-measurement.yml'
+            );
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain('kept 1 ledger-measurement branches: open pull requests or live runs not fully listed');
+    });
+
+    it('keeps every measurement branch when live runs cannot be listed', () => {
+        const { port, deleteCalls } = ledgerPort({ branches: [branch(OLD, OLD_MAIN)], openHeads: [] });
+        port.liveLedgerMeasurementBranches = () => {
+            throw new Error('HTTP 502');
+        };
+
+        expect(pruneRemoteBranches(applyArgs(), port, collectingLog().log)).toBe(0);
+
+        expect(deleteCalls).toEqual([]);
+    });
+
+    it('deletes nothing on a dry run', () => {
+        const { port, deleteCalls } = ledgerPort({ branches: [branch(OLD, OLD_MAIN)], openHeads: [] });
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(dryArgs(), port, log)).toBe(0);
+
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain('dry run: 1 stale ledger-measurement branches would be deleted');
+    });
+
+    it.each([
+        ['a name with a non-commit segment', `ledger-measurement/${HEAD}/notes`],
+        ['a short head', `ledger-measurement/${HEAD.slice(1)}/${OLD_MAIN}`],
+        ['a nested name', `ledger-measurement/${HEAD}/${OLD_MAIN}/x`],
+        ['another prefix', `ledger-measurements/${HEAD}/${OLD_MAIN}`],
+    ])('never applies the rule to %s outside the family', (_label, name) => {
+        const { port, deleteCalls, queried } = ledgerPort({ branches: [branch(name, OLD_MAIN)], openHeads: [] });
+
+        expect(pruneRemoteBranches(applyArgs(), port, collectingLog().log)).toBe(0);
+
+        expect(deleteCalls).toEqual([]);
+        expect(queried.flat()).toContain(name);
+    });
+});
+
+describe('live ledger-measurement run listing', () => {
+    it('reads every not-yet-completed status of the measurement workflow and returns their branches', () => {
+        const paths: string[] = [];
+        const branches = listLiveLedgerMeasurementBranches((args) => {
+            const path = args.at(-1) ?? '';
+            paths.push(path);
+            const status = /status=([a-z_]+)/u.exec(path)?.[1] ?? '';
+            return JSON.stringify([
+                { total_count: 1, workflow_runs: [{ head_branch: `ledger-measurement/${status}` }] },
+            ]);
+        }, 'ledger-measurement.yml');
+
+        expect(paths).toEqual(
+            ['requested', 'pending', 'waiting', 'queued', 'in_progress'].map(
+                (status) =>
+                    `repos/${REQUIRED_REPOSITORY}/actions/workflows/ledger-measurement.yml/runs?status=${status}&per_page=100`
+            )
+        );
+        expect(branches).toContain('ledger-measurement/queued');
+        expect(branches).toContain('ledger-measurement/in_progress');
+    });
+
+    it('refuses a listing it cannot read', () => {
+        expect(() => listLiveLedgerMeasurementBranches(() => JSON.stringify({}), 'ledger-measurement.yml')).toThrow(
+            'invalid requested ledger measurement run listing'
+        );
+    });
+
+    it.each<[string, unknown, string]>([
+        [
+            'stops short of its total, as at GitHub’s result cap',
+            [{ total_count: 1001, workflow_runs: [{ head_branch: 'ledger-measurement/a' }] }],
+            'requested ledger measurement run listing is incomplete: 1 of 1001 run(s) read',
+        ],
+        [
+            'changes its total between pages',
+            [
+                { total_count: 2, workflow_runs: [{ head_branch: 'ledger-measurement/a' }] },
+                { total_count: 3, workflow_runs: [{ head_branch: 'ledger-measurement/b' }] },
+            ],
+            'requested ledger measurement run listing changed while it was read',
+        ],
+        [
+            'carries no total',
+            [{ workflow_runs: [{ head_branch: 'ledger-measurement/a' }] }],
+            'invalid requested ledger measurement run listing',
+        ],
+        [
+            'holds a run that names no branch',
+            [{ total_count: 1, workflow_runs: [{ head_branch: null }] }],
+            'invalid requested ledger measurement run listing: a run names no branch',
+        ],
+    ])('refuses a live listing that %s', (_label, pages, message) => {
+        expect(() => listLiveLedgerMeasurementBranches(() => JSON.stringify(pages), 'ledger-measurement.yml')).toThrow(
+            message
         );
     });
 });

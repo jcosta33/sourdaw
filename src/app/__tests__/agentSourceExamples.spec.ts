@@ -22,7 +22,7 @@ const REPOSITORY_ROOT = resolve(fileURLToPath(import.meta.url), '../../../..');
  */
 const SOURCE_EXAMPLES_CORPUS_PATH = 'evidence/agent-campaign/corpora/source-examples.json';
 
-type SourceExampleDisposition = 'recovered' | 'deferred' | 'unrecovered';
+type SourceExampleDisposition = 'recovered' | 'adopted' | 'withdrawn' | 'deferred' | 'unrecovered';
 
 type SourceExample = {
     id: string;
@@ -31,6 +31,8 @@ type SourceExample = {
     actionTypes: readonly string[];
     risk: readonly string[];
     reason?: string;
+    prompt?: string;
+    decision?: { issue: number; date: string };
     capability?: string;
 };
 
@@ -39,6 +41,9 @@ type SourceExamplesCorpus = { schemaVersion: number; examples: readonly SourceEx
 const corpus = JSON.parse(
     readFileSync(resolve(REPOSITORY_ROOT, SOURCE_EXAMPLES_CORPUS_PATH), 'utf8')
 ) as SourceExamplesCorpus;
+const executableExamples = corpus.examples.filter(
+    (example) => example.disposition === 'recovered' || example.disposition === 'adopted'
+);
 
 const EXPECTED_IDS = [
     'EX-01',
@@ -60,9 +65,9 @@ const EXPECTED_IDS = [
     'MF-06',
 ];
 
-const EXPECTED_UNRECOVERED_IDS = ['EX-09', 'MF-02', 'MF-04', 'MF-05'];
+const OWNER_DECISION = { issue: 7521, date: '2026-12-05' };
 
-const UNRECOVERED_REASON = 'no source definition found in the repository, artifacts or tracker';
+const DRUM_BUS_WORKFLOW_SPEC = 'src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts';
 
 const DEFERRED_RECONSTRUCTION_CAPABILITY = 'agent.project.reconstruct';
 const RECONSTRUCTION_BOUNDARY_SPEC = 'src/modules/AiRuntime/useCases/__tests__/agentReconstructionBoundary.spec.ts';
@@ -75,17 +80,15 @@ describe('agent source examples corpus (AC-056)', () => {
     it('binds exactly the seventeen source example ids, once each', () => {
         const ids = corpus.examples.map((example) => example.id);
 
+        expect(corpus.schemaVersion).toBe(2);
         expect(ids).toEqual(EXPECTED_IDS);
         expect(new Set(ids).size).toBe(EXPECTED_IDS.length);
     });
 
-    it('points every recovered example at a spec that still names its bound action types', () => {
-        for (const example of corpus.examples) {
-            if (example.disposition !== 'recovered') {
-                continue;
-            }
+    it('points every executable example at a spec that still names its bound action types', () => {
+        for (const example of executableExamples) {
             if (example.spec === null) {
-                throw new Error(`${example.id}: a recovered example must carry a spec path`);
+                throw new Error(`${example.id}: an executable example must carry a spec path`);
             }
             const absolute = resolve(REPOSITORY_ROOT, example.spec);
             expect(existsSync(absolute), `${example.id}: ${example.spec} does not exist`).toBe(true);
@@ -100,14 +103,11 @@ describe('agent source examples corpus (AC-056)', () => {
         }
     });
 
-    it('binds every recovered action type to a registered executable command at its descriptor risk', () => {
+    it('binds every executable example action to a registered command at its descriptor risk', () => {
         const ledger = getAgentCommandLedger();
         const registeredOperationIds = new Set(ledger.entries.map((entry) => entry.operationId));
 
-        for (const example of corpus.examples) {
-            if (example.disposition !== 'recovered') {
-                continue;
-            }
+        for (const example of executableExamples) {
             expect(example.actionTypes.length, `${example.id}: carries no action types`).toBeGreaterThan(0);
             expect(example.risk.length, `${example.id}: risk list does not match its action types`).toBe(
                 example.actionTypes.length
@@ -125,31 +125,56 @@ describe('agent source examples corpus (AC-056)', () => {
         }
     });
 
-    // A recovered example is something a provider can plan today, so every command it binds is one the
-    // provider tool list offers; a command kept executable only for stored batches would not count.
-    it('binds every recovered example only to commands a provider is offered', () => {
+    it('binds every executable example only to commands a provider is offered', () => {
         const offered = new Set<string>(getExecutableAppActionToolSchemas().map((schema) => schema.function.name));
 
-        for (const example of corpus.examples) {
-            if (example.disposition !== 'recovered') {
-                continue;
-            }
+        for (const example of executableExamples) {
             for (const actionType of example.actionTypes) {
                 expect(offered.has(actionType), `${example.id}: ${actionType} is not offered to providers`).toBe(true);
             }
         }
     });
 
-    it('marks exactly the four unrecovered examples, each carrying the unrecoverable reason', () => {
-        const unrecovered = corpus.examples.filter((example) => example.disposition === 'unrecovered');
+    it('binds the two owner-adopted requirements to distinct scenario cases', () => {
+        const adopted = corpus.examples.filter((example) => example.disposition === 'adopted');
+        expect(adopted).toMatchObject([
+            {
+                id: 'MF-02',
+                prompt: 'Create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB',
+                spec: DRUM_BUS_WORKFLOW_SPEC,
+                actionTypes: ['createBus', 'addDevice', 'addSend'],
+                decision: OWNER_DECISION,
+            },
+            {
+                id: 'MF-04',
+                prompt: 'Lower the parallel-compression bus by 1.5 dB',
+                spec: DRUM_BUS_WORKFLOW_SPEC,
+                actionTypes: ['setTrackGain'],
+                decision: OWNER_DECISION,
+            },
+        ]);
+        const source = specSource(DRUM_BUS_WORKFLOW_SPEC);
+        for (const example of adopted) {
+            if (example.prompt === undefined) {
+                throw new Error(`${example.id}: an adopted example must carry its prompt`);
+            }
+            expect(source).toContain(`it('${example.id} ${example.prompt}'`);
+        }
+    });
 
-        expect(unrecovered.map((example) => example.id)).toEqual(EXPECTED_UNRECOVERED_IDS);
-        for (const example of unrecovered) {
+    it('retains the two withdrawn IDs and records the owner decision with no bound evidence', () => {
+        const withdrawn = corpus.examples.filter((example) => example.disposition === 'withdrawn');
+        expect(withdrawn.map((example) => example.id)).toEqual(['EX-09', 'MF-05']);
+        for (const example of withdrawn) {
             expect(example.spec).toBeNull();
             expect(example.actionTypes).toEqual([]);
             expect(example.risk).toEqual([]);
-            expect(example.reason).toBe(UNRECOVERED_REASON);
+            expect(example.reason).toBe(
+                'The owner withdrew the example from the release requirements because its original request could not be recovered.'
+            );
+            expect(example.decision).toEqual(OWNER_DECISION);
         }
+        expect(corpus.examples.filter((example) => example.disposition === 'unrecovered')).toEqual([]);
     });
 });
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { processYeastMidi } from '#/modules/Yeast/useCases';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
@@ -324,7 +325,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     unwireSidechainRoute: vi.fn(),
     wireSidechainRoute: vi.fn(),
     startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
     getAudioContext: () => audioContextStub,
     getCurrentTime: () => ctxTime.now,
@@ -700,6 +701,7 @@ async function reproduceSeamStall(
 }
 
 beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
     vi.clearAllMocks();
     vi.mocked(processYeastMidi).mockImplementation(async (block) => [...block.events]);
     sourceStartClockAdvance.armed = false;

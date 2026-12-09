@@ -11,6 +11,7 @@ import type {
     TrackChannelStrip,
 } from '../../models/AudioEngineState';
 import type { BuiltinLufsMeterReading } from '../../models/BuiltinLufsMeterReader';
+import type { RuntimeGrinderPresetInput } from '../../models/RuntimeGrinderPreset';
 import type { RuntimeGraphMutation, RuntimeGraphRevision } from './createRuntimeGraphRevision';
 
 type DeviceAddition = Readonly<{
@@ -43,6 +44,7 @@ export type StripDeviceOperations = {
     removeDeviceFromStrip(trackId: string, deviceId: string): void;
     updateDeviceParam(trackId: string, deviceId: string, paramId: string, value: number): void;
     updateDevicePatch(trackId: string, deviceId: string, patch: Record<string, unknown>): void;
+    applyGrinderPreset(trackId: string, deviceId: string, input: RuntimeGrinderPresetInput): Promise<void>;
     scheduleDeviceParam(write: ScheduledDeviceParam): void;
     scheduleDeviceKeyOn(key: ScheduledDeviceKey): void;
     scheduleDeviceKeyOff(key: ScheduledDeviceKey): void;
@@ -176,14 +178,12 @@ function syncKneadState(
 export function createStripDeviceOperations(ports: StripDeviceOperationsPorts): StripDeviceOperations {
     const { isFallback, trackNodes } = ports;
     /** Runs a live-only write against the track's strip, if it has one. */
-    function onLiveTrack(trackId: string, write: (trackNode: TrackNode) => void): void {
+    function onLiveTrack<TResult>(trackId: string, write: (trackNode: TrackNode) => TResult): TResult | undefined {
         if (isFallback()) {
-            return;
+            return undefined;
         }
         const trackNode = trackNodes.get(trackId);
-        if (trackNode) {
-            write(trackNode);
-        }
+        return trackNode ? write(trackNode) : undefined;
     }
 
     return {
@@ -193,6 +193,9 @@ export function createStripDeviceOperations(ports: StripDeviceOperationsPorts): 
             onLiveTrack(trackId, (node) => node.updateParam(deviceId, paramId, value)),
         updateDevicePatch: (trackId, deviceId, patch) =>
             onLiveTrack(trackId, (node) => node.updatePatch(deviceId, patch)),
+        applyGrinderPreset: async (trackId, deviceId, input) => {
+            await onLiveTrack(trackId, (node) => node.applyGrinderPreset(deviceId, input));
+        },
         scheduleDeviceParam: ({ trackId, deviceId, paramId, value, time }) =>
             onLiveTrack(trackId, (node) => node.scheduleParam(deviceId, paramId, value, time)),
         scheduleDeviceKeyOn: ({ trackId, deviceId, pitch, velocity, time }) =>

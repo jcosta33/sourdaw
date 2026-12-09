@@ -375,11 +375,6 @@
       "count": 1
     }
   },
-  "src/modules/Crust/presentations/views/CrustPanel.tsx": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "src/modules/ElasticAudio/presentations/views/ElasticEditorPanel.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
@@ -571,11 +566,6 @@
   },
   "src/modules/Proof/presentations/views/ProofPanel.tsx": {
     "no-void": {
-      "count": 1
-    }
-  },
-  "src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx": {
-    "@eslint-react/no-array-index-key": {
       "count": 1
     }
   },

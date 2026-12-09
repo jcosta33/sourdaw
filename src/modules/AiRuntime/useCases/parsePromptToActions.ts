@@ -42,6 +42,7 @@ import { type StemImportPromptScope } from '../models/StemImportCapability';
 import { type ThreadContext } from '../models/ThreadContext';
 import {
     isWorkflowCapabilityId,
+    type LocalWorkflowGrounding,
     WORKFLOW_ACTION_TOOL_NAMES,
     WORKFLOW_CAPABILITY_TOOL_NAME,
     WORKFLOW_METRIC_CAPABILITY_IDS,
@@ -121,6 +122,7 @@ import { isBriefWritingRequest } from './isBriefWritingRequest';
 import { type ContinuedFigure } from './lastCommitContinuation/lastCommitOutcome';
 import {
     generateToolPlanningOutcome,
+    type HostedTurnRequest,
     type ProviderAttemptAdmission,
     type ProviderAttemptAdmissionResult,
 } from './llmOrchestration/inference';
@@ -441,16 +443,18 @@ function classifyProviderDecline(
 ): PlanningOutcome {
     const { kind, reason, questions } = decline;
     if (kind === 'clarify') {
-        return questions.length === 0
-            ? { kind: 'denied', reason: 'Provider asked for clarification without a question.' }
-            : { kind: 'clarify', reason, questions };
+        if (questions.length === 0) {
+            return { kind: 'denied', reason: 'Provider asked for clarification without a question.' };
+        }
+        return { kind: 'clarify', reason, questions };
     }
     const searchedCommandIndex = receipts.some(
         (receipt) => receipt.toolName === AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME && receipt.status === 'success'
     );
-    return searchedCommandIndex
-        ? { kind: 'unsupported', reason, searchedIntents: [...searchedIntents] }
-        : { kind: 'denied', reason: 'Provider declined as unsupported without searching the command index.' };
+    if (!searchedCommandIndex) {
+        return { kind: 'denied', reason: 'Provider declined as unsupported without searching the command index.' };
+    }
+    return { kind: 'unsupported', reason, searchedIntents: [...searchedIntents] };
 }
 
 /**
@@ -464,9 +468,10 @@ function classifyPlannedIntentResult(result: IntentResult): PlanningOutcome {
     if (result.actions.length > 0) {
         return { kind: 'proposal' };
     }
-    return result.rejectionReason === undefined
-        ? { kind: 'no-match' }
-        : { kind: 'denied', reason: result.rejectionReason };
+    if (result.rejectionReason === undefined) {
+        return { kind: 'no-match' };
+    }
+    return { kind: 'denied', reason: result.rejectionReason };
 }
 
 /** The fields that say what the request was admitted to mean; `authorityId` is identity, not meaning. */
@@ -1489,8 +1494,38 @@ const planPromptIntent = inject({ logger })(
                         if (!planningContext.authorityComplete) {
                             throw new Error('Provider planning cannot continue with incomplete relevant authority.');
                         }
+                        const systemPrompt = getPlanningSystemPrompt(phase);
+                        // A hosted turn repeats the run's first message, with receipts as earlier turns.
+                        // The local backend instead reads the receipts restated in its prompt.
+                        const hostedTurn: HostedTurnRequest = {
+                            firstUserMessage: initialPlanningContext.message,
+                            history,
+                            budgetNote,
+                            transientOnsetsDiscovered,
+                            localReceiptContextComplete:
+                                receiptContext === null ||
+                                receiptContext.length <= AGENT_CONTEXT_RECEIPT_EVIDENCE_MAX_CHARACTERS,
+                        };
+                        if (readonly) {
+                            hostedTurn.maxOutputTokens = READONLY_ANSWER_MAX_OUTPUT_TOKENS;
+                        }
+                        if (!readonly && phase === 'planning') {
+                            // General planning can return a correctable receipt for a schema-invalid call.
+                            hostedTurn.answersSchemaInvalidCalls = true;
+                        }
+                        // Measured deltas in the thread context are figures, which the
+                        // hosted request declares as the evidence category it admits.
+                        if (initialPlanningContext.hostedThreadCarriesMeasurement) {
+                            hostedTurn.messageDataCategories = REMOTE_EVIDENCE_AGENT_DATA_CATEGORIES;
+                        }
+                        const localWorkflowGrounding: LocalWorkflowGrounding = {
+                            keptCapabilityIds: planningContext.localWorkflowCapabilityIds,
+                        };
+                        if (admittedWorkflow !== undefined) {
+                            localWorkflowGrounding.admittedCapabilityId = admittedWorkflow.capabilityId;
+                        }
                         const turn = await generateToolPlanningOutcome(
-                            getPlanningSystemPrompt(phase),
+                            systemPrompt,
                             planningContext.message,
                             phaseSchemas,
                             signal,
@@ -1499,36 +1534,9 @@ const planPromptIntent = inject({ logger })(
                             streamIdentity,
                             onProviderAttempt,
                             directive,
-                            // A hosted turn repeats the run's first message unchanged and carries the
-                            // receipts as its own earlier turns; only a local backend reads the text
-                            // form above, which restates them inside the prompt.
-                            {
-                                ...(readonly ? { maxOutputTokens: READONLY_ANSWER_MAX_OUTPUT_TOKENS } : {}),
-                                // General planning answers a call off its schema with a correctable receipt;
-                                // a narrower profile or phase keeps refusing it with its turn, below.
-                                ...(readonly || phase !== 'planning'
-                                    ? {}
-                                    : { answersSchemaInvalidCalls: true as const }),
-                                firstUserMessage: initialPlanningContext.message,
-                                history,
-                                budgetNote,
-                                transientOnsetsDiscovered,
-                                localReceiptContextComplete:
-                                    receiptContext === null ||
-                                    receiptContext.length <= AGENT_CONTEXT_RECEIPT_EVIDENCE_MAX_CHARACTERS,
-                                // Measured deltas in the thread context are figures, which the
-                                // hosted request declares as the evidence category it admits.
-                                ...(initialPlanningContext.hostedThreadCarriesMeasurement
-                                    ? { messageDataCategories: REMOTE_EVIDENCE_AGENT_DATA_CATEGORIES }
-                                    : {}),
-                            },
+                            hostedTurn,
                             planningContext.localMessage,
-                            {
-                                keptCapabilityIds: planningContext.localWorkflowCapabilityIds,
-                                ...(admittedWorkflow === undefined
-                                    ? {}
-                                    : { admittedCapabilityId: admittedWorkflow.capabilityId }),
-                            }
+                            localWorkflowGrounding
                         );
                         // Admit the complete turn before the loop can dispatch even its first safe read.
                         if (turn.status === 'complete' && (readonly || phase !== 'planning')) {

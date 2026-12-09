@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     AutomergeStorageWriteConflictError,
@@ -54,6 +55,10 @@ import { applyFermenterRuntimeParam } from '../../../useCases/applyFermenterRunt
 import { setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { selectFermenterOscillatorEngine } from '../../../useCases/selectFermenterOscillatorEngine';
 import { FermenterPanel } from '../FermenterPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const audio = vi.hoisted(() => ({ updateDeviceParam: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({

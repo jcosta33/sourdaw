@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
@@ -62,6 +63,7 @@ function deviceIds(trackId = 'audio-1'): string[] {
 
 describe('executeRemoveDeviceAction', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');

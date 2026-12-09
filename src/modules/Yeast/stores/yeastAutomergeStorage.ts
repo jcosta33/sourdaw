@@ -145,7 +145,7 @@ function encodeRack(processors: readonly YeastProcessorInfo[]): RackCrdtState {
                         order: index,
                         // Empty `params` is CRDT presence, not a musician-facing value:
                         // later peers must insert into this map, not assign the field.
-                        value: { ...cloned, params: { ...(cloned.params ?? {}) } },
+                        value: { ...cloned, params: { ...cloned.params } },
                     },
                 ];
             })

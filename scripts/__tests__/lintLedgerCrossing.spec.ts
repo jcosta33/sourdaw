@@ -14,8 +14,11 @@ import {
     TRANSITIVE_BOUNDARY_BASELINE_FILES,
     lintLedgerCrossingPaths,
     lintLedgerCrossingRefusal,
+    lintLedgerCrossingSinceMeasuredMainPaths,
     readLintLedgerCrossing,
+    readLintLedgerCrossingSinceMeasuredMain,
     type GitCapture,
+    type LedgerMeasurementStanding,
     type LedgerTree,
     type LedgerTrees,
 } from '../lintLedgerCrossing.ts';
@@ -415,22 +418,152 @@ describe('lint ledger crossing decision', () => {
         ).toEqual(['src/a.ts', 'src/z.ts']);
     });
 
-    it('names the merge base, a bounded path list, and the remedy', () => {
+    const H = 'b'.repeat(40);
+    const M = 'a'.repeat(40);
+    const URL = 'https://github.com/jcosta33/sourdaw/actions/runs/7001';
+    const dispatched: LedgerMeasurementStanding = { kind: 'dispatched', url: undefined, head: H, main: M };
+
+    it('names a bounded path list and nothing for an empty crossing', () => {
         const paths = Array.from({ length: 12 }, (_, index) => `src/f${String(index).padStart(2, '0')}.ts`);
-        const message = lintLedgerCrossingRefusal(7, { mergeBase: 'abc123', paths });
-        expect(message).toContain('PR #7');
-        expect(message).toContain('lint-ledger-bound files since merge base abc123');
-        expect(message).toContain('src/f09.ts and 2 more');
+        const message = lintLedgerCrossingRefusal(7, { main: M, mergeBase: 'abc123', paths }, dispatched);
+        expect(message).toContain('PR #7 crosses lint-ledger-bound paths src/f00.ts');
+        expect(message).toContain('src/f09.ts and 2 more;');
         expect(message).not.toContain('src/f10.ts');
-        expect(message).toContain('merge current main into the lane and publish');
-        expect(lintLedgerCrossingRefusal(7, { mergeBase: 'abc123', paths: [] })).toBeUndefined();
+        expect(lintLedgerCrossingRefusal(7, { main: M, mergeBase: 'abc123', paths: [] }, dispatched)).toBeUndefined();
     });
 
-    it('names a single crossing path in the singular without a remainder', () => {
-        expect(lintLedgerCrossingRefusal(7, { mergeBase: 'abc123', paths: ['src/a.ts'] })).toBe(
-            'PR #7 and main both changed lint-ledger-bound file since merge base abc123: src/a.ts; ' +
-                'merge current main into the lane and publish so a fresh Gate measures the combination'
+    it.each<[string, LedgerMeasurementStanding, string]>([
+        [
+            'a queued run',
+            { kind: 'pending', url: URL, head: H, main: M, status: 'queued' },
+            `ledger measurement ${URL} for head ${H} on main ${M} is queued; rerun deliver after it completes`,
+        ],
+        [
+            'a run in progress',
+            { kind: 'pending', url: URL, head: H, main: M, status: 'in_progress' },
+            `ledger measurement ${URL} for head ${H} on main ${M} is in_progress; rerun deliver after it completes`,
+        ],
+        [
+            'a dispatch with its URL',
+            { kind: 'dispatched', url: URL, head: H, main: M },
+            `ledger measurement ${URL} for head ${H} on main ${M} is dispatched; rerun deliver after it completes`,
+        ],
+        [
+            'a dispatch without a URL, naming the workflow',
+            dispatched,
+            `ledger measurement .github/workflows/ledger-measurement.yml for head ${H} on main ${M} is dispatched; ` +
+                'rerun deliver after it completes',
+        ],
+        [
+            'a measured pair that failed',
+            { kind: 'refused', url: URL, head: H, main: M, reason: 'concluded failure' },
+            `ledger measurement ${URL} for head ${H} on main ${M} concluded failure, and deliver never re-dispatches ` +
+                'a measured pair; merge current main into the lane and publish so a fresh Gate measures the combination',
+        ],
+    ])('names the measurement route for %s', (_label, standing, route) => {
+        expect(lintLedgerCrossingRefusal(7, { main: M, mergeBase: 'abc123', paths: ['src/a.ts'] }, standing)).toBe(
+            `PR #7 crosses lint-ledger-bound paths src/a.ts; ${route}`
         );
+    });
+});
+
+describe('lint ledger crossing since a measured main', () => {
+    const before = { 'src/a.ts': { 'no-void': { count: 1 } } };
+    const SUPPRESSED = JSON.stringify(before);
+    const REACH = '.dependency-cruiser-known-violations-reachability.json';
+    const reachRow = JSON.stringify([
+        {
+            type: 'reachability-causal',
+            from: 'src/components/P.tsx',
+            to: 'src/m.ts',
+            rule: { severity: 'error', name: 'r' },
+        },
+    ]);
+
+    it('is empty when main changed nothing the pull request touched since the measured main', () => {
+        const tree = { [SUP]: SUPPRESSED };
+        expect(
+            lintLedgerCrossingSinceMeasuredMainPaths(['src/other.ts'], ['src/a.ts'], {
+                base: tree,
+                measuredMain: tree,
+                main: tree,
+                head: tree,
+            })
+        ).toEqual({ paths: [], transitiveBaselineChanged: false });
+    });
+
+    it('ignores what main crossed before the measured main, which the measurement combined', () => {
+        const base = { [SUP]: '{}' };
+        const measured = { [SUP]: SUPPRESSED };
+        expect(
+            lintLedgerCrossingSinceMeasuredMainPaths([], ['src/a.ts'], {
+                base,
+                measuredMain: measured,
+                main: measured,
+                head: base,
+            }).paths
+        ).toEqual([]);
+        expect(lintLedgerCrossingPaths(['src/a.ts'], ['src/a.ts'], { base, main: measured, head: base })).toEqual([
+            'src/a.ts',
+        ]);
+    });
+
+    it('crosses a bound file main edited after the measured main', () => {
+        const tree = { [SUP]: SUPPRESSED };
+        expect(
+            lintLedgerCrossingSinceMeasuredMainPaths(['src/a.ts'], ['src/a.ts'], {
+                base: tree,
+                measuredMain: tree,
+                main: tree,
+                head: tree,
+            }).paths
+        ).toEqual(['src/a.ts']);
+    });
+
+    it('crosses a ledger entry main rebound after the measured main', () => {
+        const measured = { [SUP]: SUPPRESSED };
+        const main = { [SUP]: JSON.stringify({ 'src/a.ts': { 'no-void': { count: 2 } } }) };
+        expect(
+            lintLedgerCrossingSinceMeasuredMainPaths([SUP], ['src/a.ts'], {
+                base: measured,
+                measuredMain: measured,
+                main,
+                head: measured,
+            }).paths
+        ).toEqual(['src/a.ts']);
+    });
+
+    it('binds a path only the measured main names', () => {
+        const none = { [SUP]: '{}' };
+        const measured = { [SUP]: SUPPRESSED };
+        expect(
+            lintLedgerCrossingSinceMeasuredMainPaths(['src/a.ts', SUP], ['src/a.ts'], {
+                base: none,
+                measuredMain: measured,
+                main: none,
+                head: none,
+            }).paths
+        ).toEqual(['src/a.ts']);
+    });
+
+    it('reports a reachability baseline change between the measured main and main', () => {
+        const measured = { [REACH]: reachRow };
+        expect(
+            lintLedgerCrossingSinceMeasuredMainPaths([REACH], [], {
+                base: measured,
+                measuredMain: measured,
+                main: { [REACH]: '[]' },
+                head: measured,
+            }).transitiveBaselineChanged
+        ).toBe(true);
+        expect(
+            lintLedgerCrossingSinceMeasuredMainPaths([], [], {
+                base: { [REACH]: '[]' },
+                measuredMain: measured,
+                main: measured,
+                head: measured,
+            }).transitiveBaselineChanged
+        ).toBe(false);
     });
 });
 
@@ -586,9 +719,10 @@ describe('transitive reachability baseline crossing', () => {
     });
 
     it('names why in the refusal only when main changed the reachability baseline', () => {
-        const plain = { mergeBase: 'abc', paths: ['src/a.ts'] };
-        expect(lintLedgerCrossingRefusal(7, plain)).not.toContain('reachability');
-        expect(lintLedgerCrossingRefusal(7, { ...plain, transitiveBaselineChangedOnMain: true })).toContain(
+        const plain = { main: 'm', mergeBase: 'abc', paths: ['src/a.ts'] };
+        const standing = { kind: 'dispatched', url: undefined, head: 'h', main: 'm' } as const;
+        expect(lintLedgerCrossingRefusal(7, plain, standing)).not.toContain('reachability');
+        expect(lintLedgerCrossingRefusal(7, { ...plain, transitiveBaselineChangedOnMain: true }, standing)).toContain(
             'main changed the reachability baseline'
         );
     });
@@ -668,6 +802,7 @@ describe('lint ledger crossing over a real repository', () => {
         git(['merge', '--quiet', '--no-edit', 'main']);
 
         expect(readLintLedgerCrossing(git, 'main', 'b')).toEqual({
+            main: git(['rev-parse', 'main']).trim(),
             mergeBase: git(['rev-parse', 'main']).trim(),
             paths: [],
         });
@@ -771,7 +906,47 @@ describe('lint ledger crossing over a real repository', () => {
 
         const crossing = readLintLedgerCrossing(git, 'main', 'b');
         expect(crossing.paths).toEqual(['p.ts']);
-        expect(lintLedgerCrossingRefusal(6740, crossing)).toContain('lint-ledger-bound file since merge base');
+        expect(
+            lintLedgerCrossingRefusal(6740, crossing, { kind: 'dispatched', url: undefined, head: 'h', main: 'm' })
+        ).toContain('PR #6740 crosses lint-ledger-bound paths p.ts;');
+    });
+
+    it('reads what main crossed since a measured ancestor, and refuses a measured main that is not one', () => {
+        const { git, write } = scratchRepository();
+        write('eslint-suppressions.json', suppressions(1));
+        write('a.ts', 'void one;\n');
+        write('b.ts', 'one;\n');
+        git(['add', '.']);
+        git(['commit', '--quiet', '-m', 'base']);
+        git(['switch', '--quiet', '-c', 'pr']);
+        write('a.ts', 'void one;\npr;\n');
+        git(['commit', '--quiet', '-am', 'pr edits a.ts']);
+        git(['switch', '--quiet', 'main']);
+        write('eslint-suppressions.json', suppressions(2));
+        write('a.ts', 'void one;\nvoid two;\n');
+        git(['commit', '--quiet', '-am', 'main crosses a.ts']);
+        const measured = git(['rev-parse', 'HEAD']).trim();
+        write('b.ts', 'two;\n');
+        git(['commit', '--quiet', '-am', 'main edits an unbound file']);
+        const quiet = git(['rev-parse', 'HEAD']).trim();
+        write('a.ts', 'void one;\nvoid two;\nmain;\n');
+        git(['commit', '--quiet', '-am', 'main edits a.ts again']);
+        const crossed = git(['rev-parse', 'HEAD']).trim();
+        git(['switch', '--quiet', 'pr']);
+        const head = git(['rev-parse', 'HEAD']).trim();
+
+        expect(readLintLedgerCrossing(git, quiet, head).paths).toEqual(['a.ts']);
+        expect(readLintLedgerCrossingSinceMeasuredMain(git, measured, quiet, head)).toEqual({
+            ancestor: true,
+            paths: [],
+            transitiveBaselineChanged: false,
+        });
+        expect(readLintLedgerCrossingSinceMeasuredMain(git, measured, crossed, head).paths).toEqual(['a.ts']);
+        expect(readLintLedgerCrossingSinceMeasuredMain(git, head, quiet, head).ancestor).toBe(false);
+        expect(readLintLedgerCrossingSinceMeasuredMain(git, '0'.repeat(40), quiet, head).ancestor).toBe(false);
+        // A symbolic name for the measured ancestor is refused too: only a full commit id is a measured main.
+        expect(git(['rev-parse', 'main~2']).trim()).toBe(measured);
+        expect(readLintLedgerCrossingSinceMeasuredMain(git, 'main~2', quiet, head).ancestor).toBe(false);
     });
 
     it('reads a binding that only the merge base holds', () => {

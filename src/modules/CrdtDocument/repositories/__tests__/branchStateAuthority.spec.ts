@@ -168,57 +168,88 @@ describe('branchStateAuthority', () => {
             });
         });
 
-        it('takes over the branch list from a session this instance observed at boot', async () => {
-            const owner = await beginForeignSession(5, branchList(feature));
-            const observer = await bootBranchStateInstance();
-            expect(observer.outcome).toBe('foreign-session-live');
-
-            const superseded = await observer.authority.commit({ expectedRevision: 6, next: branchList(guest) });
-
-            expect(superseded).toEqual({ status: 'committed', revision: 7 });
-            expect(readStoredEnvelope()).toEqual({
+        it('refuses a local commit while a foreign session holds its lifetime lock', async () => {
+            const backup = branchList(feature);
+            const other = await bootAt(5, backup);
+            const handle = await beginOwnSession(other);
+            const projected = branchList(feature, guest);
+            await expect(other.authority.projectSession(handle, projected)).resolves.toEqual({
+                status: 'committed',
+                revision: 7,
+            });
+            const foreignEnvelope = {
                 version: 1,
                 revision: 7,
-                current: branchList(guest),
+                current: projected,
+                session: { owner: handle.owner, backup, baseRevision: 6, sequence: 1 },
+                reset: null,
+            };
+
+            const observer = await bootBranchStateInstance();
+            expect(observer.outcome).toBe('foreign-session-live');
+            expect(observer.authority.captureRevision()).toBe(7);
+
+            const refused = await observer.authority.commit({ expectedRevision: 7, next: branchList(hotfix) });
+
+            expect(refused).toEqual({ status: 'refused', reason: 'session-active' });
+            expect(readStoredEnvelope()).toEqual(foreignEnvelope);
+            expect(observer.store.value).toEqual(projected);
+
+            // Once the live foreign session ends cleanly, its pre-session backup
+            // is restored and local writes in the observing tab can proceed
+            // against the fresh revision.
+            await expect(other.authority.endSession(handle)).resolves.toBe('restored');
+            expect(readStoredEnvelope()).toEqual({
+                version: 1,
+                revision: 8,
+                current: backup,
                 session: null,
                 reset: null,
             });
 
-            // The licence was that one observed record and is spent: an
-            // identical session record appearing afterwards is protected again.
-            writeStoredEnvelope({
+            const stale = await observer.authority.commit({ expectedRevision: 7, next: branchList(hotfix) });
+            expect(stale).toEqual({ status: 'refused', reason: 'conflict' });
+            expect(observer.authority.captureRevision()).toBe(8);
+            expect(observer.store.value).toEqual(backup);
+
+            const committed = await observer.authority.commit({ expectedRevision: 8, next: branchList(hotfix) });
+            expect(committed).toEqual({ status: 'committed', revision: 9 });
+            expect(readStoredEnvelope()).toEqual({
                 version: 1,
-                revision: 8,
-                current: branchList(guest),
-                session: { owner, backup: branchList(feature), baseRevision: 6, sequence: 0 },
+                revision: 9,
+                current: branchList(hotfix),
+                session: null,
                 reset: null,
             });
-
-            const refused = await observer.authority.commit({ expectedRevision: 8, next: branchList(hotfix) });
-
-            expect(refused).toEqual({ status: 'refused', reason: 'session-active' });
         });
 
-        it('refuses a takeover whose observed revision the session has since moved past', async () => {
+        it('reports conflict when a live foreign session advances, and still refuses a retry against the new revision', async () => {
             const session = await beginForeignSession(5, branchList(feature));
             const observer = await bootBranchStateInstance();
+            expect(observer.outcome).toBe('foreign-session-live');
             const projected = branchList(feature, guest);
-            writeStoredEnvelope({
+            const advanced = {
                 version: 1,
                 revision: 7,
                 current: projected,
                 session: { owner: session, backup: branchList(feature), baseRevision: 6, sequence: 1 },
                 reset: null,
-            });
+            };
+            writeStoredEnvelope(advanced);
 
-            const refused = await observer.authority.commit({ expectedRevision: 6, next: branchList(hotfix) });
+            const conflict = await observer.authority.commit({ expectedRevision: 6, next: branchList(hotfix) });
 
-            expect(refused).toEqual({ status: 'refused', reason: 'conflict' });
+            expect(conflict).toEqual({ status: 'refused', reason: 'conflict' });
             expect(observer.store.value).toEqual(projected);
-            expect(readStoredEnvelope()?.revision).toBe(7);
+            expect(observer.authority.captureRevision()).toBe(7);
+
+            const refused = await observer.authority.commit({ expectedRevision: 7, next: branchList(hotfix) });
+
+            expect(refused).toEqual({ status: 'refused', reason: 'session-active' });
+            expect(readStoredEnvelope()).toEqual(advanced);
         });
 
-        it('refuses a takeover of a different session than the one it observed', async () => {
+        it('refuses a local commit when a different foreign session owns the durable list', async () => {
             await beginForeignSession(5, branchList(feature));
             const observer = await bootBranchStateInstance();
             // The observed session ended and a new one began in its place.
@@ -234,6 +265,39 @@ describe('branchStateAuthority', () => {
 
             expect(refused).toEqual({ status: 'refused', reason: 'session-active' });
             expect(readStoredEnvelope()?.session?.owner).toBe('o2');
+        });
+
+        it('refuses a local commit over an abandoned session whose boot restore failed so the next boot can restore its backup', async () => {
+            const backup = branchList(feature);
+            const projected = branchList(feature, guest);
+            const pending = {
+                version: 1,
+                revision: 7,
+                current: projected,
+                session: { owner: 'crashed-owner', backup, baseRevision: 6, sequence: 1 },
+                reset: null,
+            };
+            writeStoredEnvelope(pending);
+            const restoreWrites = blockEveryDurableWrite();
+
+            const observer = await bootBranchStateInstance();
+            expect(observer.outcome).toBe('storage-unavailable');
+            restoreWrites();
+
+            const refused = await observer.authority.commit({ expectedRevision: 7, next: branchList(hotfix) });
+
+            expect(refused).toEqual({ status: 'refused', reason: 'session-active' });
+            expect(readStoredEnvelope()).toEqual(pending);
+
+            const recovered = await bootBranchStateInstance();
+            expect(recovered.outcome).toBe('restored');
+            expect(readStoredEnvelope()).toEqual({
+                version: 1,
+                revision: 8,
+                current: backup,
+                session: null,
+                reset: null,
+            });
         });
 
         it("keeps its own session's record when the session's instance writes locally", async () => {

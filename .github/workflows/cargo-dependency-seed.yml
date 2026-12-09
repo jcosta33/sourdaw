@@ -156,3 +156,36 @@ jobs:
       # --exact keeps each skip matching only that one test.
       - name: Test the native crate
         run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
+
+  native-windows-crate:
+    name: Seed Windows native dependencies
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the pinned Rust toolchain
+        run: rustup show
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # Match validation's native-windows-crate job ID and per-job key: this
+      # archive holds the native crate's graph, which the `native-windows`
+      # job's audio-crate archive lacks.
+      - name: Cache Cargo dependencies
+        id: cargo-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
+
+      - name: Lint the native crate
+        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
+
+      - name: Test the native crate
+        run: cargo test --package sourdaw-native --features napi-addon

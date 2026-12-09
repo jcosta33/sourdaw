@@ -2,6 +2,8 @@ import { getObjectId } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -132,6 +134,8 @@ async function queueSelection(change: (transaction: object) => void): Promise<vo
 
 describe('Crust factory preset history on the mounted panel', () => {
     beforeEach(async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         updateDeviceParameters.mockReset();
         clearUndoHistory();
         sessionStorage.removeItem('sourdaw-undo-session');
@@ -204,13 +208,15 @@ describe('Crust factory preset history on the mounted panel', () => {
         clearUndoHistory();
         sessionStorage.removeItem('sourdaw-undo-session');
     });
-    it('loads Punchy Bus as one replayable edit while retaining focus, tier, and sparse project state', async () => {
+    it('loads Punchy Bus as one replayable edit while retaining focus, section, and sparse project state', async () => {
         render(<CrustPanel deviceId="a" />);
         await act(() => executeUserAppAction({ type: 'renameTrack', payload: { trackId: 'track', name: 'Drums' } }));
         const before = structuredClone(rawTrack());
         expect(before.devices[0]!.parameterValues).not.toHaveProperty('attackAuto');
-        const tier = screen.getByRole('group', { name: 'Effect control detail' });
-        expect(within(tier).getByRole('button', { name: 'shape' })).toHaveAttribute('aria-pressed', 'true');
+        const section = screen.getByRole('combobox', { name: 'Crust section' });
+        expect(section).toHaveValue('Limiter');
+        fireEvent.change(section, { target: { value: 'Routing' } });
+        expect(section).toHaveValue('Routing');
         const ceiling = screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' });
         expect(ceiling).toHaveValue(-1.5);
         const trigger = openPreset();
@@ -222,7 +228,10 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(screen.queryByRole('listbox', { name: 'Crust presets' })).not.toBeInTheDocument();
         openPreset();
         fireEvent.click(screen.getByRole('option', { name: /Punchy Bus/ }));
-        await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(2));
+        await waitFor(() => {
+            expect(undoHistoryStore.value?.past).toHaveLength(2);
+            expect(trigger).toHaveFocus();
+        });
         const after = structuredClone(rawTrack());
         expect(ceiling).toHaveValue(-0.3);
         expect(trigger).toHaveTextContent('Punchy Bus');
@@ -230,7 +239,7 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(after.devices[0]!.deviceState).toEqual(before.devices[0]!.deviceState);
         expect(after.devices[1]).toEqual(before.devices[1]);
         expect(trackStore.value?.tracks[0]).toEqual(after);
-        expect(within(tier).getByRole('button', { name: 'shape' })).toHaveAttribute('aria-pressed', 'true');
+        expect(section).toHaveValue('Routing');
         expect(undoHistoryStore.value?.past).toMatchObject([
             { action: { type: 'renameTrack' } },
             {
@@ -252,7 +261,7 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(trackStore.value?.tracks[0]).toEqual(after);
         expect(ceiling).toHaveValue(-0.3);
         expect(trigger).toHaveTextContent('Punchy Bus');
-        expect(within(tier).getByRole('button', { name: 'shape' })).toHaveAttribute('aria-pressed', 'true');
+        expect(section).toHaveValue('Routing');
         expectEngine(PUNCHY);
         await act(() => undo());
         await act(() => undo());

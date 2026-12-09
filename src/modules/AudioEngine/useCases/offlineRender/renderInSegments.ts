@@ -1,4 +1,5 @@
 import { createExportError } from '../../errors/ExportError';
+import { prepareOfflineFaustNotes } from '../../repositories/offlineScheduler/prepareOfflineFaustNotes';
 
 import {
     NO_PROGRESS_POLL_MS,
@@ -149,7 +150,28 @@ function closeAbandonedContext(offlineCtx: MaybeClosableOfflineContext): void {
  * implementation refuses all fall back to a plain unsegmented render rather
  * than failing or truncating the audio.
  */
-export function renderInSegments({
+export function renderInSegments(input: RenderInSegmentsInput): Promise<AudioBuffer> {
+    const { offlineCtx, cancelSource = EXPORT_CANCEL_SOURCE } = input;
+    const prepared = prepareOfflineFaustNotes(offlineCtx, cancelSource);
+    if (!prepared) {
+        return renderPreparedContext(input);
+    }
+    if (prepared === 'already-claimed') {
+        return Promise.reject(createExportError('Faust offline context was already claimed for rendering'));
+    }
+    return prepared.then(
+        () => renderPreparedContext(input),
+        (error: unknown) => {
+            closeAbandonedContext(offlineCtx);
+            if (cancelSource.isCancelled()) {
+                throw cancelSource.createCancelError();
+            }
+            throw createOfflineRuntimeFailureError(error);
+        }
+    );
+}
+
+function renderPreparedContext({
     offlineCtx,
     durationSeconds,
     timeoutMs,

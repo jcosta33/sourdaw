@@ -818,6 +818,62 @@ describe('renderOfflineWithNativeEngine — a loaded hosted plugin (#4592, #6777
         ]);
     });
 
+    it('prints a mixed rack in saved order with the Delay and Bitcrusher controls', async () => {
+        const frames = 480;
+        const { transport, commands } = capturingTransport(frames);
+        const result = await renderOneTrack({
+            transport,
+            frames,
+            devices: [
+                {
+                    id: 'delay',
+                    name: 'Delay',
+                    type: 'builtin-delay',
+                    bypassed: false,
+                    parameterValues: {
+                        'delay-time': 137.5,
+                        'delay-feedback': 0.4,
+                        'delay-lowcut': 300,
+                        'delay-highcut': 9000,
+                        'delay-mix': 0.6,
+                    },
+                },
+                hostedReverb,
+                {
+                    id: 'crush',
+                    name: 'Bitcrusher',
+                    type: 'builtin-bitcrusher',
+                    bypassed: false,
+                    parameterValues: { 'crush-bits': 5, 'crush-rate': 3.25, 'crush-mix': 0.7 },
+                },
+            ],
+            hostedPluginRuntime: loadedEffect,
+        });
+
+        expect(result.outcome).toBe('rendered');
+        const strip = commands.find(
+            (command): command is Extract<NativeGraphWireCommand, { kind: 'create-track-strip' }> =>
+                command.kind === 'create-track-strip' && command.trackId === 'audio-1'
+        );
+        expect(strip?.devices).toEqual([
+            {
+                id: 'delay',
+                name: 'Delay',
+                type: 'builtin-delay',
+                bypassed: false,
+                parameterValues: { time_ms: 137.5, feedback: 0.4, lowcut_hz: 300, highcut_hz: 9000, mix: 0.6 },
+            },
+            hostedReverb,
+            {
+                id: 'crush',
+                name: 'Bitcrusher',
+                type: 'builtin-bitcrusher',
+                bypassed: false,
+                parameterValues: { bits: 5, rate: 3.25, mix: 0.7 },
+            },
+        ]);
+    });
+
     it('stamps the hosted parameter ride on that device at its frames, held to the plugin’s own law', async () => {
         const frames = 48_000;
         const { transport, commands } = capturingTransport(frames);

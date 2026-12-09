@@ -4,6 +4,7 @@ import {
     createAutomergeStorage,
     getCurrentAutomergeStorageMutationOwner,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
 import { valuesEqual } from '#/utils/structuralEquality';
 
@@ -949,17 +950,21 @@ function encode_track_for_crdt(track: Track): Track {
  * filled legacy value never lands in the document on an unrelated write. See
  * `StoredDeviceParameterMigration`.
  */
-function encode_tracks_for_crdt(tracks: Track[]): Track[] {
+export function encodeTracksForCrdt(tracks: Track[]): Track[] {
     const encoded = tracks.map(encode_track_for_crdt);
     return encoded.every((track, index) => track === tracks[index]) ? tracks : encoded;
 }
+
+export const trackCrdtEntityIdentity: CrdtEntityIdentityByField = {
+    sends: (row) => (typeof row.busId === 'string' && row.busId.length > 0 ? row.busId : null),
+};
 
 export const trackStore = createStore<TrackStoreState>({
     storage: createAutomergeStorage<TrackStoreState, readonly TempoAudioSourceWriteIntent[]>(
         DOC_PREFIX_ROOT,
         'tracks',
         {
-            toCrdt: ({ tracks }) => ({ tracks: encode_tracks_for_crdt(tracks) }),
+            toCrdt: ({ tracks }) => ({ tracks: encodeTracksForCrdt(tracks) }),
             fromCrdt: sanitize_track_store_state_from_crdt,
             isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) => nextValue.tracks === currentValue.tracks,
             preserveLocalRuntimeStateOnRecompute: true,
@@ -993,9 +998,7 @@ export const trackStore = createStore<TrackStoreState>({
             // collection here without one: a send is identified by the bus it
             // feeds, and naming that lets two peers adjust sends to different buses
             // on the same track without overwriting each other.
-            crdtEntityIdentity: {
-                sends: (row) => (typeof row.busId === 'string' && row.busId.length > 0 ? row.busId : null),
-            },
+            crdtEntityIdentity: trackCrdtEntityIdentity,
             // Audit CC-2 — projection default for a document without this slot, so
             // hydrate never writes the previous project's cache back into truth.
             hydrateMissing: () => defaultTrackState,

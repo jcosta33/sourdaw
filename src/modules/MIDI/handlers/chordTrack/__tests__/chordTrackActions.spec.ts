@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
@@ -24,6 +25,7 @@ const mutationCases = [
 
 describe('chord-track action authority', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
         registerHandlerMap(getChordTrackHandlers());

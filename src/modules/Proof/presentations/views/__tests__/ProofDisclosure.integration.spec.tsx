@@ -2,6 +2,8 @@ import { getObjectId } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -187,6 +189,8 @@ function beginMasterCeilingPreview(): HTMLElement {
 
 describe('Proof cumulative disclosure in project truth', () => {
     beforeEach(async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         configureAutomergeStoragePort(null);
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => {} });
         const transition = runProjectLoadTransaction();

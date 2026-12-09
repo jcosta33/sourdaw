@@ -1,5 +1,7 @@
 import { loopStationStore } from '../../stores/loopStationStore';
 
+import { stopLoopSlotAudio } from './stopLoopSlotAudio';
+
 export function undoLastLayer(slotId: string): void {
     const state = loopStationStore.value;
     if (!state) {
@@ -12,11 +14,12 @@ export function undoLastLayer(slotId: string): void {
                 return state1;
             }
             const layers = state1.layers.slice(0, -1);
-            return {
-                ...state1,
-                layers,
-                state: layers.length === 0 ? ('empty' as const) : state1.state,
-            };
+            if (layers.length > 0) {
+                return { ...state1, layers };
+            }
+            stopLoopSlotAudio(slotId, true);
+            const { audioBufferId: _bufferId, ...metadata } = state1;
+            return { ...metadata, layers, state: 'empty' as const };
         }),
     });
 }

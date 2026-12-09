@@ -30,6 +30,8 @@ const mocks = vi.hoisted(() => ({
     notifyUser: vi.fn(),
     context: { setSinkId: undefined as SinkIdSetter | string | undefined } satisfies FakeAudioContext,
     setSinkId: vi.fn<SinkIdSetter>(),
+    beginCueOutputSwitch: vi.fn().mockReturnValue(true),
+    endCueOutputSwitch: vi.fn(),
     hasLiveNativeGraphSession: { current: false },
     audibleNativeCarrier: { current: false },
     programmeCarrier: false,
@@ -44,6 +46,8 @@ vi.mock('#/infra/logger/appLogger', () => ({
 vi.mock('#/modules/AudioEngine/repositories/createWebAudioEngine', () => ({
     audioEngine: {
         context: mocks.context,
+        beginCueOutputSwitch: mocks.beginCueOutputSwitch,
+        endCueOutputSwitch: mocks.endCueOutputSwitch,
     },
 }));
 
@@ -101,6 +105,8 @@ describe('setOutputDevice', () => {
 
         await sinkChangeStarted.promise;
         expect(mocks.setSinkId).toHaveBeenCalledWith('B');
+        expect(mocks.beginCueOutputSwitch).toHaveBeenCalledOnce();
+        expect(mocks.endCueOutputSwitch).not.toHaveBeenCalled();
         expect(audioDeviceStore.value).toEqual({ selectedOutputId: 'A', selectedInputId: 'input-A' });
 
         setInputDevice('input-B');
@@ -108,7 +114,16 @@ describe('setOutputDevice', () => {
         await request;
 
         expect(audioDeviceStore.value).toEqual({ selectedOutputId: 'B', selectedInputId: 'input-B' });
+        expect(mocks.endCueOutputSwitch).toHaveBeenCalledOnce();
         expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('does not switch devices if Cue edges could not be retired', async () => {
+        mocks.beginCueOutputSwitch.mockReturnValueOnce(false);
+        await setOutputDevice('B');
+        expect(mocks.setSinkId).not.toHaveBeenCalled();
+        expect(audioDeviceStore.value).toEqual({ selectedOutputId: 'A', selectedInputId: 'input-A' });
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Unable to set output device.', 'error');
     });
 
     it('retains the applied output and notifies the user when the sink rejects', async () => {
@@ -117,6 +132,7 @@ describe('setOutputDevice', () => {
         await setOutputDevice('B');
 
         expect(audioDeviceStore.value).toEqual({ selectedOutputId: 'A', selectedInputId: 'input-A' });
+        expect(mocks.endCueOutputSwitch).toHaveBeenCalledOnce();
         expect(mocks.logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to set output device'));
         expect(mocks.notifyUser).toHaveBeenCalledWith('Unable to set output device.', 'error');
     });
@@ -239,6 +255,8 @@ describe('setOutputDevice while the native carrier is audible (#3643)', () => {
         mocks.audibleNativeCarrier.current = false;
         await setOutputDevice('B');
         expect(mocks.setSinkId).toHaveBeenCalledWith('B');
+        expect(mocks.beginCueOutputSwitch).toHaveBeenCalledOnce();
+        expect(mocks.endCueOutputSwitch).toHaveBeenCalledOnce();
         expect(audioDeviceStore.value).toEqual({ selectedOutputId: 'B', selectedInputId: 'input-A' });
 
         // And with no session at all, the pre-existing behaviour stands.

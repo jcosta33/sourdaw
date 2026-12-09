@@ -21,7 +21,7 @@ export type RecordingResult =
               | 'flush-timeout'
               | 'empty-wav'
               | 'invalid-capture-metadata'
-              | 'decode-failed';
+              | 'pcm-read-failed';
       };
 
 export type RecordingTerminalCallback = (result: RecordingResult) => void;
@@ -35,9 +35,8 @@ export type RecordingSession = {
     captureSampleRate: number;
     status: 'starting' | 'recording' | 'stopping';
     onTerminal: RecordingTerminalCallback | null;
-    decodePending: boolean;
     stopFlushTimer: ReturnType<typeof setTimeout> | null;
-    producerStopAcknowledged: boolean;
+    producerStopFrameCount: number | null;
     /** OPFS entry the worker drains into. Minted on the main thread so
      * settlement can remove it whatever the outcome; null once removal has
      * been claimed. */
@@ -52,6 +51,12 @@ export type RecordingStopWaiter = {
 export const activeSessions = createHmrPersistentState<Map<string, RecordingSession>>(
     'audioRecorder.activeSessions',
     () => new Map()
+);
+
+// An in-flight browser read can outlive cancellation or a hot reload.
+export const recordingTempFilesBeingRead = createHmrPersistentState<Set<string>>(
+    'audioRecorder.tempFilesBeingRead',
+    () => new Set()
 );
 
 export const sharedStreamState = createHmrPersistentState<{

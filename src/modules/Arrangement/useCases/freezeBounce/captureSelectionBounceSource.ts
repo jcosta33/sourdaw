@@ -1,15 +1,10 @@
-import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { captureOfflineRenderProjectSource, hasPadOutputHost } from '#/modules/AudioEngine/useCases';
 import {
-    captureOfflineRenderProjectSource,
-    captureOfflineRenderRuntimeInput,
-    getAudioContext,
-    hasPadOutputHost,
-} from '#/modules/AudioEngine/useCases';
-import {
-    settlePendingProjectWritesAndCaptureRevision,
     captureProjectRootIdentity,
+    DOC_PREFIX_ROOT,
     getCrdtDoc,
     projectRevisionMatchesLiveWithinProjection,
+    settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
 import { getMidiStoreState } from '#/modules/MIDI/useCases';
 import { DEFAULT_TEMPO_BPM, readBeatAtSamples, readSecondsAtBeat, readTempoAtBeat } from '#/modules/Transport/stores';
@@ -18,56 +13,10 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
 import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
-import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
+import { BOUNCE_OUTPUT_MISMATCH_PREFIX, BOUNCE_SOURCE_CHANGED_REASON } from './bounceAuthorityConstants';
+import { captureBounceSourceWitnessFacts } from './bounceSourceWitnessFacts';
 import { selectionBounceSourceProjection } from './selectionBounceSourceProjection';
-
-const SOURCE_CHANGED = 'Bounce source changed while rendering';
-
-function captureRuntimeFacts(currentTracks: readonly Track[], renderTracks: readonly Track[]) {
-    const runtime = captureOfflineRenderRuntimeInput(currentTracks);
-    const renderDeviceIds = new Set(renderTracks.flatMap((row) => row.devices.map((device) => device.id)));
-    return {
-        sampleRate: getAudioContext().sampleRate,
-        scheduleGrainMs: captureOfflineRenderProjectSource().transport?.scheduleGrainMs,
-        latency: [...runtime.deviceLatencyMs],
-        calibration: Array.from(runtime.calibrationByDevice).filter(([id]) => renderDeviceIds.has(id)),
-        loadedPlugins: [...runtime.loadedExternalInstanceIds].toSorted(),
-        externalParameters: runtime.externalPluginParameters,
-    };
-}
-
-function captureMaterialFacts(sourceTracks: Track[]) {
-    const bufferIds = new Set(collectTracksClipBufferIds(sourceTracks));
-    for (const row of sourceTracks) {
-        if (row.freezeState.status === 'frozen' && row.freezeState.frozenBufferId) {
-            bufferIds.add(row.freezeState.frozenBufferId);
-        }
-    }
-    return Array.from(bufferIds, (id) => {
-        const buffer = audioBufferCache.get(id);
-        return {
-            id,
-            buffer,
-            publication: buffer ? audioBufferCache.readRuntimeMaterialPublication(id, buffer) : undefined,
-        };
-    });
-}
-
-function collectSourceClipIds(
-    sourceTracks: Track[],
-    lanes: ReturnType<typeof captureOfflineRenderProjectSource>['takeLanes']
-) {
-    const clipIds = new Set(sourceTracks.flatMap((row) => row.clips.map((clip) => clip.id)));
-    for (const lane of lanes?.lanes ?? []) {
-        if (sourceTracks.some((row) => row.id === lane.trackId)) {
-            for (const take of lane.takes) {
-                clipIds.add(take.clipId);
-            }
-        }
-    }
-    return clipIds;
-}
 
 function captureSourceTimeline(project: ReturnType<typeof captureOfflineRenderProjectSource>) {
     const clock = {
@@ -84,7 +33,7 @@ function captureSourceTimeline(project: ReturnType<typeof captureOfflineRenderPr
 /** Authenticates published project/source and decoded material. Live device previews remain #6305. */
 export function captureSelectionBounceSource(track: Track, signal?: AbortSignal) {
     const revision = settlePendingProjectWritesAndCaptureRevision();
-    const root = getCrdtDoc('root');
+    const root = getCrdtDoc(DOC_PREFIX_ROOT);
     if (!root) {
         return null;
     }
@@ -106,24 +55,19 @@ export function captureSelectionBounceSource(track: Track, signal?: AbortSignal)
         (row) => renderTracks.includes(row) || (row.parentId !== null && toasterIds.has(row.parentId))
     );
     const trackIds = new Set(sourceTracks.map((row) => row.id));
-    const clipIds = collectSourceClipIds(sourceTracks, project.takeLanes);
+    const { clipIds, runtimeMatches: checkRuntime } = captureBounceSourceWitnessFacts({
+        tracks,
+        renderTracks,
+        sourceTracks,
+        takeLanes: project.takeLanes,
+    });
     const projectSource = selectionBounceSourceProjection(trackIds, clipIds);
     const expectedSource = projectSource(root);
-    const runtime = captureRuntimeFacts(tracks, renderTracks);
-    const materials = captureMaterialFacts(sourceTracks);
     function runtimeMatches(): boolean {
-        const current = captureOfflineRenderProjectSource();
-        return (
-            valuesEqual(captureRuntimeFacts(current.tracks?.tracks ?? [], renderTracks), runtime) &&
-            materials.every(
-                ({ id, buffer, publication }) =>
-                    audioBufferCache.get(id) === buffer &&
-                    (!buffer || audioBufferCache.readRuntimeMaterialPublication(id, buffer) === publication)
-            )
-        );
+        return checkRuntime(captureOfflineRenderProjectSource().tracks?.tracks ?? []);
     }
     function matches(): boolean {
-        const current = getCrdtDoc('root');
+        const current = getCrdtDoc(DOC_PREFIX_ROOT);
         return (
             !signal?.aborted &&
             captureProjectRootIdentity() === rootIdentity &&
@@ -153,23 +97,21 @@ export function captureSelectionBounceSource(track: Track, signal?: AbortSignal)
                 midi: valuesEqual(replacementMidi, project.midi) ? root.midi : replacementMidi,
             });
             return {
-                documentId: 'root',
-                beforeCommit: () => (matches() ? null : SOURCE_CHANGED),
+                documentId: DOC_PREFIX_ROOT,
+                beforeCommit: () => (matches() ? null : BOUNCE_SOURCE_CHANGED_REASON),
                 beforeMutation: (document) =>
                     !signal?.aborted &&
                     captureProjectRootIdentity() === rootIdentity &&
                     valuesEqual(projectSource(document), expectedSource) &&
                     runtimeMatches()
                         ? null
-                        : SOURCE_CHANGED,
+                        : BOUNCE_SOURCE_CHANGED_REASON,
                 validateDocument: (document) => {
                     const actual = projectAfter(document);
                     const changed = Object.keys(expectedAfter).filter(
                         (key) => !valuesEqual(actual[key], expectedAfter[key])
                     );
-                    return changed.length === 0
-                        ? null
-                        : `Bounce output differs from its captured publication: ${changed.join(', ')}`;
+                    return changed.length === 0 ? null : `${BOUNCE_OUTPUT_MISMATCH_PREFIX}${changed.join(', ')}`;
                 },
                 release: () => undefined,
             };

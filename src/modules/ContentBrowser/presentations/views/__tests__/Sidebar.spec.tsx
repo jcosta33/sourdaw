@@ -98,6 +98,7 @@ vi.mock('../Sidebar/MacrosPanel', () => ({
 
 vi.mock('#/modules/SampleLibrary/presentations/views', () => ({
     LibraryBrowser: () => <div data-testid="library-browser">Library Browser</div>,
+    LibrarySourceBpmDraftsProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 const holdLifecycle = vi.hoisted(() => ({ released: false }));

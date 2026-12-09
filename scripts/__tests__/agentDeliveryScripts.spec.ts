@@ -520,6 +520,9 @@ function runPackageRoute(repository: string, args: string[]): string {
 
 function trustedPublishFixture(root: string, policy: string): void {
     mkdirSync(join(root, 'scripts'), { recursive: true });
+    for (const path of trustedDependencyPaths('lane:publish')) {
+        writeFileSync(join(root, path), 'export {};\n', { flag: 'wx' });
+    }
     writeFileSync(
         join(root, 'package.json'),
         JSON.stringify({
@@ -541,15 +544,6 @@ function trustedPublishFixture(root: string, policy: string): void {
     );
     writeFileSync(join(root, 'scripts/githubAppIdentity.ts'), 'export const publishingPermission = "ordinary";\n');
     writeFileSync(join(root, 'scripts/prContract.ts'), PR_CONTRACT_TRUSTED_ENV_STUB);
-    for (const path of [
-        ...stackSummarySources,
-        'scripts/tokenBearingChildPlacement.ts',
-        'scripts/isolatedGitTransport.ts',
-        'scripts/testInstructions.ts',
-        'scripts/testInstructionVocabulary.ts',
-    ]) {
-        writeFileSync(join(root, path), 'export {};\n');
-    }
     runGit(root, ['init', '-b', 'main']);
     runGit(root, ['config', 'user.name', 'Fixture']);
     runGit(root, ['config', 'user.email', 'fixture@example.com']);
@@ -938,7 +932,12 @@ describe('package scripts and gitignore', () => {
         };
         const port: DeliveryPort = {
             fetch: () => undefined,
-            lintLedgerCrossing: () => ({ mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
+            liveLedgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementJobs: () => expect.fail('an empty crossing reads no measurement'),
             pullRequest: (number) => {
                 if (number === 2495) {
                     return receipt === undefined ? initial : final;
@@ -997,9 +996,22 @@ describe('package scripts and gitignore', () => {
             },
         };
 
-        deliverPullRequest(2495, port, tracker);
+        deliverPullRequest(2495, port, tracker, undefined, {
+            head: initial.headRefOid,
+            tested: [
+                {
+                    action: 'Inspect the stack',
+                    observed: 'The dependent PR targets the approved branch',
+                    outcome: 'passed',
+                },
+            ],
+            untested: [],
+        });
 
         expect(receiptBody).toContain(`head: ${initial.headRefOid}`);
+        expect(receiptBody).toContain(
+            'Tested Inspect the stack — Observed The dependent PR targets the approved branch'
+        );
         expect(retargets).toEqual([{ number: 2601, base: 'main' }]);
         expect(trackerCompletions).toEqual([2406]);
         expect(logs).toEqual([
@@ -1190,9 +1202,16 @@ describe('package scripts and gitignore', () => {
         expect(paths).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/deliverPullRequest.ts',
+            'scripts/deliverCliArgs.ts',
+            'scripts/uniqueKeyJson.ts',
+            'scripts/deliveryReceipt.ts',
+            'scripts/deliverGithubRest.ts',
+            'scripts/deliverLedgerMeasurement.ts',
+            'scripts/deliverLedgerMeasurementShell.ts',
             'scripts/canonicalRecord.ts',
             'scripts/cleanupLaneBookkeeping.ts',
             'scripts/cleanupLanes.ts',
+            'scripts/customLanePath.ts',
             'scripts/deliveryGit.ts',
             'scripts/deliveryLockLegacyIncidents.ts',
             'scripts/deliveryRemoteInspection.ts',
@@ -1214,6 +1233,7 @@ describe('package scripts and gitignore', () => {
             'scripts/recoverDeliveryLock.ts',
             'scripts/removeLane.ts',
             'scripts/resourceGuard.ts',
+            'scripts/resourceGuardDarwinFileProof.ts',
             'scripts/resourceGuardDisk.ts',
             'scripts/resourceGuardE2eStop.ts',
             'scripts/resourceGuardLsofDiagnostics.ts',
@@ -1354,9 +1374,16 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/deliverPullRequest.ts',
+                    'scripts/deliverCliArgs.ts',
+                    'scripts/uniqueKeyJson.ts',
+                    'scripts/deliveryReceipt.ts',
+                    'scripts/deliverGithubRest.ts',
+                    'scripts/deliverLedgerMeasurement.ts',
+                    'scripts/deliverLedgerMeasurementShell.ts',
                     'scripts/canonicalRecord.ts',
                     'scripts/cleanupLaneBookkeeping.ts',
                     'scripts/cleanupLanes.ts',
+                    'scripts/customLanePath.ts',
                     'scripts/deliveryGit.ts',
                     'scripts/deliveryLockLegacyIncidents.ts',
                     'scripts/deliveryRemoteInspection.ts',
@@ -1378,6 +1405,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/recoverDeliveryLock.ts',
                     'scripts/removeLane.ts',
                     'scripts/resourceGuard.ts',
+                    'scripts/resourceGuardDarwinFileProof.ts',
                     'scripts/resourceGuardDisk.ts',
                     'scripts/resourceGuardE2eStop.ts',
                     'scripts/resourceGuardLsofDiagnostics.ts',
@@ -1606,6 +1634,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
                     'scripts/publishLane.ts',
+                    'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
@@ -2580,6 +2609,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',
@@ -3976,6 +4006,11 @@ describe('package scripts and gitignore', () => {
                 const unusedPort: DeliveryPort = {
                     fetch: () => undefined,
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
+                    lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
+                    ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
+                    ledgerMeasurementPairRuns: () => expect.fail('delivery domain should not run'),
+                    liveLedgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
+                    ledgerMeasurementJobs: () => expect.fail('delivery domain should not run'),
                     pullRequest: (snapshotNumber) => {
                         expect(snapshotNumber).toBe(number);
                         return pullRequestSnapshot({ baseRefOid: baseSha, headRefOid: baseSha });
@@ -4044,6 +4079,11 @@ describe('package scripts and gitignore', () => {
         const unusedPort: DeliveryPort = {
             fetch: () => undefined,
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
+            lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
+            ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
+            ledgerMeasurementPairRuns: () => expect.fail('delivery domain should not run'),
+            liveLedgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
+            ledgerMeasurementJobs: () => expect.fail('delivery domain should not run'),
             pullRequest: (number) => {
                 expect(number).toBe(2495);
                 return pullRequestSnapshot({ baseRefOid: baseSha, headRefOid: baseSha });
@@ -4581,7 +4621,12 @@ describe('package scripts and gitignore', () => {
         const tracker = authentication('ghs_tracker', { issues: 'write' });
         const deliveryPort: DeliveryPort = {
             fetch: () => undefined,
-            lintLedgerCrossing: () => ({ mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
+            liveLedgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementJobs: () => expect.fail('an empty crossing reads no measurement'),
             pullRequest: (number) => {
                 expect(number).toBe(2495);
                 return pullRequestSnapshot({ baseRefOid: baseSha, headRefOid: baseSha });

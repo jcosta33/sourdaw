@@ -11,6 +11,7 @@ export type RegisterNativeTimelineSamplesInput = Readonly<{
     transport: NativeGraphTransport;
     commands: readonly AudioGraphCommand[];
     owner?: MaterialOwner;
+    publications?: ReturnType<typeof nativeTimelineMaterialLeases.capture>;
 }>;
 
 export type RegisterNativeTimelineSamplesResult =
@@ -25,11 +26,11 @@ export async function registerNativeTimelineSamples(
     try {
         let consumer = primes.get(owner);
         if (!consumer) {
-            consumer = nativeTimelineMaterialLeases.createConsumer(input.transport, owner);
+            consumer = nativeTimelineMaterialLeases.createConsumer(input.transport, owner, 'prime');
             primes.set(owner, consumer);
         }
         const captured = consumer;
-        const publications = captured.capture(input.commands);
+        const publications = input.publications ?? captured.capture(input.commands);
         return await captured.run(async () => {
             const claim = await captured.prepare(input.commands, true, publications);
             try {

@@ -406,6 +406,144 @@ describe('pickAndImportProjectFile', () => {
         }
     });
 
+    it('refuses valid archive bytes when the existing same-owner original is corrupt', async () => {
+        vi.stubGlobal('indexedDB', new IDBFactory());
+        vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+        const nativeClone = structuredClone;
+        vi.stubGlobal('structuredClone', (value: unknown) => {
+            const cloned: unknown = nativeClone(value);
+            if (
+                typeof value === 'object' &&
+                value !== null &&
+                'blob' in value &&
+                value.blob instanceof Blob &&
+                typeof cloned === 'object' &&
+                cloned !== null
+            ) {
+                Reflect.set(cloned, 'blob', value.blob.slice(0, value.blob.size, value.blob.type));
+            }
+            return cloned;
+        });
+        vi.resetModules();
+        const { restoreProjectOriginalMedia } = await vi.importActual<
+            typeof import('#/modules/Collaboration/useCases')
+        >('#/modules/Collaboration/useCases');
+        const bytes = new Uint8Array([1, 2, 3, 4]);
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+        const hash = `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+        const data = {
+            version: 2,
+            meta: {
+                projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                name: 'Imported original',
+                createdAt: 1,
+                updatedAt: 1,
+                keyRoot: 0,
+                scaleName: 'Major',
+                tuning: { name: '12-TET', frequencies: [] },
+            },
+            arrangement: {
+                tracks: [
+                    {
+                        id: 'track',
+                        name: 'Audio',
+                        kind: 'audio',
+                        clips: [
+                            {
+                                id: 'clip',
+                                trackId: 'track',
+                                name: 'Take',
+                                startBeat: 0,
+                                endBeat: 4,
+                                type: 'audio',
+                                bufferId: 'pcm',
+                                assetHash: hash,
+                                fadeInBeats: 0,
+                                fadeOutBeats: 0,
+                                gain: 1,
+                                color: '#fff',
+                                locked: false,
+                                muted: false,
+                            },
+                        ],
+                    },
+                ],
+            },
+            originalMedia: {
+                format: 'sourdaw-original-media-v1',
+                assets: [{ hash, bytes: btoa(String.fromCharCode(...bytes)) }],
+                unavailable: [],
+            },
+        };
+        await restoreProjectOriginalMedia(data.meta.projectId, new Map([[hash, bytes]]), () => true);
+        const database = await new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open('sourdaw-collaboration-original-assets');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error ?? new Error('IndexedDB open failed'));
+        });
+        try {
+            const transaction = database.transaction('assets', 'readwrite');
+            const store = transaction.objectStore('assets');
+            const request = store.get(hash);
+            request.onsuccess = () => {
+                store.put({ ...request.result, blob: new Blob([new Uint8Array([1, 2, 3, 5])]) });
+            };
+            await new Promise<void>((resolve, reject) => {
+                transaction.oncomplete = () => resolve();
+                transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction failed'));
+            });
+            const snapshot = async () => {
+                const stores = Array.from(database.objectStoreNames);
+                const readTransaction = database.transaction(stores, 'readonly');
+                const requests = stores.map(
+                    (name) =>
+                        new Promise<unknown[]>((resolve, reject) => {
+                            const read = readTransaction.objectStore(name).getAll();
+                            read.onsuccess = () => resolve(read.result);
+                            read.onerror = () => reject(read.error ?? new Error('IndexedDB read failed'));
+                        })
+                );
+                const complete = new Promise<void>((resolve, reject) => {
+                    readTransaction.oncomplete = () => resolve();
+                    readTransaction.onabort = () =>
+                        reject(readTransaction.error ?? new Error('IndexedDB transaction failed'));
+                });
+                const values = await Promise.all(requests);
+                await complete;
+                return JSON.stringify(values);
+            };
+            const before = await snapshot();
+            const openProject = {
+                projectId: data.meta.projectId,
+                name: 'Open same-ID project',
+                createdAt: 42,
+                dirty: false,
+            };
+            mocks.projectStoreValue.value = openProject;
+            mocks.pickFiles.mockResolvedValue([makeFile(JSON.stringify(data))]);
+            originalMedia.restore.mockImplementationOnce(restoreProjectOriginalMedia);
+            await expect(pickAndImportProjectFile()).resolves.toBe(false);
+            expect(originalMedia.restore).toHaveBeenCalledExactlyOnceWith(
+                data.meta.projectId,
+                new Map([[hash, bytes]]),
+                expect.any(Function)
+            );
+            expect(mocks.projectStoreValue.value).toBe(openProject);
+            expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+            expect(originalMedia.activate).not.toHaveBeenCalled();
+            expect(await snapshot()).toBe(before);
+            const read = database.transaction('assets', 'readonly').objectStore('assets').get(hash);
+            const record = await new Promise<{ blob: Blob }>((resolve, reject) => {
+                read.onsuccess = () => resolve(read.result);
+                read.onerror = () => reject(read.error ?? new Error('IndexedDB read failed'));
+            });
+            expect(Array.from(new Uint8Array(await record.blob.arrayBuffer()))).toEqual([1, 2, 3, 5]);
+        } finally {
+            database.close();
+            vi.unstubAllGlobals();
+        }
+    });
+
     it.each(['missing', 'extra'] as const)(
         'refuses an archive with %s originals before restoring or replacing the open project',
         async (mismatch) => {

@@ -336,6 +336,14 @@ describe('a compiled pick reads the request less the other instructions that nam
             ).toEqual(UNAUTHORIZED);
         });
 
+        it('refuses the pad for "set Keys volume to 75% and mute the pads"', () => {
+            expect(
+                admitPick('set Keys volume to 75% and mute the pads', 'set Keys volume to 75%', (instruction) =>
+                    pickTerms(padFragment, ['track-synth-pad'], instruction, padMix)
+                )
+            ).toEqual(UNAUTHORIZED);
+        });
+
         it('refuses the choir for "set Keys volume to 75% and mute the choir", a fragment no role states', () => {
             const choirMix = createProjectContext([keys, createTrack('track-warm-choir', 'Warm Choir')]);
             const choirFragment: CompiledSelectorTerms = {
@@ -687,5 +695,50 @@ describe('a role-family pick needs its family stated in its own instruction', ()
                 pickTerms(drumFamily('all'), ['track-kick'], instruction, kit)
             )
         ).toEqual(ADMITTED);
+    });
+});
+
+describe('numeric track position exclusions in compiled target admission', () => {
+    const context = createProjectContext([createTrack('track-vocals', 'Vocals'), createTrack('track-keys', 'Keys')]);
+
+    it('refuses track 2 in "Mute all tracks, not including track 2."', () => {
+        const admission = createAdmission('Mute all tracks, not including track 2.');
+
+        expect(admission({ ...muteTerms(context, 'track-vocals'), actionName: 'muteTrack' })).toEqual(ADMITTED);
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'muteTrack' })).toEqual(UNAUTHORIZED);
+    });
+
+    it('caches negated action exclusions per actionName across calls in one batch', () => {
+        const prompt = 'Mute track 2. Solo track 2 and do not mute track 2.';
+        const admission = createAdmission(prompt);
+
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'soloTrack' })).toEqual(ADMITTED);
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'muteTrack' })).toEqual(UNAUTHORIZED);
+    });
+
+    it('excludes track 2 for setTrackGain in "Set the volume of every track to -6 dB and do not set track 2 to -6 dB."', () => {
+        const admission = createAdmission('Set the volume of every track to -6 dB and do not set track 2 to -6 dB.');
+
+        expect(admission({ ...muteTerms(context, 'track-vocals'), actionName: 'setTrackGain' })).toEqual(ADMITTED);
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'setTrackGain' })).toEqual(UNAUTHORIZED);
+    });
+
+    it('does not exclude track 2 for muteTrack in "Mute track 2 and do not set track 2 to -6 dB."', () => {
+        const admission = createAdmission('Mute track 2 and do not set track 2 to -6 dB.');
+
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'muteTrack' })).toEqual(ADMITTED);
+    });
+
+    it('excludes quoted Keys for setTrackGain in "Set the volume of every track to -6 dB and do not set \\"Keys\\" to -6 dB."', () => {
+        const admission = createAdmission('Set the volume of every track to -6 dB and do not set "Keys" to -6 dB.');
+
+        expect(admission({ ...muteTerms(context, 'track-vocals'), actionName: 'setTrackGain' })).toEqual(ADMITTED);
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'setTrackGain' })).toEqual(UNAUTHORIZED);
+    });
+
+    it('does not exclude quoted Keys for muteTrack in "Mute track 2 and do not set \\"Keys\\" to -6 dB."', () => {
+        const admission = createAdmission('Mute track 2 and do not set "Keys" to -6 dB.');
+
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'muteTrack' })).toEqual(ADMITTED);
     });
 });

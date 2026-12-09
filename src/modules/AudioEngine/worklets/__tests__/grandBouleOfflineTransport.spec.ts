@@ -21,7 +21,8 @@ const WASM_PATH = resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm');
 type ProcessorLike = { process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean };
 type HarnessPort = {
     onmessage: ((event: MessageEvent) => void) | null;
-    postMessage: (message: unknown) => void;
+    postMessage: ReturnType<typeof vi.fn>;
+    close: ReturnType<typeof vi.fn>;
 };
 
 const wasmStub = vi.hoisted(() => {
@@ -89,6 +90,8 @@ const wasmStub = vi.hoisted(() => {
         get_right_ptr(): number {
             return rightPtr;
         }
+
+        readonly free = vi.fn();
     }
 
     const instances: SyntheticTransportInstance[] = [];
@@ -153,7 +156,7 @@ describe('the Grand Boule offline host transport', () => {
         compiledWasmModule = new WebAssembly.Module(
             wasmBytes.buffer.slice(wasmBytes.byteOffset, wasmBytes.byteOffset + wasmBytes.byteLength)
         );
-        const inner: HarnessPort = { onmessage: null, postMessage: vi.fn() };
+        const inner: HarnessPort = { onmessage: null, postMessage: vi.fn(), close: vi.fn() };
         pendingProcessorPort = inner;
         try {
             processor = new Processor({ processorOptions: { wasmModule: compiledWasmModule } });
@@ -188,5 +191,96 @@ describe('the Grand Boule offline host transport', () => {
         expect(wasmStub.instances[0]?.phases.size).toBe(VOICE_COUNT);
         expect(left.some((sample) => Math.abs(sample) > 0.001)).toBe(true);
         expect(right).toEqual(left);
+    });
+
+    function createInitializedOfflineProcessor() {
+        const Processor = processorRegistry.get('grand-boule-offline-processor');
+        if (!Processor) {
+            throw new Error('grand-boule-offline-processor was not registered');
+        }
+        const localPort: HarnessPort = { onmessage: null, postMessage: vi.fn(), close: vi.fn() };
+        pendingProcessorPort = localPort;
+        let localProcessor: ProcessorLike;
+        try {
+            localProcessor = new Processor({ processorOptions: { wasmModule: compiledWasmModule } });
+        } finally {
+            pendingProcessorPort = null;
+        }
+        localPort.onmessage?.({ data: { type: 'init' } } as MessageEvent);
+        const createdInstance = wasmStub.instances[wasmStub.instances.length - 1];
+        if (!createdInstance) {
+            throw new Error('grand-boule-offline-processor did not construct a WASM instance');
+        }
+        return { localProcessor, localPort, createdInstance };
+    }
+
+    it('frees its WASM instance, closes its port, outputs silence, and returns false on dispose', () => {
+        const { localProcessor, localPort, createdInstance } = createInitializedOfflineProcessor();
+
+        const savedHandler = localPort.onmessage;
+        savedHandler?.({ data: { type: 'dispose' } } as MessageEvent);
+
+        expect(createdInstance.free).toHaveBeenCalledTimes(1);
+        expect(localPort.close).toHaveBeenCalledTimes(1);
+        expect(localPort.onmessage).toBeNull();
+
+        // Queued/in-flight messages after dispose must neither revive nor reply.
+        const postsBeforeReplay = localPort.postMessage.mock.calls.length;
+        savedHandler?.({ data: { type: 'dispose' } } as MessageEvent);
+        savedHandler?.({ data: { type: 'init' } } as MessageEvent);
+        savedHandler?.({ data: { type: 'runtimeHealthCheck', requestId: 99 } } as MessageEvent);
+        expect(createdInstance.free).toHaveBeenCalledTimes(1);
+        expect(localPort.close).toHaveBeenCalledTimes(1);
+        expect(localPort.postMessage.mock.calls.length).toBe(postsBeforeReplay);
+
+        const left = new Float32Array(QUANTUM_FRAMES).fill(1);
+        const right = new Float32Array(QUANTUM_FRAMES).fill(-1);
+        expect(localProcessor.process([], [[left, right]])).toBe(false);
+        expect(Array.from(left).every((sample) => sample === 0)).toBe(true);
+        expect(Array.from(right).every((sample) => sample === 0)).toBe(true);
+    });
+
+    it('frees its WASM instance, closes its port, outputs silence, and returns false on shutdown', () => {
+        const { localProcessor, localPort, createdInstance } = createInitializedOfflineProcessor();
+
+        localPort.onmessage?.({ data: { type: 'shutdown' } } as MessageEvent);
+
+        expect(createdInstance.free).toHaveBeenCalledTimes(1);
+        expect(localPort.close).toHaveBeenCalledTimes(1);
+        expect(localPort.onmessage).toBeNull();
+
+        const left = new Float32Array(QUANTUM_FRAMES).fill(1);
+        const right = new Float32Array(QUANTUM_FRAMES).fill(-1);
+        expect(localProcessor.process([], [[left, right]])).toBe(false);
+        expect(Array.from(left).every((sample) => sample === 0)).toBe(true);
+        expect(Array.from(right).every((sample) => sample === 0)).toBe(true);
+    });
+
+    it('still closes its port and stops processing if freeing the WASM instance throws during dispose', () => {
+        const { localProcessor, localPort, createdInstance } = createInitializedOfflineProcessor();
+        const freeError = new Error('wasm instance already trapped');
+        createdInstance.free.mockImplementationOnce(() => {
+            throw freeError;
+        });
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        try {
+            expect(() => {
+                localPort.onmessage?.({ data: { type: 'dispose' } } as MessageEvent);
+            }).not.toThrow();
+
+            expect(consoleError).toHaveBeenCalledWith('GrandBouleOfflineProcessor dispose failed:', freeError);
+            expect(createdInstance.free).toHaveBeenCalledTimes(1);
+            expect(localPort.close).toHaveBeenCalledTimes(1);
+            expect(localPort.onmessage).toBeNull();
+
+            const left = new Float32Array(QUANTUM_FRAMES).fill(1);
+            const right = new Float32Array(QUANTUM_FRAMES).fill(-1);
+            expect(localProcessor.process([], [[left, right]])).toBe(false);
+            expect(Array.from(left).every((sample) => sample === 0)).toBe(true);
+            expect(Array.from(right).every((sample) => sample === 0)).toBe(true);
+        } finally {
+            consoleError.mockRestore();
+        }
     });
 });

@@ -166,7 +166,17 @@ describe('acceptance render law stereo widener mono-bass filter', () => {
     const SOURCE_LEVEL = 0.12;
 
     /** The steady-state peak of the left output channel, over the half of the render after the filter settles. */
-    function sideToneLevel(monoBassHz: number): number {
+    function sideToneLevel(monoBassHz: number, steep?: 0 | 1): number {
+        const parameterValues: Record<string, number> = {
+            'width-amount': 1,
+            'width-mid': 0,
+            'width-side': 0,
+            'width-mono-bass': monoBassHz,
+        };
+        // No key at all is a stored widener, which the law reads as the legacy filter.
+        if (steep !== undefined) {
+            parameterValues['width-mono-bass-steep'] = steep;
+        }
         const track = {
             ...createTrack({ id: 'wide', name: 'Wide', kind: 'audio' }),
             gain: 1,
@@ -176,12 +186,7 @@ describe('acceptance render law stereo widener mono-bass filter', () => {
                     name: 'Widener',
                     type: 'builtin-stereo-widener' as const,
                     bypassed: false,
-                    parameterValues: {
-                        'width-amount': 1,
-                        'width-mid': 0,
-                        'width-side': 0,
-                        'width-mono-bass': monoBassHz,
-                    },
+                    parameterValues,
                 },
             ],
         };
@@ -198,12 +203,19 @@ describe('acceptance render law stereo widener mono-bass filter', () => {
         return left.slice(left.length / 2).reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0) / SOURCE_LEVEL;
     }
 
-    it('passes a side tone at the crossover at the filter resonance, the one-biquad high-pass the node is', () => {
-        expect(sideToneLevel(SIDE_TONE_HZ)).toBeCloseTo(10 ** (1 / 20), 1);
+    it('passes a side tone at the crossover at half amplitude with Steep Mono Bass on, the -6 dB Linkwitz-Riley point', () => {
+        expect(sideToneLevel(SIDE_TONE_HZ, 1)).toBeCloseTo(0.5, 1);
     });
 
-    it('removes the side an octave below the crossover and leaves the side far above it untouched', () => {
+    it('removes the side an octave below the crossover and leaves the side far above it untouched, switch on', () => {
+        // Linkwitz-Riley 4th order at half the crossover: x^4 / (1 + x^4) = 1/17, about -24.6 dB.
+        expect(sideToneLevel(SIDE_TONE_HZ * 2, 1)).toBeCloseTo(1 / 17, 2);
+        expect(sideToneLevel(20, 1)).toBeCloseTo(1, 1);
+    });
+
+    it('reads a widener without the switch as the legacy single resonant stage, 1 dB above unity at the crossover', () => {
+        expect(sideToneLevel(SIDE_TONE_HZ)).toBeCloseTo(10 ** (1 / 20), 1);
+        expect(sideToneLevel(SIDE_TONE_HZ, 0)).toBeCloseTo(10 ** (1 / 20), 1);
         expect(sideToneLevel(SIDE_TONE_HZ * 2)).toBeLessThan(0.3);
-        expect(sideToneLevel(20)).toBeCloseTo(1, 1);
     });
 });

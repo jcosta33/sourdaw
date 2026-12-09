@@ -28,7 +28,6 @@ type ClockEvent = ClockObservation & {
     publishedFrames?: number;
     sampleZeroContextFrame?: number;
     sampleRate?: number;
-    wavBytes?: number;
 };
 
 type UnstableClockRead = {
@@ -44,6 +43,9 @@ type ClockReadDiagnostics = {
     recentUnstableAttempts: UnstableClockRead[];
 };
 
+type RecordingPcmFingerprint = { sampleRate: number; frames: number; channels: number; sha256: string };
+type ProducerRecordingPcm = { tempFile: string; fingerprint: RecordingPcmFingerprint };
+
 type RuntimeWitness = {
     admission: PunchRecordingClockWitness['admission'] | null;
     firstFrame: ClockObservation | null;
@@ -55,6 +57,7 @@ type RuntimeWitness = {
     readOutput: (() => OutputPosition) | null;
     stopSent: boolean;
     readDiagnostics: ClockReadDiagnostics;
+    producerPcm: Promise<ProducerRecordingPcm> | null;
 };
 
 export type DiagnosticWindow = Window & {
@@ -126,8 +129,11 @@ export function finalCapturedFrames(witness: PunchRecordingClockWitness): number
     return ack.publishedFrames;
 }
 
-export async function installPunchRecordingClockWitness(page: Pick<Page, 'addInitScript'>): Promise<void> {
-    await page.addInitScript(() => {
+export async function installPunchRecordingClockWitness(
+    page: Pick<Page, 'addInitScript'>,
+    fingerprintProducer = false
+): Promise<void> {
+    await page.addInitScript((fingerprintProducer) => {
         const host = window as DiagnosticWindow;
         const state: RuntimeWitness = {
             admission: null,
@@ -139,6 +145,7 @@ export async function installPunchRecordingClockWitness(page: Pick<Page, 'addIni
             admissionContext: null,
             readOutput: null,
             stopSent: false,
+            producerPcm: null,
             readDiagnostics: { unstableAttempts: 0, exhaustedReads: 0, recentUnstableAttempts: [] },
         };
         const STOP_READ_DEADLINE_MS = 250;
@@ -318,22 +325,57 @@ export async function installPunchRecordingClockWitness(page: Pick<Page, 'addIni
                         return worker;
                     }
                     const originalPost = worker.postMessage;
+                    let tempFile: string | null = null;
                     worker.postMessage = (
                         message: unknown,
                         ...rest: [transferOrOptions?: Transferable[] | StructuredSerializeOptions]
                     ): void => {
                         const data = record(message);
+                        if (data?.type === 'init' && typeof data.tempFile === 'string') {
+                            tempFile = data.tempFile;
+                        }
                         if (data?.type === 'stop' && typeof data.expectedFinalSampleCount === 'number') {
                             event('send-worker-stop', { publishedFrames: data.expectedFinalSampleCount });
+                            if (fingerprintProducer) {
+                                const publication = read();
+                                const control = state.control;
+                                if (
+                                    !tempFile ||
+                                    !control ||
+                                    !publication ||
+                                    publication.publishedFrames !== data.expectedFinalSampleCount
+                                ) {
+                                    throw new Error('The stopped worklet has no matching PCM publication');
+                                }
+                                const { publishedFrames: frames, sampleRate } = publication;
+                                const byteLength = frames * Float32Array.BYTES_PER_ELEMENT;
+                                if (control.byteLength + byteLength > control.buffer.byteLength) {
+                                    throw new Error('The punch fixture no longer fits within the capture ring');
+                                }
+                                // The processor has acknowledged Stop and cannot publish again.
+                                // Snapshot its PCM before the worker receives its final-drain request.
+                                const capturedTempFile = tempFile;
+                                const pcm = new Uint8Array(control.buffer, control.byteLength, byteLength).slice();
+                                state.producerPcm = crypto.subtle.digest('SHA-256', pcm).then((digest) => ({
+                                    tempFile: capturedTempFile,
+                                    fingerprint: {
+                                        sampleRate,
+                                        frames,
+                                        channels: 1,
+                                        sha256: Array.from(new Uint8Array(digest), (byte) =>
+                                            byte.toString(16).padStart(2, '0')
+                                        ).join(''),
+                                    },
+                                }));
+                            }
                         }
                         Reflect.apply(originalPost, worker, [message, ...rest]);
                     };
                     worker.addEventListener('message', (message: MessageEvent<unknown>) => {
                         const data = record(message.data);
-                        if (data?.type === 'wav') {
-                            const buffer = data.buffer;
-                            event('worker-wav', {
-                                wavBytes: buffer instanceof ArrayBuffer ? buffer.byteLength : undefined,
+                        if (data?.type === 'finalized') {
+                            event('worker-finalized', {
+                                publishedFrames: typeof data.frameCount === 'number' ? data.frameCount : undefined,
                                 sampleZeroContextFrame:
                                     typeof data.sampleZeroContextFrame === 'number'
                                         ? data.sampleZeroContextFrame
@@ -361,7 +403,7 @@ export async function installPunchRecordingClockWitness(page: Pick<Page, 'addIni
             },
             true
         );
-    });
+    }, fingerprintProducer);
 }
 
 export async function currentPunchRecordingClock(page: Page): Promise<LivePunchRecordingClock> {
@@ -384,5 +426,15 @@ export async function readPunchRecordingClockWitness(page: Page): Promise<PunchR
         }
         const { admission, firstFrame, samples, events, readDiagnostics } = state;
         return { admission, firstFrame, samples, events, readDiagnostics };
+    });
+}
+
+export async function readPunchRecordingProducerPcm(page: Page): Promise<ProducerRecordingPcm> {
+    return page.evaluate(async () => {
+        const producerPcm = (window as DiagnosticWindow).__punchRecordingClockWitness?.producerPcm;
+        if (!producerPcm) {
+            throw new Error('No stopped-worklet PCM fingerprint was captured');
+        }
+        return producerPcm;
     });
 }

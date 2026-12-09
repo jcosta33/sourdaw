@@ -79,7 +79,7 @@ export const TRACK_KIND_WORDS: ReadonlySet<string> = new Set([
 /** Words that point at the selection rather than name an object ("the selected clip"). */
 export const SELECTION_WORDS: ReadonlySet<string> = new Set(['selected', 'this', 'that', 'current']);
 /** The verbs that set what they name aside from the request's change: "skip Keys", "ignoring Bass". */
-export const SKIP_VERBS: readonly string[] = ['skip', 'skipping', 'ignore', 'ignoring'];
+export const SKIP_VERBS = ['skip', 'skipping', 'ignore', 'ignoring'] as const;
 /**
  * The state toggles the refinement's operation words leave out, each with the operations that set it. The operation
  * words that toggle a state (`mute`, `solo`, `arm`) keep their actions in that one table, which the protection reader

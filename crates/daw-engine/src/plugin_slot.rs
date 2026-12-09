@@ -175,6 +175,38 @@ pub struct CaptureInputBlock<'a> {
     pub position_frames: u64,
 }
 
+/// A format-owned address into a single activated input layout.
+#[derive(Clone, Copy, Debug)]
+pub enum DetectorBinding {
+    Clap { layout: u64, channel: usize },
+    Vst3 { token: u64 },
+}
+
+/// A mono detector buffer addressed to one activated plugin input.
+#[derive(Clone, Copy)]
+pub struct DetectorInput<'a> {
+    pub binding: DetectorBinding,
+    pub samples: &'a [f32],
+}
+
+/// An activated CLAP output addressed by the control side. Only a process
+/// claim on its exact runtime can report a stale activation, even if geometry
+/// has silenced mixing into the Bus.
+pub struct ClapAuxOutput<'a> {
+    pub layout: u64,
+    pub channels: [usize; 2],
+    pub mix_enabled: bool,
+    pub activation_invalidated: &'a mut bool,
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
+#[derive(Default)]
+pub struct PluginAudioPorts<'a> {
+    pub detector: Option<DetectorInput<'a>>,
+    pub auxiliary: Option<ClapAuxOutput<'a>>,
+}
+
 /// Trait for a plugin that can process audio on the real-time thread.
 pub trait NativePlugin: Any + Send {
     /// Process a block of stereo audio in-place.
@@ -203,6 +235,19 @@ pub trait NativePlugin: Any + Send {
         _transport: &TransportState,
     ) {
         self.process_audio(left, right, num_samples);
+    }
+
+    /// The optional hosted ports travel with the one programme process call.
+    fn process_with_ports(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        num_samples: usize,
+        midi_events: &[MidiNoteEvent],
+        transport: &TransportState,
+        _ports: PluginAudioPorts<'_>,
+    ) {
+        self.process_with_events(left, right, num_samples, midi_events, transport);
     }
 
     /// Receive one chunk of the engine's native input tap — real audio from

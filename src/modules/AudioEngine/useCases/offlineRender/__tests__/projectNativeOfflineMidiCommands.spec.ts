@@ -154,4 +154,76 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
             { time: shifted(1.5), channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
         ]);
     });
+
+    it('plays the sustain a frozen take stores in its source, not in the clip maps (#7685)', () => {
+        const frozenTake = {
+            id: 'take-1',
+            clipId: 'clip-a',
+            name: 'Take 1',
+            startBeat: 0,
+            endBeat: 4,
+            selected: true,
+            sourceOffsetBeats: 0,
+            midiSource: {
+                sourceClipId: 'clip-a',
+                sourceEntryBeat: 0,
+                sourceEndBeat: 4,
+                phaseHeadBeat: 0,
+                passLengthBeats: 4,
+                rows: {
+                    notes: { present: true, value: [] },
+                    controlChanges: {
+                        present: true,
+                        value: [
+                            { id: 'down', controller: 64, value: 127, beat: 1, channel: 0 },
+                            { id: 'up', controller: 64, value: 0, beat: 3, channel: 0 },
+                        ],
+                    },
+                    pitchBends: { present: true, value: [] },
+                },
+            },
+        };
+
+        const [command] = projectNativeOfflineMidiCommands({
+            track: keys,
+            hostedRuntime,
+            durationSeconds: 4,
+            compensationDelaySeconds: 0,
+            source: {
+                notesByClipId: {},
+                takeLanes: {
+                    lanes: [
+                        {
+                            id: 'lane-1',
+                            trackId: 'midi-1',
+                            takes: [frozenTake],
+                            activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'take-1' }],
+                        },
+                    ],
+                },
+                tempoTimeline: liveTempoTimeline,
+                probabilitySeed: 1,
+                defaultTempo: 120,
+                sampleRate: SAMPLE_RATE,
+                changes: [],
+                projectPpqEndpoints,
+                projectMidiEvents,
+                selectProbability: shouldPlayMidiEvent,
+                projectChordPitch: null,
+                resolveArticulationId: null,
+                hostedChannelMessages: {
+                    // The clip maps hold nothing: the rows live only in the take's source.
+                    ccByClipId: {},
+                    pitchBendByClipId: {},
+                    projectClipControllers: projectClipControllerEvents,
+                    projectChannelBend,
+                },
+            },
+        });
+
+        expect(command?.notes).toEqual([
+            { time: 0.5, channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } },
+            { time: 1.5, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+        ]);
+    });
 });

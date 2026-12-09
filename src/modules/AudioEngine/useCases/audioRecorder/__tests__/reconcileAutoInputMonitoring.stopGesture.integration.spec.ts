@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { activeRecordingRef, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
@@ -110,6 +111,7 @@ describe('Auto input monitoring across the Stop gestures', () => {
     let unsubscribe: () => void;
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         // Committed project truth holds none of the harness tracks.
         setInputMonitoringProjectAccess({
             captureRootIdentity: () => 'root',

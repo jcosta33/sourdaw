@@ -70,6 +70,9 @@ vi.mock('../../stores/audioBufferCache', () => ({
     },
 }));
 vi.mock('#/modules/Routing/stores', () => ({
+    clapAuxReturnStore: { value: { route: null } },
+    isClapAuxReturn: vi.fn(() => false),
+    readClapAuxReturnWitness: vi.fn(() => undefined),
     sidechainStore: { value: { routes: [] } },
 }));
 vi.mock('../offlineRender/selectOfflineRenderEngine', () => ({

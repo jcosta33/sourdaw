@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { clipSelectionStore, defaultClipSelectionState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
@@ -217,6 +218,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     waitForCrdtDocumentTransition: vi.fn(),
 }));
 vi.mock('#/modules/Routing/useCases', () => ({
+    resetClapAuxReturnWitnesses: vi.fn(),
+    restoreClapAuxReturnFromProject: vi.fn(),
     addSidechainRoute: vi.fn(),
     addSidechainRouteSnapshot: vi.fn(),
     ensureBusStrip: vi.fn(),
@@ -438,6 +441,7 @@ function frozenMidiTakeLanes(): NonNullable<ProjectData['takeLanes']> {
 describe('applyImportedProjectData round-trip hydration', () => {
     beforeEach(() => {
         registerProjectLifecycle();
+        fillTransportRegisteredPorts();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         engineGraph.value = 'old-project';

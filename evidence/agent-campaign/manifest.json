@@ -3,14 +3,14 @@
     "campaign": "sourdaw-agent-production-system",
     "thresholds": {
         "path": "docs/architecture/agent-release-gates.md",
-        "digest": "35faaee18b8fe576447d4c13684839b9f3713eecdab71ac2962a2b31b701b25a"
+        "digest": "4c4625ce18ccc62fef77379d93d503b9d2a52c0452870b2c50ce01503d9a06ce"
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
-        "digest": "fd03b959ee468c2a1df4ee50ce321b5d2831603304227fcf6d91110291f5f318"
+        "digest": "9129351c354ded1a5b9b2819921b41199c218504b7363db27c567a1fb7a48a4e"
     },
     "census": {
-        "digest": "77571eb6a8a8fc4ab35ed5c174abe4a3c3b05ab931a40ea0df045fe55a559db2"
+        "digest": "52b56e2c49ab1d47f7606bd0027b8e0716c67e3e297154ecb28fb80eb3dc9925"
     },
     "environment": ["package.json", "pnpm-lock.yaml", "Cargo.lock", "tsconfig.json", "vite.config.ts"],
     "tasks": [
@@ -126,7 +126,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/productionBrief.spec.ts",
-                    "digest": "7a3405aed4feb60db6d4ea26408b116b3369238caa8e51ccabb594c3c13e720d"
+                    "digest": "f68862e1d54368e76c894be3631936b3597b64719ec886eab3ec98806dfd871c"
                 }
             ]
         },
@@ -138,7 +138,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/semanticProjectQueries.spec.ts",
-                    "digest": "2b4534bfa3bf29f8063545044f32447c721e7c656d317895c239182d0a449a7b"
+                    "digest": "5d0095833147b8f3d3580699be56bf58009c23f8aa27ad77185b5c89727ab68f"
                 }
             ]
         },
@@ -150,7 +150,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/agentReference/__tests__/resolveAgentReference.spec.ts",
-                    "digest": "a4dc6441f56270973182c51dcc7dc6c11ef280b53763673df03b8cd8e03829af"
+                    "digest": "849b6db7db7e45511cedbd90aae3680dbeaa36226b108bc0ee9ac83fc8c55219"
                 }
             ]
         },
@@ -162,7 +162,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/versionedCommandContract.spec.ts",
-                    "digest": "ecf791f2d74be0b48c4091bb02c05e8bf643a9f25946a467a7e853e777901864"
+                    "digest": "43df17ba7cd4c55d71801a1cb63620dd0107521954968eb4a72fb2346c4f4a35"
                 }
             ]
         },
@@ -198,7 +198,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandBatchContract.spec.ts",
-                    "digest": "7604cee4c29bdcdbf4ae3bb844f306a0c9eb6c95efc81fc1514966a8e3ed2f31"
+                    "digest": "867f2c87aec2c0c45f6f29aa5671d9192ac23b99975df5309afdbb87fbeec0ac"
                 }
             ]
         },
@@ -210,7 +210,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandBatchPreflight.spec.ts",
-                    "digest": "7dc8f0e5cda6d5593aa9e6d4500935ee2802715de49e18014500984c75ddde77"
+                    "digest": "43565d81afa09c19f42408bb0a7b850ee0d819e81f36b56226ff4c1b6a1c50cb"
                 }
             ]
         },
@@ -222,7 +222,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/CrdtDocument/useCases/__tests__/previewCommandBatch.spec.ts",
-                    "digest": "e70d87cdd99ed037b67370e6beddfe2180b22577a18fff34a165392e273d9c84"
+                    "digest": "bca7cb8d883b97a18c91a3dd3656d24ccc25b4fbcc1f7d4b2eca28063e2bb0b9"
                 }
             ]
         },
@@ -234,7 +234,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/semanticProjectDiff.spec.ts",
-                    "digest": "a428971f17f8c00f55e29cf9f272fc51aa21edda295c70210291b26a220d60c5"
+                    "digest": "e9b61ee644f7eab49794f83a283b02ae7a06c546c9c112d6ffed1266147869a4"
                 }
             ]
         },
@@ -258,7 +258,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/verifiedBatchReceipt.spec.ts",
-                    "digest": "077d9db10ba1af9eb672f7d8b2c3d5a68945b213f3369cf00d49006344df0697"
+                    "digest": "9864d27c522149a87572e8777a741ea0ef78895c81bebc4f2410acbf191215f4"
                 }
             ]
         },
@@ -270,7 +270,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandBatchIdempotency.spec.ts",
-                    "digest": "4b1544ba4ee7740f3f2361f1378410446050b39390c80146c5f5181e56f09574"
+                    "digest": "c0f5ac748ee07bde7e299f88acea91dd2bd68f9d9abd75481d1d9ce8754fb352"
                 }
             ]
         },
@@ -282,7 +282,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/CrdtDocument/useCases/__tests__/agentConcurrencyAndCompensation.spec.ts",
-                    "digest": "899049fd839efd3065e812274a53e52de7446112865d4ff3642736e973bff1c2"
+                    "digest": "9b9234c0dd0b8d443a7717f0d1b143650b5bb20a26df7ada2e66958c6bd1215c"
                 }
             ]
         },
@@ -310,7 +310,7 @@
                 },
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandApprovalBoundary.spec.ts",
-                    "digest": "5a211c8c7c26df320dd6aacf41ee3398ba6a67522fe1201f6b46775310f7d2fb"
+                    "digest": "b321ffc45e84ea4d0f3c3c2cf73ac8a0f37506b22d93ec2db780fe7496c80397"
                 }
             ]
         },
@@ -370,7 +370,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/applicationOwnedToolLoop.spec.ts",
-                    "digest": "0049fa82a5ced6567b69279ccd8aedfab5048a17ed9f720bd1c9c3c2b5c8181a"
+                    "digest": "5ca8449f0835a67611690a92da0ca4e356bef7b6f8c575746c6987578c6a23b4"
                 }
             ]
         },
@@ -518,7 +518,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentToolCatalog.spec.ts",
-                    "digest": "d72a901d30a0c95ac02cb0ccc542fc736fd962aa4474a42dc895ab57f3c51499"
+                    "digest": "ea3de955793c4a8905da21e27b4e995f8144b7f8412c89bb75668c610ba9d361"
                 }
             ]
         },
@@ -554,7 +554,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/compileArbitraryCommandList.spec.ts",
-                    "digest": "57a5d7b55a5852b8fab68991ca6fb154534c58cc032ffc4110f9d2a5974095af"
+                    "digest": "6fbdb737be8600b711eefe4422ca92e9046804a0eb1d935fe6ef50102857a542"
                 }
             ]
         },
@@ -566,7 +566,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentTransformSandbox.spec.ts",
-                    "digest": "6c9cfb53777a9031e3c56284749751a378f313ceed5dfc56d4aab6522abba23d"
+                    "digest": "fe51f040094ba8405c876326fe7bc002ed6bbc167c4c092595e6c4af450a6a33"
                 }
             ]
         },
@@ -614,7 +614,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/agentGraphBoundary.spec.ts",
-                    "digest": "0b84252f3f202201cc201fd325f8a9d558cbbccc628f12bce0c3fc9c90aea86b"
+                    "digest": "df4ebaa49a225de72b8589d4c46b8056895bb9486192e0385da8755e99caba5b"
                 },
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/singleAudioContextInvariant.spec.ts",
@@ -670,7 +670,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/vibeMixingControlLoop.spec.ts",
-                    "digest": "e011b789c7fc60dca527cf948d76605914d14e4b3a554c3a8dfa323c2f324b7d"
+                    "digest": "bc27c8d65eb2dcdd7bf0770bedb91dcc9701cd286316a240397ed0dad0752620"
                 }
             ]
         },
@@ -682,7 +682,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/wholeProjectVibeMixPlan.spec.ts",
-                    "digest": "61efcab73487d1a1e436df533547ab12dc57645a997aca9ec0890b17e8afb3de"
+                    "digest": "71ae251c6b523bfcb29f21726b9282f71f0ca9e84aa1be50360ed05fef75861d"
                 }
             ]
         },
@@ -778,7 +778,7 @@
             "id": "AC-054",
             "task": "TASK-SA-09-evidence",
             "kind": "unit",
-            "command": "pnpm test:run src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts && node --experimental-strip-types scripts/agent-campaign/run-evidence-gate.ts --release --manifest evidence/agent-campaign/manifest.json",
+            "command": "pnpm test:run src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
             "fixtures": [
                 {
                     "path": "evidence/agent-campaign/corpora/development.json",
@@ -793,16 +793,12 @@
                     "digest": "d389e137cd50c585dbc5dd4f400c1e4a9f59481b0176c7107ad80da6530c0af6"
                 },
                 {
-                    "path": "scripts/agent-campaign/run-evidence-gate.ts",
-                    "digest": "a712dbc0ac4275ec37de3ad1c5f71bb4033b3fddb6c9300b8e2c8b84b8eb082e"
-                },
-                {
                     "path": "src/modules/AiRuntime/__tests__/acceptanceFixtureLifetime.ts",
                     "digest": "7f4773abe87c3038d285386dd973f6fbeab326581fbdb226171a2330b30f60ca"
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
-                    "digest": "eeecf16a97591a6c65b05e3666b5eef36f368c97d5feb1f9848b546f9dfb08eb"
+                    "digest": "6cb290db4989e02e0951a9ed6ad9c1823a691f59775fd8cac5525cfc86ef9e54"
                 }
             ]
         },
@@ -822,11 +818,19 @@
             "id": "AC-056",
             "task": "TASK-SA-09-evidence",
             "kind": "unit",
-            "command": "pnpm test:run src/app/__tests__/agentSourceExamples.spec.ts",
+            "command": "pnpm test:run src/app/__tests__/agentSourceExamples.spec.ts && pnpm test:run src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts -t 'MF-02 Create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB$' && pnpm test:run src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts -t 'MF-04 Lower the parallel-compression bus by 1\\.5 dB$'",
             "fixtures": [
                 {
+                    "path": "evidence/agent-campaign/corpora/source-examples.json",
+                    "digest": "fcad019637c269932fbe7f9216ee8c023e92f1ed5af14f2e1fdbb925159810f8"
+                },
+                {
                     "path": "src/app/__tests__/agentSourceExamples.spec.ts",
-                    "digest": "9011efdd509d2055acd52200a599d5230208ee1c46d139cfab33a3e402ee444a"
+                    "digest": "125b82ad7a7902cd0ac93285f0209042c2192439ba53da28986e9a16316d0868"
+                },
+                {
+                    "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
+                    "digest": "61a1730a917acb8c9dbed987e5e7c9b41f75c5cf07506f22aa9c7a6ec451c412"
                 }
             ]
         },
@@ -838,7 +842,7 @@
             "fixtures": [
                 {
                     "path": "electron/__tests__/commands.spec.ts",
-                    "digest": "a58addce6274171b210298a24b731195ed07a2473ae11853627b56cc27ec0e38"
+                    "digest": "30941b3618034a0386ab5dc92cee48a86df6d6782ff883646d89a0fa03a327c7"
                 },
                 {
                     "path": "electron/__tests__/webviewSecurity.spec.ts",
@@ -866,7 +870,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandExecutionOutcome.spec.ts",
-                    "digest": "038cabcdb053d753692947a6d6a7c5938a43ca4b8404064e34876fa1d66527a2"
+                    "digest": "d0bc0b16a70094f9aea1bac189cb5d5c6eb65294ca009fa13817fc9020b3e61b"
                 }
             ]
         },
@@ -878,11 +882,11 @@
             "fixtures": [
                 {
                     "path": "scripts/agent-campaign/run-evidence-gate.ts",
-                    "digest": "a712dbc0ac4275ec37de3ad1c5f71bb4033b3fddb6c9300b8e2c8b84b8eb082e"
+                    "digest": "b06f498af10d70346f3dc584adce49fc081f4006193c11f5d8a7ecd892e267eb"
                 },
                 {
                     "path": "src/app/__tests__/agentCampaignBaseline.spec.ts",
-                    "digest": "93db87a9f5af3d5aeb762b58e5ee210096c72068b85819a6812b16a8a9cb5059"
+                    "digest": "442250f9f04065c96120ab75b38ba65ab44a07c11a5c4b4a31a0d77f7ddcfd1e"
                 }
             ]
         },
@@ -906,7 +910,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/agentDomainQueryConformance.spec.ts",
-                    "digest": "92ad73200e9df4c37192544e5925771928e6c1926c6cdfeed7b4be951b71f234"
+                    "digest": "4cb7d56bb5937e6a766eec0c7d7846d87c3e49cfe00dc79fb9a2304c13359ff3"
                 }
             ]
         },
@@ -918,16 +922,12 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentBatchBindings.spec.ts",
-                    "digest": "832305be5286a52fac6bd531560d75632cdd261344c499d6201390e27e3fe325"
+                    "digest": "4b4f0d53ea21902d04c5a4b2ae75487881ceab2b90ab3be12782aa50b27e3a88"
                 }
             ]
         }
     ],
     "collisions": [
-        {
-            "path": "scripts/agent-campaign/run-evidence-gate.ts",
-            "suites": ["AC-054", "AC-060"]
-        },
         {
             "path": "src/modules/AiRuntime/useCases/__tests__/agentRunRecovery.spec.ts",
             "suites": ["AC-019", "AC-024"]

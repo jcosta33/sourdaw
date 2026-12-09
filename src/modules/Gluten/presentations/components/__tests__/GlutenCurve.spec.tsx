@@ -103,7 +103,7 @@ describe('GlutenCurve — canvas attributes', () => {
 });
 
 describe('GlutenCurve — threshold drag interaction', () => {
-    it('fires onThresholdChange with clamped dB value on drag', () => {
+    it.each([1, 0.625])('maps a threshold drag at scale %s to the same logical value', (scale) => {
         const onThresholdChange = vi.fn();
         const { container } = render(
             <GlutenCurve
@@ -122,17 +122,17 @@ describe('GlutenCurve — threshold drag interaction', () => {
         canvas.getBoundingClientRect = () => ({
             left: 0,
             top: 0,
-            width: 340,
-            height: 180,
-            right: 340,
-            bottom: 180,
+            width: 340 * scale,
+            height: 180 * scale,
+            right: 340 * scale,
+            bottom: 180 * scale,
             x: 0,
             y: 0,
             toJSON: () => ({}),
         });
 
-        fireEvent.pointerDown(canvas, { clientY: 50, pointerId: 1 });
-        fireEvent.pointerMove(canvas, { clientY: 30, pointerId: 1 });
+        fireEvent.pointerDown(canvas, { clientY: 50 * scale, pointerId: 1 });
+        fireEvent.pointerMove(canvas, { clientY: 30 * scale, pointerId: 1 });
 
         expect(onThresholdChange).toHaveBeenCalledTimes(1);
         const value = onThresholdChange.mock.calls[0]?.[0];

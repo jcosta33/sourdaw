@@ -85,7 +85,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
-        soundsNativeNotes: () => false,
+        takesCarriedNativeNotes: () => false,
         startFaustNote: vi.fn(() => () => {}),
     };
 });
@@ -158,7 +158,7 @@ function make_dependencies(
         eventBus: { emit: () => Promise.resolve(), on: () => () => {} },
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiNote: async () => true,
-        soundsNativeNotes: () => false,
+        takesCarriedNativeNotes: () => false,
         ...overrides,
     };
 }

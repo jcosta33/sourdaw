@@ -73,7 +73,7 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
                 setValue(track.name);
                 setEditing(true);
             }}
-            title="Double-click to rename"
+            data-track-name
         >
             {track.name}
         </span>

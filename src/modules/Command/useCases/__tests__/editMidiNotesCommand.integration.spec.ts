@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -8,6 +10,7 @@ import {
 import { defaultTrackState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { addClip, createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import {
+    agentProjectInspectionPort,
     captureProjectMutationAuthorization,
     captureProjectRevision,
     createCrdtDoc,
@@ -25,6 +28,12 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { type AppAction } from '#/utils/handlerContract';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
@@ -198,6 +207,12 @@ function expectAdoptedTakePreserved(
 describe('selective MIDI command on Automerge project truth', () => {
     beforeEach(() => {
         Container.clear();
+        fillProductionBriefAdmissionPort();
+        fillUndoReplayPreparationPort();
+        fillCommandDeviceVersionsPort();
+        fillCommandTrackDefaultsPort();
+        fillCrdtDocumentRegisteredPorts();
+        agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('selective MIDI command integration');
         removeCrdtDoc('root');
@@ -253,7 +268,6 @@ describe('selective MIDI command on Automerge project truth', () => {
         clearHandlerRegistry();
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
-        commandProjectRevisionPort.setProvider(null);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         Container.clear();

@@ -3,6 +3,7 @@ import { FaustPolyDspGenerator, type IFaustMonoWebAudioNode, type IFaustPolyWebA
 import { logger } from '#/infra/logger/appLogger';
 
 import { type FaustModule } from '../../models/FaustEngineTypes';
+import { createOfflineFaustNode } from '../../repositories/faust/createOfflineFaustNode';
 
 import { faustEngineState } from './faustEngineState';
 import { getFaustErrorMessage } from './getFaustErrorMessage';
@@ -40,6 +41,27 @@ async function attemptCreateNode(
         return null;
     }
 
+    if (
+        generator instanceof FaustPolyDspGenerator &&
+        typeof OfflineAudioContext !== 'undefined' &&
+        context instanceof OfflineAudioContext
+    ) {
+        try {
+            return await createOfflineFaustNode(context, generator, POLY_VOICES_DEFAULT);
+        } catch (error) {
+            logger.warn(`[Faust] Offline node creation failed for "${module.name}":`, getFaustErrorMessage(error));
+            return null;
+        }
+    }
+
+    return attemptVendorCreateNode(module, generator, context);
+}
+
+async function attemptVendorCreateNode(
+    module: FaustModule,
+    generator: NonNullable<FaustModule['generator']>,
+    context: BaseAudioContext
+): Promise<IFaustMonoWebAudioNode | IFaustPolyWebAudioNode | null> {
     function invoke(activeGenerator: NonNullable<FaustModule['generator']>) {
         return activeGenerator instanceof FaustPolyDspGenerator
             ? activeGenerator.createNode(context, POLY_VOICES_DEFAULT)

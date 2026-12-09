@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -84,6 +85,7 @@ function projectTrack() {
 
 describe('registered MIDI device actions with real AudioEngine and TrackNode', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();

@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
     configureAutomergeStoragePort,
@@ -88,6 +90,8 @@ function rawClip(id: string): Clip {
 
 describe('MissingMediaPanel frozen source recovery', () => {
     beforeEach(async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         vi.clearAllMocks();
         io.buffers.clear();
         io.confirm.mockResolvedValue(false);

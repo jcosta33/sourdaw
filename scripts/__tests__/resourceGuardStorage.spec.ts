@@ -16,7 +16,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -34,6 +34,8 @@ import {
     parseLinuxFileSnapshot,
     parseLinuxStartTicks,
 } from '../resourceGuard';
+import { readDarwinProcessBirths } from '../resourceGuardDarwinFileProof';
+import { guardStorageRootFor, type StorageRootFilesystem } from '../resourceGuardDisk';
 import { type ProcessRow } from '../resourceGuardProcessTree';
 import { areTransientProofReasons } from '../resourceGuardProofReasons';
 import {
@@ -77,6 +79,8 @@ const storagePath = resolve('scripts/resourceGuardStorage.ts');
 const atomicJsonMarkerPath = resolve('scripts/__tests__/fixtures/atomicJsonMarker.cjs');
 const { publishJson: publishFixtureJson } = createRequire(import.meta.url)(atomicJsonMarkerPath);
 const guardReadinessMarkersPath = resolve('scripts/__tests__/fixtures/guardReadinessMarkers.cjs');
+const fixtureTracePath = resolve('scripts/__tests__/fixtures/guardFixtureTrace.cjs');
+const { mark: markFixtureTrace } = createRequire(import.meta.url)(fixtureTracePath);
 const { publishDescendantReady, publishRootPid } = createRequire(import.meta.url)(guardReadinessMarkersPath);
 
 function fixture(): string {
@@ -85,6 +89,43 @@ function fixture(): string {
     const root = mkdtempSync(join(fixtures, 'storage-'));
     roots.push(root);
     return root;
+}
+
+function isWithin(path: string, directory: string): boolean {
+    const offset = relative(directory, path);
+    return offset === '' || (offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset));
+}
+
+type StorageRootLayout = { layout: string; primary: string; home: string; mounts: Record<string, bigint> };
+
+// Each path belongs to the device of its longest mount-point prefix, as stat reports for a real tree.
+function mountTable(
+    home: string,
+    mounts: Record<string, bigint>,
+    homeTarget = home,
+    files: readonly string[] = []
+): StorageRootFilesystem {
+    const device = (path: string): bigint => {
+        const holder = Object.entries(mounts)
+            .filter(([mount]) => isWithin(path, mount))
+            .sort(([left], [right]) => right.length - left.length)[0];
+        if (holder === undefined) {
+            throw new Error(`no mount holds ${path}`);
+        }
+        return holder[1];
+    };
+    const occupiedPaths = [homeTarget, ...Object.keys(mounts), ...files];
+    return {
+        device,
+        home: () => home,
+        realpath: (path) => (path === home ? homeTarget : path),
+        entry: (path) => {
+            if (!occupiedPaths.some((occupied) => isWithin(occupied, path))) {
+                return undefined;
+            }
+            return { device: device(path), directory: !files.includes(path) };
+        },
+    };
 }
 
 function isAlive(pid: number): boolean {
@@ -96,8 +137,14 @@ function isAlive(pid: number): boolean {
     }
 }
 
-async function waitUntil(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
+async function waitUntil(
+    predicate: () => boolean,
+    timeoutMs = 10_000,
+    onStart?: (startedAt: number) => void
+): Promise<void> {
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutMs;
+    onStart?.(startedAt);
     while (!predicate()) {
         if (Date.now() >= deadline) {
             throw new Error('storage fixture condition timed out');
@@ -587,10 +634,14 @@ function expectMarkedRecovery(
 // Cases here that run the real file census need a host without heavy process churn: that census is
 // fail-closed by contract, so while short-lived processes keep starting it returns unknown, not dead.
 describe('guard-owned temporary storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
-    it('defaults to the canonical Git primary or the non-Git command volume', () => {
+    it('defaults outside the canonical Git primary or the non-Git command directory', () => {
         const commonDirectory = execFileSync('git', ['rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim();
         const primary = dirname(realpathSync(resolve(commonDirectory)));
-        expect(resolveGuardStorageRoot(process.cwd())).toBe(join(primary, '.agents', 'guard-storage'));
+        const storage = resolveGuardStorageRoot(process.cwd());
+        expect(storage).toBe(guardStorageRootFor(primary));
+        expect(storage.endsWith(join('.agents', 'artifacts', 'sourdaw', 'guard-storage'))).toBe(true);
+        expect(isWithin(storage, primary)).toBe(false);
+        expect(isWithin(storage, realpathSync(process.cwd()))).toBe(false);
 
         const root = fixture();
         const observed = execFileSync(
@@ -607,7 +658,96 @@ describe('guard-owned temporary storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, 
                 stdio: ['ignore', 'pipe', 'pipe'],
             }
         );
-        expect(JSON.parse(observed)).toBe(join(realpathSync(root), '.agents', 'guard-storage'));
+        expect(JSON.parse(observed)).toBe(guardStorageRootFor(realpathSync(root)));
+        expect(isWithin(JSON.parse(observed), realpathSync(root))).toBe(false);
+    });
+
+    it.each<StorageRootLayout & { homeTarget?: string; expected: string }>([
+        {
+            layout: 'a checkout drive mounted apart from home',
+            primary: '/Volumes/Development/sourdaw',
+            home: '/Users/me',
+            mounts: { '/': 1n, '/Volumes/Development': 2n },
+            expected: '/Volumes/Development/.agents/artifacts/sourdaw/guard-storage',
+        },
+        {
+            layout: 'a checkout nested below its drive mount point',
+            primary: '/mnt/work/projects/sourdaw',
+            home: '/home/me',
+            mounts: { '/': 1n, '/mnt/work': 2n },
+            expected: '/mnt/work/.agents/artifacts/sourdaw/guard-storage',
+        },
+        {
+            layout: 'a checkout on the drive that holds home',
+            primary: '/home/me/dev/sourdaw',
+            home: '/home/me',
+            mounts: { '/': 1n, '/home': 2n },
+            expected: '/home/me/.agents/artifacts/sourdaw/guard-storage',
+        },
+        {
+            layout: 'a checkout beside home on one drive',
+            primary: '/srv/sourdaw',
+            home: '/home/me',
+            mounts: { '/': 1n },
+            expected: '/home/me/.agents/artifacts/sourdaw/guard-storage',
+        },
+        {
+            layout: 'a home reached through a link onto the checkout drive',
+            primary: '/Volumes/Development/sourdaw',
+            home: '/Users/me',
+            homeTarget: '/Volumes/Development/me',
+            mounts: { '/': 1n, '/Volumes/Development': 2n },
+            expected: '/Volumes/Development/me/.agents/artifacts/sourdaw/guard-storage',
+        },
+    ])('places storage in the artifacts root for $layout', ({ primary, home, homeTarget, mounts, expected }) => {
+        const storage = guardStorageRootFor(primary, mountTable(home, mounts, homeTarget));
+        expect(storage).toBe(expected);
+        expect(isWithin(storage, primary)).toBe(false);
+    });
+
+    it.each<StorageRootLayout>([
+        {
+            layout: 'a checkout that is its own drive mount point',
+            primary: '/Volumes/Sourdaw',
+            home: '/Users/me',
+            mounts: { '/': 1n, '/Volumes/Sourdaw': 2n },
+        },
+        {
+            layout: 'a checkout that is the home directory',
+            primary: '/home/me',
+            home: '/home/me',
+            mounts: { '/': 1n },
+        },
+        {
+            layout: 'a home directory inside the checkout',
+            primary: '/work/sourdaw',
+            home: '/work/sourdaw/home',
+            mounts: { '/': 1n },
+        },
+    ])('refuses $layout instead of storing inside the checkout', ({ primary, home, mounts }) => {
+        expect(() => guardStorageRootFor(primary, mountTable(home, mounts))).toThrow(
+            `guard storage would land inside the checkout ${primary}`
+        );
+    });
+
+    it.each([
+        { home: '/home/linked', checkout: '/home/linked' },
+        { home: '/home/linked/private/profile', checkout: '/home/linked' },
+    ])('rejects linked-worktree storage when home is $home', ({ home, checkout }) => {
+        const filesystem = mountTable(home, { '/': 1n }, home, [join(checkout, '.git')]);
+        expect(() => guardStorageRootFor('/work/sourdaw', filesystem)).toThrow(
+            `guard storage would land inside the checkout ${checkout}`
+        );
+    });
+
+    it('rejects an artifact mount on another volume before guard storage exists', () => {
+        const home = '/home/me';
+        const artifacts = join(home, '.agents', 'artifacts');
+        const filesystem = mountTable(home, { '/': 1n, [artifacts]: 2n });
+        expect(filesystem.entry(join(artifacts, 'sourdaw', 'guard-storage'))).toBeUndefined();
+        expect(() => guardStorageRootFor('/work/sourdaw', filesystem)).toThrow(
+            `guard storage ancestor ${artifacts} is on a different volume than the checkout /work/sourdaw`
+        );
     });
 
     it('owns all child temp paths before startup and removes them after normal exit', async () => {
@@ -1174,6 +1314,11 @@ setInterval(() => {}, 1000);
             const marker = join(root, 'escaped.json');
             const rootMarker = join(root, 'root.pid');
             const resultPath = join(root, 'result.json');
+            const trace = join(root, 'trace');
+            const lifetime = join(root, 'lifetime');
+            mkdirSync(trace);
+            writeFileSync(lifetime, 'alive');
+            const observationStartedAt = Date.now();
             // Every variable part reaches both programs by argv, never by program-text construction:
             // the descendant runs from its own file, so the spec builds no code from values.
             const descendantPath = join(root, 'descendant.cjs');
@@ -1181,9 +1326,12 @@ setInterval(() => {}, 1000);
                 descendantPath,
                 [
                     "const fs = require('node:fs');",
-                    'const [marker, , markerWriter] = process.argv.slice(2);',
-                    "require(markerWriter).publishJson(marker, { pid: process.pid, tmp: require('node:os').tmpdir() });",
-                    'setInterval(() => {}, 1000);',
+                    'const [marker, , markerWriter, trace, lifetime, traceWriter] = process.argv.slice(2);',
+                    'const mark = (stage) => require(traceWriter).mark(trace, stage);',
+                    'mark("descendant-entry");',
+                    'if (!fs.existsSync(lifetime)) process.exit(0);',
+                    'try { require(markerWriter).publishJson(marker, { pid: process.pid, tmp: require("node:os").tmpdir() }); mark("marker-published"); } catch { mark("marker-error"); process.exit(1); }',
+                    'setInterval(() => { if (!fs.existsSync(lifetime)) process.exit(0); }, 1000);',
                 ].join(program === 'multiline program' ? '\n' : ' ')
             );
             // The descendant must be born only after the guard's synchronous startup settles: its
@@ -1196,10 +1344,22 @@ setInterval(() => {}, 1000);
             // run while the descendant lives under a still-alive parent.
             const parent = [
                 "const fs = require('node:fs');",
-                'const [descendantPath, marker, rootMarker, programExtra, exitWhenMarker, markerWriter] = process.argv.slice(1);',
+                'const [descendantPath, marker, rootMarker, programExtra, exitWhenMarker, markerWriter, trace, lifetime, traceWriter] = process.argv.slice(1);',
+                'const mark = (stage) => require(traceWriter).mark(trace, stage);',
+                'mark("parent-entry");',
+                'if (!fs.existsSync(lifetime)) process.exit(0);',
                 'fs.writeFileSync(rootMarker, String(process.pid));',
-                'setTimeout(() => { const child = require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter], { detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } }); child.unref(); }, 2_000);',
-                'const timer = setInterval(() => { if (fs.existsSync(marker) && exitWhenMarker === "true") { clearInterval(timer); process.exit(0); } }, 5);',
+                'setTimeout(() => {',
+                'if (!fs.existsSync(lifetime)) return;',
+                'try {',
+                'const child = require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter],',
+                '{ detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } });',
+                'child.on("spawn", () => mark("descendant-spawned"));',
+                'child.on("error", () => mark("descendant-spawn-error"));',
+                'child.unref();',
+                '} catch { mark("descendant-spawn-error"); }',
+                '}, 2_000);',
+                'const timer = setInterval(() => { if (!fs.existsSync(lifetime) || (fs.existsSync(marker) && exitWhenMarker === "true")) { clearInterval(timer); process.exit(0); } }, 5);',
             ].join(' ');
             // The multiline variant rides a newline-containing argument on the descendant's command
             // line, so the census still samples a multiline command row in that variant.
@@ -1216,6 +1376,9 @@ setInterval(() => {}, 1000);
                     programExtra,
                     String(scenario === 'parent exit'),
                     atomicJsonMarkerPath,
+                    trace,
+                    lifetime,
+                    fixtureTracePath,
                 ],
                 profile: 'focused',
                 availableMemoryBytes: abundantMemoryBytes,
@@ -1230,17 +1393,119 @@ setInterval(() => {}, 1000);
                 [
                     '--input-type=module',
                     '-e',
-                    `const { writeFileSync } = await import('node:fs'); const { runGuardedCommand } = await import(${JSON.stringify(guardPath)}); const result = await runGuardedCommand(${JSON.stringify(options)}); writeFileSync(${JSON.stringify(resultPath)}, JSON.stringify(result));`,
+                    [
+                        'const [trace, traceWriter, guardPath, resultPath] = process.argv.slice(1);',
+                        "const { createRequire } = await import('node:module');",
+                        'const mark = (stage) => createRequire(import.meta.url)(traceWriter).mark(trace, stage);',
+                        "mark('supervisor-entry');",
+                        'try {',
+                        "const { writeFileSync } = await import('node:fs');",
+                        'const { runGuardedCommand } = await import(guardPath);',
+                        "mark('guard-imported');",
+                        `const result = await runGuardedCommand(${JSON.stringify(options)});`,
+                        "mark('guard-result-' + (result.reason ?? 'completed'));",
+                        'writeFileSync(resultPath, JSON.stringify(result));',
+                        "} catch { mark('supervisor-error'); process.exitCode = 1; }",
+                    ].join(' '),
+                    trace,
+                    fixtureTracePath,
+                    guardPath,
+                    resultPath,
                 ],
                 { stdio: 'ignore' }
             );
+            supervisor.on('spawn', () => markFixtureTrace(trace, 'supervisor-spawned'));
+            supervisor.on('error', () => markFixtureTrace(trace, 'supervisor-spawn-error'));
             const supervisorPid = supervisor.pid;
-            expect(supervisorPid).toBeDefined();
             if (supervisorPid === undefined) {
+                rmSync(lifetime, { force: true });
+                console.log(
+                    JSON.stringify({ fixtureReadiness: { scenario, program, outcome: 'supervisor-spawn-failed' } })
+                );
                 throw new Error('storage fixture supervisor did not start');
             }
+            expect(supervisorPid).toBeDefined();
             childPids.add(supervisorPid);
-            await waitUntil(() => existsSync(marker));
+            const stages = [
+                'supervisor-spawned',
+                'supervisor-spawn-error',
+                'supervisor-entry',
+                'guard-imported',
+                'guard-result-completed',
+                'guard-result-leak',
+                'guard-result-memory',
+                'guard-result-monitor',
+                'guard-result-pressure',
+                'guard-result-signal',
+                'guard-result-timeout',
+                'supervisor-error',
+                'parent-entry',
+                'descendant-spawned',
+                'descendant-spawn-error',
+                'descendant-entry',
+                'marker-published',
+                'marker-error',
+                'trace-write-error',
+            ];
+            const readinessTimeoutMs = 10_000;
+            let waitStartedAt = observationStartedAt;
+            let lastPollAt = observationStartedAt;
+            let observationEndedAt = observationStartedAt;
+            let lastMarkerPresent = false;
+            let outcome = 'ready';
+            try {
+                await waitUntil(
+                    () => {
+                        lastMarkerPresent = existsSync(marker);
+                        lastPollAt = Date.now();
+                        return lastMarkerPresent;
+                    },
+                    readinessTimeoutMs,
+                    (startedAt) => {
+                        waitStartedAt = startedAt;
+                    }
+                );
+                observationEndedAt = Date.now();
+            } catch (error) {
+                observationEndedAt = Date.now();
+                outcome = 'timeout';
+                rmSync(lifetime, { force: true });
+                throw new Error('detached fixture readiness timed out', { cause: error });
+            } finally {
+                const traceReadErrors: string[] = [];
+                const observations = stages.flatMap((stage) => {
+                    const path = join(trace, stage);
+                    try {
+                        const timestamp = Number(readFileSync(path, 'utf8'));
+                        if (Number.isSafeInteger(timestamp)) {
+                            return [{ stage, elapsedMs: timestamp - observationStartedAt }];
+                        }
+                        traceReadErrors.push(stage);
+                        return [];
+                    } catch (error) {
+                        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+                            traceReadErrors.push(stage);
+                        }
+                        return [];
+                    }
+                });
+                console.log(
+                    JSON.stringify({
+                        fixtureReadiness: {
+                            scenario,
+                            program,
+                            outcome,
+                            deadlineMs: readinessTimeoutMs,
+                            waitStartedMs: waitStartedAt - observationStartedAt,
+                            lastPollMs: lastPollAt - observationStartedAt,
+                            observationEndedMs: observationEndedAt - observationStartedAt,
+                            lastMarkerPresent,
+                            observations,
+                            traceReadErrors,
+                        },
+                    })
+                );
+            }
             const started: { pid: number; tmp: string } = JSON.parse(readFileSync(marker, 'utf8'));
             const rootPid = Number(readFileSync(rootMarker, 'utf8'));
             const originalToken = readOwner(started.tmp).token;
@@ -4209,6 +4474,65 @@ process.stdout.write(catalog);
         20_000
     );
 
+    it.skipIf(process.platform !== 'darwin').each([
+        { scenario: 'the same pre-existing holder surrounds the catalog', before: 8, after: 8, qualified: true },
+        { scenario: 'the PID acquired a new start before the closing check', before: 8, after: 9, qualified: false },
+        { scenario: 'a holder started in the same second as the guard', before: 10, after: 10, qualified: false },
+        { scenario: 'a second holder started after the guard', before: 8, after: 8, qualified: false, mixed: true },
+        { scenario: 'a tracked PID predated the guard', before: 8, after: 8, qualified: false, tracked: true },
+        {
+            scenario: 'an ostensibly older PID was absent before spawn',
+            before: 8,
+            after: 8,
+            qualified: false,
+            newPid: true,
+        },
+    ])('retains a Darwin descriptor when $scenario', async ({ before, after, qualified, mixed, tracked, newPid }) => {
+        const root = fixture();
+        const reasons: string[] = [];
+        const storage = censusStorage(root, reasons);
+        const holder = spawnResident(outsideDirectory(root));
+        const other = mixed ? spawnResident(root) : undefined;
+        const held = join(storage.tempDirectory, 'Sourdaw.app', 'Contents', 'Resources', 'app.asar');
+        const { bin } = darwinCensusFixture(
+            root,
+            { holder, other, held, before, after },
+            {
+                listed: 'fixture.other===undefined?[fixture.holder]:[fixture.holder,fixture.other]',
+                afterListing: `if(args[1]==='pid=,lstart='){
+                const start=(pid,second)=>pid+' Tue Dec 1 12:00:'+String(second).padStart(2,'0')+' 2026\\n';
+                process.stdout.write(start(fixture.runner,10));
+                process.stdout.write(start(fixture.holder,fs.existsSync(fixture.log)?fixture.after:fixture.before));
+                if(fixture.other!==undefined)process.stdout.write(start(fixture.other,11));
+                process.exit(0);
+            }`,
+                lsof: `if(!scoped){
+                const descriptor=(pid)=>'p'+pid+'\\0\\nf3\\0tREG\\0n'+fixture.held+'\\0\\n';
+                catalog+=descriptor(fixture.holder);
+                if(fixture.other!==undefined)catalog+=descriptor(fixture.other);
+            }`,
+            }
+        );
+        const state = await withCensusPath(bin, () => {
+            const beforeSpawn = readDarwinProcessBirths(Date.now() + 1_000);
+            expect(beforeSpawn?.has(holder)).toBe(true);
+            if (newPid) {
+                beforeSpawn?.delete(holder);
+            }
+            return storageFileState(
+                [storage.tempDirectory],
+                tracked ? [holder] : [],
+                (reason) => reasons.push(reason),
+                process.pid,
+                undefined,
+                beforeSpawn
+            );
+        });
+        expect(state, reasons.join('; ')).toBe('alive');
+        expect(reasons).toEqual(qualified ? [`darwin-external-file-holders:pid=${holder}`] : []);
+        expect(existsSync(storage.tempDirectory)).toBe(true);
+    });
+
     it.skipIf(process.platform !== 'darwin')(
         'never pools coverage across catalogs that alternately omit two live same-UID processes',
         async () => {
@@ -4851,7 +5175,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
 
     it('accepts complete Darwin fileport records without bypassing uncertain fields', async () => {
         const catalog = 'p10\0\nffp.\0tREG\0n/outside/held\0\n';
-        expect(parseLsofCensus(catalog)).toEqual({ pids: new Set([10]), paths: ['/outside/held'] });
+        expect(parseLsofCensus(catalog)).toEqual({ pids: new Set([10]), files: [{ pid: 10, path: '/outside/held' }] });
         for (const fields of [
             'ffp',
             'ffp..',
@@ -4965,7 +5289,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     if (census === undefined) {
                         return 'unknown';
                     }
-                    return census.paths.some((path) => referencesStoragePath(path, [temp])) ? 'alive' : 'dead';
+                    return census.files.some(({ path }) => referencesStoragePath(path, [temp])) ? 'alive' : 'dead';
                 },
             });
             for (const name of ['no info.txt', 'Permission denied', 'Operation not permitted']) {
@@ -4974,7 +5298,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                 expect(parseLsofCensus(`p123\0\nf3\0t${type}\0n${path}\0\n`, (reason) => reasons.push(reason))).toEqual(
                     {
                         pids: new Set([123]),
-                        paths: [path],
+                        files: [{ pid: 123, path }],
                     }
                 );
                 expect(reasons).toEqual([]);
@@ -5030,7 +5354,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         const catalog = `p10\0\nf5\0tLINK\0n${link}\0\nf6\0tREG\0n/outside/file\0\nf7\0tDIR\0n/outside/directory\0\n`;
         expect(parseLsofCensus(catalog)).toEqual({
             pids: new Set([10]),
-            paths: [link, '/outside/file', '/outside/directory'],
+            files: [link, '/outside/file', '/outside/directory'].map((path) => ({ pid: 10, path })),
         });
     });
 
@@ -5051,10 +5375,13 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
 
     it('parses complete NUL file records and rejects malformed, truncated or opaque file evidence', () => {
         const valid = 'p10\0\nfcwd\0tDIR\0n/owned/tmp\0\nf3\0tREG\0n/owned/tmp/held\0\n';
-        expect(parseLsofCensus(valid)).toEqual({ pids: new Set([10]), paths: ['/owned/tmp', '/owned/tmp/held'] });
+        expect(parseLsofCensus(valid)).toEqual({
+            pids: new Set([10]),
+            files: ['/owned/tmp', '/owned/tmp/held'].map((path) => ({ pid: 10, path })),
+        });
         expect(parseLsofCensus('p10\0\nftwd\0tDIR\0n/owned/tmp\0\n')).toEqual({
             pids: new Set([10]),
-            paths: ['/owned/tmp'],
+            files: [{ pid: 10, path: '/owned/tmp' }],
         });
         const missingType = 'p10\0\nf3\0n/owned/tmp/held\0\n';
         const reasons: string[] = [];
@@ -5097,7 +5424,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
     it('accepts only the three-digit truncated form of descriptors numbered 10000 and above', () => {
         expect(parseLsofCensus('p10\0\nf*042\0tREG\0n/owned/tmp/held\0\n')).toEqual({
             pids: new Set([10]),
-            paths: ['/owned/tmp/held'],
+            files: [{ pid: 10, path: '/owned/tmp/held' }],
         });
         for (const descriptor of ['f*', 'f*12', 'f*1234', 'f*abc', 'f**12']) {
             const reasons: string[] = [];
@@ -5967,6 +6294,56 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             }
         }
     );
+
+    it.each([
+        {
+            prior: 'external holders',
+            status: 0,
+            first: ['alive', 'darwin-external-file-holders:pid=42'],
+            retained: true,
+        },
+        {
+            prior: 'external holders and nonzero exit',
+            status: 7,
+            first: ['alive', 'darwin-external-file-holders:pid=42'],
+            retained: false,
+        },
+        { prior: 'an unclassified live holder', status: 0, first: ['alive'], retained: false },
+        { prior: 'a refused census', status: 0, first: ['unknown', 'session-reference-unavailable'], retained: false },
+    ] as const)(
+        'keeps foreign-held storage without hiding a failed run after $prior',
+        async ({ first, status, retained }) => {
+            const root = fixture();
+            const borrowers = 'darwin-external-file-holders:pid=42';
+            const { code, lines, result } = await runCli(root, {
+                args: ['-e', `process.exitCode=${status}`],
+                storageHost: censusSequence([...first], ['alive', borrowers]),
+            });
+            expect(result?.code).toBe(status);
+            expect(code).toBe(retained ? 0 : 1);
+            expect(result?.reason).toBe(retained ? undefined : 'leak');
+            expect(existsSync(guardFailureReceiptPath(root, 'agent-1-lane'))).toBe(!retained);
+            const paths = readdirSync(join(root, 'storage')).filter((name) => name !== '.claims');
+            expect(paths).toHaveLength(1);
+            const payload = join(root, 'storage', paths[0] ?? 'missing');
+            expect(existsSync(join(payload, 'tmp', 'package.json'))).toBe(true);
+            expect(result?.retainedStorage).toEqual(retained ? { path: payload, reason: borrowers } : undefined);
+            expect(lines.some((line) => line.includes(`warning: guard storage retained`))).toBe(retained);
+        }
+    );
+
+    it('fails closed when the retained foreign-held storage no longer matches its owner record', async () => {
+        const root = fixture();
+        const { code, result } = await runCli(root, {
+            args: ['-e', 'process.exitCode=0'],
+            storageHost: censusReporting('alive', 'darwin-external-file-holders:pid=42'),
+            storageFactory: tamperedRecord,
+        });
+        expect(code).toBe(1);
+        expect(result?.reason).toBe('leak');
+        expect(result?.retainedStorage).toBeUndefined();
+        expect(existsSync(guardFailureReceiptPath(root, 'agent-1-lane'))).toBe(true);
+    });
 
     it('leaves cleanupUnproved unset when the tree exit and storage release are proved', async () => {
         const root = fixture();

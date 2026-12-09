@@ -10,7 +10,6 @@ import {
     Radio,
     Monitor,
     Drum,
-    Layers,
     Snowflake,
     AlertCircle,
 } from 'lucide-react';
@@ -46,6 +45,7 @@ import { InputSelector } from './TrackHeader/InputSelector';
 import { LevainLoadingSpinner } from './TrackHeader/LevainLoadingSpinner';
 import { ResizeHandle } from './TrackHeader/ResizeHandle';
 import { TrackLevelIndicator } from './TrackHeader/TrackLevelIndicator';
+import { VariationLanesButton } from './TrackHeader/VariationLanesButton';
 
 const TRACK_KIND_ICON: Record<string, typeof Music> = {
     audio: AudioLines,
@@ -53,6 +53,35 @@ const TRACK_KIND_ICON: Record<string, typeof Music> = {
     bus: Radio,
     master: Monitor,
 };
+
+// Narrow headers use 20px bands at 70px and 24px bands from 80px,
+// with a 16px input, gaps, and room for resize and focus indicators.
+const MIN_STACKED_HEADER_HEIGHT = 70;
+const MIN_REGULAR_STACKED_HEADER_HEIGHT = 80;
+
+const COMPACT_HEADER_CLASSES = {
+    rows: '@max-[240px]/track-header:grid-rows-[16px_20px_20px]',
+    meter: '@max-[240px]/track-header:[&>canvas]:!h-5',
+    color: '@max-[240px]/track-header:h-5',
+    actions: '@max-[240px]/track-header:[&>button]:size-5',
+};
+const REGULAR_HEADER_CLASSES = {
+    rows: '@max-[240px]/track-header:grid-rows-[16px_24px_24px]',
+    meter: '',
+    color: '',
+    actions: '@max-[240px]/track-header:[&>button]:size-6',
+};
+
+function getHeaderLayoutClasses(trackHeight: number) {
+    return trackHeight < MIN_REGULAR_STACKED_HEADER_HEIGHT ? COMPACT_HEADER_CLASSES : REGULAR_HEADER_CLASSES;
+}
+
+function getStackedHeaderContainerClass(kind: Track['kind'], trackHeight: number): string | undefined {
+    if ((kind === 'audio' || kind === 'midi') && trackHeight >= MIN_STACKED_HEADER_HEIGHT) {
+        return '@container/track-header';
+    }
+    return undefined;
+}
 
 const INPUT_MONITORING_LABEL: Record<InputMonitoring, string> = {
     auto: 'Auto',
@@ -74,6 +103,7 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
         view?.trackHeightPreview?.trackId === track.id ? view.trackHeightPreview : null
     );
     const trackHeight = getTimelineTrackHeight(track, heightScale, heightPreview);
+    const headerLayout = getHeaderLayoutClasses(trackHeight);
     const isFreezing = track.freezeState.status === 'freezing';
     const isStale = track.freezeState.status === 'stale';
     const freezeErrorMessage =
@@ -215,6 +245,7 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
             <div
                 className={cn(
                     'relative flex shrink-0 flex-col border-b border-border-soft cursor-pointer transition-colors duration-fast',
+                    getStackedHeaderContainerClass(track.kind, trackHeight),
                     track.parentId ? 'border-l-2 border-l-white/5' : '',
                     isSelected ? 'bg-surface-base' : 'hover:bg-surface-panel',
                     getHiddenTrackRowClass(track.hidden),
@@ -230,58 +261,58 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                 role="row"
                 aria-selected={isSelected}
             >
-                <div
-                    className={cn('flex items-center gap-1 px-2', track.parentId ? 'pl-7' : '')}
-                    style={{ height: trackHeight }}
+                <Row
+                    gap={1}
+                    className={cn(
+                        'h-full px-2 @max-[240px]/track-header:grid @max-[240px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[240px]/track-header:content-start @max-[240px]/track-header:gap-y-0.5 @max-[240px]/track-header:px-1 @max-[240px]/track-header:pt-0.5',
+                        headerLayout.rows
+                    )}
                 >
-                    <div
-                        className="h-6 w-1 shrink-0 rounded-full"
-                        style={{ backgroundColor: track.color }}
-                        aria-hidden="true"
-                    />
+                    <Row
+                        gap={1}
+                        grow
+                        className={cn(
+                            track.parentId && 'pl-5',
+                            headerLayout.meter,
+                            '@max-[240px]/track-header:col-start-1 @max-[240px]/track-header:row-start-2'
+                        )}
+                    >
+                        <div
+                            className={cn('h-6 w-1 shrink-0 rounded-full', headerLayout.color)}
+                            style={{ backgroundColor: track.color }}
+                            aria-hidden="true"
+                        />
 
-                    <TrackLevelIndicator trackId={track.id} height={Math.min(trackHeight - 8, 24)} />
-
-                    {kindIconContent}
-
-                    <LevainLoadingSpinner track={track} />
-
-                    <InlineTrackName track={track} />
-
-                    <HiddenTrackBadge hidden={track.hidden} />
-
-                    {freezeStateContent}
+                        <TrackLevelIndicator trackId={track.id} height={Math.min(trackHeight - 8, 24)} />
+                        {kindIconContent}
+                        <LevainLoadingSpinner track={track} />
+                        <InlineTrackName track={track} />
+                        <HiddenTrackBadge hidden={track.hidden} />
+                        {freezeStateContent}
+                    </Row>
 
                     {track.kind === 'audio' && isSelected ? (
-                        <InputSelector trackId={track.id} inputId={track.inputId} />
+                        <InputSelector
+                            trackId={track.id}
+                            inputId={track.inputId}
+                            className="@max-[240px]/track-header:col-span-2 @max-[240px]/track-header:row-start-1 @max-[240px]/track-header:max-w-full @max-[240px]/track-header:justify-self-start"
+                        />
                     ) : null}
 
-                    <Row gap={1} className="ml-auto">
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="bare"
-                                    size="bare"
-                                    type="button"
-                                    aria-label={`Variation lanes for ${track.name}`}
-                                    aria-pressed={track.showVariationLanes}
-                                    className={cn(
-                                        'size-5 rounded flex items-center justify-center transition-colors',
-                                        track.showVariationLanes
-                                            ? 'bg-accent-gold/20 text-accent-gold'
-                                            : 'text-muted-foreground hover:text-foreground'
-                                    )}
-                                    onClick={(event) => {
-                                        event.stopPropagation();
-                                        toggleVariationLanes(track.id);
-                                    }}
-                                >
-                                    <Layers className="size-3" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom">Variation Lanes (Track Alternatives)</TooltipContent>
-                        </Tooltip>
+                    <VariationLanesButton
+                        trackName={track.name}
+                        pressed={track.showVariationLanes === true}
+                        onToggle={() => toggleVariationLanes(track.id)}
+                        className="@max-[240px]/track-header:col-start-2 @max-[240px]/track-header:row-start-2"
+                    />
 
+                    <Row
+                        gap={1}
+                        className={cn(
+                            '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus @max-[240px]/track-header:col-span-2 @max-[240px]/track-header:row-start-3 @max-[240px]/track-header:[&>button]:shrink-0',
+                            headerLayout.actions
+                        )}
+                    >
                         {track.kind === 'audio' || track.kind === 'midi' ? (
                             <Tooltip>
                                 <TooltipTrigger asChild>
@@ -378,7 +409,7 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                             </TooltipContent>
                         </Tooltip>
                     </Row>
-                </div>
+                </Row>
 
                 <ResizeHandle
                     trackId={track.id}

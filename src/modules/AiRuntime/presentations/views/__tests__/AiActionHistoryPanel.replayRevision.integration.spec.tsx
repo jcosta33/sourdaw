@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { actionReplayRevisionStore, clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -22,6 +23,10 @@ import {
 
 import { aiActionHistoryStore } from '../../../stores/aiActionHistoryStore';
 import { AiActionHistoryPanel } from '../AiActionHistoryPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const no_action_history_metadata_port = {
     record: () => [],

@@ -462,6 +462,7 @@ describe('yeastStore', () => {
         };
         expect(Object.keys(slot.racks).sort()).toEqual([SECOND_DEVICE_ID, '__legacy_shared_rack__'].sort());
         expect(Object.keys(persistedRack(SECOND_DEVICE_ID))).toEqual(['b-only']);
+        expect(persistedRack('__legacy_shared_rack__')['legacy-shared']?.value.params).toEqual({});
 
         // The first device's first write adopts the parked rack, exactly as
         // with selection on the first track.

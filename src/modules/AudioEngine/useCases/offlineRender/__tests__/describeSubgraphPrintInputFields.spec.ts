@@ -130,10 +130,6 @@ function readScene(scene: Scene) {
 const baselineRead = { description: printedBaseline, refs: baselineRefs };
 
 const unprintedEdits: [string, Scene][] = [
-    [
-        'the track MIDI FX is bypassed',
-        withTarget({ midiFx: [{ id: 'fx', name: 'Arp', type: 'arp', bypassed: true, parameterValues: {} }] }),
-    ],
     ['the track MIDI output route changes', withTarget({ midiOutputTrackId: OTHER_ID })],
     ['the track active alternative changes', withTarget({ activeAlternativeId: 'alt-2' })],
     ['a lane gets ghost points', withLane({ ghostPoints: [point] })],

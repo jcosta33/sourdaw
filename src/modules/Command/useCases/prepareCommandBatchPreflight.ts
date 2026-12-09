@@ -146,9 +146,6 @@ function validateConditions(input: {
 }
 
 function readValidationRevision(baseRevision: string): string {
-    if (!commandProjectRevisionPort.isConfigured()) {
-        return baseRevision;
-    }
     if (commandProjectRevisionPort.matchesLiveIgnoringSaveWrites(baseRevision)) {
         return baseRevision;
     }

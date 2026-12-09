@@ -302,7 +302,13 @@ export async function createEdmTemplate(): Promise<void> {
         {
             type: 'builtin-stereo-widener',
             name: 'Widener',
-            params: { 'width-amount': 1.4, 'width-mid': 0, 'width-side': 2, 'width-mono-bass': 200 },
+            params: {
+                'width-mono-bass-steep': 1,
+                'width-amount': 1.4,
+                'width-mid': 0,
+                'width-side': 2,
+                'width-mono-bass': 200,
+            },
         },
     ]);
     const atmos = createInstrumentTrack({

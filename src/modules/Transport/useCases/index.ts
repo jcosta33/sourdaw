@@ -19,6 +19,7 @@ export { resolvePlaybackNoteReceiver } from './scheduling/resolvePlaybackNoteRec
 export { selectMidiNotesForLoopWindow } from './scheduling/selectMidiNotesForLoopWindow';
 export { setStopPlaybackCallback } from './playheadScheduler/setStopPlaybackCallback';
 export { readNativeEngineCursorBeats } from './playheadScheduler/readNativeEngineCursorBeats';
+export { prepareTempoSyncedPreview } from './playheadScheduler/prepareTempoSyncedPreview';
 
 export { disableLooping } from './setLooping';
 

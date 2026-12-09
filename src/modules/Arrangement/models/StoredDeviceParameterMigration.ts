@@ -44,10 +44,12 @@ import { COMPRESSOR_AUTO_MAKEUP_LEGACY_VALUE } from '#/utils/dynamicsCompressorM
  * sounded with the browser's makeup gain, which is the switch on, so a record
  * without the key reads as on (ADR 0064). The built-in limiter's switch
  * (`lim-auto-makeup`) is filled the same way, because its first stage is the
- * same browser node (ADR 0066). A record that carries the key, either
- * value, is the user's setting and is never touched. The fill is idempotent the
- * same way the rescale is: once filled the key is present, and a present key
- * never fires it again.
+ * same browser node (ADR 0066). The stereo widener's Steep Mono Bass switch
+ * (`width-mono-bass-steep`) runs the other way: a new widener starts on, and a
+ * record without the key reads as off, the old resonant filter (ADR 0067). A
+ * record that carries the key, either value, is the user's setting and is never
+ * touched. The fill is idempotent the same way the rescale is: once filled the
+ * key is present, and a present key never fires it again.
  *
  * ## Stored encoding of a fill
  *
@@ -61,6 +63,12 @@ import { COMPRESSOR_AUTO_MAKEUP_LEGACY_VALUE } from '#/utils/dynamicsCompressorM
  * are symmetric, so a projection followed by an encode returns the record the
  * document held.
  */
+
+/**
+ * A stereo widener stored before Steep Mono Bass existed was built with the single resonant
+ * high-pass, which is the switch off; a new widener starts on (ADR 0067).
+ */
+const STEREO_WIDENER_STEEP_MONO_BASS_LEGACY_VALUE = 0;
 
 type StoredParameterMigration = {
     /** `Device.type`, matched against `PluginDescriptor.id`. */
@@ -98,6 +106,11 @@ const STORED_PARAMETER_FILLS: readonly StoredParameterFill[] = [
         deviceType: 'builtin-limiter',
         paramId: 'lim-auto-makeup',
         legacyValue: COMPRESSOR_AUTO_MAKEUP_LEGACY_VALUE,
+    },
+    {
+        deviceType: 'builtin-stereo-widener',
+        paramId: 'width-mono-bass-steep',
+        legacyValue: STEREO_WIDENER_STEEP_MONO_BASS_LEGACY_VALUE,
     },
 ];
 

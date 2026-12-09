@@ -43,7 +43,7 @@ import type { PublishReviewPort } from './publishReview.ts';
 import type { ReviewState } from './pullRequestReviewState.ts';
 import type { DeliveryAuthorization, ReviewDocument } from './reviewDocumentParser.ts';
 
-const REVIEW_RISK_PLAN_NAME = 'risk-plan.json';
+export const REVIEW_RISK_PLAN_NAME = 'risk-plan.json';
 /**
  * The merge of #4399, when `review:prepare` began writing risk plans. A pull request opened at or
  * after it has always been prepared with a plan, so a plan-less bundle for it is a deleted plan.
@@ -257,6 +257,7 @@ type DossierPublicationContext = {
     bundle: string;
     document: ReviewDocument;
     port: PublishReviewPort;
+    freshAdmission?: (base: string | undefined) => void;
 };
 
 /** Milliseconds since the epoch for a GitHub UTC timestamp, or `undefined` when it is absent or not one. */
@@ -317,11 +318,13 @@ function readReviewDossierBuildInput(
 export function prepareReviewDossierPublication(input: DossierPublicationContext): void {
     const buildInput = readReviewDossierBuildInput(input);
     if (buildInput === undefined) {
+        input.freshAdmission?.(undefined);
         return;
     }
     const publication = buildReviewDossier(buildInput);
     if (publishedReviewId(publication.dossier) === undefined) {
         assertReviewRiskPlanMatchesLiveDiff(input.number, buildInput.plan, input.bundle, input.port);
+        input.freshAdmission?.(buildInput.plan.baseSha);
         assertReviewDrawFloor(buildInput.plan, completedStances(publication.dossier));
     }
     persistCanonicalReviewDossier(publication, input.bundle, input.port);

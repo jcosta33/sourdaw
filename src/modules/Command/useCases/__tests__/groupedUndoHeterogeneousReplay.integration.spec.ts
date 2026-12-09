@@ -31,8 +31,13 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type ActionUndoEntry } from '../../models/UndoEntry';
 import { getCommandHandler } from '../getCommandHandler';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // #3814 — sequential single actions sharing one `groupId` form heterogeneous
 // groups legitimately, and a grouped undo replays the group's inverses as one

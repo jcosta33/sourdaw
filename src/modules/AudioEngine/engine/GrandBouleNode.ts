@@ -180,6 +180,14 @@ function reportsTransportError(event: MessageEvent): boolean {
     return data !== null && typeof data === 'object' && 'type' in data && data.type === 'error';
 }
 
+function postWorkletShutdown(port: MessagePort, messageType: 'dispose' | 'engineError'): void {
+    try {
+        port.postMessage({ type: messageType });
+    } catch (error) {
+        console.error(`[GrandBouleNode] Failed to post worklet ${messageType} message:`, error);
+    }
+}
+
 type RuntimeHealthResponse = { requestId: number; error: string | null };
 
 function readRuntimeHealthResponse(event: MessageEvent): RuntimeHealthResponse | null {
@@ -268,7 +276,7 @@ function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBoul
     };
     // The one teardown both the normal stop and `stopFailedTransport` reach, so
     // an opened coverage is dropped exactly once.
-    const stopTransport = (): void => {
+    const stopTransport = (terminalMessageType: 'dispose' | 'engineError' = 'dispose'): void => {
         if (stopped) {
             return;
         }
@@ -278,8 +286,13 @@ function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBoul
             dropoutCounters.closeCoverage();
         }
         node.onprocessorerror = null;
+        node.port.onmessage = null;
+        engineWorker.onmessage = null;
         engineWorker.onerror = null;
         engineWorker.onmessageerror = null;
+        // Signal the 0-input worklet to return `false` from `process()` before
+        // closing the port, or it stays alive on the audio thread forever.
+        postWorkletShutdown(node.port, terminalMessageType);
         node.port.close();
         engineWorker.postMessage({ type: 'stop' });
         engineWorker.terminate();
@@ -296,8 +309,7 @@ function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBoul
         workletHandshake.reject(error);
         // No producer remains to refill the ring. Stop the consumer as well so
         // a post-ready failure cannot leave a permanent worklet draining silence.
-        node.port.postMessage({ type: 'engineError' });
-        stopTransport();
+        stopTransport('engineError');
         if (failedAfterReady) {
             console.error('[GrandBouleNode] Transport failed after initialization:', error);
             try {
@@ -391,7 +403,7 @@ function createWorkerRingTransport({ ctx, wasmModule, onFault }: CreateGrandBoul
             engineWorker.postMessage(msg);
         },
         ready,
-        destroy: stopTransport,
+        destroy: () => stopTransport('dispose'),
     };
 }
 
@@ -438,6 +450,8 @@ function createInlineWorkletTransport({
         }
         pendingHealthChecks.clear();
         node.onprocessorerror = null;
+        node.port.onmessage = null;
+        postWorkletShutdown(node.port, 'dispose');
         node.port.close();
     };
     const stopFailedTransport = (error: Error): void => {

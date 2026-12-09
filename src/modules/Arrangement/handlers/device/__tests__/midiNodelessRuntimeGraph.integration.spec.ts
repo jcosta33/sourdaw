@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -154,6 +155,7 @@ function warmProject(instrumentType = 'builtin-synth'): { track: Track; bus: Tra
 }
 
 beforeEach(async () => {
+    fillActionDispatchRegisteredPorts();
     vi.clearAllMocks();
     vi.stubGlobal('AudioWorkletNode', audio.MeterWorklet);
     configureAutomergeStoragePort(null);

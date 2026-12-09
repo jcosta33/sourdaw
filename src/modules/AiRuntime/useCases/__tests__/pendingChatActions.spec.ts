@@ -11,7 +11,11 @@ import {
     migrateLegacyAppActionToVersionedCommandEnvelope,
     serializeVersionedCommandEnvelope,
 } from '#/modules/Command/useCases';
-import { captureProjectIdentity, inspectAgentProjectDivergence } from '#/modules/CrdtDocument/useCases';
+import {
+    agentProjectInspectionPort,
+    captureProjectIdentity,
+    inspectAgentProjectDivergence,
+} from '#/modules/CrdtDocument/useCases';
 
 import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import {
@@ -152,7 +156,8 @@ vi.mock('../../stores/chatStore', () => ({
     updateChatMessage: mocks.updateChatMessage,
 }));
 
-vi.mock('../../stores/aiActionHistoryStore', () => ({
+vi.mock('../../stores/aiActionHistoryStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../stores/aiActionHistoryStore')>()),
     pushAiActionGroup: mocks.pushAiActionGroup,
 }));
 
@@ -226,9 +231,15 @@ function proposePendingAppAction(
     });
 }
 
+// The divergence classifier answers an ambiguous divergence when its project inspection fails.
+function failProjectInspection(): never {
+    throw new Error('Project inspection is unavailable.');
+}
+
 describe('pending chat action confirmation', () => {
     beforeEach(() => {
         configureAiWorkflowCommandCheckpointRuntime();
+        agentProjectInspectionPort.setProvider(failProjectInspection);
         commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
         commandBatchPreflightPort.setProvider(({ targetIds }) => ({
             audioGraphValid: true,

@@ -161,7 +161,7 @@ export const EffectsTab = ({
                         icon={Layers}
                         label="Crust"
                         badge="Limiter"
-                        description="Mastering-grade limiter · 5-level"
+                        description="Mastering-grade limiter"
                         onClick={() => {
                             addSelectedTrackDevice('crust', (deviceId) => panelActions?.showCrust(deviceId));
                         }}

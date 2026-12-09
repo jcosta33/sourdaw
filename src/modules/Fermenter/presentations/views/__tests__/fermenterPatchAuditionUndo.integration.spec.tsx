@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -97,6 +98,10 @@ import { applyMorphedPatch } from '../../../useCases/presetMorph/applyMorphedPat
 import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwner';
 import { selectFermenterFilterChoice } from '../../../useCases/selectFermenterFilterChoice';
 import { FermenterPanel } from '../FermenterPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const audio = vi.hoisted(() => ({
     updateDeviceParam: vi.fn<(trackId: string, deviceId: string, paramId: string, value: number) => void>(),
@@ -1104,6 +1109,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     it('binary-reopens complete pending-draft Undo and discrete Redo patches through the project owner', async () => {
         vi.stubGlobal('indexedDB', new IDBFactory());
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+        const { createControlledLockManager } = await import('#/infra/testing/createControlledLockManager');
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         const callbacks = new Map<number, FrameRequestCallback>();
         let nextId = 0;
         vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
@@ -1143,7 +1150,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
                 [savedN, n],
             ] as const) {
                 const prepared = await prepareExternalProjectDocument(bytes, projectId);
-                expect(await prepared.commit(() => true)).toBe(true);
+                expect(await prepared.commit({ isQuietAtSwitch: () => true })).toMatchObject({ status: 'replaced' });
                 trackStore.hydrate();
                 fermenterStore.set({});
                 expect(committedPatch()).toEqual(expected);

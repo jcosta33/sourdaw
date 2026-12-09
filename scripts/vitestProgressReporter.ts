@@ -42,11 +42,16 @@ export default class VitestProgressReporter implements Reporter {
     onTestModuleEnd(module: TestModule): void {
         this.inFlightModules.delete(module.moduleId);
         this.recordInFlightModules();
+        recordVitestProgress('module-ended', module.moduleId);
         if (this.capturedFailure || module.state() !== 'failed') {
             return;
         }
         this.capturedFailure = true;
         recordVitestModuleFailure(module.moduleId);
+    }
+
+    onTestRunEnd(): void {
+        recordVitestProgress('run-end', `remaining=${this.inFlightModules.size}`);
     }
 
     /** Queued and not yet ended: the files a stalled run may be stuck in. */

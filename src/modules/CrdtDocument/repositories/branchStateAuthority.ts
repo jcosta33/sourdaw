@@ -28,8 +28,8 @@ import {
  * Why a durable branch write did not happen.
  *
  * - `conflict` — another writer committed since the caller read the revision.
- * - `session-active` — a collaboration session owns the list and this writer
- *   cannot prove the session is abandoned.
+ * - `session-active` — another collaboration session owns the list until it
+ *   ends or a boot recovers an abandoned session.
  * - `reset-active` — a project reset already owns the envelope.
  * - `reset-pending` — a project reset owns the envelope, and only the reset's
  *   own begin/finalize pair may write while it does.
@@ -120,15 +120,6 @@ const projectDirectly: BranchStateProjectionScope = (project) => project();
 let liveRevision = 0;
 let bootSettled: Promise<BranchStateBootOutcome> | null = null;
 let ownSession: { owner: string; release: () => void } | null = null;
-/**
- * The session record a boot found in storage while its owning instance was
- * gone but its lifetime lock had not yet been observed free.
- *
- * Only an exact match — same owner, same base revision, same backup — licenses
- * this instance to supersede that session, so a session that has moved on since
- * the boot read keeps its protection.
- */
-let capturedForeignSession: { owner: string; baseRevision: number; backup: BranchStoreState } | null = null;
 /**
  * The reset this instance began and has not finalized, with the hold on its
  * lifetime lock. The lock is what tells a booting instance that the reset is
@@ -262,43 +253,31 @@ function decideCommit(
     envelope: BranchStateEnvelope,
     expectedRevision: number,
     next: BranchStoreState
-): { decision: BranchStateDecision<'conflict' | 'session-active' | 'reset-pending'>; supersedes: boolean } {
+): BranchStateDecision<'conflict' | 'session-active' | 'reset-pending'> {
     if (envelope.reset !== null) {
         // A reset in progress owns the envelope: the list it publishes is
         // decided by whether its replacement bundle commits, and an ordinary
         // write landing in between would be rolled back or finalized away
         // without its author ever learning that it was.
-        return { decision: { kind: 'refuse', reason: 'reset-pending' }, supersedes: false };
+        return { kind: 'refuse', reason: 'reset-pending' };
     }
     if (envelope.revision !== expectedRevision) {
-        return { decision: { kind: 'refuse', reason: 'conflict' }, supersedes: false };
+        return { kind: 'refuse', reason: 'conflict' };
     }
 
     const session = envelope.session;
     if (session === null) {
-        return {
-            decision: { kind: 'write', next: advance(envelope, { current: next, session: null }) },
-            supersedes: false,
-        };
+        return { kind: 'write', next: advance(envelope, { current: next, session: null }) };
     }
     if (session.owner === ownSession?.owner) {
-        return { decision: { kind: 'write', next: advance(envelope, { current: next, session }) }, supersedes: false };
+        return { kind: 'write', next: advance(envelope, { current: next, session }) };
     }
 
-    // A session whose instance is gone must not keep the branch list hostage,
-    // and a session that is still running must not lose it. The captured record
-    // is the proof: a boot saw this exact session with its lifetime lock free,
-    // and nothing has changed it since.
-    const captured = capturedForeignSession;
-    const abandoned =
-        captured !== null &&
-        session.owner === captured.owner &&
-        session.baseRevision === captured.baseRevision &&
-        JSON.stringify(session.backup) === JSON.stringify(captured.backup);
-    if (!abandoned) {
-        return { decision: { kind: 'refuse', reason: 'session-active' }, supersedes: false };
-    }
-    return { decision: { kind: 'write', next: advance(envelope, { current: next, session: null }) }, supersedes: true };
+    // Another instance's collaboration session owns the envelope. A live
+    // session keeps ownership until it ends; an abandoned session's backup is
+    // restored at boot once its lifetime lock is free, never overwritten by a
+    // local commit.
+    return { kind: 'refuse', reason: 'session-active' };
 }
 
 /**
@@ -328,11 +307,6 @@ async function recoverAbandonedSession(
         ifAvailable: true,
         run: async (granted): Promise<BranchStateBootOutcome> => {
             if (!granted) {
-                capturedForeignSession = {
-                    owner: session.owner,
-                    baseRevision: session.baseRevision,
-                    backup: session.backup,
-                };
                 hydrate(observed);
                 return 'foreign-session-live';
             }
@@ -872,16 +846,10 @@ export const branchStateAuthority = {
         projectionScope?: BranchStateProjectionScope;
     }): Promise<BranchStateCommitResult<'conflict' | 'session-active' | 'reset-pending'>> {
         await branchStateAuthority.settleBoot();
-        let supersedes = false;
-        const result = await transact<'conflict' | 'session-active' | 'reset-pending'>((envelope) => {
-            const commit = decideCommit(envelope, expectedRevision, next);
-            supersedes = commit.supersedes;
-            return commit.decision;
-        }, projectionScope);
-        if (supersedes && result.status === 'committed') {
-            capturedForeignSession = null;
-        }
-        return result;
+        return transact<'conflict' | 'session-active' | 'reset-pending'>(
+            (envelope) => decideCommit(envelope, expectedRevision, next),
+            projectionScope
+        );
     },
 
     /** Take ownership of the durable list for one collaboration session. */

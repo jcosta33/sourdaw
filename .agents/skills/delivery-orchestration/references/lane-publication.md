@@ -89,6 +89,12 @@ resolves that revision by SHA and squash delivery never lands the lane head on
 reported by name and skipped, so one stale table entry cannot abort the run; a
 branch that merely cannot be compared holds nothing and is passed over, while
 any comparison that cannot be answered still refuses and deletes nothing.
+Ledger-measurement pair branches (`ledger-measurement/<head>/<main>`, exactly two full commit ids)
+belong to no pull request, so the merged-PR rule never reaches them. A pair branch is deleted once
+no run of it is queued or in progress and either its head is no open pull request's head (closed,
+merged or moved past) or its `main` is no longer current main; a branch with a live run is always
+kept, and an incomplete listing of open pull requests or live runs keeps them all. Live runs are
+read again after planning and before deleting. No other name is ever touched by this rule.
 
 ## Issue claims
 
@@ -143,9 +149,17 @@ app: what to open, click, play, or export, and what they should see or hear. Pro
 only those steps — unit, E2E, typecheck, lint, and CI runs do not belong beside them, because the
 reviewer does not re-run them and the checks list already shows them. Internal or developer work
 with no app surface exercises the tool an operator runs and what it prints or refuses, not the specs
-covering it; only a test-only change names its specs. The template has no Screenshots section;
-agents never attach one. Exclude session diaries, unpublished rounds, mutation tables, and test-run
-inventories. The author brief's approach and reasoning stay out of the body.
+covering it; only a test-only change names its specs.
+
+When a screenshot helps the reader find a control or recognize an expected state, include it beside
+the relevant written step in `--test`. Use an existing GitHub attachment URL and describe what
+the image shows, for example `![Cue output selector in the mixer](https://github.com/user-attachments/assets/<uuid>)`.
+To obtain the URL, an authorized uploader can drop a public-safe image into GitHub's PR editor
+and copy the resulting attachment URL. GitHub hosts the image independently of the lane. The
+step should still explain where to go, what to do and what to expect when the image is unavailable.
+[GitHub file attachments](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files)
+
+Exclude session diaries, unpublished rounds, mutation tables, and test-run inventories. The author brief's approach and reasoning stay out of the body.
 
 ## Models and tracker metadata
 

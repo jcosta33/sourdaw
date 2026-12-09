@@ -9,6 +9,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
 import { type KneadClipState } from '#/modules/Knead/stores';
+import { resetKneadForProject } from '#/modules/Knead/useCases';
 import { grooveTemplateStore } from '#/modules/MIDI/stores';
 import { yeastStore } from '#/modules/Yeast/stores';
 
@@ -125,6 +126,7 @@ describe('projection write freedom (audit CC-2 class guard)', () => {
             },
         };
         configureAutomergeStoragePort(port);
+        resetKneadForProject();
         // Drain writes queued by earlier suites so the measured window holds
         // only what the projection pass itself does.
         flushAutomergeStorageWrites();
@@ -133,6 +135,7 @@ describe('projection write freedom (audit CC-2 class guard)', () => {
 
     afterEach(() => {
         configureAutomergeStoragePort(null);
+        resetKneadForProject();
         flushAutomergeStorageWrites();
     });
 

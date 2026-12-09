@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -28,6 +29,10 @@ import { removeClip } from '../../clip/removeClip';
 import { addTake } from '../addTake';
 import { addTakeLane } from '../addTakeLane';
 import { flattenComp } from '../flattenComp';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const noActionHistoryMetadataPort = {
     record: () => [],

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -40,6 +41,10 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // Audit #4591 — timeline and mixer surfaces edit project truth by calling these
 // use cases directly (MarkerLane, ArrangementBar, InlineTrackName,

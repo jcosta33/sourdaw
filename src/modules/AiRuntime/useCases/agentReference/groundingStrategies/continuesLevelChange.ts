@@ -2,6 +2,7 @@ import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { isLevelContinuationClause } from './isLevelContinuationClause';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
 /**
@@ -17,9 +18,10 @@ function isPercentLevelContinuationClause(
     if (previousScope === undefined || !/\d%/u.test(previousScope.masked)) {
         return false;
     }
-    const continuation = /^(\s*(?:(?:the|a|an)\s+)?)(□+)\s+(?:at|to)\s+(?:\d+(?:\.\d+)?|\.\d+)\s*%\s*$/iu.exec(
-        clause.masked
-    );
+    const continuation = new RegExp(
+        String.raw`^(\s*(?:(?:the|a|an)\s+)?)(${PROJECT_REFERENCE_MASK_GLYPH}+)\s+(?:at|to)\s+(?:\d+(?:\.\d+)?|\.\d+)\s*%\s*$`,
+        'iu'
+    ).exec(clause.masked);
     const [, lead, reference] = continuation ?? [];
     if (continuation === null || lead === undefined || reference === undefined) {
         return false;

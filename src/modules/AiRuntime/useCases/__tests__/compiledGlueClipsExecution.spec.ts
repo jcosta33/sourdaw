@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPreflightState';
 import {
     configureAutomergeStoragePort,
@@ -38,6 +39,10 @@ import {
     configureAiWorkflowCommandCheckpointRuntime,
     resetAiWorkflowCommandCheckpointRuntime,
 } from './aiWorkflowCommandCheckpointRuntime';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const noActionHistoryMetadataPort = {
     record: () => [],

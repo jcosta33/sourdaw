@@ -68,8 +68,12 @@ export function foldGainCurveAnchorsToAudibleStart(
         return [{ time: audibleStart, gain: anchors[anchors.length - 1]!.gain }];
     }
 
-    if (keptFrom === 0 || anchors[keptFrom]!.time === audibleStart) {
+    if (keptFrom === 0) {
         return anchors;
+    }
+
+    if (anchors[keptFrom]!.time === audibleStart) {
+        return anchors.slice(keptFrom);
     }
 
     const before = anchors[keptFrom - 1]!;

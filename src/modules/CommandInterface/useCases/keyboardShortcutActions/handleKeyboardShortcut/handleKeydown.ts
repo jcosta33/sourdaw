@@ -291,7 +291,7 @@ export const handleKeydown = inject({ eventBus: CommandEventBus })(({ eventBus }
                     }
                     const loopState = loopStationStore.value;
                     const hasActiveSlot = (loopState?.slots ?? []).some(
-                        (slot) => slot.state === 'playing' || slot.state === 'overdubbing' || slot.state === 'recording'
+                        (slot) => slot.state !== 'empty' && slot.state !== 'stopped'
                     );
                     if (hasActiveSlot) {
                         stopAllSlots();

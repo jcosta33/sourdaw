@@ -9,11 +9,9 @@ import {
 } from '#/modules/Transport/useCases';
 
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
-import { conservativeSpanEndBeat } from '../conservativeSpanEndBeat';
 import { resolveTrackAdjustmentComposition } from '../offlineAdjustmentLayers';
 import { readAdjustmentLayerConstancyThresholds } from '../readAdjustmentLayerConstancyThresholds';
 import { readOfflineAdjustmentRenderClass } from '../readOfflineAdjustmentRenderClass';
-import { resolveRenderContext } from '../resolveRenderContext';
 
 const TRACK_ID = 'track-a';
 
@@ -123,53 +121,41 @@ describe('the adjustment render class of a render end', () => {
         }
     });
 
-    it('counts the layers the mixdown classifies as moving over the conservative span its render context gives', () => {
-        for (const endBeat of END_BEATS) {
-            const { durationSeconds, defaultTempo, changes } = resolveRenderContext({
-                durationBeats: endBeat,
-                sampleRate: 48_000,
-            });
-            const spanEndBeat = conservativeSpanEndBeat(durationSeconds, defaultTempo, changes);
-            expect({
-                endBeat,
-                renderClass: readOfflineAdjustmentRenderClass({ endBeat, route: 'mixdown', timeline: TIMELINE }),
-            }).toEqual({
-                endBeat,
-                renderClass: movingLayers(spanEndBeat),
-            });
-        }
+    it('does not classify movement at an unrelated tempo change outside the render', () => {
+        adjustmentLayerStore.set({ layers: [layer('late', [region(16, 24)])] });
+        const timeline = { tempo: 120, changes: [{ id: 'future', beat: 32, tempo: 60, curve: 'instant' as const }] };
+        expect(readOfflineAdjustmentRenderClass({ endBeat: 8, route: 'mixdown', timeline })).toBe(0);
     });
 
-    it('walks the mixdown span through the tempo map of the document it renders, not the live one', () => {
-        // A preview document the live project does not match: its tempo halves at beat 10.
+    it('classifies a fade reached after an acceleration at beat zero', () => {
+        adjustmentLayerStore.set({ layers: [layer('fade', [region(6, 8, 2)])] });
+        const timeline = { tempo: 120, changes: [{ id: 'fast', beat: 0, tempo: 240, curve: 'instant' as const }] };
+        expect(readOfflineAdjustmentRenderClass({ endBeat: 8, route: 'mixdown', timeline })).toBe(1);
+    });
+
+    it('classifies the frame-rounded end on the preview document’s tempo map', () => {
         const preview = {
             tempo: 120,
-            changes: [
-                { id: 'start', beat: 0, tempo: 120, curve: 'instant' as const },
-                { id: 'halved', beat: 10, tempo: 60, curve: 'instant' as const },
-            ],
+            changes: [{ id: 'start', beat: 0, tempo: 127, curve: 'instant' as const }],
         };
-        restoreTransportSnapshot({ tempo: 120 });
-        restoreTimelineMapSnapshot({ tempoMap: { changes: [] } });
-        adjustmentLayerStore.set({ layers: [layer('late', [region(16, 24)])] });
-        const read = (endBeat: number, timeline: { tempo: number; changes: typeof preview.changes }) =>
-            readOfflineAdjustmentRenderClass({ endBeat, route: 'mixdown', timeline });
         const live = { tempo: 120, changes: [] };
-
-        // The live project reads both ends alike; the preview's slower tail carries a render to 16 past the layer.
-        expect([read(8, live), read(16, live)]).toEqual([0, 0]);
-        expect([read(8, preview), read(16, preview)]).toEqual([0, 1]);
-        for (const endBeat of [8, 16]) {
-            const { durationSeconds } = projectPpqEndpoints({
+        restoreTransportSnapshot({ tempo: live.tempo });
+        restoreTimelineMapSnapshot({ tempoMap: { changes: live.changes } });
+        adjustmentLayerStore.set({ layers: [layer('late', [region(16, 24)])] });
+        const read = (endBeat: number, timeline: typeof preview) =>
+            readOfflineAdjustmentRenderClass({ endBeat, route: 'mixdown', timeline });
+        // At 127 BPM, beat 16 lands at frame 362834.646 and the render rounds to 362835.
+        expect(
+            projectPpqEndpoints({
                 startPpq: 0,
-                endPpq: endBeat,
+                endPpq: 16,
                 defaultTempo: preview.tempo,
                 sampleRate: 48_000,
                 changes: preview.changes,
-            });
-            const spanEndBeat = conservativeSpanEndBeat(durationSeconds, preview.tempo, preview.changes);
-            expect(read(endBeat, preview)).toBe(spanEndBeat > 16 ? 1 : 0);
-        }
+            }).durationSamples
+        ).toBe(362_835);
+        expect([read(8, live), read(16, live)]).toEqual([0, 0]);
+        expect([read(8, preview), read(16, preview)]).toEqual([0, 1]);
     });
 
     it('reads zero for every end with no layer that can move', () => {

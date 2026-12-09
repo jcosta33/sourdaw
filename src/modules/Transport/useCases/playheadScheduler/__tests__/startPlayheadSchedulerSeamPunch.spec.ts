@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { startRecording, stopRecording } from '#/modules/Arrangement/useCases';
 
 import { defaultTransportState } from '../../../models/TransportState';
@@ -138,6 +139,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Automation/useCases')>();
     return {
         buildOfflineModulatorPlans: actual.buildOfflineModulatorPlans,
+        clearAppliedModulationValues: actual.clearAppliedModulationValues,
         getAutomationLaneCeiling: actual.getAutomationLaneCeiling,
         startAutomationRecording: vi.fn(),
         applyModulation: vi.fn(),
@@ -214,7 +216,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         wireSidechainRoute: vi.fn(),
 
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         getAudioContext: () => audioContextStub,
         getCurrentTime: () => ctxTime.now,
@@ -418,6 +420,10 @@ function resetPunchHarness(): void {
         }
     );
 }
+
+beforeEach(() => {
+    fillTransportRegisteredPorts();
+});
 
 describe('startPlayheadScheduler punch across the loop seam', () => {
     beforeEach(() => {

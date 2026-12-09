@@ -73,8 +73,13 @@ mod platform {
         let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
         let mut adapters = Vec::new();
         let mut index = 0;
+        // SAFETY: `factory` is a live COM object this frame owns, any index is
+        // valid input (one past the last adapter ends the loop with
+        // DXGI_ERROR_NOT_FOUND), and each adapter returned is an owned reference.
         while let Ok(adapter) = unsafe { factory.EnumAdapters1(index) } {
             index += 1;
+            // SAFETY: `adapter` is a live, owned COM object, and the wrapper
+            // supplies the out descriptor and returns it by value.
             let Ok(description) = (unsafe { adapter.GetDesc1() }) else {
                 continue;
             };

@@ -171,7 +171,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:ec9d1bf6ce5912d9bd9d9cc16460a1946fd171bba1918cd55165bbbfe25f4c4a:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:f5e98b3b4d2312b2547fd7c1e3a24fe0e2f18fd250b0f0defd2fc00523c24693:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:7ff0851fcf10cc371cc0df9dd416354a4d7682392110397a5641e58ee8eb6b07:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -271,6 +271,7 @@
                 "pnpm-lock.yaml",
                 "pnpm-workspace.yaml",
                 "patches/@automerge__automerge@3.5.0.patch",
+                "patches/node-gyp@12.4.0.patch",
                 "patches/vite@8.3.8.patch",
                 "public/legal/MLC-WEB-NOTICES.txt",
                 "public/legal/THIRD-PARTY-NOTICES.md"
@@ -281,6 +282,7 @@
                 "server/package-lock.json",
                 "pnpm-lock.yaml",
                 "patches/@automerge__automerge@3.5.0.patch",
+                "patches/node-gyp@12.4.0.patch",
                 "patches/vite@8.3.8.patch",
                 "https://raw.githubusercontent.com/mlc-ai/xgrammar/ace2321a29471130f3f64fb1882741a5547c6f36/NOTICE",
                 "https://raw.githubusercontent.com/msgpack/msgpack-c/8c602e8579c7e7d65d6f9c6703c9699db3fb0488/COPYING",
@@ -298,7 +300,7 @@
                 "exact collaboration-server npm lock graph"
             ],
             "digests": [
-                "sha256:c38eb0c06f7c5fbf5570aa7fe5f23cd4abfcfc7ccf7f0b223819ad2ab2a2d752",
+                "sha256:5a75a67b011c3c853f95594ff7050869b7c01c1a1c90aff2473bfae7e8220c32",
                 "sha256:a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:2823e4069598991f322be59e18fff42cffbd2c9c8b29897516bf4d9a5b8d8576:public/legal/THIRD-PARTY-NOTICES.md"
@@ -424,7 +426,7 @@
                 "exact Cargo lock graph"
             ],
             "digests": [
-                "sha256:776a7a8d8a0d62cc5c7f1f0042079ab9ab91e5e6e5f65d60712220390e821656",
+                "sha256:5729d6db4b5c20c657398ebbac0cea7556d20f5b3dfc81d17c15f4379d3d577b",
                 "sha256:57f5b3fc8207b24fad956e3a8a52cfd2d527420cb753257bbd5f698d0cfc3e1e:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
             ],
             "licenses": [
@@ -1399,13 +1401,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:2aad4cd1bf6dd9a25c921efc82533c63b8742db1555bef66b82d55afe268c466",
+                "daw-dsp sha256:bff848645c833d5b033decb7a42fb1fc4bc0bd9b90d3518490ee0baa7dcabab6",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:c255c54f22e5699e9bbe2995c259eed92daefc50369e1854291b6f271ebd3c4a"
+                "scoring sha256:fe307f2c9d3627b6052e87fb5712bc39a1393a2601b454ba418a51517b626fd2"
             ],
             "digests": [
-                "sha256:5c8abbd6d89562f0b673b9e4d4469fe3ca402fbb2a0118b6b3dab922daf55b91:public/wasm/manifest.json"
+                "sha256:f5170e3e76142a5e36415e921b75e5ccd2429a433c97872afcad7f3eff57ab84:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1645,6 +1647,7 @@
                 "src/modules/AiRuntime/useCases/agentReference/readFamilyStatement.ts",
                 "src/modules/AiRuntime/useCases/perceptualConstraints/constraintClauseWords.ts",
                 "src/modules/Arrangement/models/DeviceParameter.ts",
+                "src/modules/Arrangement/models/DeviceStateSignatureByDeviceType.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptors.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptorsGuidance.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptors.ts",
@@ -1924,7 +1927,7 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "01bc9391fac0512250a8fe6015d491b013c046dc6aaed5eca9dbfcfe504229bf",
+            "sha256": "6710467329c6c5f55398328ff82d953d8e0af0b44513d0138898c92b856fa8e4",
             "projection": "package-json-packaging"
         },
         {
@@ -1937,7 +1940,7 @@
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "c38eb0c06f7c5fbf5570aa7fe5f23cd4abfcfc7ccf7f0b223819ad2ab2a2d752"
+            "sha256": "5a75a67b011c3c853f95594ff7050869b7c01c1a1c90aff2473bfae7e8220c32"
         },
         {
             "path": "Cargo.toml",
@@ -1946,7 +1949,7 @@
         },
         {
             "path": "Cargo.lock",
-            "sha256": "776a7a8d8a0d62cc5c7f1f0042079ab9ab91e5e6e5f65d60712220390e821656"
+            "sha256": "5729d6db4b5c20c657398ebbac0cea7556d20f5b3dfc81d17c15f4379d3d577b"
         },
         {
             "path": "src/modules/AiRuntime/repositories/webLlm/webLlmArtifactManifest.generated.json",
@@ -1954,7 +1957,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "5c8abbd6d89562f0b673b9e4d4469fe3ca402fbb2a0118b6b3dab922daf55b91"
+            "sha256": "f5170e3e76142a5e36415e921b75e5ccd2429a433c97872afcad7f3eff57ab84"
         }
     ],
     "externalReferences": [
@@ -2366,6 +2369,12 @@
             "surface": "project-source",
             "file": "scripts/cleanupLanes.ts",
             "value": "https://github.com/jcosta33/sourdaw.git"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/deliverLedgerMeasurementShell.ts",
+            "value": "https://github.com/${slot}/actions/runs/",
+            "templateSha256": "9ac168c64ea64b1a76a193ba4bf176e5e3ec413d7be10f946a45f8356047e0ea"
         },
         {
             "surface": "project-source",
@@ -2817,6 +2826,7 @@
             "paths": [
                 "src/modules/AiRuntime/models/PerceptualDimensionByDeviceType.ts",
                 "src/modules/Arrangement/models/DeviceParameter.ts",
+                "src/modules/Arrangement/models/DeviceStateSignatureByDeviceType.ts",
                 "src/modules/AudioEngine/models/DeviceRolesByDeviceType.ts",
                 "src/modules/AudioEngine/models/LiveNoteControlsByDeviceType.ts",
                 "src/modules/AudioEngine/models/NativeCalibrationByDeviceType.ts",

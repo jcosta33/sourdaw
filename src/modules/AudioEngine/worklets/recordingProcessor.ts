@@ -9,9 +9,10 @@
  * a sequence word, unsigned low/high count words, then the Float32 ring.
  *
  * Port protocol:
- *   ← { type: 'init',  sab: SharedArrayBuffer }  wire up ring before start
- *   ← { type: 'start' }                           begin writing samples
- *   ← { type: 'stop'  }                           stop; ack with 'stopped'
+ *   ← { type: 'init', sab: SharedArrayBuffer, channelCount?: 1 | 2 }
+ *       wire up a mono or frame-interleaved stereo ring before start
+ *   ← { type: 'start', startFrame?: number }      begin at this frame, or immediately
+ *   ← { type: 'stop', endFrame?: number }         stop before this frame, or immediately
  *   → { type: 'stopped', publishedSampleCount: number } total samples written
  */
 
@@ -19,13 +20,24 @@ import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
+    publishInvalidRecordingInput,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../models/RecordingRingProtocol';
 
-type RecordingMsg = { type: 'init'; sab: SharedArrayBuffer } | { type: 'start' } | { type: 'stop' };
+type RecordingMsg =
+    | { type: 'init'; sab: SharedArrayBuffer; channelCount?: 1 | 2 }
+    | { type: 'start'; startFrame?: number }
+    | { type: 'stop'; endFrame?: number };
+
+type RingTarget = { ring: Float32Array; control: Int32Array };
+type InputRange = {
+    from: number;
+    until: number;
+    firstFrame: number;
+};
 
 /**
  * Release-publish a block of samples into the SPSC ring.
@@ -42,19 +54,36 @@ export function writeRingRelease(
     ring: Float32Array,
     control: Int32Array,
     head: number,
-    input: Float32Array,
-    sampleZeroContextFrame: number
+    left: Float32Array,
+    position: number | InputRange,
+    right?: Float32Array
 ): number {
+    let from = 0;
+    let until = left.length;
+    let firstFrame: number;
+    if (typeof position === 'number') {
+        firstFrame = position;
+    } else {
+        ({ from, until, firstFrame } = position);
+    }
     const ringSize = ring.length;
-    const nextHead = head + input.length;
+    const nextHead = head + (until - from) * (right ? 2 : 1);
     // An odd sequence invalidates any concurrent consumer copy before the
     // producer can overwrite a ring slot.
     beginRecordingRingWrite(control);
     if (head === 0) {
-        storeRecordingSampleZeroContextFrame(control, sampleZeroContextFrame);
+        storeRecordingSampleZeroContextFrame(control, firstFrame);
     }
-    for (let index = 0; index < input.length; index++) {
-        ring[(head + index) % ringSize] = input[index] ?? 0;
+    if (right) {
+        for (let frame = from; frame < until; frame++) {
+            const offset = head + (frame - from) * 2;
+            ring[offset % ringSize] = left[frame] ?? 0;
+            ring[(offset + 1) % ringSize] = right[frame] ?? 0;
+        }
+    } else {
+        for (let index = from; index < until; index++) {
+            ring[(head + index - from) % ringSize] = left[index] ?? 0;
+        }
     }
     storeRecordingSampleCount(control, nextHead);
     // The even sequence release-publishes both the count words and samples.
@@ -63,10 +92,14 @@ export function writeRingRelease(
 }
 
 class RecordingWorkletProcessor extends AudioWorkletProcessor {
-    _control: Int32Array | null = null;
-    _ring: Float32Array | null = null;
-    _ringSize = 0;
+    _target: RingTarget | null = null;
+    _range: InputRange = { from: 0, until: 0, firstFrame: 0 };
+    _channelCount: 1 | 2 = 1;
     _publishedSampleCount = 0;
+    _nextContextFrame: number | null = null;
+    _startFrame: number | undefined;
+    _endFrame: number | undefined;
+    _stopped = { type: 'stopped', publishedSampleCount: 0 };
     _active = false;
 
     constructor() {
@@ -75,47 +108,104 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
             switch (data.type) {
                 case 'init': {
                     const sab = data.sab;
-                    this._control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
-                    this._ring = new Float32Array(sab, RECORDING_RING_CONTROL_BYTES);
-                    this._ringSize = this._ring.length;
+                    const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
+                    this._target = { control, ring: new Float32Array(sab, RECORDING_RING_CONTROL_BYTES) };
+                    this._channelCount = data.channelCount ?? 1;
                     this._publishedSampleCount = 0;
-                    Atomics.store(this._control, 0, 0);
-                    storeRecordingSampleCount(this._control, 0);
-                    clearRecordingSampleZeroContextFrame(this._control);
+                    this._nextContextFrame = null;
+                    this._startFrame = undefined;
+                    this._endFrame = undefined;
+                    Atomics.store(control, 0, 0);
+                    storeRecordingSampleCount(control, 0);
+                    clearRecordingSampleZeroContextFrame(control);
                     break;
                 }
                 case 'start':
+                    this._startFrame = data.startFrame;
                     this._active = true;
                     break;
-                case 'stop': {
-                    this._active = false;
-                    this.port.postMessage({
-                        type: 'stopped',
-                        publishedSampleCount: this._publishedSampleCount,
-                    });
+                case 'stop':
+                    if (
+                        data.endFrame === undefined ||
+                        (this._active && this._nextContextFrame !== null && data.endFrame <= this._nextContextFrame)
+                    ) {
+                        this.acknowledgeStop();
+                    } else if (this._active && this._endFrame === undefined) {
+                        this._endFrame = data.endFrame;
+                    }
                     break;
-                }
             }
         };
     }
 
     process(inputs: Float32Array[][]): boolean {
-        if (!this._active || !this._ring || !this._control) {
+        const target = this._target;
+        if (!this._active || !target) {
             return true;
         }
-        const input = inputs[0]?.[0];
+        const inputBus = inputs[0];
+        const input = inputBus?.[0];
         if (!input || input.length === 0) {
             return true;
         }
 
+        const right = this._channelCount === 2 ? inputBus[1] : undefined;
+        return this.recordRange(target, input, right);
+    }
+
+    private recordRange(target: RingTarget, left: Float32Array, right: Float32Array | undefined): boolean {
+        const blockEnd = currentFrame + left.length;
+        const start = this._startFrame;
+        if (start !== undefined && blockEnd <= start) {
+            return true;
+        }
+
+        const firstFrame = Math.max(currentFrame, start ?? currentFrame);
+        const lastFrameExclusive = Math.min(blockEnd, this._endFrame ?? blockEnd);
+        if (lastFrameExclusive <= firstFrame || !this.hasCompleteInput(target, left, right, firstFrame)) {
+            this._active = false;
+            publishInvalidRecordingInput(target.control);
+            return false;
+        }
+
+        const range = this._range;
+        range.from = firstFrame - currentFrame;
+        range.until = lastFrameExclusive - currentFrame;
+        range.firstFrame = firstFrame;
         this._publishedSampleCount = writeRingRelease(
-            this._ring,
-            this._control,
+            target.ring,
+            target.control,
             this._publishedSampleCount,
-            input,
-            currentFrame
+            left,
+            range,
+            right
         );
+        this._nextContextFrame = lastFrameExclusive;
+        if (lastFrameExclusive === this._endFrame) {
+            this.acknowledgeStop();
+        }
         return true;
+    }
+
+    private hasCompleteInput(
+        { ring }: RingTarget,
+        left: Float32Array,
+        right: Float32Array | undefined,
+        firstFrame: number
+    ): boolean {
+        const stereo = this._channelCount === 2;
+        if (stereo && (right?.length !== left.length || ring.length % 2 !== 0)) {
+            return false;
+        }
+        const start = this._startFrame;
+        const expected = this._nextContextFrame ?? start;
+        return (!stereo && start === undefined) || expected === undefined || firstFrame === expected;
+    }
+
+    private acknowledgeStop(): void {
+        this._active = false;
+        this._stopped.publishedSampleCount = this._publishedSampleCount;
+        this.port.postMessage(this._stopped);
     }
 }
 

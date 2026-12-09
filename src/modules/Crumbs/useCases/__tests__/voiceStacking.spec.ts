@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { createHandler } from '#/utils/createHandler';
 
@@ -59,6 +60,7 @@ const TRACK = 'track-A';
  */
 describe('updateVoiceStack', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         mocks.resolveEligibleDeviceWriteTarget.mockReturnValue({
             status: 'eligible',

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
@@ -36,6 +37,7 @@ function savedBrief() {
 describe('set track canonical role', () => {
     let database: ReturnType<typeof installTransactionalIndexedDb>;
     beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         database = installTransactionalIndexedDb();
         await createCrdtProject('Role override');

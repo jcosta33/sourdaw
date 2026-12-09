@@ -14,7 +14,8 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-import { guardFailureReceiptPath, parseGuardFailureReceipt } from './prContract.ts';
+import { isCustomCleanupPath } from './customLanePath.ts';
+import { guardFailureReceiptPath, parseGuardFailureReceipt, type GuardFailureReceipt } from './prContract.ts';
 import { inside, LaneSafetyRefusal, type LaneIdentity } from './removeLane.ts';
 import { clearGuardFailureReceiptIfUnchanged } from './resourceGuard.ts';
 
@@ -135,28 +136,47 @@ function guardReceiptFingerprint(path: string): GuardReceiptFingerprint | null {
     return file === undefined ? null : fingerprint(file);
 }
 
+function guardReceiptBelongsToCustomLane(receipt: GuardFailureReceipt, identity: LaneIdentity): boolean {
+    return (
+        receipt.lane === identity.customLaneId &&
+        receipt.headSha === identity.head &&
+        receipt.branch === identity.branch &&
+        receipt.cwd !== undefined &&
+        inside(identity.path, receipt.cwd)
+    );
+}
+
 export function ownedGuardReceipt(primaryRoot: string, identity: LaneIdentity): GuardReceiptFingerprint | null {
-    const laneName = basename(identity.path);
+    const laneName = identity.customLaneId ?? basename(identity.path);
     const path = guardFailureReceiptPath(primaryRoot, laneName);
     const file = readCleanupFile(path);
     if (file === undefined) {
         return null;
     }
     const receipt = parseGuardFailureReceipt(file.bytes.toString('utf8'), path);
-    if (
-        receipt.headSha !== identity.head ||
-        (identity.branch !== undefined && receipt.branch !== identity.branch) ||
-        (receipt.cwd !== undefined && receipt.cwd !== identity.path)
-    ) {
-        return null;
+    let matchesIdentity: boolean;
+    if (identity.customLaneId !== undefined) {
+        matchesIdentity = guardReceiptBelongsToCustomLane(receipt, identity);
+    } else {
+        matchesIdentity =
+            receipt.headSha === identity.head &&
+            (identity.branch === undefined || receipt.branch === identity.branch) &&
+            (receipt.cwd === undefined || receipt.cwd === identity.path);
     }
-    return fingerprint(file);
+    return matchesIdentity ? fingerprint(file) : null;
 }
 
 function removedWorktreeAbsent(record: CleanupRecord, port: CleanupPort): boolean {
     const path = record.identity.path;
-    const roots = ['worktrees', 'review-worktrees'].map((name) => join(record.primaryRoot, '.agents', name));
-    if (!roots.some((root) => path !== root && inside(root, path)) || realpathSync(dirname(path)) !== dirname(path)) {
+    let safe: boolean;
+    if (record.identity.customLaneId === undefined) {
+        const roots = ['worktrees', 'review-worktrees'].map((name) => join(record.primaryRoot, '.agents', name));
+        const managed = roots.some((root) => path !== root && inside(root, path));
+        safe = managed && realpathSync(dirname(path)) === dirname(path);
+    } else {
+        safe = isCustomCleanupPath(record.primaryRoot, path, record.identity.customLaneId);
+    }
+    if (!safe) {
         throw new LaneSafetyRefusal('queued worktree removal path is not canonical within managed roots');
     }
     if (port.removal.worktrees().some((lane) => lane.path === path)) {
@@ -180,7 +200,7 @@ export function finishRemovedWorktree(record: CleanupRecord, port: CleanupPort):
     }
     const completed = 'worktree absent from filesystem and registry; removal bookkeeping completed';
     const expected = record.removal?.guardFailure;
-    const laneName = basename(record.identity.path);
+    const laneName = record.identity.customLaneId ?? basename(record.identity.path);
     const path = guardFailureReceiptPath(record.primaryRoot, laneName);
     if (expected === undefined || expected === null) {
         return 'worktree absent from filesystem and registry; unbound guard bookkeeping preserved';
@@ -193,6 +213,9 @@ export function finishRemovedWorktree(record: CleanupRecord, port: CleanupPort):
         return 'worktree absent from filesystem and registry; newer guard bookkeeping preserved';
     }
     const receipt = parseGuardFailureReceipt(file.bytes.toString('utf8'), path);
+    if (record.identity.customLaneId !== undefined && !guardReceiptBelongsToCustomLane(receipt, record.identity)) {
+        return 'worktree absent from filesystem and registry; unbound guard bookkeeping preserved';
+    }
     const replaced = 'guard bookkeeping changed during removal cleanup';
     const result = clearGuardFailureReceiptIfUnchanged(record.primaryRoot, laneName, receipt, {
         rmSync: (claimed, options) => {

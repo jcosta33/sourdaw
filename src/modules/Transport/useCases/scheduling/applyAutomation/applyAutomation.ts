@@ -856,10 +856,6 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     isDiscontinuity ||
                     enteredLaneScope ||
                     (Math.abs(smoothed - seed) > AUTOMATION_SLEW_EPSILON && delivered !== previousDelivered);
-                if (moved) {
-                    // A write of an unchanged value is invisible to a display that compares values.
-                    recordAppliedAutomationWrite(device.id, paramId);
-                }
                 const released = takeBypassReleaseEdge(bypassReleaseEdges, device.id, device.bypassed);
                 // A device the native session carries has its parameters
                 // stamped on the audio thread from the engine's own queue,
@@ -883,7 +879,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 // keeps that node on the curve while the engine owns the sound.
                 // It writes nothing for a hosted plugin, whose Web Audio path is
                 // IPC to the very instance being stamped.
-                const carried = isDeviceCarriedByNativeSession(lane.trackId, device.id);
+                const carried = isDeviceCarriedByNativeSession(lane.trackId, device.id, 'signal-path');
                 const runtimeWriter = deviceRuntimeParameterWriters.read('applyAutomation', device.type);
                 if (runtimeWriter !== null) {
                     // A device whose module owns its runtime write (Fermenter)
@@ -893,8 +889,10 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     // persistence so the user's manual base and CRDT history
                     // remain unchanged.
                     if (carried ? released : moved) {
+                        recordAppliedAutomationWrite(device.id, paramId);
                         runtimeWriter.write({ deviceId: device.id, paramId, value: delivered });
                     } else if (carried && moved) {
+                        recordAppliedAutomationWrite(device.id, paramId);
                         holdWebFallbackDeviceParam(
                             targetOwner.trackId,
                             targetOwner.deviceId,
@@ -905,8 +903,10 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     continue;
                 }
                 if (carried ? released : moved) {
+                    recordAppliedAutomationWrite(device.id, paramId);
                     updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, paramId, delivered);
                 } else if (carried && moved) {
+                    recordAppliedAutomationWrite(device.id, paramId);
                     holdWebFallbackDeviceParam(targetOwner.trackId, targetOwner.deviceId, paramId, delivered);
                 }
                 continue;
@@ -915,15 +915,12 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 continue;
             }
 
-            // MIDI-FX parameters are not automation targets (#4789): nothing
-            // consumes their values — the engine-side write only fills
-            // `strip.midiFxNodes`, which nothing reads, and no note-transform
-            // code reads `track.midiFx`, live or offline — so a curve driving
-            // one has never been audible. No picker offers these lanes and the
-            // add-lane action refuses them; a lane that still arrives from a
-            // persisted project writes nothing. When a processor consumes
-            // MIDI-FX parameter values, a branch that delivers to it belongs
-            // here.
+            // MIDI-FX parameters are not automation targets (#4789): the note
+            // transforms (`applyTrackMidiFx`) read the stored `track.midiFx`
+            // values once per clip pass, never a moving value, so a curve
+            // driving one would not be audible. No picker offers these lanes
+            // and the add-lane action refuses them; a lane that still arrives
+            // from a persisted project writes nothing.
         }
     }
 

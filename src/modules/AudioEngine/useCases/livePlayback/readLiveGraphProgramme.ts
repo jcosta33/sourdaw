@@ -20,10 +20,14 @@
 
 import { DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
-import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import {
+    offlinePpqEndpointProjectorState,
+    type OfflinePpqEndpointProjector,
+} from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { audioBufferCache } from '../../stores/audioBufferCache';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 
+import { type LoopSeconds } from './loopSeamFrames';
 import {
     projectLiveGraphProgramme,
     type LiveGraphProgramme,
@@ -77,13 +81,42 @@ export type ReadLiveGraphProgrammeInput = Readonly<{
      * hold is not counted a second time on this side.
      */
     engineHostedStripIds?: ReadonlySet<string>;
+    /**
+     * The compensation to place each strip's clips with, when the caller is
+     * re-placing clips a running play already placed: the notes and
+     * automation of that play keep the figure it started with, so its clips
+     * must too. Absent, each strip's live figure is read.
+     */
+    compensationDelaysByStripId?: ReadonlyMap<string, number>;
+    /**
+     * The loop region the engine applied, in engine seconds, when the caller
+     * holds it (`null` when the engine does not loop). Absent, the transport's
+     * own loop is read and placed on this programme's clock.
+     */
+    loopRegion?: LoopSeconds | null;
 }>;
+
+function transportLoopSeconds(project: OfflinePpqEndpointProjector, sampleRate: number): LoopSeconds | null {
+    const transport = transportStore.value;
+    if (!transport?.isLooping || transport.loopEnd <= transport.loopStart) {
+        return null;
+    }
+    const { startSeconds, endSeconds } = project({
+        startPpq: transport.loopStart,
+        endPpq: transport.loopEnd,
+        defaultTempo: transport.tempo,
+        sampleRate,
+        changes: tempoMapStore.value?.changes ?? [],
+    });
+    return { startSeconds, endSeconds };
+}
 
 export function readLiveGraphProgramme(input: ReadLiveGraphProgrammeInput): LiveGraphProgramme {
     const { project, resolveTempoAtBeat } = offlinePpqEndpointProjectorState;
     if (!project || !resolveTempoAtBeat) {
         return noProgramme(input.stripTracks);
     }
+    const placedDelays = input.compensationDelaysByStripId;
     return projectLiveGraphProgramme({
         stripTracks: input.stripTracks,
         attachedInstanceIds: input.attachedInstanceIds,
@@ -93,6 +126,8 @@ export function readLiveGraphProgramme(input: ReadLiveGraphProgrammeInput): Live
         projectPpqEndpoints: project,
         resolveTempoAtBeat,
         readBuffer: (bufferId) => audioBufferCache.get(bufferId),
-        compensationDelaySeconds: (stripId) => getCompensationDelay(stripId, undefined, input.engineHostedStripIds),
+        compensationDelaySeconds: (stripId) =>
+            placedDelays?.get(stripId) ?? getCompensationDelay(stripId, undefined, input.engineHostedStripIds),
+        loopRegion: input.loopRegion === undefined ? transportLoopSeconds(project, input.sampleRate) : input.loopRegion,
     });
 }

@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
@@ -178,6 +179,7 @@ describe('Setlist transport changes use guarded project actions', () => {
     let eventBus: { emit: ReturnType<typeof vi.fn> };
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         Container.clear();
         const manager = createControlledLockManager();
         injectDependencies(withProjectAudioStorageLock, { resolveLockManager: () => manager.locks });

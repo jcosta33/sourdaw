@@ -9,8 +9,8 @@
  *   NEW: AudioWorkletNode ('recording-processor') writes 128-sample blocks into
  *        a SharedArrayBuffer ring on the audio thread (zero IPC, zero allocs).
  *        A background OPFS Worker drains the ring to a temp file every 50 ms,
- *        keeping main-thread memory flat. On stop the Worker transfers the
- *        complete Float32Array back; main thread creates the AudioBuffer.
+ *        keeping main-thread memory flat during capture. On stop the main thread
+ *        fills the playback AudioBuffer from the finalized PCM in windows.
  *
  * The processor must be registered in createWebAudioEngine.initialize() before
  * the first call to startAudioRecording.
@@ -24,6 +24,7 @@ import {
     readRecordingPublication,
     RECORDING_RING_CONTROL_INTS,
 } from '../../models/RecordingRingProtocol';
+import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 import { audioRecordingStore } from '../../stores/audioRecordingStore';
 import { audioEngine } from '../createWebAudioEngine';
 
@@ -31,9 +32,11 @@ import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 import { cleanupRecordingNode } from './cleanupRecordingNode';
 import { clearRecordingStopFlushTimer } from './clearRecordingStopFlushTimer';
+import { readRecordingPcm } from './readRecordingPcm';
 import {
     activeSessions,
     recordingLifecycleState,
+    recordingTempFilesBeingRead,
     SAB_BYTES,
     type RecordingSession,
     type RecordingTerminalCallback,
@@ -57,8 +60,8 @@ type StartAudioRecording = (
     ) => void
 ) => Promise<boolean>;
 
-export const startAudioRecording: StartAudioRecording = inject({ logger })(
-    ({ logger }) =>
+export const startAudioRecording: StartAudioRecording = inject({ audioEngine, logger })(
+    ({ audioEngine, logger }) =>
         async function startAudioRecording(
             trackId: string,
             onTerminal: RecordingTerminalCallback,
@@ -146,9 +149,8 @@ export const startAudioRecording: StartAudioRecording = inject({ logger })(
                     captureSampleRate: ctx.sampleRate,
                     status: 'starting',
                     onTerminal,
-                    decodePending: false,
                     stopFlushTimer: null,
-                    producerStopAcknowledged: false,
+                    producerStopFrameCount: null,
                     tempFile,
                 };
                 registeredSession = session;
@@ -182,15 +184,17 @@ export const startAudioRecording: StartAudioRecording = inject({ logger })(
                         msg.type !== 'stopped' ||
                         activeSessions.get(trackId) !== session ||
                         session.status !== 'stopping' ||
-                        session.producerStopAcknowledged
+                        session.producerStopFrameCount !== null
                     ) {
                         return;
                     }
-                    session.producerStopAcknowledged = true;
-                    readyRecordingWorker.postMessage({
-                        type: 'stop',
-                        expectedFinalSampleCount: msg.publishedSampleCount,
-                    });
+                    const { publishedSampleCount } = msg;
+                    if (typeof publishedSampleCount !== 'number' || !isRecordingSampleCount(publishedSampleCount)) {
+                        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
+                        return;
+                    }
+                    session.producerStopFrameCount = publishedSampleCount;
+                    readyRecordingWorker.postMessage({ type: 'stop', expectedFinalSampleCount: publishedSampleCount });
                     cleanupNodesForRecordingSession(session);
                 };
 
@@ -198,12 +202,7 @@ export const startAudioRecording: StartAudioRecording = inject({ logger })(
                 recordingWorker.onmessage = ({ data }: MessageEvent): void => {
                     const msg = data as
                         | { type: 'ready' }
-                        | {
-                              type: 'wav';
-                              buffer: ArrayBuffer;
-                              sampleZeroContextFrame?: unknown;
-                              sampleRate?: unknown;
-                          }
+                        | ({ type: 'finalized' } & FinalizedRecordingReceipt)
                         | { type: 'error'; message: string };
 
                     if (msg.type === 'ready') {
@@ -215,9 +214,8 @@ export const startAudioRecording: StartAudioRecording = inject({ logger })(
                         readyRecordingNode.port.postMessage({ type: 'start' });
                         readyRecordingWorker.postMessage({ type: 'start' });
                         audioRecordingStore.set({ ...audioRecordingStore.value!, isRecording: true });
-                    } else if (msg.type === 'wav') {
-                        // Worker has flushed OPFS → decode WAV on the main thread.
-                        void decodeAndDeliver(session, msg.buffer, msg.sampleZeroContextFrame, msg.sampleRate, ctx);
+                    } else if (msg.type === 'finalized') {
+                        void readAndDeliver(session, msg, ctx);
                     } else {
                         logger.error(new Error(`Recording worker error on track ${trackId}: ${msg.message}`));
                         // Settlement owns the temp file's removal — the session
@@ -259,52 +257,76 @@ export const startAudioRecording: StartAudioRecording = inject({ logger })(
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-async function decodeAndDeliver(
+type FinalizedRecordingReceipt = {
+    frameCount?: unknown;
+    channelCount?: unknown;
+    sampleZeroContextFrame?: unknown;
+    sampleRate?: unknown;
+};
+
+type FinalizedRecording = {
+    frameCount: number;
+    channelCount: 1;
+    sampleZeroContextFrame: number;
+    sampleRate: number;
+};
+
+function isFinalizedRecording(
+    receipt: FinalizedRecordingReceipt,
+    session: RecordingSession
+): receipt is FinalizedRecording {
+    const { frameCount, sampleZeroContextFrame, sampleRate } = receipt;
+    return (
+        typeof frameCount === 'number' &&
+        frameCount === session.producerStopFrameCount &&
+        receipt.channelCount === 1 &&
+        frameCount <= MAX_MONO_FLOAT32_RIFF_SAMPLES &&
+        typeof sampleZeroContextFrame === 'number' &&
+        isRecordingSampleCount(sampleZeroContextFrame) &&
+        Number.isInteger(sampleRate) &&
+        sampleRate === session.captureSampleRate &&
+        session.captureSampleRate > 0
+    );
+}
+
+async function readAndDeliver(
     session: RecordingSession,
-    wavBuffer: ArrayBuffer,
-    sampleZeroContextFrame: unknown,
-    sampleRate: unknown,
+    receipt: FinalizedRecordingReceipt,
     ctx: AudioContext
 ): Promise<void> {
-    const { trackId } = session;
-    if (activeSessions.get(trackId) !== session) {
+    const { trackId, tempFile, producerStopFrameCount } = session;
+    function ownsSession(): boolean {
+        return activeSessions.get(trackId) === session && session.status === 'stopping' && session.onTerminal !== null;
+    }
+    if (
+        !ownsSession() ||
+        producerStopFrameCount === null ||
+        tempFile === null ||
+        recordingTempFilesBeingRead.has(tempFile)
+    ) {
         return;
     }
-    if (session.decodePending) {
-        return;
-    }
-    session.decodePending = true;
 
-    // The worker flushed in time — cancel the stop-flush guard.
     clearRecordingStopFlushTimer(session);
-
-    if (wavBuffer.byteLength <= 44) {
+    if (receipt.frameCount === 0 && producerStopFrameCount === 0) {
         settleRecordingSession(session, { kind: 'failed', reason: 'empty-wav' });
         return;
     }
-    if (
-        typeof sampleZeroContextFrame !== 'number' ||
-        !isRecordingSampleCount(sampleZeroContextFrame) ||
-        typeof sampleRate !== 'number' ||
-        !Number.isInteger(sampleRate) ||
-        sampleRate <= 0 ||
-        sampleRate !== session.captureSampleRate
-    ) {
+    if (!isFinalizedRecording(receipt, session)) {
         settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
         return;
     }
 
     try {
-        const buffer = await ctx.decodeAudioData(wavBuffer);
-        if (activeSessions.get(trackId) !== session) {
-            return;
+        const buffer = await readRecordingPcm(session, receipt, ctx, ownsSession);
+        if (buffer && ownsSession()) {
+            const { sampleZeroContextFrame, sampleRate } = receipt;
+            settleRecordingSession(session, { kind: 'completed', buffer, sampleZeroContextFrame, sampleRate });
         }
-        settleRecordingSession(session, { kind: 'completed', buffer, sampleZeroContextFrame, sampleRate });
     } catch (error) {
-        if (activeSessions.get(trackId) !== session) {
-            return;
+        if (ownsSession()) {
+            logger.error(new Error(`Failed to read recorded PCM for track ${trackId}`, { cause: error }));
+            settleRecordingSession(session, { kind: 'failed', reason: 'pcm-read-failed' });
         }
-        logger.error(new Error(`Failed to decode recorded audio for track ${trackId}`, { cause: error }));
-        settleRecordingSession(session, { kind: 'failed', reason: 'decode-failed' });
     }
 }

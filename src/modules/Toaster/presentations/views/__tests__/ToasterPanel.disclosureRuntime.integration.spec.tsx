@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliation';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -39,6 +40,10 @@ import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersi
 import { activeNoteRepeatSessions } from '../../../useCases/noteRepeatState';
 import { stopSequencer } from '../../../useCases/stopSequencer';
 import { ToasterPanel } from '../ToasterPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const engine = vi.hoisted(() => ({
     getAudioTime: vi.fn(() => 0),
@@ -127,8 +132,8 @@ function track(): Track {
         followChordTrack: false,
     };
 }
-function view(value: 'simple' | 'full'): void {
-    fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value } });
+function view(value: 'Kits' | 'Pad' | 'Pattern' | 'Mixer'): void {
+    fireEvent.click(screen.getByRole('button', { name: value }));
 }
 function selectedState() {
     const state = toasterStore.value?.[DEVICE_ID];
@@ -184,7 +189,7 @@ function expectIndependentKickScheduling(): void {
     expectNoDeviceCalls(other);
 }
 
-describe('Toaster Simple and Full views keep the real performance connected', () => {
+describe('Toaster sections keep the real performance connected', () => {
     let raf: MockInstance<typeof requestAnimationFrame>;
     let frames: FrameRequestCallback[];
     let disposePersistence: () => void;
@@ -285,15 +290,22 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
         mark('render pending');
         render(<ToasterPanel deviceId={DEVICE_ID} />);
         mark('render complete');
-        view('full');
-        mark('Full mounted');
+        view('Pattern');
+        mark('Pattern mounted');
         expect(screen.getByText('Copy selected pattern as B', { selector: 'button' })).toBeEnabled();
         mark('copy B pending');
         fireEvent.click(screen.getByText('Copy selected pattern as B', { selector: 'button' }));
         await waitFor(() => expect(selectedState().kit.patterns).toHaveLength(2));
         mark('copy B committed');
         expect(selectedState().kit.activePatternId).toBe('A1');
-        expect(screen.getByLabelText('Morph B target', { selector: 'select' })).toHaveValue('B1');
+        const target = screen.getByLabelText('Morph B target', { selector: 'select' });
+        expect(target).toHaveValue('B1');
+        fireEvent.change(target, { target: { value: '' } });
+        await waitFor(() => expect(selectedState().kit.morph?.targetPatternId).toBeNull());
+        expect(screen.getByText('Morph off', { selector: 'button' })).toBeDisabled();
+        fireEvent.change(target, { target: { value: 'B1' } });
+        await waitFor(() => expect(selectedState().kit.morph?.targetPatternId).toBe('B1'));
+        expect(screen.getByText('Morph off', { selector: 'button' })).toBeEnabled();
 
         mark('select B pending');
         fireEvent.click(screen.getByText('Pattern B1', { selector: 'button' }));
@@ -338,34 +350,50 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
         expect(screen.getByText('Morph on', { selector: 'button' })).toBeEnabled();
         expect(screen.getByLabelText('Position 50%', { selector: 'input[type=range]' })).toHaveValue('0.5');
         mark('saved state and restored UI complete');
-        // Multiple bounded waits and Full-view updates share this overall deadline.
+        // Multiple bounded waits and section updates share this overall deadline.
     }, 10_000);
-    it('starts in Simple and reveals every existing advanced region only in Full', () => {
+    it('routes a step velocity drag to the selected pattern track only', async () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
-        expect(screen.getByRole('combobox', { name: 'Toaster view' })).toHaveValue('simple');
-        expect(screen.getByRole('textbox', { name: 'Search Toaster kits' })).toBeInTheDocument();
-        expect(screen.getByTestId('toaster-pad-0')).toBeInTheDocument();
-        for (const name of ['Swing', 'Master', 'Space', 'Spray', 'Bits', 'Dust']) {
-            expect(screen.getAllByRole('slider', { name })).toHaveLength(1);
+        view('Pattern');
+        const before = selectedState().kit.patterns[0];
+        const cell = screen.getByTestId('toaster-step-0-1');
+        fireEvent.keyDown(cell, { key: 'Enter' });
+        expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.active).toBe(true);
+        fireEvent.pointerDown(cell, { clientY: 50, pointerId: 1, altKey: true });
+        const row = cell.parentElement;
+        expect(row).not.toBeNull();
+        if (!row) {
+            throw new Error('Step row is missing');
         }
-        expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
-        expect(screen.queryByTestId('toaster-step-0-0')).not.toBeInTheDocument();
-        expect(screen.queryByRole('slider', { name: 'Hit' })).not.toBeInTheDocument();
-        expect(screen.queryByText('Pattern story')).not.toBeInTheDocument();
-        expect(screen.queryByText('Pad mixer')).not.toBeInTheDocument();
-        expect(screen.queryByText('Fill tools')).not.toBeInTheDocument();
-        expect(screen.queryByRole('combobox', { name: 'Pattern groove template' })).not.toBeInTheDocument();
-        view('full');
-        expect(screen.getByTestId('toaster-step-0-0')).toBeInTheDocument();
+        fireEvent.pointerMove(row, { clientY: 30, pointerId: 1 });
+        await waitFor(() => expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.velocity).toBeCloseTo(0.7));
+        expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[0]).toEqual(before?.tracks[0]?.steps[0]);
+        expect(selectedState().kit.patterns[0]?.tracks[1]).toEqual(before?.tracks[1]);
+        expect(cell).toHaveAccessibleName(/velocity 70%/);
+    });
+    it('keeps the pad grid mounted when navigating sections', () => {
+        render(<ToasterPanel deviceId={DEVICE_ID} />);
+        const pad = screen.getByTestId('toaster-pad-0');
+        for (const section of ['Pad', 'Pattern', 'Mixer', 'Kits']) {
+            fireEvent.click(screen.getByRole('button', { name: section }));
+            expect(screen.getByTestId('toaster-pad-0')).toBe(pad);
+            expect(screen.getByRole('button', { name: section })).toHaveAttribute('aria-pressed', 'true');
+        }
+    });
+    it('exposes each task section while keeping performance controls available', () => {
+        render(<ToasterPanel deviceId={DEVICE_ID} />);
+        expect(screen.getByRole('textbox', { name: 'Search Toaster kits' })).toBeInTheDocument();
+        for (const name of ['Swing', 'Master', 'Space', 'Spray', 'Bits', 'Dust']) {
+            expect(screen.getByRole('slider', { name })).toBeInTheDocument();
+        }
+        view('Pad');
         expect(screen.getByRole('slider', { name: 'Hit' })).toBeInTheDocument();
-        expect(screen.getByText('Pattern story')).toBeInTheDocument();
-        expect(screen.getByText('Pad mixer')).toBeInTheDocument();
-        expect(screen.getByText('Fill tools')).toBeInTheDocument();
+        view('Pattern');
+        expect(screen.getByTestId('toaster-step-0-0')).toBeInTheDocument();
         expect(screen.getByRole('combobox', { name: 'Pattern groove template' })).toBeInTheDocument();
-        view('simple');
-        expect(screen.queryByText('Pad mixer')).not.toBeInTheDocument();
-        expect(screen.queryByTestId('toaster-step-0-0')).not.toBeInTheDocument();
-        expect(screen.getAllByRole('slider', { name: 'Master' })).toHaveLength(1);
+        view('Mixer');
+        expect(screen.getByRole('slider', { name: 'Kick volume' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
     });
     async function prepareMasterProject(): Promise<() => void> {
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: leaveSession });
@@ -389,7 +417,7 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
             stopReconciliation();
         };
     }
-    it('keeps Master connected to the real owning action in both levels and isolates device identities', async () => {
+    it('keeps Master connected to the real owning action in sections and isolates device identities', async () => {
         const disposeProject = await prepareMasterProject();
         try {
             render(<ToasterPanel deviceId={DEVICE_ID} />);
@@ -402,7 +430,7 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
                     trackStore.value?.tracks[0]?.devices.find((device) => device.id === DEVICE_ID)?.deviceState?.data
                 ).toHaveProperty('kit.masterGain', 0)
             );
-            view('full');
+            view('Pattern');
             fireEvent.keyDown(screen.getByRole('slider', { name: 'Master' }), { key: 'End' });
             await waitFor(() => expect(selectedState().kit.masterGain).toBe(2));
             expect(current.setParam).toHaveBeenLastCalledWith('master_gain', 2);
@@ -572,7 +600,7 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
             disposeProject();
         }
     });
-    it('switches levels without kit, project, history, engine or playback effects and keeps Stop and modes reachable', () => {
+    it('switches sections without kit, project, history, engine or playback effects and keeps Stop and modes reachable', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
         fireEvent.click(screen.getByTestId('toaster-pad-3'));
         fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
@@ -583,8 +611,9 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
         const revision = settlePendingProjectWritesAndCaptureRevision();
         const history = undoStore.value;
         vi.clearAllMocks();
-        view('full');
-        view('simple');
+        for (const section of ['Pad', 'Pattern', 'Mixer', 'Kits'] as const) {
+            view(section);
+        }
         expect(selectedState()).toBe(state);
         expect(selectedState().kit).toBe(kit);
         expect(selectedState().selectedPadIndex).toBe(3);
@@ -603,7 +632,7 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
         expect(selectedState().isPlaying).toBe(false);
         expect(screen.getByText(/Play sounds the pattern live only/)).toBeInTheDocument();
     });
-    it('keeps the Simple pad grid connected to the addressed engine', () => {
+    it('keeps the pad grid connected to the addressed engine', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
         fireEvent.mouseDown(screen.getByTestId('toaster-pad-2'), { button: 0 });
         fireEvent.mouseUp(screen.getByTestId('toaster-pad-2'));
@@ -616,7 +645,7 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
         const releasesAtPlay = current.allNotesOff.mock.calls.length;
         fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
         const pad = screen.getByTestId('toaster-pad-2');
-        const viewControl = screen.getByRole('combobox', { name: 'Toaster view' });
+        const viewControl = screen.getByRole('button', { name: 'Pattern' });
 
         act(() => pad.focus());
         fireEvent.keyDown(pad, { key: ' ' });
@@ -700,9 +729,9 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
         expect(current.noteOn).not.toHaveBeenCalled();
         expectIndependentKickScheduling();
     });
-    it('stops a held pad fader drag from writing after Full unmounts', async () => {
+    it('stops a held pad fader drag from writing after Mixer unmounts', async () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
-        view('full');
+        view('Mixer');
         const fader = screen.getByRole('slider', { name: 'Kick volume' });
         vi.spyOn(fader, 'getBoundingClientRect').mockReturnValue({
             x: 0,
@@ -717,7 +746,7 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
         });
 
         fireEvent.pointerDown(fader, { clientY: 10 });
-        fireEvent.pointerMove(document, { clientY: 25 });
+        fireEvent.pointerMove(fader, { clientY: 25 });
         flushFrame();
         expect(selectedState().kit.pads[0]?.volume).toBe(0.5);
         expect(current.setPadParam).toHaveBeenCalledWith(0, 'volume', 0.5);
@@ -737,11 +766,12 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
             (device) => device.id === OTHER_ID
         )?.deviceState;
         const revision = settlePendingProjectWritesAndCaptureRevision();
+        const history = undoStore.value;
         current.setPadParam.mockClear();
         other.setPadParam.mockClear();
         engine.writeNativeBuiltinParameters.mockClear();
 
-        view('simple');
+        view('Kits');
         expect(screen.queryByRole('slider', { name: 'Kick volume' })).not.toBeInTheDocument();
         fireEvent.pointerMove(document, { clientY: 40 });
         flushFrame();
@@ -756,6 +786,7 @@ describe('Toaster Simple and Full views keep the real performance connected', ()
             persistedOtherState
         );
         expect(settlePendingProjectWritesAndCaptureRevision()).toBe(revision);
+        expect(undoStore.value).toBe(history);
         expect(current.setPadParam).not.toHaveBeenCalled();
         expect(other.setPadParam).not.toHaveBeenCalled();
         expect(engine.writeNativeBuiltinParameters).not.toHaveBeenCalled();

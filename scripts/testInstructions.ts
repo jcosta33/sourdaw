@@ -59,6 +59,13 @@ const QUOTED_SEGMENT_MAX_CHARACTERS = 120;
 /** Leading list markers a How-to-test bullet may carry: dash, asterisk, bullet, `1.`, `1)`, `a)`. */
 const LEADING_LIST_MARKER = /^(?:[-*•]\s+|[0-9]+[.)]\s+|[a-z][.)]\s+)/i;
 
+// Match Markdown code spans first so a literal example does not become an attachment.
+const SCREENSHOT_MARKUP =
+    /(?<!`)(`+)(?!`)[^\r\n]*?\1(?!`)|(?<!\\)!\[(?:((?:\\[^\r\n]|[^\]\\\r\n])*)\]\(([^)\r\n]*)\))?|<img(?=[\s/>])/gi;
+const MARKDOWN_LINK_DESTINATION = /\]\([^)\r\n]*\)/g;
+const GITHUB_ATTACHMENT_URL =
+    /^https:\/\/github\.com\/user-attachments\/assets\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
+
 /** Single letters joined by dots (`e.g`, `N.B`), as a pattern fragment: a dotted abbreviation up to its closing dot. */
 const DOTTED_ABBREVIATION_SOURCE = '(?:\\p{L}\\.)+\\p{L}';
 
@@ -572,7 +579,7 @@ function isCommandNarration(segment: string): boolean {
  * refusal runs after the gate.
  */
 function testInstructionSegments(text: string): string[] {
-    const marked = text.split(/\r?\n/).map((line) => stripRepeated(line.trim(), LEADING_LIST_MARKER));
+    const marked = text.split(/\r?\n/).map((line) => stripRepeated(line.trimStart(), LEADING_LIST_MARKER));
     const clauses = marked.flatMap(splitOutsideQuotedSpans);
     return clauses.map((segment) => segment.trim()).filter((segment) => segment !== '');
 }
@@ -948,6 +955,29 @@ export function narratingTestInstructionSegments(text: string): string[] {
  */
 export function testInstructionsNarrateChecks(text: string): boolean {
     return narratingTestInstructionSegments(text).length > 0;
+}
+
+/** Validate inline screenshots while passing only the written steps to the command classifier. */
+export function testInstructionsWithoutScreenshots(text: string): string {
+    const writtenSteps = text.replaceAll(
+        SCREENSHOT_MARKUP,
+        (markup, codeDelimiter: string | undefined, alt: string | undefined, destination: string | undefined) => {
+            if (codeDelimiter !== undefined) {
+                return markup;
+            }
+            if (!alt?.trim() || destination === undefined || !GITHUB_ATTACHMENT_URL.test(destination)) {
+                fail('pull-request --test screenshots must use ![alt text](GitHub attachment URL)');
+            }
+            return ' ';
+        }
+    );
+    if (writtenSteps !== text) {
+        const visibleSteps = writtenSteps.replaceAll(MARKDOWN_LINK_DESTINATION, ']');
+        if (!testInstructionSegments(visibleSteps).some((segment) => /\p{L}/u.test(segment))) {
+            fail('pull-request --test screenshots must accompany written test steps and their expected result');
+        }
+    }
+    return writtenSteps;
 }
 
 /**

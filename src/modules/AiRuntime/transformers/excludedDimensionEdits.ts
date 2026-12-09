@@ -16,7 +16,13 @@ type DeviceFacts = { type: string | null; trackId: string | null };
 export type AutomatedParameter = { trackId: string | null; parameterId: string };
 
 /** Parameters on other devices that set where their low end is cut or summed to mono. */
-const LOW_END_PARAMETER_IDS = new Set(['rev-lowcut', 'delay-lowcut', 'conv-lowcut', 'width-mono-bass']);
+const LOW_END_PARAMETER_IDS = new Set([
+    'rev-lowcut',
+    'delay-lowcut',
+    'conv-lowcut',
+    'width-mono-bass',
+    'width-mono-bass-steep',
+]);
 const SPATIAL_PARAMETER_PREFIXES = ['rev-', 'conv-', 'delay-', 'chorus-', 'width-'];
 /** The channel strip's own level and pan lanes, as the automation lanes name them. */
 const CHANNEL_PARAMETER_IDS = new Set(['gain', 'pan']);

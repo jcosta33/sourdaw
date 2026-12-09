@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { addClip, createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
@@ -80,6 +81,7 @@ describe('handleRemoveShortMidiOverlaps', () => {
     let inverse: Extract<AppAction, { type: 'restoreMidiClipNotes' }>;
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
         registerHandlerMap(getMidiNoteTransformHandlers());

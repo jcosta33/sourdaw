@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -185,6 +186,7 @@ describe('locateMissingMedia', () => {
         removeCrdtDoc('root');
     });
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         releases = [];
         const subscribe = arrangementStore.subscribe;
         vi.spyOn(arrangementStore, 'subscribe').mockImplementation((listener) => {

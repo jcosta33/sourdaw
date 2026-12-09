@@ -14,6 +14,8 @@ type ProgressEvent =
     | 'module-collected'
     | 'case-ready'
     | 'modules-in-flight'
+    | 'module-ended'
+    | 'run-end'
     | 'scan'
     | 'module-failure';
 
@@ -47,6 +49,7 @@ export function recordVitestProgressAt(
     try {
         const record: {
             event: ProgressEvent;
+            recordedAt: string;
             monotonicNs: string;
             pid: number;
             parentPid: number;
@@ -56,6 +59,7 @@ export function recordVitestProgressAt(
             modules?: string[];
         } = {
             event,
+            recordedAt: new Date().toISOString(),
             monotonicNs: process.hrtime.bigint().toString(),
             pid: process.pid,
             parentPid: process.ppid,

@@ -58,12 +58,17 @@ export function withPerceptualConstraintAuthority(input: {
     commandBatch: CommandBatch;
 }): MetricGoalState | null {
     const original = input.state ?? { schemaVersion: 1, authorities: [], steps: [], proofs: [], binding: null };
-    // A refinement inherits the card's state with the holds its constraints already joined, so only
-    // a hold no authority of the state holds yet is joined, and never twice.
+    // A refinement inherits the card's state with the holds its constraints already joined. Add each
+    // admitted goal so overlapping constraints in this reading also join their shared hold only once.
     const held = new Set(original.authorities.flatMap((authority) => authority.goals.map(readHoldKey)));
-    const goals = readPerceptualConstraintGoals(input.reading, input.context).filter(
-        (goal) => !held.has(readHoldKey(goal))
-    );
+    const goals = readPerceptualConstraintGoals(input.reading, input.context).filter((goal) => {
+        const key = readHoldKey(goal);
+        if (held.has(key)) {
+            return false;
+        }
+        held.add(key);
+        return true;
+    });
     if (goals.length === 0) {
         return input.state;
     }

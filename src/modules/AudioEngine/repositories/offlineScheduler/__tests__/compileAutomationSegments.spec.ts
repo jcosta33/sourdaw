@@ -118,6 +118,31 @@ describe('compileAutomationSegments — compensationDelaySec', () => {
         expect(stepped?.endFrame).toBe(96_480);
     });
 
+    // #7610: the live loop span drops the opening hold, so the seed's own
+    // delayed segment is marked as a restatement. Every field a segment
+    // consumer reads (frames and values) is what it was before the mark.
+    it('marks the seed’s delayed segment, and only it, as a restatement of the held value', () => {
+        const segments = compileAutomationSegments([point(0, 0, 'step'), point(4, 1)], 4, [], SR, 0, AT_120_BPM, 0.01);
+
+        expect(segments).toEqual([
+            { startFrame: 0, endFrame: 480, startValue: 0, endValue: 0 },
+            { startFrame: 480, endFrame: 96_480, startValue: 0, endValue: 0, restatesSeed: true },
+            { startFrame: 96_480, endFrame: 96_480, startValue: 1, endValue: 1 },
+        ]);
+    });
+
+    it('marks nothing on a stream with no opening hold', () => {
+        const uncompensated = compileAutomationSegments([point(0, 0, 'step'), point(4, 1)], 4, [], SR, 0, AT_120_BPM);
+        // A lone event later in the render has no time-zero seed to hold.
+        const identity = (beat: number): number => beat;
+        const laterSeed = compileAutomationSegments([point(2, 9, 'step')], 4, [], 100, 0, identity, 0.01, {
+            activeWindowSeconds: { startSeconds: 2, endSeconds: 4 },
+        });
+
+        expect(uncompensated.some((segment) => segment.restatesSeed)).toBe(false);
+        expect(laterSeed.some((segment) => segment.restatesSeed)).toBe(false);
+    });
+
     it('is byte-identical to the uncompensated output when compensationDelaySec is 0 or omitted', () => {
         const withoutOption = compileAutomationSegments([point(0, 0, 'step'), point(4, 1)], 4, [], SR, 0, AT_120_BPM);
         const withZero = compileAutomationSegments([point(0, 0, 'step'), point(4, 1)], 4, [], SR, 0, AT_120_BPM, 0);

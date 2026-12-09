@@ -169,7 +169,9 @@ describe('application-selected Explain profile', () => {
             expect(vi.mocked(generateToolPlanningOutcome).mock.calls[0]?.[0]).not.toContain(
                 'End with command.batch.propose only'
             );
-            expect(vi.mocked(generateToolPlanningOutcome).mock.calls[0]?.[9]).toMatchObject({ maxOutputTokens: 2048 });
+            const intakeOptions = vi.mocked(generateToolPlanningOutcome).mock.calls[0]?.[9];
+            expect(intakeOptions).toHaveProperty('maxOutputTokens', 2048);
+            expect(intakeOptions).not.toHaveProperty('answersSchemaInvalidCalls');
         }
     );
 

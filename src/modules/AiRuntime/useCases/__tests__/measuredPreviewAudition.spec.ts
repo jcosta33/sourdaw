@@ -83,7 +83,11 @@ async function engineFixture() {
         currentTime: 0,
         sampleRate: 48_000,
         state: 'running',
-        destination: new Node(),
+        destination: Object.assign(new Node(), {
+            maxChannelCount: 2,
+            channelCount: 2,
+            channelInterpretation: 'speakers',
+        }),
         createGain: () => new Node(),
         createAnalyser: () => {
             const node = new Node();
@@ -91,6 +95,7 @@ async function engineFixture() {
             return node;
         },
         createChannelSplitter: () => new Node(),
+        createChannelMerger: () => new Node(),
         createBufferSource: () => {
             const node = new Node();
             sources.push(node);

@@ -1,6 +1,7 @@
 import { change, from, toJS, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -120,6 +121,7 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
     }
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         runtime.apply.mockReset().mockResolvedValue(undefined);
         ambiguousPublication = false;
         sessionStorage.removeItem(UNDO_SESSION_KEY);

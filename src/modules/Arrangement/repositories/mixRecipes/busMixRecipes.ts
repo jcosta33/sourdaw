@@ -128,8 +128,9 @@ export const busMixRecipes: readonly MixRecipe[] = [
                 kind: 'insert',
                 deviceType: 'builtin-stereo-widener',
                 parameters: [
+                    { paramId: 'width-mono-bass-steep', minimum: 1, maximum: 1 },
                     { paramId: 'width-amount', minimum: 1.15, maximum: 1.4 },
-                    { paramId: 'width-mono-bass', minimum: 100, maximum: 160 },
+                    { paramId: 'width-mono-bass', minimum: 100, maximum: 120 },
                     { paramId: 'width-mid', minimum: -1, maximum: 1 },
                 ],
             },
@@ -142,7 +143,7 @@ export const busMixRecipes: readonly MixRecipe[] = [
             'Skip when a downstream bus already widens this material.',
         ],
         metrics: [{ metric: 'sideEnergyFraction', direction: 'increase' }],
-        source: 'Widening compounds down the bus chain, so a group stays under about 1.4 to leave the parent bus somewhere to go. A crossover at 100 Hz to 160 Hz removes the side signal below it, which is where width damage on the summed low end of several sources shows first, though content near the crossover keeps part of its side, so no low-frequency stereo claim is made.',
+        source: 'Widening compounds down the bus chain, so a group stays under about 1.4 to leave the parent bus somewhere to go. A crossover at 100 Hz to 120 Hz removes the side signal below it, which is where width damage on the summed low end of several sources shows first, though content near the crossover keeps part of its side, so no low-frequency stereo claim is made.',
     },
     {
         id: 'bus-intimate',

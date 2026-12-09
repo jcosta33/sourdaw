@@ -5,11 +5,12 @@ import {
     getAudioContext,
     cancelTrackAutomationRamps,
 } from '#/modules/AudioEngine/useCases';
-import { stopAutomationRecording } from '#/modules/Automation/useCases';
+import { clearAppliedModulationValues, stopAutomationRecording } from '#/modules/Automation/useCases';
 
 import { captureGestureBeat } from '../../stores/captureGestureBeat';
 import { playheadClockRef, releasePlayheadClockHold } from '../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../stores/playheadPositionRef';
+import { clearAppliedAutomationBases } from '../scheduling/applyAutomation/appliedAutomationBases';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
 import { releaseStoredControllers } from '../scheduling/releaseStoredControllers';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
@@ -31,6 +32,9 @@ export function stopPlayheadScheduler(): void {
     schedulerSession.automaticPunch = null;
     releasePlayheadClockHold(schedulerSession.generation);
     schedulerSession.generation += 1;
+    schedulerSession.observeTempoPreviewClock?.();
+    clearAppliedAutomationBases();
+    clearAppliedModulationValues();
     schedulerSession.loopAudioSchedule?.reset();
     schedulerSession.loopAudioSchedule = null;
     stopAutomationRecording(boundaryBeat);
@@ -57,6 +61,7 @@ export function stopPlayheadScheduler(): void {
     schedulerSession.accumulatedPosition = 0;
     playheadClockRef.beat = 0;
     playheadClockRef.audioTimeSeconds = 0;
+    schedulerSession.browserPreviewClock = null;
     playheadClockRef.pendingLoopSeam = null;
     schedulerSession.lastScheduledBeat = -1;
     schedulerSession.tickInFlight = false;

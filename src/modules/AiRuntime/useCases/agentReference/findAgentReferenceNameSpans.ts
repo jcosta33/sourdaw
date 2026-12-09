@@ -58,20 +58,20 @@ const ANY_OR_NO_JOINER = '([^\\p{L}\\p{N}]*)';
  */
 const ADJACENT_WORD_WINDOW = 64;
 
-/** The word opening the text past any punctuation or space before it, and what follows that word. */
-const WORD_AFTER = /^[^\p{L}\p{N}]*([\p{L}\p{N}]+)(.*)$/su;
+/**
+ * The word closing the text past any space or punctuation after it, short of a sentence stop, a
+ * list comma or a line break, which part a name from the word beyond them ("track 2, kick").
+ */
+const NEIGHBOUR_BEFORE = /([\p{L}\p{N}]+)[^\p{L}\p{N}.!?;,\r\n]*$/u;
 
 /**
- * The word closing the text past any space or punctuation after it, short of a sentence stop or a
- * list comma, which part a name from the word beyond them ("track 2, kick").
+ * The word opening the text past any space or punctuation before it, short of a sentence stop, a
+ * list comma or a line break ("kick. Second", "kick, one bar"), and what follows that word.
  */
-const NEIGHBOUR_BEFORE = /([\p{L}\p{N}]+)[^\p{L}\p{N}.!?;,]*$/u;
+const NEIGHBOUR_AFTER = /^[^\p{L}\p{N}.!?;,\r\n]*([\p{L}\p{N}]+)(.*)$/su;
 
-/**
- * The word opening the text past any space or punctuation before it, short of a sentence stop or a
- * list comma ("kick. Second", "kick, one bar"), and what follows that word.
- */
-const NEIGHBOUR_AFTER = /^[^\p{L}\p{N}.!?;,]*([\p{L}\p{N}]+)(.*)$/su;
+/** The word after punctuation or space on the same line, and what follows that word. */
+const WORD_AFTER = /^[^\p{L}\p{N}\r\n]*([\p{L}\p{N}]+)(.*)$/su;
 
 /** A figure's digits and any decimal part: "50", "1.5". */
 const FIGURE = /^\p{N}+(?:\.\p{N}+)?/u;
@@ -119,10 +119,22 @@ function getNameSeparators(name: string): string[] {
 }
 
 /**
+ * Whether the folded joiner is a tab the name's own separator there has none of: text written so lists
+ * two names, where the name read across it would be an accident of the words. A dash, spaced or not,
+ * joins a name's words as a space does ("Bass - Drums" states Bass Drums).
+ */
+function separatesListedNames(joiner: string, nameSeparator: string): boolean {
+    return joiner.includes('\t') && !nameSeparator.includes('\t');
+}
+
+/**
  * Whether the folded joiner is only word space, dashes and the punctuation the name's own separator
  * there has, so "Kick In" reads Kick (In) and "Guitar L-R" reads Guitar L/R.
  */
 function joinsAsNameSeparator(joiner: string, nameSeparator: string): boolean {
+    if (separatesListedNames(joiner, nameSeparator)) {
+        return false;
+    }
     return Array.from(joiner).every(
         (character) => NAME_WORD_SPACE.test(character) || nameSeparator.includes(character)
     );
@@ -399,22 +411,31 @@ function matchNameWords(
     );
 }
 
+/** A unit stops a position reading only on the same line; the shared unit reader also permits line breaks. */
+function readPositionUnitWord(text: string): ReturnType<typeof readUnitWord> {
+    return readUnitWord(text.split(/[\r\n]/u, 1)[0] ?? '');
+}
+
 /**
  * Whether the text opens with a value: a whole figure, decimal part included, with a unit word the
  * shared unit reader reads after it, spaced or glued ("50%", "1.5 dB", "3db", "200 Hz", "10 ms").
  */
 function opensWithValue(text: string): boolean {
     const figure = FIGURE.exec(text);
-    return figure !== null && readUnitWord(text.slice(figure[0].length)) !== null;
+    return figure !== null && readPositionUnitWord(text.slice(figure[0].length)) !== null;
 }
 
 /**
- * Whether one word reads as a position or a number: it is an ordinal or a cardinal word ("second",
- * "two"), or it holds a figure ("02", "2nd", "track2") that does not open a value ("50%", "3db").
+ * Whether one word reads as a position or a number: it is an ordinal, a cardinal word not followed
+ * by a unit ("second", "two"), or it holds a figure ("02", "2nd", "track2") that does not open a
+ * value ("50%", "3db").
  */
 function readsAsPositionWord(word: string, rest: string): boolean {
-    if (ORDINAL_WORDS.includes(word) || CARDINAL_WORDS.includes(word)) {
+    if (ORDINAL_WORDS.includes(word)) {
         return true;
+    }
+    if (CARDINAL_WORDS.includes(word)) {
+        return readPositionUnitWord(rest) === null;
     }
     return /\p{N}/u.test(word) && !opensWithValue(word + rest);
 }
@@ -436,8 +457,8 @@ function readsAsPosition(word: string, rest: string): boolean {
 
 /**
  * Whether the word right before or right after the folded range, across any space or punctuation
- * short of a sentence stop or a list comma, reads as a position or a number, which then states which
- * of several indexed names is meant.
+ * short of a sentence stop, a list comma or a line break, reads as a position or a number, which then
+ * states which of several indexed names is meant.
  */
 function isBesidePosition(folded: string, start: number, end: number): boolean {
     const before = NEIGHBOUR_BEFORE.exec(folded.slice(Math.max(0, start - ADJACENT_WORD_WINDOW), start));

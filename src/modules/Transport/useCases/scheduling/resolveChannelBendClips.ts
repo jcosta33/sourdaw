@@ -1,7 +1,6 @@
-import { type MidiStoreState } from '#/modules/MIDI/stores';
+import { resolveFrozenMidiControllerPasses, type MidiStoreState } from '#/modules/MIDI/stores';
 import { type projectChannelBend } from '#/modules/MIDI/useCases';
 
-import { resolveFrozenMidiControllerPasses } from './resolveFrozenMidiControllerPasses';
 import { resolvePlayedMidiClips } from './resolvePlayedMidiClips';
 
 type ResolveChannelBendClipsInput = {

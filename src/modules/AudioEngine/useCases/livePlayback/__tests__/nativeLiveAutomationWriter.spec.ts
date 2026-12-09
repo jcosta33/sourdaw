@@ -61,6 +61,11 @@ const mocks = vi.hoisted(() => ({
     curve: [] as { target: unknown; writes: unknown[]; opensAt?: unknown }[],
     /** What every arm's producer reports it could not carry. */
     exclusions: [] as { stripId: string; subjectId: string; reason: string }[],
+    /**
+     * The strip's compensation. The producer places a region's writes that
+     * late, so the region's material reaches this far past the region's end.
+     */
+    compensationDelaySeconds: 0,
     apply: vi.fn<(batch: AudioGraphCommandBatch) => Promise<AudioGraphApplyResult>>(),
     readPosition: vi.fn<() => Promise<EngineTransportPosition>>(),
     stopPlayheadFeed: vi.fn(),
@@ -97,7 +102,9 @@ vi.mock('../readLiveAutomationWrites', () => ({
                     // (`compileAutomationEvents`), so the double must hand one
                     // through too — which is exactly the write the seam clip
                     // answers for.
-                    return at >= input.regionStartSeconds && at <= input.regionEndSeconds;
+                    return (
+                        at >= input.regionStartSeconds && at <= input.regionEndSeconds + mocks.compensationDelaySeconds
+                    );
                 });
                 // The compiler's leading `set`: whatever else a span carries, it
                 // opens by establishing the value the lane holds where it starts.
@@ -341,6 +348,8 @@ beforeEach(() => {
     mocks.markExternalPluginEngineAttached.mockClear();
     mocks.curve = [];
     mocks.exclusions = [];
+    mocks.compensationDelaySeconds = 0;
+    nativeLiveGraphSession.compensationDelaysByStripId = new Map();
     engineEchoSeconds = 0;
     engineEchoWraps = 0;
     engineEchoLastWrapFrame = 0;
@@ -895,6 +904,167 @@ describe('the live automation writer', () => {
         for (const at of [2.5, 2.95, 3.45, 3.95, 3.9999]) {
             expect(sent.filter((write) => write.shape === 'step' && write.time === at)).toHaveLength(9);
         }
+    });
+
+    describe('a compensated strip across the loop seam (#7610)', () => {
+        /** Loop 2–4 on a strip compensated by `delaySeconds`. */
+        function loopCompensatedBy(delaySeconds: number): void {
+            nativeLiveGraphSession.loopRegion = { enabled: true, startSeconds: 2, endSeconds: 4 };
+            nativeLiveGraphSession.loopEnabled = true;
+            nativeLiveGraphSession.compensationDelaysByStripId = new Map([['track-a', delaySeconds]]);
+            mocks.compensationDelaySeconds = delaySeconds;
+        }
+
+        it('lands what the delay pushes past the loop end that far past the loop start, on every pass after a wrap', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    // Authored at 2, 2.5, 3.75 and on the loop end itself, each
+                    // heard half a second late.
+                    writes: [step(2.5, 0.9), step(3, 0.8), step(4.25, 0.3), step(4.5, 0.1)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            // The entry pass never hears its own overhang.
+            expect(nativeLiveAutomationWriter.pass?.targets[0]?.writes).toEqual([
+                step(2, 0.55),
+                step(2.5, 0.9),
+                step(3, 0.8),
+            ]);
+            // Every later pass hears the 3.75 point a quarter second into the
+            // loop, and holds the value the previous pass ended on until then
+            // instead of jumping back to the region's first value. The loop
+            // end's own point is material at the loop end and never plays.
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                step(2.25, 0.3),
+                step(2.5, 0.9),
+                step(3, 0.8),
+            ]);
+
+            await pump(2.45, 0);
+            await pump(2.95, 0);
+            engineEchoSeconds = 2.2;
+            await pump(2.2, 1);
+            expect(
+                writeBatches()
+                    .at(-1)
+                    ?.map((command) => command.write)
+            ).toEqual([step(2.25, 0.3)]);
+        });
+
+        it('keeps the delayed opening value, so the loop start value sounds once the delay has passed', async () => {
+            loopCompensatedBy(0.5);
+            // Authored at 2.5 and 3.75, heard half a second late; the lane holds
+            // 0.55 from before the loop until 2.5. The producer stamps that
+            // opening value undelayed on the loop start and again half a
+            // second in, as `scheduleCompiledEventsOnParam` does.
+            mocks.curve = [{ target: FADER, opensAt: 0.55, writes: [step(2.5, 0.55), step(3, 0.8), step(4.25, 0.3)] }];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                step(2.25, 0.3),
+                step(2.5, 0.55),
+                step(3, 0.8),
+            ]);
+        });
+
+        it('folds on whole frames, so the overhang meets the delayed loop start and moves by whole loop frames', async () => {
+            const frame = 1 / SAMPLE_RATE;
+            // The loop runs from frame 96,000.4 (96,000) to 192,000.8 (192,001;
+            // 96,001 whole frames) and the delay is 24,000.3 frames (24,000),
+            // so the delayed loop start is cut on frame 120,000 and the overhang
+            // runs to 216,001 (`endFrame + delayFrames`).
+            const loopStart = 2 + 0.4 * frame;
+            nativeLiveGraphSession.loopRegion = { enabled: true, startSeconds: loopStart, endSeconds: 4 + 0.8 * frame };
+            nativeLiveGraphSession.loopEnabled = true;
+            const delaySeconds = 0.5 + 0.3 * frame;
+            nativeLiveGraphSession.compensationDelaysByStripId = new Map([['track-a', delaySeconds]]);
+            mocks.compensationDelaySeconds = delaySeconds;
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [
+                        step(120_000 * frame, 0.55),
+                        step(4.25, 0.3),
+                        step(216_000 * frame, 0.2),
+                        step(216_001 * frame, 0.1),
+                    ],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            const writes = nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes ?? [];
+            expect(
+                writes.map((write) => ({
+                    frame: Math.round((write.shape === 'ramp-to' ? write.startTime : write.time) * SAMPLE_RATE),
+                    value: write.shape === 'hold' ? null : write.value,
+                }))
+            ).toEqual([
+                // 204,000 less the loop's 96,001 frames, not less 96,000.4.
+                { frame: 107_999, value: 0.3 },
+                // The overhang's last interior frame (216,000 = endFrame - 1 + delayFrames)
+                // lands just before cutFrame (120,000), while 216,001 (loop end) is dropped.
+                { frame: 119_999, value: 0.2 },
+                { frame: 120_000, value: 0.55 },
+            ]);
+        });
+
+        it('carries a write the delay moved in from before the loop start on the entry pass only', async () => {
+            loopCompensatedBy(0.5);
+            // Authored at 1.75 and heard at 2.25, inside the loop.
+            mocks.curve = [{ target: FADER, opensAt: 0.3, writes: [step(2.25, 0.7), step(2.5, 0.9)] }];
+
+            arm(1, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.targets[0]?.writes).toEqual([
+                step(1, 0.3),
+                step(2.25, 0.7),
+                step(2.5, 0.9),
+            ]);
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2.5, 0.9)]);
+        });
+
+        it('lands a delay of a loop or more on the pass position the delay names', async () => {
+            loopCompensatedBy(2.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    // Authored at 2, 3.25 and 3.75, and on the loop end.
+                    writes: [step(4.5, 0.9), step(5.75, 0.6), step(6.25, 0.4), step(6.5, 0.1)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                step(2.25, 0.4),
+                step(2.5, 0.9),
+                step(3.75, 0.6),
+            ]);
+        });
+
+        it('wraps no write for a strip without compensation, whatever reaches past the loop end', async () => {
+            loopCompensatedBy(0);
+            mocks.curve = [{ target: FADER, opensAt: 0.55, writes: [step(2.5, 0.9), step(4, 0.1)] }];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2, 0.55), step(2.5, 0.9)]);
+        });
     });
 
     it('anchors a boundary stamp only at a batch admission, and releases it exactly two seams later', async () => {

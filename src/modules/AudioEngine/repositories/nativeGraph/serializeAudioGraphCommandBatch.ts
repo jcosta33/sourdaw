@@ -13,7 +13,10 @@ import { serializeAudioGraphCommand, type NativeGraphWireBatch } from './seriali
 
 export function serializeAudioGraphCommandBatch(
     batch: AudioGraphCommandBatch,
-    materials?: Readonly<{ lease: string; versions: ReadonlyMap<string, string> }>
+    materials?: Readonly<{
+        lease: string;
+        placements: ReadonlyMap<number, Readonly<{ materialVersion: string; sourceOffsetSeconds?: number }>>;
+    }>
 ): NativeGraphWireBatch & Readonly<{ timelineLease?: string }> {
     let timelineLease: string | undefined;
     if (materials) {
@@ -21,16 +24,23 @@ export function serializeAudioGraphCommandBatch(
     } else if (batch.timelineLease) {
         timelineLease = batch.timelineLease;
     }
-    const commands = batch.commands.map((command) => {
+    const commands = batch.commands.map((command, index) => {
         const wire = serializeAudioGraphCommand(command);
         if (wire.kind !== 'schedule-clip' || !materials) {
             return wire;
         }
-        const materialVersion = materials.versions.get(wire.playback.source.sourceId);
-        if (!materialVersion) {
+        const binding = materials.placements.get(index);
+        if (!binding) {
             throw new Error(`Native clip source "${wire.playback.source.sourceId}" has no exact material version`);
         }
-        return { ...wire, playback: { ...wire.playback, source: { ...wire.playback.source, materialVersion } } };
+        return {
+            ...wire,
+            playback: {
+                ...wire.playback,
+                sourceOffsetSeconds: binding.sourceOffsetSeconds ?? wire.playback.sourceOffsetSeconds,
+                source: { ...wire.playback.source, materialVersion: binding.materialVersion },
+            },
+        };
     });
     const carriesModel = commands.some(
         (command) =>

@@ -1,27 +1,10 @@
 import { test, expect } from './e2eTest';
-import { launch_from_template, setupWorkspace } from './e2eUtils';
-
-import type { Page } from '@playwright/test';
-
-async function openTab(page: Page, tabId: string): Promise<void> {
-    const dock = page.getByTestId('toggle-bottom-dock');
-    if ((await dock.getAttribute('aria-pressed')) === 'false') {
-        await dock.click();
-        await page.waitForTimeout(500);
-    }
-    const tab = page.locator(`#bottom-dock-tab-${tabId}`);
-    if (await tab.isVisible().catch(() => false)) {
-        await tab.click();
-        await page.waitForTimeout(500);
-    }
-}
+import { openLoopStationWithStereoInput, waitForLoopStationInputFrames } from './loopStationAudioFixture';
 
 test.describe('Loop station controls — fixed length & stop all (state depth)', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
-        await setupWorkspace(page);
-        await launch_from_template({ page, template_name: 'EDM' });
-        await openTab(page, 'loopStation');
+        await openLoopStationWithStereoInput(page);
     });
 
     test('fixed loop length input commits and persists a new value', async ({ page }) => {
@@ -53,22 +36,19 @@ test.describe('Loop station controls — fixed length & stop all (state depth)',
 
         // Create one slot in the first track's row 1.
         await region.getByRole('button', { name: 'Create loop slot row 1' }).first().click();
-        await page.waitForTimeout(200);
 
         // empty -> recording.
         const record = region.getByRole('button', { name: 'Record or overdub slot 1' });
         await record.click();
-        await page.waitForTimeout(200);
         await expect(region.getByText('Rec', { exact: true })).toBeVisible();
+        await waitForLoopStationInputFrames(page);
 
         // recording -> playing (records the first layer).
-        await record.click();
-        await page.waitForTimeout(200);
+        await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
         await expect(region.getByText('Play', { exact: true })).toBeVisible();
 
         // stopAllSlots maps playing -> stopped; observe the slot state label.
         await page.getByRole('button', { name: 'Stop all loops' }).click();
-        await page.waitForTimeout(300);
         await expect(region.getByText('Stop', { exact: true })).toBeVisible();
         await expect(region.getByText('Play', { exact: true })).toHaveCount(0);
     });

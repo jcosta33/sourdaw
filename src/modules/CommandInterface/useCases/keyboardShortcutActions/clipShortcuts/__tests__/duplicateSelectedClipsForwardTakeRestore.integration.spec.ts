@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -23,6 +24,10 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { duplicateSelectedClipsForward } from '../duplicateSelectedClipsForward';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // A refused redo reports through `notifyUser`; the notification bus does not exist here.
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));

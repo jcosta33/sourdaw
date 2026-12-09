@@ -13,12 +13,15 @@
 
 use super::*;
 use crate::block_on_test;
+use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph::{
-    render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest, MAX_OFFLINE_RENDER_FRAMES,
+    apply_graph_commands, render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest,
+    MAX_OFFLINE_RENDER_FRAMES,
 };
 use crate::commands::plugins::{
     create_hosted_runtime, read_plugin_state_chunk, VettedRegistryEntry,
 };
+use crate::host::native_bridge::HostedPluginSlot;
 use crate::host::plugin_folder_grants::grant_at;
 use crate::host::plugin_folder_grants::test_support::TempTree;
 use crate::host::plugin_registry_store::plugin_file_fingerprint;
@@ -304,6 +307,39 @@ impl UiThread for RecordingUiThread {
         waited
             .recv()
             .map_err(|_| "the UI thread never answered".to_string().into())
+    }
+}
+
+/// Run one test interleaving after the UI task completes, before the command
+/// can revalidate its graph admission.
+struct AfterFirstUiVisit<'a, F> {
+    ui: &'a RecordingUiThread,
+    callback: Mutex<Option<F>>,
+}
+
+impl<'a, F> AfterFirstUiVisit<'a, F> {
+    fn new(ui: &'a RecordingUiThread, callback: F) -> Self {
+        Self {
+            ui,
+            callback: Mutex::new(Some(callback)),
+        }
+    }
+}
+
+impl<F: FnOnce() + Send> UiThread for AfterFirstUiVisit<'_, F> {
+    fn is_ui_thread(&self) -> bool {
+        self.ui.is_ui_thread()
+    }
+
+    fn run_on_ui_thread(
+        &self,
+        task: &Arc<UiThreadTask>,
+    ) -> Result<(), crate::host::ui_thread::UiThreadError> {
+        self.ui.run_on_ui_thread(task)?;
+        if let Some(callback) = self.callback.lock().unwrap().take() {
+            thread::scope(|scope| scope.spawn(callback).join().unwrap());
+        }
+        Ok(())
     }
 }
 
@@ -820,6 +856,34 @@ fn a_clap_print_is_the_dry_render_through_the_live_instances_settings() {
 #[test]
 fn a_vst3_print_is_the_dry_render_through_the_live_instances_settings() {
     the_print_is_the_dry_render_through_the_live_instances_settings(Format::Vst3);
+}
+
+#[test]
+fn stock_eq_and_hosted_plugins_both_sound_in_a_native_print() {
+    for format in [Format::Clap, Format::Vst3] {
+        let fx = InstalledFx::create(&format!("stock-eq-{format:?}"));
+        let (state, _live) = state_with_live_fx(&fx, format);
+        let ui = RecordingUiThread::start();
+        let seams = fx.seams();
+        // The narrow boosted band changes the impulse and keeps its tail in
+        // the normal float range for the duration of this comparison.
+        let eq = json!({
+            "id": "d-eq", "type": "builtin-eq", "bypassed": false,
+            "parameterValues": { "high_gain": 24, "high_freq": 7500, "high_q": 8 }
+        });
+        let print = |devices| render(batch(impulse_track(devices)), &state, &ui, &seams, None);
+
+        let dry = print(json!([])).expect("dry material prints");
+        let eq_only = print(json!([eq.clone()])).expect("stock EQ prints");
+        let mixed = print(json!([eq, fx_device()])).expect("stock EQ and hosted plugin print");
+
+        assert_eq!(dry[IMPULSE_FRAME], 1.0);
+        assert!(eq_only[IMPULSE_FRAME] > dry[IMPULSE_FRAME] + 0.1);
+        assert!(!eq_only.iter().any(|sample| (0.5 * sample).is_subnormal()));
+        let expected = through_the_effect(&eq_only, |_| LIVE_GAIN as f32);
+        assert!(!expected.iter().any(|sample| sample.is_subnormal()));
+        assert_frames_equal(&mixed, &expected);
+    }
 }
 
 // ── (b) Plugin delay compensation ───────────────────────────────────────
@@ -1588,6 +1652,1685 @@ fn a_clap_instrument_prints_the_notes_scheduled_on_it_on_their_samples() {
 #[test]
 fn a_vst3_instrument_prints_the_notes_scheduled_on_it_on_their_samples() {
     a_hosted_instrument_prints_the_notes_scheduled_on_it(Format::Vst3);
+}
+
+fn mixed_midi_print_preserves_both_instruments_and_rack_timing(format: Format) {
+    const FERMENTER_ON: usize = 480;
+    const FERMENTER_OFF: usize = 2_048;
+    const DRY_MARKER: usize = 1_081;
+    const GAIN_CHANGE: usize = 2 * daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+
+    let fx = InstalledFx::create(&format!("mixed-midi-{format:?}"));
+    let (state, _live_instrument) = state_with_live_instrument(&fx, format);
+    let effect_device = attach_second_live_fx(&fx, &state);
+    let ui = RecordingUiThread::start();
+    let seams = fx.seams();
+
+    let fermenter = vec![
+        strip(
+            "fermenter",
+            json!([{ "id": "d-fermenter", "type": "fermenter", "bypassed": false,
+                     "parameterValues": {} }]),
+        ),
+        json!({ "kind": "schedule-midi", "trackId": "fermenter", "deviceId": "d-fermenter",
+                "probabilitySeed": 0, "notes": [note(FERMENTER_ON, 55, 101, true),
+                                                  note(FERMENTER_OFF, 55, 0, false)] }),
+    ];
+    let dry_fermenter = render(batch(fermenter.clone()), &state, &ui, &seams, None)
+        .expect("the isolated Fermenter note prints");
+    assert!(dry_fermenter[..FERMENTER_ON]
+        .iter()
+        .all(|sample| *sample == 0.0));
+    assert!(
+        dry_fermenter[FERMENTER_ON..HELD_NOTES[0].0]
+            .iter()
+            .any(|sample| *sample != 0.0),
+        "Fermenter sounds before the first hosted note"
+    );
+
+    let mut commands = fermenter;
+    commands.extend(held_note_commands());
+    commands.extend([
+        strip(
+            "midi-rack",
+            json!([
+                { "id": "d-gain", "type": "builtin-gain", "bypassed": false,
+                  "parameterValues": { "gain_db": -20 } },
+                effect_device,
+            ]),
+        ),
+        strip("dry", json!([])),
+        json!({ "kind": "set-track-output", "trackId": "fermenter",
+                "target": { "kind": "track", "trackId": "midi-rack" } }),
+        json!({ "kind": "set-track-output", "trackId": "t1",
+                "target": { "kind": "track", "trackId": "midi-rack" } }),
+        clip("dry", "impulse", DRY_MARKER, 4),
+        json!({ "kind": "write-device-parameter",
+                "target": { "kind": "device-parameter", "trackId": "midi-rack",
+                            "deviceId": "d-gain", "parameterId": "gain_db" },
+                "write": { "shape": "step", "time": GAIN_CHANGE as f64 / EXPORT_RATE,
+                           "value": 0 } }),
+    ]);
+    let print = render(batch(commands), &state, &ui, &seams, None)
+        .expect("the two instruments and their shared rack print offline");
+
+    // The hosted instrument's own fixture law gives exact, distinct held
+    // levels. The Gain step falls inside the first held note. A Gain placed
+    // after the effect would change its two delayed taps too early.
+    let gained: Vec<f32> = dry_fermenter
+        .into_iter()
+        .zip(the_held_notes_printed(format))
+        .enumerate()
+        .map(|(frame, (builtin, hosted))| {
+            let gain = if frame < GAIN_CHANGE { 0.1 } else { 1.0 };
+            (builtin + hosted) * gain
+        })
+        .collect();
+    let mut expected = through_the_effect(&gained, |_| LIVE_GAIN as f32);
+    assert!(
+        expected[FERMENTER_ON + LATENCY_FRAMES..HELD_NOTES[0].0 + LATENCY_FRAMES]
+            .iter()
+            .any(|sample| *sample != 0.0),
+        "an audible built-in voice reaches the effects before the hosted onset"
+    );
+    // The separately routed unity impulse is held by exactly the hosted
+    // effect's latency at the engine's master, with no echo or Gain applied.
+    expected[DRY_MARKER + LATENCY_FRAMES] += 1.0;
+    assert_frames_equal(&print, &expected);
+}
+
+#[test]
+fn mixed_midi_prints_keep_fermenter_and_clap_notes_aligned_through_the_rack() {
+    mixed_midi_print_preserves_both_instruments_and_rack_timing(Format::Clap);
+}
+
+#[test]
+fn mixed_midi_prints_keep_fermenter_and_vst3_notes_aligned_through_the_rack() {
+    mixed_midi_print_preserves_both_instruments_and_rack_timing(Format::Vst3);
+}
+
+// Load each binary through the hosted runtime that owns the device slot,
+// then exercise the cross-strip connection on the native output callback.
+#[test]
+fn a_track_output_reaches_the_hosted_programme_ports_on_the_native_callback() {
+    use daw_plugin_host::traits::{
+        AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortRole,
+    };
+
+    const BLOCK: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+    const RENDERED: usize = 8 * BLOCK;
+    let sources = [
+        ("first", BLOCK - 1, [0.75, -0.25]),
+        ("second", 2 * BLOCK + 17, [-0.375, 0.625]),
+    ];
+    for format in [Format::Clap, Format::Vst3] {
+        let fx = InstalledFx::create(&format!("routed-programme-{format:?}"));
+        let (mut engine, mut output) =
+            daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
+        let (state, hosted) = state_with_live_fx(&fx, format);
+        let ports = hosted
+            .with_control(Duration::from_secs(2), |runtime| {
+                runtime.audio_ports().map(<[_]>::to_vec)
+            })
+            .expect("the instance has an active port layout");
+        assert_eq!(ports.len(), 2, "{format:?}");
+        for (direction, clap_name) in [
+            (AudioPortDirection::Input, "Input"),
+            (AudioPortDirection::Output, "Output"),
+        ] {
+            let port = ports
+                .iter()
+                .find(|port| port.direction == direction)
+                .unwrap();
+            assert_eq!(port.role, Some(AudioPortRole::Main), "{format:?}");
+            assert_eq!(port.channels, Some(2), "{format:?}");
+            let identity = port.availability.as_ref().expect("usable programme port");
+            assert_eq!(
+                port.connection,
+                AudioPortConnection::Programme,
+                "{format:?}"
+            );
+            match format {
+                Format::Clap => {
+                    assert_eq!(port.name.as_deref(), Some(clap_name));
+                    assert_eq!(*identity, AudioPortIdentity::Clap(0));
+                }
+                Format::Vst3 => {
+                    assert_eq!(port.name.as_deref(), Some("Main"));
+                    assert!(matches!(identity, AudioPortIdentity::Vst3Live(_)));
+                }
+            }
+        }
+
+        engine
+            .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+            .expect("register the inspected instance as a hosted slot");
+        *state.engine.lock().expect("engine") = Some(engine);
+        let mut commands = vec![strip("return", json!([fx_device()]))];
+        let mut dry = vec![[0.0; 2]; RENDERED];
+        for (track, frame, [left, right]) in sources {
+            state.timeline_samples.lock().expect("samples").insert(
+                track.into(),
+                TimelineSample {
+                    left: vec![left, 0.0].into(),
+                    right: vec![right, 0.0].into(),
+                    sample_rate: LIVE_RATE as f32,
+                },
+            );
+            commands.extend([
+                strip(track, json!([])),
+                json!({ "kind": "set-track-output", "trackId": track,
+                        "target": { "kind": "track", "trackId": "return" } }),
+                json!({ "kind": "schedule-clip", "playback": {
+                    "trackId": track, "source": { "sourceId": track },
+                    "startTime": frame as f64 / LIVE_RATE, "sourceOffsetSeconds": 0,
+                    "durationSeconds": 2.0 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+                    "fade": { "microFadeSeconds": 0 } } }),
+            ]);
+            dry[frame] = [left, right];
+        }
+        commands.push(json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }));
+        let result = block_on_test(apply_graph_commands(
+            batch(commands),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .expect("submit the route to the native graph");
+        assert_eq!(result["application"], "applied", "{result}");
+
+        let expected = [0, 1].map(|channel| {
+            let signal: Vec<_> = dry.iter().map(|stereo| stereo[channel]).collect();
+            through_the_effect(&signal, |_| LIVE_GAIN as f32)
+        });
+        for first_frame in (0..RENDERED).step_by(BLOCK) {
+            output.service_owner_commands();
+            let pcm = output
+                .render_pcm(BLOCK)
+                .expect("native stereo callback PCM");
+            assert_eq!(pcm.len(), BLOCK * 2);
+            let (frames, _) = pcm.as_chunks::<2>();
+            for (offset, samples) in frames.iter().enumerate() {
+                let frame = first_frame + offset;
+                assert_eq!(
+                    *samples,
+                    [expected[0][frame], expected[1][frame]],
+                    "{format:?} frame {frame}",
+                );
+            }
+        }
+    }
+}
+
+fn assert_detector_callback_pcm<const BLOCK: usize>(
+    output: &mut daw_engine::CaptureLifecycleDriver,
+    expected: &[[f32; 2]],
+) {
+    let (blocks, remainder) = expected.as_chunks::<BLOCK>();
+    assert!(
+        remainder.is_empty(),
+        "expected PCM fills whole callback blocks"
+    );
+    for (block, expected) in blocks.iter().enumerate() {
+        output.service_owner_commands();
+        let pcm = assert_no_alloc::assert_no_alloc(|| output.render_pcm(BLOCK))
+            .expect("native stereo callback PCM");
+        assert_eq!(pcm.len(), BLOCK * 2);
+        for (offset, (actual, expected)) in pcm.as_chunks::<2>().0.iter().zip(expected).enumerate()
+        {
+            assert_eq!(
+                actual,
+                expected,
+                "callback frame {}",
+                block * BLOCK + offset
+            );
+        }
+    }
+}
+
+#[test]
+fn native_clap_auxiliary_return_preserves_programme_and_selected_port() {
+    verify_native_clap_aux_return(sourdaw_harness_fx::CLAP_AUX_INSTRUMENT_PLUGIN_ID, true);
+}
+
+#[test]
+fn native_clap_auxiliary_return_follows_the_same_id_with_reordered_ports() {
+    verify_native_clap_aux_return(sourdaw_harness_fx::CLAP_AUX_REORDERED_PLUGIN_ID, false);
+}
+
+#[test]
+fn native_clap_auxiliary_return_accepts_mono_layouts() {
+    use daw_engine::timeline::ClapAuxReturnReadiness;
+    use sourdaw_harness_fx::{
+        CLAP_AUX_B_PORT_ID, CLAP_MONO_AUX_LAST_PLUGIN_ID, CLAP_MONO_AUX_PLUGIN_ID,
+        CLAP_MONO_AUX_PORT_ID,
+    };
+    const BLOCK: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+    for descriptor_id in [CLAP_MONO_AUX_PLUGIN_ID, CLAP_MONO_AUX_LAST_PLUGIN_ID] {
+        let fx = InstalledFx::create("clap-mono-aux-return");
+        let mut device = fx_device();
+        device["externalPluginId"] = json!(descriptor_id);
+        let (mut engine, mut output) =
+            daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
+        let state = AppState::default();
+        let hosted = attach(
+            &state,
+            live_runtime(&fx, Format::Clap, descriptor_id),
+            fx.instrument_resolution(Format::Clap, descriptor_id),
+            DeviceKind::Generator,
+        );
+        let raw = hosted
+            .with_control(Duration::from_secs(2), |runtime| {
+                runtime.audio_ports().map(<[_]>::to_vec)
+            })
+            .expect("active port layout");
+        let mono = raw
+            .iter()
+            .find(|port| port.name.as_deref() == Some("Mono Return"))
+            .expect("declared mono");
+        assert_eq!(mono.channels, Some(1));
+        let stereo = raw
+            .iter()
+            .find(|port| port.name.as_deref() == Some("Return B"))
+            .expect("declared stereo");
+        assert_eq!(stereo.channels, Some(2));
+        engine
+            .add_hosted_plugin(
+                ENGINE_PLUGIN_ID,
+                Box::new(HostedPluginSlot::new(Arc::clone(&hosted))),
+            )
+            .expect("register instrument");
+        *state.engine.lock().expect("engine") = Some(engine);
+        let ports = crate::commands::plugins::read_clap_aux_outputs(INSTANCE, &state)
+            .expect("active stereo witness");
+        assert_eq!(ports.len(), 2);
+        assert!(ports
+            .iter()
+            .any(|port| port.port_id == CLAP_MONO_AUX_PORT_ID && port.channel_count == 1));
+        assert!(ports
+            .iter()
+            .any(|port| port.port_id == CLAP_AUX_B_PORT_ID && port.channel_count == 2));
+        let witness = &ports
+            .iter()
+            .find(|port| port.port_id == CLAP_AUX_B_PORT_ID)
+            .expect("stereo witness")
+            .layout_witness;
+        let apply = |commands| {
+            block_on_test(apply_graph_commands(
+                batch(commands),
+                &state,
+                &CrumbsState::default(),
+            ))
+            .expect("submit graph")
+        };
+        let create_bus = |id: &str| json!({ "kind": "create-bus-strip", "busId": id, "name": id, "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false, "vcaMultiplier": 1 }, "devices": [], "honorMuted": true, "contributesAudio": true });
+        let note = |frame: usize, is_note_on: bool| json!({ "time": frame as f64 / LIVE_RATE, "note": 60, "velocity": 127, "channel": 0, "isNoteOn": is_note_on });
+        let applied = |result: Value| assert_eq!(result["application"], "applied", "{result}");
+        applied(apply(vec![
+            create_bus("return"),
+            create_bus("upstream"),
+            strip("t1", json!([device])),
+            json!({ "kind": "set-track-output", "trackId": "upstream", "target": { "kind": "track", "trackId": "t1" } }),
+            schedule_notes(vec![note(BLOCK - 1, true), note(2 * BLOCK + 1, false)]),
+        ]));
+        let bus_id = state.graph.lock().unwrap().bus_native_id("return").unwrap();
+        output.render(1).expect("settle stopped graph");
+        let connect = || json!({ "kind": "connect-clap-aux-return", "sourceTrackId": "t1", "busId": "return", "source": { "deviceId": "d-fx", "instanceId": INSTANCE, "layoutWitness": witness, "portId": CLAP_MONO_AUX_PORT_ID } });
+        applied(apply(vec![connect()]));
+        let ports = crate::commands::plugins::read_clap_aux_outputs(INSTANCE, &state)
+            .expect("updated options");
+        assert!(ports
+            .iter()
+            .any(|port| port.port_id == CLAP_MONO_AUX_PORT_ID && port.name == "Mono Return"));
+        output.render(1).expect("settle return");
+        let play = json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0, "locate": false });
+        let stop = json!({ "kind": "set-transport", "playing": false, "positionSeconds": 0 });
+        let write = |id: &str, kind: &str, value: f32| json!({ "kind": "write-parameter", "target": { "kind": kind, "trackId": id }, "write": { "shape": "step", "time": 0, "value": value } });
+        let verify = |output: &mut daw_engine::CaptureLifecycleDriver,
+                      master: [f32; 2],
+                      bus: [f32; 2],
+                      pan: bool| {
+            for block in 0..3 {
+                output.service_owner_commands();
+                let pcm = assert_no_alloc::assert_no_alloc(|| output.render_pcm(BLOCK))
+                    .expect("callback PCM")
+                    .to_vec();
+                let (left, right) = output.bus_input(bus_id, BLOCK).expect("rendered bus input");
+                for (offset, actual) in pcm.as_chunks::<2>().0.iter().enumerate() {
+                    let frame = block * BLOCK + offset;
+                    let sign = if (BLOCK - 1..2 * BLOCK + 1).contains(&frame) {
+                        if (frame - (BLOCK - 1)) % 113 < 56 {
+                            1.0
+                        } else {
+                            -1.0
+                        }
+                    } else {
+                        0.0
+                    };
+                    let expected = master.map(|sample| sample * sign);
+                    if pan {
+                        for channel in 0..2 {
+                            assert!(
+                                (actual[channel] - expected[channel]).abs() <= 1e-6,
+                                "{descriptor_id} master frame {frame}: {actual:?} vs {expected:?}"
+                            );
+                        }
+                    } else {
+                        assert_eq!(*actual, expected, "{descriptor_id} master frame {frame}");
+                    }
+                    assert_eq!(
+                        [left[offset], right[offset]],
+                        bus.map(|sample| sample * sign),
+                        "{descriptor_id} bus frame {frame}"
+                    );
+                }
+            }
+            applied(apply(vec![stop.clone()]));
+            output.render(1).expect("settle stop");
+        };
+        let mono = [0.09375, 0.09375];
+        let programme = [0.125, -0.0625];
+        applied(apply(vec![write("t1", "track-fader", 0.0), play.clone()]));
+        verify(&mut output, mono, mono, false);
+        applied(apply(vec![write("t1", "track-fader", 1.0), play.clone()]));
+        verify(
+            &mut output,
+            [programme[0] + mono[0], programme[1] + mono[1]],
+            mono,
+            false,
+        );
+        applied(apply(vec![
+            write("t1", "track-fader", 0.0),
+            write("return", "track-fader", 0.5),
+            play.clone(),
+        ]));
+        verify(&mut output, mono.map(|sample| sample * 0.5), mono, false);
+        applied(apply(vec![
+            write("return", "track-fader", 1.0),
+            write("return", "track-pan", 25.0),
+            play.clone(),
+        ]));
+        let split = mono[0] * std::f32::consts::FRAC_1_SQRT_2;
+        verify(&mut output, [split, mono[1] + split], mono, true);
+        applied(apply(vec![write("return", "track-mute-gate", 0.0)]));
+        for _ in 0..8 {
+            output.render(BLOCK).expect("settle mute");
+        }
+        applied(apply(vec![write("t1", "track-fader", 1.0), play.clone()]));
+        verify(&mut output, programme, mono, false);
+        applied(apply(vec![
+            write("return", "track-mute-gate", 1.0),
+            write("return", "track-pan", 0.0),
+        ]));
+        for _ in 0..8 {
+            output.render(BLOCK).expect("settle unmute");
+        }
+        applied(apply(vec![json!({ "kind": "disconnect-clap-aux-return" })]));
+        output.render(1).expect("settle disconnect");
+        applied(apply(vec![play.clone()]));
+        verify(&mut output, programme, [0.0; 2], false);
+        applied(apply(vec![connect()]));
+        output.render(1).expect("settle restored return");
+        hosted
+            .try_with_control(Duration::from_millis(20), |plugin| match plugin {
+                daw_plugin_host::HostedRuntime::Clap(plugin) => {
+                    plugin.reactivate_for_latency().map(|_| ())
+                }
+                daw_plugin_host::HostedRuntime::Vst3(_) => panic!("expected CLAP"),
+            })
+            .expect("invalidate activation");
+        applied(apply(vec![play]));
+        verify(&mut output, programme, [0.0; 2], false);
+        assert_eq!(
+            state
+                .engine
+                .lock()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .transport_position_snapshot()
+                .clap_aux_return_readiness,
+            Some(ClapAuxReturnReadiness::ActivationInvalidated)
+        );
+    }
+}
+
+fn verify_native_clap_aux_return(descriptor_id: &str, return_b_first: bool) {
+    use daw_engine::timeline::ClapAuxReturnReadiness;
+    use sourdaw_harness_fx::{CLAP_AUX_A_PORT_ID, CLAP_AUX_B_PORT_ID};
+
+    const BLOCK: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+    let fx = InstalledFx::create("clap-aux-return");
+    let mut device = fx_device();
+    device["externalPluginId"] = json!(descriptor_id);
+    let (mut engine, mut output) =
+        daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
+    let state = AppState::default();
+    let hosted = attach(
+        &state,
+        live_runtime(&fx, Format::Clap, descriptor_id),
+        fx.instrument_resolution(Format::Clap, descriptor_id),
+        DeviceKind::Generator,
+    );
+    engine
+        .add_hosted_plugin(
+            ENGINE_PLUGIN_ID,
+            Box::new(HostedPluginSlot::new(Arc::clone(&hosted))),
+        )
+        .expect("register the multi-output instrument");
+    *state.engine.lock().expect("engine") = Some(engine);
+    let ports = crate::commands::plugins::read_clap_aux_outputs(INSTANCE, &state)
+        .expect("read the loaded fixture's stereo auxiliary output witnesses");
+    assert_eq!(
+        ports
+            .iter()
+            .map(|port| (port.port_id, port.name.as_str()))
+            .collect::<Vec<_>>(),
+        if return_b_first {
+            [
+                (CLAP_AUX_B_PORT_ID, "Return B"),
+                (CLAP_AUX_A_PORT_ID, "Return A"),
+            ]
+        } else {
+            [
+                (CLAP_AUX_A_PORT_ID, "Return A"),
+                (CLAP_AUX_B_PORT_ID, "Return B"),
+            ]
+        }
+    );
+    let apply = |commands| {
+        block_on_test(apply_graph_commands(
+            batch(commands),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .expect("submit the graph batch")
+    };
+    let create_bus = |id: &str| {
+        json!({ "kind": "create-bus-strip", "busId": id, "name": id,
+                "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false,
+                           "vcaMultiplier": 1 }, "devices": [], "honorMuted": true, "contributesAudio": true })
+    };
+    let note = |frame: usize, is_note_on: bool| {
+        json!({ "time": frame as f64 / LIVE_RATE, "note": 60, "velocity": 127,
+                "channel": 0, "isNoteOn": is_note_on })
+    };
+    // A silent upstream bus makes Return ready before the instrument without the aux edge.
+    let result = apply(vec![
+        create_bus("return"),
+        create_bus("upstream"),
+        strip("t1", json!([device])),
+        json!({ "kind": "set-track-output", "trackId": "upstream",
+                "target": { "kind": "track", "trackId": "t1" } }),
+        schedule_notes(vec![note(BLOCK - 1, true), note(2 * BLOCK + 1, false)]),
+    ]);
+    assert_eq!(result["application"], "applied", "{result}");
+    output.render(1).expect("settle the stopped topology");
+    let connect = |port_id, layout_witness: &str| {
+        json!({
+            "kind": "connect-clap-aux-return", "sourceTrackId": "t1", "busId": "return",
+            "source": { "deviceId": "d-fx", "instanceId": INSTANCE, "layoutWitness": layout_witness, "portId": port_id }
+        })
+    };
+    let layout = &ports[1].layout_witness;
+    let assert_applied = |result: Value| assert_eq!(result["application"], "applied", "{result}");
+    let assert_refused = |result: Value, reason: &str| {
+        assert_eq!(result["application"], "not-applied", "{result}");
+        assert!(
+            result["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(reason),
+            "{result}"
+        );
+    };
+    assert_refused(apply(vec![connect(0, layout)]), "stale or unavailable");
+    assert_refused(
+        apply(vec![connect(CLAP_AUX_A_PORT_ID, "stale")]),
+        "stale or unavailable",
+    );
+
+    let play =
+        json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0, "locate": false });
+    let stop = json!({ "kind": "set-transport", "playing": false, "positionSeconds": 0 });
+    let reverse = json!({ "kind": "set-track-output", "trackId": "return",
+        "target": { "kind": "bus", "busId": "upstream" } });
+    let disconnect = json!({ "kind": "disconnect-clap-aux-return" });
+    let programme = [0.125, -0.0625];
+    let return_a = [0.0625, 0.125];
+    let return_b = [-0.09375, 0.03125];
+
+    // A route that already runs back to the instrument prevents adding the aux edge.
+    assert_applied(apply(vec![reverse.clone()]));
+    output.render(1).expect("settle the reverse edge");
+    assert_refused(apply(vec![connect(CLAP_AUX_A_PORT_ID, layout)]), "cycle");
+    assert_applied(apply(vec![
+        json!({ "kind": "set-track-output", "trackId": "return",
+        "target": { "kind": "master" } }),
+    ]));
+    output
+        .render(1)
+        .expect("restore the Bus's ordinary Master output");
+
+    assert_applied(apply(vec![connect(CLAP_AUX_A_PORT_ID, layout)]));
+    output.render(1).expect("settle the return command");
+    assert_eq!(
+        state
+            .engine
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .transport_position_snapshot()
+            .clap_aux_return_readiness,
+        Some(ClapAuxReturnReadiness::Ready)
+    );
+    // A later ordinary edge must also account for the installed return.
+    assert_refused(apply(vec![reverse]), "cycle");
+
+    let write = |track_id: &str, kind: &str, value: f32| {
+        json!({
+            "kind": "write-parameter", "target": { "kind": kind, "trackId": track_id },
+            "write": { "shape": "step", "time": 0, "value": value }
+        })
+    };
+    let assert_playback = |output: &mut daw_engine::CaptureLifecycleDriver, expected: [f32; 2]| {
+        for block in 0..3 {
+            output.service_owner_commands();
+            let pcm = assert_no_alloc::assert_no_alloc(|| output.render_pcm(BLOCK))
+                .expect("native stereo callback PCM");
+            assert_eq!(pcm.len(), BLOCK * 2);
+            for (offset, actual) in pcm.as_chunks::<2>().0.iter().enumerate() {
+                let frame = block * BLOCK + offset;
+                let expected = if (BLOCK - 1..2 * BLOCK + 1).contains(&frame) {
+                    let phase = frame - (BLOCK - 1);
+                    let sign = if phase % 113 < 56 { 1.0 } else { -1.0 };
+                    expected.map(|sample| sample * sign)
+                } else {
+                    [0.0; 2]
+                };
+                for (sample, expected) in actual.iter().zip(expected) {
+                    assert!(
+                        (sample - expected).abs() <= 1e-6,
+                        "frame {frame}: {actual:?} differs ({sample} vs {expected})"
+                    );
+                }
+            }
+        }
+    };
+    let verify = |output: &mut daw_engine::CaptureLifecycleDriver, expected: [f32; 2]| {
+        assert_playback(output, expected);
+        assert_applied(apply(vec![stop.clone()]));
+        output.render(1).expect("settle stopped transport");
+    };
+    assert_applied(apply(vec![play.clone()]));
+    assert_refused(apply(vec![disconnect.clone()]), "settled stopped transport");
+    verify(&mut output, [0.1875, 0.0625]);
+
+    // For these passes the source fader is at zero, so the stereo Master read
+    // independently exposes exactly the Bus's post-control PCM.
+    assert_applied(apply(vec![write("t1", "track-fader", 0.0), play.clone()]));
+    verify(&mut output, return_a);
+    assert_applied(apply(vec![
+        write("return", "track-fader", 0.5),
+        play.clone(),
+    ]));
+    verify(&mut output, return_a.map(|sample| sample * 0.5));
+    assert_applied(apply(vec![
+        write("return", "track-fader", 1.0),
+        write("return", "track-pan", 25.0),
+        play.clone(),
+    ]));
+    let split = return_a[0] * std::f32::consts::FRAC_1_SQRT_2;
+    verify(&mut output, [split, return_a[1] + split]);
+
+    // Settle the ordinary Bus mute glide while parked, before observing PCM.
+    assert_applied(apply(vec![write("return", "track-mute-gate", 0.0)]));
+    for _ in 0..8 {
+        output.render(BLOCK).expect("settle the mute glide");
+    }
+    assert_applied(apply(vec![write("t1", "track-fader", 1.0), play.clone()]));
+    verify(&mut output, programme);
+    assert_applied(apply(vec![
+        write("return", "track-mute-gate", 1.0),
+        write("return", "track-pan", 0.0),
+    ]));
+    for _ in 0..8 {
+        output.render(BLOCK).expect("settle the unmute glide");
+    }
+
+    assert_applied(apply(vec![connect(CLAP_AUX_B_PORT_ID, layout)]));
+    output.render(1).expect("settle the alternative row");
+    assert_applied(apply(vec![play.clone()]));
+    verify(
+        &mut output,
+        [programme[0] + return_b[0], programme[1] + return_b[1]],
+    );
+    assert_applied(apply(vec![disconnect]));
+    output.render(1).expect("settle the disconnection");
+    assert_applied(apply(vec![play.clone()]));
+    verify(&mut output, programme);
+
+    assert_applied(apply(vec![connect(CLAP_AUX_A_PORT_ID, layout)]));
+    output.render(1).expect("settle the restored return");
+    let readiness = || {
+        state
+            .engine
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .transport_position_snapshot()
+            .clap_aux_return_readiness
+    };
+    let unserved_before = hosted.unserved_blocks();
+    hosted
+        .try_with_control(Duration::from_millis(20), |_| {
+            assert_no_alloc::assert_no_alloc(|| output.render_pcm(1)).map(|_| ())
+        })
+        .expect("render one callback while the hosted process claim is contended");
+    assert!(hosted.unserved_blocks() > unserved_before);
+    assert_eq!(readiness(), Some(ClapAuxReturnReadiness::Ready));
+    hosted
+        .try_with_control(Duration::from_millis(20), |plugin| match plugin {
+            daw_plugin_host::HostedRuntime::Clap(plugin) => {
+                plugin.reactivate_for_latency().map(|_| ())
+            }
+            daw_plugin_host::HostedRuntime::Vst3(_) => panic!("the fixture must be CLAP"),
+        })
+        .expect("restart the same plugin with its previous port table");
+    assert_refused(
+        apply(vec![connect(CLAP_AUX_A_PORT_ID, layout)]),
+        "stale or unavailable",
+    );
+    assert_applied(apply(vec![play]));
+    assert_playback(&mut output, programme);
+    assert_eq!(
+        readiness(),
+        Some(ClapAuxReturnReadiness::ActivationInvalidated),
+        "the rolling callback publishing programme-only PCM must mark the hosted activation invalid"
+    );
+    let position =
+        block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+            .expect("the normal transport read exposes the callback observation");
+    let wire = serde_json::to_value(position).expect("the transport observation serializes");
+    assert_eq!(wire["playing"], true);
+    assert_eq!(wire["clapAuxReturnReadiness"], "activation-invalidated");
+}
+
+#[test]
+fn native_clap_detector_preserves_stereo_pcm_across_live_and_offline_blocks() {
+    use sourdaw_harness_fx::{CLAP_DETECTOR_PLUGIN_ID, CLAP_DETECTOR_PORT_ID};
+
+    const BLOCK: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+    const FRAMES: usize = 3 * BLOCK;
+    let fx = InstalledFx::create("detector-route");
+    let (mut engine, mut output) =
+        daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
+    let (state, hosted) = state_with_live_class(&fx, Format::Clap, CLAP_DETECTOR_PLUGIN_ID);
+    engine
+        .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+        .expect("register the detector fixture");
+    *state.engine.lock().expect("engine") = Some(engine);
+    let generation = state.graph.lock().unwrap().engine_incarnation().unwrap();
+    let endpoint = json!({
+        "deviceId": "d-fx", "instanceId": INSTANCE, "enginePluginId": ENGINE_PLUGIN_ID,
+        "engineIncarnation": generation, "portId": CLAP_DETECTOR_PORT_ID,
+    });
+
+    let programme = [(31, [0.5, -0.125]), (BLOCK, [-0.25, 0.375])];
+    let key = [
+        (BLOCK - 1, [0.1875, -0.125]),
+        (BLOCK, [-0.25, 0.0625]),
+        (2 * BLOCK + 9, [0.25, -0.03125]),
+    ];
+    for (name, impulses) in [("programme", programme.as_slice()), ("key", key.as_slice())] {
+        let mut left = vec![0.0; FRAMES];
+        let mut right = vec![0.0; FRAMES];
+        for &(frame, [l, r]) in impulses {
+            left[frame] = l;
+            right[frame] = r;
+        }
+        state.timeline_samples.lock().unwrap().insert(
+            name.into(),
+            TimelineSample {
+                left: left.into(),
+                right: right.into(),
+                sample_rate: LIVE_RATE as f32,
+            },
+        );
+    }
+    let schedule = |name: &str| {
+        json!({ "kind": "schedule-clip", "playback": {
+        "trackId": name, "source": { "sourceId": name }, "startTime": 0, "sourceOffsetSeconds": 0,
+        "durationSeconds": FRAMES as f64 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+        "fade": { "microFadeSeconds": 0 } } })
+    };
+    let mut effect = fx_device();
+    effect["externalPluginId"] = json!(CLAP_DETECTOR_PLUGIN_ID);
+    let connect = json!({ "kind": "connect-clap-detector", "sourceStripId": "key-bus",
+                           "sourceChannel": "right", "target": endpoint });
+    let mut arrangement = vec![
+        strip("programme", json!([effect])),
+        json!({ "kind": "create-bus-strip", "busId": "key-bus", "name": "Key",
+                "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false,
+                           "vcaMultiplier": 1 }, "devices": [], "honorMuted": true, "contributesAudio": true }),
+        strip("key", json!([])),
+        json!({ "kind": "set-track-output", "trackId": "key",
+                "target": { "kind": "bus", "busId": "key-bus" } }),
+        schedule("programme"),
+        schedule("key"),
+    ];
+    let apply = |commands| {
+        block_on_test(apply_graph_commands(
+            batch(commands),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .expect("submit the graph batch")
+    };
+    let result = apply(arrangement.clone());
+    assert_eq!(result["application"], "applied", "{result}");
+
+    output.render(1).expect("settle the stopped setup fence");
+    let assert_refused = |result: Value, reason: &str| {
+        assert_eq!(result["application"], "not-applied", "{result}");
+        assert!(
+            result["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(reason),
+            "{result}"
+        );
+    };
+    let mut main_port = connect.clone();
+    main_port["target"]["portId"] = json!(0);
+    assert_refused(apply(vec![main_port]), "unique mono auxiliary input");
+    let mut stale_target = connect.clone();
+    stale_target["target"]["engineIncarnation"] = json!("retired");
+    assert_refused(apply(vec![stale_target]), "identity is stale");
+
+    let result = apply(vec![connect.clone()]);
+    assert_eq!(result["application"], "applied", "{result}");
+    output
+        .render(1)
+        .expect("settle the connected detector fence");
+    arrangement.push(connect.clone());
+    assert_refused(apply(vec![connect]), "already connected");
+    assert_refused(
+        apply(vec![json!({
+            "kind": "set-track-input-monitoring", "trackId": "key", "enabled": true
+        })]),
+        "without capture monitoring",
+    );
+    assert_refused(
+        apply(vec![json!({
+            "kind": "insert-device", "trackId": "key", "index": 0,
+            "device": { "id": "limiter", "name": "Crust", "type": "crust",
+                        "bypassed": false, "parameterValues": {} },
+        })]),
+        "cannot align",
+    );
+
+    let mut aliased_device = arrangement[0]["devices"][0].clone();
+    aliased_device["id"] = json!("fx-alias");
+    let mut aliased_target = endpoint.clone();
+    aliased_target["deviceId"] = json!("fx-alias");
+    assert_refused(
+        apply(vec![
+            strip("aliased-target", json!([aliased_device])),
+            json!({ "kind": "remove-device", "trackId": "programme", "deviceId": "d-fx" }),
+            json!({ "kind": "connect-clap-detector", "sourceStripId": "key-bus",
+                    "sourceChannel": "right", "target": aliased_target }),
+        ]),
+        "already placed on a strip",
+    );
+
+    let cycle = apply(vec![
+        json!({ "kind": "set-track-output", "trackId": "programme",
+        "target": { "kind": "bus", "busId": "key-bus" } }),
+    ]);
+    assert_refused(cycle, "cycle");
+
+    let play = json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0,
+                       "locate": false });
+    let disconnect = json!({ "kind": "disconnect-clap-detector", "target": endpoint });
+    let result = apply(vec![play.clone()]);
+    assert_eq!(result["application"], "applied", "{result}");
+
+    assert_refused(apply(vec![disconnect.clone()]), "settled stopped transport");
+
+    let mut dry = vec![[0.0, 0.0]; FRAMES];
+    for (frame, [l, r]) in programme {
+        dry[frame] = [l, r];
+    }
+    let mut wet = dry.clone();
+    for (frame, [l, r]) in key {
+        dry[frame][0] += l;
+        dry[frame][1] += r;
+        wet[frame][0] += l;
+        wet[frame][1] += r + 4.0 * r;
+    }
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &wet);
+
+    let print = block_on_test(render_graph_offline_with(
+        batch(arrangement),
+        OfflineRenderRequest {
+            frames: FRAMES as u32,
+            sample_rate: LIVE_RATE,
+            head: OfflineRenderHead::EngineFrameZero,
+        },
+        None,
+        &RecordingUiThread::start(),
+        &state,
+        &fx.seams(),
+    ))
+    .expect("render the same detector graph with its own offline CLAP instance");
+    let (samples, remainder) = print.as_chunks::<4>();
+    assert!(remainder.is_empty());
+    assert_eq!(samples.len(), FRAMES * 2);
+    for (index, (actual, expected)) in samples.iter().zip(wet.iter().flatten()).enumerate() {
+        assert_eq!(
+            f32::from_le_bytes(*actual),
+            *expected,
+            "offline sample {index}"
+        );
+    }
+
+    let result = apply(vec![json!({ "kind": "set-transport", "playing": false,
+                                    "positionSeconds": 0 })]);
+    assert_eq!(result["application"], "applied", "{result}");
+    // Settling just one frame leaves the previous callback's detector marker
+    // outside this span. The first disconnected block must still read silence.
+    output
+        .render(1)
+        .expect("settle the stopped transport fence");
+    let position = state
+        .engine
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .transport_position_snapshot();
+    assert!(!position.playing);
+    let fenced = state.graph.lock().unwrap().fenced_batches();
+    assert_eq!(position.batches_applied, fenced);
+    let result = apply(vec![disconnect, play]);
+    assert_eq!(result["application"], "applied", "{result}");
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &dry);
+}
+
+#[test]
+fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
+    use crate::commands::graph::apply_live_batch;
+    use crate::commands::timeline_sample_lifecycle::{
+        register_timeline_material, timeline_sample_lifecycle,
+    };
+    use crate::host::ui_thread::call_on_ui_thread;
+    use daw_plugin_host::traits::{AudioPortConnection, AudioPortDirection, AudioPortIdentity};
+    use sourdaw_harness_fx::{
+        LOG_ACTIVATE, LOG_BUS_INFO, LOG_DEACTIVATE, LOG_DETECTOR_ARRANGEMENT_READ,
+        LOG_DETECTOR_A_ACTIVATE, LOG_DETECTOR_B_ACTIVATE, REFUSE_DETECTOR_PARAM_ID,
+        SURROUND_OUTPUT_PARAM_ID, VST3_DETECTOR_CLASS_ID, WIDEN_OUTPUT_PARAM_ID,
+    };
+
+    const BLOCK: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+    const FRAMES: usize = 3 * BLOCK;
+    let ui = RecordingUiThread::start();
+    let fx = InstalledFx::create("vst3-detector-route");
+    let descriptor = format_class_id(&VST3_DETECTOR_CLASS_ID);
+    let bundle = fx.vst3_bundle.clone();
+    let class = descriptor.clone();
+    let wrapper = call_on_ui_thread(&ui, move || Vst3Wrapper::new(&bundle, &class, LIVE_RATE))
+        .expect("construct the effect on its UI thread")
+        .expect("instantiate the stereo VST3 detector fixture");
+    let (mut engine, mut output) =
+        daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
+    let state = AppState::default();
+    let hosted = attach(
+        &state,
+        wrapper.into(),
+        fx.load_resolution(Format::Vst3, &descriptor),
+        DeviceKind::Effect,
+    );
+    engine
+        .add_hosted_plugin(
+            ENGINE_PLUGIN_ID,
+            Box::new(HostedPluginSlot::new(Arc::clone(&hosted))),
+        )
+        .expect("register the detector fixture");
+    *state.engine.lock().unwrap() = Some(engine);
+
+    let lifecycle_request =
+        |request| block_on_test(timeline_sample_lifecycle(request, &state)).unwrap();
+    let owner = lifecycle_request(json!({ "action": "open" }))["owner"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let lease = lifecycle_request(json!({ "action": "prepare", "owner": owner, "materials": [
+        { "sourceId": "programme", "version": "1", "frames": FRAMES, "channels": 2, "sampleRate": LIVE_RATE },
+        { "sourceId": "key", "version": "1", "frames": FRAMES, "channels": 2, "sampleRate": LIVE_RATE },
+    ] }))["lease"].as_str().unwrap().to_owned();
+    let programme = [(31, [0.5, -0.125]), (BLOCK, [-0.25, 0.375])];
+    let key = [
+        (BLOCK - 1, [0.1875, -0.125]),
+        (BLOCK, [-0.25, 0.0625]),
+        (2 * BLOCK + 9, [0.25, -0.03125]),
+    ];
+    let mut dry = vec![[0.0, 0.0]; FRAMES];
+    let mut wet = dry.clone();
+    for (name, impulses) in [("programme", programme.as_slice()), ("key", key.as_slice())] {
+        let mut stereo = vec![[0.0; 2]; FRAMES];
+        for &(frame, [l, r]) in impulses {
+            stereo[frame] = [l, r];
+            dry[frame][0] += l;
+            dry[frame][1] += r;
+            wet[frame][0] += l;
+            wet[frame][1] += if name == "key" { r + 4.0 * r } else { r };
+        }
+        let pcm = stereo
+            .into_iter()
+            .flatten()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        block_on_test(register_timeline_material(
+            lease.clone(),
+            name.into(),
+            "1".into(),
+            LIVE_RATE,
+            2,
+            pcm,
+            &state,
+        ))
+        .expect("register exact stereo timeline material");
+    }
+    let schedule = |name: &str| {
+        json!({ "kind": "schedule-clip", "playback": {
+        "trackId": name, "source": { "sourceId": name, "materialVersion": "1" }, "startTime": 0, "sourceOffsetSeconds": 0,
+        "durationSeconds": FRAMES as f64 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+        "fade": { "microFadeSeconds": 0 } } })
+    };
+    let mut effect = fx_device();
+    effect["externalPluginId"] = json!(descriptor);
+    let arrangement = vec![
+        strip("programme", json!([effect])),
+        json!({ "kind": "create-bus-strip", "busId": "key-bus", "name": "Key",
+                "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false,
+                           "vcaMultiplier": 1 }, "devices": [], "honorMuted": true, "contributesAudio": true }),
+        strip("key", json!([])),
+        json!({ "kind": "set-track-output", "trackId": "key",
+                "target": { "kind": "bus", "busId": "key-bus" } }),
+        schedule("programme"),
+        schedule("key"),
+    ];
+    let crumbs = CrumbsState::default();
+    let with_lease = |commands| {
+        let mut batch = batch(commands);
+        batch["timelineLease"] = json!(lease);
+        batch
+    };
+    let apply = |commands| {
+        block_on_test(apply_live_batch(
+            with_lease(commands),
+            &state,
+            &crumbs,
+            Some(&ui),
+        ))
+        .expect("submit the graph batch")
+    };
+    let assert_applied = |result: Value| assert_eq!(result["application"], "applied", "{result}");
+    let assert_refused = |result: Value, reason: &str| {
+        assert_eq!(result["application"], "not-applied", "{result}");
+        assert!(
+            result["reason"].as_str().unwrap().contains(reason),
+            "{result}"
+        );
+    };
+    assert_applied(apply(arrangement.clone()));
+    output.render(1).expect("settle the stopped topology fence");
+
+    let endpoint = |port_name| {
+        let identity = hosted
+            .with_control(Duration::from_secs(2), |plugin| {
+                let ports = plugin.audio_ports().expect("settled VST3 ports");
+                let port = ports
+                    .iter()
+                    .find(|port| {
+                        port.direction == AudioPortDirection::Input
+                            && port.name.as_deref() == Some(port_name)
+                    })
+                    .expect("named VST3 input");
+                match port.availability {
+                    Ok(AudioPortIdentity::Vst3Live(identity)) => Ok::<_, String>(identity),
+                    _ => panic!("VST3 port must identify its settled layout"),
+                }
+            })
+            .expect("read the live VST3 input identity");
+        json!({ "deviceId": "d-fx", "instanceId": INSTANCE, "enginePluginId": ENGINE_PLUGIN_ID,
+                "engineIncarnation": state.graph.lock().unwrap().engine_incarnation().unwrap(),
+                "portIdentity": identity })
+    };
+    let connect = |target: &Value| {
+        json!({ "kind": "connect-vst3-detector", "sourceStripId": "key-bus",
+                                    "sourceChannel": "right", "target": target })
+    };
+    let disconnect =
+        |target: &Value| json!({ "kind": "disconnect-vst3-detector", "target": target });
+    let play = || json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0, "locate": true });
+    let stop = || json!({ "kind": "set-transport", "playing": false, "positionSeconds": 0 });
+    let write_controller = |param, value| {
+        hosted
+            .with_control_on_ui_thread(Duration::from_secs(2), &ui, move |plugin| {
+                plugin.apply_host_parameter_write_to_editor(param, value);
+            })
+            .expect("write the probe controller on the UI thread");
+    };
+    let service_restart = || {
+        hosted
+            .with_control_on_ui_thread(Duration::from_secs(2), &ui, |plugin| {
+                plugin.apply_component_restart()
+            })
+            .expect("run the plugin-requested restart on the fixture UI thread")
+    };
+    let trace = || {
+        let chunk = hosted
+            .with_control_on_ui_thread(Duration::from_secs(2), &ui, |plugin| plugin.get_state())
+            .expect("read the lifecycle state on the UI thread")
+            .expect("VST3 state");
+        decode_vst3_container(&chunk)
+            .expect("a wrapped component state")
+            .0
+    };
+
+    assert_refused(
+        apply(vec![connect(&endpoint("Main"))]),
+        "unique mono auxiliary",
+    );
+    let mut wrong_instance = endpoint("Key B");
+    wrong_instance["enginePluginId"] = json!(ENGINE_PLUGIN_ID + 1);
+    assert_refused(apply(vec![connect(&wrong_instance)]), "identity is stale");
+
+    write_controller(REFUSE_DETECTOR_PARAM_ID, 1.0);
+    let refused_token = endpoint("Key B");
+    assert_refused(
+        apply(vec![connect(&refused_token)]),
+        "refused the selected detector activation",
+    );
+    assert_applied(apply(vec![play()]));
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &dry);
+    assert_applied(apply(vec![stop()]));
+    output
+        .render(1)
+        .expect("settle the stopped fence after refusal");
+    write_controller(REFUSE_DETECTOR_PARAM_ID, 0.0);
+    assert_refused(
+        apply(vec![connect(&refused_token)]),
+        "unique mono auxiliary",
+    );
+
+    let selection = endpoint("Key B");
+    let trace_start = trace().len();
+    assert_applied(apply(vec![connect(&selection)]));
+    let lifecycle = trace();
+    let lifecycle = &lifecycle[trace_start..];
+    let selected = lifecycle
+        .iter()
+        .position(|&call| call == LOG_DETECTOR_B_ACTIVATE)
+        .unwrap();
+    let activated = lifecycle
+        .iter()
+        .position(|&call| call == LOG_ACTIVATE)
+        .unwrap();
+    assert_eq!(lifecycle.first(), Some(&LOG_DEACTIVATE));
+    assert!(!lifecycle.contains(&LOG_DETECTOR_A_ACTIVATE));
+    for readback in [
+        &lifecycle[1..selected],
+        &lifecycle[selected + 1..activated],
+        &lifecycle[activated + 1..],
+    ] {
+        assert!(readback.contains(&LOG_BUS_INFO), "{lifecycle:?}");
+        assert!(
+            readback.contains(&LOG_DETECTOR_ARRANGEMENT_READ),
+            "{lifecycle:?}"
+        );
+    }
+    output
+        .render(1)
+        .expect("settle the activated detector route");
+    assert_refused(
+        apply(vec![disconnect(&endpoint("Key A"))]),
+        "identity is stale",
+    );
+    assert_refused(
+        apply(vec![json!({
+            "kind": "set-track-output", "trackId": "programme",
+            "target": { "kind": "bus", "busId": "key-bus" }
+        })]),
+        "cycle",
+    );
+
+    let mut offline = arrangement.clone();
+    offline.push(connect(&selection));
+    let refusal = block_on_test(render_graph_offline_with(
+        with_lease(offline),
+        OfflineRenderRequest {
+            frames: FRAMES as u32,
+            sample_rate: LIVE_RATE,
+            head: OfflineRenderHead::EngineFrameZero,
+        },
+        None,
+        &ui,
+        &state,
+        &fx.seams(),
+    ))
+    .expect_err("a VST3 detector identity cannot bind an offline instance");
+    assert!(refusal
+        .to_string()
+        .contains("Offline rendering does not support VST3 detector routes"));
+
+    assert_applied(apply(vec![play()]));
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &wet);
+    assert_applied(apply(vec![stop()]));
+    output
+        .render(1)
+        .expect("settle the stopped fence before disconnect");
+    assert_applied(apply(vec![disconnect(&selection), play()]));
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &dry);
+    assert_applied(apply(vec![stop()]));
+    output.render(1).expect("settle the stopped fence");
+    assert_refused(apply(vec![connect(&selection)]), "unique mono auxiliary");
+
+    // Release only the connect batch's lease after activation. The previously
+    // active silent key must be restored before the command returns refused.
+    let transient =
+        lifecycle_request(json!({ "action": "prepare", "owner": owner, "materials": [] }))["lease"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+    let expire = AfterFirstUiVisit::new(&ui, || {
+        lifecycle_request(json!({ "action": "release", "lease": transient }));
+    });
+    let rollback_trace_start = trace().len();
+    let mut expired_setup = with_lease(vec![connect(&endpoint("Key A"))]);
+    expired_setup["timelineLease"] = json!(transient);
+    let expired = block_on_test(apply_live_batch(
+        expired_setup,
+        &state,
+        &crumbs,
+        Some(&expire),
+    ))
+    .unwrap();
+    assert_refused(expired, "lease");
+    let lifecycle = trace();
+    let changed_buses: Vec<_> = lifecycle[rollback_trace_start..]
+        .iter()
+        .copied()
+        .filter(|call| [LOG_DETECTOR_A_ACTIVATE, LOG_DETECTOR_B_ACTIVATE].contains(call))
+        .collect();
+    assert_eq!(
+        changed_buses,
+        [LOG_DETECTOR_A_ACTIVATE, LOG_DETECTOR_B_ACTIVATE]
+    );
+    let activated_port = hosted
+        .with_control(Duration::from_secs(2), |plugin| {
+            Ok::<_, String>(plugin.audio_ports().unwrap().iter().find_map(|port| {
+                (port.connection == AudioPortConnection::Detector)
+                    .then(|| port.name.clone())
+                    .flatten()
+            }))
+        })
+        .unwrap();
+    assert_eq!(
+        activated_port.as_deref(),
+        Some("Key B"),
+        "refusal restores the prior external key configuration"
+    );
+
+    let selection = endpoint("Key B");
+    assert_applied(apply(vec![connect(&selection)]));
+    output
+        .render(1)
+        .expect("settle detector before the plugin changes ports");
+    write_controller(WIDEN_OUTPUT_PARAM_ID, 1.0);
+    assert_applied(apply(vec![play()]));
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &dry);
+    assert_applied(apply(vec![stop()]));
+    output
+        .render(1)
+        .expect("settle stopped while the restart is pending");
+    assert!(service_restart().expect("ambiguous layout keeps stereo programme"));
+    assert_applied(apply(vec![play()]));
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &dry);
+    assert_applied(apply(vec![stop()]));
+    output
+        .render(1)
+        .expect("settle the stopped fence after restart");
+    assert_applied(apply(vec![disconnect(&selection)]));
+    output.render(1).expect("settle stale route removal");
+    assert_refused(
+        apply(vec![connect(&endpoint("Key A"))]),
+        "unique mono auxiliary",
+    );
+
+    write_controller(SURROUND_OUTPUT_PARAM_ID, 1.0);
+    assert!(
+        service_restart().is_err(),
+        "six-channel programme is refused"
+    );
+    hosted
+        .with_control(Duration::from_secs(2), |plugin| {
+            assert_eq!(
+                plugin.audio_ports(),
+                Err(daw_plugin_host::traits::AudioPortLayoutUnavailable::Inactive)
+            );
+            Ok::<_, String>(())
+        })
+        .unwrap();
+    write_controller(SURROUND_OUTPUT_PARAM_ID, 0.0);
+    write_controller(WIDEN_OUTPUT_PARAM_ID, 0.0);
+    assert!(service_restart().expect("restore the distinct stereo layout"));
+    assert_applied(apply(vec![connect(&endpoint("Key B"))]));
+    output
+        .render(1)
+        .expect("settle the fresh detector selection");
+    assert_applied(apply(vec![play()]));
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &wet);
+
+    // Release the command producer, then the callback's owner. The fixture's
+    // last reference takes component and module teardown back to its UI thread.
+    drop(state);
+    drop(output);
+    assert_eq!(Arc::strong_count(&hosted), 1);
+    let ui_thread = ui.thread_id;
+    call_on_ui_thread(&ui, move || {
+        assert_eq!(thread::current().id(), ui_thread);
+        drop(hosted);
+    })
+    .expect("release the VST3 fixture on its construction thread");
+}
+
+fn mixed_rack_device_output_matches_export(format: Format) {
+    const BLOCK_FRAMES: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+    const WET_MARKER: usize = BLOCK_FRAMES + 23;
+    const DRY_MARKER: usize = 2 * BLOCK_FRAMES + 17;
+    const RENDER_FRAMES: usize = 8 * BLOCK_FRAMES;
+
+    let fx = InstalledFx::create(&format!("mixed-rack-monitor-{format:?}"));
+    let (mut engine, mut output) =
+        daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback fixture");
+    // Drop the command producer in AppState before the fixture reclaims its ring.
+    let (state, hosted) = state_with_live_fx(&fx, format);
+    engine
+        .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+        .expect("register the actual hosted effect");
+    engine
+        .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+        .expect("declare the hosted effect's latency");
+    *state.engine.lock().expect("engine") = Some(engine);
+    state.timeline_samples.lock().expect("samples").insert(
+        "stereo".into(),
+        TimelineSample {
+            left: vec![0.75_f32, 0.0].into(),
+            right: vec![-0.25_f32, 0.0].into(),
+            sample_rate: LIVE_RATE as f32,
+        },
+    );
+
+    let schedule_impulse = |track: &str, frame: usize| {
+        json!({ "kind": "schedule-clip", "playback": {
+            "trackId": track, "source": { "sourceId": "stereo" },
+            "startTime": frame as f64 / LIVE_RATE, "sourceOffsetSeconds": 0,
+            "durationSeconds": 2.0 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+            "fade": { "microFadeSeconds": 0 } } })
+    };
+    let arrangement = batch(vec![
+        strip(
+            "wet",
+            json!([
+                { "id": "d-gain", "type": "builtin-gain", "bypassed": false,
+                  "parameterValues": { "gain_db": -20 } },
+                { "id": "d-filter", "type": "builtin-filter", "bypassed": false,
+                  "parameterValues": { "cutoff_hz": 12000 } },
+                fx_device(),
+            ]),
+        ),
+        strip("dry", json!([])),
+        schedule_impulse("wet", WET_MARKER),
+        schedule_impulse("dry", DRY_MARKER),
+        json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+    ]);
+    let result = block_on_test(apply_graph_commands(
+        arrangement.clone(),
+        &state,
+        &CrumbsState::default(),
+    ))
+    .expect("submit the mixed rack through the live graph command");
+    assert_eq!(result["application"], "applied", "{result}");
+
+    let mut monitor = Vec::with_capacity(2 * RENDER_FRAMES);
+    for _ in 0..RENDER_FRAMES / BLOCK_FRAMES {
+        output.service_owner_commands();
+        monitor.extend_from_slice(
+            output
+                .render_pcm(BLOCK_FRAMES)
+                .expect("read stereo PCM from the live device callback"),
+        );
+    }
+
+    let print = block_on_test(render_graph_offline_with(
+        arrangement,
+        OfflineRenderRequest {
+            frames: RENDER_FRAMES as u32,
+            sample_rate: LIVE_RATE,
+            head: OfflineRenderHead::EngineFrameZero,
+        },
+        None,
+        &RecordingUiThread::start(),
+        &state,
+        &fx.seams(),
+    ))
+    .expect("render the same graph through the offline command");
+    let (samples, remainder) = print.as_chunks::<4>();
+    assert!(remainder.is_empty(), "offline output is f32 PCM");
+    let print: Vec<f32> = samples
+        .iter()
+        .map(|bytes| f32::from_le_bytes(*bytes))
+        .collect();
+
+    assert_eq!(monitor.len(), 2 * RENDER_FRAMES);
+    // At one quarter of the sample rate the lowpass has zero one-sample
+    // feedback. Its impulse response then decays on the even and odd frames
+    // independently. Use that special case as an independent audible oracle.
+    let alpha = 0.5 / 10.0_f64.powf(1.0 / 20.0);
+    let feedforward = 0.5 / (1.0 + alpha);
+    let feedback = (alpha - 1.0) / (1.0 + alpha);
+    for (channel, pulse) in [0.75_f32, -0.25].into_iter().enumerate() {
+        let gained = f64::from(pulse * 0.1);
+        let mut filtered = vec![0.0; RENDER_FRAMES];
+        let mut current = gained * feedforward;
+        let mut next = 2.0 * current;
+        filtered[WET_MARKER] = current as f32;
+        filtered[WET_MARKER + 1] = next as f32;
+        current += feedback * current;
+        for frame in filtered.iter_mut().skip(WET_MARKER + 2) {
+            *frame = current as f32;
+            (current, next) = (next * feedback, current);
+        }
+        let mut expected = through_the_effect(&filtered, |_| LIVE_GAIN as f32);
+        expected[DRY_MARKER + LATENCY_FRAMES] += pulse;
+        for (frame, (actual, expected)) in monitor
+            .iter()
+            .skip(channel)
+            .step_by(2)
+            .zip(expected)
+            .enumerate()
+        {
+            assert!(
+                (*actual - expected).abs() <= 1e-7,
+                "channel {channel}, frame {frame}: expected {expected}, got {actual}"
+            );
+        }
+    }
+    assert_frames_equal(&print, &monitor);
+}
+
+#[test]
+fn mixed_rack_device_output_matches_export_with_clap_latency_and_tail() {
+    mixed_rack_device_output_matches_export(Format::Clap);
+}
+
+#[test]
+fn mixed_rack_device_output_matches_export_with_vst3_latency_and_tail() {
+    mixed_rack_device_output_matches_export(Format::Vst3);
+}
+
+fn delay_and_bitcrusher_mixed_rack_matches_export(format: Format) {
+    const CALLBACK_FRAMES: usize = 128;
+    // The 2.5x decimator grabs at frame 510 and holds through the 512 seam.
+    const SOURCE_FRAME: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES - 2;
+    const RENDER_FRAMES: usize = 3_072;
+    const DELAY_FRAMES: usize = 600;
+    const PULSE: [f32; 2] = [0.23, -0.63];
+
+    let fx = InstalledFx::create(&format!("delay-crusher-monitor-{format:?}"));
+    let (mut engine, mut output) =
+        daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback fixture");
+    let (state, hosted) = state_with_live_fx(&fx, format);
+    engine
+        .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+        .expect("register the hosted effect");
+    engine
+        .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+        .expect("declare the hosted latency");
+    *state.engine.lock().expect("engine") = Some(engine);
+    state.timeline_samples.lock().expect("samples").insert(
+        "stereo-crush".into(),
+        TimelineSample {
+            left: vec![PULSE[0], 0.0].into(),
+            right: vec![PULSE[1], 0.0].into(),
+            sample_rate: LIVE_RATE as f32,
+        },
+    );
+
+    let arrangement = batch(vec![
+        strip(
+            "wet",
+            json!([
+                { "id": "d-crusher", "type": "builtin-bitcrusher", "bypassed": false,
+                  "parameterValues": { "bits": 2, "rate": 2.5, "mix": 0.75 } },
+                { "id": "d-delay", "type": "builtin-delay", "bypassed": false,
+                  "parameterValues": { "time_ms": 12.5, "feedback": 0.5, "lowcut_hz": 480,
+                                       "highcut_hz": 8000, "mix": 1 } },
+                fx_device(),
+            ]),
+        ),
+        json!({ "kind": "schedule-clip", "playback": {
+            "trackId": "wet", "source": { "sourceId": "stereo-crush" },
+            "startTime": SOURCE_FRAME as f64 / LIVE_RATE, "sourceOffsetSeconds": 0,
+            "durationSeconds": 2.0 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+            "fade": { "microFadeSeconds": 0 } } }),
+        json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+    ]);
+    let result = block_on_test(apply_graph_commands(
+        arrangement.clone(),
+        &state,
+        &CrumbsState::default(),
+    ))
+    .expect("submit the mixed rack through the live graph command");
+    assert_eq!(result["application"], "applied", "{result}");
+
+    let mut monitor = Vec::with_capacity(2 * RENDER_FRAMES);
+    for _ in 0..RENDER_FRAMES / CALLBACK_FRAMES {
+        output.service_owner_commands();
+        monitor.extend_from_slice(
+            output
+                .render_pcm(CALLBACK_FRAMES)
+                .expect("read stereo PCM from the live device callback"),
+        );
+    }
+    let print = block_on_test(render_graph_offline_with(
+        arrangement,
+        OfflineRenderRequest {
+            frames: RENDER_FRAMES as u32,
+            sample_rate: LIVE_RATE,
+            head: OfflineRenderHead::EngineFrameZero,
+        },
+        None,
+        &RecordingUiThread::start(),
+        &state,
+        &fx.seams(),
+    ))
+    .expect("render the same graph through the offline command");
+    let (samples, remainder) = print.as_chunks::<4>();
+    assert!(remainder.is_empty(), "offline output is f32 PCM");
+    let print: Vec<f32> = samples
+        .iter()
+        .map(|bytes| f32::from_le_bytes(*bytes))
+        .collect();
+    assert_eq!(monitor.len(), 2 * RENDER_FRAMES);
+
+    // The pulse ends after two frames. At 2.5x the wet crusher holds the
+    // first grab for three frames in both paths, across the render boundary.
+    let first_echo = SOURCE_FRAME + DELAY_FRAMES;
+    let feedback_echo = first_echo + DELAY_FRAMES + LATENCY_FRAMES;
+    let assert_sample = |actual: f32, expected: f32, channel: usize, frame: usize| {
+        assert!(
+            (actual - expected).abs() < 1e-7,
+            "channel {channel}, frame {frame}: expected {expected}, got {actual}"
+        );
+    };
+    for (channel, (pulse, shaped)) in PULSE.into_iter().zip([0.25_f32, -0.75]).enumerate() {
+        let held = shaped * 0.75;
+        let mut first = vec![0.0; RENDER_FRAMES];
+        first[first_echo..first_echo + 3].copy_from_slice(&[pulse * 0.25 + held, held, held]);
+        let expected = through_the_effect(&first, |_| LIVE_GAIN as f32);
+        let observed = monitor.iter().skip(channel).step_by(2);
+        for (frame, (actual, expected)) in observed.zip(expected).take(feedback_echo).enumerate() {
+            assert_sample(*actual, expected, channel, frame);
+        }
+
+        // The first feedback sample has no previous filtered terms. Its
+        // amplitude is the first echo times the two filters' b0s and feedback.
+        let lowcut = std::f64::consts::TAU * 480.0 / LIVE_RATE;
+        let highcut = std::f64::consts::TAU * 8_000.0 / LIVE_RATE;
+        let q = 10.0_f64.powf(0.7 / 20.0);
+        let denominator = |w: f64| 2.0 * (1.0 + w.sin() / (2.0 * q));
+        let highpass_b0 = (1.0 + lowcut.cos()) / denominator(lowcut);
+        let lowpass_b0 = (1.0 - highcut.cos()) / denominator(highcut);
+        let returned = f64::from(first[first_echo]) * highpass_b0 * lowpass_b0 * 0.5 * LIVE_GAIN;
+        assert_sample(
+            monitor[2 * feedback_echo + channel],
+            returned as f32,
+            channel,
+            feedback_echo,
+        );
+    }
+    assert_frames_equal(&print, &monitor);
+}
+
+#[test]
+fn delay_and_bitcrusher_mixed_rack_matches_export_with_clap_latency_and_tail() {
+    delay_and_bitcrusher_mixed_rack_matches_export(Format::Clap);
+}
+
+#[test]
+fn delay_and_bitcrusher_mixed_rack_matches_export_with_vst3_latency_and_tail() {
+    delay_and_bitcrusher_mixed_rack_matches_export(Format::Vst3);
+}
+
+fn assert_rolling_bus_edits_preserve_hosted_latency(format: Format) {
+    const BLOCK: usize = 1_024;
+    const MARKER: usize = 173;
+    const PULSE: [f32; 2] = [0.25, -0.125];
+    let fx = InstalledFx::create(&format!("rolling-mixed-rack-{format:?}"));
+    let (mut engine, mut output) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+    let (state, hosted) = state_with_live_fx(&fx, format);
+    let crumbs = CrumbsState::default();
+    engine
+        .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+        .unwrap();
+    engine
+        .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+        .unwrap();
+    *state.engine.lock().unwrap() = Some(engine);
+    state.timeline_samples.lock().unwrap().insert(
+        "pulse".into(),
+        TimelineSample {
+            left: vec![PULSE[0], 0.0].into(),
+            right: vec![PULSE[1], 0.0].into(),
+            sample_rate: LIVE_RATE as f32,
+        },
+    );
+
+    let bus = |id| {
+        json!({
+            "kind": "create-bus-strip", "busId": id, "name": id,
+            "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false, "vcaMultiplier": 1 },
+            "devices": [], "honorMuted": true, "contributesAudio": false
+        })
+    };
+    let to_master = |id| {
+        json!({
+            "kind": "set-track-output", "trackId": id, "target": { "kind": "track", "trackId": "master" }
+        })
+    };
+    let mut setup = vec![
+        strip("wet", json!([fx_device()])),
+        strip("dry", json!([])),
+        strip("master", json!([])),
+        bus("bus"),
+        bus("return"),
+        json!({ "kind": "set-track-output", "trackId": "wet", "target": { "kind": "bus", "busId": "bus" } }),
+        json!({ "kind": "add-send", "trackId": "bus", "busId": "return", "tap": "post-fader", "level": 0.5 }),
+        to_master("dry"),
+        to_master("bus"),
+        to_master("return"),
+        json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+    ];
+    let stages = std::iter::once((None, 1.5, 1.0)).chain(
+        [("bus", 15.0, 1.0), ("return", 6.0, 1.0), ("master", 15.0, 10.0)]
+            .into_iter()
+            .flat_map(|(track, wet_gain, dry_gain)| [
+                (Some(json!({
+                    "kind": "insert-device", "trackId": track, "index": 0,
+                    "device": { "id": "stock-gain", "type": "builtin-gain", "bypassed": false,
+                                "parameterValues": { "gain_db": 20 } }
+                })), wet_gain, dry_gain),
+                (Some(json!({ "kind": "set-device-bypass", "trackId": track, "deviceId": "stock-gain",
+                              "bypassed": true })), 1.5, 1.0),
+                (Some(json!({ "kind": "remove-device", "trackId": track, "deviceId": "stock-gain" })), 1.5, 1.0),
+            ]),
+    ).collect::<Vec<_>>();
+    for stage in 0..stages.len() {
+        let position = (stage * BLOCK + MARKER) as f64 / LIVE_RATE;
+        for track in ["wet", "dry"] {
+            setup.push(json!({ "kind": "schedule-clip", "playback": {
+                "trackId": track, "source": { "sourceId": "pulse" },
+                "startTime": position, "sourceOffsetSeconds": 0, "durationSeconds": 2.0 / LIVE_RATE,
+                "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+            } }));
+        }
+    }
+    let apply = |commands| {
+        let answer = block_on_test(apply_graph_commands(batch(commands), &state, &crumbs)).unwrap();
+        assert_eq!(answer["application"], "applied", "{answer}");
+    };
+    apply(setup);
+    for (index, (edit, wet, dry)) in stages.into_iter().enumerate() {
+        if let Some(edit) = edit {
+            apply(vec![edit]);
+        }
+        output.service_owner_commands();
+        let pcm = output.render_pcm(BLOCK).unwrap();
+        for (frame, sample) in pcm.as_chunks::<2>().0.iter().enumerate() {
+            let gain = if frame == MARKER + LATENCY_FRAMES {
+                dry + wet * LIVE_GAIN as f32
+            } else if frame == MARKER + LATENCY_FRAMES + ECHO_FRAMES {
+                0.5 * wet * LIVE_GAIN as f32
+            } else {
+                0.0
+            };
+            assert_eq!(
+                *sample,
+                PULSE.map(|value| value * gain),
+                "{format:?} stage {index} frame {frame}"
+            );
+        }
+        let position =
+            block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+                .unwrap();
+        assert!(position.playing, "{format:?} stage {index}");
+        assert_eq!(position.playhead_frame, ((index + 1) * BLOCK) as f64);
+    }
+}
+
+#[test]
+fn rolling_bus_edits_preserve_clap_latency_and_tail() {
+    assert_rolling_bus_edits_preserve_hosted_latency(Format::Clap);
+}
+
+#[test]
+fn rolling_bus_edits_preserve_vst3_latency_and_tail() {
+    assert_rolling_bus_edits_preserve_hosted_latency(Format::Vst3);
 }
 
 /// The notes land on the one device the batch addresses: the same render with

@@ -3,6 +3,7 @@ import { captureProjectIdentity, projectRevisionMatchesLiveIgnoringSaveWrites } 
 import { aiBackendPreferenceStore } from '../../stores/aiBackendPreferenceStore';
 import { appendChatMessage, chatStore } from '../../stores/chatStore';
 import { orchestratePromptChatRequest } from '../agentRequestOrchestration/orchestratePromptChatRequest';
+import { appendUserChatMessage } from '../appendUserChatMessage';
 
 /** What the user asked for, in the words of the control they used. */
 const PROPOSE_ANSWER_SUGGESTION_REQUEST = 'Propose this';
@@ -16,7 +17,7 @@ const PROPOSE_ANSWER_SUGGESTION_REQUEST = 'Propose this';
 export type ProposeAnswerSuggestionResult = 'requested' | 'unavailable' | 'project-switched' | 'project-changed';
 
 function appendRefusal(reason: string): void {
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: PROPOSE_ANSWER_SUGGESTION_REQUEST,

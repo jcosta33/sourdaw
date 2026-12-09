@@ -871,8 +871,9 @@ fn export_file_object_id(
     };
     let size = u32::try_from(std::mem::size_of::<FileIdInfo>())
         .map_err(ExportFileError::IdentityBufferSize)?;
-    // FILE_ID_INFO is a volume serial followed by FILE_ID_128. Class 0x12 fills
-    // this exact repr(C) buffer; the borrowed File keeps its handle valid.
+    // SAFETY: FILE_ID_INFO is a volume serial followed by FILE_ID_128. Class
+    // 0x12 fills this exact repr(C) buffer, whose size is passed alongside it;
+    // the borrowed File keeps its handle valid for the call.
     let result = unsafe {
         GetFileInformationByHandleEx(
             file.as_raw_handle(),

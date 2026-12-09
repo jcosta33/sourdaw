@@ -4,10 +4,15 @@ import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 
 import type { ScoringNodeResult, TunerTelemetry } from '../ScoringNode';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // Only the asset-fetch seam is replaced. Both generated bindings and the
 // production processor execute the committed Scoring binary below.

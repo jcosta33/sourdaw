@@ -50,6 +50,7 @@ function createCapturedDeviceReplayContract(
         | 'setCrustFactoryPreset'
         | 'setGlutenFactoryPreset'
         | 'setGrandBouleDeviceState'
+        | 'setGrinderFactoryPreset'
         | 'setLevainIdentity'
         | 'setProofPatchSelection'
         | 'setToasterFactoryKit'
@@ -63,6 +64,7 @@ function createCapturedDeviceReplayContract(
             validateVersionedCommandArguments(actionType, payload) &&
             getHandlerByType(actionType)?.validateSessionActionArguments?.(payload) === true,
         validateEntry: (entry) => getHandlerByType(actionType)?.validateSessionEntry?.(entry) === true,
+        restoreEntry: (entry) => getHandlerByType(actionType)?.restoreSessionEntry?.(entry),
     };
 }
 
@@ -76,6 +78,21 @@ function createOwnerEntryReplayContract(
         role: 'forward',
         validateArguments: (payload: unknown) => validateVersionedCommandArguments(actionType, payload),
         validateEntry: (entry) => getHandlerByType(actionType)?.validateSessionEntry?.(entry) === true,
+    };
+}
+
+function createReversibleReplayContract(
+    actionType: 'relinkClipAudioSources' | 'setClapAuxReturn'
+): SessionActionContract {
+    return {
+        actionType,
+        operationVersion: 1,
+        role: 'forward',
+        validateArguments: (payload: unknown) => validateVersionedCommandArguments(actionType, payload),
+        validateEntry: (entry) =>
+            [entry.action, entry.inverseAction, entry.redoAction].every(
+                (action) => action?.type === actionType && validateVersionedCommandArguments(actionType, action.payload)
+            ) && getHandlerByType(actionType)?.validateSessionEntry?.(entry) === true,
     };
 }
 
@@ -124,6 +141,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createCapturedDeviceReplayContract('setCrustFactoryPreset'),
         createCapturedDeviceReplayContract('setGlutenFactoryPreset'),
         createCapturedDeviceReplayContract('setGrandBouleDeviceState'),
+        createCapturedDeviceReplayContract('setGrinderFactoryPreset'),
         createCapturedDeviceReplayContract('setLevainIdentity'),
         createCapturedDeviceReplayContract('setProofPatchSelection'),
         createCapturedDeviceReplayContract('setToasterFactoryKit'),
@@ -131,25 +149,15 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('discardRecording'),
         createInternalReplayContract('restoreRecording'),
         createOwnerEntryReplayContract('editTempoMap'),
-        {
-            actionType: 'relinkClipAudioSources',
-            operationVersion: 1,
-            role: 'forward',
-            validateArguments: (payload: unknown) =>
-                validateVersionedCommandArguments('relinkClipAudioSources', payload),
-            validateEntry: (entry) =>
-                [entry.action, entry.inverseAction, entry.redoAction].every(
-                    (action) =>
-                        action?.type === 'relinkClipAudioSources' &&
-                        validateVersionedCommandArguments('relinkClipAudioSources', action.payload)
-                ) && getHandlerByType('relinkClipAudioSources')?.validateSessionEntry?.(entry) === true,
-        },
+        createReversibleReplayContract('relinkClipAudioSources'),
+        createReversibleReplayContract('setClapAuxReturn'),
         createOwnerEntryReplayContract('deleteTime'),
         ...createVerticalZoomReplayContracts(),
         ...createTransportBarsReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),
         createInternalReplayContract('discardDuplicatedClip'),
         createInternalReplayContract('discardDrawnClip'),
+        createInternalReplayContract('restoreDevice'),
         createInternalReplayContract('restoreClipMoves'),
         createInternalReplayContract('restoreClip'),
         createInternalReplayContract('restoreClipPlacement'),
@@ -173,5 +181,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('deleteGrooveTemplate'),
         // The guarded inverse of applyGroove; the application's own entry validator binds it.
         createInternalReplayContract('restoreGrooveAssignment'),
+        // The guarded inverse and redo of disableTrack; each names the state it expects, so a newer edit conflicts.
+        createInternalReplayContract('restoreTrackDisabled'),
     ];
 }

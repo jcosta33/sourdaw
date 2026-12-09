@@ -12,7 +12,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,6 +39,16 @@ import {
 } from '../healthGateWorkflowContract';
 import { assertHostedQuantumMeasurementWorkflow } from '../hostedQuantumMeasurementWorkflowContract';
 import { assertHostedWasmWorkflow } from '../hostedWasmWorkflowContract';
+import {
+    assertLedgerMeasurementOutsideGate,
+    assertLedgerMeasurementWorkflow,
+    assertSetupPnpmActionCacheFree,
+    LEDGER_CONSISTENCY_SPECS,
+    LEDGER_MEASUREMENT_JOB_NAME,
+    LEDGER_READERS,
+    type LedgerReader,
+} from '../ledgerMeasurementWorkflowContract';
+import { LINT_LEDGER_FILES } from '../lintLedgerCrossing';
 import { parsePnpmLock } from '../pnpmLock';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract';
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
@@ -159,10 +169,10 @@ const CACHE_ACTION_USES_PREFIX = 'actions/cache@';
 const JOB_SCOPE_EXPRESSION = '${{ github.job }}';
 const CARGO_DEPENDENCY_KEY =
     "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
-// The native Linux layer keys per job: its graph adds the crates only
+// The native-crate layers key per job: their graph adds the crates only
 // sourdaw-native reaches, so the `rust` job's archive under a shared key would
 // read as an exact hit while missing them and fail the offline build.
-const NATIVE_LINUX_DEPENDENCY_KEY =
+const NATIVE_CRATE_DEPENDENCY_KEY =
     "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
 // The validation leg runs the sequencer-bound tests the hosted kernel cannot,
 // under a generic kernel in a guest; the seed only builds, so it stops before.
@@ -255,6 +265,7 @@ const VALIDATION_JOBS = [
     'native-macos',
     'native-windows',
     'native-linux',
+    'native-windows-crate',
     'native-parity',
     'dependency-review',
     'pr-secrets',
@@ -395,6 +406,7 @@ const RUST_CONDITION = "(needs.decide.outputs.rust == 'true' || needs.decide.out
 const NATIVE_MACOS_CONDITION = "(needs.decide.outputs.rust == 'true')";
 const NATIVE_WINDOWS_CONDITION = "(needs.decide.outputs.rust == 'true')";
 const NATIVE_LINUX_CONDITION = "(needs.decide.outputs.rust == 'true')";
+const NATIVE_WINDOWS_CRATE_CONDITION = "(needs.decide.outputs.rust == 'true')";
 // The nightly split its combined Rust job along the deploy seam (#3516): the
 // crate leg keeps the `rust` scope alone because the crates it tests ship in
 // the web bundle, and the collaboration-server leg answers to the `server`
@@ -445,6 +457,8 @@ const PREMIUM_EDITOR_PROOF = 'Prove premium editor mounts in the packaged app';
 const PREMIUM_EDITOR_UPLOAD = 'Upload the premium editor proof record';
 const EDITOR_WORKSPACE_PROOF = 'Prove premium editor workspace in the packaged app';
 const EDITOR_WORKSPACE_UPLOAD = 'Upload the premium editor workspace proof record';
+const GRAND_BOULE_COMPARISON = 'Compare the Grand Boule BlackHole capture buffer';
+const GRAND_BOULE_COMPARISON_UPLOAD = 'Upload the Grand Boule buffer comparison record';
 // The first filter attempt defers to the retry; Resolve scope fails when neither
 // attempt produced verdicts, so the softened step does not hide a failure. The
 // static job's closing process listing is a diagnostic that proves nothing.
@@ -462,8 +476,12 @@ const CONTINUE_ON_ERROR_STEP_PINS: readonly SoftenedStepPin[] = [
         EDITOR_WORKSPACE_UPLOAD,
         'Observe Grand Boule output audition in the packaged app',
         'Upload the Grand Boule output audition record',
+        GRAND_BOULE_COMPARISON,
+        GRAND_BOULE_COMPARISON_UPLOAD,
         'Observe Crumbs Sampler in the packaged app',
         'Upload the Crumbs Sampler record',
+        'Diagnose the Grand Boule reference across Core Audio',
+        'Upload the Grand Boule reference witness record',
     ].map((step) => ({
         workflow: 'nightly.yml',
         job: 'desktop-measure',
@@ -506,6 +524,7 @@ const { parsed: nightlyEvidenceReporter } = loadWorkflow('nightly-evidence-repor
 const { parsed: hostedQuantumMeasurement } = loadWorkflow('quantum-measurements.yml');
 const { parsed: hostedWasm } = loadWorkflow('wasm-artifacts.yml');
 const { parsed: desktopPackageSmoke } = loadWorkflow('desktop-package-smoke.yml');
+const { parsed: ledgerMeasurement } = loadWorkflow('ledger-measurement.yml');
 const parsedVercelConfig: unknown = JSON.parse(readFileSync(join(repositoryRoot, 'vercel.json'), 'utf8'));
 const vercelConfig = asRecord(parsedVercelConfig, 'Vercel configuration');
 
@@ -1651,7 +1670,7 @@ function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownR
         const cache = stepNamed(job, 'Cache Cargo dependencies');
         expect(cache.id).toBe('cargo-deps');
         expect(cache.uses).toBe('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
-        expect(recordAt(cache, 'with')).toEqual({ path: CARGO_DEPENDENCY_PATH, key: NATIVE_LINUX_DEPENDENCY_KEY });
+        expect(recordAt(cache, 'with')).toEqual({ path: CARGO_DEPENDENCY_PATH, key: NATIVE_CRATE_DEPENDENCY_KEY });
         expect(stepNamed(job, 'Restore pinned Rust toolchain').uses).toBe(
             'actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         );
@@ -1685,6 +1704,30 @@ function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownR
     }
 }
 
+function assertNativeWindowsCrateDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
+    expect(consumer['runs-on']).toBe('windows-latest');
+    const stepNames = (job: UnknownRecord) => arrayAt(job, 'steps').map((step) => asRecord(step, 'step').name);
+    expect(stepNames(seed)).toEqual(stepNames(consumer));
+    for (const job of [seed, consumer]) {
+        const cache = stepNamed(job, 'Cache Cargo dependencies');
+        expect(cache.id).toBe('cargo-deps');
+        expect(cache.uses).toBe('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(recordAt(cache, 'with')).toEqual({ path: CARGO_DEPENDENCY_PATH, key: NATIVE_CRATE_DEPENDENCY_KEY });
+        expect(stepNamed(job, 'Lint the native crate').run).toBe(
+            'cargo clippy --package sourdaw-native --all-targets --features napi-addon'
+        );
+        expect(stepNamed(job, 'Test the native crate').run).toBe(
+            'cargo test --package sourdaw-native --features napi-addon'
+        );
+    }
+    for (const name of ['Lint the native crate', 'Test the native crate']) {
+        expect(recordAt(stepNamed(consumer, name), 'env')).toEqual({
+            CARGO_HTTP_MULTIPLEXING: 'false',
+            CARGO_NET_OFFLINE: CARGO_OFFLINE_EXACT,
+        });
+    }
+}
+
 function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
     expect(Object.keys(recordAt(seed, 'on'))).toEqual(['push']);
     const push = recordAt(recordAt(seed, 'on'), 'push');
@@ -1699,7 +1742,12 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
         'rust-toolchain.toml',
     ]);
     expect(seed.permissions).toEqual({ contents: 'read' });
-    expect(Object.keys(recordAt(seed, 'jobs'))).toEqual(['rust', 'native-macos', 'native-linux']);
+    expect(Object.keys(recordAt(seed, 'jobs'))).toEqual([
+        'rust',
+        'native-macos',
+        'native-linux',
+        'native-windows-crate',
+    ]);
     expect(JSON.stringify(seed)).not.toMatch(/secrets\.|"environment"|pnpm deliver|vercel/iu);
 
     const linuxSeed = jobAt(seed, 'rust');
@@ -1708,10 +1756,13 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
     const nativeConsumer = jobAt(consumer, 'native-macos');
     const nativeLinuxSeed = jobAt(seed, 'native-linux');
     const nativeLinuxConsumer = jobAt(consumer, 'native-linux');
+    const nativeWindowsCrateSeed = jobAt(seed, 'native-windows-crate');
+    const nativeWindowsCrateConsumer = jobAt(consumer, 'native-windows-crate');
     for (const [job, runner] of [
         [linuxSeed, 'ubuntu-latest'],
         [nativeSeed, 'macos-latest'],
         [nativeLinuxSeed, 'ubuntu-latest'],
+        [nativeWindowsCrateSeed, 'windows-latest'],
     ] as const) {
         expect(job['runs-on']).toBe(runner);
         expect(job.if).toBe("github.ref == 'refs/heads/main'");
@@ -1791,6 +1842,7 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
     }
 
     assertNativeLinuxDependencySeed(nativeLinuxSeed, nativeLinuxConsumer);
+    assertNativeWindowsCrateDependencySeed(nativeWindowsCrateSeed, nativeWindowsCrateConsumer);
 
     const windowsConsumer = jobAt(consumer, 'native-windows');
     const windowsLint = stepNamed(windowsConsumer, 'Lint the Windows audio crates');
@@ -1819,6 +1871,7 @@ type WorkflowSet = {
     hostedQuantumMeasurement: UnknownRecord;
     hostedWasm: UnknownRecord;
     desktopPackageSmoke: UnknownRecord;
+    ledgerMeasurement: UnknownRecord;
 };
 
 function workflowSet(): WorkflowSet {
@@ -1832,6 +1885,7 @@ function workflowSet(): WorkflowSet {
         hostedQuantumMeasurement,
         hostedWasm,
         desktopPackageSmoke,
+        ledgerMeasurement,
     };
 }
 
@@ -1847,6 +1901,7 @@ function cloneWorkflows(label: string): WorkflowSet {
         hostedQuantumMeasurement: asRecord(clone.hostedQuantumMeasurement, `${label} hosted quantum measurement`),
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
         desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
+        ledgerMeasurement: asRecord(clone.ledgerMeasurement, `${label} ledger measurement`),
     };
 }
 
@@ -1878,6 +1933,7 @@ function workflowFiles(set: WorkflowSet): ReadonlyArray<readonly [string, Unknow
         ['quantum-measurements.yml', set.hostedQuantumMeasurement],
         ['wasm-artifacts.yml', set.hostedWasm],
         ['desktop-package-smoke.yml', set.desktopPackageSmoke],
+        ['ledger-measurement.yml', set.ledgerMeasurement],
     ];
 }
 
@@ -2191,6 +2247,9 @@ function assertValidationScopeConditions(candidate: UnknownRecord): void {
     }
     if (jobAt(candidate, 'native-linux').if !== NATIVE_LINUX_CONDITION) {
         throw new Error('the native Linux leg must answer to the Rust scope alone');
+    }
+    if (jobAt(candidate, 'native-windows-crate').if !== NATIVE_WINDOWS_CRATE_CONDITION) {
+        throw new Error('the native Windows crate leg must answer to the Rust scope alone');
     }
 }
 
@@ -3032,12 +3091,47 @@ function assertPackagedGrandBouleAudition(candidate: UnknownRecord): void {
     });
 }
 
+function assertGrandBouleBufferComparison(candidate: UnknownRecord): void {
+    const job = jobAt(candidate, 'desktop-measure');
+    const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+    const comparison = stepNamed(job, GRAND_BOULE_COMPARISON);
+    const upload = stepNamed(job, GRAND_BOULE_COMPARISON_UPLOAD);
+    expect(steps[steps.indexOf(stepNamed(job, 'Upload the Grand Boule output audition record')) + 1]).toBe(comparison);
+    expect(steps[steps.indexOf(comparison) + 1]).toBe(upload);
+    expect(comparison).toMatchObject({
+        id: 'compare-grand-boule-buffer',
+        if: "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}",
+        'continue-on-error': true,
+        'timeout-minutes': 15,
+        env: { FERMENTER_CAPTURE_OUTCOME: '${{ steps.capture-fermenter.outcome }}' },
+    });
+    expect(stringAt(comparison, 'run').trimEnd().split('\n')).toEqual([
+        'if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then',
+        '  exit 2',
+        'fi',
+        'node scripts/compareDesktopGrandBouleBuffer.ts --baseline "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --json "$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"',
+    ]);
+    expect(upload).toMatchObject({
+        if: "${{ !cancelled() && steps.compare-grand-boule-buffer.outcome == 'success' }}",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+    });
+    expect(recordAt(upload, 'with')).toEqual({
+        name: 'desktop-grand-boule-buffer-comparison-${{ github.sha }}-${{ github.run_attempt }}',
+        path: '${{ runner.temp }}/sourdaw-grand-boule-buffer-comparison-${{ github.run_id }}-${{ github.run_attempt }}.json',
+        'retention-days': 7,
+        'if-no-files-found': 'error',
+    });
+}
+
 function assertPackagedCrumbsSampler(candidate: UnknownRecord): void {
     const job = jobAt(candidate, 'desktop-measure');
     const steps = jobSteps('nightly.yml', 'desktop-measure', job);
     const proof = stepNamed(job, 'Observe Crumbs Sampler in the packaged app');
     const upload = stepNamed(job, 'Upload the Crumbs Sampler record');
-    expect(steps[steps.indexOf(stepNamed(job, 'Upload the Grand Boule output audition record')) + 1]).toBe(proof);
+    expect(steps[steps.indexOf(stepNamed(job, GRAND_BOULE_COMPARISON_UPLOAD)) + 1]).toBe(proof);
     expect(steps[steps.indexOf(proof) + 1]).toBe(upload);
     expect(proof).toMatchObject({
         id: 'prove-crumbs-sampler',
@@ -3064,6 +3158,23 @@ function assertPackagedCrumbsSampler(candidate: UnknownRecord): void {
 }
 
 describe('health gates workflow contract', () => {
+    it('pins the one-off buffer diagnostic after the canonical audition upload', () => {
+        assertGrandBouleBufferComparison(nightly);
+        const candidate = cloneWorkflows('buffer comparison displaces canonical evidence').nightly;
+        const job = jobAt(candidate, 'desktop-measure');
+        const canonicalUpload = stepNamed(job, 'Upload the Grand Boule output audition record');
+        const comparisonUpload = stepNamed(job, GRAND_BOULE_COMPARISON_UPLOAD);
+        canonicalUpload.with = comparisonUpload.with;
+        expect(() => assertPackagedGrandBouleAudition(candidate)).toThrow();
+
+        const comparison = stepNamed(job, GRAND_BOULE_COMPARISON);
+        comparison.run = stringAt(comparison, 'run').replace(
+            '--json "$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-',
+            '--json "$RUNNER_TEMP/sourdaw-grand-boule-audition-'
+        );
+        expect(() => assertGrandBouleBufferComparison(candidate)).toThrow();
+    });
+
     it('pins the Crumbs witness to scheduled main and its matching receipt', () => {
         assertPackagedCrumbsSampler(nightly);
         const name = 'Observe Crumbs Sampler in the packaged app';
@@ -3224,6 +3335,670 @@ describe('health gates workflow contract', () => {
 
     it('registers the hosted quantum producer contract in the global workflow set', () => {
         expect(() => assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement)).not.toThrow();
+    });
+
+    describe('ledger measurement', () => {
+        function measureSteps(set: WorkflowSet): UnknownRecord[] {
+            return arrayAt(jobAt(set.ledgerMeasurement, 'measure'), 'steps').map((step) =>
+                asRecord(step, 'ledger measurement step')
+            );
+        }
+
+        function gateWorkflows(set: WorkflowSet): Record<string, unknown> {
+            return { 'health-gates.yml': set.health, 'validation.yml': set.validation, 'heavy-gates.yml': set.heavy };
+        }
+
+        describe('ledger readers', () => {
+            const CODE_EXTENSIONS = new Set(['.ts', '.mts', '.mjs', '.js', '.cjs', '.sh']);
+            const LEDGER_FILES = new Set<string>(LINT_LEDGER_FILES);
+            const LEDGER_NAMES = [
+                ...LINT_LEDGER_FILES.map((file) => basename(file)),
+                'LINT_LEDGER_FILES',
+                'DEPENDENCY_BOUNDARY_BASELINE_FILES',
+            ];
+            const RELATIVE_IMPORT = /(?:from|import\()\s*['"](\.{1,2}\/[^'"]+)['"]/gu;
+
+            function codeFiles(directory: string, recurse: boolean): string[] {
+                return readdirSync(join(repositoryRoot, directory), { withFileTypes: true }).flatMap((entry) => {
+                    const path = directory === '' ? entry.name : `${directory}/${entry.name}`;
+                    if (entry.isDirectory()) {
+                        return recurse && entry.name !== 'node_modules' ? codeFiles(path, true) : [];
+                    }
+                    return CODE_EXTENSIONS.has(extname(entry.name)) && !LEDGER_FILES.has(path) ? [path] : [];
+                });
+            }
+
+            /** The repository-root code files and every code file under `scripts/`, by path. */
+            function repositorySources(): Map<string, string> {
+                const files = [...codeFiles('', false), ...codeFiles('scripts', true)];
+                return new Map(files.map((file) => [file, readFileSync(join(repositoryRoot, file), 'utf8')]));
+            }
+
+            function withoutExtension(path: string): string {
+                return path.replace(/\.(?:[cm]?[jt]s)$/u, '');
+            }
+
+            function importedModules(file: string, source: string): string[] {
+                return Array.from(source.matchAll(RELATIVE_IMPORT), (match) =>
+                    withoutExtension(
+                        relative(repositoryRoot, resolve(repositoryRoot, dirname(file), match[1] ?? ''))
+                            .split(sep)
+                            .join('/')
+                    )
+                );
+            }
+
+            function readsLive(reader: LedgerReader | undefined): boolean {
+                return reader?.kind === 'step' || reader?.kind === 'helper';
+            }
+
+            /**
+             * Every file that names a ledger or the ledger constants, and every importer, transitively,
+             * of a file the classification says reads a live ledger.
+             */
+            function derivedLedgerReaders(
+                sources: ReadonlyMap<string, string>,
+                readers: Readonly<Record<string, LedgerReader>>
+            ): string[] {
+                const derived = new Set<string>();
+                for (const [file, source] of sources) {
+                    if (LEDGER_NAMES.some((name) => source.includes(name))) {
+                        derived.add(file);
+                    }
+                }
+                let size = 0;
+                while (derived.size !== size) {
+                    size = derived.size;
+                    const live = new Set<string>();
+                    for (const file of derived) {
+                        if (readsLive(readers[file])) {
+                            live.add(withoutExtension(file));
+                        }
+                    }
+                    for (const [file, source] of sources) {
+                        if (importedModules(file, source).some((module) => live.has(module))) {
+                            derived.add(file);
+                        }
+                    }
+                }
+                return [...derived].sort();
+            }
+
+            it('classifies exactly the files that name a lint ledger or import a live reader of one', () => {
+                expect(derivedLedgerReaders(repositorySources(), LEDGER_READERS)).toEqual(
+                    Object.keys(LEDGER_READERS).sort()
+                );
+            });
+
+            it.each([
+                ['names a ledger', `readFileSync('${basename(LINT_LEDGER_FILES[1])}', 'utf8');`],
+                ['names the ledger constant', "import { LINT_LEDGER_FILES } from '../lintLedgerCrossing.ts';"],
+                ['imports a live reader', "import { readQualityBudget } from '../lintQualityBudget.ts';"],
+                ['imports a live test helper', "import { createLintWorkspace } from './helpers/lintMigratedRules.ts';"],
+            ])('derives an unclassified spec that %s', (_label, source) => {
+                const file = 'scripts/__tests__/unclassifiedLedgerReader.spec.ts';
+                const sources = new Map([...repositorySources(), [file, source]]);
+
+                expect(derivedLedgerReaders(sources, LEDGER_READERS)).toContain(file);
+                expect(LEDGER_READERS[file]).toBeUndefined();
+            });
+
+            it('runs every classified spec in the consistency step and every classified script in its step', () => {
+                const steps = measureSteps(workflowSet());
+                const specStep = steps.find((step) => step.name === 'Ledger consistency specs');
+                const specs = Object.entries(LEDGER_READERS)
+                    .filter(([, reader]) => reader.kind === 'spec')
+                    .map(([path]) => path);
+
+                expect(specs.every((spec) => spec.endsWith('.spec.ts'))).toBe(true);
+                expect(String(specStep?.run).split(' ')).toEqual(expect.arrayContaining(specs));
+                expect([...LEDGER_CONSISTENCY_SPECS].sort()).toEqual(specs.sort());
+                const readers = Object.values(LEDGER_READERS);
+                const readerSteps = readers
+                    .filter((reader): reader is Extract<LedgerReader, { kind: 'step' }> => reader.kind === 'step')
+                    .map((reader) => reader.step);
+                const reasons = readers
+                    .filter(
+                        (reader): reader is Extract<LedgerReader, { kind: 'excluded' }> => reader.kind === 'excluded'
+                    )
+                    .map((reader) => reader.reason.trim());
+                expect(steps.map((step) => step.name)).toEqual(expect.arrayContaining(readerSteps));
+                expect(reasons).not.toContain('');
+            });
+        });
+
+        it('holds the dispatch-only, read-only, restore-only measurement shape', () => {
+            expect(() => assertLedgerMeasurementWorkflow(ledgerMeasurement)).not.toThrow();
+            expect(STEP_INVENTORY['ledger-measurement.yml']?.measure).toEqual(
+                measureSteps(workflowSet()).map((step) => step.name)
+            );
+        });
+
+        it.each([
+            [
+                'actions/cache, which saves after the job',
+                {
+                    name: 'Cache',
+                    uses: 'actions/cache@0123456789abcdef0123456789abcdef01234567',
+                    with: { path: 'x', key: 'k' },
+                },
+            ],
+            [
+                'actions/cache/save',
+                {
+                    name: 'Cache',
+                    uses: 'actions/cache/save@0123456789abcdef0123456789abcdef01234567',
+                    with: { path: 'x', key: 'k' },
+                },
+            ],
+            [
+                'setup-node with cache',
+                {
+                    name: 'Node',
+                    uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+                    with: { 'node-version': '26.13.1', cache: 'pnpm', 'package-manager-cache': false },
+                },
+            ],
+            [
+                'setup-node with its implicit package-manager cache',
+                {
+                    name: 'Node',
+                    uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+                    with: { 'node-version': '26.13.1' },
+                },
+            ],
+            [
+                'an action option that saves a cache',
+                { name: 'Tool', uses: './.github/actions/setup-pnpm', with: { 'cache-save': true } },
+            ],
+        ])('refuses a cache write through %s', (_label, step) => {
+            const mutated = cloneWorkflows('ledger measurement cache write');
+            arrayAt(jobAt(mutated.ledgerMeasurement, 'measure'), 'steps').splice(4, 0, step);
+            expect(() => assertLedgerMeasurementWorkflow(mutated.ledgerMeasurement)).toThrow('must not write a cache');
+        });
+
+        it('admits a restore-only cache step', () => {
+            const mutated = cloneWorkflows('ledger measurement cache restore');
+            arrayAt(jobAt(mutated.ledgerMeasurement, 'measure'), 'steps').splice(4, 0, {
+                name: 'Restore',
+                uses: 'actions/cache/restore@0123456789abcdef0123456789abcdef01234567',
+                with: { path: 'x', key: 'k' },
+            });
+            expect(() => assertLedgerMeasurementWorkflow(mutated.ledgerMeasurement)).not.toThrow();
+        });
+
+        it('refuses a conditional or softened measurement step', () => {
+            const conditional = cloneWorkflows('ledger measurement conditional');
+            stepNamed(jobAt(conditional.ledgerMeasurement, 'measure'), 'Lint').if = 'false';
+            expect(() => assertLedgerMeasurementWorkflow(conditional.ledgerMeasurement)).toThrow(
+                'must run unconditionally'
+            );
+            const softened = cloneWorkflows('ledger measurement softened');
+            stepNamed(jobAt(softened.ledgerMeasurement, 'measure'), 'Validate the dependency graph')[
+                'continue-on-error'
+            ] = true;
+            expect(() => assertLedgerMeasurementWorkflow(softened.ledgerMeasurement)).toThrow(
+                'must run unconditionally'
+            );
+        });
+
+        it('refuses a trigger other than dispatch, a loosened run-name, or wider permissions', () => {
+            const pushed = cloneWorkflows('ledger measurement push');
+            recordAt(pushed.ledgerMeasurement, 'on').push = { branches: ['main'] };
+            expect(() => assertLedgerMeasurementWorkflow(pushed.ledgerMeasurement)).toThrow('workflow_dispatch alone');
+            const renamed = cloneWorkflows('ledger measurement run-name');
+            renamed.ledgerMeasurement['run-name'] = 'Ledger ${{ inputs.head }}';
+            expect(() => assertLedgerMeasurementWorkflow(renamed.ledgerMeasurement)).toThrow('run-name');
+            const widened = cloneWorkflows('ledger measurement permissions');
+            widened.ledgerMeasurement.permissions = { contents: 'write' };
+            expect(() => assertLedgerMeasurementWorkflow(widened.ledgerMeasurement)).toThrow('contents: read');
+        });
+
+        function mutatedRun(label: string, step: string, mutate: (run: string) => string): UnknownRecord {
+            const mutated = cloneWorkflows(label);
+            const target = stepNamed(jobAt(mutated.ledgerMeasurement, 'measure'), step);
+            const before = String(target.run);
+            target.run = mutate(before);
+            expect(target.run).not.toBe(before);
+            return mutated.ledgerMeasurement;
+        }
+
+        const PAIR_STEP = 'Require the pair branch';
+        const ANCESTRY_STEP = 'Require the measured commit on main';
+        const MERGE_STEP = 'Merge the head into the measured main';
+        const ANCESTRY_GUARD = 'if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then';
+        const HEAD_CHECK = `test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`;
+        const MERGE_LINE = '  merge --no-ff --no-edit "$HEAD_INPUT"';
+
+        function lines(run: string): string[] {
+            return run.trimEnd().split('\n');
+        }
+
+        /** Wraps the lines from `from` through `through` (inclusive) of a body in `open` ... `close`. */
+        function wrap(run: string, from: string, through: string, open: string, close: string): string {
+            const body = lines(run);
+            const start = body.findIndex((line) => line.trim() === from.trim());
+            const end = body.findIndex((line, index) => index >= start && line.trim() === through.trim());
+            expect(start).toBeGreaterThanOrEqual(0);
+            expect(end).toBeGreaterThanOrEqual(start);
+            return [...body.slice(0, start), open, ...body.slice(start, end + 1), close, ...body.slice(end + 1)].join(
+                '\n'
+            );
+        }
+
+        it.each<[string, string, (run: string) => string]>([
+            [
+                'a pair branch guard that admits refs/heads/main',
+                PAIR_STEP,
+                (run) =>
+                    run.replace(
+                        'expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"',
+                        'expected="refs/heads/main"'
+                    ),
+            ],
+            [
+                'a pair branch guard that admits any main of the head',
+                PAIR_STEP,
+                (run) => run.replace('/${GITHUB_SHA}"', '/"*'),
+            ],
+            [
+                'a pair branch refusal whose exit 1 became :',
+                PAIR_STEP,
+                (run) => {
+                    const at = run.lastIndexOf('exit 1');
+                    return `${run.slice(0, at)}:${run.slice(at + 'exit 1'.length)}`;
+                },
+            ],
+            ['a head verification whose exit 1 became :', PAIR_STEP, (run) => run.replace('exit 1', ':')],
+            [
+                'a pair branch step without set -euo pipefail',
+                PAIR_STEP,
+                (run) => run.replace('set -euo pipefail\n', ''),
+            ],
+            [
+                'a commented ancestor check',
+                ANCESTRY_STEP,
+                (run) =>
+                    lines(run)
+                        .map((line, index, all) =>
+                            index >= all.findIndex((text) => text === ANCESTRY_GUARD) ? `# ${line}` : line
+                        )
+                        .join('\n'),
+            ],
+            [
+                'an ancestor check nested in a branch that never runs',
+                ANCESTRY_STEP,
+                (run) => wrap(run, ANCESTRY_GUARD, 'fi', 'if false; then', 'fi'),
+            ],
+            [
+                'a main fetch that swallows its failure',
+                ANCESTRY_STEP,
+                (run) =>
+                    run.replace(
+                        'git fetch --no-tags origin refs/heads/main',
+                        'git fetch --no-tags origin refs/heads/main || :'
+                    ),
+            ],
+            [
+                'a merge that swallows its failure',
+                MERGE_STEP,
+                (run) => run.replace(MERGE_LINE, `${MERGE_LINE} || true`),
+            ],
+            [
+                'a head fetch followed by ; true',
+                MERGE_STEP,
+                (run) =>
+                    run.replace(
+                        'git fetch --no-tags origin "$HEAD_INPUT"',
+                        'git fetch --no-tags origin "$HEAD_INPUT"; true'
+                    ),
+            ],
+            ['a commented rev-parse test', MERGE_STEP, (run) => run.replace(HEAD_CHECK, `# ${HEAD_CHECK}`)],
+            ['a dropped head verification', MERGE_STEP, (run) => run.replace('FETCH_HEAD^{commit}', 'FETCH_HEAD')],
+            [
+                'a dropped origin/main pin',
+                MERGE_STEP,
+                (run) => run.replace('git update-ref refs/remotes/origin/main "$GITHUB_SHA"\n', ''),
+            ],
+            [
+                'an early exit before the merge',
+                MERGE_STEP,
+                (run) =>
+                    run.replace(
+                        'git fetch --no-tags origin "$HEAD_INPUT"',
+                        'exit 0\ngit fetch --no-tags origin "$HEAD_INPUT"'
+                    ),
+            ],
+            [
+                'a heredoc that swallows the head check through the merge',
+                MERGE_STEP,
+                (run) => wrap(run, HEAD_CHECK, MERGE_LINE, ": <<'DISABLED'", 'DISABLED'),
+            ],
+            [
+                'a function wrapper that is defined but never called',
+                MERGE_STEP,
+                (run) => wrap(run, HEAD_CHECK, MERGE_LINE, 'f() {', '}'),
+            ],
+            [
+                'an if false around the merge',
+                MERGE_STEP,
+                (run) =>
+                    wrap(
+                        run,
+                        'git -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com \\',
+                        MERGE_LINE,
+                        'if false; then',
+                        'fi'
+                    ),
+            ],
+            [
+                'an eval of the merge',
+                MERGE_STEP,
+                (run) => run.replace(MERGE_LINE, `  eval true # ${MERGE_LINE.trim()}`),
+            ],
+            ['an enforcer that appends || true', 'Lint', (run) => `${run} || true`],
+            [
+                'an enforcer run through another command',
+                'Validate the dependency graph',
+                () => 'echo pnpm deps:validate',
+            ],
+            ['an install that drops --frozen-lockfile', 'Install dependencies', () => 'pnpm install'],
+        ])('refuses %s by naming the step', (label, step, mutate) => {
+            expect(() => assertLedgerMeasurementWorkflow(mutatedRun(label, step, mutate))).toThrow(
+                `ledger-measurement.yml step ${step} must run exactly its pinned body`
+            );
+        });
+
+        it('admits a body that differs only in trailing whitespace', () => {
+            const padded = mutatedRun('ledger measurement trailing whitespace', MERGE_STEP, (run) =>
+                lines(run)
+                    .map((line) => `${line}  `)
+                    .join('\n')
+                    .concat('\n\n')
+            );
+            expect(() => assertLedgerMeasurementWorkflow(padded)).not.toThrow();
+        });
+
+        it.each<[string, (set: WorkflowSet) => void, string]>([
+            [
+                'a BASH_ENV on a pinned step',
+                (set) => {
+                    recordAt(stepNamed(jobAt(set.ledgerMeasurement, 'measure'), MERGE_STEP), 'env').BASH_ENV = './x';
+                },
+                `step ${MERGE_STEP} must keep its pinned env exactly`,
+            ],
+            [
+                'a shell override on a pinned step',
+                (set) => {
+                    stepNamed(jobAt(set.ledgerMeasurement, 'measure'), ANCESTRY_STEP).shell = 'sh {0}';
+                },
+                `step ${ANCESTRY_STEP} must carry only name, run`,
+            ],
+            [
+                'a job-level default shell',
+                (set) => {
+                    jobAt(set.ledgerMeasurement, 'measure').defaults = { run: { shell: 'sh {0}' } };
+                },
+                'job measure must carry no env or defaults',
+            ],
+            [
+                'a workflow-level env',
+                (set) => {
+                    set.ledgerMeasurement.env = { BASH_ENV: './x' };
+                },
+                'must carry no workflow-level env or defaults',
+            ],
+        ])('refuses %s', (label, mutate, message) => {
+            const mutated = cloneWorkflows(label);
+            mutate(mutated);
+            expect(() => assertLedgerMeasurementWorkflow(mutated.ledgerMeasurement)).toThrow(message);
+        });
+
+        it('refuses a measurement that drops or reorders its ancestor step', () => {
+            const dropped = cloneWorkflows('ledger measurement drop ancestry');
+            const list = arrayAt(jobAt(dropped.ledgerMeasurement, 'measure'), 'steps');
+            list.splice(
+                list.findIndex((step) => asRecord(step, 'step').name === ANCESTRY_STEP),
+                1
+            );
+            expect(() => assertLedgerMeasurementWorkflow(dropped.ledgerMeasurement)).toThrow('in order');
+        });
+
+        describe('pair branch guard, executed', () => {
+            const head = 'b'.repeat(40);
+            const main = 'c'.repeat(40);
+
+            function runGuard(githubRef: string, headInput = head): number | null {
+                const run = String(stepNamed(jobAt(ledgerMeasurement, 'measure'), PAIR_STEP).run);
+                return spawnSync('bash', ['--noprofile', '--norc', '-c', run], {
+                    encoding: 'utf8',
+                    env: {
+                        PATH: process.env.PATH ?? '',
+                        HEAD_INPUT: headInput,
+                        GITHUB_REF: githubRef,
+                        GITHUB_SHA: main,
+                    },
+                }).status;
+            }
+
+            it('admits exactly the pair branch of the head and the run commit', () => {
+                expect(runGuard(`refs/heads/ledger-measurement/${head}/${main}`)).toBe(0);
+            });
+
+            it.each([
+                ['refs/heads/main', 'refs/heads/main'],
+                ['the pair branch of another head', `refs/heads/ledger-measurement/${main}/${main}`],
+                ['the pair branch of another main', `refs/heads/ledger-measurement/${head}/${head}`],
+                ['a nested name under the pair branch', `refs/heads/ledger-measurement/${head}/${main}/x`],
+                ['a tag of the pair name', `refs/tags/ledger-measurement/${head}/${main}`],
+                ['the branch without its refs/heads prefix', `ledger-measurement/${head}/${main}`],
+            ])('refuses %s', (_label, githubRef) => {
+                expect(runGuard(githubRef)).toBe(1);
+            });
+
+            it('refuses a head that is not a full lower-case commit id even on its own pair branch', () => {
+                const upper = head.toUpperCase();
+                expect(runGuard(`refs/heads/ledger-measurement/${upper}/${main}`, upper)).toBe(1);
+            });
+        });
+
+        describe('main ancestry and head merge, executed against a fixture repository', () => {
+            type Fixture = {
+                root: string;
+                remote: string;
+                base: string;
+                main: string;
+                side: string;
+                head: string;
+                tag: string;
+            };
+            let fixture: Fixture | undefined;
+
+            afterAll(() => {
+                if (fixture !== undefined) {
+                    rmSync(fixture.root, { recursive: true, force: true });
+                }
+            });
+
+            function commit(directory: string, file: string): string {
+                writeFileSync(join(directory, file), `${file}\n`);
+                fixtureGit(directory, ['add', file]);
+                fixtureGit(directory, [
+                    '-c',
+                    'user.name=f',
+                    '-c',
+                    'user.email=f@example.com',
+                    'commit',
+                    '-q',
+                    '-m',
+                    file,
+                ]);
+                return fixtureGit(directory, ['rev-parse', 'HEAD']);
+            }
+
+            /** main is base -> main; side forks from base; head builds on main; tag is an annotated tag of head. */
+            function repository(): Fixture {
+                if (fixture !== undefined) {
+                    return fixture;
+                }
+                const root = mkdtempSync(join(tmpdir(), 'sourdaw-ledger-measurement-'));
+                const source = join(root, 'source');
+                const remote = join(root, 'remote.git');
+                mkdirSync(source);
+                fixtureGit(source, ['init', '-q', '-b', 'main']);
+                const base = commit(source, 'base.txt');
+                const main = commit(source, 'main.txt');
+                fixtureGit(source, ['checkout', '-q', '-b', 'side', base]);
+                const side = commit(source, 'side.txt');
+                fixtureGit(source, ['checkout', '-q', '-b', 'head', main]);
+                const head = commit(source, 'head.txt');
+                fixtureGit(source, [
+                    '-c',
+                    'user.name=f',
+                    '-c',
+                    'user.email=f@example.com',
+                    'tag',
+                    '-a',
+                    '-m',
+                    't',
+                    'measured',
+                    head,
+                ]);
+                const tag = fixtureGit(source, ['rev-parse', 'refs/tags/measured']);
+                fixtureGit(root, ['init', '-q', '--bare', '-b', 'main', remote]);
+                fixtureGit(remote, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+                fixtureGit(source, ['push', '-q', remote, 'main', 'side', 'head', 'refs/tags/measured']);
+                fixture = { root, remote, base, main, side, head, tag };
+                return fixture;
+            }
+
+            /** Runs one step's live body in a fresh clone checked out at `checkout`. */
+            function runStep(step: string, env: { GITHUB_SHA: string; HEAD_INPUT?: string }, checkout: string) {
+                const { root, remote } = repository();
+                const clone = mkdtempSync(join(root, 'run-'));
+                fixtureGit(root, ['clone', '-q', remote, clone]);
+                fixtureGit(clone, ['checkout', '-q', '--detach', checkout]);
+                const run = String(stepNamed(jobAt(ledgerMeasurement, 'measure'), step).run);
+                const result = spawnSync('bash', ['--noprofile', '--norc', '-c', run], {
+                    cwd: clone,
+                    encoding: 'utf8',
+                    env: {
+                        PATH: process.env.PATH ?? '',
+                        HOME: root,
+                        GIT_CONFIG_GLOBAL: '/dev/null',
+                        GIT_CONFIG_NOSYSTEM: '1',
+                        ...env,
+                    },
+                });
+                return { status: result.status, clone };
+            }
+
+            it('admits a measured commit main contains', () => {
+                const { main } = repository();
+                expect(runStep(ANCESTRY_STEP, { GITHUB_SHA: main }, main).status).toBe(0);
+            });
+
+            it('refuses a measured commit main does not contain', () => {
+                const { side } = repository();
+                expect(runStep(ANCESTRY_STEP, { GITHUB_SHA: side }, side).status).toBe(1);
+            });
+
+            it('merges the exact head into the measured commit and pins origin/main to it', () => {
+                const { main, head } = repository();
+                const { status, clone } = runStep(MERGE_STEP, { GITHUB_SHA: main, HEAD_INPUT: head }, main);
+                expect(status).toBe(0);
+                expect(fixtureGit(clone, ['rev-parse', 'HEAD^1', 'HEAD^2']).split('\n')).toEqual([main, head]);
+                expect(fixtureGit(clone, ['rev-parse', 'refs/remotes/origin/main'])).toBe(main);
+            });
+
+            it('refuses a head input that names a tag object, before merging', () => {
+                const { main, tag } = repository();
+                const { status, clone } = runStep(MERGE_STEP, { GITHUB_SHA: main, HEAD_INPUT: tag }, main);
+                expect(status).not.toBe(0);
+                expect(fixtureGit(clone, ['rev-parse', 'HEAD'])).toBe(main);
+            });
+
+            it('refuses a checkout that is not the measured commit, before fetching the head', () => {
+                const { base, main, head } = repository();
+                const { status, clone } = runStep(MERGE_STEP, { GITHUB_SHA: main, HEAD_INPUT: head }, base);
+                expect(status).not.toBe(0);
+                expect(fixtureGit(clone, ['rev-parse', 'HEAD'])).toBe(base);
+            });
+        });
+
+        describe('setup-pnpm composite', () => {
+            const action = asRecord(
+                parseDocument(
+                    readFileSync(join(repositoryRoot, '.github/actions/setup-pnpm/action.yml'), 'utf8')
+                ).toJS(),
+                'setup-pnpm action'
+            );
+
+            function compositeSteps(clone: UnknownRecord): UnknownRecord[] {
+                return arrayAt(recordAt(clone, 'runs'), 'steps').map((step) => asRecord(step, 'setup-pnpm step'));
+            }
+
+            function setupNode(clone: UnknownRecord): UnknownRecord {
+                const step = compositeSteps(clone).find(
+                    (candidate) =>
+                        typeof candidate.uses === 'string' && candidate.uses.startsWith('actions/setup-node@')
+                );
+                return recordAt(asRecord(step, 'setup-node step'), 'with');
+            }
+
+            it('sets Node up with the package-manager cache off and saves no cache', () => {
+                expect(() => assertSetupPnpmActionCacheFree(action)).not.toThrow();
+            });
+
+            it('refuses a composite whose setup-node drops package-manager-cache: false', () => {
+                const mutated = structuredClone(action);
+                delete setupNode(mutated)['package-manager-cache'];
+                expect(() => assertSetupPnpmActionCacheFree(mutated)).toThrow('package-manager-cache: false');
+            });
+
+            it('refuses a composite whose setup-node names a cache', () => {
+                const mutated = structuredClone(action);
+                setupNode(mutated).cache = 'pnpm';
+                expect(() => assertSetupPnpmActionCacheFree(mutated)).toThrow('must not write a cache');
+            });
+
+            it('refuses a composite step that saves a cache', () => {
+                const mutated = structuredClone(action);
+                arrayAt(recordAt(mutated, 'runs'), 'steps').push({
+                    uses: 'actions/cache@0123456789abcdef0123456789abcdef01234567',
+                    with: { path: 'x', key: 'k' },
+                });
+                expect(() => assertSetupPnpmActionCacheFree(mutated)).toThrow('must not write a cache');
+            });
+        });
+
+        it('keeps the measurement off the required Gate', () => {
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(workflowSet()))).not.toThrow();
+            const called = cloneWorkflows('gate calls ledger measurement');
+            recordAt(called.health, 'jobs').ledger = { uses: './.github/workflows/ledger-measurement.yml' };
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(called))).toThrow(
+                'health-gates.yml must not call, wait on or read ledger-measurement.yml'
+            );
+            const read = cloneWorkflows('gate reads ledger measurement');
+            const gateStep = stepNamed(jobAt(read.health, 'gate'), 'Require selected checks to succeed');
+            gateStep.run = `${String(gateStep.run)}\n# ${LEDGER_MEASUREMENT_JOB_NAME}`;
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(read))).toThrow(
+                'health-gates.yml must not call'
+            );
+            const validation = cloneWorkflows('validation waits on ledger measurement');
+            recordAt(validation.validation, 'jobs').ledger = { uses: './.github/workflows/ledger-measurement.yml' };
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(validation))).toThrow(
+                'validation.yml must not call'
+            );
+        });
+
+        it('refuses a job named Gate in the measurement', () => {
+            const minted = cloneWorkflows('ledger measurement Gate');
+            jobAt(minted.ledgerMeasurement, 'measure').name = 'Gate';
+            expect(() => assertLedgerMeasurementWorkflow(minted.ledgerMeasurement)).toThrow(
+                `must stay ${LEDGER_MEASUREMENT_JOB_NAME}`
+            );
+        });
     });
 
     it('resolves the hosted WASM output directory only after a runner is assigned', () => {
@@ -4604,6 +5379,12 @@ describe('health gates workflow contract', () => {
             'the native Linux leg must answer to the Rust scope alone'
         );
 
+        const droppedWindowsCrateScope = cloneWorkflows('dropped Windows native crate scope condition');
+        delete jobAt(droppedWindowsCrateScope.validation, 'native-windows-crate').if;
+        expect(() => assertValidationScopeConditions(droppedWindowsCrateScope.validation)).toThrow(
+            'the native Windows crate leg must answer to the Rust scope alone'
+        );
+
         // CodeQL alone receives SARIF upload permission. The caller and shared
         // validation workflow retain read-only permissions.
         const widenedCodeQl = cloneWorkflows('widened codeql permissions');
@@ -4741,7 +5522,7 @@ describe('health gates workflow contract', () => {
         const shrunkMatrix = cloneWorkflows('shrunk unit shard matrix');
         recordAt(recordAt(jobAt(shrunkMatrix.validation, 'unit'), 'strategy'), 'matrix').shard = [1, 2, 3];
         expect(() => assertShardMatrices(shrunkMatrix)).toThrow(
-            'validation.yml job unit must shard across exactly 1, 2, 3, 4'
+            'validation.yml job unit must shard across exactly 1, 2, 3, 4, 5, 6'
         );
 
         // Mutation-kill: a job-level permissions block widens one leg's token
@@ -4961,7 +5742,7 @@ describe('health gates workflow contract', () => {
             const candidate = loadWorkflow(file).parsed;
             callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
         }
-        expect(callers).toBe(30);
+        expect(callers).toBe(31);
 
         const oldBootstrap = structuredClone(validationWorkflow);
         stepNamed(jobAt(oldBootstrap, 'lint'), PNPM_SETUP_STEP).uses =
@@ -5121,7 +5902,7 @@ describe('health gates workflow contract', () => {
         );
     });
 
-    it('seeds complete Cargo dependencies on main and consumes only exact Linux and macOS hits offline', () => {
+    it('seeds complete Cargo dependencies on main and consumes only exact Linux, macOS and Windows hits offline', () => {
         const seed = loadWorkflow('cargo-dependency-seed.yml').parsed;
         expect(() => assertCargoDependencySeed(seed, validationWorkflow)).not.toThrow();
 
@@ -5173,6 +5954,31 @@ describe('health gates workflow contract', () => {
             'env'
         ).CARGO_NET_OFFLINE = 'false';
         expect(() => assertCargoDependencySeed(seed, onlineLinuxNative)).toThrow();
+
+        const sharedWindowsCrateKey = asRecord(structuredClone(validationWorkflow), 'shared Windows native crate key');
+        recordAt(
+            stepNamed(jobAt(sharedWindowsCrateKey, 'native-windows-crate'), 'Cache Cargo dependencies'),
+            'with'
+        ).key = CARGO_DEPENDENCY_KEY;
+        expect(() => assertCargoDependencySeed(seed, sharedWindowsCrateKey)).toThrow();
+
+        const unseededWindowsCrate = asRecord(structuredClone(seed), 'unseeded Windows native crate leg');
+        delete recordAt(unseededWindowsCrate, 'jobs')['native-windows-crate'];
+        expect(() => assertCargoDependencySeed(unseededWindowsCrate, validationWorkflow)).toThrow();
+
+        const missingWindowsCrateTest = asRecord(
+            structuredClone(validationWorkflow),
+            'missing Windows native crate test'
+        );
+        removeStepNamed(jobAt(missingWindowsCrateTest, 'native-windows-crate'), 'Test the native crate');
+        expect(() => assertCargoDependencySeed(seed, missingWindowsCrateTest)).toThrow();
+
+        const onlineWindowsCrate = asRecord(structuredClone(validationWorkflow), 'online Windows native crate lint');
+        recordAt(
+            stepNamed(jobAt(onlineWindowsCrate, 'native-windows-crate'), 'Lint the native crate'),
+            'env'
+        ).CARGO_NET_OFFLINE = 'false';
+        expect(() => assertCargoDependencySeed(seed, onlineWindowsCrate)).toThrow();
 
         const unsafeTrigger = asRecord(structuredClone(seed), 'unsafe trigger');
         recordAt(unsafeTrigger, 'on').workflow_dispatch = {};
@@ -5282,7 +6088,7 @@ describe('health gates workflow contract', () => {
         const phase = file === 'validation.yml' ? 'coverage-shard' : 'shard';
         expect(stringAt(shard, 'run')).toBe(
             `node scripts/runIsolatedUnitShard.ts ${phase} ` +
-                '--context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/4'
+                '--context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6'
         );
         for (const step of [prepare, install, shard]) {
             expect(step.if).toBeUndefined();
@@ -5899,6 +6705,7 @@ exec "$NODE_BINARY" --input-type=module -e '
             'native-macos',
             'native-windows',
             'native-linux',
+            'native-windows-crate',
             'native-parity',
         ];
         for (const job of broadJobs) {

@@ -137,6 +137,12 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    run its subject on import or read refs, history or remotes its CI job never fetches (grep `origin/`,
    `HEAD~`, `merge-base` against each collecting job's checkout depth). Isolate inherited
    configuration and run under both CI values.
+   #7778 added real compaction to the external directory replacement spec after #7633 made the undo
+   witness port require registration. The earlier compare-and-swap review missed the fixture dependency.
+   `Validation / Unit suite 1/4` caught it on the combined tree (#7812). Run
+   `prepareExternalProjectDocument.spec.ts` alone on the resulting tree. Keep compaction, IndexedDB and
+   branch-state assertions real. Remove the fixture's stamp double and require the spec to fail at
+   `sessionUndoWitnessStampPort.stamp()`.
    (#5899, #4390, #5646, #5852, #4292, #4057, #4854, #3513, #4356, #5917, #2)
 
 4. **One terminal observation hides an interleaving window or a repeated call.**

@@ -10,6 +10,7 @@ const { MockAudioWorkletNode } = await vi.hoisted(async () => {
     return { MockAudioWorkletNode };
 });
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPreflightState';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -35,6 +36,7 @@ import {
     redo,
 } from '#/modules/Command/useCases';
 import {
+    agentProjectInspectionPort,
     captureProjectIdentity,
     captureProjectRevision,
     inspectAgentProjectDivergence,
@@ -65,6 +67,15 @@ import {
     resetAiWorkflowCommandCheckpointRuntime,
 } from './aiWorkflowCommandCheckpointRuntime';
 import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
+
+// The divergence classifier answers an ambiguous divergence when its project inspection fails.
+function failProjectInspection(): never {
+    throw new Error('Project inspection is unavailable.');
+}
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -488,6 +499,7 @@ describe('confirmed compound bus actions', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         commandBatchPreflightPort.setProvider(captureCommandBatchPreflightState);
+        agentProjectInspectionPort.setProvider(failProjectInspection);
         commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
         configureCollaborationAssetOwner({
             captureOwnerId: () => 'project:confirmed-compound-bus',

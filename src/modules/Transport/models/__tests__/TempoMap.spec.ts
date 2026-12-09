@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
     beatToSamples,
     createTempoChange,
+    getConstantTempoInRange,
     getGoverningTempoChange,
     getTempoAtBeat,
     samplesToBeat,
@@ -10,6 +11,31 @@ import {
     splitRangeAtTempoChanges,
     type TempoChange,
 } from '../TempoMap';
+
+describe('getConstantTempoInRange', () => {
+    it('admits equal-tempo rows and excludes a step on the closing beat', () => {
+        const map = [createTempoChange(1, 100, 'linear'), createTempoChange(3, 100), createTempoChange(6, 130)];
+        expect(getConstantTempoInRange(map, 0, 6, 120)).toBe(100);
+        expect(getConstantTempoInRange(map, 6, 9, 120)).toBe(130);
+    });
+
+    it('declines a temporary step even when the endpoints have the same tempo', () => {
+        const map = [createTempoChange(0, 100), createTempoChange(3, 130), createTempoChange(4, 100)];
+        expect(getConstantTempoInRange(map, 2, 6, 120)).toBeNull();
+    });
+
+    it('declines the part of a ramp that lies within the range, even when its target lies beyond the range', () => {
+        const map = [createTempoChange(1, 100, 'linear'), createTempoChange(12, 130)];
+        expect(getConstantTempoInRange(map, 3, 6, 120)).toBeNull();
+        expect(getConstantTempoInRange(map, 0, 1, 120)).toBe(100);
+    });
+
+    it('reads the first row at a shared arrival beat as the ramp target', () => {
+        const map = [createTempoChange(0, 100, 'linear'), createTempoChange(6, 130), createTempoChange(6, 100)];
+        expect(getConstantTempoInRange(map, 0, 6, 120)).toBeNull();
+        expect(getConstantTempoInRange(map, 6, 12, 120)).toBe(100);
+    });
+});
 
 describe('getGoverningTempoChange', () => {
     const beatZeroMap: TempoChange[] = [

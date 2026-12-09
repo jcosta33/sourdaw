@@ -31,7 +31,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         writeNativeBuiltinParameters: vi.fn(),
         applyNoteExpression: vi.fn(),
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         audioEngine: {
             context: {
                 currentTime: 2,

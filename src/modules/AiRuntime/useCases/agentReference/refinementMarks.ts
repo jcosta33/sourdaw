@@ -12,10 +12,33 @@ const SIGN_MARK = /(?:\b(minus|plus)\s+|([\p{Pd}−])\s*)$/iu;
  * out or negate what it marks. The glyph a masked object name is written in is no such mark.
  */
 const UNREAD_MARK = /[\p{S}\p{P}\p{M}]/u;
+const CLAUSE_BODY_CHARACTER = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
+
+/**
+ * Sentence-ending marks a clause closes on ("make it 2 dB!", "make it 2 dB?"). They state no sign or
+ * direction, and the splitter does not cut at them, so only a run at the very end of the clause is
+ * punctuation of the request: one with text after it ("make it 2 dB! forget that") stays an unread mark.
+ */
+const CLOSING_MARKS = /\s*[!?]+\s*$/u;
 
 /** The sign a figure's preceding text closes on, as `SIGN_MARK` reads it, or `null` for none. */
 function readSignBefore(before: string): RegExpExecArray | null {
     return SIGN_MARK.exec(before);
+}
+
+function scanUnreadMark(composedText: string): string | null {
+    return (
+        Array.from(composedText).find(
+            (character) => character !== PROJECT_REFERENCE_MASK_GLYPH && UNREAD_MARK.test(character)
+        ) ?? null
+    );
+}
+
+function stripClosingMarksWhenClauseHasBody(composedText: string): string {
+    if (CLAUSE_BODY_CHARACTER.test(composedText)) {
+        return composedText.replace(CLOSING_MARKS, '');
+    }
+    return composedText;
 }
 
 /**
@@ -27,11 +50,7 @@ function readSignBefore(before: string): RegExpExecArray | null {
  * letter ("Cafe\u0301") reads as the one letter it composes, and only a mark composing none is unread.
  */
 function findUnreadMark(text: string): string | null {
-    return (
-        Array.from(text.normalize('NFC')).find(
-            (character) => character !== PROJECT_REFERENCE_MASK_GLYPH && UNREAD_MARK.test(character)
-        ) ?? null
-    );
+    return scanUnreadMark(text.normalize('NFC').replace(CLOSING_MARKS, ''));
 }
 
 /** A quotation of object names alone ("the "Bass" track"), read as the names it quotes. */
@@ -69,15 +88,16 @@ function readFigureSpans(masked: string): Array<readonly [number, number]> {
  * at its commas, semicolons and full stops.
  */
 function findClauseUnreadMark(masked: string): string | null {
+    const composed = stripClosingMarksWhenClauseHasBody(masked.normalize('NFC'));
     const unquoted = blankSpans(
-        masked,
-        Array.from(masked.matchAll(QUOTED_NAMES), (match) => [match.index, match.index + match[0].length])
+        composed,
+        Array.from(composed.matchAll(QUOTED_NAMES), (match) => [match.index, match.index + match[0].length])
     );
     const read = blankSpans(unquoted, [
         ...readFigureSpans(unquoted),
         ...Array.from(unquoted.matchAll(WORD_APOSTROPHE), (match) => [match.index, match.index + 1] as const),
     ]);
-    return findUnreadMark(read);
+    return scanUnreadMark(read);
 }
 
 /**

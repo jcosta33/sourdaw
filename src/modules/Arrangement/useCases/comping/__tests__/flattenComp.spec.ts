@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { logger } from '#/infra/logger/appLogger';
 import { type AutomationLane, automationStore } from '#/modules/Automation/stores';
 import { undoStore } from '#/modules/Command/stores';
@@ -150,6 +151,7 @@ describe('flattenComp', () => {
     });
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         vi.spyOn(clipGlueState, 'restoreClipGlueState');
         clearUndoHistory();

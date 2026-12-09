@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -39,7 +40,8 @@ vi.mock('#/infra/logger/appLogger', () => ({
 
 // The offline render is gated per call so a test can move project state
 // between the loop's bounces; the engine graph itself is not under test here.
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     cacheAudioBuffer: mocks.cacheAudioBuffer,
 }));
 
@@ -107,6 +109,7 @@ describe('handleConsolidateAllTracks storage transaction (issue #2544)', () => {
     let trackMutations: string[];
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         clearHandlerRegistry();
         registerHandlerMap({ consolidateAllTracks: handleConsolidateAllTracks });

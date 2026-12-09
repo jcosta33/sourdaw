@@ -1,6 +1,7 @@
 import { getChanges } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
@@ -85,7 +86,10 @@ describe('presetMorph', () => {
 });
 
 describe('morph frame writes through Command', () => {
-    beforeEach(() => harness.setup());
+    beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
+        await harness.setup();
+    });
     afterEach(() => harness.teardown());
 
     it('updates the panel immediately and forwards every renamed DSP parameter after the project commit', async () => {

@@ -4,6 +4,7 @@ import { configureAutomergeStoragePort, createAutomergeStorage } from '#/infra/s
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type VersionedCommandBatchEnvelope } from '../../models/VersionedCommandBatchEnvelope';
 import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
@@ -46,14 +47,14 @@ function expectNonAppliedReceipt(
 }
 
 describe('command batch preflight', () => {
-    beforeEach(registerInMemoryCommandBatchIdempotency);
+    beforeEach(() => {
+        registerInMemoryCommandBatchIdempotency();
+        fillCommandRegisteredPorts();
+    });
 
     afterEach(() => {
         clearHandlerRegistry();
         configureAutomergeStoragePort(null);
-        commandDeviceVersionsPort.setDeviceTypeResolver(null);
-        commandDeviceVersionsPort.setResolver(null);
-        commandProjectRevisionPort.setProvider(null);
         vi.unstubAllGlobals();
     });
 

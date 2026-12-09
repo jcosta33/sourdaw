@@ -3,6 +3,7 @@ import { type ReactElement, useRef, useState } from 'react';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -16,6 +17,10 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 
 import { ROW_HEIGHT } from '../../helpers/pianoRollConstants';
 import { usePianoRollInteractions } from '../usePianoRollInteractions';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * Default Velocity preference for every creation spec here, set on the real

@@ -1,6 +1,7 @@
 import { change, from } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -36,6 +37,7 @@ describe('setYeastGrooveTemplate', () => {
     let releaseCommand: () => void;
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         document = from<Record<string, unknown>>({});
         commandGate = Promise.resolve();

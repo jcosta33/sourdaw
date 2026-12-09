@@ -150,6 +150,7 @@ type BlackHoleInputOptions = {
     device: string;
     allowHiddenDefault?: boolean;
     grandBouleAudition?: true;
+    captureLatency?: number;
 };
 
 /** Runs in the packaged app renderer. The caller verifies the OS input before the request. */
@@ -157,6 +158,7 @@ export async function openBlackHoleMedia({
     device,
     allowHiddenDefault = false,
     grandBouleAudition,
+    captureLatency,
 }: BlackHoleInputOptions) {
     const runtimeNavigator: { mediaDevices?: MediaDevices } = navigator;
     const media = runtimeNavigator.mediaDevices;
@@ -198,16 +200,26 @@ export async function openBlackHoleMedia({
             alias.label === label
         );
     }
+    async function openSilentAuditionContext(): Promise<AudioContext> {
+        // The comparison needs a worklet clock without opening a hardware output stream.
+        const options = { latencyHint: 0.04, sinkId: { type: 'none' } } as const;
+        const context = new AudioContext(options);
+        const sink = 'sinkId' in context ? context.sinkId : undefined;
+        if (!sink || typeof sink !== 'object' || !('type' in sink) || sink.type !== 'none') {
+            await context.close();
+            throw new Error('Silent sink not selected');
+        }
+        return context;
+    }
     const deviceId = selectDeviceId(await listInputs());
-    const stream = await media.getUserMedia({
-        audio: {
-            deviceId: { exact: deviceId },
-            echoCancellation: { exact: false },
-            noiseSuppression: { exact: false },
-            autoGainControl: { exact: false },
-        },
-        video: false,
-    });
+    const rawAudio = {
+        deviceId: { exact: deviceId },
+        echoCancellation: { exact: false },
+        noiseSuppression: { exact: false },
+        autoGainControl: { exact: false },
+    };
+    const audio = captureLatency === undefined ? rawAudio : { ...rawAudio, latency: { ideal: captureLatency } };
+    const stream = await media.getUserMedia({ audio, video: false });
     try {
         const [track, ...extra] = stream.getAudioTracks();
         const settings = track?.getSettings();
@@ -230,12 +242,11 @@ export async function openBlackHoleMedia({
         }
         let context: AudioContext;
         try {
-            // Chromium sizes its media FIFO from the render buffer. This hint kept both
-            // audition gesture windows usable during a controlled receiver stall.
-            if (grandBouleAudition) {
-                context = new AudioContext({ latencyHint: 0.04 });
+            // A 40 ms render hint kept Chromium's media FIFO usable during a controlled receiver stall.
+            if (grandBouleAudition && captureLatency !== undefined) {
+                context = await openSilentAuditionContext();
             } else {
-                context = new AudioContext();
+                context = grandBouleAudition ? new AudioContext({ latencyHint: 0.04 }) : new AudioContext();
             }
         } catch (error) {
             throw new Error('capture-context-creation-failed', { cause: error });
@@ -253,8 +264,16 @@ export function captureBlackHole(page: Pick<Page, 'evaluateHandle'>, allowHidden
     return captureBlackHoleInput(page, { device: BLACKHOLE_INPUT, allowHiddenDefault });
 }
 
-export function captureGrandBouleBlackHole(page: Pick<Page, 'evaluateHandle'>, allowHiddenDefault = false) {
-    return captureBlackHoleInput(page, { device: BLACKHOLE_INPUT, allowHiddenDefault, grandBouleAudition: true });
+export function captureGrandBouleBlackHole(
+    page: Pick<Page, 'evaluateHandle'>,
+    allowHiddenDefault = false,
+    captureLatency?: number
+) {
+    const options: BlackHoleInputOptions = { device: BLACKHOLE_INPUT, allowHiddenDefault, grandBouleAudition: true };
+    if (captureLatency !== undefined) {
+        options.captureLatency = captureLatency;
+    }
+    return captureBlackHoleInput(page, options);
 }
 
 /** Isolated receive-only graph. It never connects to any audible destination. */

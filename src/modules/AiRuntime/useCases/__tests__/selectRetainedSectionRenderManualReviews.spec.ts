@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { type RenderProjectSectionJobSnapshot } from '#/modules/AudioRendering/events';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -183,6 +184,7 @@ function getFirstParsedJob(parsed: ReturnType<typeof parseVersionedCommandBatchE
 
 describe('selectRetainedSectionRenderManualReviews', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         clearHandlerRegistry();
         registerHandlerMap(getAudioRenderingHandlers());
         registerHandlerMap(getTransportHandlers());

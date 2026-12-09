@@ -1,7 +1,7 @@
 //! Purpose-built VST3 classes that each put one hosting rule to the test
 //! through the real module loader.
 //!
-//! Both are combined classes (component, audio processor and edit controller
+//! The probes are combined classes (component, audio processor and edit controller
 //! in one object) that copy their main input to their main output channel by
 //! channel and keep a log of the lifecycle calls a host makes on them, which
 //! their state chunk carries back out:
@@ -16,9 +16,13 @@
 //!   (`kReloadComponent`). Its output gain, `Level`, is held by the processor
 //!   alone, so the output shows which writes reached `process`.
 //!
+//! * **Detector** has a stereo programme and two mono auxiliary inputs.
+//!   Each key contributes to a different output channel at a different gain.
+//!
 //! Like the rest of the crate, test-only.
 
 use crate::vst3_front::{write_chunk, write_tchar};
+use std::cell::Cell;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -44,12 +48,14 @@ pub const VST3_RECONFIGURING_CLASS_ID: TUID =
 /// The class id of the same reconfiguring class, listed as an instrument.
 pub const VST3_RECONFIGURING_INSTRUMENT_CLASS_ID: TUID =
     uid(0x5D0A_F0E5, 0x4A7C_4F1B, 0x9C3E_2B61, 0x7E0D_F4B3);
+pub const VST3_DETECTOR_CLASS_ID: TUID = uid(0x5D0A_F0E5, 0x4A7C_4F1B, 0x9C3E_2B61, 0x7E0D_F4B5);
+const DETECTOR_CLASS_NAME: &str = "Sourdaw Harness Fx Two Detectors";
 const MONO_COPY_CLASS_NAME: &str = "Sourdaw Harness Fx Mono Copy";
 const RECONFIGURING_CLASS_NAME: &str = "Sourdaw Harness Fx Reconfiguring";
 const RECONFIGURING_INSTRUMENT_CLASS_NAME: &str = "Sourdaw Harness Fx Reconfiguring Instrument";
 
 /// How many classes this module adds to the factory's list.
-pub(crate) const PROBE_CLASSES: int32 = 4;
+pub(crate) const PROBE_CLASSES: int32 = 5;
 
 /// Writing this above one half widens the output to stereo and asks for
 /// `kIoChanged`.
@@ -69,6 +75,8 @@ pub const RESTART_FOREVER_PARAM_ID: ParamID = 14;
 /// The output gain, held by the processor: it changes only through the
 /// parameter changes a `process` call carries, starting at unity.
 pub const LEVEL_PARAM_ID: ParamID = 15;
+/// Make the detector fixture refuse auxiliary activation.
+pub const REFUSE_DETECTOR_PARAM_ID: ParamID = 16;
 const TRIGGER_PARAMS: [ParamID; 5] = [
     WIDEN_OUTPUT_PARAM_ID,
     SURROUND_OUTPUT_PARAM_ID,
@@ -83,6 +91,9 @@ pub const LOG_ACTIVATE: u8 = b'a';
 pub const LOG_BUS_INFO: u8 = b'i';
 pub const LOG_BUS_ARRANGEMENTS: u8 = b'r';
 pub const LOG_SETUP_PROCESSING: u8 = b's';
+pub const LOG_DETECTOR_ARRANGEMENT_READ: u8 = b'g';
+pub const LOG_DETECTOR_A_ACTIVATE: u8 = b'x';
+pub const LOG_DETECTOR_B_ACTIVATE: u8 = b'y';
 
 const SURROUND_CHANNELS: usize = 6;
 
@@ -99,6 +110,7 @@ pub(crate) fn class_at(index: int32) -> Option<(TUID, &'static str)> {
             crate::vst3_emitter::VST3_EMITTER_CLASS_ID,
             crate::vst3_emitter::EMITTER_CLASS_NAME,
         )),
+        4 => Some((VST3_DETECTOR_CLASS_ID, DETECTOR_CLASS_NAME)),
         _ => None,
     }
 }
@@ -113,7 +125,10 @@ pub(crate) fn create(class_id: &TUID) -> Option<ComPtr<FUnknown>> {
     if *class_id == crate::vst3_emitter::VST3_EMITTER_CLASS_ID {
         return crate::vst3_emitter::create();
     }
-    let (inputs, outputs) = if *class_id == VST3_MONO_COPY_CLASS_ID {
+    let detector = *class_id == VST3_DETECTOR_CLASS_ID;
+    let (inputs, outputs) = if detector {
+        (2, 2)
+    } else if *class_id == VST3_MONO_COPY_CLASS_ID {
         (1, 1)
     } else if *class_id == VST3_RECONFIGURING_CLASS_ID
         || *class_id == VST3_RECONFIGURING_INSTRUMENT_CLASS_ID
@@ -122,10 +137,30 @@ pub(crate) fn create(class_id: &TUID) -> Option<ComPtr<FUnknown>> {
     } else {
         return None;
     };
-    ComWrapper::new(Probe::new(inputs, outputs)).to_com_ptr::<FUnknown>()
+    ComWrapper::new(Probe::new(inputs, outputs, detector)).to_com_ptr::<FUnknown>()
+}
+
+thread_local! {
+    // The fixture is a dlopened cdylib. A const marker with no destructor
+    // distinguishes threads without scheduling cleanup after the module unloads.
+    static THREAD_MARKER: Cell<u8> = const { Cell::new(0) };
+}
+
+fn current_thread_marker() -> usize {
+    THREAD_MARKER.with(|marker| ptr::from_ref(marker).addr())
+}
+
+struct DetectorProbe {
+    ui_thread: usize,
+    active_buses: AtomicUsize,
+    component_active: AtomicBool,
+    setup_complete: AtomicBool,
+    ambiguous: AtomicBool,
+    refuse: AtomicBool,
 }
 
 struct Probe {
+    detector: Option<DetectorProbe>,
     /// Main input channels the class declares and runs.
     inputs: usize,
     /// Main output channels the class declares and runs.
@@ -149,8 +184,16 @@ impl Class for Probe {
 }
 
 impl Probe {
-    fn new(inputs: usize, outputs: usize) -> Self {
+    fn new(inputs: usize, outputs: usize, detector: bool) -> Self {
         Self {
+            detector: detector.then(|| DetectorProbe {
+                ui_thread: current_thread_marker(),
+                active_buses: AtomicUsize::new(0),
+                component_active: AtomicBool::new(false),
+                setup_complete: AtomicBool::new(false),
+                ambiguous: AtomicBool::new(false),
+                refuse: AtomicBool::new(false),
+            }),
             inputs,
             outputs: AtomicUsize::new(outputs),
             surround: AtomicBool::new(false),
@@ -171,6 +214,20 @@ impl Probe {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(call);
+    }
+
+    fn detector_on_wrong_thread(&self) -> bool {
+        self.detector
+            .as_ref()
+            .is_some_and(|detector| detector.ui_thread != current_thread_marker())
+    }
+
+    fn audio_bus_count(&self, direction: BusDirection) -> int32 {
+        if self.detector.is_some() && direction == BusDirections_::kInput as BusDirection {
+            3
+        } else {
+            1
+        }
     }
 
     fn output_channels(&self) -> usize {
@@ -194,6 +251,9 @@ impl Probe {
     fn trigger(&self, id: ParamID) {
         let flag = match id {
             WIDEN_OUTPUT_PARAM_ID => {
+                if let Some(detector) = &self.detector {
+                    detector.ambiguous.store(true, Ordering::Relaxed);
+                }
                 self.outputs.store(2, Ordering::Relaxed);
                 RestartFlags_::kIoChanged
             }
@@ -217,6 +277,12 @@ impl Probe {
     /// Undo the reconfiguration `id` names when its value falls back below
     /// one half, and ask for the restart that needs.
     fn release(&self, id: ParamID) {
+        if id == WIDEN_OUTPUT_PARAM_ID {
+            if let Some(detector) = &self.detector {
+                detector.ambiguous.store(false, Ordering::Relaxed);
+                self.ask_for_restart(RestartFlags_::kIoChanged);
+            }
+        }
         if id == SURROUND_OUTPUT_PARAM_ID {
             self.surround.store(false, Ordering::Relaxed);
             self.ask_for_restart(RestartFlags_::kIoChanged);
@@ -271,7 +337,10 @@ impl Probe {
             .extra_parameter
             .load(Ordering::Relaxed)
             .then_some(ADDED_PARAM_ID);
-        TRIGGER_PARAMS.into_iter().chain(extra)
+        TRIGGER_PARAMS
+            .into_iter()
+            .chain(extra)
+            .chain(self.detector.as_ref().map(|_| REFUSE_DETECTOR_PARAM_ID))
     }
 
     fn trigger_slot(id: ParamID) -> Option<usize> {
@@ -318,7 +387,7 @@ impl IComponentTrait for Probe {
 
     unsafe fn getBusCount(&self, media: MediaType, direction: BusDirection) -> int32 {
         if is_audio(media) && is_direction(direction) {
-            1
+            self.audio_bus_count(direction)
         } else {
             0
         }
@@ -331,7 +400,12 @@ impl IComponentTrait for Probe {
         index: int32,
         bus: *mut BusInfo,
     ) -> tresult {
-        if !is_audio(media) || !is_direction(direction) || index != 0 || bus.is_null() {
+        if !is_audio(media)
+            || !is_direction(direction)
+            || !(0..self.audio_bus_count(direction)).contains(&index)
+            || bus.is_null()
+            || self.detector_on_wrong_thread()
+        {
             return kInvalidArgument;
         }
         self.record(LOG_BUS_INFO);
@@ -339,6 +413,21 @@ impl IComponentTrait for Probe {
         let bus = unsafe { &mut *bus };
         bus.mediaType = media;
         bus.direction = direction;
+        if index != 0 {
+            let Some(detector) = &self.detector else {
+                return kInvalidArgument;
+            };
+            bus.channelCount = 1;
+            let name = if index == 1 || detector.ambiguous.load(Ordering::Relaxed) {
+                "Key A"
+            } else {
+                "Key B"
+            };
+            write_tchar(&mut bus.name, name);
+            bus.busType = BusTypes_::kAux as int32;
+            bus.flags = 0;
+            return kResultOk;
+        }
         bus.channelCount = self.channels(direction) as int32;
         write_tchar(&mut bus.name, "Main");
         bus.busType = BusTypes_::kMain as int32;
@@ -356,15 +445,54 @@ impl IComponentTrait for Probe {
 
     unsafe fn activateBus(
         &self,
-        _media: MediaType,
-        _direction: BusDirection,
-        _index: int32,
-        _state: TBool,
+        media: MediaType,
+        direction: BusDirection,
+        index: int32,
+        state: TBool,
     ) -> tresult {
+        let Some(detector) = &self.detector else {
+            return kResultOk;
+        };
+        if self.detector_on_wrong_thread() || detector.component_active.load(Ordering::Relaxed) {
+            return kResultFalse;
+        }
+        if !is_audio(media) || direction != BusDirections_::kInput as BusDirection || index == 0 {
+            return kResultOk;
+        }
+        if !(1..=2).contains(&index) {
+            return kInvalidArgument;
+        }
+        if state == 0 {
+            detector
+                .active_buses
+                .fetch_and(!(1 << index), Ordering::Relaxed);
+            return kResultOk;
+        }
+        self.record(if index == 1 {
+            LOG_DETECTOR_A_ACTIVATE
+        } else {
+            LOG_DETECTOR_B_ACTIVATE
+        });
+        if !detector.setup_complete.load(Ordering::Relaxed)
+            || detector.refuse.load(Ordering::Relaxed)
+        {
+            return kResultFalse;
+        }
+        detector
+            .active_buses
+            .fetch_or(1 << index, Ordering::Relaxed);
         kResultOk
     }
 
     unsafe fn setActive(&self, state: TBool) -> tresult {
+        if self.detector_on_wrong_thread() {
+            return kResultFalse;
+        }
+        if let Some(detector) = &self.detector {
+            detector
+                .component_active
+                .store(state != 0, Ordering::Relaxed);
+        }
         self.record(if state != 0 {
             LOG_ACTIVATE
         } else {
@@ -403,10 +531,21 @@ impl IAudioProcessorTrait for Probe {
         num_outs: int32,
     ) -> tresult {
         self.record(LOG_BUS_ARRANGEMENTS);
-        if num_ins != 1 || num_outs != 1 || inputs.is_null() || outputs.is_null() {
+        if num_ins != self.audio_bus_count(BusDirections_::kInput as BusDirection)
+            || num_outs != 1
+            || inputs.is_null()
+            || outputs.is_null()
+            || self.detector_on_wrong_thread()
+        {
             return kResultFalse;
         }
-        // SAFETY: the input array holds the one arrangement its count declares.
+        if self.detector.is_some() {
+            // SAFETY: three input rows were validated above for the detector.
+            if unsafe { std::slice::from_raw_parts(inputs, 3) }[1..] != [SpeakerArr::kMono; 2] {
+                return kResultFalse;
+            }
+        }
+        // SAFETY: the input array holds at least one arrangement.
         let input = unsafe { *inputs };
         // SAFETY: the output array holds the one arrangement its count declares.
         let output = unsafe { *outputs };
@@ -424,11 +563,24 @@ impl IAudioProcessorTrait for Probe {
         index: int32,
         arrangement: *mut SpeakerArrangement,
     ) -> tresult {
-        if !is_direction(direction) || index != 0 || arrangement.is_null() {
+        if !is_direction(direction)
+            || !(0..self.audio_bus_count(direction)).contains(&index)
+            || arrangement.is_null()
+            || self.detector_on_wrong_thread()
+        {
             return kInvalidArgument;
         }
+        if self.detector.is_some() {
+            self.record(LOG_DETECTOR_ARRANGEMENT_READ);
+        }
         // SAFETY: `arrangement` is a valid out parameter.
-        unsafe { *arrangement = arrangement_of(self.channels(direction)) };
+        unsafe {
+            *arrangement = if index == 0 {
+                arrangement_of(self.channels(direction))
+            } else {
+                SpeakerArr::kMono
+            };
+        }
         kResultOk
     }
 
@@ -445,10 +597,13 @@ impl IAudioProcessorTrait for Probe {
     }
 
     unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
-        if setup.is_null() {
+        if setup.is_null() || self.detector_on_wrong_thread() {
             return kInvalidArgument;
         }
         self.record(LOG_SETUP_PROCESSING);
+        if let Some(detector) = &self.detector {
+            detector.setup_complete.store(true, Ordering::Relaxed);
+        }
         kResultOk
     }
 
@@ -528,6 +683,20 @@ impl IAudioProcessorTrait for Probe {
             for (out, sample) in target.iter_mut().zip(source) {
                 *out = sample * level;
             }
+            if let Some(detector) = &self.detector {
+                let row = channel + 1;
+                // SAFETY: the current call's ProcessData and arrays remain live.
+                match unsafe { detector_samples(data, row, detector) } {
+                    Ok(Some(samples)) => {
+                        let tag = if row == 1 { 2.0 } else { 4.0 };
+                        for (out, sample) in target.iter_mut().zip(samples) {
+                            *out += sample * tag;
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => return error,
+                }
+            }
         }
         kResultOk
     }
@@ -535,6 +704,47 @@ impl IAudioProcessorTrait for Probe {
     unsafe fn getTailSamples(&self) -> uint32 {
         0
     }
+}
+
+/// Read even a silent bus when it is active, to check that the host supplies
+/// usable zero samples. An inactive bus may supply no channel pointers.
+///
+/// # Safety
+/// The input arrays and their declared sample storage belong to the current
+/// live process call.
+unsafe fn detector_samples<'a>(
+    data: &'a ProcessData,
+    row: usize,
+    detector: &DetectorProbe,
+) -> Result<Option<&'a [f32]>, tresult> {
+    if data.numInputs != 3 || data.inputs.is_null() {
+        return Err(kResultFalse);
+    }
+    // SAFETY: the non-null input pointer covers the three rows declared above.
+    let inputs = unsafe { std::slice::from_raw_parts(data.inputs, 3) };
+    let bus = inputs.get(row).ok_or(kResultFalse)?;
+    if bus.numChannels != 1 {
+        return Err(kResultFalse);
+    }
+    // SAFETY: this class only accepts 32-bit samples.
+    let channels = unsafe { bus.__field0.channelBuffers32 };
+    let active = detector.active_buses.load(Ordering::Relaxed) & (1 << row) != 0;
+    if channels.is_null() {
+        return if active || bus.silenceFlags != 1 {
+            Err(kResultFalse)
+        } else {
+            Ok(None)
+        };
+    }
+    // SAFETY: the mono bus channel table is not null.
+    let samples = unsafe { *channels };
+    if samples.is_null() {
+        return if active { Err(kResultFalse) } else { Ok(None) };
+    }
+    // SAFETY: a non-null channel pointer covers the current block.
+    Ok(Some(unsafe {
+        std::slice::from_raw_parts(samples, data.numSamples as usize)
+    }))
 }
 
 impl IEditControllerTrait for Probe {
@@ -616,6 +826,13 @@ impl IEditControllerTrait for Probe {
 
     /// A trigger fires when its value crosses above one half.
     unsafe fn setParamNormalized(&self, id: ParamID, value: ParamValue) -> tresult {
+        if id == REFUSE_DETECTOR_PARAM_ID {
+            let Some(detector) = &self.detector else {
+                return kInvalidArgument;
+            };
+            detector.refuse.store(value > 0.5, Ordering::Relaxed);
+            return kResultOk;
+        }
         let Some(slot) = Self::trigger_slot(id) else {
             return if id == ADDED_PARAM_ID && self.extra_parameter.load(Ordering::Relaxed) {
                 kResultOk

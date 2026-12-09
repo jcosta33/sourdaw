@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -64,10 +65,13 @@ import { handleWebMidiMessage } from '../handleWebMidiMessage';
 import { midiMessageHandlerDependencies } from '../midiMessageHandlerDependencies';
 import { recordChannelEvent } from '../recordChannelEvent';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 registerDeviceEnginePorts();
 
 const TRACK_ID = 'track-recording';
-let disposeRecordingAdmission = (): void => {};
 let restorePunchHardware = (): void => {};
 
 type RecordingTerminal = (result: {
@@ -227,7 +231,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         trackStore.set({ tracks: [recordingTrack('midi')], selectedTrackId: TRACK_ID, ghostClips: [] });
         takeLaneStore.set({ lanes: [] });
         midiStore.set(structuredClone(defaultMidiStoreState));
-        disposeRecordingAdmission = setRecordingMidiAdmissionPort({
+        setRecordingMidiAdmissionPort({
             admitRecordingMidiNoteOn,
             admitRecordingMidiNoteOff,
             admitRecordingMidiExpression,
@@ -268,7 +272,6 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         midiStore.set(structuredClone(defaultMidiStoreState));
         activeNotes.clear();
         setMidiInputTrack(null);
-        disposeRecordingAdmission();
         setMpeEnabledInternal(false);
         setGestureClockSource({
             getAudioTimeSeconds: () => mocks.audioClock.currentTime,

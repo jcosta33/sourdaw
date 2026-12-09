@@ -42,6 +42,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     };
 });
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -64,6 +65,10 @@ import { readYeastRack, setActiveYeastDevice, yeastStore } from '#/modules/Yeast
 import { capturedNativePluginStateCache } from '../capturedNativePluginStateCache';
 import { captureExternalPluginStates } from '../captureExternalPluginStates';
 import { warnedExternalPluginCaptureRejections } from '../warnedExternalPluginCaptureRejections';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const TRACK_ID = 'track-capture';
 const DEVICE_ID = 'external-device';

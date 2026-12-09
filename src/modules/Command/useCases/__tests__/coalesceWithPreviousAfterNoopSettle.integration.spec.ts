@@ -30,6 +30,12 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 // Audit #4591 — the channel strip's double-click reset commits with
 // `coalesceWithPrevious` after a same-value settle that recorded nothing, so
 // the reset joins whatever same-type entry is on top of the stack. This drives

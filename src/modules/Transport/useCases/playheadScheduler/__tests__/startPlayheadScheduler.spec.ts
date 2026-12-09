@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { logger } from '#/infra/logger/appLogger';
 import { type Store } from '#/infra/store/types';
@@ -615,6 +616,7 @@ async function runSchedulerTick(worker: SchedulerWorkerHarness): Promise<void> {
 
 describe('startPlayheadScheduler', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         // Clear the relative-path mocks (resolved to shared spies) and reset
         // every holder spy individually — vi.clearAllMocks() does not reach the
         // holder-held fns behind the forwarder wrappers.
@@ -898,6 +900,24 @@ describe('startPlayheadScheduler', () => {
         expect(audioEngineMocks.scheduleAdjustmentLayers).toHaveBeenCalledTimes(1);
         expect(schedulerTimingDiagnostics.snapshot().messagesReceived).toBe(1);
         expect(schedulerTimingDiagnostics.snapshot().ticksSettled).toBe(1);
+    });
+
+    it('forwards the rolling tick clock to the ordinary audio window', async () => {
+        transportStoreState.value = playingState({ playheadPosition: 0 });
+        ctxTime.now = 10;
+        startPlayheadScheduler();
+        const worker = schedulerSession.worker;
+        if (!worker) {
+            throw new Error('Scheduler worker was not created');
+        }
+        ctxTime.now = 10 + 256 / 48000;
+        await runSchedulerTick({
+            onmessage: ({ data }) => worker.onmessage?.(new MessageEvent('message', { data })),
+        });
+        const metronomeCall = vi.mocked(scheduleMetronome).mock.calls[0]!;
+        const audioCall = vi.mocked(scheduleAudioClips).mock.calls[0]!;
+        expect(audioCall[8]?.rollingSchedulingAnchor).toBe(metronomeCall[4]);
+        expect(metronomeCall[4]).toBe(10 + 256 / 48000);
     });
 
     it('skips a tick when a prior tick is still in flight', async () => {

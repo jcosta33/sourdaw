@@ -191,6 +191,62 @@ describe('GrandBouleProcessor (real instance)', () => {
         });
     });
 
+    it('terminates permanently on dispose, outputs silence, and ignores subsequent queued messages', () => {
+        const proc = newProc();
+        const { controlInts, leftRing, rightRing, sab } = makeSab(8);
+        const syncSab = new SharedArrayBuffer(GRAND_BOULE_SYNC_INT_COUNT * Int32Array.BYTES_PER_ELEMENT);
+        leftRing.fill(0.75);
+        rightRing.fill(-0.75);
+        Atomics.store(controlInts, WRITE_HEAD_IDX, 8);
+        send(proc, sab, syncSab);
+
+        // Deliver one block so the consumer is active and synced.
+        const initialOut = [new Float32Array(4), new Float32Array(4)];
+        expect(proc.process([], [initialOut])).toBe(true);
+        const readHeadBeforeDispose = Atomics.load(controlInts, READ_HEAD_IDX);
+        const renderRequestsBeforeDispose = Atomics.load(controlInts, 2);
+
+        const savedHandler = proc.port.onmessage;
+        savedHandler?.({ data: { type: 'dispose' } });
+        expect(proc.port.onmessage).toBeNull();
+        expect(proc.port.close).toHaveBeenCalledTimes(1);
+
+        // Queued/in-flight messages delivered after dispose must neither double-close nor revive.
+        const postsBeforeReplay = proc.port.postMessage.mock.calls.length;
+        savedHandler?.({ data: { type: 'dispose' } });
+        savedHandler?.({ data: { type: 'init', sab, syncSab } });
+        expect(proc.port.close).toHaveBeenCalledTimes(1);
+        expect(proc.port.postMessage.mock.calls.length).toBe(postsBeforeReplay);
+
+        // Next render quantum outputs silence, returns false, and touches neither ring nor render request.
+        const postDisposeOut = [new Float32Array(4).fill(5), new Float32Array(4).fill(-5)];
+        const keepAlive = proc.process([], [postDisposeOut]);
+
+        expect(keepAlive).toBe(false);
+        expect(Array.from(postDisposeOut[0]!)).toEqual([0, 0, 0, 0]);
+        expect(Array.from(postDisposeOut[1]!)).toEqual([0, 0, 0, 0]);
+        expect(Atomics.load(controlInts, READ_HEAD_IDX)).toBe(readHeadBeforeDispose);
+        expect(Atomics.load(controlInts, 2)).toBe(renderRequestsBeforeDispose);
+    });
+
+    it('terminates permanently when disposed before init or on shutdown broadcast', () => {
+        const disposedEarly = newProc();
+        const { sab } = makeSab(8);
+        const savedEarlyHandler = disposedEarly.port.onmessage;
+        savedEarlyHandler?.({ data: { type: 'dispose' } });
+        savedEarlyHandler?.({ data: { type: 'init', sab } });
+        expect(disposedEarly.port.postMessage).not.toHaveBeenCalled();
+        expect(disposedEarly.process([], [[new Float32Array(4).fill(3)]])).toBe(false);
+
+        const shutDown = newProc();
+        send(shutDown, sab);
+        shutDown.port.onmessage?.({ data: { type: 'shutdown' } });
+        const out = [new Float32Array(4).fill(2), new Float32Array(4).fill(-2)];
+        expect(shutDown.process([], [out])).toBe(false);
+        expect(Array.from(out[0]!)).toEqual([0, 0, 0, 0]);
+        expect(Array.from(out[1]!)).toEqual([0, 0, 0, 0]);
+    });
+
     it('process guards: returns early when output absent, empty, or left channel absent', () => {
         const proc = newProc();
         const { sab } = makeSab(8);

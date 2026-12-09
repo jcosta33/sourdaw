@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliation';
 import { initLevainDeviceStateProjectAccess } from '#/app/initLevainDeviceStateProjectAccess';
 import { nativeSampleBankKey } from '#/app/nativeSampleBanks';
@@ -28,6 +29,7 @@ import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore, undoStore }
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
+    captureRootDocumentHeads,
     createCrdtDoc,
     getCrdtDoc,
     mutateCrdtDoc,
@@ -37,6 +39,7 @@ import {
     setupProjectionBridge,
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
+import { projectStore } from '#/modules/Project/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
@@ -48,6 +51,7 @@ import { getLevainHandlers } from '../../../useCases/getLevainHandlers';
 import { levainBridge } from '../../../useCases/levainParamBridge/levainBridge';
 import { registerLevainDevice } from '../../../useCases/levainParamBridge/registerLevainDevice';
 import { reconcileLevainDeviceStateFromProject } from '../../../useCases/reconcileLevainDeviceStateFromProject';
+import { setLevainPanelUiLevel } from '../../../useCases/setLevainPanelUiLevel';
 import { LevainPanel } from '../LevainPanel';
 
 import type { TrackStoreState } from '#/modules/Arrangement/stores';
@@ -87,6 +91,7 @@ function projectState() {
 }
 
 beforeEach(async () => {
+    fillActionDispatchRegisteredPorts();
     configureAutomergeStoragePort(null);
     setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
     const transition = runProjectLoadTransaction();
@@ -177,11 +182,12 @@ afterEach(() => {
     channel.port2.close();
 });
 
-async function mountExpertMaster() {
+async function mountOutputMaster() {
     await registerLevainDevice(deviceId, { setParam: vi.fn(), handleCc: vi.fn() }, channel.port1);
     render(<LevainPanel deviceId={deviceId} />);
-    await act(async () => screen.getByRole('button', { name: 'Expert' }).click());
-    await waitFor(() => expect(projectState()?.data.disclosureTier).toBe('expert'));
+    const before = projectState();
+    openSection('Output');
+    expect(projectState()).toEqual(before);
     const master = await screen.findByRole('slider', { name: 'Master' });
     Object.defineProperties(master, {
         setPointerCapture: { value: vi.fn() },
@@ -241,10 +247,11 @@ function holdAnimationFrames(): () => void {
     };
 }
 
-async function mountIdentityControls() {
+async function mountIdentityControls(section = 'Instruments') {
     const setParam = vi.fn();
     await registerLevainDevice(deviceId, { setParam, handleCc: vi.fn() }, channel.port1);
     render(<LevainPanel deviceId={deviceId} />);
+    openSection(section);
     setParam.mockClear();
     autoLoadLevainSamples.mockClear();
     writeNativeBuiltinParameters.mockClear();
@@ -275,8 +282,12 @@ function editIncomingDevice(edit: (device: NonNullable<ReturnType<typeof project
     });
 }
 
-async function chooseLayout(label: 'Basic' | 'Expert'): Promise<void> {
-    await act(async () => screen.getByRole('button', { name: label }).click());
+function openSection(section: string): void {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Levain section' }), { target: { value: section } });
+}
+
+async function writeLegacyTier(level: 1 | 6): Promise<void> {
+    await act(async () => setLevainPanelUiLevel(deviceId, level));
 }
 
 it('replays the mounted articulation without reloading its bank or rewinding an earlier rename', async () => {
@@ -286,6 +297,7 @@ it('replays the mounted articulation without reloading its bank or rewinding an 
     });
     const setParam = await mountIdentityControls();
     await executeAppAction({ type: 'renameTrack', payload: { trackId: 'track-2', name: 'Keep this rename' } });
+    openSection('Articulations');
     const selection = selectionButton('Staccato');
     await act(async () => fireEvent.click(selection));
 
@@ -389,10 +401,11 @@ it('reflects a simultaneous incoming bank and Master change without persisting i
 it('undoes and redoes the mounted articulation without changing a later layout or rename', async () => {
     const setParam = await mountIdentityControls();
     await executeAppAction({ type: 'renameTrack', payload: { trackId: 'track-2', name: 'Keep this rename' } });
-    await chooseLayout('Expert');
+    await writeLegacyTier(6);
+    openSection('Articulations');
     const articulation = selectionButton('Staccato');
     await act(async () => fireEvent.click(articulation));
-    await chooseLayout('Basic');
+    await writeLegacyTier(1);
     expect(projectState()?.data).toEqual({ ...saved.data, currentArticulation: 'staccato' });
     const history = undoHistoryStore.value?.past;
     expect(history?.map(({ label }) => label)).toEqual([
@@ -422,7 +435,7 @@ it('undoes the first Browse choice and keeps a layout saved afterward', async ()
     const setParam = await mountIdentityControls();
     await executeAppAction({ type: 'renameTrack', payload: { trackId: 'track-2', name: 'Keep this rename' } });
     await act(async () => fireEvent.click(selectionButton('Cellos')));
-    await chooseLayout('Expert');
+    await writeLegacyTier(6);
     await act(async () => {
         editIncomingDevice((device) => {
             device.parameterValues.vendorMix = 0.37;
@@ -461,7 +474,7 @@ it('saves an initial layout with the default bank and no authored articulation',
         delete device.deviceState;
     });
     const setParam = await mountIdentityControls();
-    await chooseLayout('Expert');
+    await writeLegacyTier(6);
 
     expect(projectState()).toEqual({ version: 1, data: { instrumentId: 'violin-1', disclosureTier: 'expert' } });
     expect(undoHistoryStore.value?.past).toEqual([]);
@@ -475,7 +488,7 @@ it.each(['owned gain', 'unsupported device state'] as const)(
     async (newer) => {
         const setParam = await mountIdentityControls();
         await act(async () => fireEvent.click(selectionButton('Flutes')));
-        await chooseLayout('Expert');
+        await writeLegacyTier(6);
         await act(async () => {
             editIncomingDevice((device) => {
                 if (newer === 'owned gain') {
@@ -523,10 +536,17 @@ it('retires a held Master drag when the instrument changes and the committed gai
     editIncomingDevice((device) => {
         device.parameterValues = { masterGain: 0.8 };
     });
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     beginMasterDrag(master);
     expect(master).toHaveAttribute('aria-valuenow', '0.48');
-    await act(async () => fireEvent.click(selectionButton('Flutes')));
+    await act(async () => {
+        editIncomingDevice((device) => {
+            device.deviceState = {
+                ...saved,
+                data: { ...saved.data, instrumentId: 'flute', currentArticulation: 'sustain' },
+            };
+        });
+    });
     expect(projectState()?.data.instrumentId).toBe('flute');
     expect(master).toHaveAttribute('aria-valuenow', '0.8');
 
@@ -537,6 +557,25 @@ it('retires a held Master drag when the instrument changes and the committed gai
     expect(projectDevice()?.parameterValues.masterGain).toBe(0.8);
     expect(updateDeviceParam).not.toHaveBeenCalled();
     expect(undoStore.value).toEqual(history);
+});
+
+it('cancels a held Master drag when the loaded mic bank changes under Output', async () => {
+    const readRuntime = installRuntimeWriteFixture();
+    const master = await mountOutputMaster();
+    beginMasterDrag(master);
+    const owner = readRuntime('track-1', deviceId)?.owner;
+    expect(owner).toEqual(expect.any(Symbol));
+    expect(readRuntime('track-1', deviceId)).toEqual({ value: 0.48, owner });
+
+    act(() => setLoadedMicPositions(deviceId, ['close']));
+    expect(master).toHaveAttribute('aria-valuenow', '0.8');
+    expect(readRuntime('track-1', deviceId)).toEqual({ value: 0.8, owner: undefined });
+
+    fireEvent.pointerMove(master, { pointerId: 1, clientY: 145 });
+    await act(async () => fireEvent.pointerUp(master, { pointerId: 1 }));
+    expect(projectDevice()?.parameterValues).toEqual({});
+    expect(undoStore.value?.past).toEqual([]);
+    expect(updateDeviceParam).toHaveBeenCalledTimes(2);
 });
 
 it('keeps refused Browse from changing the frozen device, history or runtime', async () => {
@@ -609,6 +648,7 @@ it.each([
             currentArticulation: 'sustain',
         });
 
+        openSection(label === 'Staccato' ? 'Articulations' : 'Instruments');
         await act(async () => fireEvent.click(selectionButton(label)));
         const changed = { version: 1, data: { ...original.data, instrumentId, currentArticulation: articulation } };
         expect(projectState()).toEqual(changed);
@@ -733,7 +773,7 @@ it('keeps a new Browse bank and its loaded mic positions after the previous bank
 
 it('previews Desk Master across animation frames and commits one replayable canonical scalar on release', async () => {
     const releaseFrame = holdAnimationFrames();
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     await act(async () => {
         await executeAppAction({ type: 'renameTrack', payload: { trackId: 'track-2', name: 'Name before drag' } });
     });
@@ -784,7 +824,7 @@ it('previews Desk Master across animation frames and commits one replayable cano
 
 it('lets an existing queued Master edit and mic edit settle when Desk Master is pressed', async () => {
     const releaseFrame = holdAnimationFrames();
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     act(() => {
         levainBridge().setLevainParamWithAudio(deviceId, 'masterGain', 0.62);
         levainBridge().sendMicParamToEngine(deviceId, 0, 'volume', 0.33);
@@ -804,7 +844,7 @@ it('lets an existing queued Master edit and mic edit settle when Desk Master is 
 });
 
 it('retires an old drag after a different committed Master value arrives', async () => {
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     beginMasterDrag(master);
     expect(master).toHaveAttribute('aria-valuenow', '0.48');
     await act(async () => {
@@ -847,7 +887,7 @@ it.each<{ caseName: string; legacy: Record<string, number>; effectiveValue: numb
         })),
     });
     flushAutomergeStorageWrites();
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     expect(master).toHaveAttribute('aria-valuenow', '0.42');
 
     await act(async () => fireEvent.keyDown(master, { key: 'ArrowUp' }));
@@ -886,7 +926,7 @@ it.each<{ caseName: string; legacy: Record<string, number>; effectiveValue: numb
 });
 
 it('invalidates the held gesture when its owner freezes', async () => {
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     beginMasterDrag(master);
     expect(master).toHaveAttribute('aria-valuenow', '0.48');
     const historyBefore = undoStore.value?.past;
@@ -916,9 +956,9 @@ it('invalidates the held gesture when its owner freezes', async () => {
     );
 });
 
-it('restores its addressed runtime write when the held Master unmounts', async () => {
+it.each(['closing the editor', 'leaving Output'])('restores a held Master write when %s', async (exit) => {
     const readRuntime = installRuntimeWriteFixture();
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     const history = undoStore.value;
     beginMasterDrag(master);
     const owner = readRuntime('track-1', deviceId)?.owner;
@@ -926,7 +966,11 @@ it('restores its addressed runtime write when the held Master unmounts', async (
     expect(readRuntime('track-1', deviceId)).toEqual({ value: 0.48, owner });
     expect(master).toHaveAttribute('aria-valuenow', '0.48');
 
-    cleanup();
+    if (exit === 'leaving Output') {
+        openSection('Expression');
+    } else {
+        cleanup();
+    }
     expect(screen.queryByRole('slider', { name: 'Master' })).toBeNull();
     expect(updateDeviceParam).toHaveBeenLastCalledWith('track-1', deviceId, 'masterGain', 0.8, owner);
     expect(updateDeviceParam).toHaveBeenCalledTimes(2);
@@ -938,7 +982,7 @@ it('restores its addressed runtime write when the held Master unmounts', async (
 
 it('restores Master after a preview write throws and accepts the next edit', async () => {
     const readRuntime = installRuntimeWriteFixture();
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     const history = undoStore.value;
     beginMasterDrag(master);
     expect(master).toHaveAttribute('aria-valuenow', '0.48');
@@ -969,7 +1013,7 @@ it('restores Master after a preview write throws and accepts the next edit', asy
 
 it('does not commit a drag returned to the opening Master value', async () => {
     const readRuntime = installRuntimeWriteFixture();
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     const history = undoStore.value;
     beginMasterDrag(master);
     expect(master).toHaveAttribute('aria-valuenow', '0.48');
@@ -989,7 +1033,7 @@ it('does not commit a drag returned to the opening Master value', async () => {
 
 it('discards a held preview when a successor registers under the same device id', async () => {
     const readRuntime = installRuntimeWriteFixture();
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     beginMasterDrag(master);
     expect(master).toHaveAttribute('aria-valuenow', '0.48');
     expect(readRuntime('track-1', deviceId)?.value).toBe(0.48);
@@ -1018,7 +1062,7 @@ it('discards a held preview when a successor registers under the same device id'
 });
 
 it('clears the held display when project admission refuses a release', async () => {
-    const master = await mountExpertMaster();
+    const master = await mountOutputMaster();
     beginMasterDrag(master);
     expect(master).toHaveAttribute('aria-valuenow', '0.48');
     const historyBefore = undoStore.value?.past;
@@ -1045,6 +1089,7 @@ it('clears the held display when project admission refuses a release', async () 
 
 it('exposes family filters as checked radios without pressed-button semantics', () => {
     render(<LevainPanel deviceId={deviceId} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Browse instruments' }));
     const familyFilters = screen.getByRole('radiogroup', { name: 'Filter instruments by family' });
     const all = within(familyFilters).getByRole('radio', { name: 'All' });
     const strings = within(familyFilters).getByRole('radio', { name: 'Strings' });
@@ -1055,31 +1100,46 @@ it('exposes family filters as checked radios without pressed-button semantics', 
     expect(strings).not.toHaveAttribute('aria-pressed');
 });
 
-it('admits layout choices only after registration, even while the engine is loading', async () => {
-    render(<LevainPanel deviceId={deviceId} />);
-    const group = screen.getByRole('group', { name: 'Levain control detail' });
-    const basic = within(group).getByRole('button', { name: 'Basic' });
-    const expert = within(group).getByRole('button', { name: 'Expert' });
-    expect(basic).toBeDisabled();
-    expect(expert).toBeDisabled();
-    expert.click();
+it('admits legacy tier writes only after registration, even while the engine is loading', async () => {
+    await writeLegacyTier(6);
     expect(projectState()).toEqual(saved);
 
     await act(async () => {
         await registerLevainDevice(deviceId, { setParam: vi.fn(), handleCc: vi.fn() }, channel.port1);
     });
     expect(levainStore.value?.[deviceId]?.engineReady).toBe(false);
-    expect(basic).toBeEnabled();
-    expect(expert).toBeEnabled();
-    await act(async () => {
-        expert.click();
-    });
+    await writeLegacyTier(6);
     await waitFor(() => expect(projectState()?.data.disclosureTier).toBe('expert'));
     expect(projectState()?.data).toMatchObject({ instrumentId: 'cello', currentArticulation: 'pizzicato' });
     act(() => reconcileLevainDeviceStateFromProject(deviceId));
-    expect(expert).toHaveAttribute('aria-pressed', 'true');
-    expect(levainStore.value?.[deviceId]?.patch).toMatchObject({
-        instrumentId: 'cello',
-        currentArticulation: 'pizzicato',
+    expect(levainStore.value?.[deviceId]).toMatchObject({
+        uiLevel: 6,
+        patch: { instrumentId: 'cello', currentArticulation: 'pizzicato' },
     });
+});
+
+it.each(['basic', 'expert'])('opens each section without project writes at legacy tier %s', async (tier) => {
+    editIncomingDevice((device) => {
+        device.deviceState = { ...saved, data: { ...saved.data, disclosureTier: tier } };
+    });
+    const setParam = await mountIdentityControls('Expression');
+    const heads = captureRootDocumentHeads();
+    expect(heads.length).toBeGreaterThan(0);
+    const device = projectDevice();
+    const dirty = projectStore.value?.dirty;
+    const history = undoStore.value;
+    const historyView = undoHistoryStore.value;
+    const sections = screen.getByRole('combobox', { name: 'Levain section' });
+
+    for (const name of ['Instruments', 'Articulations', 'Humanize', 'Legato', 'Mics', 'Output', 'Expression']) {
+        await act(async () => fireEvent.change(sections, { target: { value: name } }));
+        expect(screen.getByRole('region', { name })).toBeVisible();
+        expect(captureRootDocumentHeads()).toEqual(heads);
+        expect(projectDevice()).toEqual(device);
+        expect(projectStore.value?.dirty).toBe(dirty);
+        expect(undoStore.value).toEqual(history);
+        expect(undoHistoryStore.value).toEqual(historyView);
+    }
+    expect(setParam).not.toHaveBeenCalled();
+    expect(autoLoadLevainSamples).not.toHaveBeenCalled();
 });

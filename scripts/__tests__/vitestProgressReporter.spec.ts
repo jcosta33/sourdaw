@@ -41,3 +41,30 @@ it('journals only the modules queued and not yet ended', () => {
     reporter.onTestModuleEnd(moduleStub('/repo/a.spec.ts'));
     expect(modulesInFlight()).toEqual(['/repo/b.spec.ts']);
 });
+
+it('journals module-ended with timestamp and run-end with remaining in-flight count', () => {
+    const reporter = new VitestProgressReporter();
+    reporter.onTestRunStart();
+    reporter.onTestModuleQueued(moduleStub('/repo/a.spec.ts'));
+    reporter.onTestModuleQueued(moduleStub('/repo/b.spec.ts'));
+
+    reporter.onTestModuleEnd(moduleStub('/repo/a.spec.ts'));
+    const ended: { event: string; detail: string; recordedAt: string } = JSON.parse(
+        readFileSync(join(journal, 'module-ended.json'), 'utf8')
+    );
+    expect(ended).toMatchObject({
+        event: 'module-ended',
+        detail: '/repo/a.spec.ts',
+    });
+    expect(Date.parse(ended.recordedAt)).not.toBeNaN();
+
+    reporter.onTestRunEnd();
+    const runEnd: { event: string; detail: string; recordedAt: string } = JSON.parse(
+        readFileSync(join(journal, 'run-end.json'), 'utf8')
+    );
+    expect(runEnd).toMatchObject({
+        event: 'run-end',
+        detail: 'remaining=1',
+    });
+    expect(Date.parse(runEnd.recordedAt)).not.toBeNaN();
+});

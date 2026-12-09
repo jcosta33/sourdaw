@@ -20,6 +20,67 @@ function publishedValue(value: unknown): unknown {
     return value;
 }
 
+function collectLinkedLeaderIds(
+    byId: ReadonlyMap<string, Readonly<Record<string, unknown>>>,
+    starts: readonly Readonly<Record<string, unknown>>[],
+    includedIds: Set<string>
+): void {
+    for (const follower of starts) {
+        const visited = new Set<string>();
+        if (typeof follower.id === 'string') {
+            visited.add(follower.id);
+        }
+        let leaderId = typeof follower.linkedLaneId === 'string' ? follower.linkedLaneId : undefined;
+        while (leaderId !== undefined && !visited.has(leaderId)) {
+            const leader = byId.get(leaderId);
+            if (!leader) {
+                break;
+            }
+            visited.add(leaderId);
+            includedIds.add(leaderId);
+            leaderId = typeof leader.linkedLaneId === 'string' ? leader.linkedLaneId : undefined;
+        }
+    }
+}
+
+function selectAutomationLanes(lanes: readonly unknown[], trackIds: ReadonlySet<string>): unknown[] {
+    const byId = new Map<string, Readonly<Record<string, unknown>>>();
+    const includedIds = new Set<string>();
+    const starts: Readonly<Record<string, unknown>>[] = [];
+
+    for (const lane of lanes) {
+        if (isRecord(lane) && typeof lane.id === 'string') {
+            byId.set(lane.id, lane);
+            if (typeof lane.trackId === 'string' && trackIds.has(lane.trackId)) {
+                includedIds.add(lane.id);
+                starts.push(lane);
+            }
+        }
+    }
+
+    collectLinkedLeaderIds(byId, starts, includedIds);
+
+    return lanes.filter(
+        (lane) =>
+            !isRecord(lane) ||
+            typeof lane.trackId !== 'string' ||
+            trackIds.has(lane.trackId) ||
+            (typeof lane.id === 'string' && includedIds.has(lane.id))
+    );
+}
+
+function transportSource(value: unknown): unknown {
+    if (!isRecord(value)) {
+        return value;
+    }
+    return {
+        tempo: value.tempo,
+        timeSignatureNumerator: value.timeSignatureNumerator,
+        timeSignatureDenominator: value.timeSignatureDenominator,
+        scheduleGrainMs: value.scheduleGrainMs,
+    };
+}
+
 /** Only source facts consumed by the selected offline subgraph, not navigation or save copies. */
 export function selectionBounceSourceProjection(trackIds: ReadonlySet<string>, clipIds: ReadonlySet<string>) {
     function rowsForClips(value: unknown): unknown {
@@ -51,9 +112,7 @@ export function selectionBounceSourceProjection(trackIds: ReadonlySet<string>, c
         if (!isRecord(value) || !Array.isArray(value.lanes)) {
             return value;
         }
-        return value.lanes.filter(
-            (lane: unknown) => !isRecord(lane) || typeof lane.trackId !== 'string' || trackIds.has(lane.trackId)
-        );
+        return selectAutomationLanes(value.lanes, trackIds);
     }
     function midiSource(value: unknown): unknown {
         if (!isRecord(value)) {
@@ -64,17 +123,6 @@ export function selectionBounceSourceProjection(trackIds: ReadonlySet<string>, c
             notesByClipId: rowsForClips(value.notesByClipId),
             ccByClipId: rowsForClips(value.ccByClipId),
             pitchBendByClipId: rowsForClips(value.pitchBendByClipId),
-        };
-    }
-    function transportSource(value: unknown): unknown {
-        if (!isRecord(value)) {
-            return value;
-        }
-        return {
-            tempo: value.tempo,
-            timeSignatureNumerator: value.timeSignatureNumerator,
-            timeSignatureDenominator: value.timeSignatureDenominator,
-            scheduleGrainMs: value.scheduleGrainMs,
         };
     }
     return (rawDocument: Readonly<Record<string, unknown>>): Record<string, unknown> => {
@@ -98,6 +146,7 @@ export function selectionBounceSourceProjection(trackIds: ReadonlySet<string>, c
                     sidechainRoutes: document.sidechainRoutes,
                     vcaGroups: document.vcaGroups,
                     adjustmentLayers: document.adjustmentLayers,
+                    modulation: document.modulation,
                     grooveTemplates: document.grooveTemplates,
                     chordTrack: document.chordTrack,
                     yeast: document.yeast,

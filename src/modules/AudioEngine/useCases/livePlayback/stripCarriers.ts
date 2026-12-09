@@ -77,6 +77,7 @@ export type StripCarriersInput = Readonly<{
     programme: LiveGraphProgramme;
     /** The tracks whose Web Audio strip is receiving a live input signal. */
     inputMonitoredTrackIds: ReadonlySet<string>;
+    nativeMonitoredTrackIds?: ReadonlySet<string>;
 }>;
 
 /**
@@ -343,14 +344,12 @@ function obstructionReason(obstruction: PathObstruction, lead: string): string {
  * nothing on the Web Audio path still voices that strip, which the programme's
  * own `webVoicedStripIds` is the record of.
  */
-function firstFailure(
-    track: Track,
-    context: CarrierContext,
-    inputMonitoredTrackIds: ReadonlySet<string>
-): string | null {
-    const padReason = padBindingReason(track, context);
-    if (padReason) {
-        return padReason;
+function sourceObstruction(track: Track, context: CarrierContext, input: StripCarriersInput): string | null {
+    if (input.nativeMonitoredTrackIds?.has(track.id)) {
+        if (context.programme.bakedStripIds.has(track.id)) {
+            return 'its rack is already printed';
+        }
+        return context.programme.webVoicedStripIds.has(track.id) ? 'its clips play on Web Audio' : null;
     }
     const plays = (context.programme.playbacksByStripId.get(track.id)?.length ?? 0) > 0;
     if (!plays) {
@@ -359,10 +358,13 @@ function firstFailure(
             return webReason;
         }
     }
-    if (inputMonitoredTrackIds.has(track.id)) {
-        // The live input reaches the Web Audio strip and nothing else, so
-        // closing that strip's exits would silence what the musician is playing.
-        return 'input monitoring is on';
+    return input.inputMonitoredTrackIds.has(track.id) ? 'input monitoring is on' : null;
+}
+
+function firstFailure(track: Track, context: CarrierContext, input: StripCarriersInput): string | null {
+    const sourceReason = padBindingReason(track, context) ?? sourceObstruction(track, context, input);
+    if (sourceReason) {
+        return sourceReason;
     }
     const device = chainObstruction(track, context);
     if (device) {
@@ -390,7 +392,7 @@ function firstFailure(
  * reads it to say which plugins a musician will not be able to hear.
  */
 export function projectStripCarriers(input: StripCarriersInput): ReadonlyMap<string, StripCarrier> {
-    const { stripTracks, projectTracks, attachedInstanceIds, programme, inputMonitoredTrackIds } = input;
+    const { stripTracks, projectTracks, attachedInstanceIds, programme } = input;
     const context: CarrierContext = {
         stripById: new Map(stripTracks.map((track): [string, Track] => [track.id, track])),
         projectTracks,
@@ -405,7 +407,7 @@ export function projectStripCarriers(input: StripCarriersInput): ReadonlyMap<str
         if (track.kind === 'bus') {
             continue;
         }
-        const reason = firstFailure(track, context, inputMonitoredTrackIds);
+        const reason = firstFailure(track, context, input);
         carriers.set(track.id, reason === null ? { carrier: 'native' } : { carrier: 'web', reason });
     }
     return carriers;

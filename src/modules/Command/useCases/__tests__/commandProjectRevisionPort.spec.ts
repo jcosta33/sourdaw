@@ -1,110 +1,160 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
+type PortModule = typeof import('../commandProjectRevisionPort');
 
-describe('commandProjectRevisionPort.matchesLiveIgnoringSaveWrites', () => {
-    afterEach(() => {
-        commandProjectRevisionPort.setProvider(null);
-        commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(null);
-    });
+describe('commandProjectRevisionPort', () => {
+    let port: PortModule['commandProjectRevisionPort'];
 
-    it('asks the registered matcher even for the exact live revision, which a write not yet in the heads may have changed', () => {
-        commandProjectRevisionPort.setProvider(() => 'revision-live');
-        commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(() => false);
-
-        expect(commandProjectRevisionPort.matchesLiveIgnoringSaveWrites('revision-live')).toBe(false);
-    });
-
-    it('accepts the exact live revision while no matcher is registered', () => {
-        commandProjectRevisionPort.setProvider(() => 'revision-live');
-
-        expect(commandProjectRevisionPort.matchesLiveIgnoringSaveWrites('revision-live')).toBe(true);
-    });
-
-    it('defers a different revision to the registered matcher, which answers for content', () => {
-        commandProjectRevisionPort.setProvider(() => 'revision-live');
-        commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites((revision) => revision === 'revision-before-save');
-
-        expect(commandProjectRevisionPort.matchesLiveIgnoringSaveWrites('revision-before-save')).toBe(true);
-        expect(commandProjectRevisionPort.matchesLiveIgnoringSaveWrites('revision-before-edit')).toBe(false);
-    });
-
-    it('refuses a different revision while no matcher is registered', () => {
-        commandProjectRevisionPort.setProvider(() => 'revision-live');
-
-        expect(commandProjectRevisionPort.matchesLiveIgnoringSaveWrites('revision-before-save')).toBe(false);
-    });
-});
-
-describe('commandProjectRevisionPort captured mutation authority', () => {
-    let port: typeof commandProjectRevisionPort;
     beforeEach(async () => {
+        // A fresh module graph holds an unfilled port; the shared spec fixture fills only the first one.
         vi.resetModules();
         port = (await import('../commandProjectRevisionPort')).commandProjectRevisionPort;
     });
 
-    it('refuses an unconfigured revision source instead of trusting its sentinel', () => {
-        expect(() => port.captureMutationAuthorization()).toThrow('requires a configured project revision provider');
-    });
-
-    it('supports only exact revision equality for a configured synthetic source', () => {
-        let revision = 'base';
-        port.setProvider(() => revision);
-        const matches = vi.fn(() => {
-            throw new Error('Historical matcher cannot run in a candidate');
+    describe('while unfilled', () => {
+        it('throws naming the provider fill and its registrar when the revision is captured', () => {
+            expect(() => port.capture()).toThrow(
+                'commandProjectRevisionPort.setProvider() from registerCorePorts() in src/app/bootstrap.ts'
+            );
         });
-        port.setLiveMatchIgnoringSaveWrites(matches);
-        const isAuthorized = port.captureMutationAuthorization();
-        expect(isAuthorized()).toBe(true);
-        revision = 'changed';
-        expect(isAuthorized()).toBe(false);
-        expect(matches).not.toHaveBeenCalled();
-    });
 
-    it('invalidates a captured guard when its provider is replaced and restored', () => {
-        const source = () => 'base';
-        port.setProvider(source);
-        const isAuthorized = port.captureMutationAuthorization();
-        port.setProvider(() => 'base');
-        port.setProvider(source);
-        expect(isAuthorized()).toBe(false);
-    });
+        it('throws naming the matcher fill and its registrar when a live match is asked', () => {
+            port.setProvider(() => 'revision-live');
 
-    it('does not borrow the configured provenance of a different revision provider', () => {
-        const realSource = () => 'real';
-        const capture = vi.fn(() => {
-            throw new Error('Wrong source authority');
+            expect(() => port.matchesLiveIgnoringSaveWrites('revision-live')).toThrow(
+                'commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites() from registerCorePorts() in src/app/bootstrap.ts'
+            );
         });
-        port.configureMutationAuthority({ revisionProvider: realSource, captureMutationAuthorization: capture });
-        let synthetic = 'synthetic';
-        port.setProvider(() => synthetic);
-        const isAuthorized = port.captureMutationAuthorization();
-        expect(isAuthorized()).toBe(true);
-        synthetic = 'changed';
-        expect(isAuthorized()).toBe(false);
-        expect(capture).not.toHaveBeenCalled();
+
+        it('throws naming the provider fill when a mutation authorization is captured', () => {
+            expect(() => port.captureMutationAuthorization()).toThrow(
+                'commandProjectRevisionPort.setProvider() from registerCorePorts() in src/app/bootstrap.ts'
+            );
+        });
+
+        it('throws naming the authority fill and its registrar when a provider is filled but no authority is', () => {
+            port.setProvider(() => 'revision-live');
+
+            expect(() => port.captureMutationAuthorization()).toThrow(
+                'commandProjectRevisionPort.configureMutationAuthority() from registerKernelPorts() in src/app/registerKernelPorts.ts'
+            );
+        });
     });
 
-    it('uses the associated authority and refuses a different registration', () => {
-        const source = () => 'base';
-        let authorized = true;
-        const capture = vi.fn((_options: { rejectForeignPendingWrites: true }) => () => authorized);
-        const descriptor = { revisionProvider: source, captureMutationAuthorization: capture };
-        port.configureMutationAuthority(descriptor);
-        expect(() =>
+    describe('the provider fill', () => {
+        it('serves the revision it was given', () => {
+            port.setProvider(() => 'revision-live');
+
+            expect(port.capture()).toBe('revision-live');
+        });
+
+        it('is replaced by a second fill', () => {
+            port.setProvider(() => 'revision-first');
+            port.setProvider(() => 'revision-second');
+
+            expect(port.capture()).toBe('revision-second');
+        });
+    });
+
+    describe('the live matcher fill', () => {
+        it('answers alone, even for the exact live revision, which a write not yet in the heads may have changed', () => {
+            port.setProvider(() => 'revision-live');
+            port.setLiveMatchIgnoringSaveWrites(() => false);
+
+            expect(port.matchesLiveIgnoringSaveWrites('revision-live')).toBe(false);
+        });
+
+        it('defers a different revision to the matcher, which answers for content', () => {
+            port.setProvider(() => 'revision-live');
+            port.setLiveMatchIgnoringSaveWrites((revision) => revision === 'revision-before-save');
+
+            expect(port.matchesLiveIgnoringSaveWrites('revision-before-save')).toBe(true);
+            expect(port.matchesLiveIgnoringSaveWrites('revision-before-edit')).toBe(false);
+        });
+
+        it('is replaced by a second fill', () => {
+            port.setLiveMatchIgnoringSaveWrites(() => true);
+            port.setLiveMatchIgnoringSaveWrites(() => false);
+
+            expect(port.matchesLiveIgnoringSaveWrites('revision-any')).toBe(false);
+        });
+    });
+
+    describe('the captured mutation authority', () => {
+        const unownedAuthority = {
+            revisionProvider: () => 'other-source',
+            captureMutationAuthorization: () => () => true,
+        };
+
+        it('supports only exact revision equality for a provider the authority does not own', () => {
+            let revision = 'base';
+            port.configureMutationAuthority(unownedAuthority);
+            port.setProvider(() => revision);
+            const isAuthorized = port.captureMutationAuthorization();
+            expect(isAuthorized()).toBe(true);
+            revision = 'changed';
+            expect(isAuthorized()).toBe(false);
+        });
+
+        it('invalidates a captured guard when its provider is replaced and restored', () => {
+            const source = () => 'base';
+            port.configureMutationAuthority(unownedAuthority);
+            port.setProvider(source);
+            const isAuthorized = port.captureMutationAuthorization();
+            port.setProvider(() => 'base');
+            port.setProvider(source);
+            expect(isAuthorized()).toBe(false);
+        });
+
+        it('does not borrow the authority of a different revision provider', () => {
+            const capture = vi.fn(() => {
+                throw new Error('Wrong source authority');
+            });
             port.configureMutationAuthority({
-                revisionProvider: descriptor.revisionProvider,
-                captureMutationAuthorization: descriptor.captureMutationAuthorization,
-            })
-        ).not.toThrow();
-        port.setProvider(source);
-        const isAuthorized = port.captureMutationAuthorization();
-        expect(capture).toHaveBeenCalledExactlyOnceWith({ rejectForeignPendingWrites: true });
-        expect(isAuthorized()).toBe(true);
-        authorized = false;
-        expect(isAuthorized()).toBe(false);
-        expect(() => port.configureMutationAuthority({ ...descriptor, revisionProvider: () => 'other' })).toThrow(
-            'differs'
-        );
+                revisionProvider: () => 'real',
+                captureMutationAuthorization: capture,
+            });
+            let synthetic = 'synthetic';
+            port.setProvider(() => synthetic);
+            const isAuthorized = port.captureMutationAuthorization();
+            expect(isAuthorized()).toBe(true);
+            synthetic = 'changed';
+            expect(isAuthorized()).toBe(false);
+            expect(capture).not.toHaveBeenCalled();
+        });
+
+        it('uses the authority associated with the provider', () => {
+            const source = () => 'base';
+            let authorized = true;
+            const capture = vi.fn((_options: { rejectForeignPendingWrites: true }) => () => authorized);
+            const descriptor = { revisionProvider: source, captureMutationAuthorization: capture };
+            port.configureMutationAuthority(descriptor);
+            port.setProvider(source);
+            const isAuthorized = port.captureMutationAuthorization();
+            expect(capture).toHaveBeenCalledExactlyOnceWith({ rejectForeignPendingWrites: true });
+            expect(isAuthorized()).toBe(true);
+            authorized = false;
+            expect(isAuthorized()).toBe(false);
+        });
+
+        it('accepts the same authority a second time and refuses a different one', () => {
+            const source = () => 'base';
+            const capture = vi.fn((_options: { rejectForeignPendingWrites: true }) => () => true);
+            const descriptor = { revisionProvider: source, captureMutationAuthorization: capture };
+            port.configureMutationAuthority(descriptor);
+
+            expect(() =>
+                port.configureMutationAuthority({
+                    revisionProvider: descriptor.revisionProvider,
+                    captureMutationAuthorization: descriptor.captureMutationAuthorization,
+                })
+            ).not.toThrow();
+            expect(() => port.configureMutationAuthority({ ...descriptor, revisionProvider: () => 'other' })).toThrow(
+                'differs'
+            );
+            expect(() =>
+                port.configureMutationAuthority({ ...descriptor, captureMutationAuthorization: () => () => true })
+            ).toThrow('differs');
+        });
     });
 });

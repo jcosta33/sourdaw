@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     getAutomationLanes,
     getAutomationValueAtBeat,
@@ -122,6 +123,7 @@ function clipIds(): string[] {
 
 describe('Delete Time Range retires per-clip satellite data', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.restoreAllMocks();
         clearUndoHistory();
         warpStates.clear();

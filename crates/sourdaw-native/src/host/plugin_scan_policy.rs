@@ -388,15 +388,19 @@ mod windows_known_folders {
     /// `FOLDERID_ProgramFilesCommon`, the folder the VST3 SDK's own Windows
     /// host module resolves its machine-wide plug-in folder from.
     pub(super) fn program_files_common() -> Option<PathBuf> {
-        // SAFETY: the out-pointer is shell-allocated on success and released
-        // with `CoTaskMemFree` exactly once, after its contents are copied.
-        unsafe {
-            let folder =
-                SHGetKnownFolderPath(&FOLDERID_ProgramFilesCommon, KF_FLAG_DEFAULT, None).ok()?;
-            let path = PathBuf::from(OsString::from_wide(folder.as_wide()));
-            CoTaskMemFree(Some(folder.as_ptr().cast_const().cast()));
-            Some(path)
-        }
+        // SAFETY: the folder ID is a static GUID and `None` selects the
+        // calling user's token; on success the out-pointer is a shell-allocated,
+        // NUL-terminated buffer this function owns until the free below.
+        let folder =
+            unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFilesCommon, KF_FLAG_DEFAULT, None) }
+                .ok()?;
+        // SAFETY: `folder` is the live NUL-terminated buffer returned above, not
+        // freed until this borrow has been copied into an owned `OsString`.
+        let path = PathBuf::from(OsString::from_wide(unsafe { folder.as_wide() }));
+        // SAFETY: `folder` was allocated with the COM task allocator, is released
+        // exactly once here, and no borrow of it outlives the copy above.
+        unsafe { CoTaskMemFree(Some(folder.as_ptr().cast_const().cast())) };
+        Some(path)
     }
 }
 
@@ -600,13 +604,18 @@ mod tests {
     /// authorization never looked at.
     #[test]
     fn authorization_answers_with_the_path_it_resolved() {
-        let policy = PluginScanPolicy::with_allowed_roots(vec![PathBuf::from("/plugins/VST3")]);
+        // Absolute on every host: a path with no drive is relative on Windows.
+        #[cfg(windows)]
+        let root = PathBuf::from(r"C:\plugins\VST3");
+        #[cfg(not(windows))]
+        let root = PathBuf::from("/plugins/VST3");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone()]);
 
         let authorized = policy
-            .authorize_scan_root(Path::new("/plugins/VST3/Vendor/../Vendor"))
+            .authorize_scan_root(&root.join("Vendor").join("..").join("Vendor"))
             .expect("a descendant of an allowed root");
 
-        assert_eq!(authorized, PathBuf::from("/plugins/VST3/Vendor"));
+        assert_eq!(authorized, root.join("Vendor"));
     }
 
     /// The ranking is what decides which copy of a twice-installed plugin the

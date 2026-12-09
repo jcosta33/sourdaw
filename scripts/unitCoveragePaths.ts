@@ -22,7 +22,7 @@ export function isProductionCoveragePath(path: string): boolean {
     );
 }
 
-export const unitCoverageShardCount = 4;
+export const unitCoverageShardCount = 6;
 export const unitCoverageShardDirectory = 'unit-coverage-shard';
 export const unitCoverageJson = 'coverage-final.json';
 export const maxUnitCoverageShardBytes = 128 * 1024 * 1024;

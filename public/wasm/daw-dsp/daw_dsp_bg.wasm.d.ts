@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:2aad4cd1bf6dd9a25c921efc82533c63b8742db1555bef66b82d55afe268c466
+// @wasm-bindgen-dts crate-source: sha256:bff848645c833d5b033decb7a42fb1fc4bc0bd9b90d3518490ee0baa7dcabab6
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
@@ -146,6 +146,7 @@ export const grinderinstance_new: (a: number) => number;
 export const grinderinstance_process: (a: number, b: number) => number;
 export const grinderinstance_process_automated: (a: number, b: number) => number;
 export const grinderinstance_reset: (a: number) => void;
+export const grinderinstance_restore_parameter_default: (a: number, b: number, c: number) => number;
 export const grinderinstance_set_param: (a: number, b: number, c: number, d: number) => void;
 export const init_panic_hook: () => void;
 export const kneadinstance_get_f0: (a: number) => number;

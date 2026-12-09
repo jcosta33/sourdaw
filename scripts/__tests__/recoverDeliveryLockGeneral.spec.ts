@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { runDeliverCli } from '../deliverPullRequest.ts';
+import { composeDeliveryReceipt } from '../deliveryReceipt.ts';
 import { ORCHESTRATOR_USER_NODE_ID, AUTHOR_BOT_NODE_ID, REVIEWER_BOT_NODE_ID } from '../githubAppIdentity.ts';
-import { composeDeliveryReceipt } from '../prContract.ts';
 import {
     runRecoverDeliveryLockCli,
     type DeliveryLockRecoveryDependencies,

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliation';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -36,6 +37,10 @@ import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { stopSequencer } from '../../../useCases/stopSequencer';
 import { ToasterPanel } from '../ToasterPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const engine = vi.hoisted(() => ({
     getTrackStrip: vi.fn(),
@@ -193,16 +198,32 @@ describe('Toaster real controls', () => {
             expect(toasterStore.value?.[OTHER]).toBe(other);
         }
     );
+    it('filters kits without changing the current pad or kit', () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Trigger Snare' }));
+        const previous = state();
+        const pad = screen.getByTestId('toaster-pad-1');
+        const search = screen.getByRole('textbox', { name: 'Search Toaster kits' });
+        fireEvent.change(search, { target: { value: 'no matching kit' } });
+        expect(screen.queryByRole('button', { name: 'Load kit Sourdough 808' })).not.toBeInTheDocument();
+        expect(screen.getByTestId('toaster-pad-1')).toBe(pad);
+        expect(state()).toBe(previous);
+        fireEvent.change(search, { target: { value: '' } });
+        expect(screen.getByRole('button', { name: 'Load kit Sourdough 808' })).toBeInTheDocument();
+        expect(screen.getByTestId('toaster-pad-1')).toBe(pad);
+        expect(state()).toBe(previous);
+    });
     it.each([
+        ['Tone', 'tone', 0.5, 0.51, 'ArrowUp'],
+        ['Level', 'volume', 0.8, 0.81, 'ArrowUp'],
+        ['Pan', 'pan', 0, 0.01, 'ArrowUp'],
         ['Bright', 'filterCutoff', 20000, 19990, 'ArrowDown'],
         ['Hit', 'decay', 0.5, 0.51, 'ArrowUp'],
         ['Crunch', 'drive', 0, 0.1, 'ArrowUp'],
     ] as const)('routes Kick %s keyboard step to its pad field', async (label, key, before, after, arrow) => {
         render(<ToasterPanel deviceId={DEVICE} />);
-        expect(screen.getByRole('combobox', { name: 'Toaster view' })).toHaveValue('simple');
-        expect(screen.getByRole('combobox', { name: 'Toaster view' })).toBeVisible();
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
-        expect(screen.getByRole('combobox', { name: 'Toaster view' })).toHaveValue('full');
+        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
+        expect(screen.getByRole('button', { name: 'Pad' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: 'Trigger Kick' })).toHaveAttribute('aria-pressed', 'true');
         const previous = state().kit;
         const other = toasterStore.value?.[OTHER];

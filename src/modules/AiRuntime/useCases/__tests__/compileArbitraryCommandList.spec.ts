@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -228,12 +229,14 @@ const deviceParameter = (id: string) => ({
     unit: 'unitless',
 });
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 describe('compileArbitraryCommandList', () => {
     afterEach(() => {
         vi.restoreAllMocks();
         clearHandlerRegistry();
-        commandProjectRevisionPort.setProvider(null);
-        commandTrackDefaultsPort.setTrackColorProvider(null);
     });
 
     const compileBudgetMute = (count: number) => {

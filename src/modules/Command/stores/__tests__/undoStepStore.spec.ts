@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 
 import { AppActionConflictError } from '../../errors/AppActionExecutionError';
@@ -94,6 +95,7 @@ function stepNamed(steps: 'pastSteps' | 'futureSteps', label: string) {
 
 describe('undoStepStore', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         clearUndoHistory();
     });
 
@@ -245,6 +247,7 @@ describe('undoStepStore', () => {
 
 describe('history moves over a conflicted redo unit', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         clearUndoHistory();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());

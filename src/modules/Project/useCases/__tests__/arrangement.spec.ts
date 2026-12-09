@@ -20,6 +20,7 @@ const { cancelPreparedBuffers, prepareCachedAudioBuffersFromIdb, publishPrepared
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
@@ -78,7 +79,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // and this suite never runs a repair.
         engineAttachmentTracking: { configure: vi.fn(), read: vi.fn() },
         openCachedAudioBufferHold: vi.fn(() => ({ retain: vi.fn(), release: vi.fn() })),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         addMidiFxToStrip: vi.fn(),
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
@@ -124,6 +125,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         nativeLiveGraphSessionSplice: vi.fn(),
         prepareCachedAudioBuffersFromIdb,
         readNativeEnginePlayheadSeconds: vi.fn(),
+        readNativeEngineStatus: vi.fn(() => ({ audibleCarrier: false, diagnostics: null })),
         refreshSidechainAlignment: vi.fn(),
         registerScheduledSource: vi.fn(),
         removeBusStrip: vi.fn(),
@@ -258,6 +260,7 @@ vi.mock('#/modules/Automation/useCases', async () => {
     );
     return {
         buildOfflineModulatorPlans: actual.buildOfflineModulatorPlans,
+        clearAppliedModulationValues: actual.clearAppliedModulationValues,
         getAutomationLaneCeiling: actual.getAutomationLaneCeiling,
         applyModulation: vi.fn(),
         applyModulationToEngine: vi.fn(),

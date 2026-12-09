@@ -9,6 +9,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandBatchPreviewPort } from '../commandBatchPreviewPort';
@@ -73,6 +74,7 @@ describe('preview same-content and compatible-divergence authority', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        fillCommandRegisteredPorts();
         clearHandlerRegistry();
         projectDocument = { trackGain: { value: 1 } };
         projectRevision = BASE_REVISION;
@@ -111,7 +113,6 @@ describe('preview same-content and compatible-divergence authority', () => {
     afterEach(() => {
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         clearHandlerRegistry();
     });
 

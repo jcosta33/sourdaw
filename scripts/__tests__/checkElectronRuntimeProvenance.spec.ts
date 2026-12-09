@@ -38,7 +38,11 @@ function noticeText(contract: ElectronRuntimeContract): string {
     ].join(' ');
 }
 
-function upstreamFetch(contract: ElectronRuntimeContract): typeof fetch {
+function upstreamFetch(
+    contract: ElectronRuntimeContract,
+    checksumResponse?: () => Response,
+    deps?: { electron?: string; chromium?: string }
+): typeof fetch {
     return async (input) => {
         let url: string;
         if (typeof input === 'string') {
@@ -52,10 +56,16 @@ function upstreamFetch(contract: ElectronRuntimeContract): typeof fetch {
             return Response.json({ dist: { integrity: contract.integrity } });
         }
         if (url.endsWith('/SHASUMS256.txt')) {
-            return new Response(contract.targets.map((target) => `${target.sha256} *${target.archive}`).join('\n'));
+            return (
+                checksumResponse?.() ??
+                new Response(contract.targets.map((target) => `${target.sha256} *${target.archive}`).join('\n'))
+            );
         }
         if (url.includes('raw.githubusercontent.com/electron/electron')) {
-            return new Response(`${contract.chromium.version} ${contract.node.version}`);
+            return new Response(
+                deps?.electron ??
+                    `vars = {\n  'chromium_version':\n    '${contract.chromium.version}',\n  'node_version':\n    '${contract.node.version}',\n  'squirrel.mac_version': 'unrelated',\n  'android_sdk_build-tools_version': 'unrelated',\n}\n`
+            );
         }
         if (url.includes('/electron/electron/git/ref/tags/')) {
             return Response.json({
@@ -82,7 +92,11 @@ function upstreamFetch(contract: ElectronRuntimeContract): typeof fetch {
             return Response.json({ object: { sha: contract.node.revision } });
         }
         if (url.includes('/chromium/src/+/') && url.endsWith('/DEPS?format=TEXT')) {
-            return new Response(Buffer.from(`'ffmpeg_revision': '${contract.ffmpeg.revision}'`).toString('base64'));
+            return new Response(
+                Buffer.from(
+                    deps?.chromium ?? `vars = {\n  'ffmpeg_revision': '${contract.ffmpeg.revision}',\n}\n`
+                ).toString('base64')
+            );
         }
         if (url.includes('/chromium/third_party/ffmpeg/+/')) {
             return new Response(`)]}'\n${JSON.stringify({ commit: contract.ffmpeg.revision })}`);
@@ -94,7 +108,7 @@ function upstreamFetch(contract: ElectronRuntimeContract): typeof fetch {
     };
 }
 
-function fixture(): { root: string; contract: ElectronRuntimeContract } {
+function fixture(targets?: ElectronRuntimeContract['targets']): { root: string; contract: ElectronRuntimeContract } {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-electron-provenance-'));
     roots.push(root);
     const contract: ElectronRuntimeContract = {
@@ -122,7 +136,7 @@ function fixture(): { root: string; contract: ElectronRuntimeContract } {
             revision: 'e'.repeat(40),
             license: 'LGPL-2.1-or-later',
         },
-        targets: [
+        targets: targets ?? [
             {
                 platform: 'darwin',
                 arch: 'arm64',
@@ -144,7 +158,7 @@ function fixture(): { root: string; contract: ElectronRuntimeContract } {
     write(
         root,
         'node_modules/electron/checksums.json',
-        JSON.stringify({ 'electron-v1.2.3-darwin-arm64.zip': digest('archive') })
+        JSON.stringify(Object.fromEntries(contract.targets.map((target) => [target.archive, target.sha256])))
     );
     write(root, 'public/legal/ELECTRON-SOURCES.json', JSON.stringify(contract));
     write(root, 'public/legal/THIRD-PARTY-NOTICES.md', noticeText(contract));
@@ -288,6 +302,148 @@ describe('Electron runtime provenance', () => {
         const { root, contract } = fixture();
 
         await expect(validateElectronSourcesOnline(root, contract, upstreamFetch(contract))).resolves.toEqual([]);
+    });
+
+    it.each(['chromium_version', 'node_version'])(
+        'rejects unbound or ambiguous Electron %s declarations',
+        async (key) => {
+            const { root, contract } = fixture();
+            const entries = {
+                chromium_version: contract.chromium.version,
+                node_version: contract.node.version,
+            };
+            const other = key === 'chromium_version' ? 'node_version' : 'chromium_version';
+            const value = entries[key as keyof typeof entries];
+            const validOther = `  '${other}': '${entries[other]}',`;
+            const correct = `  '${key}': '${value}',`;
+            const invalid = [
+                `vars = {\n${validOther}\n}\n# ${value}`,
+                `vars = {\n${validOther}\n  '${key}': 'wrong',\n}\n# ${value}`,
+                `vars = {\n${validOther}\n${correct}\n${correct}\n}`,
+                `vars = {\n${validOther}\n${correct}\n  '${key}': Var('other'),\n}`,
+                `vars = {\n${validOther}\n${correct}\n  "${key}": 'wrong',\n}`,
+                `vars = {\n${validOther}\n${correct}\n  **{'${key}': 'wrong'},\n}`,
+                `vars = {\n${validOther}\n${correct}\n  '${key}' 'suffix': 'wrong',\n}`,
+                `vars = {\n${validOther}\n${correct}\n} | {'${key}': 'wrong'}`,
+                `message = """\nvars = {\n${correct}\n}\n"""\nvars = {\n${validOther}\n}`,
+
+                `vars = {\n${validOther}\n  'nested': {\n    '${key}': '${value}',\n  },\n}`,
+                `other = {\n${correct}\n}\nvars = {\n${validOther}\n}`,
+            ];
+            for (const electron of invalid) {
+                await expect(
+                    validateElectronSourcesOnline(root, contract, upstreamFetch(contract, undefined, { electron }))
+                ).resolves.toContain('Electron bundled runtime versions drifted');
+            }
+        }
+    );
+
+    it('rejects unbound or ambiguous Chromium FFmpeg declarations', async () => {
+        const { root, contract } = fixture();
+        const value = contract.ffmpeg.revision;
+        const correct = `  'ffmpeg_revision': '${value}',`;
+        const invalid = [
+            `vars = {\n}\n# 'ffmpeg_revision': '${value}'`,
+            `vars = {\n  'ffmpeg_revision': 'wrong',\n}\n# 'ffmpeg_revision': '${value}'`,
+            `vars = {\n${correct}\n${correct}\n}`,
+            `vars = {\n${correct}\n  'ffmpeg_revision': Var('other'),\n}`,
+            `vars = {\n  'nested': {\n    'ffmpeg_revision': '${value}',\n  },\n}`,
+            `other = {\n${correct}\n}\nvars = {\n}`,
+        ];
+        for (const chromium of invalid) {
+            await expect(
+                validateElectronSourcesOnline(root, contract, upstreamFetch(contract, undefined, { chromium }))
+            ).resolves.toContain('Chromium FFmpeg revision drifted');
+        }
+    });
+
+    it.each(['\n', '\r\n'])('accepts complete binary checksum records with %j separators', async (separator) => {
+        const platforms: Pick<ElectronRuntimeContract['targets'][number], 'platform' | 'arch'>[] = [
+            { platform: 'darwin', arch: 'arm64' },
+            { platform: 'darwin', arch: 'x64' },
+            { platform: 'linux', arch: 'x64' },
+            { platform: 'win32', arch: 'x64' },
+        ];
+        const { root, contract } = fixture(
+            platforms.map(({ platform, arch }) => ({
+                platform,
+                arch,
+                archive: `electron-v1.2.3-${platform}-${arch}.zip`,
+                sha256: digest(`${platform}-${arch}`),
+                noticesSha256: digest('notices'),
+            }))
+        );
+        const rows = contract.targets.map((target) => `${target.sha256} *${target.archive}`);
+        rows.push(`${digest('unrelated')} *electron-v1.2.3-symbols.zip`);
+        await expect(
+            validateElectronSourcesOnline(
+                root,
+                contract,
+                upstreamFetch(contract, () => new Response(rows.join(separator)))
+            )
+        ).resolves.toEqual([]);
+    });
+
+    it.each(['missing', 'suffix', 'prefix', 'incomplete'])('rejects %s exact archive records', async (kind) => {
+        const { root, contract } = fixture();
+        const target = contract.targets[0];
+        if (target === undefined) {
+            throw new Error('fixture target missing');
+        }
+        let row = '';
+        if (kind === 'suffix') {
+            row = `${target.sha256} *${target.archive}.backup`;
+        } else if (kind === 'prefix') {
+            row = `extra ${target.sha256} *${target.archive}`;
+        } else if (kind === 'incomplete') {
+            row = `${target.sha256.slice(1)} *${target.archive}`;
+        }
+        await expect(
+            validateElectronSourcesOnline(
+                root,
+                contract,
+                upstreamFetch(contract, () => new Response(row))
+            )
+        ).resolves.toEqual([`${target.archive}: Electron release checksum record missing`]);
+    });
+
+    it('rejects a disagreeing archive checksum', async () => {
+        const { root, contract } = fixture();
+        const rows = contract.targets.map((target) => `${digest('different archive')} *${target.archive}`);
+        await expect(
+            validateElectronSourcesOnline(
+                root,
+                contract,
+                upstreamFetch(contract, () => new Response(rows.join('\n')))
+            )
+        ).resolves.toEqual(['electron-v1.2.3-darwin-arm64.zip: Electron release checksum drifted']);
+    });
+
+    it.each(['identical', 'different'])('rejects duplicate target records with %s digests', async (kind) => {
+        const { root, contract } = fixture();
+        const rows = contract.targets.flatMap((target) => [
+            `${target.sha256} *${target.archive}`,
+            `${kind === 'identical' ? target.sha256 : digest('different archive')} *${target.archive}`,
+        ]);
+        await expect(
+            validateElectronSourcesOnline(
+                root,
+                contract,
+                upstreamFetch(contract, () => new Response(rows.join('\n')))
+            )
+        ).resolves.toEqual(['electron-v1.2.3-darwin-arm64.zip: Electron release checksum records duplicated (2)']);
+    });
+
+    it('rejects an unsuccessful checksum response even with matching rows', async () => {
+        const { root, contract } = fixture();
+        const rows = contract.targets.map((target) => `${target.sha256} *${target.archive}`);
+        await expect(
+            validateElectronSourcesOnline(
+                root,
+                contract,
+                upstreamFetch(contract, () => new Response(rows.join('\n'), { status: 503 }))
+            )
+        ).resolves.toEqual(['Electron release checksums drifted']);
     });
 
     it('rejects coordinated local revision tampering', async () => {

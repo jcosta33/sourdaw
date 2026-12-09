@@ -1,4 +1,4 @@
-import { type OfflineDeviceNode } from '../devices/types';
+import { type FaustDeviceNode } from '../faustDeviceFactory';
 
 import { DeviceFactoryRegistry } from './AudioDeviceStrategy';
 import { createFaustStrategy } from './FaustDeviceStrategy';
@@ -14,7 +14,7 @@ type CreateDeviceRegistryInput = {
      * and only an instrument may claim the track's notes.
      */
     faustInstrumentMatcher: (type: string) => boolean;
-    createFaustDevice: (input: { ctx: BaseAudioContext; faustModuleId: string }) => Promise<OfflineDeviceNode | null>;
+    createFaustDevice: (input: { ctx: BaseAudioContext; faustModuleId: string }) => Promise<FaustDeviceNode | null>;
 };
 
 export function createDeviceRegistry({

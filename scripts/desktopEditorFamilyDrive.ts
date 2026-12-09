@@ -93,6 +93,15 @@ function renderedControl(body: Locator, row: DeviceObservation): Locator {
 
 async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId: string): Promise<void> {
     const body = dialog.getByTestId('floating-device-panel-body');
+    if (row.device === 'Levain') {
+        await exactButton(body, 'Browse instruments').click();
+    } else if (row.device === 'Toaster') {
+        const sections = body.getByRole('group', { name: 'Toaster sections', exact: true });
+        await exactButton(sections, 'Pattern').click();
+    } else if (row.device === 'Gluten') {
+        const sections = body.getByRole('group', { name: 'Gluten editor sections', exact: true });
+        await exactButton(sections, 'Presets').click();
+    }
     const control = renderedControl(body, row);
     if (row.device === 'Crumbs') {
         const unavailable = body.getByText('Engine unavailable', { exact: true });
@@ -104,7 +113,7 @@ async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId
     }
     await control.waitFor({ state: 'visible' });
     if (row.device === 'Toaster') {
-        assert.equal(await control.getAttribute('id'), `toaster-view-${instanceId}`);
+        assert.equal(await control.getAttribute('id'), `toaster-morph-target-${instanceId}`);
     }
 }
 
@@ -131,7 +140,7 @@ async function openFromBrowser(
     return { opener, instanceId };
 }
 
-async function observeDevice(browser: Locator, inspector: Locator, row: DeviceObservation): Promise<void> {
+export async function observeDevice(browser: Locator, inspector: Locator, row: DeviceObservation): Promise<void> {
     const page = browser.page();
     const cards = devicesNamed(inspector, row.dialog);
     const dialog = deviceEditor(page, row.dialog);

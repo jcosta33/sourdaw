@@ -88,6 +88,17 @@ function translateParams(effectType: AdjustmentEffectType, params: Record<string
     return translated;
 }
 
+/**
+ * Settings a stored adjustment layer never held, set to the value that keeps its old sound. A width layer
+ * has no Steep Mono Bass setting and keeps the legacy mono-bass filter (ADR 0067).
+ */
+function legacyDeviceDefaults(effectType: AdjustmentEffectType): Record<string, number> {
+    if (effectType === 'stereo-width') {
+        return { 'width-mono-bass-steep': 0 };
+    }
+    return {};
+}
+
 function convertParamValue(effectType: AdjustmentEffectType, paramName: string, value: number): number {
     if (effectType === 'reverb' && paramName === 'Size') {
         return value / 100;
@@ -167,7 +178,10 @@ export class AdjustmentBusNode {
         }
 
         const translated = translateParams(this.effectType, parameters);
-        this.builtinDevices.applyParams(deviceNode, deviceType, translated);
+        this.builtinDevices.applyParams(deviceNode, deviceType, {
+            ...legacyDeviceDefaults(this.effectType),
+            ...translated,
+        });
 
         this.inputNode.connect(deviceNode.inputNode);
         deviceNode.outputNode.connect(this.wetGain);

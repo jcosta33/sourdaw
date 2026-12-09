@@ -1,6 +1,7 @@
 import { clone, merge } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -88,6 +89,7 @@ function findNote(id: string): MidiNote {
 }
 
 beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('targeted MIDI note undo');
     removeCrdtDoc('root');

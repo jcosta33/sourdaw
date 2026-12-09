@@ -14,7 +14,12 @@ vi.mock('../../repositories/crumbsBridge/setCrumbsMode', () => ({
     setCrumbsMode: mocks.setCrumbsMode,
 }));
 
+import { fillCrumbsRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { switchCrumbsMode } from '../setCrumbsMode';
+
+beforeEach(() => {
+    fillCrumbsRegisteredPorts();
+});
 
 describe('switchCrumbsMode', () => {
     beforeEach(() => vi.clearAllMocks());

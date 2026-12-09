@@ -11,14 +11,13 @@
  * runtimes on it stay loaded. The next start replaces it whole, so nothing here
  * has to know what changed while the transport was stopped.
  *
- * The Web Audio carrier gates are the one thing released unconditionally, and
- * before anything else. A stopped transport plays no timeline, so nothing the
- * native engine was carrying is being sounded any more — while a strip whose
- * input a musician is monitoring has to be heard *precisely* when the transport
- * is stopped. Releasing them behind an IPC round trip, or only on a session that
- * exists, would leave that strip gated shut for the length of the round trip or
- * for good.
+ * A stopped transport plays no timeline, so release the Web Audio carrier
+ * gates before parking unless the native graph carries a live input. Live
+ * input can sound while parked. Wait until the callback disables that input
+ * before reopening the Web Audio gates.
  */
+
+import { nativeClapAuxReturnStatusStore } from '../../stores/nativeClapAuxReturnStatusStore';
 
 import { abandonNativeLiveGraphSession } from './abandonNativeLiveGraphSession';
 import { claimCarriedStrips } from './claimCarriedStrips';
@@ -31,6 +30,7 @@ import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMo
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 import { stopNativeEnginePlayheadFeed } from './stopNativeEnginePlayheadFeed';
+import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 
 export type StopNativeLiveGraphSessionInput = Readonly<{
     /** Where the playhead came to rest, on the engine's clock. */
@@ -45,8 +45,10 @@ export function stopNativeLiveGraphSession(
 ): Promise<StopNativeLiveGraphSessionResult> {
     invalidateNativeAuditionMonitoring();
     return queueOnNativeLiveGraphSession(async (): Promise<StopNativeLiveGraphSessionResult> => {
-        // First, and unconditionally — see the header.
-        claimCarriedStrips(new Set());
+        const monitorTrackIds = nativeLiveGraphSession.inputMonitorTrackIds;
+        if (monitorTrackIds.length === 0) {
+            claimCarriedStrips(new Set());
+        }
         // The stop is what ends a play, so the next one gets its own automatic
         // re-arm (#3960); a start must never hand this guard back. The epoch
         // bump is what invalidates a claim taken before this stop, so a reload
@@ -74,7 +76,14 @@ export function stopNativeLiveGraphSession(
         }
         const result = await backend.apply({
             schemaVersion: 1,
-            commands: [{ kind: 'set-transport', playing: false, positionSeconds: input.positionSeconds }],
+            commands: [
+                { kind: 'set-transport', playing: false, positionSeconds: input.positionSeconds },
+                ...monitorTrackIds.map((trackId) => ({
+                    kind: 'set-track-input-monitoring' as const,
+                    trackId,
+                    enabled: false,
+                })),
+            ],
         });
         reportAttachedPlugins(result);
         if (result.application !== 'applied') {
@@ -91,6 +100,28 @@ export function stopNativeLiveGraphSession(
                 abandonNativeLiveGraphSession(describeEngineNotRenderingRefusal(result.reason));
             }
             return { outcome: 'declined', reason: result.reason };
+        }
+        if (
+            nativeClapAuxReturnStatusStore.value?.admission &&
+            !(await waitForNativeMonitorFence(
+                result,
+                () => nativeLiveGraphSession.backend === backend,
+                (position) => !position.playing
+            ))
+        ) {
+            return { outcome: 'declined', reason: 'The native transport stop was not witnessed' };
+        }
+        if (monitorTrackIds.length > 0) {
+            const witnessed = await waitForNativeMonitorFence(
+                result,
+                () => nativeLiveGraphSession.backend === backend,
+                (position) => !position.playing
+            );
+            if (!witnessed) {
+                return { outcome: 'declined', reason: 'The native input monitor stop was not witnessed' };
+            }
+            nativeLiveGraphSession.inputMonitorTrackIds = [];
+            claimCarriedStrips(new Set());
         }
         // Cleared only once the park actually applied. A refused stop leaves a
         // still-rolling engine, and recording it as parked would be a claim

@@ -253,6 +253,7 @@ vi.mock('#/modules/MIDI/stores', async () => {
         isValidMidiProbabilitySeed,
         isValidMidiNoteExpression,
         projectFrozenMidiTakeWindow,
+        resolveFrozenMidiControllerPasses,
         sanitizeMidiStoreState,
         selectMidiNotesForRecordingPass,
     } = await vi.importActual<typeof import('#/modules/MIDI/stores')>('#/modules/MIDI/stores');
@@ -264,6 +265,7 @@ vi.mock('#/modules/MIDI/stores', async () => {
         isValidMidiProbabilitySeed,
         isValidMidiNoteExpression,
         projectFrozenMidiTakeWindow,
+        resolveFrozenMidiControllerPasses,
         sanitizeMidiStoreState,
         selectMidiNotesForRecordingPass,
         midiStore: {

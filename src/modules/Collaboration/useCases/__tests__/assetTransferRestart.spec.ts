@@ -38,6 +38,24 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+function installBlobCloneForFakeIndexedDb(): void {
+    const nativeClone = structuredClone;
+    vi.stubGlobal('structuredClone', (value: unknown) => {
+        const cloned: unknown = nativeClone(value);
+        if (
+            value &&
+            typeof value === 'object' &&
+            'blob' in value &&
+            value.blob instanceof Blob &&
+            cloned &&
+            typeof cloned === 'object'
+        ) {
+            Reflect.set(cloned, 'blob', value.blob.slice());
+        }
+        return cloned;
+    });
+}
+
 function endpoint(owner = OWNER) {
     const sent: PeerMessage[] = [];
     const requests: Array<(message: PeerMessage) => void> = [];
@@ -191,6 +209,92 @@ describe('persisted asset restart over production serialized frames', () => {
         expect(await journalRows()).toEqual({ metadata: [], chunks: [] });
     });
 
+    it('fails once when journal creation rejects with valid chunks waiting and fetches fresh bytes after cooldown', async () => {
+        const sender = endpoint();
+        // The durable database connection outlives the per-test IndexedDB factory.
+        const owner = 'eeeeeeee-eeee-8eee-8eee-eeeeeeeeeeee';
+        const receiver = endpoint(owner);
+        const bytes = new Uint8Array(ASSET_CHUNK_SIZE + 3);
+        bytes.set([11, 29, 43]);
+        bytes.set([71, 83, 97], ASSET_CHUNK_SIZE);
+        const hash = await sender.transfer.addLocalAsset(new Blob([bytes]), 'journal-retry.wav');
+        installBlobCloneForFakeIndexedDb();
+        vi.stubGlobal('showDirectoryPicker', vi.fn());
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        const initialRequest = await receiver.request(hash);
+        const initialToken = control(initialRequest).attemptToken;
+        await sender.transfer.handleMessage('receiver', initialRequest);
+        expect(sender.sent.map((message) => control(message).type)).toEqual([
+            'asset.manifest',
+            'asset.chunk',
+            'asset.chunk',
+        ]);
+
+        const journalOpen = Promise.withResolvers<IDBDatabase>();
+        // The initial claim finished when the request went out. The manifest now opens the journal for begin.
+        const open = vi
+            .spyOn(resumeIndexedDb, 'openAssetTransferResumeDatabase')
+            .mockReturnValueOnce(journalOpen.promise);
+        await receiver.transfer.handleMessage('sender', sender.sent[0]!);
+        expect(open).toHaveBeenCalledOnce();
+        const waitingChunks = Promise.all([
+            receiver.transfer.handleMessage('sender', sender.sent[1]!),
+            receiver.transfer.handleMessage('sender', sender.sent[2]!),
+        ]);
+        try {
+            expect(await journalRows()).toEqual({ metadata: [], chunks: [] });
+            expect(receiver.callbacks.onProgress).not.toHaveBeenCalled();
+            expect(receiver.callbacks.onAssetAvailable).not.toHaveBeenCalled();
+            expect(receiver.callbacks.onTransferFailed).not.toHaveBeenCalled();
+        } finally {
+            journalOpen.reject(new Error('controlled resume journal open failure'));
+        }
+        await waitingChunks;
+
+        expect(receiver.callbacks.onTransferFailed).toHaveBeenCalledExactlyOnceWith(
+            hash,
+            'resume storage failed (controlled resume journal open failure)',
+            'cooldown'
+        );
+        expect(receiver.callbacks.onProgress).not.toHaveBeenCalled();
+        expect(receiver.callbacks.onAssetAvailable).not.toHaveBeenCalled();
+        expect(receiver.transfer.getAsset(hash)).toBeUndefined();
+        expect(await journalRows()).toEqual({ metadata: [], chunks: [] });
+        const storage = createDurableAssetIndexedDb();
+        const database = await storage.openDurableAssetDatabase();
+        const transaction = database.transaction(ASSET_STORE, 'readonly');
+        const persisted = transaction.objectStore(ASSET_STORE).get(hash);
+        await storage.awaitTransaction(transaction);
+        expect(persisted.result).toBeUndefined();
+
+        await vi.advanceTimersByTimeAsync(ASSET_REQUEST_RETRY_COOLDOWN_MS - 1);
+        open.mockClear();
+        receiver.transfer.requestAsset(hash);
+        expect(open).not.toHaveBeenCalled();
+        expect(receiver.sent).toEqual([initialRequest]);
+        open.mockRestore();
+        await vi.advanceTimersByTimeAsync(1);
+        const retry = await receiver.request(hash);
+        expect(control(retry)).toMatchObject({ hash, missingChunks: [] });
+        expect(control(retry).attemptToken).not.toBe(initialToken);
+
+        await finish(sender, receiver, retry);
+        expect(receiver.callbacks.onProgress.mock.calls).toEqual([
+            [hash, 1, 2],
+            [hash, 2, 2],
+        ]);
+        expect(receiver.callbacks.onAssetAvailable).toHaveBeenCalledExactlyOnceWith(hash);
+        expect(receiver.callbacks.onTransferFailed).toHaveBeenCalledOnce();
+        expect(new Uint8Array(await receiver.transfer.getAsset(hash)!.arrayBuffer())).toEqual(bytes);
+        expect(await journalRows()).toEqual({ metadata: [], chunks: [] });
+        const original = await createDurableAssetRepository(owner).reopenDurableAsset(hash);
+        expect(original.status).toBe('opened');
+        if (original.status !== 'opened') {
+            throw new Error(`Expected persisted retry, received ${original.reason}`);
+        }
+        expect(new Uint8Array(await original.blob.arrayBuffer())).toEqual(bytes);
+    });
+
     it.each(['local claim', 'emitted request'] as const)(
         'allows five deliberate cancellations during %s followed by a real successful request',
         async (phase) => {
@@ -268,21 +372,7 @@ describe('persisted asset restart over production serialized frames', () => {
     });
 
     it('reports a corrupt owned original and reopens repaired bytes only after cooldown', async () => {
-        const nativeClone = structuredClone;
-        vi.stubGlobal('structuredClone', (value: unknown) => {
-            const cloned: unknown = nativeClone(value);
-            if (
-                value &&
-                typeof value === 'object' &&
-                'blob' in value &&
-                value.blob instanceof Blob &&
-                cloned &&
-                typeof cloned === 'object'
-            ) {
-                Reflect.set(cloned, 'blob', value.blob.slice());
-            }
-            return cloned;
-        });
+        installBlobCloneForFakeIndexedDb();
         // The durable database connection is cached across the per-test IndexedDB factories.
         const owner = 'dddddddd-dddd-8ddd-8ddd-dddddddddddd';
         const saved = createDurableAssetRepository(owner);

@@ -715,6 +715,24 @@ pub(crate) struct OfflinePluginInstances<'a> {
 }
 
 impl OfflinePluginInstances<'_> {
+    pub(crate) fn resolve_clap_detector(
+        &self,
+        effect_id: usize,
+        port_id: u32,
+    ) -> Option<daw_plugin_host::traits::ClapDetectorBinding> {
+        let instance = self
+            .instances
+            .iter()
+            .find(|instance| instance.bound.engine_plugin_id == effect_id)?;
+        instance
+            .runtime
+            .try_with_control(Duration::from_millis(20), |plugin| {
+                Ok::<_, std::convert::Infallible>(plugin.resolve_clap_detector_input(port_id))
+            })
+            .ok()
+            .flatten()
+    }
+
     /// Register every instance in `renderer` ahead of the mapped batch: the
     /// slot, then the instance's own latency, so the graph compensates every
     /// route it sits on from the first block.

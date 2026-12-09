@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { type StemImportTrackSnapshot } from '#/modules/Arrangement/events';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -45,7 +47,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     stopTrackInputMonitoring: vi.fn(),
 
     startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
     mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
     projectsToDifferentNativeBank: vi.fn(() => false),
@@ -285,6 +287,8 @@ async function createRecoveryReceiptFixture(input: {
 
 describe('prepared stem import resource cleanup', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         clearHandlerRegistry();
         registerHandlerMap({ importStemSet: getArrangementHandlers().importStemSet });
         clearPendingActionConfirmations();

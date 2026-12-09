@@ -11,14 +11,15 @@
 //! batch's own guarantees and tells the renderer what it took.
 //!
 //! The pass holds the graph registry guard for its whole body, as a batch does,
-//! so it can never interleave with one; and it reserves ring room for every
-//! command the attach of every instance it counts pushes, as a batch's
-//! headroom does. A pass still refused owes again and waits for the next
-//! release; an instance unloaded meanwhile is simply not in the map. The quit
+//! so it can never interleave with one; and the attach reserves ring room for
+//! every command it pushes and re-checks that room under the one engine-lock
+//! hold that pushes, as it does inside a batch. A pass still refused owes
+//! again and waits for the next release; an instance unloaded meanwhile is
+//! simply not in the map. The quit
 //! cascade closes the re-attach before it closes the editors, so no pass moves
 //! an instance after the cascade has taken the live ones.
 
-use crate::commands::plugins::{attach_command_headroom, attach_dormant_plugins, AttachedPlugin};
+use crate::commands::plugins::{attach_dormant_plugins, AttachedPlugin};
 use crate::events::{EventSink, EventSinkExt};
 use crate::host::dormant_attach_wake::wait_for_owed_reattach;
 use crate::host::plugin_host_requests::registered_ui_thread;
@@ -187,25 +188,16 @@ fn attach_under_batch_guarantees(state: &AppState) -> Result<Vec<AttachedPlugin>
     if dormant_plugin_count == 0 {
         return Ok(Vec::new());
     }
-    {
-        let mut engine_guard = state
-            .engine
-            .lock()
-            .map_err(|error| format!("the engine lock is poisoned: {error}"))?;
-        let Some(engine) = engine_guard.as_mut() else {
-            return Ok(Vec::new());
-        };
-        if !engine.is_rendering() {
-            return Ok(Vec::new());
-        }
-        // The count is the limit and the reservation is the room its attaches
-        // push, as in the batch: an instance parked after this read is left
-        // for a later pass rather than pushed onto a ring with no room
-        // reserved for it.
-        engine
-            .ensure_command_headroom(attach_command_headroom(dormant_plugin_count))
-            .map_err(|error| error.to_string())?;
+    let rendering = locked_or_poisoned(&state.engine)
+        .as_ref()
+        .is_some_and(daw_engine::EngineHandle::is_rendering);
+    if !rendering {
+        return Ok(Vec::new());
     }
+    // The count is the limit, as in the batch: an instance parked after this
+    // read is left for a later pass. The pass reserves the ring room its
+    // attaches push itself, chunk by chunk, and re-checks it under the hold
+    // that pushes.
     attach_dormant_plugins(state, dormant_plugin_count).map_err(|error| error.to_string())
 }
 
@@ -215,11 +207,15 @@ mod tests {
     use crate::block_on_test;
     use crate::commands::crumbs::CrumbsState;
     use crate::commands::graph::apply_graph_commands;
-    use crate::commands::plugins::{lock_plugin_lifecycle, serialize_against_exclusive_gate_holds};
+    use crate::commands::plugins::{
+        attach_command_headroom, attach_reservation_gap, lock_plugin_lifecycle,
+        plugin_lifecycle_gate, serialize_against_exclusive_gate_holds,
+    };
     use crate::host::dormant_attach_wake::{
         raise_reattach_wake, take_due_reattach_wake, RuntimeClone,
     };
     use crate::state::PluginInstanceData;
+    use daw_engine::scheduler::GraphCommand;
     use serde_json::{json, Value};
     use std::sync::mpsc::{channel, Receiver, Sender};
     use std::sync::Mutex;
@@ -355,6 +351,62 @@ mod tests {
         );
     }
 
+    /// The unload-all writer holds the plugin-runtime gate across a batch's
+    /// attach, so the attach is refused; the writer letting the gate go is
+    /// what attaches the instance, and nothing before it. Mutation: drop the
+    /// `RuntimeGateRelease` the writer declares in `unload_all_plugin_runtimes`,
+    /// and no event ever arrives.
+    #[test]
+    fn a_dormant_instance_the_unload_all_writer_refused_attaches_once_the_writer_lets_go() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let (state, _rings) = state_with_engine();
+        // Sorts first, so the writer reaches it first and waits on its lease
+        // while holding the gate.
+        let blocker_id = "a-gate-writer-blocker";
+        let instance_id = "z-gate-writer-refused";
+        park_dormant_plugin(&state, blocker_id);
+        let blocker_lease = block_on_test(lock_plugin_lifecycle(blocker_id));
+        let holders_before_the_writer = Arc::strong_count(&plugin_lifecycle_gate(blocker_id));
+
+        let writer_state = Arc::clone(&state);
+        let writer = std::thread::spawn(move || {
+            block_on_test(crate::commands::plugins::unload_plugin(
+                None,
+                &crate::host::plugin_window::NoWindowHost,
+                &writer_state,
+            ))
+        });
+        // The writer is waiting on the blocker's lease, past its own read of
+        // the instance ids, once it holds a reference to that lease's gate.
+        let deadline = std::time::Instant::now() + EVENT_DEADLINE;
+        while Arc::strong_count(&plugin_lifecycle_gate(blocker_id)) <= holders_before_the_writer {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the writer reaches the blocker"
+            );
+            std::thread::yield_now();
+        }
+        park_dormant_plugin(&state, instance_id);
+        take_due_reattach_wake();
+
+        let result = apply_a_batch(&state);
+        assert_refused_by_the_batch(&state, &result, instance_id);
+        let (worker, events) = WorkerUnderTest::start(&state);
+        assert!(
+            events.recv_timeout(Duration::from_millis(100)).is_err(),
+            "nothing attaches while the writer holds the gate"
+        );
+
+        drop(blocker_lease);
+        let unloaded = writer
+            .join()
+            .expect("the writer ends cleanly")
+            .expect("the unload-all resolves");
+        assert_eq!(unloaded.unloaded_instance_ids, [blocker_id]);
+        assert_reattached(&state, &events, instance_id);
+        worker.stop();
+    }
+
     /// The defect itself: Play pressed while an editor close holds the
     /// instance's lease, and no edit after it. The release alone attaches it.
     #[test]
@@ -430,6 +482,350 @@ mod tests {
         assert!(
             state.plugins.lock().expect("plugins lock").is_empty(),
             "no instance was left dormant by a ring with no room for it"
+        );
+    }
+
+    /// The effect id the interleaved latency push names: no attach in these
+    /// tests is handed it, so it is never mistaken for an attach's own push.
+    const INTERLEAVED_EFFECT: usize = 9_999;
+
+    /// A capture engine on a ring of `capacity` with `used` slots already
+    /// spent, so exactly `capacity - used` are free.
+    fn state_with_free_slots(capacity: usize, used: usize) -> (Arc<AppState>, CapturedRings) {
+        let state = Arc::new(AppState::default());
+        let (mut engine, command_rx, retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(capacity).unwrap();
+        for id in 0..used {
+            engine
+                .remove_plugin(id)
+                .expect("the ring has room for the filler");
+        }
+        *state.engine.lock().expect("the engine slot is free") = Some(engine);
+        (state, (command_rx, retired_adoption_rx))
+    }
+
+    /// Spend `pushes` ring slots between the reservation and the attach, as
+    /// the latency watcher does, under the engine lock and without the graph
+    /// registry guard.
+    fn interleave_latency_pushes(state: &Arc<AppState>, pushes: usize) {
+        let pusher = Arc::clone(state);
+        attach_reservation_gap::install(state, move || {
+            let mut engine = locked_or_poisoned(&pusher.engine);
+            let engine = engine.as_mut().expect("the engine is running");
+            for _ in 0..pushes {
+                engine
+                    .set_effect_latency(INTERLEAVED_EFFECT, 0)
+                    .expect("the interleaved push has a slot");
+            }
+        });
+    }
+
+    /// Fill every slot left between the reservation and the attach.
+    fn interleave_until_the_ring_is_full(state: &Arc<AppState>) {
+        let pusher = Arc::clone(state);
+        attach_reservation_gap::install(state, move || {
+            let mut engine = locked_or_poisoned(&pusher.engine);
+            let engine = engine.as_mut().expect("the engine is running");
+            while engine.set_effect_latency(INTERLEAVED_EFFECT, 0).is_ok() {}
+        });
+    }
+
+    /// Everything pushed onto the capture ring, following each channel swap
+    /// onto the ring it hands over: the fence is the old ring's last element.
+    fn drain_following_swaps(mut ring: rtrb::Consumer<GraphCommand>) -> Vec<GraphCommand> {
+        let mut drained = Vec::new();
+        while let Ok(command) = ring.pop() {
+            match command {
+                GraphCommand::SwapCommandChannel { commands, .. } => ring = commands,
+                other => drained.push(other),
+            }
+        }
+        drained
+    }
+
+    fn engine_plugin_id(state: &AppState, instance_id: &str) -> usize {
+        locked_or_poisoned(&state.engine_plugins)
+            .get(instance_id)
+            .unwrap_or_else(|| panic!("the engine holds {instance_id}"))
+            .engine_plugin_id
+    }
+
+    /// Each attached instance reached the ring whole: its registration and the
+    /// latency its attach publishes right after it.
+    fn assert_every_attach_published(state: &AppState, drained: &[GraphCommand], ids: &[&str]) {
+        for instance_id in ids {
+            let id = engine_plugin_id(state, instance_id);
+            assert_ne!(id, INTERLEAVED_EFFECT);
+            assert!(
+                drained
+                    .iter()
+                    .any(|command| matches!(command, GraphCommand::AddHostedPlugin(added, ..) if *added == id)),
+                "{instance_id} was registered on the ring"
+            );
+            assert!(
+                drained.iter().any(|command| matches!(
+                    command,
+                    GraphCommand::SetEffectLatency { effect_id, .. } if *effect_id == id
+                )),
+                "{instance_id}'s latency reached the ring: an interleaved push spent its slot"
+            );
+        }
+    }
+
+    fn no_attach_reached_the_ring(drained: &[GraphCommand]) -> bool {
+        !drained
+            .iter()
+            .any(|command| matches!(command, GraphCommand::AddHostedPlugin(..)))
+    }
+
+    /// Wait for `plugins-attached` events until every id in `wanted` is named.
+    fn attached_by_events(
+        events: &Receiver<(String, Value)>,
+        mut attached: Vec<String>,
+        wanted: &[&str],
+    ) -> Vec<String> {
+        while !wanted
+            .iter()
+            .all(|id| attached.iter().any(|seen| seen == id))
+        {
+            let (event, payload) = events.recv_timeout(EVENT_DEADLINE).unwrap_or_else(|_| {
+                panic!("every instance attaches; attached so far: {attached:?}")
+            });
+            assert_eq!(event, PLUGINS_ATTACHED_EVENT);
+            attached.extend(
+                payload["instance_ids"]
+                    .as_array()
+                    .expect("the event names instances")
+                    .iter()
+                    .map(|id| id.as_str().expect("an instance id").to_string()),
+            );
+        }
+        attached.sort();
+        attached
+    }
+
+    /// #7655, the worker's pass: a latency push the watcher makes between the
+    /// reservation and the attach spends a reserved slot. Every instance still
+    /// attaches, and every attach's own latency still reaches the ring.
+    #[test]
+    fn a_latency_push_between_the_workers_reservation_and_attach_still_attaches_every_instance() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let ids = ["gap-worker-a", "gap-worker-b"];
+        let (state, (command_rx, _adoptions)) =
+            state_with_free_slots(8, 8 - attach_command_headroom(ids.len()));
+        for instance_id in ids {
+            park_dormant_plugin(&state, instance_id);
+        }
+        interleave_latency_pushes(&state, 1);
+        take_due_reattach_wake();
+
+        let (worker, events) = WorkerUnderTest::start(&state);
+        raise_reattach_wake();
+        let attached = attached_by_events(&events, Vec::new(), &ids);
+        worker.stop();
+
+        assert_eq!(attached, ids);
+        assert!(locked_or_poisoned(&state.plugins).is_empty());
+        assert_every_attach_published(&state, &drain_following_swaps(command_rx), &ids);
+    }
+
+    /// #7655, the graph batch's pass: the same interleaving between the room
+    /// the batch reserved behind itself and the attach after it.
+    #[test]
+    fn a_latency_push_between_the_batchs_reservation_and_attach_still_attaches_every_instance() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let ids = ["gap-batch-a", "gap-batch-b"];
+        // A one-slot ring makes the batch provision a ring of exactly itself
+        // plus the attach's room, so exactly that room is free behind it.
+        let (state, (command_rx, _adoptions)) = state_with_free_slots(1, 0);
+        for instance_id in ids {
+            park_dormant_plugin(&state, instance_id);
+        }
+        interleave_latency_pushes(&state, 1);
+        take_due_reattach_wake();
+
+        let result = apply_a_batch(&state);
+        let (worker, events) = WorkerUnderTest::start(&state);
+        let by_batch = result["attachedPlugins"]
+            .as_array()
+            .expect("an applied batch reports its attach")
+            .iter()
+            .map(|plugin| {
+                plugin["instanceId"]
+                    .as_str()
+                    .expect("an instance id")
+                    .to_string()
+            })
+            .collect();
+        let attached = attached_by_events(&events, by_batch, &ids);
+        worker.stop();
+
+        assert_eq!(attached, ids);
+        assert!(locked_or_poisoned(&state.plugins).is_empty());
+        assert_every_attach_published(&state, &drain_following_swaps(command_rx), &ids);
+    }
+
+    /// Room spent between the reservation and the attach: the attach pushes
+    /// nothing into a ring that cannot take all of it, leaves both instances
+    /// dormant, and owes a re-attach rather than waiting for an unrelated batch.
+    #[test]
+    fn room_spent_before_the_attach_pushes_nothing_and_owes_a_reattach() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let ids = ["spent-a", "spent-b"];
+        let (state, (command_rx, _adoptions)) =
+            state_with_free_slots(8, 8 - attach_command_headroom(ids.len()));
+        for instance_id in ids {
+            park_dormant_plugin(&state, instance_id);
+        }
+        interleave_latency_pushes(&state, 1);
+        take_due_reattach_wake();
+        let (sender, events) = channel();
+
+        reattach_dormant_plugins(&state, &ChannelEventSink(Mutex::new(sender)));
+
+        assert!(events.try_recv().is_err(), "nothing was attached");
+        assert_eq!(locked_or_poisoned(&state.plugins).len(), ids.len());
+        assert!(no_attach_reached_the_ring(&drain_following_swaps(
+            command_rx
+        )));
+        assert!(take_due_reattach_wake(), "a re-attach is owed");
+    }
+
+    /// An attach facing a ring with no room at all — the `QueueFull` its push
+    /// would meet — parks the instances and owes a re-attach.
+    #[test]
+    fn an_attach_onto_a_full_ring_parks_its_instances_and_owes_a_reattach() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let ids = ["full-a", "full-b"];
+        let (state, _rings) = state_with_free_slots(8, 8 - attach_command_headroom(ids.len()));
+        for instance_id in ids {
+            park_dormant_plugin(&state, instance_id);
+        }
+        interleave_until_the_ring_is_full(&state);
+        take_due_reattach_wake();
+        let (sender, _events) = channel();
+
+        reattach_dormant_plugins(&state, &ChannelEventSink(Mutex::new(sender)));
+
+        assert_eq!(locked_or_poisoned(&state.plugins).len(), ids.len());
+        assert!(locked_or_poisoned(&state.engine_plugins).is_empty());
+        assert!(take_due_reattach_wake(), "a re-attach is owed");
+    }
+
+    /// How long the provision may wait for a callback that does not drain:
+    /// the wall-clock `SWAP_PUSH_WAIT` in `daw_engine`.
+    const PROVISION_BOUND: Duration = Duration::from_secs(1);
+
+    /// A stream whose callback does not drain: the reservation gives up with
+    /// `ChannelSwapStalled` within its bound, owes a re-attach, and another
+    /// engine-lock user waits no longer than that bound (plus scheduling
+    /// slack) — the attach adds no wait of its own behind it.
+    #[test]
+    fn a_stalled_stream_refuses_the_reservation_within_its_bound_and_owes_a_reattach() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let (state, _rings) = state_with_free_slots(2, 2);
+        park_dormant_plugin(&state, "stalled-stream");
+        take_due_reattach_wake();
+
+        let attach_state = Arc::clone(&state);
+        let attach = std::thread::spawn(move || {
+            crate::commands::plugins::attach_dormant_plugins(&attach_state, 1)
+                .map(|attached| attached.len())
+                .map_err(|error| error.to_string())
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        let waited_from = std::time::Instant::now();
+        drop(locked_or_poisoned(&state.engine));
+        let other_user_waited = waited_from.elapsed();
+        let attached = attach.join().expect("the attach ends cleanly");
+
+        assert_eq!(
+            attached,
+            Err(daw_engine::CommandError::ChannelSwapStalled.to_string())
+        );
+        assert!(
+            other_user_waited < PROVISION_BOUND + Duration::from_millis(1_500),
+            "another engine-lock user waited {other_user_waited:?}"
+        );
+        assert!(locked_or_poisoned(&state.plugins).contains_key("stalled-stream"));
+        assert!(take_due_reattach_wake(), "a re-attach is owed");
+    }
+
+    /// A reclaimer that is gone is an engine that is going: nothing is owed,
+    /// and the refusal is the pass's one report.
+    #[test]
+    fn a_gone_reclaimer_owes_nothing_and_is_reported_once() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let (state, (_command_rx, adoptions)) = state_with_free_slots(1, 1);
+        drop(adoptions);
+        park_dormant_plugin(&state, "reclaimer-gone");
+        take_due_reattach_wake();
+
+        let attached = crate::commands::plugins::attach_dormant_plugins(&state, 1)
+            .map(|attached| attached.len())
+            .map_err(|error| error.to_string());
+
+        assert_eq!(
+            attached,
+            Err(daw_engine::CommandError::ReclaimerGone.to_string())
+        );
+        assert!(locked_or_poisoned(&state.plugins).contains_key("reclaimer-gone"));
+        assert!(!take_due_reattach_wake(), "nothing is owed");
+    }
+
+    /// More dormant instances than one chunk: every one attaches, and no
+    /// reservation grows the ring past the capacity it started with. A drainer
+    /// stands in for the callback, adopting each ring a swap hands over.
+    #[test]
+    fn more_dormant_instances_than_one_chunk_attach_without_growing_the_ring() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        const CAPACITY: usize = 64;
+        let count = crate::commands::plugins::DORMANT_ATTACH_CHUNK + 1;
+        let (state, (command_rx, _adoptions)) = state_with_free_slots(CAPACITY, 0);
+        let ids: Vec<String> = (0..count)
+            .map(|index| format!("chunked-{index:03}"))
+            .collect();
+        for instance_id in &ids {
+            park_dormant_plugin(&state, instance_id);
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let drainer_stop = Arc::clone(&stop);
+        let drainer = std::thread::spawn(move || {
+            let mut ring = command_rx;
+            let mut capacities = vec![ring.buffer().capacity()];
+            while !drainer_stop.load(Ordering::SeqCst) {
+                match ring.pop() {
+                    Ok(GraphCommand::SwapCommandChannel { commands, .. }) => {
+                        ring = commands;
+                        capacities.push(ring.buffer().capacity());
+                    }
+                    Ok(_) => {}
+                    Err(_) => std::thread::yield_now(),
+                }
+            }
+            capacities
+        });
+        let (sender, events) = channel();
+
+        reattach_dormant_plugins(&state, &ChannelEventSink(Mutex::new(sender)));
+        stop.store(true, Ordering::SeqCst);
+        let capacities = drainer.join().expect("the drainer ends cleanly");
+
+        let mut attached = Vec::new();
+        while let Ok((_, payload)) = events.try_recv() {
+            attached.extend(
+                payload["instance_ids"]
+                    .as_array()
+                    .expect("the event names instances")
+                    .iter()
+                    .map(|id| id.as_str().expect("an instance id").to_string()),
+            );
+        }
+        assert_eq!(attached, ids);
+        assert!(locked_or_poisoned(&state.plugins).is_empty());
+        assert!(
+            capacities.iter().all(|capacity| *capacity <= CAPACITY),
+            "a reservation grew the ring: {capacities:?}"
         );
     }
 

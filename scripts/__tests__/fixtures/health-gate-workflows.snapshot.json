@@ -4,6 +4,7 @@
     "desktop-package-smoke.yml",
     "health-gates.yml",
     "heavy-gates.yml",
+    "ledger-measurement.yml",
     "nightly-evidence-report.yml",
     "nightly.yml",
     "quantum-measurements.yml",
@@ -867,7 +868,7 @@
         ]
       },
       "unit": {
-        "name": "Unit suite ${{ matrix.shard }}/4",
+        "name": "Unit suite ${{ matrix.shard }}/6",
         "needs": "decide",
         "if": "(needs.decide.outputs.web == 'true')",
         "runs-on": "ubuntu-latest",
@@ -879,7 +880,9 @@
               1,
               2,
               3,
-              4
+              4,
+              5,
+              6
             ]
           }
         },
@@ -936,7 +939,7 @@
             "env": {
               "VITEST_MAX_WORKERS": 2
             },
-            "run": "node scripts/runIsolatedUnitShard.ts coverage-shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/4"
+            "run": "node scripts/runIsolatedUnitShard.ts coverage-shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/6"
           },
           {
             "name": "Report shard failure",
@@ -1458,6 +1461,55 @@
           }
         ]
       },
+      "native-windows-crate": {
+        "name": "Native crate (Windows)",
+        "needs": "decide",
+        "if": "(needs.decide.outputs.rust == 'true')",
+        "runs-on": "windows-latest",
+        "timeout-minutes": 60,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Install the pinned Rust toolchain",
+            "run": "rustup show"
+          },
+          {
+            "name": "Cache cargo build",
+            "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+          },
+          {
+            "name": "Cache Cargo dependencies",
+            "id": "cargo-deps",
+            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.cargo/registry\n~/.cargo/git\n",
+              "key": "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Lint the native crate",
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "cargo clippy --package sourdaw-native --all-targets --features napi-addon"
+          },
+          {
+            "name": "Test the native crate",
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "cargo test --package sourdaw-native --features napi-addon"
+          }
+        ]
+      },
       "native-parity": {
         "name": "Native parity (macOS)",
         "needs": "decide",
@@ -1620,6 +1672,7 @@
           "native-macos",
           "native-windows",
           "native-linux",
+          "native-windows-crate",
           "native-parity",
           "dependency-review",
           "pr-secrets"
@@ -1634,7 +1687,7 @@
               "RESULTS": "${{ toJSON(needs) }}",
               "PULL_REQUEST": "${{ github.event.pull_request != null }}"
             },
-            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"smoke\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-parity\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-parity\"].result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.web == \"true\" then \"true\" else \"false\" end) and\n  .smoke.result == (if $pr == \"true\" then selected(.decide.outputs.e2e) elif $pr == \"false\" then \"skipped\" else error(\"missing PR verdict\") end) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
+            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"smoke\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"native-parity\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"native-parity\"].result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.web == \"true\" then \"true\" else \"false\" end) and\n  .smoke.result == (if $pr == \"true\" then selected(.decide.outputs.e2e) elif $pr == \"false\" then \"skipped\" else error(\"missing PR verdict\") end) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
           }
         ]
       }
@@ -1870,7 +1923,7 @@
         ]
       },
       "unit": {
-        "name": "Unit suite ${{ matrix.shard }}/4",
+        "name": "Unit suite ${{ matrix.shard }}/6",
         "needs": "decide",
         "if": "needs.decide.outputs.web == 'true'",
         "runs-on": "ubuntu-latest",
@@ -1882,7 +1935,9 @@
               1,
               2,
               3,
-              4
+              4,
+              5,
+              6
             ]
           }
         },
@@ -1938,7 +1993,7 @@
             "env": {
               "VITEST_MAX_WORKERS": 2
             },
-            "run": "node scripts/runIsolatedUnitShard.ts shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/4"
+            "run": "node scripts/runIsolatedUnitShard.ts shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/6"
           },
           {
             "name": "Report shard failure",
@@ -2307,6 +2362,29 @@
             }
           },
           {
+            "name": "Compare the Grand Boule BlackHole capture buffer",
+            "id": "compare-grand-boule-buffer",
+            "if": "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}",
+            "continue-on-error": true,
+            "timeout-minutes": 15,
+            "env": {
+              "FERMENTER_CAPTURE_OUTCOME": "${{ steps.capture-fermenter.outcome }}"
+            },
+            "run": "if [ \"${RUNNER_ENVIRONMENT:-}\" != \"github-hosted\" ]; then\n  exit 2\nfi\nnode scripts/compareDesktopGrandBouleBuffer.ts --baseline \"$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\" \\\n  --receipt \"$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\" \\\n  --json \"$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\"\n"
+          },
+          {
+            "name": "Upload the Grand Boule buffer comparison record",
+            "if": "${{ !cancelled() && steps.compare-grand-boule-buffer.outcome == 'success' }}",
+            "continue-on-error": true,
+            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "with": {
+              "name": "desktop-grand-boule-buffer-comparison-${{ github.sha }}-${{ github.run_attempt }}",
+              "path": "${{ runner.temp }}/sourdaw-grand-boule-buffer-comparison-${{ github.run_id }}-${{ github.run_attempt }}.json",
+              "retention-days": 7,
+              "if-no-files-found": "error"
+            }
+          },
+          {
             "name": "Observe Crumbs Sampler in the packaged app",
             "id": "prove-crumbs-sampler",
             "if": "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}",
@@ -2325,6 +2403,29 @@
             "with": {
               "name": "desktop-crumbs-sampler-${{ github.sha }}-${{ github.run_attempt }}",
               "path": "${{ runner.temp }}/sourdaw-crumbs-sampler-${{ github.run_id }}-${{ github.run_attempt }}.json",
+              "retention-days": 7,
+              "if-no-files-found": "error"
+            }
+          },
+          {
+            "name": "Diagnose the Grand Boule reference across Core Audio",
+            "id": "diagnose-grand-boule-reference",
+            "if": "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && steps.prove-grand-boule-audition.outcome == 'failure' }}",
+            "continue-on-error": true,
+            "timeout-minutes": 8,
+            "env": {
+              "FERMENTER_CAPTURE_OUTCOME": "${{ steps.capture-fermenter.outcome }}"
+            },
+            "run": "node scripts/diagnoseDesktopGrandBouleReference.ts --receipt \"$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\" \\\n  --canonical \"$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\" \\\n  --json \"$RUNNER_TEMP/sourdaw-grand-boule-reference-witness-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\"\n"
+          },
+          {
+            "name": "Upload the Grand Boule reference witness record",
+            "if": "${{ !cancelled() && steps.diagnose-grand-boule-reference.outcome == 'success' }}",
+            "continue-on-error": true,
+            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "with": {
+              "name": "desktop-grand-boule-reference-witness-${{ github.sha }}-${{ github.run_attempt }}",
+              "path": "${{ runner.temp }}/sourdaw-grand-boule-reference-witness-${{ github.run_id }}-${{ github.run_attempt }}.json",
               "retention-days": 7,
               "if-no-files-found": "error"
             }
@@ -3533,6 +3634,43 @@
             "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
           }
         ]
+      },
+      "native-windows-crate": {
+        "name": "Seed Windows native dependencies",
+        "if": "github.ref == 'refs/heads/main'",
+        "runs-on": "windows-latest",
+        "timeout-minutes": 60,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+          },
+          {
+            "name": "Install the pinned Rust toolchain",
+            "run": "rustup show"
+          },
+          {
+            "name": "Cache cargo build",
+            "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+          },
+          {
+            "name": "Cache Cargo dependencies",
+            "id": "cargo-deps",
+            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.cargo/registry\n~/.cargo/git\n",
+              "key": "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Lint the native crate",
+            "run": "cargo clippy --package sourdaw-native --all-targets --features napi-addon"
+          },
+          {
+            "name": "Test the native crate",
+            "run": "cargo test --package sourdaw-native --features napi-addon"
+          }
+        ]
       }
     }
   },
@@ -3638,7 +3776,7 @@
             "name": "Install Linux audio and display prerequisites",
             "if": "runner.os == 'Linux'",
             "timeout-minutes": 10,
-            "run": "apt_input=$(mktemp -d \"$RUNNER_TEMP/sourdaw-apt.XXXXXX\")\nmkdir \"$apt_input/sources.list.d\"\ntrap 'rm -f -- \"$apt_input/apt.conf\" \"$apt_input/sources.list\"; rmdir -- \"$apt_input/sources.list.d\" \"$apt_input\"' EXIT\ncat > \"$apt_input/sources.list\" <<'SOURCES'\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu/ jammy main universe\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu/ jammy-updates main universe\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://security.ubuntu.com/ubuntu/ jammy-security main universe\nSOURCES\nprintf 'Dir::Etc::sourcelist \"%s\";\\nDir::Etc::sourceparts \"%s\";\\n' \\\n  \"$apt_input/sources.list\" \"$apt_input/sources.list.d\" > \"$apt_input/apt.conf\"\nsudo env \"PATH=$PATH\" \"APT_CONFIG=$apt_input/apt.conf\" bash scripts/aptWithoutMicrosoftFeed.sh bash -c 'apt-get update && apt-get install -y libasound2-dev xvfb xauth'\n"
+            "run": "apt_input=$(mktemp -d \"$RUNNER_TEMP/sourdaw-apt.XXXXXX\")\nmkdir \"$apt_input/sources.list.d\"\ntrap 'rm -f -- \"$apt_input/apt.conf\" \"$apt_input/sources.list\"; rmdir -- \"$apt_input/sources.list.d\" \"$apt_input\"' EXIT\ncat > \"$apt_input/sources.list\" <<'SOURCES'\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu/ jammy main universe\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu/ jammy-updates main universe\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://security.ubuntu.com/ubuntu/ jammy-security main universe\nSOURCES\nprintf 'Dir::Etc::sourcelist \"%s\";\\nDir::Etc::sourceparts \"%s\";\\n' \\\n  \"$apt_input/sources.list\" \"$apt_input/sources.list.d\" > \"$apt_input/apt.conf\"\nsudo env \"PATH=$PATH\" \"APT_CONFIG=$apt_input/apt.conf\" bash scripts/aptWithoutMicrosoftFeed.sh bash -c 'apt-get update && apt-get install -y libasound2-dev xvfb xauth libfuse2'\n"
           },
           {
             "name": "Install dependencies",
@@ -3673,7 +3811,7 @@
           {
             "name": "Launch the AppImage payload under Xvfb and scan the fixture",
             "if": "runner.os == 'Linux'",
-            "run": "xvfb-run --auto-servernum node scripts/smokeDesktopPackage.ts appimage \"$RUNNER_TEMP/desktop-package-smoke\""
+            "run": "xvfb-run --auto-servernum node scripts/smokeDesktopPackage.ts appimage \"$RUNNER_TEMP/desktop-package-smoke\" --direct-fuse"
           },
           {
             "name": "Upload package smoke receipts",
@@ -3685,6 +3823,103 @@
               "retention-days": 7,
               "if-no-files-found": "error"
             }
+          }
+        ]
+      }
+    }
+  },
+  "ledger-measurement.yml": {
+    "name": "Ledger measurement",
+    "on": {
+      "workflow_dispatch": {
+        "inputs": {
+          "head": {
+            "description": "Full 40-hex commit SHA of the pull-request head to measure.",
+            "required": true,
+            "type": "string"
+          }
+        }
+      }
+    },
+    "run-name": "Ledger measurement ${{ inputs.head }}",
+    "permissions": {
+      "contents": "read"
+    },
+    "concurrency": {
+      "group": "ledger-measurement-${{ inputs.head }}",
+      "cancel-in-progress": true
+    },
+    "jobs": {
+      "measure": {
+        "name": "Measure the lint ledgers",
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 40,
+        "steps": [
+          {
+            "name": "Require the pair branch",
+            "env": {
+              "HEAD_INPUT": "${{ inputs.head }}"
+            },
+            "run": "set -euo pipefail\nif ! printf '%s' \"$HEAD_INPUT\" | grep -Eqx '[0-9a-f]{40}'; then\n  echo \"head must be a full lower-case 40-hex commit SHA\" >&2\n  exit 1\nfi\nexpected=\"refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}\"\nif [ \"$GITHUB_REF\" != \"$expected\" ]; then\n  echo \"ledger measurement runs only on $expected, not $GITHUB_REF\" >&2\n  exit 1\nfi\n"
+          },
+          {
+            "name": "Checkout the measured main",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "ref": "${{ github.sha }}",
+              "fetch-depth": 0,
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Require the measured commit on main",
+            "run": "set -euo pipefail\ngit fetch --no-tags origin refs/heads/main\nif ! git merge-base --is-ancestor \"$GITHUB_SHA\" FETCH_HEAD; then\n  echo \"measured commit $GITHUB_SHA is not on main\" >&2\n  exit 1\nfi\n"
+          },
+          {
+            "name": "Set up pnpm",
+            "uses": "./.github/actions/setup-pnpm",
+            "with": {
+              "package_json_file": "package.json"
+            }
+          },
+          {
+            "name": "Set up Node",
+            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+            "with": {
+              "node-version": "26.13.1",
+              "package-manager-cache": false
+            }
+          },
+          {
+            "name": "Merge the head into the measured main",
+            "env": {
+              "HEAD_INPUT": "${{ inputs.head }}"
+            },
+            "run": "set -euo pipefail\ntest \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"\ngit fetch --no-tags origin \"$HEAD_INPUT\"\ntest \"$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')\" = \"$HEAD_INPUT\"\n# checkSizeBaselineShrinks.ts compares against origin/main.\ngit update-ref refs/remotes/origin/main \"$GITHUB_SHA\"\ngit -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com \\\n  merge --no-ff --no-edit \"$HEAD_INPUT\"\n"
+          },
+          {
+            "name": "Install dependencies",
+            "run": "pnpm install --frozen-lockfile"
+          },
+          {
+            "name": "Lint",
+            "env": {
+              "SOURDAW_LINT_CONCURRENCY": "auto",
+              "SOURDAW_LINT_THREADS": "0"
+            },
+            "run": "pnpm lint:full"
+          },
+          {
+            "name": "Size baseline only shrinks",
+            "run": "node scripts/checkSizeBaselineShrinks.ts"
+          },
+          {
+            "name": "Validate the dependency graph",
+            "run": "pnpm deps:validate"
+          },
+          {
+            "name": "Ledger consistency specs",
+            "run": "pnpm test:run scripts/__tests__/lintSizeBaseline.spec.ts scripts/__tests__/oxlintPluginMigration.spec.ts scripts/__tests__/eslintWarnLevels.spec.ts scripts/__tests__/oxlintWarnLevels.spec.ts scripts/__tests__/eslintConfig.spec.ts scripts/__tests__/lintQualityIntegration.spec.ts scripts/__tests__/lintProductGuardrails.spec.ts scripts/__tests__/lintLedgerCrossing.spec.ts scripts/__tests__/runLint.spec.ts scripts/__tests__/quantumMeasurementCalibration.spec.ts scripts/oxlintCraft/__tests__/craftBaseline.spec.ts --maxWorkers=2"
           }
         ]
       }

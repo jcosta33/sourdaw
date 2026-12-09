@@ -38,4 +38,6 @@ export {
 } from './frozenMidiTakeRepeats';
 export type { FrozenMidiTakeFragment, FrozenMidiTakeRepeat } from './frozenMidiTakeRepeats';
 export { projectFrozenMidiTakeWindow } from './projectFrozenMidiTakeWindow';
+export { resolveFrozenMidiControllerPasses } from './resolveFrozenMidiControllerPasses';
+export type { FrozenMidiTakeClip } from './resolveFrozenMidiControllerPasses';
 export { selectMidiNotesForRecordingPass } from './selectMidiNotesForRecordingPass';

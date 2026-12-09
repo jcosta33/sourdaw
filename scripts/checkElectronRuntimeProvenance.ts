@@ -50,6 +50,146 @@ function hasMarkers(value: string, markers: readonly string[]): boolean {
     return markers.every((marker) => value.includes(marker));
 }
 
+type DepsToken = { text: string; column: number; end: number };
+
+// DEPS is Python data, not trusted code. Tokenize strings and comments so text inside
+// either cannot masquerade as a dictionary entry or an assignment.
+function depsTokens(source: string): DepsToken[] | undefined {
+    const tokens: DepsToken[] = [];
+    let index = 0;
+    let column = 0;
+    while (index < source.length) {
+        const char = source[index];
+        if (char === '\n') {
+            column = 0;
+            index++;
+        } else if (char === ' ' || char === '\t' || char === '\r') {
+            column++;
+            index++;
+        } else if (char === '#') {
+            while (index < source.length && source[index] !== '\n') {
+                index++;
+                column++;
+            }
+        } else if (char === "'" || char === '"') {
+            const start = index;
+            const startColumn = column;
+            const quote = source.slice(index, index + 3) === char.repeat(3) ? char.repeat(3) : char;
+            index += quote.length;
+            column += quote.length;
+            let closed = false;
+            while (index < source.length) {
+                if (source[index] === '\\') {
+                    index += 2;
+                    column += 2;
+                } else if (source.startsWith(quote, index)) {
+                    index += quote.length;
+                    column += quote.length;
+                    closed = true;
+                    break;
+                } else if (source[index] === '\n') {
+                    if (quote.length === 1) {
+                        return undefined;
+                    }
+                    index++;
+                    column = 0;
+                } else {
+                    index++;
+                    column++;
+                }
+            }
+            if (!closed) {
+                return undefined;
+            }
+            tokens.push({ text: source.slice(start, index), column: startColumn, end: index });
+        } else {
+            const start = index;
+            const startColumn = column;
+            if (/[A-Za-z_]/u.test(char ?? '')) {
+                while (index < source.length && /[A-Za-z_0-9]/u.test(source[index] ?? '')) {
+                    index++;
+                }
+            } else {
+                index++;
+            }
+            column += index - start;
+            tokens.push({ text: source.slice(start, index), column: startColumn, end: index });
+        }
+    }
+    return tokens;
+}
+
+function hasDepsVars(source: string, expected: Readonly<Record<string, string>>): boolean {
+    const tokens = depsTokens(source);
+    if (tokens === undefined) {
+        return false;
+    }
+    const assignments = tokens.flatMap((token, index) =>
+        token.text === 'vars' && token.column === 0 && tokens[index + 1]?.text === '=' ? [index] : []
+    );
+    if (assignments.length !== 1) {
+        return false;
+    }
+    const start = assignments[0];
+    if (start === undefined || tokens[start + 2]?.text !== '{') {
+        return false;
+    }
+    const found = new Map<string, string[]>();
+    const closers: Record<string, string> = { '}': '{', ']': '[', ')': '(' };
+    let index = start + 3;
+    while (index < tokens.length) {
+        const keyToken = tokens[index];
+        if (keyToken === undefined) {
+            return false;
+        }
+        if (keyToken.text === '}') {
+            if (!/^[ \t]*(?:#.*)?(?:\r?\n|$)/u.test(source.slice(keyToken.end))) {
+                return false;
+            }
+            return Object.entries(expected).every(([key, value]) => {
+                const matches = found.get(key);
+                return matches?.length === 1 && matches[0] === value;
+            });
+        }
+        // The published maps have simple quoted keys. Refuse computed keys,
+        // unpacking, concatenation and escapes rather than guessing their meaning.
+        const key = /^(['"])([A-Za-z_0-9.-]+)\1$/u.exec(keyToken.text)?.[2];
+        if (key === undefined || tokens[index + 1]?.text !== ':') {
+            return false;
+        }
+        index += 2;
+        const valueStart = index;
+        const stack: string[] = [];
+        while (index < tokens.length) {
+            const token = tokens[index]?.text;
+            if (token === undefined) {
+                return false;
+            }
+            if (stack.length === 0 && (token === ',' || token === '}')) {
+                break;
+            }
+            if (token === '{' || token === '[' || token === '(') {
+                stack.push(token);
+            } else if (Object.hasOwn(closers, token) && stack.pop() !== closers[token]) {
+                return false;
+            }
+            index++;
+        }
+        if (stack.length > 0 || index === valueStart || tokens[index]?.text !== ',') {
+            return false;
+        }
+        if (Object.hasOwn(expected, key)) {
+            const literal = /^(['"])([^'"\\\n]*)\1$/u.exec(tokens[valueStart]?.text ?? '');
+            const value = index === valueStart + 1 ? literal?.[2] : undefined;
+            const values = found.get(key) ?? [];
+            values.push(value ?? '');
+            found.set(key, values);
+        }
+        index++;
+    }
+    return false;
+}
+
 export function electronReleaseInventoryContract(contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT) {
     return {
         sources: [
@@ -173,6 +313,22 @@ export function validateElectronRuntimeProvenance(
     return errors;
 }
 
+function validateReleaseChecksums(shasums: string, contract: ElectronRuntimeContract): string[] {
+    const records = shasums.split(/\r?\n/u).map((line) => /^([0-9a-f]{64}) \*(.+)$/u.exec(line));
+    const errors: string[] = [];
+    for (const target of contract.targets) {
+        const matches = records.filter((record) => record?.[2] === target.archive);
+        if (matches.length === 0) {
+            errors.push(`${target.archive}: Electron release checksum record missing`);
+        } else if (matches.length > 1) {
+            errors.push(`${target.archive}: Electron release checksum records duplicated (${matches.length})`);
+        } else if (matches[0]?.[1] !== target.sha256) {
+            errors.push(`${target.archive}: Electron release checksum drifted`);
+        }
+    }
+    return errors;
+}
+
 export async function validateElectronSourcesOnline(
     root: string,
     contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
@@ -194,11 +350,10 @@ export async function validateElectronSourcesOnline(
             `https://github.com/electron/electron/releases/download/v${contract.version}/SHASUMS256.txt`
         );
         const shasums = await response.text();
-        if (
-            !response.ok ||
-            contract.targets.some((target) => !shasums.includes(`${target.sha256} *${target.archive}`))
-        ) {
+        if (!response.ok) {
             errors.push('Electron release checksums drifted');
+        } else {
+            errors.push(...validateReleaseChecksums(shasums, contract));
         }
     } catch (error) {
         errors.push(
@@ -209,7 +364,10 @@ export async function validateElectronSourcesOnline(
     try {
         const response = await fetcher(`https://raw.githubusercontent.com/electron/electron/${contract.revision}/DEPS`);
         const deps = await response.text();
-        if (!response.ok || !hasMarkers(deps, [contract.chromium.version, contract.node.version])) {
+        if (
+            !response.ok ||
+            !hasDepsVars(deps, { chromium_version: contract.chromium.version, node_version: contract.node.version })
+        ) {
             errors.push('Electron bundled runtime versions drifted');
         }
     } catch (error) {
@@ -269,7 +427,7 @@ export async function validateElectronSourcesOnline(
             `https://chromium.googlesource.com/chromium/src/+/${contract.chromium.revision}/DEPS?format=TEXT`
         );
         const deps = Buffer.from(await depsResponse.text(), 'base64').toString('utf8');
-        if (!depsResponse.ok || !deps.includes(`'ffmpeg_revision': '${contract.ffmpeg.revision}'`)) {
+        if (!depsResponse.ok || !hasDepsVars(deps, { ffmpeg_revision: contract.ffmpeg.revision })) {
             errors.push('Chromium FFmpeg revision drifted');
         }
         const sourceResponse = await fetcher(

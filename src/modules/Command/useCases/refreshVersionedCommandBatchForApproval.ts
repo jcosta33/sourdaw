@@ -36,12 +36,6 @@ export function refreshVersionedCommandBatchForApproval(input: RefreshVersionedC
     if (parsed.status === 'invalid') {
         return { status: 'rejected' as const, reason: parsed.reason };
     }
-    if (!commandProjectRevisionPort.isConfigured()) {
-        return {
-            status: 'rejected' as const,
-            reason: 'Command batch project revision is unavailable',
-        };
-    }
     const envelope = parsed.envelope;
     const resolvedCommands = resolveVersionedCommandBatchBindings(envelope);
     const resolvedEnvelope = { ...envelope, commands: resolvedCommands };

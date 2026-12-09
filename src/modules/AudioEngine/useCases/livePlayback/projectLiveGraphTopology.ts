@@ -145,15 +145,10 @@ export type LiveGraphTopologyInput = Readonly<{
     masterGain: number;
     /** What each strip plays, from {@link projectLiveGraphProgramme}. */
     programme: LiveGraphProgramme;
-    /**
-     * The tracks whose Web Audio strip is receiving a live input signal.
-     *
-     * An input a musician is monitoring reaches the Web Audio strip and nothing
-     * else, so the native engine cannot be that track's carrier however
-     * representable its chain is. Read by the carrier law rather than derived
-     * here, for the same reason the attach state is.
-     */
+    /** Tracks with current live input intent. */
     inputMonitoredTrackIds: ReadonlySet<string>;
+    /** Tracks with authority to monitor the native default input in this batch. */
+    nativeMonitoredTrackIds?: ReadonlySet<string>;
 }>;
 
 function stripState(input: {
@@ -279,6 +274,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         masterGain,
         programme,
         inputMonitoredTrackIds,
+        nativeMonitoredTrackIds,
     } = input;
 
     const busStripIds = new Set(stripTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
@@ -289,6 +285,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         attachedInstanceIds,
         programme,
         inputMonitoredTrackIds,
+        nativeMonitoredTrackIds,
     });
     // A shadowed engine cannot double anything, so it takes the whole
     // arrangement; an audible one takes only what Web Audio has stopped
@@ -305,6 +302,14 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         })
     );
     const routes = stripTracks.flatMap((track) => routingCommands({ track, busStripIds, trackStripIds }));
+    const inputMonitors: AudioGraphCommand[] = [];
+    if (monitor === 'audible') {
+        for (const trackId of nativeMonitoredTrackIds ?? []) {
+            if (carriers.get(trackId)?.carrier === 'native') {
+                inputMonitors.push({ kind: 'set-track-input-monitoring', trackId, enabled: true });
+            }
+        }
+    }
     // Walked in project order rather than over the programme's own map, so the
     // command stream's order is the arrangement's and not a hash iteration.
     const playbacks = stripTracks
@@ -317,7 +322,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         );
 
     return [
-        { kind: 'set-monitor-shadow', shadowed: monitor === 'shadowed' },
+        { kind: 'set-monitor-shadow', shadowed: monitor === 'shadowed' || inputMonitors.length > 0 },
         {
             kind: 'set-transport',
             playing: transport.playing,
@@ -326,6 +331,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
         { kind: 'set-master-gain', gain: masterGain },
         ...strips,
         ...routes,
+        ...inputMonitors,
         ...playbacks,
     ];
 }

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import {
     configureAutomergeStoragePort,
@@ -45,6 +46,10 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { duplicateSelectedClipsForward } from '../duplicateSelectedClipsForward';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -201,7 +206,6 @@ describe('duplicateSelectedClipsForward redo never leaves a copy on a non-reside
     });
 
     afterEach(async () => {
-        undoReplayPreparationPort.setProvider(null);
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
         clearUndoHistory();
         resetActionReplayAuthority();

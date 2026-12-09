@@ -70,6 +70,7 @@ vi.mock('../crdtProjectCompactionState', () => ({
 
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 
+import { fillCrdtDocumentRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { DEFAULT_CRDT_ROOT_LINEAGE } from '../../models/CrdtRootLineage';
 import { advancePersistenceAuthority } from '../../repositories/crdtPersistence/advancePersistenceAuthority';
 import { crdtPersistenceQueueCoordinator } from '../crdtPersistenceQueueCoordinator';
@@ -78,6 +79,10 @@ import { sessionUndoWitnessStampPort } from '../sessionUndoWitnessStampPort';
 import type { CrdtPersistenceSnapshot } from '../../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
 import type { SaveAllToIdbResult } from '../../repositories/crdtPersistence/saveAllToIdb';
 import type { SaveIncrementalsToIdbResult } from '../../repositories/crdtPersistence/saveIncrementalsToIdb';
+
+beforeEach(() => {
+    fillCrdtDocumentRegisteredPorts();
+});
 
 describe('crdtPersistenceQueueCoordinator', () => {
     it('exposes runOperation and runLoad methods', () => {

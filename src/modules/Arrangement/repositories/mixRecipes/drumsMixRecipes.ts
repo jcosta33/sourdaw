@@ -137,6 +137,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
                 kind: 'insert',
                 deviceType: 'builtin-stereo-widener',
                 parameters: [
+                    { paramId: 'width-mono-bass-steep', minimum: 1, maximum: 1 },
                     { paramId: 'width-amount', minimum: 1.2, maximum: 1.5 },
                     { paramId: 'width-mono-bass', minimum: 120, maximum: 180 },
                     { paramId: 'width-side', minimum: 1, maximum: 3 },

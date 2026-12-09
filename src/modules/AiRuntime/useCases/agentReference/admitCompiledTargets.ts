@@ -9,22 +9,32 @@ import {
 } from '../../models/SemanticCommandList';
 import { resolveRoleFamily } from '../canonicalRoleFamilies';
 
+import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
 import { blankRanges } from './blankRanges';
+import { type WrittenValueTarget } from './collectBatchWrittenValueTargets';
+import { extendCompiledInstruction } from './extendCompiledInstruction';
 import { findAgentReferenceNameSpans, type AgentReferenceTextRange } from './findAgentReferenceNameSpans';
 import { DEMONSTRATIVE_TRACK_REFERENCE, findBackReference, SELECTION_PRONOUN } from './findBackReference';
-import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
 import { type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
-import { findTrackControlRestrictionStarts } from './groundingStrategies/findTrackControlRestrictionStarts';
+import { getCompiledTargetProtectedIds } from './getCompiledTargetProtectedIds';
+import { getMaskedInstructionEnd } from './getMaskedInstructionEnd';
+import { type NegatedActionRange } from './getNegatedActionRanges';
+import { getProjectObjectNames } from './getProjectObjectNames';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
+import { hasNumericTrackPositionSyntax } from './hasNumericTrackPositionSyntax';
 import { holdsFragmentAtWordStart } from './holdsFragmentAtWordStart';
+import { maskNumericTrackNonPositions } from './maskNumericTrackNonPositions';
+import { maskScopedWrittenValues } from './maskScopedWrittenValues';
 import { namesTrackSelectorForm } from './namesTrackSelectorForm';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
-import { readExplicitProtections, stateProtectionClauses } from './readExplicitProtections';
+import { stateProtectionClauses } from './readExplicitProtections';
 import { readFamilyStatement, type FamilyStatement } from './readFamilyStatement';
+import { readInstructionExclusions } from './readInstructionExclusions';
+import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readOnce } from './readOnce';
 import { readStatedNaming, STATED_NAME_FORMS } from './readStatedNaming';
 import { readTrackPosition } from './readTrackPosition';
@@ -111,10 +121,14 @@ export type CompiledTargetBatchTerms = {
     requestProtections?: BoundRequestProtections;
     /** The text values every call of the batch writes ("Bass Drum" for a rename). */
     valueTexts: readonly string[];
+    /** Written values paired with their writing call's instruction range when known. */
+    writtenValueTargets?: readonly WrittenValueTarget[];
 };
 
 /** What one compiled call of the batch adds to the batch's terms. */
 export type CompiledTargetCallTerms = {
+    /** The command action this call runs, used to scope negated-action exclusions. */
+    actionName?: string;
     /** The target argument the targets are compiled for. */
     argument: string;
     capability: Capability;
@@ -161,25 +175,6 @@ function readStatedIds(text: string, capability: Capability, context: ProjectCon
     return readStatedNaming(text, capability, context, dependencyId).ids;
 }
 
-/** Objects of the capability the text names by literal id or whole name, or refers to as the selection. */
-function readReferencedIds(
-    text: string,
-    capability: Capability,
-    context: ProjectContext,
-    dependencyId?: string
-): string[] {
-    const selectedIds = resolveAgentReference({
-        prompt: text,
-        assertedId: undefined,
-        capability,
-        context,
-        dependencyId,
-    })
-        .candidates.filter((candidate) => candidate.evidence.includes('selection'))
-        .map((candidate) => candidate.id);
-    return [...new Set([...readStatedIds(text, capability, context, dependencyId), ...selectedIds])];
-}
-
 type ReferenceReader = (
     text: string,
     capability: Capability,
@@ -194,11 +189,9 @@ type ReferenceReader = (
  */
 function readWithNamedOwners(
     read: ReferenceReader,
-    text: string,
-    capability: Capability,
-    context: ProjectContext,
-    dependencyId?: string
+    query: { text: string; capability: Capability; context: ProjectContext; dependencyId?: string }
 ): string[] {
+    const { text, capability, context, dependencyId } = query;
     const named = read(text, capability, context, dependencyId);
     if (dependencyId !== undefined || !TRACK_DEPENDENT_CAPABILITIES.has(capability)) {
         return named;
@@ -222,18 +215,6 @@ function getTrackOwnedObjectIds(trackId: string, context: ProjectContext): strin
 /** The track owning a device, clip or automation lane. */
 function findObjectOwner(id: string, context: ProjectContext): ProjectContextTrack | undefined {
     return context.tracks.find((track) => getTrackOwnedObjectIds(track.id, context).includes(id));
-}
-
-/** The name of every object in the project, which a value or fragment read in the text never runs into. */
-function getProjectObjectNames(context: ProjectContext): string[] {
-    const trackNames = context.tracks.flatMap((track) => [
-        track.name,
-        ...track.clips.map((clip) => clip.name),
-        ...track.devices.flatMap((device) => (device.name === undefined ? [] : [device.name])),
-    ]);
-    const laneNames = (context.automationLanes ?? []).map((lane) => lane.name);
-    const layerNames = (context.adjustmentLayers ?? []).map((layer) => layer.name);
-    return [...trackNames, ...laneNames, ...layerNames];
 }
 
 /** A phrase that may stand for the selection: "this track", "the selected track", "the current track", "it" or "its". */
@@ -286,8 +267,12 @@ function listsSelectionBesideName(text: string, capability: Capability, context:
  * one it names.
  */
 function readsSelectionReference(text: string, capability: Capability, context: ProjectContext): boolean {
-    const namesObject =
-        capability === 'track' ? namesTrack(text, context) : namesObjectByName(text, capability, context);
+    let namesObject: boolean;
+    if (getAgentReferenceCapabilityKind(capability) === 'track') {
+        namesObject = namesTrack(text, context);
+    } else {
+        namesObject = namesObjectByName(text, capability, context);
+    }
     return !namesObject || listsSelectionBesideName(text, capability, context);
 }
 
@@ -338,10 +323,22 @@ function readReachableOwnedIds(texts: EvidenceTexts, input: RequestReadingInput)
     if (dependencyId !== undefined || !picksByNameAlone(input.selectorTerms)) {
         return null;
     }
-    if (readStatedIds(texts.whole, 'track', context).length === 0 && !refersToSelectedTrack(texts.whole, context)) {
+    if (
+        readStatedIds(texts.whole, 'track', context).length === 0 &&
+        !refersToSelectedTrack(texts.whole, context) &&
+        !hasNumericTrackPositionSyntax(maskNumericTrackNonPositions(texts.whole, context))
+    ) {
         return null;
     }
-    const ownerTexts = readOwnerTexts(texts);
+    const maskedScoped = maskNumericTrackNonPositions(texts.scoped, context);
+    if (hasNumericTrackPositionSyntax(maskedScoped)) {
+        const numericTrackIds = [
+            ...readStatedIds(texts.scoped, 'track', context),
+            ...readNumericTrackPositionIds(maskedScoped, context),
+        ];
+        return new Set(numericTrackIds.flatMap((trackId) => getTrackOwnedObjectIds(trackId, context)));
+    }
+    const ownerTexts = readOwnerTexts(texts, context);
     const namedTrackIds = ownerTexts.flatMap((text) => readStatedIds(text, 'track', context));
     const selectsTrack = ownerTexts.some((text) => refersToSelectedTrack(text, context));
     const selectedTrackIds = selectsTrack && context.selectedTrackId !== null ? [context.selectedTrackId] : [];
@@ -357,100 +354,14 @@ function maskRequest(prompt: string, context: ProjectContext): MaskedRequest {
     return { prompt, maskedPrompt, clauses: getPromptClauses(prompt, maskedPrompt) };
 }
 
-/**
- * Where the instruction starting at `start` ends: past every following clause that continues it
- * rather than giving another instruction, up to the end of its sentence. "add a compressor to
- * Vocals and Bass" runs whole, "leave Keys alone and set Drums to 50%" stops at the second
- * instruction.
- */
-function getInstructionEnd(request: MaskedRequest, start: number, catalog: GroundingCatalog): number {
-    const sentenceEnd = /[;!?\n]|\.(?!\d)/u.exec(request.maskedPrompt.slice(start));
-    const limit = sentenceEnd === null ? request.prompt.length : start + sentenceEnd.index;
-    const nextInstruction = request.clauses.find(
-        (clause) =>
-            clause.start > start && clause.start < limit && resolveClauseActionIntent(clause.masked, catalog) !== null
-    );
-    return nextInstruction?.start ?? limit;
-}
-
-/** Every restriction of the whole request, from its restriction phrase to the end of its instruction. */
-function getRestrictionRanges(request: MaskedRequest, catalog: GroundingCatalog): AgentReferenceTextRange[] {
-    return findTrackControlRestrictionStarts(request.maskedPrompt).map((start) => ({
-        start,
-        end: getInstructionEnd(request, start, catalog),
-    }));
-}
-
-/**
- * The text with the last occurrence of each written value blanked out: the value ("rename Kick to
- * Bass Drum") follows the target it is written to, and "rename Kick to Kick In" keeps the earlier
- * mention of the target.
- */
-function maskWrittenValues(text: string, values: readonly string[], context: ProjectContext): string {
-    const objectNames = getProjectObjectNames(context);
-    return values.reduce((masked, value) => {
-        const last = findAgentReferenceNameSpans(masked, value, STATED_NAME_FORMS, objectNames).at(-1);
-        return last === undefined ? masked : blankRanges(masked, [last], ' ');
-    }, text);
-}
-
-/** Keeps proven whole protections separate from conservative generic restriction matches. */
-function getProtectedIds(
-    input: RequestReadingInput,
-    request: MaskedRequest,
-    restrictionRanges: readonly AgentReferenceTextRange[]
-): { protectedIds: ReadonlySet<string>; genericRestrictionIds: ReadonlySet<string> } {
-    const protectedIds = new Set(input.compilerExcludedIds);
-    let wholeObjects: ReturnType<typeof getApplicationProtectedObjects>;
-    let consumed: AgentReferenceTextRange[];
-    if (input.requestProtections !== undefined) {
-        wholeObjects = input.requestProtections.facts.protectedUnchanged;
-        consumed = input.requestProtections.resolvedTrackClauses;
-    } else {
-        const reading = readExplicitProtections(input.prompt, input.context);
-        wholeObjects = [
-            ...getApplicationProtectedObjects({ actions: [], context: input.context, prompt: input.prompt }),
-            ...input.context.tracks
-                .filter((track) => reading.protectedTrackIds.includes(track.id))
-                .map(({ id, name }) => ({ id, name })),
-        ];
-        consumed = reading.resolvedTrackClauses;
-    }
-    for (const object of wholeObjects) {
-        protectedIds.add(object.id);
-        for (const ownedId of getTrackOwnedObjectIds(object.id, input.context)) {
-            protectedIds.add(ownedId);
-        }
-    }
-    // Whole owners are transferred before their source clauses are masked. Control facets remain
-    // enforced after grounding against the actual mutation owners, never as blanket exclusions.
-    const genericRestrictionIds = new Set<string>();
-    const genericRestrictions = blankRanges(request.prompt, consumed, ' ');
-    for (const range of restrictionRanges) {
-        const restriction = genericRestrictions.slice(range.start, range.end);
-        const { capability, context, dependencyId } = input;
-        for (const id of readWithNamedOwners(readReferencedIds, restriction, capability, context, dependencyId)) {
-            genericRestrictionIds.add(id);
-        }
-        // "leave Bass Verse unchanged" protects the clip, not every object on a track named Bass.
-        const trackRestriction = blankRanges(
-            restriction,
-            readStatedNaming(restriction, capability, context, dependencyId).nameRanges,
-            ' '
-        );
-        for (const trackId of readReferencedIds(trackRestriction, 'track', context)) {
-            genericRestrictionIds.add(trackId);
-            for (const ownedId of getTrackOwnedObjectIds(trackId, context)) {
-                genericRestrictionIds.add(ownedId);
-            }
-        }
-    }
-    return { protectedIds, genericRestrictionIds };
-}
-
 /** Whether the text names a track by whole name, id or position. */
 function namesTrack(text: string, context: ProjectContext): boolean {
-    return namesObjectByName(text, 'track', context) || readTrackPosition(text) !== undefined;
+    const masked = maskNumericTrackNonPositions(text, context);
+    return (
+        namesObjectByName(text, 'track', context) ||
+        readTrackPosition(masked) !== undefined ||
+        hasNumericTrackPositionSyntax(masked)
+    );
 }
 
 /**
@@ -483,24 +394,48 @@ function listActedDeviceNames(input: RequestReadingInput): string[] {
  * protection reader runs past a later instruction ("don't mute Keys, change Bass to -6 dB") never hides that one's
  * targets.
  */
-function getStateProhibitionRanges(input: RequestReadingInput, request: MaskedRequest): AgentReferenceTextRange[] {
+function getStateProhibitionRanges(
+    input: RequestReadingInput,
+    request: MaskedRequest,
+    negatedStarts: ReadonlySet<number>
+): AgentReferenceTextRange[] {
     return stateProtectionClauses.read(input.prompt, input.context).map((clause) => ({
         start: clause.start,
-        end: Math.min(clause.end, getInstructionEnd(request, clause.start, input.catalog)),
+        end: Math.min(
+            clause.end,
+            getMaskedInstructionEnd({
+                maskedText: request.maskedPrompt,
+                clauses: request.clauses,
+                start: clause.start,
+                catalog: input.catalog,
+                negatedStarts,
+            })
+        ),
     }));
 }
 
 /**
- * The whole request with its restrictions, its negated state verb clauses and the values the batch writes blanked.
+ * The whole request with its restrictions, negated action clauses, negated state verb clauses, and the values the
+ * batch writes blanked.
  */
-function getRequestText(
-    input: RequestReadingInput,
-    request: MaskedRequest,
-    restrictionRanges: readonly AgentReferenceTextRange[]
-): string {
-    const stateClauses = getStateProhibitionRanges(input, request);
-    const unrestricted = blankRanges(request.prompt, [...restrictionRanges, ...stateClauses], ' ');
-    return maskWrittenValues(unrestricted, input.valueTexts, input.context);
+function getRequestText(params: {
+    input: RequestReadingInput;
+    request: MaskedRequest;
+    restrictionRanges: readonly AgentReferenceTextRange[];
+    negatedActionRanges: readonly NegatedActionRange[];
+    negatedStarts: ReadonlySet<number>;
+}): string {
+    const { input, request, restrictionRanges, negatedActionRanges, negatedStarts } = params;
+    const stateClauses = getStateProhibitionRanges(input, request, negatedStarts);
+    const excludedRanges = [...restrictionRanges, ...negatedActionRanges, ...stateClauses];
+    const unrestricted = blankRanges(request.prompt, excludedRanges, ' ');
+    return maskScopedWrittenValues({
+        context: input.context,
+        extendRange: (range) => extendInstruction(request, range, input.catalog, negatedStarts),
+        text: unrestricted,
+        valueTexts: input.valueTexts,
+        writtenValueTargets: input.writtenValueTargets,
+    });
 }
 
 /**
@@ -508,12 +443,17 @@ function getRequestText(
  * writes and every other instruction naming its own tracks blanked, so a name stated only by another
  * instruction, to protect an object or as a new name is never read as picking a target.
  */
-function getEvidenceText(input: RequestReadingInput, request: MaskedRequest, unwritten: string): string {
+function getEvidenceText(
+    input: RequestReadingInput,
+    request: MaskedRequest,
+    unwritten: string,
+    negatedStarts?: ReadonlySet<number>
+): string {
     if (input.instruction === undefined) {
         return unwritten;
     }
     const { context, catalog } = input;
-    const instruction = extendInstruction(request, input.instruction, catalog);
+    const instruction = extendInstruction(request, input.instruction, catalog, negatedStarts);
     const deviceNames = listActedDeviceNames(input);
     return scopeToInstruction({
         text: unwritten,
@@ -525,40 +465,25 @@ function getEvidenceText(input: RequestReadingInput, request: MaskedRequest, unw
             findBackReference: (text) =>
                 findBackReference(text, maskObjectNames(text, context), (after) => statesTracks(after, context)),
             givesInstruction: (masked) => resolveClauseActionIntent(masked, catalog) !== null,
-            extendInstruction: (clause) => extendInstruction(request, clause, catalog),
+            extendInstruction: (clause) => extendInstruction(request, clause, catalog, negatedStarts),
         },
     });
 }
 
-/**
- * The call's clause with every following clause that continues it rather than giving another
- * instruction: "add an EQ to Vocals and Keys" and "set Vocals volume to 75%, Drums to 60%" run whole.
- */
 function extendInstruction(
     request: MaskedRequest,
     clause: AgentReferenceTextRange,
-    catalog: GroundingCatalog
+    catalog: GroundingCatalog,
+    negatedStarts?: ReadonlySet<number>
 ): AgentReferenceTextRange {
-    const end = Math.max(clause.end, getInstructionEnd(request, clause.start, catalog));
-    return { start: clause.start, end: extendOverListLines(request, end, catalog) };
-}
-
-/**
- * Past the lines a clause ending on a colon introduces ("Turn down these tracks by 3 dB:\n- Bass\n-
- * Drums"), up to the first line that gives an instruction of its own.
- */
-function extendOverListLines(request: MaskedRequest, end: number, catalog: GroundingCatalog): number {
-    if (!request.prompt.slice(0, end).trimEnd().endsWith(':')) {
-        return end;
-    }
-    let listEnd = end;
-    for (const line of request.maskedPrompt.slice(end).matchAll(/[^\n]+/gu)) {
-        if (resolveClauseActionIntent(line[0], catalog) !== null) {
-            break;
-        }
-        listEnd = end + line.index + line[0].length;
-    }
-    return listEnd;
+    return extendCompiledInstruction({
+        catalog,
+        clause,
+        clauses: request.clauses,
+        maskedPrompt: request.maskedPrompt,
+        negatedStarts,
+        prompt: request.prompt,
+    });
 }
 
 /** The whole names, name fragments and owner tracks a selector picks its targets by. */
@@ -688,7 +613,7 @@ function selectsEveryTarget(evidence: EvidenceReading, input: CompiledTargetAuth
 function refersToAnyTrack(text: string, context: ProjectContext): boolean {
     const selectedTrackId = context.selectedTrackId;
     return (
-        namesObjectByName(text, 'track', context) ||
+        namesTrack(text, context) ||
         (selectedTrackId !== null && selectsObject(text, selectedTrackId, 'track', context))
     );
 }
@@ -705,17 +630,28 @@ function statesTrack(text: string, trackId: string, context: ProjectContext): bo
 }
 
 /**
- * The texts an instruction's owner track is read from. An instruction stating a track by position
- * ("bypass the EQ on track 2") names one the shared resolver does not bind, so its owner is also read
- * from the whole request, as it was before instructions were read apart.
+ * The texts an instruction's owner track is read from for non-numeric position references (such as
+ * ordinals like "the first track"), which the shared resolver does not bind, so its owner is also
+ * read from the whole request, as it was before instructions were read apart.
  */
-function readOwnerTexts(texts: EvidenceTexts): string[] {
-    return readTrackPosition(texts.scoped) === undefined ? [texts.scoped] : [texts.scoped, texts.whole];
+function readOwnerTexts(texts: EvidenceTexts, context: ProjectContext): string[] {
+    const maskedScoped = maskNumericTrackNonPositions(texts.scoped, context);
+    if (readTrackPosition(maskedScoped) === undefined || hasNumericTrackPositionSyntax(maskedScoped)) {
+        return [texts.scoped];
+    }
+    return [texts.scoped, texts.whole];
 }
 
 /** Whether the request states the owner track the instruction picks by. */
 function statesOwnerTrack(texts: EvidenceTexts, trackId: string, context: ProjectContext): boolean {
-    return readOwnerTexts(texts).some((text) => statesTrack(text, trackId, context));
+    const maskedScoped = maskNumericTrackNonPositions(texts.scoped, context);
+    if (hasNumericTrackPositionSyntax(maskedScoped)) {
+        return (
+            readStatedIds(texts.scoped, 'track', context).includes(trackId) ||
+            readNumericTrackPositionIds(maskedScoped, context).includes(trackId)
+        );
+    }
+    return readOwnerTexts(texts, context).some((text) => statesTrack(text, trackId, context));
 }
 
 /** A name fragment a selector picks by, and every place the text states it as a whole word. */
@@ -748,10 +684,17 @@ function readEvidence(input: RequestReadingInput, picks: NamePicks, texts: Evide
     const { capability, context, dependencyId } = input;
     const objectNames = getProjectObjectNames(context);
     const text = texts.scoped;
+    let namedIds: string[] = [];
+    let positionIds: string[] = [];
+    if (picks.names.length > 0) {
+        namedIds = readWithNamedOwners(readStatedIds, { text, capability, context, dependencyId });
+        if (getAgentReferenceCapabilityKind(capability) === 'track') {
+            positionIds = readNumericTrackPositionIds(maskNumericTrackNonPositions(text, context), context);
+        }
+    }
     return {
         text,
-        statedIds:
-            picks.names.length > 0 ? readWithNamedOwners(readStatedIds, text, capability, context, dependencyId) : [],
+        statedIds: [...new Set([...namedIds, ...positionIds])],
         nameRanges: readStatedNaming(text, capability, context, dependencyId).nameRanges,
         reachableIds: readReachableOwnedIds(texts, input),
         fragments: picks.fragments.map((fragment) => ({
@@ -793,12 +736,32 @@ function holdsStatedRole(id: string, roles: ReadonlySet<string>, context: Projec
 
 function readRequest(input: RequestReadingInput): RequestReading {
     const request = maskRequest(input.prompt, input.context);
-    const restrictionRanges = getRestrictionRanges(request, input.catalog);
+    const {
+        negatedActionRanges,
+        negatedStarts,
+        restrictionRanges,
+        instructionRestrictionRanges,
+        instructionNegatedActionRanges,
+    } = readInstructionExclusions({ catalog: input.catalog, instruction: input.instruction, request });
     const picks = getNamePicks(input);
-    const requestText = readOnce(() => getRequestText(input, request, restrictionRanges));
-    const text = readOnce(() => getEvidenceText(input, request, requestText()));
+    const requestText = readOnce(() =>
+        getRequestText({ input, request, restrictionRanges, negatedActionRanges, negatedStarts })
+    );
+    const text = readOnce(() => getEvidenceText(input, request, requestText(), negatedStarts));
     return {
-        ...getProtectedIds(input, request, restrictionRanges),
+        ...getCompiledTargetProtectedIds({
+            actionName: input.actionName,
+            capability: input.capability,
+            compilerExcludedIds: input.compilerExcludedIds,
+            context: input.context,
+            dependencyId: input.dependencyId,
+            getTrackOwnedObjectIds,
+            negatedActionRanges: instructionNegatedActionRanges,
+            prompt: request.prompt,
+            readWithNamedOwners,
+            requestProtections: input.requestProtections,
+            restrictionRanges: instructionRestrictionRanges,
+        }),
         picks,
         evidence: readOnce(() => readEvidence(input, picks, { scoped: text(), whole: requestText() })),
         familyStatements: readOnce(() =>
@@ -873,6 +836,7 @@ function admitTargets(input: CompiledTargetAuthorityInput, reading: RequestReadi
 /** Whether two calls' terms read the request alike: only their targets differ. */
 function readsAlike(left: CompiledTargetCallTerms, right: CompiledTargetCallTerms): boolean {
     return (
+        left.actionName === right.actionName &&
         left.context === right.context &&
         left.selectorTerms === right.selectorTerms &&
         left.argument === right.argument &&

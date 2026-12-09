@@ -36,6 +36,7 @@ function reasonOf(error: unknown): string {
 function retireOrphan(orphan: AudioGraphBackend): void {
     orphan.dispose();
     nativeLiveGraphSession.orphanedBackend = null;
+    nativeLiveGraphSession.inputMonitorTrackIds = [];
 }
 
 export function parkOrphanedNativeEngine(): Promise<void> {
@@ -55,6 +56,11 @@ export function parkOrphanedNativeEngine(): Promise<void> {
                         // next native start sets its own.
                         positionSeconds: 0,
                     },
+                    ...nativeLiveGraphSession.inputMonitorTrackIds.map((trackId) => ({
+                        kind: 'set-track-input-monitoring' as const,
+                        trackId,
+                        enabled: false,
+                    })),
                 ],
             });
             if (result.application === 'applied') {

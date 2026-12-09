@@ -1,6 +1,8 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
@@ -96,7 +98,7 @@ function makeLevainTracks(): Track[] {
                         type: 'levain',
                         bypassed: false,
                         parameterValues: {},
-                        // Reopen this device's saved Expert choice before reaching its rail.
+                        // Retain this device's saved legacy tier while editing its patch.
                         deviceState: {
                             version: 1,
                             data: {
@@ -127,18 +129,13 @@ function offlineValue(posted: PostedMessage[], name: string): number | undefined
     return posted.findLast((message) => message.type === 'param' && message.name === name)?.value;
 }
 
-/**
- * Click an articulation card in the rail.
- *
- * The name also appears in the "Artic" readout tile once it is selected, so this
- * picks the occurrence that is inside a button rather than relying on DOM order.
- */
 function clickArticulation(name: string): void {
-    const card = screen.getAllByText(name).find((node) => node.closest('button') !== null);
-    if (!card) {
-        throw new Error(`No articulation card labelled ${name}`);
-    }
-    fireEvent.click(card);
+    const region = screen.getByRole('region', { name: 'Articulations' });
+    fireEvent.click(within(region).getByRole('button', { name: new RegExp(`^${name}`) }));
+}
+
+function openArticulations(): void {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Levain section' }), { target: { value: 'Articulations' } });
 }
 
 /**
@@ -168,6 +165,8 @@ describe('LevainPanel edits reach the live engine', () => {
     }
 
     beforeEach(async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         configureAutomergeStoragePort(null);
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         const transition = runProjectLoadTransaction();
@@ -228,6 +227,7 @@ describe('LevainPanel edits reach the live engine', () => {
         // engine id ever regresses to the positional index it used to be, and it is
         // not the default (sustain, id 0) — which the engine already holds from
         // registration and would therefore agree on for the wrong reason.
+        openArticulations();
         await act(async () => clickArticulation('Tremolo'));
 
         const { port, posted } = fakePort();
@@ -243,6 +243,7 @@ describe('LevainPanel edits reach the live engine', () => {
     it('keeps the panel readout on the articulation it sent', async () => {
         render(<LevainPanel deviceId={DEVICE_ID} />);
 
+        openArticulations();
         await act(async () => clickArticulation('Tremolo'));
 
         // The readout is the display name resolved from the patch entry, not the
@@ -268,6 +269,7 @@ describe('LevainPanel edits reach the live engine', () => {
         setNotificationEventBus({ emit: vi.fn(() => Promise.resolve()), on: vi.fn() });
         render(<LevainPanel deviceId={DEVICE_ID} />);
 
+        openArticulations();
         await act(async () => clickArticulation('Tremolo'));
 
         expect(lastLiveValue(setParam, 'current_articulation')).toBeUndefined();
@@ -287,7 +289,8 @@ describe('LevainPanel edits reach the live engine', () => {
         expect(lastLiveValue(setParam, 'mic_0_volume')).toBe(0.31);
 
         const detail = screen.getByRole('region', { name: 'Selection detail' });
-        await act(async () => fireEvent.click(screen.getByText('Cellos')));
+        fireEvent.click(screen.getByRole('button', { name: 'Browse instruments' }));
+        await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Cellos/ })));
         expect(screen.getByRole('region', { name: 'Selection detail' })).toBe(detail);
         expect(detail).toHaveTextContent('Cellos');
         expect(levainStore.value?.[DEVICE_ID]?.uiLevel).toBe(6);

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
@@ -11,6 +12,10 @@ import { createVersionedCommandEnvelope } from '../createVersionedCommandEnvelop
 import { executeAppAction } from '../executeAppAction';
 import { findPendingRedoEntry } from '../findPendingRedoEntry';
 import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type Action = Extract<AppAction, { type: 'setEditingTool' }>;
 

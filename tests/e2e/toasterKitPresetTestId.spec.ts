@@ -158,12 +158,51 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect(closedHh).toHaveCount(0);
     });
 
+    test('keeps performance columns aligned as kit results and sections change', async ({ page }) => {
+        const row = page.getByTestId('toaster-performance-row');
+        const task = page.getByTestId('toaster-task-pane');
+        const assertAlignment = async () => {
+            await expect
+                .poll(async () =>
+                    row.evaluate((element) => {
+                        const pad = element.children.item(0);
+                        const performance = element.children.item(1);
+                        const pane = element.nextElementSibling;
+                        if (!pad || !performance || !pane) {
+                            return false;
+                        }
+                        const left = pad.getBoundingClientRect();
+                        const right = performance.getBoundingClientRect();
+                        const taskBounds = pane.getBoundingClientRect();
+                        return (
+                            right.left >= left.right &&
+                            Math.abs(left.top - right.top) <= 1 &&
+                            Math.abs(left.bottom - right.bottom) <= 1 &&
+                            taskBounds.top >= Math.max(left.bottom, right.bottom)
+                        );
+                    })
+                )
+                .toBe(true);
+            await expect(task).toBeVisible();
+        };
+
+        await assertAlignment();
+        const search = page.getByRole('textbox', { name: 'Search Toaster kits' });
+        await search.fill('no matching kit');
+        await expect(page.getByRole('button', { name: 'Load kit Sourdough 808' })).toHaveCount(0);
+        await assertAlignment();
+        await search.clear();
+        const kit = page.getByRole('button', { name: 'Load kit Sourdough 808' });
+        await kit.click();
+        await expect(kit).toHaveAttribute('aria-pressed', 'true');
+        await assertAlignment();
+        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
+        await expect(page.getByTestId('toaster-step-0-0')).toBeVisible();
+        await assertAlignment();
+    });
+
     test('Kick step 1 toggles on and Close dismisses Toaster', async ({ page }) => {
-        const view = page.getByRole('combobox', { name: 'Toaster view', exact: true });
-        await expect(view).toBeVisible();
-        await expect(view).toHaveValue('simple');
-        await view.selectOption('full');
-        await expect(view).toHaveValue('full');
+        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
 
         const off = page.getByRole('checkbox', { name: 'Kick step 1, off', exact: true });
         await expect(off).toHaveAttribute('aria-checked', 'false');
@@ -183,8 +222,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         const second = await requireToasterProject(page, { excludeTrackId: first.trackId });
         const selection = { trackId: second.trackId };
         const readTarget = () => readToasterProject(page, selection);
-        const view = page.getByRole('combobox', { name: 'Toaster view', exact: true });
-        await view.selectOption('full');
+        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
         const snare = page.getByRole('button', { name: 'Trigger Snare', exact: true });
         await snare.click();
         await expect(snare).toHaveAttribute('aria-pressed', 'true');

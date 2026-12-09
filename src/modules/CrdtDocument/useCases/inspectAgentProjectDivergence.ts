@@ -26,9 +26,10 @@ function ambiguous(targetIds: readonly string[]): AgentProjectDivergence {
 function inspectProject(input: {
     document: Readonly<Record<string, unknown>>;
     targetIds: readonly string[];
-}): ReturnType<typeof agentProjectInspectionPort.inspect> {
+}): ReturnType<ReturnType<typeof agentProjectInspectionPort.inspector>> | null {
+    const inspect = agentProjectInspectionPort.inspector();
     try {
-        return agentProjectInspectionPort.inspect({
+        return inspect({
             projectDocument: input.document,
             targetIds: input.targetIds,
         });
@@ -69,7 +70,7 @@ function classifyUnresolvedConflicts(input: {
 export function inspectAgentProjectDivergence(input: InspectAgentProjectDivergenceInput): AgentProjectDivergence {
     const currentRevision = captureProjectRevision();
     const currentDocument = automergeRepository.getDoc<Record<string, unknown>>(DOC_PREFIX_ROOT);
-    if (!currentDocument || !agentProjectInspectionPort.isConfigured()) {
+    if (!currentDocument) {
         return ambiguous(input.targetIds);
     }
     const unresolvedConflicts = classifyUnresolvedConflicts({

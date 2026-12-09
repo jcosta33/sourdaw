@@ -3,7 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, rea
 import { posix, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
-import { Parser, type ReadEntry } from 'tar';
+import { entriesSync } from 'tar';
 
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
@@ -42,12 +42,7 @@ export function readFaustSourceArchive(bytes: Buffer): Map<string, Buffer> {
     }
     const raw = gunzipSync(bytes, { maxOutputLength: 8 * 1024 * 1024 });
     const files = new Map<string, Buffer>();
-    let failure: Error | undefined;
-    const parser = new Parser({ strict: true, maxMetaEntrySize: 16384 });
-    parser.on('error', (error: Error) => {
-        failure = error;
-    });
-    parser.on('entry', (entry: ReadEntry) => {
+    for (const entry of entriesSync(raw, { strict: true, maxMetaEntrySize: 16384 })) {
         const name = entry.path.slice(ROOT.length);
         if (
             !entry.path.startsWith(ROOT) ||
@@ -58,30 +53,18 @@ export function readFaustSourceArchive(bytes: Buffer): Map<string, Buffer> {
             name.split('/').includes('..') ||
             name.includes('\0')
         ) {
-            failure = new Error('corresponding source archive has a noncanonical member');
-        } else if (entry.type !== 'File' && entry.type !== 'OldFile') {
-            failure = new Error('corresponding source archive has a nonregular member');
-        } else if (files.has(name)) {
-            failure = new Error('corresponding source archive repeats a member');
-        } else if (entry.size > 2 * 1024 * 1024 || files.size >= 256) {
-            failure = new Error('corresponding source archive exceeds member limit');
+            throw new Error('corresponding source archive has a noncanonical member');
         }
-        const chunks: Buffer[] = [];
-        entry.on('data', (chunk: Buffer) => {
-            if (!failure) {
-                chunks.push(chunk);
-            }
-        });
-        entry.on('end', () => {
-            if (!failure) {
-                files.set(name, Buffer.concat(chunks));
-            }
-        });
-        entry.resume();
-    });
-    parser.end(raw);
-    if (failure) {
-        throw failure;
+        if (entry.type !== 'File' && entry.type !== 'OldFile') {
+            throw new Error('corresponding source archive has a nonregular member');
+        }
+        if (files.has(name)) {
+            throw new Error('corresponding source archive repeats a member');
+        }
+        if (entry.size > 2 * 1024 * 1024 || files.size >= 256) {
+            throw new Error('corresponding source archive exceeds member limit');
+        }
+        files.set(name, Buffer.from(entry.bytes()));
     }
     if (files.size === 0) {
         throw new Error('corresponding source archive is empty');

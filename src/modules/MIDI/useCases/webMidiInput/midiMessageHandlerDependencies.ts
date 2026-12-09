@@ -6,7 +6,7 @@ import {
     isDeviceCarriedByNativeSession,
     sendNativeLiveMidiControl,
     sendNativeLiveMidiNote,
-    soundsNativeNotes,
+    takesCarriedNativeNotes,
 } from '#/modules/AudioEngine/useCases';
 import { playheadPositionRef, transportStore } from '#/modules/Transport/stores';
 
@@ -141,7 +141,7 @@ export const midiMessageHandlerDependencies = {
     scheduleNote,
     sendNativeLiveMidiControl,
     sendNativeLiveMidiNote,
-    soundsNativeNotes,
     stepRecordNoteOff,
     stepRecordNoteOn,
+    takesCarriedNativeNotes,
 };

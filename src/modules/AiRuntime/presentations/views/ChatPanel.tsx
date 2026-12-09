@@ -36,14 +36,7 @@ import { cn } from '#/utils/Styles/cn';
 import { AGENT_EXECUTION_MODES, type AgentExecutionMode } from '../../models/AgentExecutionMode';
 import { type ChatMessage } from '../../models/Chat';
 import { agentRunStore } from '../../stores/agentRunStore';
-import {
-    chatStore,
-    appendChatMessage,
-    clearChatMessages,
-    toggleReasoning,
-    setChatMode,
-    stopGenerating,
-} from '../../stores/chatStore';
+import { chatStore, appendChatMessage, toggleReasoning, setChatMode, stopGenerating } from '../../stores/chatStore';
 import { pendingActionConfirmationStore } from '../../stores/pendingActionConfirmationStore';
 import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentRunPendingEffectRecoveries';
 import { selectPreparedStemImportManualRepairs } from '../../stores/selectPreparedStemImportManualRepairs';
@@ -52,6 +45,7 @@ import { toggleChat } from '../../useCases/aiPanelActions/toggleChat';
 import { agentRunCancellation } from '../../useCases/cancelAgentRun';
 import { cancelPendingChatActions } from '../../useCases/cancelPendingChatActions';
 import { chooseVibeBriefReading } from '../../useCases/chooseVibeBriefReading';
+import { clearChatThread } from '../../useCases/clearChatThread';
 import { confirmPendingChatActions } from '../../useCases/confirmPendingChatActions';
 import { getAgentApprovalView } from '../../useCases/getAgentApprovalView';
 import { agentRunControls } from '../../useCases/getAgentRunControlProjection';
@@ -650,11 +644,11 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
                         <Button
                             variant="ghost"
                             size="icon-xs"
-                            onClick={clearChatMessages}
+                            onClick={clearChatThread}
                             className="text-muted-foreground hover:text-foreground hover:bg-muted"
                             title="Clear Chat History"
                             aria-label="Clear chat history"
-                            disabled={chatState.isGenerating || chatState.messages.length === 0}
+                            disabled={chatState.isGenerating}
                         >
                             <Trash2 className="size-3.5" />
                         </Button>

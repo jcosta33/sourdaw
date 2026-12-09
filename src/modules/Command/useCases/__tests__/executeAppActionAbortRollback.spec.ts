@@ -8,6 +8,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { clearActionReplayCapabilities } from '../../stores/actionReplayCapabilities';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
@@ -16,6 +17,10 @@ import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
 
 import type { ActionHandler, AppAction, HandlerExecutionResult } from '#/utils/handlerContract';
 import type { ActionHistoryMetadata } from '../actionHistoryMetadataPort';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // A handler can change state outside the document (the audio engine, automation
 // recording) before the action aborts. The document rolls back with the

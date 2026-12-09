@@ -21,6 +21,7 @@ import {
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { hasActionReplayCapability, registerActionReplayCapability } from '../../stores/actionReplayCapabilities';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
@@ -38,6 +39,10 @@ import { issueCommandApprovalBinding } from '../issueCommandApprovalBinding';
 import { resetActionReplayAuthority } from '../resetActionReplayAuthority';
 import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
 import { syncActionReplayMetadata } from '../syncActionReplayMetadata';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const tempo = createAutomergeStorage<{ bpm: number }>('root', 'historyTempo');
 /** The composition root's subscriber: replay authority follows the visible history. */
@@ -126,7 +131,6 @@ describe('command-owned durable history publication', () => {
             clear: () => undefined,
         });
         clearHandlerRegistry();
-        commandProjectRevisionPort.setProvider(null);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         vi.unstubAllGlobals();

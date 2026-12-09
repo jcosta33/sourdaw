@@ -63,6 +63,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     },
     'health-gates.yml': { scope: ['Checkout'], 'e2e-build': ['Checkout'] },
     'heavy-gates.yml': { e2e: ['Checkout'] },
+    'ledger-measurement.yml': { measure: ['Checkout the measured main'] },
     'nightly.yml': {
         unit: ['Checkout'],
         secrets: ['Checkout trusted scanner', 'Checkout scan target'],
@@ -74,6 +75,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         unit: ['Checkout'],
         'native-macos': ['Checkout'],
         'native-linux': ['Checkout'],
+        'native-windows-crate': ['Checkout'],
         'pr-secrets': ['Checkout trusted scanner', 'Checkout scan target'],
     },
     'wasm-artifacts.yml': { 'build-artifacts': ['Checkout workflow control', 'Checkout source head'] },
@@ -93,11 +95,11 @@ export const JOB_NAME_EXPRESSION_PINS: JobPins<string> = {
     'desktop-package-smoke.yml': { packages: 'Desktop packages (${{ matrix.label }})' },
     'heavy-gates.yml': { e2e: 'Affected end-to-end ${{ matrix.id }}' },
     'nightly.yml': {
-        unit: 'Unit suite ${{ matrix.shard }}/4',
+        unit: 'Unit suite ${{ matrix.shard }}/6',
         e2e: 'End-to-end ${{ matrix.shard }}/12',
         'e2e-coverage': 'End-to-end coverage ${{ matrix.shard }}/12',
     },
-    'validation.yml': { unit: 'Unit suite ${{ matrix.shard }}/4' },
+    'validation.yml': { unit: 'Unit suite ${{ matrix.shard }}/6' },
 };
 
 type WorkflowRecord = Readonly<Record<string, unknown>>;

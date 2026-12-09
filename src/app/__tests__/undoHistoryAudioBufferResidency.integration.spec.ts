@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import {
     configureAutomergeStoragePort,
@@ -28,7 +29,6 @@ import {
     setActionHistoryMetadataPort,
     syncActionReplayMetadata,
     undo,
-    undoReplayPreparationPort,
 } from '#/modules/Command/useCases';
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
@@ -45,6 +45,10 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
 import { initAudioBufferCacheAccess } from '../initAudioBufferCacheAccess';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -191,7 +195,6 @@ describe('undo history audio buffer residency (#6003)', () => {
     });
 
     afterEach(async () => {
-        undoReplayPreparationPort.setProvider(null);
         // No saved project owns this file's PCM, so the store clear may delete it.
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
         clearUndoHistory();

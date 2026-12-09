@@ -107,7 +107,7 @@ export const CrumbsControls = ({
     return (
         <Stack gap={4}>
             {/* Mode switcher */}
-            <Row gap={1.5}>
+            <Row wrap gap={1.5}>
                 {MODES.map((m) => (
                     <DawPluginChip
                         key={m}

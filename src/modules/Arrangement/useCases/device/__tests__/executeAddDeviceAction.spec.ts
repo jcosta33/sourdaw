@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory } from '#/modules/Command/useCases';
@@ -63,6 +64,7 @@ const audioTrack = (devices: Array<{ id: string }> = []) => ({
 describe('executeAddDeviceAction', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
         clearUndoHistory();

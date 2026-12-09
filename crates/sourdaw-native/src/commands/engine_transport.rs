@@ -43,6 +43,7 @@ use crate::commands::graph::{finite, seconds_to_frames};
 use crate::commands::graph_refusals::ValueRefusal;
 use crate::state::AppState;
 use daw_engine::scheduler::{GraphCommand, ScoringReading, StripPeak, TransportPositionSnapshot};
+use daw_engine::timeline::ClapAuxReturnReadiness;
 use daw_engine::transport_map::{
     LoopRegion, TempoMap, TempoSegment, TimeSignatureMap, TimeSignatureSegment, TransportMapError,
     TransportMaps,
@@ -151,6 +152,24 @@ fn serialize_peak_map<S: Serializer>(
     map.end()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClapAuxReturnReadinessPayload {
+    Ready,
+    NeedsLatencyAlignment,
+    ActivationInvalidated,
+}
+
+impl From<ClapAuxReturnReadiness> for ClapAuxReturnReadinessPayload {
+    fn from(readiness: ClapAuxReturnReadiness) -> Self {
+        match readiness {
+            ClapAuxReturnReadiness::Ready => Self::Ready,
+            ClapAuxReturnReadiness::NeedsLatencyAlignment => Self::NeedsLatencyAlignment,
+            ClapAuxReturnReadiness::ActivationInvalidated => Self::ActivationInvalidated,
+        }
+    }
+}
+
 /// Where the engine's transport stands, as one wire payload.
 ///
 /// `running` distinguishes a stopped engine from an engine parked at frame
@@ -193,6 +212,10 @@ pub struct EngineTransportPosition {
     pub playhead_frame: f64,
     pub loop_wraps: f64,
     pub batches_applied: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_monitor_ready: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clap_aux_return_readiness: Option<ClapAuxReturnReadinessPayload>,
     /// String: witnessed handle; null: modern no-handle; absent: unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_incarnation: Option<Option<String>>,
@@ -344,6 +367,10 @@ fn transport_position_payload(
         playhead_frame: snapshot.playhead_frame as f64,
         loop_wraps: snapshot.loop_wraps as f64,
         batches_applied: snapshot.batches_applied as f64,
+        input_monitor_ready: None,
+        clap_aux_return_readiness: snapshot
+            .clap_aux_return_readiness
+            .map(ClapAuxReturnReadinessPayload::from),
         engine_incarnation: None,
         tempo: snapshot.tempo,
         time_sig_num: snapshot.time_sig_num,
@@ -667,6 +694,7 @@ pub async fn engine_transport_position(
         leaving_seconds: engine.capture_clock_now().1,
     });
     payload.engine_id = Some(engine.instance_id().to_string());
+    payload.input_monitor_ready = engine.timeline_input_monitor_ready().then_some(true);
     payload.grinder_models = registry_guard.native_grinder_readback(engine.instance_id());
     payload.engine_incarnation = registry_guard.engine_incarnation().map(Some);
     Ok(payload)
@@ -1229,6 +1257,8 @@ mod tests {
             playhead_frame: 72_000.0,
             loop_wraps: 2.0,
             batches_applied: 11.0,
+            input_monitor_ready: None,
+            clap_aux_return_readiness: None,
             engine_incarnation: None,
             capture_clock: Some(EngineCaptureClock {
                 epoch: 7,
@@ -1416,6 +1446,7 @@ mod tests {
     #[test]
     fn the_payload_carries_the_master_peak_the_engine_published() {
         let snapshot = TransportPositionSnapshot {
+            clap_aux_return_readiness: None,
             playing: true,
             playhead_frame: 72_000,
             ..TransportPositionSnapshot::default()
@@ -1473,6 +1504,7 @@ mod tests {
     #[test]
     fn a_position_is_the_transport_snapshot_the_engine_published() {
         let snapshot = TransportPositionSnapshot {
+            clap_aux_return_readiness: None,
             playing: true,
             playhead_frame: 72_000,
             loop_wraps: 2,
@@ -1517,6 +1549,7 @@ mod tests {
     #[test]
     fn a_stalled_engine_answers_running_false_with_its_last_counters() {
         let snapshot = TransportPositionSnapshot {
+            clap_aux_return_readiness: None,
             playing: true,
             playhead_frame: 72_000,
             loop_wraps: 2,

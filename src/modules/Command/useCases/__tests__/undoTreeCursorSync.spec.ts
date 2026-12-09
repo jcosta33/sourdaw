@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+
 import { AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { type ActionUndoEntry, type CallbackUndoEntry, type UndoEntry } from '../../models/UndoEntry';
 import { createEmptyTree } from '../../models/UndoTree';
@@ -139,6 +141,7 @@ function settledUndoState(): UndoStoreState {
 
 describe('undo/redo keeps the tree cursor on the document position (#3640)', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         undoTreeStore.set({ tree: createEmptyTree(), enabled: true });
         mocks.undoStoreSet.mockReset();
         mocks.undoStoreSet.mockImplementation((state) => {

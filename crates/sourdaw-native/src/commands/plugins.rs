@@ -364,14 +364,31 @@ impl fmt::Display for PluginCommandError {
     }
 }
 
+/// What a refused engine attach owes the re-attach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AttachDebt {
+    /// A counted transient hold, paid by its release.
+    Hold(AttachHold),
+    /// Command-ring room, due at once
+    /// ([`dormant_attach_wake::owe_reattach_now`]).
+    RingRoom,
+}
+
 impl PluginCommandError {
-    /// The counted transient hold this refusal of an engine attach waits on,
-    /// if any. A dormant call's refusal owes its wake to the refused runtime
-    /// itself, where the attach still has it (`attach_one_dormant_plugin`).
-    fn attach_hold(&self) -> Option<AttachHold> {
+    /// What this refusal of an engine attach owes, if anything. A dormant
+    /// call's refusal owes its wake to the refused runtime itself, where the
+    /// attach still has it (`take_dormant_for_attach`).
+    ///
+    /// A full ring and a reservation the callback did not drain for are
+    /// transient; a reclaimer that is gone is an engine going away, and owes
+    /// nothing a later pass could pay.
+    fn attach_debt(&self) -> Option<AttachDebt> {
         match self {
-            Self::LifecycleHeld => Some(AttachHold::LifecycleLease),
-            Self::RuntimeGateHeld => Some(AttachHold::RuntimeGate),
+            Self::LifecycleHeld => Some(AttachDebt::Hold(AttachHold::LifecycleLease)),
+            Self::RuntimeGateHeld => Some(AttachDebt::Hold(AttachHold::RuntimeGate)),
+            Self::Engine(CommandError::QueueFull | CommandError::ChannelSwapStalled) => {
+                Some(AttachDebt::RingRoom)
+            }
             _ => None,
         }
     }
@@ -470,6 +487,41 @@ pub(crate) fn serialize_against_exclusive_gate_holds() -> std::sync::MutexGuard<
     EXCLUSIVE_GATE_TEST_SERIAL
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A test's own step, run once between a dormant attach's ring reservation and
+/// its attach pushes, for the one state it names: what another engine-lock
+/// user does in that window.
+#[cfg(test)]
+pub(crate) mod attach_reservation_gap {
+    use crate::state::AppState;
+    use std::sync::Mutex;
+
+    type Step = Box<dyn FnOnce() + Send>;
+
+    static STEP: Mutex<Option<(usize, Step)>> = Mutex::new(None);
+
+    fn key(state: &AppState) -> usize {
+        std::ptr::from_ref(state) as usize
+    }
+
+    pub(crate) fn install(state: &AppState, step: impl FnOnce() + Send + 'static) {
+        *crate::state::locked_or_poisoned(&STEP) = Some((key(state), Box::new(step)));
+    }
+
+    pub(crate) fn run(state: &AppState) {
+        let step = {
+            let mut slot = crate::state::locked_or_poisoned(&STEP);
+            if slot.as_ref().is_some_and(|(owner, _)| *owner == key(state)) {
+                slot.take()
+            } else {
+                None
+            }
+        };
+        if let Some((_, step)) = step {
+            step();
+        }
+    }
 }
 
 /// The exclusive hold a test takes: the gate's own writer, and the serial lock
@@ -2859,6 +2911,12 @@ async fn load_plugin_under_runtime_gate(
             // instance on the engine's first graph batch, from the very
             // record written here.
             //
+            // No ceiling here: what the dormant count could make unbounded is
+            // the ring room an attach reserves, and the attach reserves it
+            // `DORMANT_ATTACH_CHUNK` instances at a time, while the engine
+            // takes at most `HOSTED_PLUGIN_RESERVE` of them. Each instance
+            // costs the memory its own load already spent, as it would live.
+            //
             // The map this parks into is the one exit left holding the runtime,
             // so a poisoned `plugins` refuses through the same helper: until the
             // insert below lands, this wrapper is still the load's to tear down.
@@ -3260,7 +3318,7 @@ fn register_runtime_with_engine(
     // samples→ms conversion it derives from its activation rate assumes it is
     // the rate its buffers now run at. Parking it here — dormant and degraded
     // rather than wrong — covers both callers of this function: the load path
-    // and `attach_one_dormant_plugin`, which is the single reason this guard
+    // and `attach_under_one_hold`, which is the single reason this guard
     // has one copy rather than two.
     let engine_rate = f64::from(engine.sample_rate());
     let runtime_rate = runtime.activation_sample_rate();
@@ -3421,6 +3479,16 @@ fn install_host_request_wake(instance_id: &str, runtime: &SharedHostedPlugin) {
 /// ([`register_runtime_with_engine`]).
 pub(crate) const ENGINE_COMMANDS_PER_ATTACH: usize = 2;
 
+/// The most dormant instances one reservation and one attach hold take, so
+/// the room reserved stays bounded whatever the dormant count: a quarter of
+/// the ring a started engine boots with. A reservation no larger than the ring
+/// never makes a channel swap grow it (a swap keeps the larger size), and the
+/// other three quarters stay free for the batch and the control pushes that
+/// share the ring in the same device period. A pass works chunk by chunk until
+/// every instance it counted has been tried.
+pub(crate) const DORMANT_ATTACH_CHUNK: usize =
+    daw_engine::COMMAND_RING_CAPACITY / 4 / ENGINE_COMMANDS_PER_ATTACH;
+
 /// The ring room an attach of `instance_count` instances needs reserved.
 pub(crate) fn attach_command_headroom(instance_count: usize) -> usize {
     instance_count.saturating_mul(ENGINE_COMMANDS_PER_ATTACH)
@@ -3433,23 +3501,33 @@ pub struct AttachedPlugin {
     pub engine_plugin_id: usize,
 }
 
-/// Register the instances that were loaded while no engine was running, up to
-/// the `limit` the caller reserved room for.
+/// Register the instances that were loaded while no engine was running, at
+/// most the `limit` the caller counted.
 ///
 /// The engine starts lazily, on the first graph batch, so a plugin loaded
 /// before the first Play is parked in `state.plugins` with no engine plugin id.
 /// Nothing used to move it out again: it stayed dormant, rendering nothing, for
 /// the rest of the session. This is what moves it, called by
-/// `apply_graph_commands` right after the crumbs slot it mirrors.
+/// `apply_graph_commands` once its batch is fenced, and by the re-attach worker.
 ///
-/// Each attach pushes [`ENGINE_COMMANDS_PER_ATTACH`] commands onto the ring the
-/// caller's batch just filled, so the caller reserves
-/// [`attach_command_headroom`] of the instance count before sending it and
-/// passes the count itself here. Honouring it is what makes the reservation
-/// exact: an instance
-/// parked after the caller counted is left dormant rather than pushed onto a
-/// ring with no room for it, and the next batch — the roll that follows a
-/// topology within one start sequence — counts it and takes it.
+/// Each attach pushes [`ENGINE_COMMANDS_PER_ATTACH`] commands, and every
+/// holder of the engine handle may push onto the same ring (the latency
+/// watcher, crumbs, a load), so room reserved under one acquisition of the
+/// engine lock is not room still free under the next. The pass therefore
+/// works in chunks of at most [`DORMANT_ATTACH_CHUNK`] instances, each in two
+/// steps: [`reserve_attach_room`] provisions the chunk's room under a hold of
+/// its own, which may wait, boundedly, for the callback to drain; then
+/// [`attach_under_one_hold`] re-checks that room and makes every push of the
+/// chunk under one further hold that waits on nothing. Room spent between
+/// the two leaves the chunk dormant with a re-attach owed, never half pushed.
+/// A batch with nothing parked stays as small as it was before any of this
+/// existed, and an instance parked after the caller counted is left for the
+/// next pass.
+///
+/// A reservation refused ends the pass. When nothing attached before it the
+/// refusal is this call's `Err`, which the caller reports; after a chunk has
+/// attached, the instances it took are still this call's to report, so the
+/// refusal is reported here instead. Either way it is reported once.
 ///
 /// Synchronous, unlike every other lifecycle path here, because its caller
 /// holds the graph registry guard across its own body and so cannot await: the
@@ -3466,7 +3544,8 @@ pub struct AttachedPlugin {
 /// lifecycle gate then `plugins` then `engine` then `engine_plugins`, and never
 /// holds `plugins` across the engine lock — nor `engine` across anything else.
 /// No path here nests those two at all, which is what leaves no order for a
-/// cycle to close.
+/// cycle to close: a chunk leaves the map before its attach hold, and what the
+/// hold refuses is parked again after it.
 pub(crate) fn attach_dormant_plugins(
     state: &AppState,
     limit: usize,
@@ -3498,26 +3577,28 @@ pub(crate) fn attach_dormant_plugins(
     };
 
     let attempted = !dormant_instance_ids.is_empty();
-    let mut attached = Vec::new();
-    let mut held = Vec::new();
-    for instance_id in dormant_instance_ids {
+    let mut pass = AttachPass::default();
+    let mut remaining = dormant_instance_ids.into_iter().peekable();
+    let stopped = loop {
         // Refusals cost the caller nothing, so only an instance actually taken
-        // spends a reserved slot.
-        if attached.len() == limit {
-            break;
+        // counts against the limit.
+        let room = (limit - pass.attached.len()).min(DORMANT_ATTACH_CHUNK);
+        if room == 0 || remaining.peek().is_none() {
+            break None;
         }
-        match attach_one_dormant_plugin(state, &instance_id) {
-            Ok(Some(plugin)) => attached.push(plugin),
-            Ok(None) => {}
-            Err(reason) => {
-                held.extend(reason.attach_hold());
-                eprintln!(
-                    "[Plugin] instance '{instance_id}' could not attach to the engine: {reason}"
-                );
-            }
+        if let Err(reason) = reserve_attach_room(state, room) {
+            break Some(reason);
         }
+        let taken = take_dormant_chunk(state, &mut remaining, room, &mut pass);
+        #[cfg(test)]
+        attach_reservation_gap::run(state);
+        let attempts = attach_under_one_hold(state, taken);
+        pass.settle(state, attempts);
+    };
+    if let Some(reason) = &stopped {
+        pass.owe(reason);
     }
-    dormant_attach_wake::owe_reattach(held, releases_before);
+    pass.owe_debts(releases_before);
 
     // An instance in transit between the two stores is in neither snapshot an
     // editor visit takes, so an editor ask raised while it moved was taken by
@@ -3526,16 +3607,290 @@ pub(crate) fn attach_dormant_plugins(
         signal_pending_editor_resize();
     }
 
-    Ok(attached)
+    match stopped {
+        None => Ok(pass.attached),
+        Some(reason) if pass.attached.is_empty() => Err(reason),
+        Some(reason) => {
+            eprintln!(
+                "[Plugin] dormant instances past the {} attached could not be attached: {reason}",
+                pass.attached.len()
+            );
+            Ok(pass.attached)
+        }
+    }
 }
 
+/// What one attach pass has taken and what its refusals owe.
+#[derive(Default)]
+struct AttachPass {
+    attached: Vec<AttachedPlugin>,
+    holds: Vec<AttachHold>,
+    ring_room_owed: bool,
+}
+
+impl AttachPass {
+    fn owe(&mut self, reason: &PluginCommandError) {
+        match reason.attach_debt() {
+            Some(AttachDebt::Hold(hold)) => self.holds.push(hold),
+            Some(AttachDebt::RingRoom) => self.ring_room_owed = true,
+            None => {}
+        }
+    }
+
+    fn refused(&mut self, instance_id: &str, reason: &PluginCommandError) {
+        self.owe(reason);
+        eprintln!("[Plugin] instance '{instance_id}' could not attach to the engine: {reason}");
+    }
+
+    /// Settle what one attach hold did, with the engine lock free: install
+    /// each taken instance's host-request wake, park each refused one again.
+    /// Each lease ends with its own instance's settle, so the wait an install
+    /// makes on the instance stays under that instance's lease.
+    fn settle(&mut self, state: &AppState, attempts: Vec<AttachAttempt>) {
+        for AttachAttempt {
+            instance_id,
+            lease,
+            record,
+            outcome,
+        } in attempts
+        {
+            match outcome {
+                Ok(registration) => {
+                    install_host_request_wake(&instance_id, &registration.runtime);
+                    self.attached.push(AttachedPlugin {
+                        instance_id,
+                        engine_plugin_id: registration.engine_plugin_id,
+                    });
+                }
+                Err(refusal) => {
+                    // A refusal hands the runtime back whether or not it had
+                    // already moved into the shared owner; the one case that
+                    // cannot is an owner some other holder is still inside,
+                    // and there the instance really is gone.
+                    if let Some(runtime) = refusal.runtime {
+                        park_dormant_plugin(state, &instance_id, record.parked_with(runtime));
+                    }
+                    self.refused(&instance_id, &refusal.reason);
+                }
+            }
+            drop(lease);
+        }
+    }
+
+    fn owe_debts(&mut self, releases_before: dormant_attach_wake::ReleaseCounts) {
+        dormant_attach_wake::owe_reattach(std::mem::take(&mut self.holds), releases_before);
+        if self.ring_room_owed {
+            dormant_attach_wake::owe_reattach_now();
+        }
+    }
+}
+
+/// The provision step: make ring room for `instances` attaches under an
+/// engine-lock hold of its own.
+///
+/// The one wait an attach pass has — a channel swap waiting for the callback
+/// to drain the old ring, bounded inside the engine — happens here, never in
+/// the hold that pushes. No engine, or a poisoned lock, provisions nothing:
+/// the attach hold refuses each instance for it, as it always has.
+fn reserve_attach_room(state: &AppState, instances: usize) -> Result<(), PluginCommandError> {
+    let Ok(mut engine_guard) = state.engine.lock() else {
+        return Ok(());
+    };
+    let Some(engine) = engine_guard.as_mut() else {
+        return Ok(());
+    };
+    engine
+        .ensure_command_headroom(attach_command_headroom(instances))
+        .map_err(PluginCommandError::Engine)
+}
+
+/// Everything a dormant record holds besides its runtime: what the engine
+/// record is written from, and what a refusal parks again.
+struct DormantRecord {
+    name: String,
+    parameters: Vec<PluginParameter>,
+    has_gui: bool,
+    chain_kind: DeviceKind,
+    load_resolution: VettedRegistryEntry,
+}
+
+impl DormantRecord {
+    fn split(dormant: PluginInstanceData) -> (Arc<SharedHostedPlugin>, Self) {
+        let PluginInstanceData {
+            plugin,
+            name,
+            parameters,
+            has_gui,
+            chain_kind,
+            load_resolution,
+        } = dormant;
+        (
+            plugin,
+            Self {
+                name,
+                parameters,
+                has_gui,
+                chain_kind,
+                load_resolution,
+            },
+        )
+    }
+
+    fn parked_with(self, runtime: HostedRuntime) -> PluginInstanceData {
+        self.parked_as(Arc::new(SharedHostedPlugin::new(runtime)))
+    }
+
+    fn parked_as(self, plugin: Arc<SharedHostedPlugin>) -> PluginInstanceData {
+        PluginInstanceData {
+            plugin,
+            name: self.name,
+            parameters: self.parameters,
+            has_gui: self.has_gui,
+            chain_kind: self.chain_kind,
+            load_resolution: self.load_resolution,
+        }
+    }
+
+    fn registered(&self) -> RegisteredPlugin<'_> {
+        RegisteredPlugin {
+            name: &self.name,
+            parameters: &self.parameters,
+            has_gui: self.has_gui,
+            chain_kind: self.chain_kind,
+            load_resolution: &self.load_resolution,
+        }
+    }
+}
+
+/// A dormant instance out of the map for one attach hold: under its own
+/// lifecycle lease, with its runtime proven solely owned.
+struct TakenDormant {
+    instance_id: String,
+    lease: PluginLifecycleLease,
+    runtime: HostedRuntime,
+    record: DormantRecord,
+}
+
+impl TakenDormant {
+    fn refused(self, reason: PluginCommandError) -> AttachAttempt {
+        AttachAttempt {
+            instance_id: self.instance_id,
+            lease: self.lease,
+            record: self.record,
+            outcome: Err(RegistrationRefusal::parked(reason, self.runtime)),
+        }
+    }
+}
+
+/// What the attach hold did with one taken instance, carried out of the hold
+/// to be settled with the engine lock free.
+struct AttachAttempt {
+    instance_id: String,
+    lease: PluginLifecycleLease,
+    record: DormantRecord,
+    outcome: Result<EngineRegistration, Box<RegistrationRefusal>>,
+}
+
+/// Take up to `room` instances out of the map for one attach hold, recording
+/// the refusal of each the pass cannot take now.
+fn take_dormant_chunk(
+    state: &AppState,
+    remaining: &mut impl Iterator<Item = String>,
+    room: usize,
+    pass: &mut AttachPass,
+) -> Vec<TakenDormant> {
+    let mut taken = Vec::new();
+    while taken.len() < room {
+        let Some(instance_id) = remaining.next() else {
+            break;
+        };
+        match take_dormant_for_attach(state, &instance_id) {
+            Ok(Some(instance)) => taken.push(instance),
+            Ok(None) => {}
+            Err(reason) => pass.refused(&instance_id, &reason),
+        }
+    }
+    taken
+}
+
+/// The attach step: every push of one chunk under a single engine-lock hold.
+///
+/// That hold re-checks the room the provision step made and, when another
+/// holder spent it meanwhile, pushes nothing: the chunk is refused as a full
+/// ring, parked, and owes a re-attach the next pass reserves for again. It
+/// contains no wait of any kind — no channel swap, no sleep, no retry, no
+/// lifecycle gate (every lease was taken before it), and no wait on the
+/// instance (the host-request wake is installed in [`AttachPass::settle`]).
+/// Its only work is the registration of runtimes already built and activated
+/// (`register_runtime_with_engine`: a latency read on a runtime this pass
+/// owns alone, the record insert under `engine_plugins`, two pushes).
+///
+/// Everything else that takes this lock is control-side and pushes or reads
+/// through the handle: the graph batch (`apply_live_batch`), this pass and
+/// the re-attach worker's engine check, a plugin load, bypass, note send and
+/// retire (`commands/plugins.rs`), the latency watcher's compensation
+/// (`host/latency_watcher.rs`), crumbs create, destroy, attach, arm and take
+/// service (`commands/crumbs.rs`), transport maps and position, retrospective
+/// arm, RT diagnostics, timeline sample retire, the lost-engine drain, and the
+/// quit cascade's scheduler removal (`shutdown.rs`). The render callback never
+/// takes or waits on it: it reaches the engine only through the command ring's
+/// consumer, and `daw-engine`, which owns the callback, cannot name this lock.
+fn attach_under_one_hold(state: &AppState, taken: Vec<TakenDormant>) -> Vec<AttachAttempt> {
+    if taken.is_empty() {
+        return Vec::new();
+    }
+    let mut engine_guard = match state.engine.lock() {
+        Ok(engine_guard) => engine_guard,
+        // The poisoned guard rides inside the error, which ends with this
+        // function: every refused runtime is parked after it, by the caller.
+        Err(error) => {
+            return taken
+                .into_iter()
+                .map(|instance| instance.refused(PluginCommandError::poisoned("engine", &error)))
+                .collect();
+        }
+    };
+    let Some(engine) = engine_guard.as_mut() else {
+        return taken
+            .into_iter()
+            .map(|instance| instance.refused(PluginCommandError::NoEngineRunning))
+            .collect();
+    };
+    if !engine.has_command_headroom(attach_command_headroom(taken.len())) {
+        return taken
+            .into_iter()
+            .map(|instance| instance.refused(PluginCommandError::Engine(CommandError::QueueFull)))
+            .collect();
+    }
+    let mut attempts = Vec::with_capacity(taken.len());
+    for TakenDormant {
+        instance_id,
+        lease,
+        runtime,
+        record,
+    } in taken
+    {
+        let outcome =
+            register_runtime_with_engine(engine, state, &instance_id, runtime, record.registered());
+        attempts.push(AttachAttempt {
+            instance_id,
+            lease,
+            record,
+            outcome,
+        });
+    }
+    attempts
+}
+
+/// Take one dormant instance out of the map, under its lifecycle lease.
+///
 /// `Ok(None)` when there was nothing left to do: the instance was unloaded
-/// between the scan above and this acquisition of its lifecycle gate.
-fn attach_one_dormant_plugin(
+/// between the pass's scan and this acquisition of its lifecycle gate.
+fn take_dormant_for_attach(
     state: &AppState,
     instance_id: &str,
-) -> Result<Option<AttachedPlugin>, PluginCommandError> {
-    let Some(_lifecycle_guard) = try_lock_plugin_lifecycle(instance_id) else {
+) -> Result<Option<TakenDormant>, PluginCommandError> {
+    let Some(lease) = try_lock_plugin_lifecycle(instance_id) else {
         return Err(PluginCommandError::LifecycleHeld);
     };
 
@@ -3562,109 +3917,29 @@ fn attach_one_dormant_plugin(
     };
     // From here the runtime has left the map, so no exit may drop it: its
     // teardown belongs on the shell's UI thread, and this is the graph-batch
-    // thread. A poisoned engine lock parks it again and leaves the instance
-    // dormant, which is what the user still has loaded.
-    let engine_guard = match state.engine.lock() {
-        Ok(engine_guard) => engine_guard,
-        Err(error) => {
-            // The poisoned guard rides inside the error: drop it before the
-            // plugins lock is taken, so the engine lock is never held across it.
-            let reason = PluginCommandError::poisoned("engine", &error);
-            drop(error);
-            park_dormant_plugin(state, instance_id, dormant);
-            return Err(reason);
-        }
-    };
-    let PluginInstanceData {
-        plugin,
-        name,
-        parameters,
-        has_gui,
-        chain_kind,
-        load_resolution,
-    } = dormant;
+    // thread. Every refusal parks it again, leaving the instance dormant,
+    // which is what the user still has loaded.
+    let (plugin, record) = DormantRecord::split(dormant);
     // A dormant control call clones the owner out of the map and calls the
     // plugin with the map released, so the record leaving the map does not
     // mean nothing is inside it. Sole ownership is the proof: a clone still
     // held is a call still running, and registering under it would put the
     // audio thread or an engine-side control call into the plugin beside it.
     // The instance stays dormant for the next batch instead.
-    let plugin = match Arc::try_unwrap(plugin) {
-        Ok(owner) => owner.into_inner(),
+    match Arc::try_unwrap(plugin) {
+        Ok(owner) => Ok(Some(TakenDormant {
+            instance_id: instance_id.to_string(),
+            lease,
+            runtime: owner.into_inner(),
+            record,
+        })),
         Err(plugin) => {
-            drop(engine_guard);
             let refused = Arc::downgrade(&plugin);
-            park_dormant_plugin(
-                state,
-                instance_id,
-                PluginInstanceData {
-                    plugin,
-                    name,
-                    parameters,
-                    has_gui,
-                    chain_kind,
-                    load_resolution,
-                },
-            );
+            park_dormant_plugin(state, instance_id, record.parked_as(plugin));
             // Owed once it is back in the map, whose reference is the one the
             // debt counts as free.
             dormant_attach_wake::owe_reattach_when_free(&refused);
-            return Err(PluginCommandError::DormantCallInFlight);
-        }
-    };
-
-    let registration = {
-        let mut engine_guard = engine_guard;
-        match engine_guard.as_mut() {
-            Some(engine) => register_runtime_with_engine(
-                engine,
-                state,
-                instance_id,
-                plugin,
-                RegisteredPlugin {
-                    name: &name,
-                    parameters: &parameters,
-                    has_gui,
-                    chain_kind,
-                    load_resolution: &load_resolution,
-                },
-            ),
-            None => Err(RegistrationRefusal::parked(
-                PluginCommandError::NoEngineRunning,
-                plugin,
-            )),
-        }
-    };
-
-    match registration {
-        Ok(registration) => {
-            install_host_request_wake(instance_id, &registration.runtime);
-            Ok(Some(AttachedPlugin {
-                instance_id: instance_id.to_string(),
-                engine_plugin_id: registration.engine_plugin_id,
-            }))
-        }
-        Err(refusal) => {
-            // Park it again, outside the engine lock, so the next batch tries
-            // it once more. A refusal hands the runtime back whether or not it
-            // had already moved into the shared owner; the one case that cannot
-            // is an owner some other holder is still inside, and there the
-            // instance really is gone.
-            if let Some(runtime) = refusal.runtime {
-                park_dormant_plugin(
-                    state,
-                    instance_id,
-                    PluginInstanceData {
-                        plugin: Arc::new(SharedHostedPlugin::new(runtime)),
-                        name,
-                        parameters,
-                        has_gui,
-                        chain_kind,
-                        load_resolution,
-                    },
-                );
-            }
-            Err(refusal.reason)
+            Err(PluginCommandError::DormantCallInFlight)
         }
     }
 }
@@ -3872,6 +4147,10 @@ fn release_then_retire_engine_plugin(
     engine
         .remove_plugin(engine_plugin_id)
         .map_err(PluginCommandError::Engine)?;
+    // Scheduler retirement purges its detector edge even if the preceding
+    // fenced chain release was refused.
+    registry.clear_detector_for_effect(engine_plugin_id);
+    registry.clear_clap_aux_return_for_effect(engine_plugin_id);
     Ok(reports)
 }
 
@@ -4386,6 +4665,63 @@ pub struct PluginTailReading {
     /// the `plugin-tail-changed` events included; see
     /// `host::tail_watcher::next_tail_sequence`.
     pub sequence: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClapAuxOutputOption {
+    pub port_id: u32,
+    pub name: String,
+    pub layout_witness: String,
+    pub channel_count: usize,
+}
+
+/// Read cached port declarations from the exact loaded instance. The same
+/// activation witness follows an already-active dormant plugin into the engine.
+pub fn read_clap_aux_outputs(
+    instance_id: &str,
+    state: &AppState,
+) -> Result<Vec<ClapAuxOutputOption>, String> {
+    use daw_plugin_host::traits::AudioPortIdentity;
+
+    let runtime = state
+        .engine_plugins
+        .lock()
+        .map_err(|_| "The native plugin registry is unavailable")?
+        .get(instance_id)
+        .map(|instance| RuntimeClone::engine_owned(&instance.runtime));
+    let runtime = match runtime {
+        Some(runtime) => runtime,
+        None => dormant_plugin_runtime(state, instance_id)
+            .map_err(|error| error.to_string())?
+            .ok_or("The CLAP instrument is not loaded")?,
+    };
+    runtime.try_with_control(Duration::from_millis(20), |plugin| {
+        let ports = plugin.audio_ports().map_err(|_| "The loaded plugin audio ports are unavailable")?;
+        let outputs: Vec<_> = ports.iter().filter_map(|port| {
+            let Ok(AudioPortIdentity::Clap(port_id)) = port.availability else {
+                return None;
+            };
+            if port.direction != daw_plugin_host::traits::AudioPortDirection::Output {
+                return None;
+            }
+            let binding = plugin.resolve_clap_aux_output(port_id)?;
+            let channel_count = match port.channels {
+                Some(count @ (1 | 2)) => count,
+                _ => return None,
+            };
+            Some(ClapAuxOutputOption {
+                port_id,
+                name: port.name.clone()?,
+                layout_witness: binding.layout.to_string(),
+                channel_count,
+            })
+        }).collect();
+        if outputs.is_empty() {
+            return Err("No mono or stereo auxiliary output is available on the loaded zero-latency CLAP instrument");
+        }
+        Ok(outputs)
+    }).map_err(|error| error.to_string())
 }
 
 /// Re-read the tail of each named instance from the plugin itself.
@@ -5741,7 +6077,7 @@ mod tests {
     /// the rest of the session.
     ///
     /// Driven at this seam because it is the only refusal past the move a test
-    /// can reach: `attach_one_dormant_plugin` checks the same ceiling before it
+    /// can reach: `take_dormant_for_attach` checks the same ceiling before it
     /// removes the instance, so the attach path refuses one step earlier.
     #[test]
     fn a_registration_refused_after_the_move_hands_the_runtime_back() {
@@ -6181,7 +6517,7 @@ mod tests {
     /// The dormant-attach path is a second route onto the engine record the
     /// load path above already covers: an instance parked in `state.plugins`
     /// before an engine existed carries its own scanned `chain_kind`, and
-    /// `attach_one_dormant_plugin` must carry that through to the engine
+    /// the dormant attach must carry that through to the engine
     /// record exactly as `register_runtime_with_engine` does for a fresh
     /// load, or a project reopened before the engine started would silence
     /// every instrument it holds the moment it attaches.
@@ -6292,37 +6628,31 @@ mod tests {
 
     /// The refusal branch puts the instance back through the same store, and
     /// that store can be poisoned too, by a panic that lands while the attach is
-    /// between taking the instance out and putting it back. The engine lock is
-    /// what holds the attach in that window: the test keeps it, poisons the
-    /// map, and only then lets the attach reach its refusal (no engine).
+    /// between taking the instance out and putting it back. The test poisons
+    /// the map in that window — after the chunk left it, before the attach
+    /// hold — and the hold then refuses it (no engine).
     #[test]
     fn a_poisoned_plugin_store_still_takes_a_refused_instance_back() {
         let _gate_serial = serialize_against_exclusive_gate_holds();
-        let state = AppState::default();
+        let state = Arc::new(AppState::default());
         let torn_down_on = park_dormant_recording_teardown(&state, "dormant-instance");
-
-        let engine_guard = state.engine.lock().expect("the engine slot is free");
-        std::thread::scope(|scope| {
-            let attach = scope.spawn(|| attach_one_dormant_plugin(&state, "dormant-instance"));
-
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while locked_or_poisoned(&state.plugins).contains_key("dormant-instance") {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "the attach must take the instance out of the map"
-                );
-                std::thread::yield_now();
-            }
-            poison(&state.plugins);
-            drop(engine_guard);
-
-            let attached = attach.join().expect("the attach must not panic");
+        let poisoning = Arc::clone(&state);
+        attach_reservation_gap::install(&state, move || {
             assert!(
-                attached.is_err(),
-                "no engine runs, so the attach is refused and reports why"
+                !locked_or_poisoned(&poisoning.plugins).contains_key("dormant-instance"),
+                "the attach must take the instance out of the map"
             );
+            poison(&poisoning.plugins);
         });
 
+        let attached = attach_dormant_plugins(&state, 1)
+            .expect("a refused instance is that instance's problem, not the attach's");
+
+        assert!(
+            attached.is_empty(),
+            "no engine runs, so the attach is refused"
+        );
+        assert!(state.plugins.is_poisoned(), "the window was reached");
         assert!(
             locked_or_poisoned(&state.plugins).contains_key("dormant-instance"),
             "the refused instance must be parked again even through a poisoned store"
@@ -8317,8 +8647,9 @@ mod tests {
         let plugins = LoadFixtureRoot::create("vetting-pre-open-other-spelling");
         let canonical = plugins.plugin_file("/plugins/Reverb.clap");
         std::fs::create_dir_all(plugins.root.join("sub")).expect("the detour is created");
-        let spelled = plugins
-            .root
+        // Joined onto the canonical root's verbatim spelling on Windows, the
+        // `..` would be dropped and the detour would name the file itself.
+        let spelled = crate::host::runtime_scope::RuntimeScope::comparable_path(&plugins.root)
             .join("sub")
             .join("..")
             .join("Reverb.clap")
@@ -11251,9 +11582,14 @@ mod tests {
         let allowed = created_temp_scan_root("mixed-authorized");
         let policy = PluginScanPolicy::with_allowed_roots(vec![allowed.clone()]);
 
+        // Absolute on every host, unlike `/definitely/not/granted`, which has no
+        // drive and is relative on Windows; never created.
         let (ordered, errors) = authorize_scan_roots(
             &policy,
-            vec![PathBuf::from("/definitely/not/granted"), allowed.clone()],
+            vec![
+                unique_temp_scan_root("definitely-not-granted"),
+                allowed.clone(),
+            ],
         );
 
         let _ = std::fs::remove_dir_all(&allowed);

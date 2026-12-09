@@ -95,7 +95,6 @@ export function ambiguousSameObjectDivergenceMessage(targetIds: readonly string[
 export function resetAiWorkflowCommandPreflightFixture(): void {
     resetAiWorkflowCommandCheckpointRuntime();
     fixtureProjectId = undefined;
-    agentProjectInspectionPort.setProvider(null);
     configureRuntimeGraphProjectRevisionValidator(null);
     configureRuntimeGraphTopologyValidator(null);
 }

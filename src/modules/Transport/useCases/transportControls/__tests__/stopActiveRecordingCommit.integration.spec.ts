@@ -8,6 +8,8 @@ const liveInput = vi.hoisted(() => {
     return input;
 });
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -64,12 +66,22 @@ import {
 import * as synthVoices from '#/modules/Synth/useCases';
 import { playheadClockRef, playheadWrapCountRef, transportStore } from '#/modules/Transport/stores';
 
+import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { countSettledTakes } from '../countSettledTakes';
 import { finalizeAutomaticRecording } from '../finalizeAutomaticRecording';
 import { isTransportIdle } from '../isTransportIdle';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { stopActiveRecording } from '../stopActiveRecording';
 import { toggleRecording } from '../toggleRecording';
+
+beforeEach(() => {
+    fillCrdtDocumentRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerSupportingServicePorts();
 // The voices this spec's live notes sound through, as the composition root registers them.
@@ -155,7 +167,6 @@ const commitGate = vi.hoisted(() => ({
 }));
 
 let disposeMidiProcessor = (): void => {};
-let disposeRecordingAdmission = (): void => {};
 
 const liveMidiGate = vi.hoisted(() => ({ pending: null as Promise<void> | null, started: 0, completed: 0 }));
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
@@ -335,7 +346,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         trackStore.set({ tracks: [recordingTrack('midi')], selectedTrackId: TRACK_ID, ghostClips: [] });
         takeLaneStore.set({ lanes: [] });
         midiStore.set(structuredClone(defaultMidiStoreState));
-        disposeRecordingAdmission = setRecordingMidiAdmissionPort({
+        setRecordingMidiAdmissionPort({
             admitRecordingMidiNoteOn,
             admitRecordingMidiNoteOff,
             admitRecordingMidiExpression,
@@ -385,7 +396,6 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         takeLaneStore.set({ lanes: [] });
         midiStore.set(structuredClone(defaultMidiStoreState));
         disposeMidiProcessor();
-        disposeRecordingAdmission();
         destroyWebMidi();
         setMidiInputTrack(null);
         flushAutomergeStorageWrites();

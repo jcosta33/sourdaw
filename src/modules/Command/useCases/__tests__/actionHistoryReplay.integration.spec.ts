@@ -25,6 +25,7 @@ import { chordTrackStore } from '#/modules/MIDI/stores';
 import { getChordTrackHandlers } from '#/modules/MIDI/useCases';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { hasActionReplayCapability, registerActionReplayCapability } from '../../stores/actionReplayCapabilities';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
@@ -36,6 +37,10 @@ import { getActionReplayStatus } from '../getActionReplayStatus';
 import { resetActionReplayAuthority } from '../resetActionReplayAuthority';
 import { revertAction } from '../revertAction';
 import { syncActionReplayMetadata } from '../syncActionReplayMetadata';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type SetSnapValueAction = Extract<AppAction, { type: 'setSnapValue' }>;
 type TogglePlaybackAction = Extract<AppAction, { type: 'togglePlayback' }>;

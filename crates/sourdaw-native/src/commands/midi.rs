@@ -197,7 +197,7 @@ impl MidiState {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl MidiState {
     /// Adopt an already-open connection, for tests that need a `MidiState`
     /// holding one without a physical device to open.

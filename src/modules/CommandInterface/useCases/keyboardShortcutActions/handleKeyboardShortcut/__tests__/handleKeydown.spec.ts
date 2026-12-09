@@ -1362,6 +1362,17 @@ describe('handleKeydown', () => {
     });
 
     describe('stopPlayback callback branches', () => {
+        it.each(['waiting', 'finishing'])('stops a Loop Station slot that is %s', (state) => {
+            shortcutStoreMock.value.definitions = [
+                callbackDefinition({ id: 'transport.stopPlayback', key: 'F1', callbackId: 'stopPlayback' }),
+            ];
+            loopStationStoreMock.value.slots = [{ state }];
+
+            expect(handleKeydown(descriptor({ key: 'F1' }))).toBe(true);
+            expect(stopAllSlots).toHaveBeenCalledTimes(1);
+            expect(stopPlaybackMock).not.toHaveBeenCalled();
+        });
+
         it('dismisses a selected ghost clip, then clears a clip selection, then stops loop-station slots, before falling through to transport', () => {
             shortcutStoreMock.value.definitions = [
                 callbackDefinition({ id: 'transport.stopPlayback', key: 'F1', callbackId: 'stopPlayback' }),

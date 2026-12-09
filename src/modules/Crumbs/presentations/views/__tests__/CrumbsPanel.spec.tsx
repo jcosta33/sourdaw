@@ -229,6 +229,14 @@ describe('CrumbsPanel', () => {
         expect(screen.getByText('percussive')).toBeInTheDocument();
     });
 
+    it('displays the full loaded sample filename', () => {
+        const fileName = 'a-very-long-unbroken-sample-filename-that-must-remain-readable.wav';
+        setActiveSample(DEVICE, seedSample({ fileName }));
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        expect(screen.getByText(fileName)).not.toHaveClass('sr-only');
+    });
+
     it('shows an em dash for missing root and bpm', () => {
         setActiveSample(DEVICE, seedSample({ detectedRoot: null, detectedBpm: null }));
         render(<CrumbsPanel deviceId={DEVICE} />);

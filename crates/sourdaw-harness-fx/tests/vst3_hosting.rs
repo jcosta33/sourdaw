@@ -23,8 +23,8 @@ use sourdaw_harness_fx::{
     LOG_SETUP_PROCESSING, RESTART_FOREVER_PARAM_ID, SURROUND_OUTPUT_PARAM_ID,
     VST3_ALTERNATING_START_CLASS_ID, VST3_MONO_COPY_CLASS_ID, VST3_PROCESSOR_TRUTH_CLASS_ID,
     VST3_PROCESSOR_TRUTH_FAILING_CLASS_ID, VST3_PROCESSOR_TRUTH_LATE_START_CLASS_ID,
-    VST3_RECONFIGURING_CLASS_ID, VST3_RECONFIGURING_INSTRUMENT_CLASS_ID,
-    VST3_START_REFUSED_CLASS_ID, WIDEN_OUTPUT_PARAM_ID,
+    VST3_RECONFIGURING_CLASS_ID, VST3_RECONFIGURING_INSTRUMENT_CLASS_ID, VST3_SLOW_START_CLASS_ID,
+    VST3_SLOW_START_REFUSALS, VST3_START_REFUSED_CLASS_ID, WIDEN_OUTPUT_PARAM_ID,
 };
 use std::sync::{Arc, Mutex};
 use support::InstalledPlugin;
@@ -128,9 +128,8 @@ fn lifecycle_log(wrapper: &Vst3Wrapper) -> Vec<u8> {
     component
 }
 
-/// The calls a restart cycle made, in order, with the repeated bus reads
-/// folded to one: deactivate, read the buses, state an arrangement, set
-/// processing up, activate.
+/// The ordered phases of a restart, folding consecutive calls of the same
+/// kind together. An arrangement call separates the two bus description reads.
 fn cycle_shape(calls: &[u8]) -> Vec<u8> {
     let mut shape: Vec<u8> = Vec::new();
     for call in calls {
@@ -157,8 +156,9 @@ fn wrapper_recording_requests(
 
 /// `kIoChanged` after the output widens to stereo: the handler only records
 /// it, blocks keep the geometry they had until the control path runs the
-/// cycle, and the cycle deactivates, re-reads, re-negotiates and reactivates
-/// in that order before the new layout carries audio.
+/// cycle. While deactivated, the cycle reads the buses, negotiates the
+/// arrangement, checks the endpoint descriptions again, and sets up
+/// processing before reactivation lets the new layout carry audio.
 #[test]
 fn a_bus_change_is_answered_by_a_reactivation_that_adopts_the_new_layout() {
     let plugin = InstalledPlugin::create("vst3-io-changed");
@@ -719,6 +719,104 @@ fn a_stop_after_a_refusal_publishes_the_recovery() {
     assert_eq!(wrapper.take_service_change(), None);
 }
 
+/// Process enough blocks to spend one refusal episode's whole retry budget on
+/// the slow-start class, which refuses exactly that many starts.
+fn spend_the_refusal_budget(wrapper: &mut Vst3Wrapper, left: &[f32], right: &[f32]) {
+    for _ in 0..VST3_SLOW_START_REFUSALS {
+        process(wrapper, left, right);
+    }
+    assert!(
+        !wrapper.processing_gate().is_processing(),
+        "every start in the budget was refused"
+    );
+}
+
+/// Inside one refusal episode the host stops asking once the retry budget is
+/// spent, even though the next start it asked for would have been accepted. A
+/// start requested again with no stop before it is the same episode.
+#[test]
+fn a_refusal_episode_stops_asking_once_its_retry_budget_is_spent() {
+    let _hint = refusal_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-slow-start-capped");
+    let mut wrapper = plugin.vst3_class(&VST3_SLOW_START_CLASS_ID, ProcessMode::Realtime);
+    let (left, right) = distinct_pair();
+
+    spend_the_refusal_budget(&mut wrapper, &left, &right);
+    wrapper.processing_gate().request_start();
+    for _ in 0..4 {
+        process(&mut wrapper, &left, &right);
+    }
+
+    assert!(
+        !wrapper.processing_gate().is_processing(),
+        "a spent budget asks the plugin no more starts in the same episode"
+    );
+}
+
+/// A start the host requests after stopping a plugin whose refusals spent the
+/// retry budget opens a new episode: the plugin is asked again and processes
+/// once it accepts.
+#[test]
+fn a_restart_after_a_spent_refusal_budget_asks_the_plugin_again() {
+    let _hint = refusal_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-slow-start-restarted");
+    let mut wrapper = plugin.vst3_class(&VST3_SLOW_START_CLASS_ID, ProcessMode::Realtime);
+    let (left, right) = distinct_pair();
+
+    spend_the_refusal_budget(&mut wrapper, &left, &right);
+    wrapper.processing_gate().request_stop();
+    process(&mut wrapper, &left, &right);
+    wrapper.processing_gate().request_start();
+    process(&mut wrapper, &left, &right);
+
+    assert!(
+        wrapper.processing_gate().is_processing(),
+        "the restart asks the plugin to start again, and it accepts"
+    );
+}
+
+/// A stop and a start with no block between them — an unload cancelled before
+/// the audio thread visits, or a recovery from an unresponsive verdict — still
+/// open a new refusal episode.
+#[test]
+fn a_restart_with_no_block_between_stop_and_start_opens_a_new_refusal_budget() {
+    let _hint = refusal_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-slow-start-restarted-unvisited");
+    let mut wrapper = plugin.vst3_class(&VST3_SLOW_START_CLASS_ID, ProcessMode::Realtime);
+    let (left, right) = distinct_pair();
+
+    spend_the_refusal_budget(&mut wrapper, &left, &right);
+    wrapper.processing_gate().request_stop();
+    wrapper.processing_gate().request_start();
+    process(&mut wrapper, &left, &right);
+
+    assert!(
+        wrapper.processing_gate().is_processing(),
+        "the restart asks the plugin to start again, and it accepts"
+    );
+}
+
+/// The reactivation a latency change runs restarts processing, which opens a
+/// new refusal episode for a plugin whose refusals spent the last one.
+#[test]
+fn a_latency_resetup_after_a_spent_refusal_budget_asks_the_plugin_again() {
+    let _hint = refusal_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-slow-start-latency-resetup");
+    let mut wrapper = plugin.vst3_class(&VST3_SLOW_START_CLASS_ID, ProcessMode::Realtime);
+    let (left, right) = distinct_pair();
+
+    spend_the_refusal_budget(&mut wrapper, &left, &right);
+    wrapper
+        .reactivate_for_latency()
+        .expect("the class accepts the re-setup");
+    process(&mut wrapper, &left, &right);
+
+    assert!(
+        wrapper.processing_gate().is_processing(),
+        "the re-setup asks the plugin to start again, and it accepts"
+    );
+}
+
 /// The idle flush enters the processing state for its one call and leaves it
 /// again, so the first real block starts processing normally rather than
 /// asking a plugin already in that state to enter it twice.
@@ -783,6 +881,78 @@ fn a_write_whose_flush_the_processor_refuses_lands_on_the_next_block() {
         0.25,
         "the held write reaches the next block"
     );
+}
+
+#[test]
+fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection() {
+    use daw_plugin_host::traits::{AudioPortIdentity, Vst3LiveAudioPortId};
+    use daw_plugin_host::{HostedDetectorBinding, HostedRuntime};
+    use sourdaw_harness_fx::VST3_DETECTOR_CLASS_ID;
+
+    let plugin = InstalledPlugin::create("vst3-detector-latency-restart");
+    let mut runtime =
+        HostedRuntime::from(plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime));
+    let key_b = |runtime: &HostedRuntime| {
+        runtime
+            .audio_ports()
+            .unwrap()
+            .iter()
+            .find(|port| port.name.as_deref() == Some("Key B"))
+            .and_then(|port| match port.availability {
+                Ok(AudioPortIdentity::Vst3Live(identity)) => Some(identity),
+                _ => None,
+            })
+            .expect("the fixture declares Key B with a live VST3 identity")
+    };
+    let programme = [[0.125; 8], [-0.25; 8]];
+    let mut key = [0.0; 8];
+    key[3] = 0.0625;
+    key[5] = -0.125;
+    let render = |runtime: &mut HostedRuntime, identity: Vst3LiveAudioPortId| {
+        let mut left = [0.0; 8];
+        let mut right = [0.0; 8];
+        runtime.process_with_detector(
+            &[&programme[0], &programme[1]],
+            &mut [&mut left, &mut right],
+            8,
+            &[],
+            &[],
+            Some((HostedDetectorBinding::Vst3(identity.token()), &key)),
+        );
+        [left, right]
+    };
+
+    let selected = key_b(&runtime);
+    let active = runtime
+        .prepare_vst3_detector_input(selected)
+        .unwrap()
+        .unwrap()
+        .identity();
+    let mut wet = programme;
+    wet[1][3] = 0.0;
+    wet[1][5] = -0.75;
+    assert_eq!(render(&mut runtime, active), wet);
+
+    let wrapper = match &mut runtime {
+        HostedRuntime::Vst3(wrapper) => Some(wrapper),
+        HostedRuntime::Clap(_) => None,
+    }
+    .expect("the runtime was constructed from a VST3 wrapper");
+    assert_eq!(wrapper.reactivate_for_latency().unwrap(), 0);
+    assert_eq!(render(&mut runtime, active), programme);
+    assert!(runtime
+        .prepare_vst3_detector_input(active)
+        .unwrap()
+        .is_none());
+
+    let selected = key_b(&runtime);
+    let fresh = runtime
+        .prepare_vst3_detector_input(selected)
+        .unwrap()
+        .unwrap()
+        .identity();
+    assert_eq!(render(&mut runtime, active), programme);
+    assert_eq!(render(&mut runtime, fresh), wet);
 }
 
 /// `setProcessing` answering the SDK's default `kNotImplemented` is a plugin

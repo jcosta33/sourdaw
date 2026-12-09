@@ -32,7 +32,11 @@ const mocks = vi.hoisted(() => ({
     },
 }));
 
-vi.mock('#/modules/Routing/stores', () => ({ sidechainStore: mocks.sidechainStore }));
+vi.mock('#/modules/Routing/stores', () => ({
+    sidechainStore: mocks.sidechainStore,
+    clapAuxReturnStore: { value: { route: null } },
+    readClapAuxReturnWitness: vi.fn(() => undefined),
+}));
 vi.mock('../offlineRender/resolveRenderContext', () => ({ resolveRenderContext: mocks.resolveRenderContext }));
 vi.mock('../offlineRender/captureOfflineRenderRuntimeInput', () => ({
     captureOfflineRenderRuntimeInput: mocks.captureOfflineRenderRuntimeInput,

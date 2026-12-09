@@ -21,7 +21,7 @@ use std::collections::HashMap;
 #[cfg(test)]
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, TryLockError};
 use std::time::Duration;
 
 /// An instance the command layer owns, because no engine was running when it
@@ -410,6 +410,8 @@ pub struct AppState {
     /// (kind, VCA fold, chain occupancy) batch validation needs. See
     /// `commands::graph`.
     pub graph: Arc<Mutex<crate::commands::graph::GraphRegistry>>,
+    /// A stopped VST3 activation suspends live batch publication through the UI visit.
+    pub(crate) detector_setup: RwLock<()>,
     /// Offline mapping sessions: probe registries `map_graph_batch` keeps
     /// across one render's applies so the TS backend's `prior` does not
     /// re-cross the wire every batch (#2225). Control-side only, LRU-capped;
@@ -825,6 +827,7 @@ impl Default for AppState {
                 crate::commands::levain::LevainBankStore::default(),
             )),
             graph: Arc::new(Mutex::new(crate::commands::graph::GraphRegistry::default())),
+            detector_setup: RwLock::new(()),
             graph_mapping_sessions: Arc::new(Mutex::new(
                 crate::commands::graph::GraphMappingSessions::default(),
             )),

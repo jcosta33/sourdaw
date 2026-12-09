@@ -1,14 +1,17 @@
+import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
 import { schedulerSession } from './schedulerSession';
 
-export function advanceSchedulerDiscontinuityEpoch(): number {
+export function advanceSchedulerDiscontinuityEpoch(naturalWrap = false): number {
     if (
         !Number.isSafeInteger(schedulerSession.discontinuityEpoch) ||
         schedulerSession.discontinuityEpoch >= Number.MAX_SAFE_INTEGER
     ) {
         schedulerSession.discontinuityEpoch = 1;
-        return schedulerSession.discontinuityEpoch;
+    } else {
+        schedulerSession.discontinuityEpoch += 1;
     }
-
-    schedulerSession.discontinuityEpoch += 1;
+    if (!naturalWrap) {
+        advancePreviewRelocationEpoch();
+    }
     return schedulerSession.discontinuityEpoch;
 }

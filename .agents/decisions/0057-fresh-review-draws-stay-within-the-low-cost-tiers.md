@@ -43,3 +43,13 @@ Real-time audio, security and undo changes get their depth from independent stan
 discriminating probes, not from a stronger review model. A draw declared at an allowed tier on a
 frontier model passes the script, so the model choice is a reviewed orchestrator obligation rather
 than a machine-checked one.
+
+## 2026-12-05 addendum: pinned blind-session opt-in
+
+The same-model `modelExhaustion` requirement described above remains the rule for historical
+governing bases. A governing revision carrying the versioned opt-in in root Review instead admits
+same-model fresh draws with the head-bound blind-session receipts specified there and in the
+[review records](../skills/delivery-orchestration/references/review-records.md). The publisher checks
+receipt structure; the worker ensures actual isolation and independent stances. Public attribution,
+reviewer tier ceilings and stance floors remain in force. The policy change itself follows its
+governing base.

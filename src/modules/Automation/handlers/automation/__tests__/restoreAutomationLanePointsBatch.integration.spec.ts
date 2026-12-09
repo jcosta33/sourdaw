@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -38,6 +39,10 @@ import {
 import { type AutomationLane, type AutomationPoint } from '../../../models/Automation';
 import { automationStore, type AutomationStoreState } from '../../../stores/automationStore';
 import { getAutomationHandlers } from '../../../useCases/getAutomationHandlers';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type Root = { automation: AutomationStoreState };
 const a: AutomationPoint[] = [{ id: 'origin', beat: 0, value: 0.1, curve: 'linear', tension: 0 }];

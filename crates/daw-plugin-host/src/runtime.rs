@@ -14,11 +14,13 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
-    HostTransport, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutput, ClapAuxOutputBinding,
+    ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
+    HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
     PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
+    Vst3LiveAudioPortId,
 };
-use crate::vst3_wrapper::Vst3Wrapper;
+use crate::vst3_wrapper::{PreparedVst3Detector, Vst3Wrapper};
 use std::ffi::c_void;
 use std::sync::Arc;
 
@@ -47,6 +49,46 @@ impl std::error::Error for CommandFixtureError {}
 pub enum HostedRuntime {
     Clap(ClapWrapper),
     Vst3(Vst3Wrapper),
+}
+
+impl HostedRuntime {
+    pub fn resolve_clap_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
+        match self {
+            Self::Clap(plugin) => plugin.resolve_detector_input(port_id),
+            Self::Vst3(_) => None,
+        }
+    }
+    /// Control-side scratch address for a named stereo CLAP auxiliary output.
+    pub fn resolve_clap_aux_output(&self, port_id: u32) -> Option<ClapAuxOutputBinding> {
+        match self {
+            Self::Clap(plugin) => plugin.resolve_aux_output(port_id),
+            Self::Vst3(_) => None,
+        }
+    }
+
+    pub fn prepare_vst3_detector_input(
+        &mut self,
+        identity: Vst3LiveAudioPortId,
+    ) -> Result<Option<PreparedVst3Detector>, PluginError> {
+        match self {
+            Self::Clap(_) => Ok(None),
+            Self::Vst3(plugin) => Ok(plugin.prepare_detector_input(identity)?),
+        }
+    }
+
+    pub fn discard_vst3_detector_input(
+        &mut self,
+        preparation: PreparedVst3Detector,
+    ) -> Result<(), PluginError> {
+        match self {
+            Self::Clap(_) => Ok(()),
+            Self::Vst3(plugin) => Ok(plugin.discard_detector_input(preparation)?),
+        }
+    }
+
+    pub fn has_vst3_detector_input(&self, identity: Vst3LiveAudioPortId) -> bool {
+        matches!(self, Self::Vst3(plugin) if plugin.has_detector_input(identity))
+    }
 }
 
 impl From<ClapWrapper> for HostedRuntime {
@@ -188,6 +230,10 @@ impl HostedPluginRuntime for HostedRuntime {
         delegate!(self, backend => backend.is_activated())
     }
 
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        delegate!(self, backend => backend.audio_ports())
+    }
+
     fn processing_gate(&self) -> Arc<ProcessingGate> {
         delegate!(self, backend => backend.processing_gate())
     }
@@ -230,6 +276,66 @@ impl HostedPluginRuntime for HostedRuntime {
             midi_events,
             parameter_updates,
         ))
+    }
+
+    fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        detector: Option<(HostedDetectorBinding, &[f32])>,
+    ) {
+        match self {
+            Self::Clap(plugin) => plugin.process_with_detector(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+                detector.and_then(|(binding, samples)| match binding {
+                    HostedDetectorBinding::Clap(binding) => Some((binding, samples)),
+                    HostedDetectorBinding::Vst3(_) => None,
+                }),
+            ),
+            Self::Vst3(plugin) => plugin.process_with_detector(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+                detector,
+            ),
+        }
+    }
+
+    fn process_with_clap_aux_output(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        auxiliary: ClapAuxOutput<'_>,
+    ) {
+        match self {
+            Self::Clap(plugin) => plugin.process_with_aux_output(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+                auxiliary,
+            ),
+            Self::Vst3(plugin) => plugin.process_with_midi_and_parameters(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+            ),
+        }
     }
 
     fn apply_host_parameter_write_to_editor(&mut self, param_id: u32, value: f64) {

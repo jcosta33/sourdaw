@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileS
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { customLaneStillBound, hasNestedWorktree, readCustomLaneId, type CustomLaneBinding } from './customLanePath.ts';
 import {
     AUTHOR_LOCK_REASON,
     assertRequiredRepository,
@@ -155,7 +156,7 @@ export function parseReviewLanePrNumber(name: string): number | undefined {
  * Regenerable output rooted at a specific worktree path rather than named anywhere in the tree —
  * `release/` itself, and files like `release/desktop-runtime-material.json`, are tracked and must
  * not match on a bare prefix of `release/desktop`. `.agents/guard-storage-fixtures` is scratch
- * written by the guard storage specs; the real `.agents/guard-storage` is deliberately not listed.
+ * written by the guard storage specs; the legacy `.agents/guard-storage` is deliberately not listed.
  */
 const DISPOSABLE_ROOT_PATHS = ['electron/out', 'release/desktop', '.agents/guard-storage-fixtures'];
 
@@ -299,7 +300,9 @@ export function parseWorktrees(value: string): Worktree[] {
         });
 }
 
-function locateAgentWorktree(target: string, verb: string, port: LaneRemovalPort): Worktree {
+type LocatedLane = Worktree & { customLane?: CustomLaneBinding };
+
+function locateAgentWorktree(target: string, verb: string, port: LaneRemovalPort): LocatedLane {
     const worktrees = port.worktrees();
     const root = worktrees[0];
     if (root === undefined) {
@@ -322,7 +325,9 @@ function locateAgentWorktree(target: string, verb: string, port: LaneRemovalPort
         refuse(`refusing to ${verb} the primary worktree`);
     }
     const agentRoot = canonicalPath(join(canonicalRoot, '.agents', 'worktrees'));
+    const customLaneId = readCustomLaneId(canonicalRoot, lane.path);
     if (
+        customLaneId === undefined &&
         (canonicalTarget === agentRoot || !inside(agentRoot, canonicalTarget)) &&
         !(lane.detached && lane.branch === undefined && isExpectedReviewLanePath(canonicalTarget, canonicalRoot))
     ) {
@@ -334,7 +339,13 @@ function locateAgentWorktree(target: string, verb: string, port: LaneRemovalPort
     if (port.active(target)) {
         refuse('worktree is active in another process');
     }
-    return lane;
+    if (customLaneId === undefined) {
+        return lane;
+    }
+    if (hasNestedWorktree(canonicalTarget, worktrees)) {
+        refuse('explicit lane contains a registered worktree');
+    }
+    return { ...lane, customLane: { primaryRoot: canonicalRoot, id: customLaneId } };
 }
 
 /**
@@ -342,7 +353,12 @@ function locateAgentWorktree(target: string, verb: string, port: LaneRemovalPort
  * cleared before retrying; the author lock marks the lane's owner and callers handle it themselves;
  * anything else is a foreign tool's claim on the worktree.
  */
-function admitLaneLock(target: string, lane: Worktree, port: LaneRemovalPort, retry: () => Worktree): Worktree {
+function admitLaneLock(
+    target: string,
+    lane: LocatedLane,
+    port: LaneRemovalPort,
+    retry: () => LocatedLane
+): LocatedLane {
     if (!lane.locked) {
         return lane;
     }
@@ -357,7 +373,7 @@ function admitLaneLock(target: string, lane: Worktree, port: LaneRemovalPort, re
     return refuse('worktree is locked or shared');
 }
 
-function identifyLane(target: string, port: LaneRemovalPort): Worktree {
+function identifyLane(target: string, port: LaneRemovalPort): LocatedLane {
     const lane = locateAgentWorktree(target, 'remove', port);
     const root = port.worktrees()[0];
     if (root === undefined) {
@@ -374,7 +390,7 @@ function identifyLane(target: string, port: LaneRemovalPort): Worktree {
  * Stranding has no ownership to prove — an unproven head or a missing branch is exactly why a lane
  * ends up stranded — so this admits what `identifyLane` refuses: detached and branchless lanes.
  */
-function identifyStrandLane(target: string, port: LaneRemovalPort): Worktree {
+function identifyStrandLane(target: string, port: LaneRemovalPort): LocatedLane {
     const lane = locateAgentWorktree(target, 'strand', port);
     if (lane.bare || lane.prunable) {
         refuse('worktree holds no directory to strand');
@@ -638,16 +654,18 @@ export type LaneIdentity = {
     head: string;
     branch?: string;
     detached: boolean;
+    customLaneId?: string;
     directory: { dev: number; ino: number; birthtimeMs: number };
 };
 
-export function laneIdentity(lane: Worktree): LaneIdentity {
+export function laneIdentity(lane: Worktree, customLaneId?: string): LaneIdentity {
     const directory = statSync(lane.path);
     return {
         path: lane.path,
         head: lane.head,
         branch: lane.branch,
         detached: lane.detached,
+        customLaneId,
         directory: { dev: directory.dev, ino: directory.ino, birthtimeMs: directory.birthtimeMs },
     };
 }
@@ -658,18 +676,21 @@ export function sameLaneIdentity(expected: LaneIdentity, actual: LaneIdentity): 
         expected.head === actual.head &&
         expected.branch === actual.branch &&
         expected.detached === actual.detached &&
+        expected.customLaneId === actual.customLaneId &&
         JSON.stringify(expected.directory) === JSON.stringify(actual.directory)
     );
 }
 
-function assertLocalRemovalState(target: string, expected: Worktree, port: LaneRemovalPort): void {
-    const current = matchingWorktrees(target, port.worktrees());
+function assertLocalRemovalState(target: string, expected: LocatedLane, port: LaneRemovalPort): void {
+    const worktrees = port.worktrees();
+    const current = matchingWorktrees(target, worktrees);
     if (
         current.length !== 1 ||
         current[0]?.head !== expected.head ||
         current[0]?.branch !== expected.branch ||
         current[0]?.detached !== expected.detached ||
-        current[0]?.path !== expected.path
+        current[0]?.path !== expected.path ||
+        !customLaneStillBound(expected, worktrees)
     ) {
         refuse('worktree identity changed during removal');
     }
@@ -687,8 +708,9 @@ function assertLocalRemovalState(target: string, expected: Worktree, port: LaneR
  * The author lock is dropped just before the native removal; when that removal fails and leaves the
  * same lane behind unlocked, the owner's lock goes back on rather than leave the lane unclaimed.
  */
-function restoreAuthorLock(target: string, lane: Worktree, port: LaneRemovalPort, expected?: LaneIdentity): void {
-    const remaining = matchingWorktrees(target, port.worktrees());
+function restoreAuthorLock(target: string, lane: LocatedLane, port: LaneRemovalPort, expected?: LaneIdentity): void {
+    const worktrees = port.worktrees();
+    const remaining = matchingWorktrees(target, worktrees);
     const [survivor] = remaining;
     if (
         remaining.length === 1 &&
@@ -696,7 +718,8 @@ function restoreAuthorLock(target: string, lane: Worktree, port: LaneRemovalPort
         survivor.head === lane.head &&
         survivor.branch === lane.branch &&
         !survivor.locked &&
-        (expected === undefined || sameLaneIdentity(expected, laneIdentity(survivor)))
+        customLaneStillBound(lane, worktrees) &&
+        (expected === undefined || sameLaneIdentity(expected, laneIdentity(survivor, lane.customLane?.id)))
     ) {
         port.lock(target, AUTHOR_LOCK_REASON);
     }
@@ -706,10 +729,10 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
     port.fetch();
     const repository = port.repository();
     const lane = identifyLane(target, port);
-    if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane))) {
+    if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id))) {
         refuse('queued worktree identity changed');
     }
-    const laneName = basename(target);
+    const laneName = lane.customLane?.id ?? basename(target);
     const authorLocked = lane.locked && lane.lockReason === AUTHOR_LOCK_REASON;
     if (!authorLocked) {
         port.lock(target);
@@ -722,7 +745,7 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
             refuse('worktree authority changed during removal');
         }
         assertLocalRemovalState(target, lane, port);
-        if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane))) {
+        if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id))) {
             refuse('queued worktree identity changed');
         }
         port.unlock(target);
@@ -730,7 +753,7 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
         try {
             // Native, deliberately without --force: Git remains the last dirt/submodule gate.
             assertLocalRemovalState(target, lane, port);
-            if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane))) {
+            if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id))) {
                 refuse('queued worktree identity changed');
             }
             port.remove(target);
@@ -927,7 +950,7 @@ export function strandLane(target: string, reason: string, port: LaneStrandPort)
         if (JSON.stringify(initial) !== JSON.stringify(final)) {
             refuse('worktree authority changed during stranding');
         }
-        const laneName = basename(target);
+        const laneName = lane.customLane?.id ?? basename(target);
         refuseReceiptConflict(laneName, final.head, port);
         const ref = strandRef(laneName);
         preserveStrandedHead(ref, final.head, port);
@@ -948,6 +971,9 @@ export function strandLane(target: string, reason: string, port: LaneStrandPort)
         port.unlock(target);
         releaseOnFailure = false;
         try {
+            if (lane.customLane !== undefined) {
+                assertLocalRemovalState(target, lane, port);
+            }
             port.remove(target);
         } catch (error) {
             if (authorLocked) {

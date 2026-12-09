@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { type TrackStoreState } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -83,6 +84,7 @@ vi.mock('../../../engine/yeastRuntime', async (importOriginal) => ({
 
 describe('YeastPanel', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         storeMock.yeastState = null;
         storeMock.grooveState = null;
         vi.clearAllMocks();

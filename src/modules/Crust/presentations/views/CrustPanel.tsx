@@ -1,9 +1,8 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useRef, useState } from 'react';
 
 import { ChevronDown } from 'lucide-react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
-import { DawEffectDisclosure } from '#/components/daw/DawEffectDisclosure';
 import { DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginChoiceRow } from '#/components/daw/DawPluginChoiceRow';
@@ -13,23 +12,18 @@ import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader'
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { useStore } from '#/infra/store/useStore';
-import {
-    effectDisclosureLevel,
-    effectDisclosureTierFromLevel,
-    isEffectDisclosureStageVisible,
-} from '#/utils/UI/effectDisclosureTier';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
-import { CRUST_OVERSAMPLE_FACTORS, type CrustPatch, type CrustStreamingPreset } from '../../models/CrustPatch';
+import { type CrustPatch, type CrustStreamingPreset } from '../../models/CrustPatch';
 import { crustStore, getCrustState } from '../../stores/crustStore';
 import { setCrustParamWithAudio } from '../../useCases/crustParamBridge/setCrustParamWithAudio';
 import { CRUST_PRESETS } from '../../useCases/crustPresets';
 import { resetCrustPanelMeters } from '../../useCases/resetCrustPanelMeters';
 import { resetCrustTruePeakIndicator } from '../../useCases/resetCrustTruePeakIndicator';
 import { selectCrustFactoryPreset } from '../../useCases/selectCrustFactoryPreset';
-import { setCrustPanelUiLevel } from '../../useCases/setCrustPanelUiLevel';
-import { CrustControlZone } from '../components/CrustControlZone';
+import { CrustControlZone, CrustStyleControls } from '../components/CrustControlZone';
 import { CrustGainStrip } from '../components/CrustGainStrip';
 import { CrustMeteringStrip } from '../components/CrustMeteringStrip';
 import { CrustWaveformDisplay } from '../components/CrustWaveformDisplay';
@@ -100,8 +94,86 @@ function groupPresets(presets: readonly StreamingPreset[]): [string, StreamingPr
 }
 
 const MetricTile = ({ label, value, detail }: { label: string; value: string; detail: string }): ReactElement => (
-    <DawPluginMetricTile className="crust-window min-w-[92px]" label={label} value={value} detail={detail} />
+    <DawPluginMetricTile
+        compact
+        className="crust-window"
+        label={label}
+        value={value}
+        detail={detail}
+        valueClassName="tabular-nums"
+        detailClassName="min-h-6"
+    />
 );
+
+type CrustPickerProps = {
+    label: 'Preset' | 'Target';
+    name: string;
+    detail?: string;
+    menuName: string;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    children: ReactNode;
+};
+
+const CrustPicker = ({
+    label,
+    name,
+    detail,
+    menuName,
+    open,
+    onOpenChange,
+    children,
+}: CrustPickerProps): ReactElement => {
+    const triggerRef = useRef<HTMLButtonElement>(null);
+
+    return (
+        <div role="group" aria-label={`${label} selector`} className="min-w-0">
+            <Popover open={open} onOpenChange={onOpenChange}>
+                <PopoverTrigger asChild>
+                    <Button
+                        ref={triggerRef}
+                        variant="bare"
+                        size="bare"
+                        type="button"
+                        className="crust-window flex w-full items-center gap-1.5 whitespace-normal px-2 py-1.5 text-compact"
+                        aria-haspopup="listbox"
+                        title={name}
+                        aria-label={detail ? `${label} ${name} ${detail}` : `${label} ${name}`}
+                    >
+                        <div className="min-w-0 flex-1 text-left">
+                            <Row justify="between" gap={1}>
+                                <span className="text-micro uppercase tracking-wider text-text-secondary">{label}</span>
+                                {detail ? (
+                                    <span className="whitespace-nowrap font-mono text-micro tabular-nums text-[var(--color-accent-copper)]">
+                                        {detail}
+                                    </span>
+                                ) : null}
+                            </Row>
+                            <div className="min-h-[2lh] leading-tight text-foreground [overflow-wrap:anywhere] @lg:min-h-0">
+                                {name}
+                            </div>
+                        </div>
+                        <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                    align="start"
+                    className="crust-window w-72 overflow-x-hidden p-1"
+                    role="listbox"
+                    aria-label={menuName}
+                    onEscapeKeyDown={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onOpenChange(false);
+                        triggerRef.current?.focus();
+                    }}
+                >
+                    {children}
+                </PopoverContent>
+            </Popover>
+        </div>
+    );
+};
 
 // The instances map is empty until this device's first store write; the
 // per-device accessors fall back to the default patch rather than crashing the
@@ -117,13 +189,8 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     // and collaborator writes that bypass this panel's setter still arrive.
     const allInstances = useStore(crustStore, defaultCrustInstances);
     const { patch } = allInstances[deviceId] ?? getCrustState(deviceId);
-    const disclosureTier = effectDisclosureTierFromLevel(patch.uiLevel);
     const meters = useCrustMeters(deviceId);
     const [openMenu, setOpenMenu] = useState<'preset' | 'streaming' | null>(null);
-    const presetTriggerRef = useRef<HTMLButtonElement>(null);
-    const streamingTriggerRef = useRef<HTMLButtonElement>(null);
-    const presetMenuOpen = openMenu === 'preset';
-    const streamingMenuOpen = openMenu === 'streaming';
 
     const grDb = meters.grDb;
     const inputDb = meters.inputDb;
@@ -169,267 +236,231 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     }
 
     return (
-        <Stack gap={2.5} className="crust-faceplate @container h-full min-h-0 p-2.5 text-foreground">
-            <Row as="header" wrap gap={2.5} shrink={false} className="crust-window px-3 py-2">
-                <Stack gap={1}>
-                    <div className="text-micro uppercase tracking-[0.28em] text-[var(--color-accent-copper)]">
-                        Loudness desk
-                    </div>
-                    <div className="text-[13px] font-semibold text-foreground">Crust</div>
-                </Stack>
-
-                <DawEffectDisclosure
-                    tier={disclosureTier}
-                    tone="copper"
-                    onChange={(tier) => void setCrustPanelUiLevel(deviceId, effectDisclosureLevel(tier))}
-                />
-
-                <div
-                    role="group"
-                    aria-label="Preset selector"
-                    className="relative shrink-0"
-                    onBlur={(event) => {
-                        if (!event.currentTarget.contains(event.relatedTarget)) {
-                            setOpenMenu(null);
-                        }
-                    }}
-                    onKeyDown={(event) => {
-                        if (event.key === 'Escape' && presetMenuOpen) {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            setOpenMenu(null);
-                            presetTriggerRef.current?.focus();
-                        }
-                    }}
+        <div className="crust-faceplate @container h-full min-h-0 text-foreground">
+            <Stack
+                gap={2}
+                role="region"
+                aria-label="Crust controls"
+                tabIndex={0}
+                className="h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain p-2 [&>*]:shrink-0 [scrollbar-gutter:stable]"
+            >
+                <Grid
+                    as="header"
+                    gap={1.5}
+                    className="grid-cols-[minmax(0,3fr)_minmax(0,4fr)] @2xl:grid-cols-[11rem_15rem_minmax(0,1fr)]"
                 >
-                    <Button
-                        ref={presetTriggerRef}
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="crust-window flex min-w-[164px] items-center gap-2 px-3 py-2 text-compact"
-                        onClick={() => setOpenMenu((open) => (open === 'preset' ? null : 'preset'))}
-                        aria-haspopup="listbox"
-                        aria-expanded={presetMenuOpen}
+                    <CrustPicker
+                        label="Preset"
+                        name={patch.name}
+                        menuName="Crust presets"
+                        open={openMenu === 'preset'}
+                        onOpenChange={(open) => setOpenMenu(open ? 'preset' : null)}
                     >
-                        <div className="min-w-0 flex-1 text-left">
-                            <div className="text-micro uppercase tracking-[0.22em] text-text-secondary">Preset</div>
-                            <div className="truncate text-foreground">{patch.name}</div>
-                        </div>
-                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground/65" />
-                    </Button>
-                    {presetMenuOpen ? (
-                        <Stack
-                            className="crust-window daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-[280px] min-w-[220px] overflow-y-auto p-1"
-                            role="listbox"
-                            aria-label="Crust presets"
-                        >
-                            <DawMenuSectionLabel className="px-2 py-1 text-micro tracking-[0.24em]">
-                                Factory
-                            </DawMenuSectionLabel>
-                            {CRUST_PRESETS.map((preset) => (
-                                <DawPluginChoiceRow
-                                    key={preset.id}
-                                    title={preset.name}
-                                    subtitle={preset.category}
-                                    active={preset.patch.name === patch.name}
-                                    className="crust-window w-full rounded-[12px]"
-                                    onPress={() => {
-                                        void selectCrustFactoryPreset(deviceId, preset.id);
-                                        setOpenMenu(null);
-                                    }}
-                                    role="option"
-                                    aria-selected={preset.patch.name === patch.name}
-                                />
-                            ))}
-                        </Stack>
-                    ) : null}
-                </div>
+                        <DawMenuSectionLabel className="px-2 py-1 text-micro tracking-[0.24em]">
+                            Factory
+                        </DawMenuSectionLabel>
+                        {CRUST_PRESETS.map((preset) => (
+                            <DawPluginChoiceRow
+                                key={preset.id}
+                                title={preset.name}
+                                subtitle={preset.category}
+                                active={preset.patch.name === patch.name}
+                                className="crust-window w-full rounded-md"
+                                onPress={() => {
+                                    void selectCrustFactoryPreset(deviceId, preset.id);
+                                    setOpenMenu(null);
+                                }}
+                                role="option"
+                                aria-selected={preset.patch.name === patch.name}
+                            />
+                        ))}
+                    </CrustPicker>
 
-                <div
-                    role="group"
-                    aria-label="Target selector"
-                    className="relative shrink-0"
-                    onBlur={(event) => {
-                        if (!event.currentTarget.contains(event.relatedTarget)) {
-                            setOpenMenu(null);
-                        }
-                    }}
-                    onKeyDown={(event) => {
-                        if (event.key === 'Escape' && streamingMenuOpen) {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            setOpenMenu(null);
-                            streamingTriggerRef.current?.focus();
-                        }
-                    }}
-                >
-                    <Button
-                        ref={streamingTriggerRef}
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="crust-window flex min-w-[196px] items-center gap-2 px-3 py-2 text-compact"
-                        onClick={() => setOpenMenu((open) => (open === 'streaming' ? null : 'streaming'))}
-                        aria-haspopup="listbox"
-                        aria-expanded={streamingMenuOpen}
+                    <CrustPicker
+                        label="Target"
+                        name={streamingLabel}
+                        detail={lufsTarget !== null ? `${lufsTarget} LUFS` : 'Custom'}
+                        menuName="Streaming loudness targets"
+                        open={openMenu === 'streaming'}
+                        onOpenChange={(open) => setOpenMenu(open ? 'streaming' : null)}
                     >
-                        <div className="min-w-0 flex-1 text-left">
-                            <div className="text-micro uppercase tracking-[0.22em] text-text-secondary">Target</div>
-                            <div className="truncate text-foreground">{streamingLabel}</div>
-                        </div>
-                        <div className="text-right">
-                            <div className="font-mono text-dense text-[var(--color-accent-copper)]">
-                                {lufsTarget !== null ? `${lufsTarget} LUFS` : 'Custom'}
+                        {groupPresets(STREAMING_PRESETS).map(([group, presets], groupIndex) => (
+                            <div key={group} className="mb-1 last:mb-0">
+                                {groupIndex > 0 ? <DawMenuSeparator className="mx-1 my-1 border-border/50" /> : null}
+                                <DawMenuSectionLabel className="px-2 py-1 text-micro tracking-[0.24em]">
+                                    {group}
+                                </DawMenuSectionLabel>
+                                {presets.map((preset) => (
+                                    <DawPluginChoiceRow
+                                        key={preset.id}
+                                        title={preset.label}
+                                        subtitle={`TP ${preset.tpCeiling.toFixed(1)}`}
+                                        detail={`${preset.lufsTarget} LUFS`}
+                                        active={patch.streamingPreset === preset.id}
+                                        className="crust-window w-full rounded-md"
+                                        onPress={() => {
+                                            handleSetParam(CRUST_PARAM_IDS.streamingPreset, preset.id);
+                                            if (preset.id !== 'custom') {
+                                                handleSetParam(CRUST_PARAM_IDS.ceiling, preset.tpCeiling);
+                                            }
+                                            setOpenMenu(null);
+                                        }}
+                                        role="option"
+                                        aria-selected={patch.streamingPreset === preset.id}
+                                    />
+                                ))}
+                            </div>
+                        ))}
+                    </CrustPicker>
+
+                    <Row gap={2} justify="end" className="crust-window col-span-2 px-2 py-1 @2xl:col-span-1">
+                        <DawPluginLed tone="copper" className="w-28 justify-center whitespace-nowrap tabular-nums">
+                            {normalizationLoss > 0.25 ? `Watch ${normalizationLoss.toFixed(1)} dB` : 'On target'}
+                        </DawPluginLed>
+                        <div className="min-w-16 text-right">
+                            <div className="text-micro uppercase tracking-wider text-text-secondary">Ceiling</div>
+                            <div className="whitespace-nowrap font-mono text-compact tabular-nums text-foreground">
+                                {patch.ceiling.toFixed(1)} dBTP
                             </div>
                         </div>
-                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground/65" />
-                    </Button>
-                    {streamingMenuOpen ? (
-                        <Stack
-                            className="crust-window daw-floating-surface absolute right-0 top-full z-50 mt-1 max-h-[300px] min-w-[268px] overflow-y-auto p-1"
-                            role="listbox"
-                            aria-label="Streaming loudness targets"
-                        >
-                            {groupPresets(STREAMING_PRESETS).map(([group, presets], groupIndex) => (
-                                <div key={group} className="mb-1 last:mb-0">
-                                    {groupIndex > 0 ? (
-                                        <DawMenuSeparator className="mx-1 my-1 border-border/50" />
-                                    ) : null}
-                                    <DawMenuSectionLabel className="px-2 py-1 text-micro tracking-[0.24em]">
-                                        {group}
-                                    </DawMenuSectionLabel>
-                                    {presets.map((preset) => (
-                                        <DawPluginChoiceRow
-                                            key={preset.id}
-                                            title={preset.label}
-                                            subtitle={`TP ${preset.tpCeiling.toFixed(1)}`}
-                                            detail={`${preset.lufsTarget} LUFS`}
-                                            active={patch.streamingPreset === preset.id}
-                                            className="crust-window w-full rounded-[12px]"
-                                            onPress={() => {
-                                                handleSetParam(CRUST_PARAM_IDS.streamingPreset, preset.id);
-                                                if (preset.id !== 'custom') {
-                                                    handleSetParam(CRUST_PARAM_IDS.ceiling, preset.tpCeiling);
-                                                }
-                                                setOpenMenu(null);
-                                            }}
-                                            role="option"
-                                            aria-selected={patch.streamingPreset === preset.id}
-                                        />
-                                    ))}
-                                </div>
-                            ))}
-                        </Stack>
-                    ) : null}
-                </div>
+                    </Row>
+                </Grid>
 
-                <Row gap={2} className="ml-auto">
-                    <DawPluginLed tone="copper">
-                        {normalizationLoss > 0.25 ? `Watch ${normalizationLoss.toFixed(1)} dB` : 'On target'}
-                    </DawPluginLed>
-                    <div className="text-right">
-                        <div className="text-micro uppercase tracking-[0.22em] text-text-secondary">Ceiling</div>
-                        <div className="font-mono text-compact text-foreground">{patch.ceiling.toFixed(1)} dBTP</div>
-                    </div>
+                <Row wrap gap={1.5} className="crust-window px-2 py-1">
+                    <Row as="label" gap={2} className="text-dense text-muted-foreground">
+                        <span className="uppercase tracking-[0.22em] text-text-secondary">Ceiling</span>
+                        <DawCompactInput
+                            type="number"
+                            min={-6}
+                            max={0}
+                            step={0.1}
+                            value={ceilingDraft ?? patch.ceiling}
+                            onFocus={() => {
+                                numeric.start('ceiling');
+                                setCeilingDraft(String(patch.ceiling));
+                            }}
+                            onChange={(event) => {
+                                const value = event.target.value;
+                                if (ceilingDraft === null) {
+                                    numeric.start('ceiling');
+                                }
+                                setCeilingDraft(value);
+                                if (value.trim() !== '' && Number.isFinite(Number(value))) {
+                                    handleSetParam(CRUST_PARAM_IDS.ceiling, Number(value), true);
+                                }
+                            }}
+                            onBlur={(event) => finishCeiling(event.currentTarget.value)}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    finishCeiling(event.currentTarget.value);
+                                } else if (event.key === 'Escape') {
+                                    event.preventDefault();
+                                    numeric.cancel('ceiling');
+                                    setCeilingDraft(null);
+                                }
+                            }}
+                            className="crust-window w-16"
+                            align="center"
+                            monospace
+                            aria-label="Output ceiling in dBTP"
+                        />
+                    </Row>
+
+                    <DawPluginChip
+                        active={patch.truePeak}
+                        tone="copper"
+                        size="sm"
+                        onClick={() => handleSetParam(CRUST_PARAM_IDS.truePeak, !patch.truePeak)}
+                    >
+                        True peak
+                    </DawPluginChip>
+
+                    <DawPluginChip
+                        type="button"
+                        tone="copper"
+                        size="sm"
+                        className="ml-auto"
+                        onClick={() => resetCrustPanelMeters(deviceId)}
+                    >
+                        Reset
+                    </DawPluginChip>
                 </Row>
-            </Row>
 
-            <Row align="stretch" grow gap={2.5} className="min-h-0">
-                <CrustGainStrip
-                    value={patch.gain}
-                    gestureAuthority={numeric.authority('gain')}
-                    onCancel={() => numeric.cancel('gain')}
-                    onChange={(value, transient) => handleSetParam(CRUST_PARAM_IDS.gain, value, transient)}
-                />
+                <CrustStyleControls patch={patch} setParam={handleSetParam} />
 
-                <Stack
-                    grow
-                    gap={2.5}
-                    role="region"
-                    aria-label="Crust controls"
-                    tabIndex={0}
-                    className="min-h-0 min-w-0 overflow-y-auto pr-1 [&>*]:shrink-0"
-                >
-                    <Grid gap={2.5} className="shrink-0 grid-cols-2 @3xl:grid-cols-4">
-                        <MetricTile label="Push" value={`${patch.gain.toFixed(1)} dB`} detail="Input shove" />
-                        <MetricTile
-                            label="Shave"
-                            value={`${Math.abs(grDb).toFixed(1)} dB`}
-                            detail={Math.abs(grDb) > 4 ? 'Transient flattening is obvious' : 'Still holding shape'}
-                        />
-                        <MetricTile
-                            label="Target"
-                            value={lufsTarget !== null ? `${lufsTarget} LUFS` : 'Custom'}
-                            detail={streamingLabel}
-                        />
-                        <MetricTile
-                            label="Penalty"
-                            value={`${normalizationLoss.toFixed(1)} dB`}
-                            detail={normalizationLoss > 0.25 ? 'Likely normalization loss' : 'Little to no turn-down'}
-                        />
-                    </Grid>
-
-                    <Stack grow gap={3} className="crust-window p-2.5">
-                        <DawPluginSectionHeader
-                            className="px-1"
-                            size="xs"
-                            title="Mission control"
-                            titleClassName="text-muted-foreground"
-                            actions={
-                                <Row gap={2} className="text-caption text-muted-foreground">
-                                    <Stack gap={0.5}>
-                                        <DawReadoutRow
-                                            label="ST"
-                                            value={`${lufsShortTerm.toFixed(1)} LUFS`}
-                                            className="gap-1.5"
-                                            labelClassName="text-micro text-text-secondary"
-                                            valueClassName="text-micro text-muted-foreground"
-                                        />
-                                        <DawReadoutRow
-                                            label="TP"
-                                            value={`${truepeakMax.toFixed(1)} dB`}
-                                            className="gap-1.5"
-                                            labelClassName="text-micro text-text-secondary"
-                                            valueClassName="text-micro text-muted-foreground"
-                                        />
-                                    </Stack>
-                                </Row>
-                            }
-                        />
-                        <div className="px-1 text-[12px] font-medium text-foreground">
-                            Waveform, loudness, and shaved peaks
-                        </div>
-                        <div className="min-h-0 overflow-hidden rounded-[14px] border border-white/6">
-                            <CrustWaveformDisplay
-                                grDb={grDb}
-                                inputDb={inputDb}
-                                outputDb={outputDb}
-                                lufsShortTerm={lufsShortTerm}
-                                lufsTarget={lufsTarget}
-                                deltaListen={patch.deltaListen}
-                                scrollSpeed={patch.scrollSpeed}
+                <Grid gap={2} className="@3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                    <Grid gap={2} className="crust-window min-w-0 p-2 @5xl:grid-cols-[minmax(0,1fr)_13rem]">
+                        <Row align="stretch" gap={2} className="min-h-44 min-w-0">
+                            <CrustGainStrip
+                                value={patch.gain}
+                                gestureAuthority={numeric.authority('gain')}
+                                onCancel={() => numeric.cancel('gain')}
+                                onChange={(value, transient) => handleSetParam(CRUST_PARAM_IDS.gain, value, transient)}
                             />
-                        </div>
-                    </Stack>
-
-                    <div className="crust-window">
-                        <CrustControlZone
-                            patch={patch}
-                            setParam={handleSetParam}
-                            gestureAuthority={numeric.authority}
-                            onCancel={numeric.cancel}
-                            lufsIntegrated={lufsIntegrated}
-                            lufsShortTerm={lufsShortTerm}
-                            lufsMomentary={lufsMomentary}
-                            lra={lra}
-                            truepeakMax={truepeakMax}
-                            grDb={grDb}
-                        />
-                    </div>
-                </Stack>
-
-                <div className="crust-window shrink-0 overflow-hidden">
+                            <Stack grow gap={1} className="min-w-0">
+                                <DawPluginSectionHeader
+                                    className="flex-wrap gap-y-0.5 px-1"
+                                    size="xs"
+                                    title="Mission control"
+                                    titleClassName="text-muted-foreground"
+                                    actions={
+                                        <Row gap={2} className="text-caption text-muted-foreground">
+                                            <Stack gap={0.5}>
+                                                <DawReadoutRow
+                                                    label="ST"
+                                                    value={`${lufsShortTerm.toFixed(1)} LUFS`}
+                                                    className="gap-1.5 min-w-24"
+                                                    labelClassName="text-micro text-text-secondary"
+                                                    valueClassName="text-micro text-muted-foreground tabular-nums"
+                                                />
+                                                <DawReadoutRow
+                                                    label="TP"
+                                                    value={`${truepeakMax.toFixed(1)} dB`}
+                                                    className="gap-1.5 min-w-24"
+                                                    labelClassName="text-micro text-text-secondary"
+                                                    valueClassName="text-micro text-muted-foreground tabular-nums"
+                                                />
+                                            </Stack>
+                                        </Row>
+                                    }
+                                />
+                                <div className="relative min-h-0 flex-1 overflow-hidden rounded-md border border-white/6">
+                                    <div className="absolute inset-0">
+                                        <CrustWaveformDisplay
+                                            grDb={grDb}
+                                            inputDb={inputDb}
+                                            outputDb={outputDb}
+                                            lufsShortTerm={lufsShortTerm}
+                                            lufsTarget={lufsTarget}
+                                            deltaListen={patch.deltaListen}
+                                            scrollSpeed={patch.scrollSpeed}
+                                        />
+                                    </div>
+                                </div>
+                            </Stack>
+                        </Row>
+                        <Grid gap={1.5} className="grid-cols-2 @sm:grid-cols-4 @5xl:grid-cols-2">
+                            <MetricTile label="Push" value={`${patch.gain.toFixed(1)} dB`} detail="Input shove" />
+                            <MetricTile
+                                label="Shave"
+                                value={`${Math.abs(grDb).toFixed(1)} dB`}
+                                detail={Math.abs(grDb) > 4 ? 'Transient flattening is obvious' : 'Still holding shape'}
+                            />
+                            <MetricTile
+                                label="Target"
+                                value={lufsTarget !== null ? `${lufsTarget} LUFS` : 'Custom'}
+                                detail={streamingLabel}
+                            />
+                            <MetricTile
+                                label="Penalty"
+                                value={`${normalizationLoss.toFixed(1)} dB`}
+                                detail={
+                                    normalizationLoss > 0.25 ? 'Likely normalization loss' : 'Little to no turn-down'
+                                }
+                            />
+                        </Grid>
+                    </Grid>
                     <CrustMeteringStrip
                         grDb={grDb}
                         outputDb={outputDb}
@@ -442,110 +473,21 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         lufsTarget={lufsTarget}
                         onResetTp={() => resetCrustTruePeakIndicator(deviceId)}
                     />
-                </div>
-            </Row>
+                </Grid>
 
-            {/* A plain <div>, not <footer>: this is a control strip inside a device
-                panel, not page footer content. As a <footer> whose ancestors are all
-                <div> it mapped to a second `contentinfo` landmark alongside the app
-                status bar, which is invalid and makes landmark navigation ambiguous. */}
-            <Row wrap gap={2.5} shrink={false} className="crust-window px-3 py-2">
-                <Row as="label" gap={2} className="text-dense text-muted-foreground">
-                    <span className="uppercase tracking-[0.22em] text-text-secondary">Ceiling</span>
-                    <DawCompactInput
-                        type="number"
-                        min={-6}
-                        max={0}
-                        step={0.1}
-                        value={ceilingDraft ?? patch.ceiling}
-                        onFocus={() => {
-                            numeric.start('ceiling');
-                            setCeilingDraft(String(patch.ceiling));
-                        }}
-                        onChange={(event) => {
-                            const value = event.target.value;
-                            if (ceilingDraft === null) {
-                                numeric.start('ceiling');
-                            }
-                            setCeilingDraft(value);
-                            if (value.trim() !== '' && Number.isFinite(Number(value))) {
-                                handleSetParam(CRUST_PARAM_IDS.ceiling, Number(value), true);
-                            }
-                        }}
-                        onBlur={(event) => finishCeiling(event.currentTarget.value)}
-                        onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                                event.preventDefault();
-                                finishCeiling(event.currentTarget.value);
-                            } else if (event.key === 'Escape') {
-                                event.preventDefault();
-                                numeric.cancel('ceiling');
-                                setCeilingDraft(null);
-                            }
-                        }}
-                        className="crust-window w-16"
-                        align="center"
-                        monospace
-                        aria-label="Output ceiling in dBTP"
-                    />
-                </Row>
-
-                <DawPluginChip
-                    active={patch.truePeak}
-                    tone="copper"
-                    size="sm"
-                    onClick={() => handleSetParam(CRUST_PARAM_IDS.truePeak, !patch.truePeak)}
-                >
-                    True peak
-                </DawPluginChip>
-
-                {isEffectDisclosureStageVisible(disclosureTier, 'shape') ? (
-                    <Row align="stretch" wrap gap={1.5}>
-                        {CRUST_OVERSAMPLE_FACTORS.map((option) => (
-                            <DawPluginChip
-                                key={option}
-                                active={patch.oversampling === option}
-                                tone="copper"
-                                size="sm"
-                                onClick={() => handleSetParam(CRUST_PARAM_IDS.oversampling, option)}
-                            >
-                                {option === 1 ? 'OS off' : `${option}×`}
-                            </DawPluginChip>
-                        ))}
-                    </Row>
-                ) : null}
-
-                <Row align="stretch" wrap gap={1.5} className="ml-auto">
-                    {isEffectDisclosureStageVisible(disclosureTier, 'build') ? (
-                        <>
-                            <DawPluginChip
-                                active={patch.unityGain}
-                                tone="copper"
-                                size="sm"
-                                onClick={() => handleSetParam(CRUST_PARAM_IDS.unityGain, !patch.unityGain)}
-                            >
-                                A=B
-                            </DawPluginChip>
-                            <DawPluginChip
-                                active={patch.deltaListen}
-                                tone="copper"
-                                size="sm"
-                                onClick={() => handleSetParam(CRUST_PARAM_IDS.deltaListen, !patch.deltaListen)}
-                            >
-                                Delta
-                            </DawPluginChip>
-                        </>
-                    ) : null}
-                    <DawPluginChip
-                        type="button"
-                        tone="copper"
-                        size="sm"
-                        onClick={() => resetCrustPanelMeters(deviceId)}
-                    >
-                        Reset
-                    </DawPluginChip>
-                </Row>
-            </Row>
-        </Stack>
+                <CrustControlZone
+                    patch={patch}
+                    setParam={handleSetParam}
+                    gestureAuthority={numeric.authority}
+                    onCancel={numeric.cancel}
+                    lufsIntegrated={lufsIntegrated}
+                    lufsShortTerm={lufsShortTerm}
+                    lufsMomentary={lufsMomentary}
+                    lra={lra}
+                    truepeakMax={truepeakMax}
+                    grDb={grDb}
+                />
+            </Stack>
+        </div>
     );
 };

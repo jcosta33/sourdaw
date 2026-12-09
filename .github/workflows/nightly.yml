@@ -211,7 +211,7 @@ jobs:
         run: pnpm deps:validate
 
   unit:
-    name: Unit suite ${{ matrix.shard }}/4
+    name: Unit suite ${{ matrix.shard }}/6
     needs: decide
     if: needs.decide.outputs.web == 'true'
     runs-on: ubuntu-latest
@@ -219,7 +219,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -273,7 +273,7 @@ jobs:
         id: run_shard
         env:
           VITEST_MAX_WORKERS: 2
-        run: node scripts/runIsolatedUnitShard.ts shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/4
+        run: node scripts/runIsolatedUnitShard.ts shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6
 
       - name: Report shard failure
         if: ${{ !cancelled() && steps.run_shard.outcome == 'failure' }}
@@ -324,7 +324,8 @@ jobs:
     # `public/wasm/*` packages, and this job is the only leg of the nightly
     # train that tests them, so `deploy-web` waits on it. `sourdaw-native` is
     # excluded: `native-macos` below tests it here, and pull-request
-    # validation's `native-linux` leg lints and tests it on Linux.
+    # validation's `native-linux` and `native-windows-crate` legs lint and
+    # test it on Linux and Windows.
     #
     # The collaboration server is deliberately not here: sharing one job made
     # a server test failure freeze the web deploy even though the bundle ships
@@ -702,6 +703,32 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # Remove this diagnostic after capturing its first eligible scheduled record.
+      - name: Compare the Grand Boule BlackHole capture buffer
+        id: compare-grand-boule-buffer
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then
+            exit 2
+          fi
+          node scripts/compareDesktopGrandBouleBuffer.ts --baseline "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload the Grand Boule buffer comparison record
+        if: ${{ !cancelled() && steps.compare-grand-boule-buffer.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-grand-boule-buffer-comparison-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-grand-boule-buffer-comparison-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Observe Crumbs Sampler in the packaged app
         id: prove-crumbs-sampler
         if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}
@@ -720,6 +747,29 @@ jobs:
         with:
           name: desktop-crumbs-sampler-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/sourdaw-crumbs-sampler-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+      # Keep the paired witness after every canonical signed observation.
+      - name: Diagnose the Grand Boule reference across Core Audio
+        id: diagnose-grand-boule-reference
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && steps.prove-grand-boule-audition.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          node scripts/diagnoseDesktopGrandBouleReference.ts --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --canonical "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-grand-boule-reference-witness-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload the Grand Boule reference witness record
+        if: ${{ !cancelled() && steps.diagnose-grand-boule-reference.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-grand-boule-reference-witness-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-grand-boule-reference-witness-${{ github.run_id }}-${{ github.run_attempt }}.json
           retention-days: 7
           if-no-files-found: error
 

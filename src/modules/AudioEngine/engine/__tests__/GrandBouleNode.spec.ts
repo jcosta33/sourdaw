@@ -1042,6 +1042,133 @@ describe('createGrandBouleNode', () => {
         expect(workerTerminate).toHaveBeenCalled();
     });
 
+    it('posts dispose to the live worklet before closing its port on normal destroy and is idempotent', async () => {
+        const callOrder: string[] = [];
+        nodePostMessage.mockImplementation((msg: unknown) => {
+            if (msg !== null && typeof msg === 'object' && 'type' in msg) {
+                callOrder.push(`port.postMessage:${String(msg.type)}`);
+            }
+        });
+        nodeClose.mockImplementation(() => {
+            callOrder.push('port.close');
+        });
+        workerTerminate.mockImplementation(() => {
+            callOrder.push('worker.terminate');
+        });
+
+        const node = await createGrandBouleNode(ctx);
+        lastWorker?.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+        lastNodePort?.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+        await node.ready;
+        callOrder.length = 0;
+        nodePostMessage.mockClear();
+        nodeClose.mockClear();
+        workerTerminate.mockClear();
+
+        node.destroy();
+        node.destroy();
+
+        expect(nodePostMessage).toHaveBeenCalledTimes(1);
+        expect(nodePostMessage).toHaveBeenCalledWith({ type: 'dispose' });
+        expect(nodeClose).toHaveBeenCalledTimes(1);
+        expect(workerTerminate).toHaveBeenCalledTimes(1);
+        expect(lastNodePort?.onmessage).toBeNull();
+        expect(lastWorker?.onmessage).toBeNull();
+        expect(callOrder).toEqual(['port.postMessage:dispose', 'port.close', 'worker.terminate']);
+    });
+
+    it('does not post dispose or close again when destroy runs after a live transport failure', async () => {
+        const node = await createGrandBouleNode(ctx);
+        lastWorker?.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+        lastNodePort?.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+        await node.ready;
+        nodePostMessage.mockClear();
+        nodeClose.mockClear();
+        workerTerminate.mockClear();
+
+        lastWorker?.onerror?.({ message: 'worker crashed' } as ErrorEvent);
+        node.destroy();
+
+        expect(nodePostMessage).toHaveBeenCalledTimes(1);
+        expect(nodePostMessage).toHaveBeenCalledWith({ type: 'engineError' });
+        expect(nodeClose).toHaveBeenCalledTimes(1);
+        expect(workerTerminate).toHaveBeenCalledTimes(1);
+    });
+
+    it('still closes the port, coverage, and worker when posting dispose throws during live destroy', async () => {
+        const node = await createGrandBouleNode(ctx);
+        lastWorker?.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+        lastNodePort?.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+        await node.ready;
+        expect(dropoutCounters.hasCoverage()).toBe(true);
+
+        nodePostMessage.mockImplementationOnce(() => {
+            throw new Error('port already detached');
+        });
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        expect(() => node.destroy()).not.toThrow();
+        expect(consoleError).toHaveBeenCalledWith(
+            '[GrandBouleNode] Failed to post worklet dispose message:',
+            expect.any(Error)
+        );
+        expect(dropoutCounters.hasCoverage()).toBe(false);
+        expect(nodeClose).toHaveBeenCalledTimes(1);
+        expect(workerTerminate).toHaveBeenCalledTimes(1);
+    });
+
+    it('posts dispose before closing the port on offline destroy, stays idempotent, and tolerates postMessage errors', async () => {
+        class FakeOfflineAudioContext {
+            state = 'suspended';
+            currentTime = 0;
+            sampleRate = 48000;
+        }
+        vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
+
+        const callOrder: string[] = [];
+        nodePostMessage.mockImplementation((msg: unknown) => {
+            if (msg !== null && typeof msg === 'object' && 'type' in msg) {
+                callOrder.push(`port.postMessage:${String(msg.type)}`);
+            }
+        });
+        nodeClose.mockImplementation(() => {
+            callOrder.push('port.close');
+        });
+
+        const node = await createGrandBouleNode(new FakeOfflineAudioContext() as unknown as BaseAudioContext);
+        lastNodePort?.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+        await node.ready;
+        callOrder.length = 0;
+        nodePostMessage.mockClear();
+        nodeClose.mockClear();
+
+        node.destroy();
+        node.destroy();
+
+        expect(nodePostMessage).toHaveBeenCalledTimes(1);
+        expect(nodePostMessage).toHaveBeenCalledWith({ type: 'dispose' });
+        expect(nodeClose).toHaveBeenCalledTimes(1);
+        expect(lastNodePort?.onmessage).toBeNull();
+        expect(callOrder).toEqual(['port.postMessage:dispose', 'port.close']);
+
+        nodePostMessage.mockReset();
+        nodeClose.mockReset();
+        const throwingNode = await createGrandBouleNode(new FakeOfflineAudioContext() as unknown as BaseAudioContext);
+        lastNodePort?.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+        await throwingNode.ready;
+        nodePostMessage.mockImplementationOnce(() => {
+            throw new Error('offline port detached');
+        });
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        expect(() => throwingNode.destroy()).not.toThrow();
+        expect(consoleError).toHaveBeenCalledWith(
+            '[GrandBouleNode] Failed to post worklet dispose message:',
+            expect.any(Error)
+        );
+        expect(nodeClose).toHaveBeenCalledTimes(1);
+    });
+
     it('should expose the underlying worklet node and a ready promise carrying the worker payload', async () => {
         const node = await createGrandBouleNode(ctx);
 

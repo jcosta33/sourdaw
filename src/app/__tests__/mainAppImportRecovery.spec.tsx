@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     registerBuses: vi.fn(),
     registerDeviceEnginePorts: vi.fn<() => void>(),
     registerKernelPorts: vi.fn<() => void>(),
+    registerLiveMidiInputPorts: vi.fn<() => void>(),
     initAudioBufferCacheAccess: vi.fn<() => void>(),
     registerSupportingServicePorts: vi.fn<() => void>(),
     rejectBootstrap: vi.fn(),
@@ -41,6 +42,9 @@ vi.mock('../registerSupportingServicePorts', () => ({
     registerSupportingServicePorts: mocks.registerSupportingServicePorts,
 }));
 vi.mock('../registerKernelPorts', () => ({ registerKernelPorts: mocks.registerKernelPorts }));
+vi.mock('../registerLiveMidiInputPorts', () => ({
+    registerLiveMidiInputPorts: mocks.registerLiveMidiInputPorts,
+}));
 vi.mock('../initAudioBufferCacheAccess', () => ({ initAudioBufferCacheAccess: mocks.initAudioBufferCacheAccess }));
 vi.mock('../clearInheritedRetrospectiveCaptureArm', () => ({ clearInheritedRetrospectiveCaptureArm: vi.fn() }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
@@ -141,6 +145,7 @@ function expectPortsFilledOnceBeforeAppRender(): void {
         mocks.registerDeviceEnginePorts,
         mocks.registerSupportingServicePorts,
         mocks.registerKernelPorts,
+        mocks.registerLiveMidiInputPorts,
         mocks.initAudioBufferCacheAccess,
     ];
     for (const registrar of registrars) {
@@ -150,7 +155,8 @@ function expectPortsFilledOnceBeforeAppRender(): void {
         registrar.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY;
     expect(firstCall(mocks.registerDeviceEnginePorts)).toBeLessThan(firstCall(mocks.registerSupportingServicePorts));
     expect(firstCall(mocks.registerSupportingServicePorts)).toBeLessThan(firstCall(mocks.registerKernelPorts));
-    expect(firstCall(mocks.registerKernelPorts)).toBeLessThan(firstCall(mocks.initAudioBufferCacheAccess));
+    expect(firstCall(mocks.registerKernelPorts)).toBeLessThan(firstCall(mocks.registerLiveMidiInputPorts));
+    expect(firstCall(mocks.registerLiveMidiInputPorts)).toBeLessThan(firstCall(mocks.initAudioBufferCacheAccess));
     expect(firstCall(mocks.initAudioBufferCacheAccess)).toBeLessThan(appRenderOrder);
 }
 function expectTerminalReport(firstReason: unknown, secondReason: unknown): void {

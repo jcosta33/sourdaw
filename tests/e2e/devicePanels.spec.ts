@@ -1,5 +1,10 @@
+import { observeDevice } from '../../scripts/desktopEditorFamilyDrive';
+import { freshFamilyObservations } from '../../scripts/desktopEditorFamilyEvidence';
+import { readyWorkspaceControls } from '../../scripts/desktopFermenterDrive';
+import { STEP_TIMEOUT_MS } from '../../scripts/packagedAppSession';
+
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('Device Panels & Inspector', () => {
     test.beforeEach(async ({ page }) => {
@@ -70,6 +75,31 @@ test.describe('Device Panels & Inspector', () => {
         await closePanel.click();
         await expect(closePanel).not.toBeVisible();
     });
+
+    for (const device of ['Toaster', 'Gluten'] as const) {
+        test(`packaged family observer reaches ${device} controls and restores opener focus`, async ({ page }) => {
+            const row = freshFamilyObservations().devices.find((entry) => entry.device === device);
+            if (!row) {
+                throw new Error(`Missing packaged observer route for ${device}`);
+            }
+            if (device === 'Gluten') {
+                await add_midi_track(page);
+            }
+            const browser = page.getByRole('complementary', { name: 'Browser panel', exact: true });
+            const inspector = page.getByRole('complementary', { name: 'Inspector panel', exact: true });
+            const playback = page.getByRole('group', { name: 'Playback controls', exact: true });
+            await readyWorkspaceControls(page, browser, playback);
+            if (!(await inspector.isVisible())) {
+                await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
+            }
+
+            page.setDefaultTimeout(STEP_TIMEOUT_MS);
+            await observeDevice(browser, inspector, row);
+
+            expect(row.phase).toBe('focus-returned');
+            expect(row.failure).toBeNull();
+        });
+    }
 
     test('Can toggle the Inspector panel', async ({ page }) => {
         // Add a new Audio track to populate the inspector

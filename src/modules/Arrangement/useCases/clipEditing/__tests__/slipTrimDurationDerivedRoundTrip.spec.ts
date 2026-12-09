@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -151,6 +152,10 @@ function trimAndKeepInverse(clipId: string): Extract<AppAction, { type: 'trimCli
     }
     return description.inverseAction;
 }
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('a slip-then-trim undo chain round-trips the stored figures (#5512)', () => {
     afterEach(() => {

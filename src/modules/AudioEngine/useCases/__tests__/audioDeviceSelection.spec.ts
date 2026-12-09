@@ -16,6 +16,8 @@ vi.mock('#/infra/logger/appLogger', () => ({
 
 vi.mock('../../repositories/createWebAudioEngine', () => ({
     audioEngine: {
+        beginCueOutputSwitch: vi.fn().mockReturnValue(true),
+        endCueOutputSwitch: vi.fn(),
         context: {
             setSinkId: vi.fn().mockResolvedValue(undefined),
         },

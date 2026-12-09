@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import {
@@ -12,6 +13,7 @@ import {
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    commandProjectRevisionPort,
     compileVersionedCommandBatchEnvelope,
     createVersionedCommandEnvelope,
     executeAppAction,
@@ -95,6 +97,7 @@ function canonicalAddNotesAction(action: Extract<AppAction, { type: 'addNotes' }
 
 describe('handleAddNotes', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.restoreAllMocks();
         clearHandlerRegistry();
         registerHandlerMap({ addNotes: handleAddNotes, restoreMidiClipNotes: handleRestoreMidiClipNotes });
@@ -243,6 +246,8 @@ describe('handleAddNotes', () => {
     });
 
     it('canonicalizes an envelope-backed addNotes action before persisting its undo entry', async () => {
+        // Overrides the shared fill's neutral revision, so the envelope matches the project it executes into.
+        commandProjectRevisionPort.setProvider(() => 'revision-envelope');
         const action = {
             type: 'addNotes' as const,
             payload: {
@@ -411,6 +416,8 @@ describe('handleAddNotes', () => {
     });
 
     it('compiles and executes two canonical notes alongside an independent tempo command', async () => {
+        // Overrides the shared fill's neutral revision, so the batch matches the project it executes into.
+        commandProjectRevisionPort.setProvider(() => 'revision-batch');
         const observedTempo: number[] = [];
         registerHandlerMap({
             setTempo: {

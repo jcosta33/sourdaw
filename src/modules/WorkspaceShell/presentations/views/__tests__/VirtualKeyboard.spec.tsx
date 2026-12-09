@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { cancelActiveTimelineGesture } from '#/modules/Arrangement/useCases';
 import { resumeEngine } from '#/modules/AudioEngine/useCases';
 import { triggerLiveNoteOff, triggerLiveNoteOn } from '#/modules/MIDI/useCases';
@@ -1053,6 +1054,37 @@ describe('VirtualKeyboard', () => {
             const notPrevented = fireEvent.keyDown(slider, { code: 'ArrowRight', key: 'ArrowRight' });
             expect(notPrevented).toBe(true);
             expect(setVelocityMock).toHaveBeenCalledWith(101);
+        });
+
+        it('gives the focused mixer separator its resize keys while retaining paging keys', () => {
+            const onResize = vi.fn();
+            const onSetSize = vi.fn();
+            render(
+                <>
+                    <VirtualKeyboard />
+                    <DragResizeHandle
+                        side="top"
+                        aria-label="Resize mixer panel"
+                        aria-valuemin={120}
+                        aria-valuemax={151}
+                        aria-valuenow={140}
+                        onResize={onResize}
+                        onSetSize={onSetSize}
+                    />
+                </>
+            );
+            const separator = screen.getByRole('separator', { name: 'Resize mixer panel' });
+            separator.focus();
+            expect(separator).toHaveFocus();
+
+            fireEvent.keyDown(separator, { code: 'ArrowDown', key: 'ArrowDown' });
+            expect(onResize).toHaveBeenCalledExactlyOnceWith(-10);
+            fireEvent.keyDown(separator, { code: 'Home', key: 'Home' });
+            expect(onSetSize).toHaveBeenCalledExactlyOnceWith(120);
+            expect(fireEvent.keyDown(separator, { code: 'PageDown', key: 'PageDown' })).toBe(false);
+            expect(onResize).toHaveBeenCalledOnce();
+            expect(onSetSize).toHaveBeenCalledOnce();
+            expect(bubbleKeydowns).toHaveLength(0);
         });
 
         it('keeps control keys from reaching window listeners while the control still handles them', () => {

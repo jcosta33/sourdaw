@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -61,6 +62,10 @@ import { startAudioRecording } from '../recording';
 import { activeSessions } from '../recordingSession';
 import { stopAudioRecording } from '../stopAudioRecording';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 registerDeviceEnginePorts();
 
 type Processor = {
@@ -77,6 +82,7 @@ const hardware = vi.hoisted(() => ({
     rollStarts: 0,
     rollGate: Promise.resolve(),
     buffer: null as AudioBuffer | null,
+    recordingBackings: new Map<string, ArrayBuffer>(),
     sourceStarts: [] as { when: number; sourceSeconds: number; durationSeconds: number }[],
     sourceStops: [] as number[],
     schedulerWorker: null as {
@@ -113,11 +119,19 @@ const context = {
         },
     }),
     createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
-    decodeAudioData: () => {
-        if (!hardware.buffer) {
-            throw new Error('No processor PCM was flushed');
-        }
-        return Promise.resolve(hardware.buffer);
+    createBuffer: (numberOfChannels: number, length: number, sampleRate: number): AudioBuffer => {
+        const pcm = new Float32Array(length);
+        const buffer: AudioBuffer = {
+            duration: length / sampleRate,
+            length,
+            sampleRate,
+            numberOfChannels,
+            getChannelData: () => pcm,
+            copyFromChannel: (target, _channel, offset = 0) => target.set(pcm.subarray(offset, offset + target.length)),
+            copyToChannel: (source, _channel, offset = 0) => pcm.set(source, offset),
+        };
+        hardware.buffer = buffer;
+        return buffer;
     },
 };
 vi.mock('../../createWebAudioEngine', () => ({
@@ -285,6 +299,7 @@ describe('real recorder first-frame capture placement', () => {
         nativeRecordingCaptureClockState.reset();
         hardware.rollStarts = 0;
         hardware.buffer = null;
+        hardware.recordingBackings.clear();
         hardware.sourceStarts = [];
         hardware.sourceStops = [];
         hardware.schedulerWorker = null;
@@ -292,6 +307,28 @@ describe('real recorder first-frame capture placement', () => {
         Object.defineProperty(navigator, 'mediaDevices', {
             configurable: true,
             value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) },
+        });
+        Object.defineProperty(navigator, 'storage', {
+            configurable: true,
+            value: {
+                getDirectory: async () => ({
+                    getFileHandle: async (name: string) => ({
+                        getFile: async () => {
+                            const backing = hardware.recordingBackings.get(name);
+                            if (!backing) {
+                                throw new Error(`No processor PCM backing for ${name}`);
+                            }
+                            return {
+                                size: backing.byteLength,
+                                slice: (start: number, end: number) => ({
+                                    arrayBuffer: async () => backing.slice(start, end),
+                                }),
+                            };
+                        },
+                    }),
+                    removeEntry: async (name: string) => hardware.recordingBackings.delete(name),
+                }),
+            },
         });
         vi.stubGlobal(
             'AudioWorkletProcessor',
@@ -329,13 +366,14 @@ describe('real recorder first-frame capture placement', () => {
             class {
                 onmessage: ((event: { data: unknown }) => void) | null = null;
                 sab: SharedArrayBuffer | null = null;
+                tempFile: string | null = null;
                 messages: string[] = [];
                 generation = 0;
                 sequence = 0;
                 terminate = vi.fn();
                 addEventListener = vi.fn();
                 removeEventListener = vi.fn();
-                postMessage(data: { type: string; sab?: SharedArrayBuffer; generation?: number }) {
+                postMessage(data: { type: string; sab?: SharedArrayBuffer; generation?: number; tempFile?: string }) {
                     this.messages.push(data.type);
                     if (data.type === 'start' && data.generation !== undefined) {
                         this.generation = data.generation;
@@ -343,30 +381,20 @@ describe('real recorder first-frame capture placement', () => {
                     }
                     if (data.type === 'init' && data.sab) {
                         this.sab = data.sab;
+                        this.tempFile = data.tempFile ?? null;
                         worker = { onmessage: this.onmessage, sab: this.sab, messages: this.messages };
                     }
-                    if (data.type === 'stop' && this.sab) {
+                    if (data.type === 'stop' && this.sab && this.tempFile) {
                         const captured = publication(this.sab);
-                        const pcm = new Float32Array(
-                            this.sab,
-                            RECORDING_RING_CONTROL_BYTES,
-                            captured.sampleCount
-                        ).slice();
-                        const buffer: AudioBuffer = {
-                            duration: pcm.length / context.sampleRate,
-                            length: pcm.length,
-                            sampleRate: context.sampleRate,
-                            numberOfChannels: 1,
-                            getChannelData: () => pcm,
-                            copyFromChannel: (target, _channel, offset = 0) =>
-                                target.set(pcm.subarray(offset, offset + target.length)),
-                            copyToChannel: (source, _channel, offset = 0) => pcm.set(source, offset),
-                        };
-                        hardware.buffer = buffer;
+                        const pcm = new Float32Array(this.sab, RECORDING_RING_CONTROL_BYTES, captured.sampleCount);
+                        const wav = new ArrayBuffer(44 + pcm.byteLength);
+                        new Float32Array(wav, 44).set(pcm);
+                        hardware.recordingBackings.set(this.tempFile, wav);
                         this.onmessage?.({
                             data: {
-                                type: 'wav',
-                                buffer: new ArrayBuffer(45),
+                                type: 'finalized',
+                                channelCount: 1,
+                                frameCount: captured.sampleCount,
                                 sampleZeroContextFrame: captured.sampleZeroContextFrame,
                                 sampleRate: context.sampleRate,
                             },

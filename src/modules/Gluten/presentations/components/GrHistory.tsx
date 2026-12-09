@@ -135,7 +135,7 @@ export const GrHistory = ({ grDb, width = 400, height = 60, accentColor }: GrHis
         <canvas
             ref={canvasRef}
             style={{ width, height }}
-            className="rounded border border-border/20"
+            className="block max-w-full rounded border border-border/20"
             aria-label="Gain reduction history"
             role="img"
         />

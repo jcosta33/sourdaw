@@ -2,6 +2,7 @@ import { clone } from '@automerge/automerge';
 import { parse as parsePersistedValue } from 'superjson';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { asBaseAudioContext, createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { logger } from '#/infra/logger/appLogger';
@@ -591,6 +592,10 @@ function createIdempotentReplayCancelledResult(
     };
 }
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 describe('confirmPendingChatActions transaction admission', () => {
     beforeEach(() => {
         stemResourceMocks.releasePreviewAudioBuffer.mockClear();
@@ -640,7 +645,6 @@ describe('confirmPendingChatActions transaction admission', () => {
         clearUndoHistory();
         clearAiHistory();
         clearPendingActionConfirmations();
-        commandProjectRevisionPort.setProvider(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         removeCrdtDoc('root');
     });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -49,6 +50,10 @@ import { startRecording } from '../../../useCases/recording/startRecording';
 import { updateTrack } from '../../../useCases/updateTrack';
 import { handleDiscardRecording } from '../handleDiscardRecording';
 import { handleRestoreRecording } from '../handleRestoreRecording';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const A = 'recording-track-a';
 const B = 'peer-track-b';

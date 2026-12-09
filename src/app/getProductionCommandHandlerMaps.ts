@@ -18,6 +18,7 @@ import { getDawProjectHandlers } from '#/modules/DawInterchange/useCases';
 import { getFermenterHandlers } from '#/modules/Fermenter/useCases';
 import { getGlutenHandlers } from '#/modules/Gluten/useCases';
 import { getGrandBouleHandlers } from '#/modules/GrandBoule/useCases';
+import { getGrinderHandlers } from '#/modules/Grinder/useCases';
 import { getPitchHandlers } from '#/modules/Knead/useCases';
 import { getLevainHandlers } from '#/modules/Levain/useCases';
 import {
@@ -31,8 +32,9 @@ import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getVersionControlHandlers } from '#/modules/ProjectVersioning/useCases';
 import { getProofHandlers } from '#/modules/Proof/useCases';
 import { getPunchRecordingHandlers } from '#/modules/PunchRecording/useCases';
-import { getNodeViewHandlers } from '#/modules/Routing/useCases';
+import { getRoutingHandlers } from '#/modules/Routing/useCases';
 import { getSampleLibraryHandlers } from '#/modules/SampleLibrary/useCases';
+import { loopStationStore } from '#/modules/SessionLauncher/stores';
 import { getSessionLauncherHandlers } from '#/modules/SessionLauncher/useCases';
 import { getSetlistHandlers } from '#/modules/Setlist/useCases';
 import { getToasterHandlers } from '#/modules/Toaster/useCases';
@@ -44,7 +46,17 @@ export function getProductionCommandHandlerMaps(input: { canMutateBranchMetadata
     return [
         getArrangementHandlers(),
         getSampleLibraryHandlers(),
-        getTransportHandlers(),
+        // A queued finish still records to its boundary; finishing waits for its terminal capture.
+        getTransportHandlers(
+            () =>
+                loopStationStore.value?.slots.some(
+                    ({ state }) =>
+                        state === 'recording' ||
+                        state === 'overdubbing' ||
+                        state === 'queuedFinish' ||
+                        state === 'finishing'
+                ) ?? false
+        ),
         getSessionLauncherHandlers(),
         getSetlistHandlers(),
         getPunchRecordingHandlers(),
@@ -80,8 +92,9 @@ export function getProductionCommandHandlerMaps(input: { canMutateBranchMetadata
         getToasterHandlers(),
         getCrustHandlers(),
         getGlutenHandlers(),
+        getGrinderHandlers(),
         getProofHandlers(),
-        getNodeViewHandlers(),
+        getRoutingHandlers(),
         getWebMidiInputHandlers(),
         getRaveHandlers(),
         getControlRoomHandlers(),

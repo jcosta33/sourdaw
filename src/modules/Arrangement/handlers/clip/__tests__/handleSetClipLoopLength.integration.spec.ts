@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -40,6 +41,10 @@ import { trimClipEnd } from '../../../useCases/clipEditing/trimClipEnd';
 import { restoreClipLoopLength } from '../../../useCases/clipLoop/restoreClipLoopLength';
 import { setClipLoopLength } from '../../../useCases/clipLoop/setClipLoopLength';
 import { handleRestoreClipLoopLength } from '../handleRestoreClipLoopLength';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const noActionHistoryMetadataPort = {
     record: () => [],

@@ -4,6 +4,7 @@ import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stor
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type CommandBatchAuthority } from '../../models/VersionedCommandBatchEnvelope';
 import {
     registerInMemoryCommandBatchIdempotency,
@@ -155,11 +156,11 @@ describe('command batch contract', () => {
     beforeEach(() => {
         resetUnwiredProjectCommandBatchLedger();
         registerInMemoryCommandBatchIdempotency();
+        fillCommandRegisteredPorts();
     });
 
     afterEach(() => {
         clearHandlerRegistry();
-        commandProjectRevisionPort.setProvider(null);
     });
 
     it('accepts one complete schema-versioned ordered batch', () => {

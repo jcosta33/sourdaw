@@ -16,7 +16,7 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::vst3_wrapper::Vst3Error;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -334,13 +334,24 @@ pub struct ProcessingGate {
     active: AtomicBool,
     /// Stops performed off the audio thread because no further block was coming.
     off_audio_thread_stops: AtomicU32,
+    /// How many times the intent has turned from stop to start. Wraps.
+    starts_requested: AtomicU32,
 }
 
 impl ProcessingGate {
     /// Intent set by the loader once activation succeeds: the plugin should be
     /// processing as soon as the audio thread next runs it.
     pub fn request_start(&self) {
-        self.requested.store(true, Ordering::Release);
+        if !self.requested.swap(true, Ordering::AcqRel) {
+            self.starts_requested.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Which start request the current intent belongs to. A changed value is a
+    /// new start after a stop, even when no block ran between the two, so the
+    /// audio thread reads it to tell one refusal episode from the next.
+    pub fn start_request(&self) -> u32 {
+        self.starts_requested.load(Ordering::Acquire)
     }
 
     /// Intent set before deactivate/destroy. Callable from any thread; performs
@@ -663,6 +674,199 @@ pub trait AudioPlugin: Send + Sync {
     }
 }
 
+/// The direction of an audio port, relative to the plugin instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioPortDirection {
+    Input,
+    Output,
+}
+
+/// The role the plugin reported for an audio port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioPortRole {
+    Main,
+    Auxiliary,
+}
+
+/// An identity that can only be compared within the live VST3 layout that
+/// issued it. VST3 provides no persistent bus identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct Vst3LiveAudioPortId(u64);
+
+impl Vst3LiveAudioPortId {
+    pub(crate) fn new() -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT_ID.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// The opaque token carried through the engine callback.
+    pub fn token(self) -> u64 {
+        self.0
+    }
+}
+
+/// Identity within one plugin instance and direction, independent of its API
+/// array position. Retain the direction along with the identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AudioPortIdentity {
+    /// The CLAP descriptor's port ID, scoped to the input or output direction.
+    Clap(u32),
+    /// An opaque live identifier. Every successful VST3 bus renegotiation
+    /// issues new identifiers, even when the names and positions look the same.
+    Vst3Live(Vst3LiveAudioPortId),
+}
+
+/// How the host has connected a port in the activated configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioPortConnection {
+    /// The port carries the engine slot's main stereo pair (with mono adaptation).
+    Programme,
+    /// The existing programme path still carries audio without a verified endpoint.
+    LegacyProgramme,
+    /// The host activated this auxiliary input and reserved a detector buffer.
+    /// The graph may feed the buffer from a scheduled strip or leave it silent.
+    Detector,
+    /// The host gives this input no signal or takes no signal from this output.
+    Disconnected,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioPortUnavailable {
+    /// The plugin did not supply readable port metadata or channel geometry.
+    UnreadableMetadata,
+    /// The port falls outside the host's supported mono and stereo audio layouts.
+    UnsupportedLayout,
+    /// The format's identity is invalid or shared by another port in this direction.
+    AmbiguousIdentity,
+}
+
+/// The descriptor and current host connection of an instantiated audio port.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioPort {
+    pub direction: AudioPortDirection,
+    pub name: Option<String>,
+    pub role: Option<AudioPortRole>,
+    /// Channel count confirmed for this activation.
+    pub channels: Option<usize>,
+    /// An unavailable descriptor cannot identify an endpoint for routing.
+    pub availability: Result<AudioPortIdentity, AudioPortUnavailable>,
+    pub connection: AudioPortConnection,
+}
+
+/// Legacy programme geometry retained when port descriptions cannot be used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LegacyProgramme {
+    /// Zero means no programme audio is fed in this direction.
+    pub input_channels: usize,
+    /// Zero means no programme audio is taken in this direction.
+    pub output_channels: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioPortLayoutUnavailable {
+    /// The plugin has no active processing configuration.
+    Inactive,
+    /// This runtime did not implement the port query.
+    NotReported,
+    /// The plugin did not report a usable count of audio ports.
+    UnreadableMetadata { legacy_programme: LegacyProgramme },
+    /// Port descriptions no longer match the configuration the host negotiated.
+    ChangedDuringNegotiation { legacy_programme: LegacyProgramme },
+}
+
+/// A physical programme row in one direction, frozen before activation.
+#[derive(Clone, Copy)]
+pub(crate) struct ProgrammeBinding {
+    pub row: usize,
+    pub channels: usize,
+}
+
+impl ProgrammeBinding {
+    pub fn legacy((row, channels): (usize, usize)) -> Self {
+        Self { row, channels }
+    }
+
+    /// Admit the already-negotiated row through its endpoint identity. Only
+    /// legacy layouts without a verified main descriptor retain positional
+    /// routing; losing resolution after admission leaves the row disconnected.
+    pub fn bind(
+        (row, channels): (usize, usize),
+        direction: AudioPortDirection,
+        ports: &mut [AudioPort],
+    ) -> Option<Self> {
+        let candidate = ports
+            .iter()
+            .enumerate()
+            .find(|(index, port)| {
+                *index == row
+                    && port.direction == direction
+                    && port.role == Some(AudioPortRole::Main)
+                    && port.channels == Some(channels)
+            })
+            .and_then(|(_, port)| port.availability.as_ref().ok());
+        let Some(identity) = candidate else {
+            if let Some(port) = ports.get_mut(row) {
+                port.connection = AudioPortConnection::LegacyProgramme;
+            }
+            return Some(Self::legacy((row, channels)));
+        };
+
+        let resolved = Self::resolve(direction, ports, identity)?;
+        if resolved.row != row || resolved.channels != channels {
+            return None;
+        }
+        ports[resolved.row].connection = AudioPortConnection::Programme;
+        Some(resolved)
+    }
+
+    pub(crate) fn resolve(
+        direction: AudioPortDirection,
+        ports: &[AudioPort],
+        identity: &AudioPortIdentity,
+    ) -> Option<Self> {
+        let mut matches = ports.iter().enumerate().filter(|(_, port)| {
+            port.direction == direction && port.availability.as_ref() == Ok(identity)
+        });
+        let (row, port) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            row,
+            channels: port.channels?,
+        })
+    }
+}
+
+/// Scratch address valid only for the layout that issued it.
+#[derive(Clone, Copy)]
+pub struct ClapDetectorBinding {
+    pub layout: u64,
+    pub channel: usize,
+}
+
+/// A scratch address in the activated CLAP output layout.
+#[derive(Clone, Copy)]
+pub struct ClapAuxOutputBinding {
+    pub layout: u64,
+    pub channels: [usize; 2],
+}
+
+/// One receiving Bus input, with any earlier ordinary contributions intact.
+pub struct ClapAuxOutput<'a> {
+    pub binding: ClapAuxOutputBinding,
+    pub mix_enabled: bool,
+    pub activation_invalidated: &'a mut bool,
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
+#[derive(Clone, Copy)]
+pub enum HostedDetectorBinding {
+    Clap(ClapDetectorBinding),
+    Vst3(u64),
+}
+
 /// What the shared runtime owner requires of a hosted plugin backend.
 ///
 /// Split from [`AudioPlugin`] because these are the operations the RT/control
@@ -677,6 +881,17 @@ pub trait AudioPlugin: Send + Sync {
 pub trait HostedPluginRuntime: AudioPlugin {
     /// Whether activation succeeded. An unactivated runtime is never processed.
     fn is_activated(&self) -> bool;
+
+    /// Read the current instance's audio ports under the control claim. An
+    /// empty slice means the instance reported no audio ports. The descriptors
+    /// come from the same activation that built the processing buffers.
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        if self.is_activated() {
+            Err(AudioPortLayoutUnavailable::NotReported)
+        } else {
+            Err(AudioPortLayoutUnavailable::Inactive)
+        }
+    }
 
     /// The processing-state gate shared with the runtime owner.
     fn processing_gate(&self) -> Arc<ProcessingGate>;
@@ -708,6 +923,44 @@ pub trait HostedPluginRuntime: AudioPlugin {
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
     );
+
+    /// Process a block with an optional, control-resolved detector.
+    fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        _detector: Option<(HostedDetectorBinding, &[f32])>,
+    ) {
+        self.process_with_midi_and_parameters(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+        );
+    }
+
+    /// Process programme and optionally add a selected stereo CLAP output.
+    fn process_with_clap_aux_output(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        _auxiliary: ClapAuxOutput<'_>,
+    ) {
+        self.process_with_midi_and_parameters(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+        );
+    }
 
     /// Tell the plugin's editor about a parameter the host wrote. Control path
     /// only, and never the audio thread.

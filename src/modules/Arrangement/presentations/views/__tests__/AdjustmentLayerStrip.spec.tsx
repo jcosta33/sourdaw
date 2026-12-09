@@ -3,12 +3,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { playheadPositionRef } from '#/modules/Transport/stores';
 
+import { EFFECT_PRESETS, type AdjustmentEffectType } from '../../../stores/adjustmentLayer';
 import { AdjustmentLayerStrip, EMPTY_RANGE_SENTINEL, DEFAULT_FULL_RANGE_REGION } from '../AdjustmentLayerStrip';
 
 type MockLayer = {
     id: string;
     name: string;
-    effectType: 'eq' | 'volume' | 'pan';
+    effectType: AdjustmentEffectType;
     parameters: Array<{ name: string; value: number; min: number; max: number; unit: string }>;
     affectedTrackIds: string[];
     insertionIndex: number;
@@ -47,15 +48,6 @@ vi.mock('#/infra/store/useStore', () => ({
             return { layers: mocks.layers };
         }
         return { tracks: mocks.tracks };
-    },
-}));
-
-vi.mock('../../../stores/adjustmentLayer', () => ({
-    adjustmentLayerStore: {},
-    EFFECT_PRESETS: {
-        eq: [{ name: 'Gain', value: 0, min: -12, max: 12, unit: 'dB' }],
-        volume: [],
-        pan: [],
     },
 }));
 
@@ -234,7 +226,7 @@ describe('AdjustmentLayerStrip', () => {
         id: 'L1',
         name: 'EQ Layer',
         effectType: 'eq',
-        parameters: [{ name: 'Gain', value: 0, min: -12, max: 12, unit: 'dB' }],
+        parameters: [{ name: 'Low Gain', value: 3, min: -12, max: 12, unit: 'dB' }],
         affectedTrackIds: ['t1'],
         insertionIndex: 0,
         regions: [{ id: 'r1', startBeat: 2, endBeat: 8, blend: 1, fadeInBeats: 1, fadeOutBeats: 1 }],
@@ -376,6 +368,125 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         fireEvent.doubleClick(findRegionElement());
         expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
+    });
+
+    describe('layer parameter inspector', () => {
+        beforeEach(() => {
+            mocks.layers = [
+                layerWithRegion(),
+                {
+                    ...layerWithRegion(),
+                    id: 'L2',
+                    name: 'Outro EQ',
+                    mix: 0.25,
+                    parameters: [{ name: 'Low Gain', value: -6, min: -12, max: 12, unit: 'dB' }],
+                    regions: [{ id: 'r2', startBeat: 12, endBeat: 16, blend: 1, fadeInBeats: 1, fadeOutBeats: 1 }],
+                },
+            ];
+        });
+
+        const openInspector = (regionRange: string, layerName: string) => {
+            fireEvent.doubleClick(screen.getByRole('button', { name: `Adjustment region, beats ${regionRange}` }));
+            return within(screen.getByRole('dialog', { name: `Adjustment Layer: ${layerName}` }));
+        };
+
+        const mixSlider = (inspector: ReturnType<typeof within>) => {
+            const control = inspector.getByText('Mix').parentElement;
+            if (!control) {
+                throw new Error('Missing Mix control');
+            }
+            return within(control).getByRole('slider');
+        };
+
+        const parameterControl = (inspector: ReturnType<typeof within>, label: string) => {
+            const control = inspector.getByText(label).parentElement?.parentElement;
+            if (!control) {
+                throw new Error(`Missing ${label} parameter control`);
+            }
+            return within(control);
+        };
+
+        it('names Mix and every preset slider after its visible label', () => {
+            const expectSliderNameToMatchLabel = (control: ReturnType<typeof within>, label: string) => {
+                const visibleName = control.getByText(label).textContent;
+                if (!visibleName) {
+                    throw new Error(`Missing ${label} visible label`);
+                }
+                expect(control.getByRole('slider', { name: label })).toHaveAccessibleName(visibleName);
+            };
+
+            for (const [effectType, parameters] of Object.entries(EFFECT_PRESETS)) {
+                mocks.layers = [
+                    {
+                        ...layerWithRegion(),
+                        name: `${effectType} inspector`,
+                        effectType: effectType as AdjustmentEffectType,
+                        parameters,
+                    },
+                ];
+                const view = renderStrip();
+                const inspector = openInspector('2.00 to 8.00', `${effectType} inspector`);
+
+                const mixControl = inspector.getByText('Mix').parentElement;
+                if (!mixControl) {
+                    throw new Error('Missing Mix control');
+                }
+                expectSliderNameToMatchLabel(within(mixControl), 'Mix');
+                expect(inspector.getAllByRole('slider')).toHaveLength(parameters.length + 1);
+                for (const preset of parameters) {
+                    expectSliderNameToMatchLabel(parameterControl(inspector, preset.name), preset.name);
+                }
+
+                view.unmount();
+            }
+        });
+
+        it('shows saved values and preset defaults for the region opened after dismissal', () => {
+            renderStrip();
+            const first = openInspector('2.00 to 8.00', 'EQ Layer');
+
+            expect(mixSlider(first)).toHaveAttribute('aria-valuenow', '0.7');
+            const firstLowGain = parameterControl(first, 'Low Gain');
+            expect(firstLowGain.getByRole('slider')).toHaveAttribute('aria-valuenow', '3');
+            expect(firstLowGain.getByText('3.00dB')).toBeInTheDocument();
+            const lowCut = parameterControl(first, 'Low Cut');
+            expect(lowCut.getByRole('slider')).toHaveAttribute('aria-valuenow', '80');
+            expect(lowCut.getByText('80.00Hz')).toBeInTheDocument();
+
+            fireEvent.keyDown(first.getByRole('button', { name: 'Close inspector' }), { key: 'Escape' });
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+            const second = openInspector('12.00 to 16.00', 'Outro EQ');
+            expect(mixSlider(second)).toHaveAttribute('aria-valuenow', '0.25');
+            const secondLowGain = parameterControl(second, 'Low Gain');
+            expect(secondLowGain.getByRole('slider')).toHaveAttribute('aria-valuenow', '-6');
+            expect(secondLowGain.getByText('-6.00dB')).toBeInTheDocument();
+            expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('dispatches mix and parameter keyboard edits only for the inspected layer', () => {
+            renderStrip();
+            const first = openInspector('2.00 to 8.00', 'EQ Layer');
+            fireEvent.keyDown(mixSlider(first), { key: 'End' });
+            fireEvent.keyDown(parameterControl(first, 'Low Gain').getByRole('slider'), { key: 'Home' });
+
+            fireEvent.click(first.getByRole('button', { name: 'Close inspector' }));
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+            const second = openInspector('12.00 to 16.00', 'Outro EQ');
+            const secondMix = mixSlider(second);
+            expect(secondMix).toHaveAttribute('aria-valuenow', '0.25');
+            expect(parameterControl(second, 'Low Gain').getByRole('slider')).toHaveAttribute('aria-valuenow', '-6');
+            fireEvent.keyDown(secondMix, { key: 'Home' });
+            fireEvent.keyDown(parameterControl(second, 'Low Cut').getByRole('slider'), { key: 'End' });
+
+            expect(mocks.executeUserAppAction.mock.calls).toEqual([
+                [{ type: 'setLayerMix', payload: { layerId: 'L1', mix: 1 } }],
+                [{ type: 'setLayerParameter', payload: { layerId: 'L1', paramName: 'Low Gain', value: -12 } }],
+                [{ type: 'setLayerMix', payload: { layerId: 'L2', mix: 0 } }],
+                [{ type: 'setLayerParameter', payload: { layerId: 'L2', paramName: 'Low Cut', value: 500 } }],
+            ]);
+        });
     });
 
     it('removes a region from the region context menu', () => {

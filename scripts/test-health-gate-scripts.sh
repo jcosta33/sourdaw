@@ -207,6 +207,9 @@ const { assertPullRequestGateWorkflows } = await import(
 const { assertHostedQuantumMeasurementWorkflow } = await import(
     `${process.env.REPO_ROOT}/scripts/hostedQuantumMeasurementWorkflowContract.ts`
 );
+const { assertLedgerMeasurementOutsideGate, assertLedgerMeasurementWorkflow, assertSetupPnpmActionCacheFree } = await import(
+    `${process.env.REPO_ROOT}/scripts/ledgerMeasurementWorkflowContract.ts`
+);
 const workflow = parse(readFileSync(process.env.WORKFLOW_PATH, 'utf8'));
 const validationWorkflow = parse(readFileSync(process.env.VALIDATION_WORKFLOW_PATH, 'utf8'));
 const heavyWorkflow = parse(readFileSync(process.env.HEAVY_WORKFLOW_PATH, 'utf8'));
@@ -218,8 +221,20 @@ const hostedWasm = parse(readFileSync(`${process.env.REPO_ROOT}/.github/workflow
 const desktopPackageSmoke = parse(
     readFileSync(`${process.env.REPO_ROOT}/.github/workflows/desktop-package-smoke.yml`, 'utf8')
 );
+const ledgerMeasurement = parse(
+    readFileSync(`${process.env.REPO_ROOT}/.github/workflows/ledger-measurement.yml`, 'utf8')
+);
 assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement);
 assertHostedWasmWorkflow(hostedWasm);
+assertLedgerMeasurementWorkflow(ledgerMeasurement);
+assertSetupPnpmActionCacheFree(
+    parse(readFileSync(`${process.env.REPO_ROOT}/.github/actions/setup-pnpm/action.yml`, 'utf8'))
+);
+assertLedgerMeasurementOutsideGate({
+    'health-gates.yml': workflow,
+    'validation.yml': validationWorkflow,
+    'heavy-gates.yml': heavyWorkflow,
+});
 const gitleaksHelper = readFileSync(`${process.env.REPO_ROOT}/scripts/run-gitleaks-history-scan.sh`, 'utf8');
 const gitleaksConfig = readFileSync(`${process.env.REPO_ROOT}/.gitleaks.toml`, 'utf8');
 const gitleaksIgnore = readFileSync(`${process.env.REPO_ROOT}/.gitleaksignore`, 'utf8');
@@ -445,6 +460,7 @@ const expectedValidationJobs = [
     'native-macos',
     'native-windows',
     'native-linux',
+    'native-windows-crate',
     'native-parity',
     'dependency-review',
     'pr-secrets',
@@ -492,6 +508,7 @@ try {
         'quantum-measurements.yml': hostedQuantumMeasurement,
         'wasm-artifacts.yml': hostedWasm,
         'desktop-package-smoke.yml': desktopPackageSmoke,
+        'ledger-measurement.yml': ledgerMeasurement,
     });
 } catch (error) {
     gateBoundaryError = error;
@@ -538,6 +555,7 @@ for (const [file, parsed] of [
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
+    ['ledger-measurement.yml', ledgerMeasurement],
 ]) {
     for (const violation of gateNameViolations(file, parsed.jobs ?? {})) {
         expect(false, violation);
@@ -718,6 +736,10 @@ expect(
 expect(
     validationWorkflow.jobs?.['native-linux']?.if === "(needs.decide.outputs.rust == 'true')",
     'the native Linux leg must answer to the Rust scope alone'
+);
+expect(
+    validationWorkflow.jobs?.['native-windows-crate']?.if === "(needs.decide.outputs.rust == 'true')",
+    'the native Windows crate leg must answer to the Rust scope alone'
 );
 const deviceWriteBoundaryCensusRun =
     'pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
@@ -1035,7 +1057,7 @@ expect(
 );
 expect(!secretScanEnvJson.includes('GITHUB_TOKEN') && !secretScanEnvJson.includes('GITLEAKS_LICENSE'), 'secret scan must not require token or license secrets');
 expect(
-    unitRun === 'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/4',
+    unitRun === 'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6',
     'unit shard must delegate its exact matrix shard through the isolated account context'
 );
 // Exercise the producer rather than searching source: helper metadata must never
@@ -1062,7 +1084,7 @@ const wholeGuardSpecs = [
     'scripts/__tests__/resourceGuard.spec.ts',
     'scripts/__tests__/resourceGuardShowOutput.spec.ts',
 ];
-for (const shard of ['1/4', '2/4', '3/4', '4/4']) {
+for (const shard of ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']) {
     const commands = [];
     const commandOptions = [];
     const result = runUnitPhase(shardContext, 'shard', shard, {
@@ -1184,8 +1206,12 @@ const continueOnErrorStepPins = new Set([
     'nightly.ymldesktop-measureUpload the premium editor workspace proof record',
     'nightly.ymldesktop-measureObserve Grand Boule output audition in the packaged app',
     'nightly.ymldesktop-measureUpload the Grand Boule output audition record',
+    'nightly.ymldesktop-measureCompare the Grand Boule BlackHole capture buffer',
+    'nightly.ymldesktop-measureUpload the Grand Boule buffer comparison record',
     'nightly.ymldesktop-measureObserve Crumbs Sampler in the packaged app',
     'nightly.ymldesktop-measureUpload the Crumbs Sampler record',
+    'nightly.ymldesktop-measureDiagnose the Grand Boule reference across Core Audio',
+    'nightly.ymldesktop-measureUpload the Grand Boule reference witness record',
 ]);
 const isSetupNodeCacheStep = (step) =>
     typeof step?.uses === 'string' &&
@@ -1200,6 +1226,7 @@ for (const [file, parsed] of [
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
+    ['ledger-measurement.yml', ledgerMeasurement],
 ]) {
     for (const [id, job] of Object.entries(parsed.jobs ?? {})) {
         expect(
@@ -1258,6 +1285,7 @@ const workflowsByFile = {
     'quantum-measurements.yml': hostedQuantumMeasurement,
     'wasm-artifacts.yml': hostedWasm,
     'desktop-package-smoke.yml': desktopPackageSmoke,
+    'ledger-measurement.yml': ledgerMeasurement,
 };
 // A shrunk shard list still reports green: every shard that ran passed, and
 // the dropped shards never ran at all.
@@ -1756,6 +1784,7 @@ for (const [file, parsed] of [
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
+    ['ledger-measurement.yml', ledgerMeasurement],
 ]) {
     for (const [id, job] of Object.entries(parsed.jobs ?? {})) {
         for (const step of job?.steps ?? []) {

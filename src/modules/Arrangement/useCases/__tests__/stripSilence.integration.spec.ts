@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { load, save } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -56,6 +58,11 @@ import { setWarpState, warpStates, warpStateStore } from '../../stores/warpState
 import { prepareStripSilence } from '../prepareStripSilence';
 import { restoreStripSilenceState } from '../restoreStripSilenceState';
 import { stripSilence } from '../stripSilence';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 const mocks = vi.hoisted(() => ({
     getCachedAudioBuffer: vi.fn(),

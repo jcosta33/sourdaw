@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import {
     DECLARATIVE_TRANSFORM_BINDING_PREFIX,
     DECLARATIVE_TRANSFORM_MAX_EMITTED_COMMANDS,
@@ -270,11 +271,8 @@ function velocities(commands: readonly CompiledTransformCommand[]): unknown[] {
 
 describe('declarative transform sandbox', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
         commandTrackDefaultsPort.setTrackColorProvider(() => 'oklch(0.40 0.08 250)');
-    });
-
-    afterEach(() => {
-        commandTrackDefaultsPort.setTrackColorProvider(null);
     });
 
     it('compiles the same document and snapshot into deep-equal commands, and a changed seed moves only the random argument', () => {

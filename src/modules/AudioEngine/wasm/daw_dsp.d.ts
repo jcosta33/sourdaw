@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:2aad4cd1bf6dd9a25c921efc82533c63b8742db1555bef66b82d55afe268c466
+// @wasm-bindgen-dts crate-source: sha256:bff848645c833d5b033decb7a42fb1fc4bc0bd9b90d3518490ee0baa7dcabab6
 /* tslint:disable */
 /* eslint-disable */
 
@@ -653,6 +653,7 @@ export class GrinderInstance {
      * carry one playhead position into another on transport stop or seek.
      */
     reset(): void;
+    restore_parameter_default(name: string): boolean;
     set_param(name: string, value: number): void;
 }
 
@@ -1318,6 +1319,7 @@ export interface InitOutput {
     readonly grinderinstance_process: (a: number, b: number) => number;
     readonly grinderinstance_process_automated: (a: number, b: number) => number;
     readonly grinderinstance_reset: (a: number) => void;
+    readonly grinderinstance_restore_parameter_default: (a: number, b: number, c: number) => number;
     readonly grinderinstance_set_param: (a: number, b: number, c: number, d: number) => void;
     readonly init_panic_hook: () => void;
     readonly kneadinstance_get_f0: (a: number) => number;

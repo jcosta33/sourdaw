@@ -833,6 +833,14 @@ impl SourdawNative {
         )?))
     }
 
+    #[napi]
+    pub async fn read_clap_aux_outputs(&self, instance_id: String) -> Result<Value> {
+        json(reason(commands::plugins::read_clap_aux_outputs(
+            &instance_id,
+            &self.singletons.app_state,
+        ))?)
+    }
+
     /// Re-read the processing tail of each named instance; see
     /// `commands::plugins::read_plugin_tails`.
     #[napi]

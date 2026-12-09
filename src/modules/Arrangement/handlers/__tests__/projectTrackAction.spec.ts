@@ -67,6 +67,9 @@ describe('projectTrackAction', () => {
                 'setClipGain',
                 'removeSend',
                 'hideTrack',
+                'disableTrack',
+                'restoreTrackDisabled',
+                'setTrackNotes',
                 'foldTrack',
                 'setTrackHeight',
                 'zoomTracksVertical',
@@ -86,8 +89,16 @@ describe('projectTrackAction', () => {
             { type: 'muteTrack', payload: { trackId: 't', muted: true, expectedMuted: false } },
             { type: 'soloTrack', payload: { trackId: 't', soloed: true } },
             { type: 'setTrackOutput', payload: { trackId: 't', outputId: 'out' } },
+            { type: 'disableTrack', payload: { trackId: 't', disabled: true } },
+            {
+                type: 'restoreTrackDisabled',
+                payload: { trackId: 't', expected: true, replacement: false },
+            },
+            { type: 'setTrackNotes', payload: { trackId: 't', notes: 'Re-record the bridge' } },
         ]);
         expect(track).toMatchObject({
+            disabled: false,
+            notes: 'Re-record the bridge',
             name: 'Lead',
             color: '#123456',
             pan: -0.25,

@@ -9,6 +9,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionAdmissionRefusedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import {
     createUserAppActionRefusalEpisodes,
@@ -16,6 +17,10 @@ import {
 } from '../createUserAppActionRefusalEpisodes';
 import { executeAppAction } from '../executeAppAction';
 import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('../executeAppAction', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../executeAppAction')>()),

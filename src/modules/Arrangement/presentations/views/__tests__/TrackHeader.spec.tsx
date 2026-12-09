@@ -378,6 +378,36 @@ describe('TrackHeader', () => {
         expect(toggleVariationLanes).toHaveBeenCalledWith('track1');
     });
 
+    it('exposes the Variation Lanes pressed state for omitted, closed, and open lanes', () => {
+        expect(mockTrack).not.toHaveProperty('showVariationLanes');
+        renderWithTooltip(
+            <>
+                <TrackHeader track={mockTrack} isSelected={false} />
+                <TrackHeader
+                    track={{ ...mockTrack, id: 'closed', name: 'Closed', showVariationLanes: false }}
+                    isSelected={false}
+                />
+                <TrackHeader
+                    track={{ ...mockTrack, id: 'open', name: 'Open', showVariationLanes: true }}
+                    isSelected={false}
+                />
+            </>
+        );
+
+        expect(screen.getByRole('button', { name: 'Variation lanes for Test Track' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+        expect(screen.getByRole('button', { name: 'Variation lanes for Closed' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+        expect(screen.getByRole('button', { name: 'Variation lanes for Open' })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
+    });
+
     it('names the variation and monitoring buttons of two tracks after their own track', () => {
         const otherTrack = { ...mockTrack, id: 'track2', name: 'Second Track' };
         renderWithTooltip(

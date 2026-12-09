@@ -3,6 +3,7 @@ import { type VersionedCommandEnvelope } from '../models/VersionedCommandEnvelop
 import { commandDeviceVersionsPort } from './commandDeviceVersionsPort';
 
 export function hasCurrentCommandDeviceVersions(envelope: VersionedCommandEnvelope): boolean {
+    commandDeviceVersionsPort.assertRegistered();
     try {
         const current = commandDeviceVersionsPort.capture({
             argumentsValue: envelope.arguments,

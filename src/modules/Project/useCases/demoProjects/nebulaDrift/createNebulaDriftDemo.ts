@@ -335,6 +335,7 @@ export function demo5_NebulaDrift(): void {
         'comp-makeup': 1.8,
     });
     addDev(masterTrack, 'builtin-stereo-widener', 'Width', {
+        'width-mono-bass-steep': 1,
         'width-amount': 1.2,
         'width-mid': 0.06,
         'width-side': 1.38,

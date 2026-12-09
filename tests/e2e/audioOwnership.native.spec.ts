@@ -110,12 +110,14 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
                 { registerDeviceEnginePorts },
                 { registerSupportingServicePorts },
                 { registerKernelPorts },
+                { registerCommandPorts },
             ] = await Promise.all([
                 import('/src/app/registerProjectSlotProjections.ts'),
                 import('/src/app/registerProjectLifecycle.ts'),
                 import('/src/app/registerDeviceEnginePorts.ts'),
                 import('/src/app/registerSupportingServicePorts.ts'),
                 import('/src/app/registerKernelPorts.ts'),
+                import('/src/app/registerCommandPorts.ts'),
             ]);
 
             await audio.restoreCachedAudioBuffersFromIdb({ audioContext: audio.audioEngine.context });
@@ -129,6 +131,7 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
             registerDeviceEnginePorts();
             registerSupportingServicePorts();
             registerKernelPorts();
+            registerCommandPorts();
             collaboration.configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
             project.setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
             crdt.resetCrdtProjectAuthority('Native audio ownership');
@@ -248,12 +251,14 @@ async function loadSavedProjectInFreshRealm(
                     { registerDeviceEnginePorts },
                     { registerSupportingServicePorts },
                     { registerKernelPorts },
+                    { registerCommandPorts },
                 ] = await Promise.all([
                     import('/src/app/registerProjectSlotProjections.ts'),
                     import('/src/app/registerProjectLifecycle.ts'),
                     import('/src/app/registerDeviceEnginePorts.ts'),
                     import('/src/app/registerSupportingServicePorts.ts'),
                     import('/src/app/registerKernelPorts.ts'),
+                    import('/src/app/registerCommandPorts.ts'),
                 ]);
 
                 arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
@@ -265,6 +270,7 @@ async function loadSavedProjectInFreshRealm(
                 registerDeviceEnginePorts();
                 registerSupportingServicePorts();
                 registerKernelPorts();
+                registerCommandPorts();
                 collaboration.configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
                 project.setProjectIdentityTransitionDependencies({
                     leaveCollaborationSession: () => Promise.resolve(),

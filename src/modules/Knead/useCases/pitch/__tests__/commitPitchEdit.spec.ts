@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { logger } from '#/infra/logger/appLogger';
 import {
@@ -166,6 +167,7 @@ function commitAction(clipId: string): Extract<AppAction, { type: 'commitPitchEd
 
 describe('commitPitchEdit through action dispatch', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
@@ -386,6 +388,7 @@ describe('commitPitchEdit storage transaction scope (audit CC-10)', () => {
     let mutations: number;
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         vi.clearAllMocks();
         clearHandlerRegistry();
@@ -495,6 +498,7 @@ describe('commitPitchEdit native output path (#3406)', () => {
     }
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
