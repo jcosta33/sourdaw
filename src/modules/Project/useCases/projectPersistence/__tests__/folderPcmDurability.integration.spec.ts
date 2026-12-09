@@ -36,7 +36,8 @@ const BrowserBlob = globalThis.Blob;
 
 function observeFullSizePcmAllocations() {
     const allocations = { count: 0, bytes: 0 };
-    const { ArrayBuffer, Float32Array, Uint8Array } = globalThis;
+    const { ArrayBuffer, Blob, Float32Array, Uint8Array } = globalThis;
+    const readBlobArrayBuffer = Blob.prototype.arrayBuffer;
     const record = (bytes: number) => {
         if (bytes >= CHANNEL_BYTES) {
             allocations.count++;
@@ -61,9 +62,15 @@ function observeFullSizePcmAllocations() {
             return result;
         },
     });
+    Blob.prototype.arrayBuffer = async function (this: Blob): Promise<ArrayBuffer> {
+        const bytes = await readBlobArrayBuffer.call(this);
+        record(bytes.byteLength);
+        return bytes;
+    };
     return {
         allocations,
         restore() {
+            Blob.prototype.arrayBuffer = readBlobArrayBuffer;
             globalThis.Float32Array = Float32Array;
             globalThis.Uint8Array = Uint8Array;
             globalThis.ArrayBuffer = ArrayBuffer;
