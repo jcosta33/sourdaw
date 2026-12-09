@@ -181,8 +181,9 @@ function openPreviewBranch(
         const baseLeft = snapshot.getChannelData(0).slice();
         const baseRight = snapshot.getChannelData(snapshot.numberOfChannels === 1 ? 0 : 1).slice();
         const init: OverdubPreviewInit = {
+            type: 'init',
             pages,
-            capture,
+            capture: { sab: capture.sab, channelCount: capture.channelCount },
             baseLeft,
             baseRight,
             compensation,

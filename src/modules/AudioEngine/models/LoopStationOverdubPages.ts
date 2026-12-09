@@ -34,8 +34,9 @@ export type OverdubPageOptions = {
 };
 
 export type OverdubPreviewInit = {
+    type: 'init';
     pages: OverdubPageOptions;
-    capture: OverdubCaptureRing;
+    capture: Pick<OverdubCaptureRing, 'sab' | 'channelCount'>;
     baseLeft: Float32Array;
     baseRight: Float32Array;
     compensation: number;
@@ -54,12 +55,17 @@ function pageCount(period: number): number {
     return Math.ceil(period / OVERDUB_PAGE_FRAMES);
 }
 
-export function createOverdubPages(period: number, origin: number): OverdubPageOptions {
+export function overdubPageByteLength(period: number): number {
     const slots = BANKS * pageCount(period);
-    const bytes =
+    return (
         (CONTROL_WORDS + slots) * Int32Array.BYTES_PER_ELEMENT +
         (POSITION_WORDS + slots) * Float64Array.BYTES_PER_ELEMENT +
-        BANKS * period * VALUES_PER_FRAME * Float32Array.BYTES_PER_ELEMENT;
+        BANKS * period * VALUES_PER_FRAME * Float32Array.BYTES_PER_ELEMENT
+    );
+}
+
+export function createOverdubPages(period: number, origin: number): OverdubPageOptions {
+    const bytes = overdubPageByteLength(period);
     try {
         return { buffer: new SharedArrayBuffer(bytes), origin, period };
     } catch (error) {

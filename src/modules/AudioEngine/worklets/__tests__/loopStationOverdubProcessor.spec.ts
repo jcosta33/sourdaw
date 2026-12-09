@@ -30,12 +30,18 @@ function previewConstructor() {
     return Constructor;
 }
 
-function arrange({ period = PERIOD, origin = ORIGIN, sab = new SharedArrayBuffer(0) } = {}) {
+function arrange({
+    period = PERIOD,
+    origin = ORIGIN,
+    sab = new SharedArrayBuffer(0),
+    channelCount = 2,
+}: { period?: number; origin?: number; sab?: SharedArrayBuffer; channelCount?: 1 | 2 } = {}) {
     const pages = createOverdubPages(period, origin);
     const shared = openOverdubPages(pages);
     const init: OverdubPreviewInit = {
+        type: 'init',
         pages,
-        capture: { sab, channelCount: 2, inputLatencySeconds: null },
+        capture: { sab, channelCount },
         baseLeft: new Float32Array(period).fill(STEREO[0]),
         baseRight: new Float32Array(period).fill(STEREO[1]),
         compensation: COMPENSATION,
@@ -67,11 +73,11 @@ function wet(frames: number): Float32Array {
     return pcm;
 }
 
-async function startPreviewOnRecordingRing() {
+async function startPreviewOnRecordingRing(channelCount: 1 | 2 = 2) {
     vi.useFakeTimers();
     const worker = {
         postMessage: vi.fn<(reply: OverdubPreviewReply) => void>(),
-        onmessage: null as ((event: { data: OverdubPreviewInit }) => void) | null,
+        onmessage: null as ((event: Pick<MessageEvent<unknown>, 'data' | 'isTrusted' | 'source'>) => void) | null,
     };
     vi.stubGlobal('self', worker);
     await import('../../workers/loopStationOverdubWorker');
@@ -83,13 +89,15 @@ async function startPreviewOnRecordingRing() {
     const firstDue = origin + period;
     const quantum = 128;
     const frames = firstDue + quantum - sampleZero;
-    const sab = new SharedArrayBuffer(RECORDING_RING_CONTROL_BYTES + frames * 2 * Float32Array.BYTES_PER_ELEMENT);
-    const preview = arrange({ period, origin, sab });
+    const sab = new SharedArrayBuffer(
+        RECORDING_RING_CONTROL_BYTES + frames * channelCount * Float32Array.BYTES_PER_ELEMENT
+    );
+    const preview = arrange({ period, origin, sab, channelCount });
     preview.render(firstDue - quantum, quantum);
     if (!worker.onmessage) {
         throw new Error('The real overdub worker did not register its handler');
     }
-    worker.onmessage({ data: preview.init });
+    worker.onmessage({ data: preview.init, isTrusted: true, source: null });
     expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith({
         type: 'ready',
         renderFrame: firstDue - quantum,
@@ -107,7 +115,7 @@ async function startPreviewOnRecordingRing() {
             0,
             new Float32Array(frames).fill(0.3),
             sampleZero,
-            new Float32Array(frames).fill(0.05)
+            channelCount === 2 ? new Float32Array(frames).fill(0.05) : undefined
         );
     }
 
@@ -209,6 +217,22 @@ describe('Loop Station live PCM worklet', () => {
             expect(Atomics.load(control, overdubControl.missed)).toBe(0);
         }
     );
+
+    it('admits mono ring geometry and adds the input to both channels of the stereo history', async () => {
+        const { render, firstDue, publishCapture } = await startPreviewOnRecordingRing(1);
+        publishCapture();
+        await vi.advanceTimersByTimeAsync(OVERDUB_POLL_MS);
+
+        expect(render(firstDue, 1)).toEqual({ left: [expect.closeTo(0.1, 6)], right: [expect.closeTo(0.4, 6)] });
+    });
+
+    it('rejects a capture interval before the output origin without publishing pages', () => {
+        const { writer, control } = arrange();
+        expect(() => writer.consume(wet(1), ORIGIN - PERIOD + COMPENSATION - 1)).toThrow(
+            'The live overdub input interval does not fit its playback clock.'
+        );
+        expect(Atomics.load(control, overdubControl.started)).toBe(0);
+    });
 
     it('keeps the preview silent without a miss if Finish excluded the entire late input', async () => {
         const { control, positions, init, render, firstDue, quantum, publishCapture } =

@@ -1,5 +1,4 @@
 /// <reference lib="webworker" />
-import { acquireRingChunk } from '../models/RecordingRingChunk';
 import {
     openOverdubPages,
     OVERDUB_PAGE_FRAMES,
@@ -7,6 +6,7 @@ import {
     overdubControl,
     overdubPosition,
 } from '../models/LoopStationOverdubPages';
+import { acquireRingChunk } from '../models/RecordingRingChunk';
 import {
     readRecordingPublication,
     RECORDING_RING_CONTROL_BYTES,
@@ -14,6 +14,7 @@ import {
 } from '../models/RecordingRingProtocol';
 
 import { createOverdubPageWriter } from './loopStationOverdubPageWriter';
+import { readLoopStationOverdubInit } from './readLoopStationOverdubInit';
 
 import type { OverdubPreviewInit, OverdubPreviewReply } from '../models/LoopStationOverdubPages';
 
@@ -23,10 +24,10 @@ function send(message: OverdubPreviewReply): void {
     self.postMessage(message);
 }
 
-function startOverdubPreview(init: OverdubPreviewInit): void {
-    const { sab, channelCount } = init.capture;
+function startOverdubPreview(init: NonNullable<ReturnType<typeof readLoopStationOverdubInit>>): void {
+    const { sab, channelCount, sampleCapacity } = init.capture;
     const recordingControl = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
-    const input = new Float32Array(sab, RECORDING_RING_CONTROL_BYTES);
+    const input = new Float32Array(sab, RECORDING_RING_CONTROL_BYTES, sampleCapacity);
     const { control, positions } = openOverdubPages(init.pages);
     const writer = createOverdubPageWriter(init);
     let readHead = 0;
@@ -120,6 +121,16 @@ function verifyFirstDeadline(init: OverdubPreviewInit, rawStart: number, rawCoun
     }
 }
 
-self.onmessage = ({ data }: MessageEvent<OverdubPreviewInit>) => {
-    startOverdubPreview(data);
+self.onmessage = (event: MessageEvent<unknown>) => {
+    // The dedicated worker receives browser events through the implicit port with no source object.
+    if (!event.isTrusted || event.source !== null) {
+        return;
+    }
+    const init = readLoopStationOverdubInit(event.data);
+    if (!init) {
+        send({ type: 'error', reason: 'The live overdub worker received invalid initialization.' });
+        return;
+    }
+    self.onmessage = null;
+    startOverdubPreview(init);
 };
