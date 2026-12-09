@@ -16,9 +16,9 @@ import {
 import { isOfflineFaustNoteTarget } from '#/infra/audioWorklet/offlineFaustNoteTargets';
 import { logger } from '#/infra/logger/appLogger';
 
-import { createFaustNode } from '../createFaustNode';
-import { faustEngineState } from '../faustEngineState';
-import { registerFaustDSP } from '../registerFaustDSP';
+import { createFaustNode } from '../../useCases/faustEngine/createFaustNode';
+import { faustEngineState } from '../../useCases/faustEngine/faustEngineState';
+import { registerFaustDSP } from '../../useCases/faustEngine/registerFaustDSP';
 
 const vendor = vi.hoisted(() => ({
     constructed: vi.fn<(context: BaseAudioContext, options: FaustPolyAudioWorkletProcessorOptions) => void>(),
@@ -46,7 +46,7 @@ vi.mock('@grame/faustwasm', async () => {
 });
 
 vi.mock('@grame/faustwasm/dist/esm/index.js?raw', () => ({ default: vendor.source }));
-vi.mock('../../../worklets/offlineFaustProcessor.ts?worker&url', () => ({ default: vendor.registrarPath }));
+vi.mock('../../worklets/offlineFaustProcessor.ts?worker&url', () => ({ default: vendor.registrarPath }));
 
 class RegistrarPort extends EventTarget {
     readonly request = Promise.withResolvers<RegisterOfflineFaust>();
@@ -133,7 +133,7 @@ async function waitForRegistrar(context: OfflineContext, index = 0) {
     return { registrar, request };
 }
 
-describe('createFaustNode offline worklet integration', () => {
+describe('offline Faust device registration', () => {
     beforeEach(() => {
         assets.clear();
         vi.stubGlobal('location', { href: 'https://sourdaw.example.test/project' });
@@ -281,6 +281,25 @@ describe('createFaustNode offline worklet integration', () => {
         registrar.port.reply({ type: 'ready' });
         await expect(retry).resolves.not.toBeNull();
         expect(context.addModule).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not construct a vendor node if the processor descriptor module rejects after registrar ready', async () => {
+        const { entry } = registerInstrument('Rejected Processor Descriptor');
+        const context = new OfflineContext();
+        const attempt = createFaustNode(entry.id, context.context);
+        const { registrar } = await waitForRegistrar(context);
+        context.addModule.mockRejectedValueOnce(new Error('Processor descriptor module refused'));
+
+        registrar.port.reply({ type: 'ready' });
+
+        await expect(attempt).resolves.toBeNull();
+        expect(context.addModule).toHaveBeenCalledTimes(2);
+        expect(registrar.port.close).toHaveBeenCalledTimes(1);
+        expect(vendor.loadSoundfiles).not.toHaveBeenCalled();
+        expect(vendor.constructed).not.toHaveBeenCalled();
+        for (const url of assets.keys()) {
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith(url);
+        }
     });
 
     it('closes a refused registrar and creates a new registration without reloading the runtime', async () => {
