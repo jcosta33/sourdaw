@@ -21,7 +21,7 @@ type LevainProcessorLike = {
 const { registry } = installWorkletGlobals<LevainProcessorLike>();
 
 const HEAP_BYTES = 64 * 1024;
-const OUT_LEFT_PTR = 0;
+const OUT_LEFT_PTR = 256;
 const OUT_RIGHT_PTR = 4096;
 const FRAMES = 128;
 const memory: GrowableMemory = createGrowableMemory(HEAP_BYTES);
@@ -208,6 +208,13 @@ class LevainInstanceMock {
     }
     sample_bank_bytes(): number {
         return 16;
+    }
+    begin_render_quantum(): boolean {
+        return true;
+    }
+    process_render_span(frames: number): number {
+        calls.push({ method: 'render_span', args: [frames] });
+        return this.process(frames);
     }
     process(frames: number): number {
         engineProcessCalls++;
@@ -1370,11 +1377,15 @@ describe('LevainProcessor message handling', () => {
         expect(calls).toEqual([]);
 
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(calls.map((c) => c.method)).toEqual(['note_on']); // only the @64 note
+        expect(calls).toEqual([
+            { method: 'render_span', args: [64] },
+            { method: 'note_on', args: [60, 90] },
+            { method: 'render_span', args: [64] },
+        ]);
 
         // Further blocks (static currentFrame=0 → still blockEndFrame 128) drain nothing.
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(calls.map((c) => c.method)).toEqual(['note_on']);
+        expect(calls.filter((call) => call.method === 'note_on')).toHaveLength(1);
     });
 
     it('voices a note landing on a block boundary in that block, not the one before it', async () => {
@@ -1390,11 +1401,11 @@ describe('LevainProcessor message handling', () => {
 
         vi.stubGlobal('currentFrame', 0);
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(calls.filter((c) => c.method !== 'process').map((c) => c.method)).toEqual(['note_on']);
+        expect(calls.map((c) => c.method)).toEqual(['render_span', 'note_on', 'render_span']);
 
         vi.stubGlobal('currentFrame', 128);
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(calls.filter((c) => c.method !== 'process').map((c) => c.method)).toEqual(['note_on', 'note_off']);
+        expect(calls.map((c) => c.method)).toEqual(['render_span', 'note_on', 'render_span', 'note_off']);
 
         vi.stubGlobal('currentFrame', 0);
     });
@@ -1416,11 +1427,14 @@ describe('LevainProcessor message handling', () => {
 
         proc.process([], [makeChannels(2, FRAMES)]);
 
-        expect(calls.filter((c) => c.method !== 'process')).toEqual([
+        expect(calls).toEqual([
+            { method: 'render_span', args: [5] },
             { method: 'handle_cc', args: [64, 0] },
             { method: 'note_on', args: [62, 90] },
             { method: 'handle_cc', args: [66, 127] },
+            { method: 'render_span', args: [5] },
             { method: 'note_off', args: [60] },
+            { method: 'render_span', args: [118] },
         ]);
     });
 
@@ -1508,10 +1522,12 @@ describe('LevainProcessor message handling', () => {
         send(proc, { type: 'cc', cc: 11, value: 100 });
         proc.process([], [makeChannels(2, FRAMES)]);
 
-        expect(calls.filter((c) => c.method !== 'process')).toEqual([
+        expect(calls).toEqual([
             { method: 'handle_cc', args: [11, 100] },
+            { method: 'render_span', args: [64] },
             { method: 'handle_cc', args: [1, 40] },
             { method: 'note_on', args: [60, 90] },
+            { method: 'render_span', args: [64] },
         ]);
 
         vi.stubGlobal('currentFrame', 0);
@@ -1555,9 +1571,11 @@ describe('LevainProcessor message handling', () => {
         proc.process([], [makeChannels(2, FRAMES)]);
 
         // The pedal-up the player performed still lands; only the note is gone.
-        expect(calls.filter((c) => c.method !== 'process')).toEqual([
+        expect(calls).toEqual([
             { method: 'all_notes_off', args: [] },
+            { method: 'render_span', args: [64] },
             { method: 'handle_cc', args: [64, 0] },
+            { method: 'render_span', args: [64] },
         ]);
     });
 

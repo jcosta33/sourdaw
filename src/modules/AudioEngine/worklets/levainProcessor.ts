@@ -1025,10 +1025,10 @@ class LevainProcessor extends AudioWorkletProcessor {
         this.port.postMessage({ type: 'retiredBankReleased', loadToken, done });
     }
 
-    _drainQueue(blockEndFrame: number): void {
+    _drainQueue(limitFrame: number, inclusive = false): void {
         while (this._queueHead < this._queue.length) {
             const queued = this._queue[this._queueHead];
-            if (!queued || queued.sampleFrame >= blockEndFrame) {
+            if (!queued || queued.sampleFrame > limitFrame || (!inclusive && queued.sampleFrame === limitFrame)) {
                 break;
             }
             this._dispatch(queued);
@@ -1037,6 +1037,66 @@ class LevainProcessor extends AudioWorkletProcessor {
         if (this._queueHead >= this._queue.length) {
             this._queue.length = 0;
             this._queueHead = 0;
+        }
+    }
+
+    _renderSpans(
+        inst: LevainInstance,
+        memory: WebAssembly.Memory,
+        outLeft: Float32Array,
+        outRight: Float32Array | undefined,
+        blockStart: number,
+        frames: number
+    ): void {
+        if (!inst.begin_render_quantum(frames)) {
+            throw new Error('Levain DSP refused a render quantum');
+        }
+        let cursor = 0;
+        while (this._queueHead < this._queue.length) {
+            const queued = this._queue[this._queueHead];
+            if (!queued) {
+                break;
+            }
+            const offset = Math.ceil(queued.sampleFrame - blockStart);
+            if (offset >= frames) {
+                break;
+            }
+            if (offset > cursor) {
+                this._writeRenderSpan(inst, memory, outLeft, outRight, frames, cursor, offset);
+                cursor = offset;
+            }
+            this._dispatch(queued);
+            this._queueHead++;
+        }
+        this._writeRenderSpan(inst, memory, outLeft, outRight, frames, cursor, frames);
+    }
+
+    _writeRenderSpan(
+        inst: LevainInstance,
+        memory: WebAssembly.Memory,
+        outLeft: Float32Array,
+        outRight: Float32Array | undefined,
+        quantumFrames: number,
+        start: number,
+        end: number
+    ): void {
+        const leftPtr = inst.process_render_span(end - start);
+        if (leftPtr === 0) {
+            throw new Error('Levain DSP refused a render span');
+        }
+        const rightPtr = inst.get_right_ptr();
+        // Every span writes the prefix of the same WASM buffers. Keep the
+        // cached view length at the quantum size so spans don't allocate views.
+        const buffer = memory.buffer;
+        const left = this._outLeftView.get(buffer, leftPtr, quantumFrames);
+        for (let frame = start; frame < end; frame++) {
+            outLeft[frame] = left[frame - start]!;
+        }
+        if (outRight) {
+            const right = this._outRightView.get(buffer, rightPtr, quantumFrames);
+            for (let frame = start; frame < end; frame++) {
+                outRight[frame] = right[frame - start]!;
+            }
         }
     }
 
@@ -1057,40 +1117,41 @@ class LevainProcessor extends AudioWorkletProcessor {
         if (!out0) {
             return true;
         }
+        const out1 = output[1];
         const frames = out0.length;
         const processFrames = Math.min(frames, 4096);
+        const blockStart = currentFrame;
+        const blockEnd = blockStart + frames;
 
-        // Due events dispatch while bypassed too: a controller that has no frame
-        // applies at once, so a framed one held until un-bypass would land after
-        // it and overwrite the newer value.
-        const blockEndFrame = currentFrame + frames;
-        this._drainQueue(blockEndFrame);
-
-        if (this._bypassed) {
+        // Due controllers still apply while bypassed, so a newer immediate
+        // controller cannot be overwritten when the device leaves bypass.
+        if (this._bypassed || !this._memory) {
+            this._drainQueue(blockEnd);
             return true;
         }
 
         try {
             const inst = this._instance;
-            const mem = this._memory?.buffer;
-            if (!mem) {
-                return true;
+            const memory = this._memory;
+            if (processFrames > 0) {
+                this._drainQueue(blockStart, true);
             }
 
-            const leftPtr = inst.process(processFrames);
-            const rightPtr = inst.get_right_ptr();
-
-            // Re-read the live buffer AFTER process(): a Rust-side allocation can
-            // grow the linear memory mid-call and detach the previous buffer, so the
-            // output views must map the post-grow buffer (audit RT-7). Steady state
-            // leaves the identity unchanged and reuses the cached view.
-            const outMem = this._memory?.buffer ?? mem;
-
-            out0.set(this._outLeftView.get(outMem, leftPtr, processFrames));
-            const out1 = output[1];
-            if (out1) {
-                out1.set(this._outRightView.get(outMem, rightPtr, processFrames));
+            const next = this._queue[this._queueHead];
+            if (processFrames > 0 && next && Math.ceil(next.sampleFrame - blockStart) < processFrames) {
+                this._renderSpans(inst, memory, out0, out1, blockStart, processFrames);
+            } else {
+                const leftPtr = inst.process(processFrames);
+                const rightPtr = inst.get_right_ptr();
+                // A process call can grow linear memory and detach its old
+                // buffer (audit RT-7). Map the output after the call.
+                const buffer = memory.buffer;
+                out0.set(this._outLeftView.get(buffer, leftPtr, processFrames));
+                if (out1) {
+                    out1.set(this._outRightView.get(buffer, rightPtr, processFrames));
+                }
             }
+            this._drainQueue(blockEnd);
         } catch (error) {
             this._faultWithError(error);
         }
