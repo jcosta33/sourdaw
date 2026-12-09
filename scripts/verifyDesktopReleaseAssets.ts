@@ -4,12 +4,12 @@ import { lstat, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { devNull, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
+import { MAX_JSON_BYTES, checkReleaseAssetLimit, hashChunks, readCandidateFile } from './desktopReleaseFile.ts';
 import {
     MACOS_ELECTRON_FFMPEG_PATH,
     MACOS_MINIMUM_SYSTEM_VERSION,
     type ElectronReleaseTarget,
 } from './electronRuntimeContract.ts';
-import { MAX_JSON_BYTES, checkReleaseAssetLimit, hashChunks, readCandidateFile } from './desktopReleaseFile.ts';
 import { formatSemanticVersion, parseSemanticVersion } from './releaseVersion.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 

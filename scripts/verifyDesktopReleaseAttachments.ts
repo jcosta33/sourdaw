@@ -1,4 +1,3 @@
-import type { BigIntStats } from 'node:fs';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { dirname, basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -11,6 +10,8 @@ import {
     readFileChunks,
 } from './desktopReleaseFile.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
+
+import type { BigIntStats } from 'node:fs';
 
 function same(a: BigIntStats, b: BigIntStats): boolean {
     return (
