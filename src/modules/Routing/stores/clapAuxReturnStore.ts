@@ -1,9 +1,14 @@
+import { getConflicts, getObjectId } from '@automerge/automerge';
+
 import { createStore } from '#/infra/store/createStore';
 import { AutomergeStorageWriteConflictError } from '#/infra/store/storage/automergeStorageErrors';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClapAuxReturn } from '../events/routingAppActions';
+
+import { clapAuxReturnKey } from './clapAuxReturnKey';
+import { clapAuxReturnWitnessStore } from './clapAuxReturnWitnessStore';
 
 const DOC_PREFIX_ROOT = 'root';
 type RoutesByBusId = Readonly<Partial<Record<string, ClapAuxReturn>>>;
@@ -67,15 +72,26 @@ export function isPersistedClapAuxReturn(value: unknown): value is PersistedClap
     return isClapAuxReturn(first) && isClapAuxReturn(second) && isClapAuxReturnPair(first, second);
 }
 
+function projectReturns(routesByBusId: RoutesByBusId): ClapAuxReturn[] {
+    const selected: ClapAuxReturn[] = [];
+    for (const busId of Object.keys(routesByBusId).sort()) {
+        const route = routesByBusId[busId];
+        if (route && !describeClapAuxReturnPairRefusal(route, selected)) {
+            selected.push(route);
+        }
+    }
+    return selected;
+}
+
 export function getClapAuxReturns(routesByBusId = clapAuxReturnStore.value?.routesByBusId): ClapAuxReturn[] {
-    return Object.values(routesByBusId ?? {}).filter(isClapAuxReturn);
+    return projectReturns(routesByBusId ?? empty.routesByBusId);
 }
 
 export function readClapAuxReturn(
     busId: string,
     routesByBusId = clapAuxReturnStore.value?.routesByBusId
 ): ClapAuxReturn | null {
-    return routesByBusId && Object.hasOwn(routesByBusId, busId) ? (routesByBusId[busId] ?? null) : null;
+    return getClapAuxReturns(routesByBusId).find((route) => route.busId === busId) ?? null;
 }
 
 export function describeClapAuxReturnPairRefusal(route: ClapAuxReturn, routes = getClapAuxReturns()): string | null {
@@ -95,48 +111,130 @@ export function describeClapAuxReturnPairRefusal(route: ClapAuxReturn, routes = 
 export function readPersistedClapAuxReturn(): PersistedClapAuxReturn | undefined {
     const routes = getClapAuxReturns();
     const [first, second] = routes;
-    if (routes.length > 2 || (first && second && !isClapAuxReturnPair(first, second))) {
-        throw new Error('The saved CLAP auxiliary returns must use distinct outputs on the same instrument.');
-    }
     return first && second ? [first, second] : first;
+}
+
+function readStoredRoute(value: unknown): ClapAuxReturn | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+    // Materialized Automerge maps have own internal symbols that are not persisted route fields.
+    const route = typeof getObjectId(value) === 'string' ? Object.fromEntries(Object.entries(value)) : value;
+    return isClapAuxReturn(route) ? route : null;
 }
 
 function sanitize(value: unknown): ClapAuxReturnState {
     if (!isRecord(value)) {
         return empty;
     }
+    const route = readStoredRoute(value.route);
     if (isRecord(value.routesByBusId)) {
-        const rows = Object.entries(value.routesByBusId).filter((entry): entry is [string, ClapAuxReturn] => {
-            const [id, route] = entry;
-            return isClapAuxReturn(route) && route.busId === id;
-        });
+        const rows = new Map<string, ClapAuxReturn>();
+        for (const [id, stored] of Object.entries(value.routesByBusId)) {
+            const decoded = readStoredRoute(stored);
+            if (decoded?.busId === id) {
+                rows.set(id, decoded);
+            }
+        }
         const routesByBusId = Object.fromEntries(rows);
-        const route = value.route;
-        if (route === null || isClapAuxReturn(route)) {
+        if (value.route === null || route) {
             return { routesByBusId, route };
         }
         return { routesByBusId };
     }
-    const route = value.route;
-    if (isClapAuxReturn(route)) {
+    if (route) {
         return { route, routesByBusId: { [route.busId]: route } };
     }
-    return route === null ? { ...empty, route } : empty;
+    return value.route === null ? { ...empty, route: null } : empty;
+}
+
+function resolveSlotConflicts(values: readonly unknown[]): ClapAuxReturnState {
+    const rows = new Map<string, ClapAuxReturn>();
+    for (const value of values) {
+        for (const route of Object.values(sanitize(value).routesByBusId).filter(isClapAuxReturn)) {
+            const previous = rows.get(route.busId);
+            if (!previous || clapAuxReturnKey(route) < clapAuxReturnKey(previous)) {
+                rows.set(route.busId, route);
+            }
+        }
+    }
+    return { routesByBusId: Object.fromEntries(rows) };
+}
+
+function writeReturnRow(maps: Record<string, unknown>[], busId: string, route: ClapAuxReturn | undefined): void {
+    const target = maps.find((map) => Object.hasOwn(map, busId)) ?? maps[0];
+    for (const map of maps) {
+        if ((map !== target || !route) && Object.hasOwn(map, busId)) {
+            delete map[busId];
+        }
+    }
+    if (route && target) {
+        target[busId] = route;
+    }
 }
 
 export const clapAuxReturnStore = createStore<ClapAuxReturnState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'clapAuxReturn', {
         hydrateMissing: () => empty,
         fromCrdt: sanitize,
+        resolveCrdtConflicts: resolveSlotConflicts,
         mutateCrdt: ({ doc, key, baseValue, value }) => {
-            const current = sanitize(doc[key]);
+            const raw = doc[key];
+            const conflicts = getConflicts(doc, key);
+            const alternatives: readonly unknown[] = conflicts ? Object.values(conflicts) : [raw];
+            const current = conflicts ? resolveSlotConflicts(alternatives) : sanitize(raw);
             if (!valuesEqual(current.routesByBusId, baseValue?.routesByBusId ?? empty.routesByBusId)) {
                 throw new AutomergeStorageWriteConflictError('CLAP auxiliary returns changed before the write');
             }
-            // Independent row updates can merge into a selection that neither peer could make.
-            doc[key] = value;
+            const slots = alternatives.filter(isRecord);
+            const maps = slots.map((slot) => slot.routesByBusId).filter(isRecord);
+            if (maps.length === 0) {
+                // A first edit of an absent or legacy slot must expose each concurrent new map at the outer slot.
+                doc[key] = value;
+                return;
+            }
+            writeChangedRows(slots, maps, current.routesByBusId, value.routesByBusId);
         },
     }),
     initialData: empty,
     sanitize,
+});
+
+function writeChangedRows(
+    slots: Record<string, unknown>[],
+    maps: Record<string, unknown>[],
+    before: RoutesByBusId,
+    after: RoutesByBusId
+): void {
+    const changed = new Set([...Object.keys(before), ...Object.keys(after)]);
+    for (const busId of changed) {
+        const previous = Object.hasOwn(before, busId) ? before[busId] : undefined;
+        const next = Object.hasOwn(after, busId) ? after[busId] : undefined;
+        if (!valuesEqual(previous, next)) {
+            writeReturnRow(maps, busId, next);
+            for (const slot of slots) {
+                if (isClapAuxReturn(slot.route) && slot.route.busId === busId) {
+                    delete slot.route;
+                }
+            }
+        }
+    }
+}
+
+clapAuxReturnStore.subscribe((state) => {
+    const witnesses = clapAuxReturnWitnessStore.value;
+    if (!state || !witnesses?.size) {
+        return;
+    }
+    const selected = new Set(getClapAuxReturns(state.routesByBusId).map((route) => route.busId));
+    const suppressed = Object.values(state.routesByBusId).filter(
+        (route): route is ClapAuxReturn => isClapAuxReturn(route) && !selected.has(route.busId)
+    );
+    if (suppressed.some((route) => witnesses.has(clapAuxReturnKey(route)))) {
+        const remaining = new Map(witnesses);
+        for (const route of suppressed) {
+            remaining.delete(clapAuxReturnKey(route));
+        }
+        clapAuxReturnWitnessStore.set(remaining);
+    }
 });

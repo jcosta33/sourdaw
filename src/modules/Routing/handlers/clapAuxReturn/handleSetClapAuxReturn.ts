@@ -34,7 +34,7 @@ function projectEdit(routes: RoutesByBusId, { route, expectedRoute }: ReturnPayl
     const replacesLegacySingleton = route !== null && route.busId !== busId;
     if (
         clapAuxReturnKey(previous) !== clapAuxReturnKey(expectedRoute) ||
-        (replacesLegacySingleton && getClapAuxReturns(routes).length !== 1)
+        (replacesLegacySingleton && Object.keys(routes).length !== 1)
     ) {
         return { reason: 'The selected CLAP auxiliary return changed.' };
     }
