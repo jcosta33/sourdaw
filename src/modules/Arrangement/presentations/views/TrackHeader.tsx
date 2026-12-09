@@ -54,9 +54,10 @@ const TRACK_KIND_ICON: Record<string, typeof Music> = {
     master: Monitor,
 };
 
-// The stacked layout needs two 24px bands, a 16px input, two gaps,
-// and room for the bottom resize handle and focus indicators.
-const MIN_STACKED_HEADER_HEIGHT = 80;
+// Narrow headers use 20px bands at 70px and 24px bands from 80px,
+// with a 16px input, gaps, and room for resize and focus indicators.
+const MIN_STACKED_HEADER_HEIGHT = 70;
+const MIN_REGULAR_STACKED_HEADER_HEIGHT = 80;
 
 function getStackedHeaderContainerClass(kind: Track['kind'], trackHeight: number): string | undefined {
     if ((kind === 'audio' || kind === 'midi') && trackHeight >= MIN_STACKED_HEADER_HEIGHT) {
@@ -85,6 +86,7 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
         view?.trackHeightPreview?.trackId === track.id ? view.trackHeightPreview : null
     );
     const trackHeight = getTimelineTrackHeight(track, heightScale, heightPreview);
+    const isCompactStackedHeader = trackHeight < MIN_REGULAR_STACKED_HEADER_HEIGHT;
     const isFreezing = track.freezeState.status === 'freezing';
     const isStale = track.freezeState.status === 'stale';
     const freezeErrorMessage =
@@ -244,18 +246,27 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
             >
                 <Row
                     gap={1}
-                    className="h-full px-2 @max-[240px]/track-header:grid @max-[240px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[240px]/track-header:grid-rows-[16px_24px_24px] @max-[240px]/track-header:content-start @max-[240px]/track-header:gap-y-0.5 @max-[240px]/track-header:px-1 @max-[240px]/track-header:pt-0.5"
+                    className={cn(
+                        'h-full px-2 @max-[240px]/track-header:grid @max-[240px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[240px]/track-header:content-start @max-[240px]/track-header:gap-y-0.5 @max-[240px]/track-header:px-1 @max-[240px]/track-header:pt-0.5',
+                        isCompactStackedHeader
+                            ? '@max-[240px]/track-header:grid-rows-[16px_20px_20px]'
+                            : '@max-[240px]/track-header:grid-rows-[16px_24px_24px]'
+                    )}
                 >
                     <Row
                         gap={1}
                         grow
                         className={cn(
                             track.parentId && 'pl-5',
+                            isCompactStackedHeader && '@max-[240px]/track-header:[&>canvas]:!h-5',
                             '@max-[240px]/track-header:col-start-1 @max-[240px]/track-header:row-start-2'
                         )}
                     >
                         <div
-                            className="h-6 w-1 shrink-0 rounded-full"
+                            className={cn(
+                                'h-6 w-1 shrink-0 rounded-full',
+                                isCompactStackedHeader && '@max-[240px]/track-header:h-5'
+                            )}
                             style={{ backgroundColor: track.color }}
                             aria-hidden="true"
                         />
@@ -285,7 +296,12 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
 
                     <Row
                         gap={1}
-                        className="[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus @max-[240px]/track-header:col-span-2 @max-[240px]/track-header:row-start-3 @max-[240px]/track-header:[&>button]:size-6 @max-[240px]/track-header:[&>button]:shrink-0"
+                        className={cn(
+                            '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus @max-[240px]/track-header:col-span-2 @max-[240px]/track-header:row-start-3 @max-[240px]/track-header:[&>button]:shrink-0',
+                            isCompactStackedHeader
+                                ? '@max-[240px]/track-header:[&>button]:size-5'
+                                : '@max-[240px]/track-header:[&>button]:size-6'
+                        )}
                     >
                         {track.kind === 'audio' || track.kind === 'midi' ? (
                             <Tooltip>

@@ -334,8 +334,61 @@ for (const scale of [100, 125]) {
         await expect(resize).toHaveAttribute('aria-valuenow', '80');
         await resize.press('ArrowUp');
         await expect(resize).toHaveAttribute('aria-valuenow', '70');
-        const shortVariation = await hitArea(trackControl(audio, 'variations'));
-        const shortMute = await hitArea(trackControl(audio, 'mute'));
-        expect(Math.abs(shortVariation.top - shortMute.top)).toBeLessThanOrEqual(1);
+        const input = audio.getByRole('combobox', { name: 'Audio input device' });
+        await input.focus();
+        await page.keyboard.press('r');
+        await expect(input).toHaveValue('room-mic');
+        await audio.click({ position: { x: 2, y: 8 } });
+        const solo = trackControl(audio, 'solo');
+        const midiSolo = trackControl(midi, 'solo');
+        const shortSolo = await hitArea(solo);
+        expect([shortSolo.width, shortSolo.height, shortSolo.hitTest]).toEqual([20, 20, true]);
+        const box = await solo.boundingBox();
+        expect(box).not.toBeNull();
+        if (!box) throw new Error('Solo has no bounds');
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(solo).toHaveAccessibleName(`Unsolo ${AUDIO_NAME}`);
+        await expect(midiSolo).toHaveAccessibleName(`Solo ${MIDI_NAME}`);
+        await trackControl(audio, 'mute').focus();
+        await page.keyboard.press('Tab');
+        await expectKeyboardFocus(solo, 'outline');
+        await page.keyboard.press('Space');
+        await expect(solo).toHaveAccessibleName(`Solo ${AUDIO_NAME}`);
+        await expect(midiSolo).toHaveAccessibleName(`Solo ${MIDI_NAME}`);
+        await page.keyboard.press('Shift+Tab');
+        await expectKeyboardFocus(trackControl(audio, 'mute'), 'outline');
+        const inputBounds = await hitArea(input);
+        expect([inputBounds.height, inputBounds.hitTest]).toEqual([16, true]);
+        const variationBounds = await hitArea(trackControl(audio, 'variations'));
+        expect(inputBounds.bottom + 2).toBeLessThanOrEqual(variationBounds.top);
+        for (const kind of ['monitor', 'arm', 'mute', 'solo'] as const) {
+            const target = await hitArea(trackControl(audio, kind));
+            expect([target.width, target.height, target.hitTest]).toEqual([20, 20, true]);
+            expect(target.bottom + 1).toBeLessThanOrEqual((await hitArea(resize)).top);
+        }
+        const audioBounds = await audio.evaluate((element) => element.getBoundingClientRect().toJSON());
+        const midiBounds = await midi.evaluate((element) => element.getBoundingClientRect().toJSON());
+        expect(audioBounds.height).toBe(70);
+        expect(midiBounds.top).toBeGreaterThanOrEqual(audioBounds.bottom);
+        const midiResize = midi.getByRole('separator', { name: `Resize ${MIDI_NAME} height` });
+        await midiResize.press('ArrowUp');
+        await expect(midiResize).toHaveAttribute('aria-valuenow', '70');
+        for (const row of [audio, midi]) {
+            await row.scrollIntoViewIfNeeded();
+            for (const kind of ['monitor', 'arm', 'mute', 'solo'] as const) {
+                const target = await hitArea(trackControl(row, kind));
+                expect([target.width, target.height, target.hitTest]).toEqual([20, 20, true]);
+            }
+        }
+        await midi.click({ position: { x: 2, y: 8 } });
+        await expect(midi).toHaveAttribute('aria-selected', 'true');
+        await expect(audio).toHaveAttribute('aria-selected', 'false');
+        for (const row of [audio, midi]) {
+            await row.scrollIntoViewIfNeeded();
+            for (const kind of ['monitor', 'arm', 'mute', 'solo'] as const) {
+                const target = await hitArea(trackControl(row, kind));
+                expect([target.width, target.height, target.hitTest]).toEqual([20, 20, true]);
+            }
+        }
     });
 }
