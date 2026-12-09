@@ -20,6 +20,17 @@ type CaptureProbe = {
     stoppedSamples: number | null;
 };
 type SharedTap = { pcm: Float32Array; stamps: Int32Array };
+type TerminalMonitorRead = {
+    frame: number;
+    channel: 0 | 1;
+    primaryStamp: number;
+    independentStamp: number;
+    sample: number;
+};
+type TerminalMonitorWitness = {
+    read: (frame: number, channel: 0 | 1) => number;
+    fallback: { count: number; first: TerminalMonitorRead | null; last: TerminalMonitorRead | null };
+};
 type TerminalBaseChannel = { pcm: Float32Array; dryPeak: number; gain: number; gainFrame: number | null };
 type TerminalBase = {
     frame: number;
@@ -29,6 +40,7 @@ type TerminalBase = {
 };
 type LoopWitness = {
     shared: SharedTap | null;
+    terminalMonitor?: TerminalMonitorWitness;
     terminalBase?: TerminalBase;
     blocks: Map<number, RenderBlock>;
     captures: CaptureProbe[];
@@ -54,7 +66,7 @@ type WitnessWindow = Window & { __firstPassWitness?: LoopWitness };
 async function attachAudioWitness(
     page: Page,
     trackId: string,
-    useSharedTap = false,
+    useSharedTap: boolean | 'terminal' = false,
     inputLatency = FIXTURE_INPUT_LATENCY_SECONDS
 ): Promise<void> {
     await page.evaluate(
@@ -105,6 +117,31 @@ async function attachAudioWitness(
                 }
             }
             registerProcessor('loop-station-test-tap', LoopStationTestTap);
+
+            class LoopStationTerminalMonitor extends AudioWorkletProcessor {
+                constructor({ processorOptions }) {
+                    super();
+                    this.ring = processorOptions;
+                }
+                process(inputs, [[silence]]) {
+                    const left = inputs[0]?.[0];
+                    const right = inputs[0]?.[1];
+                    if (!left || !right || left.length !== silence.length || right.length !== silence.length) {
+                        return true;
+                    }
+                    const { pcm, stamps } = this.ring;
+                    for (let i = 0; i < silence.length; i++) {
+                        const frame = currentFrame + i;
+                        const slot = frame % stamps.length;
+                        Atomics.store(stamps, slot, 0);
+                        pcm[slot * 2] = left[i];
+                        pcm[slot * 2 + 1] = right[i];
+                        Atomics.store(stamps, slot, frame + 1);
+                    }
+                    return true;
+                }
+            }
+            registerProcessor('loop-station-terminal-monitor', LoopStationTerminalMonitor);
         `,
                     ],
                     { type: 'text/javascript' }
@@ -128,6 +165,10 @@ async function attachAudioWitness(
             tap.connect(silentPull).connect(context.destination);
             audioEngineInternals.monitorDimNode.connect(tap, 0, 0);
             (window as MarkerInputWindow).__loopStationMarkerInput?.signal.connect(tap, 0, 2);
+            let terminalMonitor: TerminalMonitorWitness | undefined;
+            if (shared && useSharedTap === 'terminal') {
+                terminalMonitor = attachTerminalMonitor(shared);
+            }
             const rate = context.sampleRate;
             const latencySeconds = {
                 input: inputLatency,
@@ -138,6 +179,7 @@ async function attachAudioWitness(
             let frontier = 0;
             const witness: LoopWitness = {
                 shared,
+                terminalMonitor,
                 blocks: new Map(),
                 captures: [],
                 launches: [],
@@ -289,6 +331,48 @@ async function attachAudioWitness(
                 }
                 Reflect.apply(realStop, this, args);
             };
+
+            function attachTerminalMonitor(primary: SharedTap): TerminalMonitorWitness {
+                const capacity = primary.stamps.length - 1;
+                const pcm = new Float32Array(new SharedArrayBuffer(capacity * 2 * Float32Array.BYTES_PER_ELEMENT));
+                const stamps = new Int32Array(new SharedArrayBuffer(capacity * Int32Array.BYTES_PER_ELEMENT));
+                const node = new AudioWorkletNode(context, 'loop-station-terminal-monitor', {
+                    numberOfInputs: 1,
+                    numberOfOutputs: 1,
+                    outputChannelCount: [1],
+                    channelCount: 2,
+                    channelCountMode: 'explicit',
+                    processorOptions: { pcm, stamps },
+                });
+                const monitorPull = context.createGain();
+                monitorPull.gain.value = 0;
+                node.connect(monitorPull).connect(context.destination);
+                audioEngineInternals.monitorDimNode.connect(node, 0, 0);
+                const fallback: TerminalMonitorWitness['fallback'] = { count: 0, first: null, last: null };
+                return { read, fallback };
+
+                function read(frame: number, channel: 0 | 1): number {
+                    const index = frame % capacity;
+                    const expectedStamp = frame + 1;
+                    const primaryStamp = Atomics.load(primary.stamps, index + 1);
+                    if (primaryStamp === expectedStamp) {
+                        return primary.pcm[index * 6 + channel];
+                    }
+
+                    const independentStamp = Atomics.load(stamps, index);
+                    const sample = pcm[index * 2 + channel];
+                    if (independentStamp !== expectedStamp || Atomics.load(stamps, index) !== expectedStamp) {
+                        throw new Error(
+                            `Missing rendered monitor sample at frame ${frame} on channel ${channel} (primary stamp ${primaryStamp}, independent stamp ${independentStamp})`
+                        );
+                    }
+                    const observation = { frame, channel, primaryStamp, independentStamp, sample };
+                    fallback.count++;
+                    fallback.first ??= observation;
+                    fallback.last = observation;
+                    return sample;
+                }
+            }
         },
         { id: trackId, inputLatency, useSharedTap }
     );
@@ -738,14 +822,19 @@ async function archiveTerminalBase(page: Page, base: Launch): Promise<void> {
         const witness = (window as WitnessWindow).__firstPassWitness;
         const capture = witness?.captures[0]?.readFrames();
         const tap = witness?.shared;
-        if (!witness || !capture || !tap) {
+        const monitor = witness?.terminalMonitor;
+        if (!witness || !capture || !tap || !monitor) {
             throw new Error('Missing first-pass input or output provenance');
         }
+        const readMonitor = monitor.read;
         const inputOrigin = capture.frame + witness.offsetFrames;
         const { pcm, stamps } = tap;
         const capacity = stamps.length - 1;
 
         function read(frame: number, lane: 0 | 1 | 2 | 3): number {
+            if (lane === 0 || lane === 1) {
+                return readMonitor(frame, lane);
+            }
             const index = frame % capacity;
             if (stamps[index + 1] !== frame + 1) {
                 throw new Error(`Missing first-pass sample at frame ${frame}`);
@@ -785,7 +874,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     page,
 }, testInfo) => {
     const trackId = await openLoopStationWithStereoInput(page, { markers: true });
-    await attachAudioWitness(page, trackId, true);
+    await attachAudioWitness(page, trackId, 'terminal');
     const region = page.getByRole('region', { name: 'Loop station' });
     const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
     const finish = region.getByRole('button', { name: 'Finish slot 1', exact: true });
@@ -899,9 +988,11 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
             const capture = witness?.captures[1];
             const stopSamples = capture?.stoppedSamples;
             const tap = witness?.shared;
-            if (!witness || !capture || typeof stopSamples !== 'number' || !tap || !witness.finalized) {
+            const monitor = witness?.terminalMonitor;
+            if (!witness || !capture || typeof stopSamples !== 'number' || !tap || !monitor || !witness.finalized) {
                 throw new Error('Missing completed overdub capture or sample-indexed output');
             }
+            const readMonitor = monitor.read;
             const archived = witness.terminalBase;
             if (!archived || archived.frame !== base.frame || archived.frames !== base.frames) {
                 throw new Error('Missing the archived first stereo cycle');
@@ -911,6 +1002,9 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
             const { pcm, stamps } = tap;
             const capacity = stamps.length - 1;
             function read(frame: number, lane: 0 | 1 | 2 | 3 | 4 | 5) {
+                if (lane === 0 || lane === 1) {
+                    return readMonitor(frame, lane);
+                }
                 const index = frame % capacity;
                 if (stamps[index + 1] !== frame + 1) {
                     throw new Error(`Missing rendered sample at frame ${frame}`);
@@ -976,7 +1070,17 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
                 frontier: archived.frontier,
                 gainFrames: archived.channels.map(({ gainFrame }) => gainFrame),
             };
-            return { inputEnd, fullEnd, rate: witness.rate, finalized, stopSamples, channels, inputs, baseArchive };
+            return {
+                inputEnd,
+                fullEnd,
+                rate: witness.rate,
+                finalized,
+                stopSamples,
+                channels,
+                inputs,
+                baseArchive,
+                monitorFallback: monitor.fallback,
+            };
         },
         { base, mixed, replay, program }
     );
