@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readLiveClosures, type ClosureIo, type GateRunIo } from '../agent-campaign/evidenceClosure';
 import {
+    EVIDENCE_CAPABILITY_INVENTORY_PATH,
     EVIDENCE_MANIFEST_PATH,
     EVIDENCE_RECORDS_DIRECTORY,
     buildEvidenceManifest,
@@ -68,7 +69,8 @@ const ENGINE_GATE = {
     ],
 };
 
-const APP_DIGESTS = { capabilityInventory: 'a'.repeat(64), census: 'b'.repeat(64) };
+/** The capability inventory digest every synthetic record and release state agree on. */
+const INVENTORY_DIGEST = 'f'.repeat(64);
 
 const GIT_IDENTITY = ['-c', 'user.email=evidence@example.invalid', '-c', 'user.name=Evidence'];
 
@@ -82,11 +84,10 @@ function write(root: string, path: string, value: string): void {
 
 function manifestOf(suite: EvidenceSuite): EvidenceManifest {
     return {
-        schemaVersion: 1,
+        schemaVersion: 2,
         campaign: 'synthetic',
         thresholds: { path: 'docs/thresholds.md', digest: 'e'.repeat(64) },
-        capabilityInventory: { source: 'src/app/capabilities.ts', digest: 'f'.repeat(64) },
-        census: { digest: '0'.repeat(64) },
+        capabilityInventory: { source: 'src/app/capabilities.ts', path: 'evidence/capabilities.txt' },
         environment: [],
         tasks: [{ id: suite.task, gates: [suite.id] }],
         suites: [suite],
@@ -170,6 +171,7 @@ function workspace(): { root: string; io: ClosureIo } {
     write(root, TYPE_ONLY_SUBJECT, 'export type Shape = { kind: string };\n');
     write(root, UNRELATED, 'export const UNRELATED = 1;\n');
     write(root, DECLARED_READ, "export const CHANNELS = ['open'];\n");
+    write(root, EVIDENCE_CAPABILITY_INVENTORY_PATH, 'operation command track.add 1 available\n');
     write(
         root,
         SPEC,
@@ -202,12 +204,12 @@ function workspace(): { root: string; io: ClosureIo } {
 async function recordedRun(root: string, io: ClosureIo, suite: EvidenceSuite = SUITE): Promise<EvidenceRecord> {
     const closure = (await readLiveClosures(root, [suite], io)).get(suite.id) ?? null;
     return {
-        schemaVersion: 1,
+        schemaVersion: 2,
         suite: suite.id,
         task: suite.task,
         command: suite.command,
         integratedCommit: HEAD,
-        capabilityInventoryDigest: manifestOf(suite).capabilityInventory.digest,
+        capabilityInventoryDigest: INVENTORY_DIGEST,
         fixtures: suite.fixtures,
         environment: [],
         closure,
@@ -224,7 +226,12 @@ async function releaseBlockers(
     record: EvidenceRecord,
     suite: EvidenceSuite = SUITE
 ): Promise<readonly string[]> {
-    const release: ReleaseState = { head: HEAD, environment: [], closures: await readLiveClosures(root, [suite], io) };
+    const release: ReleaseState = {
+        head: HEAD,
+        capabilityInventory: INVENTORY_DIGEST,
+        environment: [],
+        closures: await readLiveClosures(root, [suite], io),
+    };
     return evaluateRelease(manifestOf(suite), [record], release).blockers;
 }
 
@@ -242,7 +249,7 @@ function gateWorkspace(): { root: string; io: ClosureIo; manifestPath: string } 
     for (const spec of ENGINE_GATE.specs) {
         write(root, spec, 'export const audioGraph = 1;\n');
     }
-    write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(buildEvidenceManifest(root, APP_DIGESTS), null, 4)}\n`);
+    write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(buildEvidenceManifest(root), null, 4)}\n`);
     execFileSync('git', ['add', '.'], { cwd: root });
     execFileSync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', 'gate'], { cwd: root });
     return { root, io, manifestPath: join(root, EVIDENCE_MANIFEST_PATH) };

@@ -87,7 +87,7 @@ describe('agent release thresholds document', () => {
     it('declares the schema version the corpora and the scorer are written against', () => {
         expect(document).toContain('Schema version 3.');
         expect(document).toContain('Schema version 2 carries, per corpus file:');
-        expect(document).toContain('Schema version 1 carries:');
+        expect(document).toContain('Schema version 2 carries:');
     });
 
     it('names both version-2 execute floors it supersedes', () => {

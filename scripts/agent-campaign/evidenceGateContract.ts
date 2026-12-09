@@ -127,8 +127,9 @@ export const EVIDENCE_SUITE_CLOSURE_READS: Readonly<Record<string, readonly stri
     'AC-051': ['src/modules/AgentAdapters'],
     // webviewSecurity.spec.ts reads index.html; both specs scan production sources in src/ and electron/.
     'AC-057': ['index.html', 'src', 'electron'],
-    // agentCampaignBaseline.spec.ts reads the build configuration and the desktop channel list.
-    'AC-060': ['vite.config.ts', 'electron/channels.ts'],
+    // agentCampaignBaseline.spec.ts reads the build configuration, the desktop channel list and the
+    // capability inventory it freezes.
+    'AC-060': ['vite.config.ts', 'electron/channels.ts', 'evidence/agent-campaign/capability-inventory.txt'],
 };
 
 /**
