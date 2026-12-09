@@ -196,6 +196,120 @@ describe('IOSection', () => {
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
+    it('disconnects only the selected receiving Bus through the reversible action', async () => {
+        const { bus } = seedAuxReturnTracks();
+        const route = {
+            busId: bus.id,
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            pluginId: 'clap-harness',
+            direction: 'output',
+            portId: 12,
+        } as const;
+        restoreClapAuxReturnFromProject(route);
+        vi.mocked(listClapAuxOutputs).mockResolvedValue({ outputs: [], reason: null });
+
+        const { unmount } = render(<IOSection track={makeBus({ id: 'other-bus', name: 'Other' })} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Other input routing' }), { key: 'Enter' });
+        expect(await screen.findByRole('menuitem', { name: 'Default' })).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.queryByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeNull();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        unmount();
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+        const disconnect = await screen.findByRole('menuitem', { name: 'Disconnect CLAP return' });
+        await act(async () => fireEvent.keyDown(disconnect, { key: 'Enter' }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setClapAuxReturn',
+            payload: { route: null, expectedRoute: route },
+        });
+    });
+
+    it('shows the stopped-only reason without querying instruments when opening the menu during playback', () => {
+        const { bus } = seedAuxReturnTracks();
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+
+        expect(screen.getByRole('menuitem', { name: 'Stop playback to change the Bus input.' })).toHaveAttribute(
+            'aria-disabled',
+            'true'
+        );
+        expect(listClapAuxOutputs).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { name: 'playback starts', reason: 'Stop playback to change the Bus input.' },
+        { name: 'the receiving Bus is removed', reason: 'The receiving Bus is unavailable.' },
+    ])('refuses a selection if $name during the live output recheck', async ({ name, reason }) => {
+        const { bus } = seedAuxReturnTracks();
+        const live = { outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57' }], reason: null };
+        const recheck = Promise.withResolvers<Awaited<ReturnType<typeof listClapAuxOutputs>>>();
+        vi.mocked(listClapAuxOutputs).mockResolvedValueOnce(live).mockReturnValueOnce(recheck.promise);
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A' }));
+        expect(listClapAuxOutputs).toHaveBeenNthCalledWith(2, 'loaded');
+
+        act(() => {
+            if (name === 'playback starts') {
+                transportStore.set({ ...defaultTransportState, isPlaying: true });
+            } else {
+                trackStore.update((state) => ({
+                    tracks: state?.tracks.filter((track) => track.id !== bus.id) ?? [],
+                    selectedTrackId: null,
+                    ghostClips: [],
+                }));
+            }
+        });
+        await act(async () => recheck.resolve(live));
+
+        expect(await screen.findByRole('status')).toHaveTextContent(reason);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { reason: null, label: 'No loaded CLAP auxiliary outputs' },
+        { reason: 'The loaded plug-in changed.', label: 'Keys / Harness · The loaded plug-in changed.' },
+    ])('offers a disabled menu entry reading $label', async ({ reason, label }) => {
+        const { bus } = seedAuxReturnTracks();
+        vi.mocked(listClapAuxOutputs).mockResolvedValue({ outputs: [], reason });
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+
+        expect(await screen.findByRole('menuitem', { name: label })).toHaveAttribute('aria-disabled', 'true');
+        expect(listClapAuxOutputs).toHaveBeenCalledExactlyOnceWith('loaded');
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('keeps the Bus input and displays the command refusal after selection', async () => {
+        const { bus } = seedAuxReturnTracks();
+        vi.mocked(listClapAuxOutputs).mockResolvedValue({
+            outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57' }],
+            reason: null,
+        });
+        vi.mocked(executeUserAppAction).mockRejectedValueOnce(
+            new Error('This auxiliary return would create a routing cycle.')
+        );
+
+        render(<IOSection track={bus} />);
+        const input = screen.getByRole('button', { name: 'Bus input routing' });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A' }));
+
+        expect(await screen.findByRole('status')).toHaveTextContent(
+            'This auxiliary return would create a routing cycle.'
+        );
+        expect(input).toHaveTextContent('Default');
+        expect(executeUserAppAction).toHaveBeenCalledOnce();
+    });
+
     it('shows "MIDI In" for a midi track and "Default" for an audio track', () => {
         const { rerender } = render(<IOSection track={{ ...baseTrack, kind: 'midi' }} />);
         expect(screen.getByText('MIDI In')).toBeInTheDocument();
