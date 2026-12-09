@@ -2,6 +2,7 @@ import { expect, test } from './e2eTest';
 import {
     FIXTURE_INPUT_LATENCY_SECONDS,
     openLoopStationWithStereoInput,
+    type FixtureMarker,
     type MarkerInputWindow,
 } from './loopStationAudioFixture';
 import {
@@ -870,6 +871,43 @@ async function archiveTerminalBase(page: Page, base: Launch): Promise<void> {
     }, base);
 }
 
+async function readCancelledInputMarker(page: Page, marker: FixtureMarker & { throughFrame: number }) {
+    return page.evaluate(({ frame, left, right, throughFrame }) => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        const probe = witness?.captures[2];
+        const capture = probe?.readFrames();
+        const tap = witness?.shared;
+        if (!witness || !probe || !capture || !tap || probe.node.channelCount !== 2 || capture.count % 2 !== 0) {
+            throw new Error('Missing the cancelled recorder’s stable stereo publication');
+        }
+        const { pcm, stamps } = tap;
+        const capacity = stamps.length - 1;
+        const frontier = witness.outputFrames();
+        const captureEnd = capture.frame + capture.count / 2;
+        const from = Math.max(frame, capture.frame, frontier - capacity);
+        const until = Math.min(throughFrame, captureEnd, frontier);
+        for (let sampleFrame = from; sampleFrame < until; sampleFrame++) {
+            const index = sampleFrame % capacity;
+            const stamp = Atomics.load(stamps, index + 1);
+            if (stamp !== sampleFrame + 1) {
+                continue;
+            }
+            const inletLeft = pcm[index * 6 + 2];
+            const inletRight = pcm[index * 6 + 3];
+            if (
+                Math.abs(inletLeft - left) < 0.02 &&
+                Math.abs(inletRight - right) < 0.02 &&
+                Atomics.load(stamps, index + 1) === stamp
+            ) {
+                return { sourceFrame: frame, sampleFrame, stamp, capture, captureEnd, frontier, inletLeft, inletRight };
+            }
+        }
+        throw new Error(
+            `Cancelled stereo marker ${left}/${right} was absent from stamped recorder input in admitted frames [${from}, ${until})`
+        );
+    }, marker);
+}
+
 test('commits two complete stereo overdubs with feedback and preserves the mix after a cancelled capture', async ({
     page,
 }, testInfo) => {
@@ -964,17 +1002,21 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     await expect
         .poll(() => page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[2]?.readFrames()))
         .toBeTruthy();
-    const cancelMarker = await page.evaluate(() => {
-        const witness = (window as WitnessWindow).__firstPassWitness;
-        const input = (window as MarkerInputWindow).__loopStationMarkerInput;
-        if (!witness || !input) {
-            throw new Error('Missing cancellation input fixture');
-        }
-        const frame = witness.outputFrames() + Math.round(0.25 * witness.rate);
-        input.schedule([{ frame, left: 0.7, right: 0.55 }]);
-        return frame + Math.round(0.2 * witness.rate);
-    });
-    await waitForWitnessFrame(page, cancelMarker);
+    const cancelMarker = await page.evaluate(
+        (stereo) => {
+            const witness = (window as WitnessWindow).__firstPassWitness;
+            const input = (window as MarkerInputWindow).__loopStationMarkerInput;
+            if (!witness || !input) {
+                throw new Error('Missing cancellation input fixture');
+            }
+            const frame = witness.outputFrames() + Math.round(0.25 * witness.rate);
+            input.schedule([{ frame, ...stereo }]);
+            return { frame, ...stereo, throughFrame: frame + Math.round(0.2 * witness.rate) };
+        },
+        { left: 0.7, right: -0.55 }
+    );
+    await waitForWitnessFrame(page, cancelMarker.throughFrame);
+    const cancelledInput = await readCancelledInputMarker(page, cancelMarker);
     await cancel.click();
     await expect(region.getByText('2L', { exact: true })).toBeVisible();
     await expect(region.getByText('Stop', { exact: true })).toBeVisible();
@@ -1086,7 +1128,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     );
 
     await testInfo.attach('measured-loop-overdub-frames', {
-        body: JSON.stringify({ base, mixed, replay, program, result }, null, 2),
+        body: JSON.stringify({ base, mixed, replay, program, cancelledInput, result }, null, 2),
         contentType: 'application/json',
     });
     expect(result.inputEnd).toBeGreaterThan(result.fullEnd);
