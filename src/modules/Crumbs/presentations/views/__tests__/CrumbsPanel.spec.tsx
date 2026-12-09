@@ -191,7 +191,7 @@ describe('CrumbsPanel', () => {
 
         expect(screen.getByText('Sample')).toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Status' })).toContainElement(screen.getByRole('status'));
-        expect(screen.getByRole('region', { name: 'Controls', exact: true })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Controls' })).toBeInTheDocument();
         expect(screen.getByText('Waveform')).toBeInTheDocument();
     });
 
@@ -510,7 +510,7 @@ describe('CrumbsPanel', () => {
         const cards = container.querySelectorAll('.crumbs-window.shrink-0');
         expect(cards.length).toBeGreaterThanOrEqual(4);
         for (const title of ['Sample', 'Pad bay', 'Waveform', 'Controls']) {
-            const section = screen.getByRole('region', { name: title, exact: true });
+            const section = screen.getByRole('region', { name: title });
             expect(section).toHaveClass('shrink-0', 'crumbs-window');
         }
     });
