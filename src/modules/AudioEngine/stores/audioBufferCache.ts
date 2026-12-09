@@ -10,6 +10,7 @@ import {
     AUDIO_BUFFER_DATABASE_VERSION as DB_VERSION,
     AUDIO_BUFFER_METADATA_STORE as META_STORE_NAME,
     AUDIO_BUFFER_PCM_STORE as STORE_NAME,
+    STORED_PCM_RANGE_BYTES,
 } from '../models/AudioBufferStorageSchema';
 import {
     CHECKPOINT_AUDIO_VERSION_META_STORE_NAME,
@@ -18,8 +19,10 @@ import {
     readCheckpointAudioRetention,
     readCheckpointAudioVersionKey,
 } from '../models/CheckpointAudioRetention';
+import { type BlobAudioPcm, type StoredAudioPcm } from '../models/SerializedAudioBuffer';
 import {
     isValidPreparedSerializedAudioBuffer,
+    isValidStoredAudioPcm,
     readDurableAudioBufferRevision,
     readPersistentPcmRevision,
     readPreparedOwner,
@@ -27,6 +30,7 @@ import {
     type PreparedAudioBufferMetadata,
     type PreparedSerializedAudioBuffer,
 } from '../transformers/audioBufferPersistenceIdentity';
+import { decodeStoredAudioPcm } from '../transformers/decodeStoredAudioPcm';
 
 import { isAudioBufferHeld } from './audioBufferResidencyHolds';
 import {
@@ -45,7 +49,7 @@ import {
  * This shape exists for the explicit, user-initiated `.sourdaw` export and the
  * import that reads one back. No live persistence path produces it: the save
  * snapshot references buffers by id and the PCM itself lives in this module's
- * IndexedDB store as raw `Float32Array` (ADR 0013 decision 2). */
+ * IndexedDB store as binary PCM, in legacy typed arrays or immutable channel Blobs. */
 export type ExportedAudioBuffer = {
     sampleRate: number;
     numberOfChannels: number;
@@ -69,6 +73,25 @@ async function float32ToBase64(arr: Float32Array): Promise<string> {
         }
     }
     return btoa(binary);
+}
+
+/** Base64 pieces join without intermediate padding when non-final ranges end on 3-byte boundaries. */
+async function blobPcmToBase64(blob: Blob): Promise<string> {
+    const rangeBytes = STORED_PCM_RANGE_BYTES - (STORED_PCM_RANGE_BYTES % 3);
+    const encoded: string[] = [];
+    for (let start = 0; start < blob.size; start += rangeBytes) {
+        const end = Math.min(start + rangeBytes, blob.size);
+        const bytes = new Uint8Array(await blob.slice(start, end).arrayBuffer());
+        if (bytes.length !== end - start) {
+            throw new Error('Stored PCM range has an unexpected length');
+        }
+        let binary = '';
+        for (let offset = 0; offset < bytes.length; offset += 8192) {
+            binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+        }
+        encoded.push(btoa(binary));
+    }
+    return encoded.join('');
 }
 
 function base64ToFloat32(b64: string): Float32Array {
@@ -477,12 +500,29 @@ type PersistentPcmIdentity =
 
 type CachedAudioPersistenceSettlement = { status: 'committed'; persistenceRevision: string } | { status: 'failed' };
 
-type OrdinaryStoredBuffer = Omit<SerializedBuffer, 'lastAccessed' | 'sizeInBytes'> & {
-    lastAccessed?: number;
-    sizeInBytes?: number;
+type FolderDurabilitySource = {
+    readChannel: (
+        channel: number,
+        isCurrent: () => boolean,
+        write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
+    ) => Promise<void>;
 };
 
+type FolderPcmSource = {
+    data: FolderDurabilitySource;
+    channelBytes: number;
+    numberOfChannels: number;
+    sampleRate: number;
+    shouldContinue?: () => boolean;
+    signal?: AbortSignal;
+};
+
+type OrdinaryStoredBuffer =
+    | (Omit<SerializedBuffer, 'lastAccessed' | 'sizeInBytes'> & { lastAccessed?: number; sizeInBytes?: number })
+    | (BlobAudioPcm & { lastAccessed: number });
+
 type CachedAudioDurabilitySource = {
+    folderPcm?: FolderPcmSource;
     attempt: Promise<boolean> | undefined;
     data: SerializedBuffer | undefined;
     dataFactory: (() => SerializedBuffer) | undefined;
@@ -497,7 +537,7 @@ type CachedAudioDurabilitySource = {
 type RetainedCachedAudioDurabilitySource = Readonly<
     Pick<
         CachedAudioDurabilitySource,
-        'data' | 'dataFactory' | 'freezeProjectId' | 'identity' | 'persistence' | 'status'
+        'data' | 'dataFactory' | 'folderPcm' | 'freezeProjectId' | 'identity' | 'persistence' | 'status'
     >
 >;
 
@@ -531,11 +571,15 @@ const activePreparedAudioStorageTicketsById = new Map<string, Set<PreparedAudioS
 
 function recordAudioStorageIntent(ids: readonly string[]): void {
     for (const id of new Set(ids)) {
+        abortFolderPcmCommit(id);
         audioStorageIntentRevisionById.set(id, ++nextAudioStorageIntentRevision);
     }
 }
 
 function recordProjectAudioStorageTransitionIntent(): void {
+    for (const id of folderPcmCommitById.keys()) {
+        abortFolderPcmCommit(id);
+    }
     globalAudioStorageIntentRevision += 1;
 }
 
@@ -673,6 +717,22 @@ let nextImportCandidateId = 0;
 let activeImportCandidateId = 0;
 let committedImportCandidateId = 0;
 const importPersistenceTransactions = new Map<number, IDBTransaction>();
+const folderPcmCommitById = new Map<string, IDBTransaction>();
+
+function abortFolderPcmCommit(id: string): void {
+    const transaction = folderPcmCommitById.get(id);
+    if (transaction) {
+        abortAudioWrite(transaction);
+    }
+}
+
+function abortAudioWrite(transaction: IDBTransaction): void {
+    try {
+        transaction.abort();
+    } catch {
+        // IndexedDB already settled the transaction.
+    }
+}
 
 function cancelPendingImportCandidate(): void {
     activeImportCandidateId = ++nextImportCandidateId;
@@ -698,9 +758,306 @@ function cancelAllImportCandidates(): void {
 }
 
 function claimPersistenceGeneration(id: string): number {
+    abortFolderPcmCommit(id);
     const generation = ++nextPersistenceGeneration;
     persistenceGenerationById.set(id, generation);
     return generation;
+}
+
+const FOLDER_PCM_STAGE_KEY = 'folder-pcm-stage-v1';
+
+type FolderPcmStageKey = [typeof FOLDER_PCM_STAGE_KEY, string, number, number];
+type ImportedDurabilityEntry = { id: string; source: CachedAudioDurabilitySource };
+type ImportedPcmRow = {
+    id: string;
+    data: StoredAudioPcm & { lastAccessed: number };
+    metadata: BufferMeta;
+};
+
+let folderPcmPersistenceTail = Promise.resolve();
+
+async function withFolderPcmPersistenceTurn(operation: () => Promise<boolean>): Promise<boolean> {
+    const previous = folderPcmPersistenceTail;
+    const turn = Promise.withResolvers<void>();
+    folderPcmPersistenceTail = turn.promise;
+    try {
+        await previous;
+        return await operation();
+    } finally {
+        turn.resolve();
+    }
+}
+
+function isFolderPcmStageKey(key: IDBValidKey): key is FolderPcmStageKey {
+    return Array.isArray(key) && key.length === 4 && key[0] === FOLDER_PCM_STAGE_KEY;
+}
+
+async function writeFolderPcmRange(database: IDBDatabase, key: FolderPcmStageKey, bytes: Uint8Array<ArrayBuffer>) {
+    const transaction = database.transaction(STORE_NAME, 'readwrite');
+    const settlement = awaitTransaction(transaction);
+    try {
+        transaction.objectStore(STORE_NAME).put(new Blob([bytes]), key);
+    } catch (error) {
+        abortAudioWrite(transaction);
+        await settlement.catch(() => undefined);
+        throw error;
+    }
+    await settlement;
+}
+
+async function stageFolderPcm(
+    database: IDBDatabase,
+    folderPcm: FolderPcmSource,
+    stageKeys: FolderPcmStageKey[],
+    requireCurrent: () => void,
+    isCurrent: () => boolean
+): Promise<BlobAudioPcm> {
+    const attemptId = crypto.randomUUID();
+    const channelBlobs: Blob[] = [];
+    for (let channel = 0; channel < folderPcm.numberOfChannels; channel++) {
+        let writtenBytes = 0;
+        let inFlight: Promise<void> | undefined;
+        const keys: FolderPcmStageKey[] = [];
+        requireCurrent();
+        try {
+            await folderPcm.data.readChannel(channel, isCurrent, async (bytes) => {
+                requireCurrent();
+                if (
+                    inFlight ||
+                    bytes.byteLength === 0 ||
+                    bytes.byteLength > STORED_PCM_RANGE_BYTES ||
+                    bytes.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0 ||
+                    writtenBytes + bytes.byteLength > folderPcm.channelBytes
+                ) {
+                    throw new Error('Invalid authenticated project PCM range');
+                }
+                const key: FolderPcmStageKey = [FOLDER_PCM_STAGE_KEY, attemptId, channel, keys.length];
+                keys.push(key);
+                stageKeys.push(key);
+                inFlight = writeFolderPcmRange(database, key, bytes);
+                try {
+                    await inFlight;
+                    requireCurrent();
+                    writtenBytes += bytes.byteLength;
+                } finally {
+                    inFlight = undefined;
+                }
+            });
+        } finally {
+            // A reader that fails during its sink must let the exact staged write settle
+            // before this attempt removes its keys.
+            await inFlight?.catch(() => undefined);
+        }
+        requireCurrent();
+        if (writtenBytes !== folderPcm.channelBytes) {
+            throw new Error('Authenticated project PCM length changed');
+        }
+
+        const transaction = database.transaction(STORE_NAME, 'readonly');
+        const store = transaction.objectStore(STORE_NAME);
+        const settlement = awaitTransaction(transaction);
+        const read = Promise.all(keys.map((key) => awaitRequest(store.get(key) as IDBRequest<unknown>)));
+        const [parts] = await Promise.all([read, settlement]);
+        requireCurrent();
+        if (!parts.every((part) => part instanceof Blob)) {
+            throw new Error('Staged project PCM range is unavailable');
+        }
+        // Compose IndexedDB Blob handles without materializing any channel in a typed array.
+        const blob = new Blob(parts);
+        if (blob.size !== writtenBytes) {
+            throw new Error('Staged project PCM length changed');
+        }
+        channelBlobs.push(blob);
+    }
+    return {
+        format: 'blob-pcm-v1',
+        sampleRate: folderPcm.sampleRate,
+        numberOfChannels: folderPcm.numberOfChannels,
+        channelBlobs,
+        sizeInBytes: folderPcm.channelBytes * folderPcm.numberOfChannels,
+    };
+}
+
+async function discardFolderPcmStaging(database: IDBDatabase, keys: readonly FolderPcmStageKey[]): Promise<void> {
+    const transaction = database.transaction(STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    const settlement = awaitTransaction(transaction);
+    try {
+        for (const key of keys) {
+            store.delete(key);
+        }
+    } catch (error) {
+        abortAudioWrite(transaction);
+        await settlement.catch(() => undefined);
+        throw error;
+    }
+    await settlement;
+}
+
+async function commitImportedPcmRows({
+    database,
+    entries,
+    rows,
+    stageKeys,
+    isCurrent,
+    candidateId,
+}: {
+    database: IDBDatabase;
+    entries: readonly ImportedDurabilityEntry[];
+    rows: readonly ImportedPcmRow[];
+    stageKeys: readonly FolderPcmStageKey[];
+    isCurrent: () => boolean;
+    candidateId?: number;
+}): Promise<void> {
+    const transaction = database.transaction([STORE_NAME, META_STORE_NAME], 'readwrite');
+    const settlement = awaitTransaction(transaction);
+    const store = transaction.objectStore(STORE_NAME);
+    const metadata = transaction.objectStore(META_STORE_NAME);
+    const hasFolderPcm = stageKeys.length !== 0;
+    const revoke = () => abortAudioWrite(transaction);
+    const check = () => {
+        if (!isCurrent()) {
+            revoke();
+        }
+    };
+    const signals = new Set<AbortSignal>();
+    if (candidateId !== undefined) {
+        importPersistenceTransactions.set(candidateId, transaction);
+    }
+    if (hasFolderPcm) {
+        for (const { id, source } of entries) {
+            folderPcmCommitById.set(id, transaction);
+            if (source.folderPcm?.signal) {
+                signals.add(source.folderPcm.signal);
+            }
+        }
+        for (const signal of signals) {
+            signal.addEventListener('abort', revoke, { once: true });
+        }
+    }
+
+    try {
+        if (!isCurrent()) {
+            throw new Error('Project audio persistence was superseded');
+        }
+        for (const row of rows) {
+            const pcmPut = store.put(row.data, row.id);
+            const metadataPut = metadata.put(row.metadata, row.id);
+            if (hasFolderPcm) {
+                pcmPut.onsuccess = check;
+                metadataPut.onsuccess = check;
+            }
+        }
+        for (const key of stageKeys) {
+            store.delete(key).onsuccess = check;
+        }
+        await settlement;
+    } catch (error) {
+        revoke();
+        await settlement.catch(() => undefined);
+        throw error;
+    } finally {
+        for (const signal of signals) {
+            signal.removeEventListener('abort', revoke);
+        }
+        for (const { id } of entries) {
+            if (folderPcmCommitById.get(id) === transaction) {
+                folderPcmCommitById.delete(id);
+            }
+        }
+        if (candidateId !== undefined && importPersistenceTransactions.get(candidateId) === transaction) {
+            importPersistenceTransactions.delete(candidateId);
+        }
+    }
+}
+
+function persistImportedAudioSources(
+    entries: readonly ImportedDurabilityEntry[],
+    isCurrentImport: () => boolean,
+    scope?: ProjectAudioStorageLockScope,
+    candidateId?: number
+): Promise<boolean> {
+    const hasFolderPcm = entries.some(({ source }) => source.folderPcm !== undefined);
+    const admission = captureAudioStorageWriteAdmission(entries.map(({ id }) => id));
+    const persist = async (): Promise<boolean> => {
+        const isOwnerCurrent = (): boolean =>
+            isCurrentImport() &&
+            (!hasFolderPcm || isAudioStorageWriteAdmissionCurrent(admission)) &&
+            entries.every(
+                ({ id, source }) =>
+                    durabilitySourceById.get(id) === source &&
+                    source.isAuthoritative() &&
+                    !source.folderPcm?.signal?.aborted &&
+                    source.folderPcm?.shouldContinue?.() !== false
+            );
+        if (!isOwnerCurrent()) {
+            return false;
+        }
+        const generations = new Map(entries.map(({ id }) => [id, claimPersistenceGeneration(id)] as const));
+        const isCurrent = (): boolean =>
+            isOwnerCurrent() &&
+            [...generations].every(([id, generation]) => persistenceGenerationById.get(id) === generation);
+        const requireCurrent = (): void => {
+            if (!isCurrent()) {
+                throw new Error('Project audio persistence was superseded');
+            }
+        };
+        const stageKeys: FolderPcmStageKey[] = [];
+        let database: IDBDatabase | undefined;
+        let committed = false;
+        try {
+            database = await openDb();
+            requireCurrent();
+            const rows: ImportedPcmRow[] = [];
+            for (const { id, source } of entries) {
+                const data = source.folderPcm
+                    ? {
+                          ...(await stageFolderPcm(database, source.folderPcm, stageKeys, requireCurrent, isCurrent)),
+                          lastAccessed: Date.now(),
+                      }
+                    : materializeCachedAudioDurabilitySource(source);
+                requireCurrent();
+                if (!data || source.identity.status !== 'candidate') {
+                    throw new Error('Imported audio source is unavailable');
+                }
+                const metadata: BufferMeta = {
+                    lastAccessed: data.lastAccessed,
+                    persistenceRevision: source.identity.revision,
+                    sizeInBytes: data.sizeInBytes,
+                };
+                if (source.freezeProjectId !== undefined) {
+                    metadata.freezeProjectId = source.freezeProjectId;
+                }
+                rows.push({ id, data, metadata });
+            }
+            await commitImportedPcmRows({ database, entries, rows, stageKeys, isCurrent, candidateId });
+            committed = true;
+            return isCurrent();
+        } catch {
+            return false;
+        } finally {
+            if (!committed && database && stageKeys.length !== 0) {
+                try {
+                    await discardFolderPcmStaging(database, stageKeys);
+                } catch (error) {
+                    logger.warn('[audioBufferCache] Could not discard staged folder PCM', { error });
+                }
+            }
+            for (const [id, generation] of generations) {
+                if (persistenceGenerationById.get(id) === generation) {
+                    persistenceGenerationById.delete(id);
+                }
+            }
+        }
+    };
+    // The shared Web Lock covers tabs. Nested callers can share a lock scope in
+    // this tab, so take a local turn as well and await each staged write before
+    // reading another range. At most one 256 KiB range and its Blob copy are
+    // held in user-space transfer. Previously staged ranges are IndexedDB Blob
+    // handles, and browser-internal storage and cloning are outside this bound.
+    return runAudioStorageWrite(scope, () => (hasFolderPcm ? withFolderPcmPersistenceTurn(persist) : persist())).catch(
+        () => false
+    );
 }
 
 function serializeBuffer(buffer: AudioBuffer): SerializedBuffer {
@@ -743,15 +1100,17 @@ function recordCachedAudioDurabilitySource(
 
 function recordLazyCachedAudioDurabilitySource(
     id: string,
-    dataFactory: () => SerializedBuffer,
+    dataFactory: (() => SerializedBuffer) | undefined,
     freezeProjectId: number | undefined,
-    isAuthoritative: () => boolean
+    isAuthoritative: () => boolean,
+    folderPcm?: FolderPcmSource
 ): CachedAudioDurabilitySource {
     recordAudioStorageIntent([id]);
     const source: CachedAudioDurabilitySource = {
         attempt: undefined,
         data: undefined,
         dataFactory,
+        ...(folderPcm === undefined ? {} : { folderPcm }),
         freezeProjectId,
         identity: { status: 'candidate', revision: crypto.randomUUID() },
         isAuthoritative,
@@ -789,6 +1148,7 @@ function rebindCachedAudioDurabilitySourceForRemoval(id: string): CachedAudioDur
               attempt: undefined,
               data: existing.data,
               dataFactory: existing.dataFactory,
+              ...(existing.folderPcm === undefined ? {} : { folderPcm: existing.folderPcm }),
               freezeProjectId: existing.freezeProjectId,
               identity: existing.identity,
               isAuthoritative: existing.isAuthoritative,
@@ -973,6 +1333,7 @@ function trackCachedAudioDurabilityAttempt(
             source.status = 'durable';
             source.data = undefined;
             source.dataFactory = undefined;
+            delete source.folderPcm;
             source.attempt = undefined;
             return true;
         }
@@ -991,6 +1352,20 @@ function startCachedAudioDurabilityAttempt(
 ): Promise<boolean> {
     if (durabilitySourceById.get(id) !== source || !source.isAuthoritative()) {
         return Promise.resolve(false);
+    }
+    if (source.folderPcm) {
+        const revision = source.identity.status === 'candidate' ? source.identity.revision : undefined;
+        if (revision === undefined) {
+            return Promise.resolve(false);
+        }
+        return trackCachedAudioDurabilityAttempt(
+            id,
+            source,
+            persistImportedAudioSources([{ id, source }], source.isAuthoritative, scope).then(
+                (committed): CachedAudioPersistenceSettlement =>
+                    committed ? { status: 'committed', persistenceRevision: revision } : { status: 'failed' }
+            )
+        );
     }
     let data: SerializedBuffer | undefined;
     try {
@@ -1025,6 +1400,7 @@ function captureRetainedCachedAudioDurabilitySources(
         retainedSources.set(id, {
             data: source.data,
             dataFactory: source.dataFactory,
+            ...(source.folderPcm === undefined ? {} : { folderPcm: source.folderPcm }),
             freezeProjectId: source.freezeProjectId,
             identity: source.identity,
             persistence: source.persistence,
@@ -1042,6 +1418,7 @@ function restoreRetainedCachedAudioDurabilitySources(
             attempt: undefined,
             data: retained.data,
             dataFactory: retained.dataFactory,
+            ...(retained.folderPcm === undefined ? {} : { folderPcm: retained.folderPcm }),
             freezeProjectId: retained.freezeProjectId,
             identity: retained.identity,
             isAuthoritative: () => true,
@@ -1074,6 +1451,17 @@ function createRuntimeBuffer(data: SerializedBuffer): AudioBuffer {
     return buffer;
 }
 
+function constructStoredRuntimeBuffer(data: StoredAudioPcm): Promise<AudioBuffer | null> {
+    return decodeStoredAudioPcm(
+        data,
+        (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate })
+    );
+}
+
+function hasMatchingStoredPcmMetadata(data: OrdinaryStoredBuffer, meta: unknown): boolean {
+    return 'channelData' in data || readDurableAudioBufferRevision(data, meta) !== null;
+}
+
 function isValidSerializedBuffer(data: unknown): data is SerializedBuffer {
     return isValidPreparedSerializedAudioBuffer(data);
 }
@@ -1083,10 +1471,16 @@ function isFloat32Array(value: unknown): value is Float32Array {
 }
 
 function readOrdinaryStoredBuffer(data: unknown): OrdinaryStoredBuffer | null {
+    if (isValidStoredAudioPcm(data)) {
+        return data;
+    }
     if (data === null || typeof data !== 'object' || Array.isArray(data)) {
         return null;
     }
     const candidate = data as Record<string, unknown>;
+    if ('format' in candidate || 'channelBlobs' in candidate) {
+        return null;
+    }
     const channelData = candidate.channelData;
     if (!Array.isArray(channelData) || !channelData.every(isFloat32Array)) {
         return null;
@@ -1172,10 +1566,9 @@ async function updateAccessTimeInIdb(id: string): Promise<void> {
     if (meta) {
         metaStore.put({ ...meta, lastAccessed: Date.now() } satisfies BufferMeta, id);
     } else {
-        const record = await awaitRequest(
-            tx.objectStore(STORE_NAME).get(id) as IDBRequest<SerializedBuffer | undefined>
-        );
-        if (record) {
+        const value = await awaitRequest(tx.objectStore(STORE_NAME).get(id) as IDBRequest<unknown>);
+        const record = readOrdinaryStoredBuffer(value);
+        if (record && 'channelData' in record) {
             metaStore.put(
                 { lastAccessed: Date.now(), sizeInBytes: recordSizeInBytes(record) } satisfies BufferMeta,
                 id
@@ -1193,7 +1586,9 @@ function recordSizeInBytes(record: OrdinaryStoredBuffer): number {
     if (typeof record.sizeInBytes === 'number' && Number.isFinite(record.sizeInBytes)) {
         return record.sizeInBytes;
     }
-    return record.channelData.reduce((total, channel) => total + channel.byteLength, 0);
+    return 'channelData' in record
+        ? record.channelData.reduce((total, channel) => total + channel.byteLength, 0)
+        : record.sizeInBytes;
 }
 
 /** How much PCM one `garbageCollectByAge` pass may read to migrate records that
@@ -1474,13 +1869,13 @@ async function prepareBuffersFromIdb({
     if (ids !== undefined) {
         recordAudioStorageIntent(ids);
     }
-    const staged: Array<{
+    type HydrationState = {
         admission: StoredPcmHydrationAdmission;
-        buffer: AudioBuffer;
         id: string;
         metadata: BufferMeta | undefined;
         persistenceRevision: string | null;
-    }> = [];
+    };
+    const staged: Array<HydrationState & { buffer: AudioBuffer }> = [];
     const temporaryCaptures = preparedAudioBufferLifecycle.captureTemporaryPublications(ids);
     const provisionalReservations = ids ? preparedAudioBufferLifecycle.beginProjectReservations(ids) : undefined;
     let candidateSettled = false;
@@ -1541,17 +1936,9 @@ async function prepareBuffersFromIdb({
         if (shouldContinue?.() === false) {
             return cancelAsNull();
         }
-        const tx = db.transaction([STORE_NAME, META_STORE_NAME], 'readonly');
-        const store = tx.objectStore(STORE_NAME);
-        const metaStore = tx.objectStore(META_STORE_NAME);
-        const keys: IDBValidKey[] =
-            ids !== undefined
-                ? ids
-                : await new Promise<IDBValidKey[]>((resolve, reject) => {
-                      const request = store.getAllKeys();
-                      request.onsuccess = () => resolve(request.result);
-                      request.onerror = () => reject(request.error ?? new Error('IDB request failed'));
-                  });
+        const transaction = db.transaction([STORE_NAME, META_STORE_NAME], 'readonly');
+        const keys = ids ?? (await awaitRequest(transaction.objectStore(STORE_NAME).getAllKeys()));
+        const pending: Array<HydrationState & ({ buffer: AudioBuffer } | { data: BlobAudioPcm })> = [];
 
         for (const key of keys) {
             if (shouldContinue?.() === false) {
@@ -1567,10 +1954,7 @@ async function prepareBuffersFromIdb({
             if (cache.has(id)) {
                 continue;
             }
-            const [data, meta] = await Promise.all([
-                awaitRequest(store.get(key) as IDBRequest<SerializedBuffer | undefined>),
-                awaitRequest(metaStore.get(key) as IDBRequest<BufferMeta | undefined>),
-            ]);
+            const [storedData, meta] = await readOrdinaryPcmAndMetadata(transaction, id);
             if (shouldContinue?.() === false) {
                 return cancelAsNull();
             }
@@ -1583,13 +1967,8 @@ async function prepareBuffersFromIdb({
                 excludedTemporaryIds.add(id);
                 continue;
             }
-            const length = data?.channelData[0]?.length ?? 0;
-            if (
-                !data ||
-                length === 0 ||
-                data.channelData.length !== data.numberOfChannels ||
-                data.channelData.some((channel) => channel.length !== length)
-            ) {
+            const data = readOrdinaryStoredBuffer(storedData);
+            if (data === null || !hasMatchingStoredPcmMetadata(data, meta)) {
                 continue;
             }
             const persistenceRevision = readPersistentPcmRevision(meta);
@@ -1609,11 +1988,31 @@ async function prepareBuffersFromIdb({
                     sourceStatus: source.status,
                 };
             }
-            const buffer = context.createBuffer(data.numberOfChannels, length, data.sampleRate);
-            for (let channel = 0; channel < data.numberOfChannels; channel++) {
-                buffer.getChannelData(channel).set(data.channelData[channel]!);
+            const state = { admission, id, metadata: meta, persistenceRevision };
+            if ('channelBlobs' in data) {
+                pending.push({ ...state, data });
+                continue;
             }
-            staged.push({ admission, id, buffer, metadata: meta, persistenceRevision });
+            const buffer = context.createBuffer(data.numberOfChannels, data.channelData[0]!.length, data.sampleRate);
+            for (const [channel, samples] of data.channelData.entries()) {
+                buffer.getChannelData(channel).set(samples);
+            }
+            pending.push({ ...state, buffer });
+        }
+
+        // The entire project comes from one readonly snapshot. Decode only after all
+        // requests are issued, because waiting for any Blob read makes IDB inactive.
+        for (const item of pending) {
+            if ('buffer' in item) {
+                staged.push(item);
+                continue;
+            }
+            const { data, ...state } = item;
+            const buffer = await decodeStoredAudioPcm(data, context.createBuffer.bind(context), shouldContinue);
+            if (buffer === null) {
+                return cancelAsNull();
+            }
+            staged.push({ ...state, buffer });
         }
     } catch {
         releaseReservations();
@@ -1676,23 +2075,38 @@ type StoredPcmRehydration = {
     source: CachedAudioDurabilitySource;
 };
 
+function readOrdinaryPcmAndMetadata(
+    transaction: IDBTransaction,
+    id: string
+): Promise<[unknown, BufferMeta | undefined]> {
+    return Promise.all([
+        awaitRequest(transaction.objectStore(STORE_NAME).get(id) as IDBRequest<unknown>),
+        awaitRequest(transaction.objectStore(META_STORE_NAME).get(id) as IDBRequest<BufferMeta | undefined>),
+    ]);
+}
+
 async function readStoredPcmRehydration(tx: IDBTransaction, id: string): Promise<StoredPcmRehydration | undefined> {
     const source = durabilitySourceById.get(id);
     if (source?.identity.status !== 'authenticated') {
         return undefined;
     }
-    const [data, meta] = await Promise.all([
-        awaitRequest(tx.objectStore(STORE_NAME).get(id) as IDBRequest<unknown>),
-        awaitRequest(tx.objectStore(META_STORE_NAME).get(id) as IDBRequest<BufferMeta | undefined>),
-    ]);
+    const [data, meta] = await readOrdinaryPcmAndMetadata(tx, id);
     if (preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(id, readPreparedOwner(meta))) {
         return undefined;
     }
-    if (!isValidSerializedBuffer(data) || readPersistentPcmRevision(meta) !== source.identity.revision) {
+    if (
+        !isValidStoredAudioPcm(data) ||
+        !hasMatchingStoredPcmMetadata(data, meta) ||
+        readPersistentPcmRevision(meta) !== source.identity.revision
+    ) {
+        return undefined;
+    }
+    const buffer = await constructStoredRuntimeBuffer(data);
+    if (buffer === null) {
         return undefined;
     }
     return {
-        buffer: createRuntimeBuffer(data),
+        buffer,
         freezeProjectId: meta?.freezeProjectId,
         id,
         metadataKnown: meta !== undefined,
@@ -1788,17 +2202,15 @@ function readWithoutStoredRecord(id: string, source: CachedAudioDurabilitySource
 }
 
 async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<UnpinnedStoredPcmRead> {
-    const [data, meta] = await Promise.all([
-        awaitRequest(tx.objectStore(STORE_NAME).get(id) as IDBRequest<unknown>),
-        awaitRequest(tx.objectStore(META_STORE_NAME).get(id) as IDBRequest<BufferMeta | undefined>),
-    ]);
+    const [data, meta] = await readOrdinaryPcmAndMetadata(tx, id);
     const source = durabilitySourceById.get(id);
     if (data === undefined && meta === undefined) {
         return readWithoutStoredRecord(id, source);
     }
     if (
         preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(id, readPreparedOwner(meta)) ||
-        !isValidSerializedBuffer(data)
+        !isValidStoredAudioPcm(data) ||
+        !hasMatchingStoredPcmMetadata(data, meta)
     ) {
         return { status: 'refused', id };
     }
@@ -1813,7 +2225,10 @@ async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<Un
     ) {
         return { status: 'refused', id };
     }
-    return { status: 'staged', buffer: createRuntimeBuffer(data), id, metadata: meta, persistenceRevision, source };
+    const buffer = await constructStoredRuntimeBuffer(data);
+    return buffer
+        ? { status: 'staged', buffer, id, metadata: meta, persistenceRevision, source }
+        : { status: 'refused', id };
 }
 
 /**
@@ -2030,7 +2445,7 @@ async function readDurableAudioBufferRevisions(
     const pairs = await Promise.all(
         ids.map((id) =>
             Promise.all([
-                awaitRequest(bufferStore.get(id) as IDBRequest<SerializedBuffer | undefined>),
+                awaitRequest(bufferStore.get(id) as IDBRequest<unknown>),
                 awaitRequest(metadataStore.get(id) as IDBRequest<BufferMeta | undefined>),
             ])
         )
@@ -2097,7 +2512,10 @@ async function ensureDurableAudioBuffersInScope(
         if (source.status === 'pending') {
             return source.attempt ? [{ id, attempt: source.attempt }] : [{ id, attempt: Promise.resolve(false) }];
         }
-        if ((source.status === 'failed' || source.status === 'unpersisted') && (source.data || source.dataFactory)) {
+        if (
+            (source.status === 'failed' || source.status === 'unpersisted') &&
+            (source.data || source.dataFactory || source.folderPcm)
+        ) {
             return [{ id, attempt: startCachedAudioDurabilityAttempt(id, source, scope) }];
         }
         return [];
@@ -2668,28 +3086,32 @@ export const audioBufferCache = {
         if (missingIds.length > 0) {
             try {
                 const db = await openDb();
-                const tx = db.transaction([STORE_NAME, META_STORE_NAME], 'readonly');
-                const store = tx.objectStore(STORE_NAME);
-                const metaStore = tx.objectStore(META_STORE_NAME);
                 for (const id of missingIds) {
-                    const [storedData, metadata] = await Promise.all([
-                        awaitRequest(store.get(id) as IDBRequest<unknown>),
-                        awaitRequest(metaStore.get(id) as IDBRequest<BufferMeta | undefined>),
-                    ]);
+                    const transaction = db.transaction([STORE_NAME, META_STORE_NAME], 'readonly');
+                    const [storedData, metadata] = await readOrdinaryPcmAndMetadata(transaction, id);
                     const data = readOrdinaryStoredBuffer(storedData);
                     const durableOwner = preparedAudioBufferLifecycle.readPreparedOwner(metadata);
                     if (
                         data === null ||
+                        !hasMatchingStoredPcmMetadata(data, metadata) ||
                         (metadata !== undefined && !isValidBufferMetadata(metadata, recordSizeInBytes(data))) ||
                         preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(id, durableOwner)
                     ) {
                         continue;
                     }
                     refreshAccessTime(id);
+                    const channelData: string[] = [];
+                    if ('channelBlobs' in data) {
+                        for (const blob of data.channelBlobs) {
+                            channelData.push(await blobPcmToBase64(blob));
+                        }
+                    } else {
+                        channelData.push(...(await Promise.all(data.channelData.map(float32ToBase64))));
+                    }
                     const exported: ExportedAudioBuffer = {
                         sampleRate: data.sampleRate,
                         numberOfChannels: data.numberOfChannels,
-                        channelData: await Promise.all(data.channelData.map(float32ToBase64)),
+                        channelData,
                     };
                     const freezeProjectId = metadata?.freezeProjectId ?? metadataById.get(id)?.freezeProjectId;
                     if (freezeProjectId !== undefined) {
@@ -2726,13 +3148,17 @@ export const audioBufferCache = {
     importBuffers({
         buffers,
         decodedBuffers,
+        decodedDurabilitySources,
         cacheIds,
+        signal,
         context,
         shouldContinue,
     }: {
         buffers: Record<string, ExportedAudioBuffer>;
         decodedBuffers?: Record<string, AudioBuffer>;
+        decodedDurabilitySources?: Record<string, FolderDurabilitySource>;
         cacheIds?: string[];
+        signal?: AbortSignal;
         context: BaseAudioContext;
         shouldContinue?: () => boolean;
     }): PreparedImportedAudioBuffers | null {
@@ -2745,13 +3171,13 @@ export const audioBufferCache = {
         // buffer the active arrangement does not reference is never decoded
         // before the persistence transaction needs it.
         type ImportEntry = {
-            durabilitySource?: CachedAudioDurabilitySource;
+            folderPcm?: FolderPcmSource;
             id: string;
             sampleRate: number;
             numberOfChannels: number;
             freezeProjectId?: number;
             resident: AudioBuffer | null;
-            readChannels: () => Float32Array[];
+            readChannels?: () => Float32Array[];
         };
         const entries: ImportEntry[] = [];
 
@@ -2780,17 +3206,33 @@ export const audioBufferCache = {
             if (buffer.numberOfChannels <= 0 || buffer.length <= 0) {
                 return null;
             }
-            const immutableChannels = Array.from(
-                { length: buffer.numberOfChannels },
-                (_, channel) => new Float32Array(buffer.getChannelData(channel))
-            );
-            entries.push({
+            const authenticatedSource =
+                decodedDurabilitySources && Object.hasOwn(decodedDurabilitySources, id)
+                    ? decodedDurabilitySources[id]
+                    : undefined;
+            const entry: ImportEntry = {
                 id,
                 sampleRate: buffer.sampleRate,
                 numberOfChannels: buffer.numberOfChannels,
                 resident: buffer,
-                readChannels: () => immutableChannels,
-            });
+            };
+            if (authenticatedSource) {
+                entry.folderPcm = {
+                    data: authenticatedSource,
+                    channelBytes: buffer.length * Float32Array.BYTES_PER_ELEMENT,
+                    numberOfChannels: buffer.numberOfChannels,
+                    sampleRate: buffer.sampleRate,
+                    shouldContinue,
+                    signal,
+                };
+            } else {
+                const immutableChannels = Array.from(
+                    { length: buffer.numberOfChannels },
+                    (_, channel) => new Float32Array(buffer.getChannelData(channel))
+                );
+                entry.readChannels = () => immutableChannels;
+            }
+            entries.push(entry);
         }
 
         if (shouldContinue?.() === false) {
@@ -2805,7 +3247,7 @@ export const audioBufferCache = {
                 staged.push({ id: entry.id, buffer: entry.resident });
                 continue;
             }
-            const channels = entry.readChannels();
+            const channels = entry.readChannels!();
             const buffer = context.createBuffer(entry.numberOfChannels, channels[0]!.length, entry.sampleRate);
             for (let channel = 0; channel < entry.numberOfChannels; channel++) {
                 buffer.getChannelData(channel).set(channels[channel]!);
@@ -2823,82 +3265,6 @@ export const audioBufferCache = {
             candidateId === activeImportCandidateId &&
             candidateId === committedImportCandidateId &&
             [...publishedSourceById].every(([id, source]) => durabilitySourceById.get(id) === source);
-        const persistImportBatch = (): Promise<boolean> => {
-            if (!isImportAuthorityCurrent()) {
-                return Promise.resolve(false);
-            }
-            const entriesToPersist = entries.filter((entry) => publishedSourceById.get(entry.id)?.status !== 'durable');
-            if (entriesToPersist.length === 0) {
-                return Promise.resolve(true);
-            }
-            return runAudioStorageWrite(undefined, async () => {
-                const generations = new Map<string, number>();
-                for (const { id } of entriesToPersist) {
-                    generations.set(id, claimPersistenceGeneration(id));
-                }
-                let transaction: IDBTransaction | null = null;
-                let transactionSettled = false;
-                try {
-                    const database = await openDb();
-                    if (
-                        !isImportAuthorityCurrent() ||
-                        [...generations].some(([id, generation]) => persistenceGenerationById.get(id) !== generation)
-                    ) {
-                        return false;
-                    }
-
-                    const activeTransaction = database.transaction([STORE_NAME, META_STORE_NAME], 'readwrite');
-                    transaction = activeTransaction;
-                    importPersistenceTransactions.set(candidateId, activeTransaction);
-                    const objectStore = activeTransaction.objectStore(STORE_NAME);
-                    const metaStore = activeTransaction.objectStore(META_STORE_NAME);
-                    for (const entry of entriesToPersist) {
-                        const source = entry.durabilitySource;
-                        const data = source ? materializeCachedAudioDurabilitySource(source) : undefined;
-                        if (!data || source?.identity.status !== 'candidate') {
-                            throw new Error('Imported audio source is unavailable');
-                        }
-                        objectStore.put(data, entry.id);
-                        const metadata: BufferMeta = {
-                            lastAccessed: data.lastAccessed,
-                            persistenceRevision: source.identity.revision,
-                            sizeInBytes: data.sizeInBytes,
-                        };
-                        if (entry.freezeProjectId !== undefined) {
-                            metadata.freezeProjectId = entry.freezeProjectId;
-                        }
-                        metaStore.put(metadata, entry.id);
-                    }
-                    try {
-                        await awaitTransaction(activeTransaction);
-                    } finally {
-                        transactionSettled = true;
-                    }
-                    return (
-                        isImportAuthorityCurrent() &&
-                        [...generations].every(([id, generation]) => persistenceGenerationById.get(id) === generation)
-                    );
-                } catch {
-                    if (transaction && !transactionSettled) {
-                        try {
-                            transaction.abort();
-                        } catch {
-                            // The transaction already settled before the failure was observed.
-                        }
-                    }
-                    return false;
-                } finally {
-                    for (const [id, generation] of generations) {
-                        if (persistenceGenerationById.get(id) === generation) {
-                            persistenceGenerationById.delete(id);
-                        }
-                    }
-                    if (transaction && importPersistenceTransactions.get(candidateId) === transaction) {
-                        importPersistenceTransactions.delete(candidateId);
-                    }
-                }
-            });
-        };
         return {
             persist: () => {
                 if (persisted) {
@@ -2931,7 +3297,12 @@ export const audioBufferCache = {
                     return persistenceAttempt;
                 }
                 const sourcesToPersist = sources.filter(([, source]) => source.status !== 'durable');
-                const batchPersistence = persistImportBatch();
+                const batchPersistence = persistImportedAudioSources(
+                    sourcesToPersist.map(([id, source]) => ({ id, source })),
+                    isImportAuthorityCurrent,
+                    undefined,
+                    candidateId
+                );
                 const sourceAttempts = sourcesToPersist.map(([id, source]) =>
                     trackCachedAudioDurabilityAttempt(
                         id,
@@ -2963,26 +3334,32 @@ export const audioBufferCache = {
                 published = true;
                 committedImportCandidateId = candidateId;
                 abortImportPersistenceExcept(candidateId);
-                for (const entry of entries) {
+                for (const { id, sampleRate, numberOfChannels, freezeProjectId, readChannels, folderPcm } of entries) {
                     const source = recordLazyCachedAudioDurabilitySource(
-                        entry.id,
-                        () => {
-                            const channelData = entry.readChannels();
-                            const sizeInBytes = channelData.reduce((total, channel) => total + channel.byteLength, 0);
-                            return {
-                                sampleRate: entry.sampleRate,
-                                numberOfChannels: entry.numberOfChannels,
-                                channelData,
-                                lastAccessed: Date.now(),
-                                sizeInBytes,
-                            };
-                        },
-                        entry.freezeProjectId,
-                        () => candidateId === committedImportCandidateId
+                        id,
+                        readChannels
+                            ? () => {
+                                  const channelData = readChannels();
+                                  const sizeInBytes = channelData.reduce(
+                                      (total, channel) => total + channel.byteLength,
+                                      0
+                                  );
+                                  return {
+                                      sampleRate,
+                                      numberOfChannels,
+                                      channelData,
+                                      lastAccessed: Date.now(),
+                                      sizeInBytes,
+                                  };
+                              }
+                            : undefined,
+                        freezeProjectId,
+                        () => candidateId === committedImportCandidateId,
+                        folderPcm
                     );
-                    entry.durabilitySource = source;
-                    publishedSourceById.set(entry.id, source);
+                    publishedSourceById.set(id, source);
                 }
+                entries.length = 0;
                 if (cacheIds) {
                     replacePinnedBufferIds(cacheIds);
                 }
@@ -2990,7 +3367,9 @@ export const audioBufferCache = {
                     clearWaveformCachesForId(id);
                     audioCacheSet(id, buffer, importedOwners.get(id), true);
                 }
-                return staged.length;
+                const publishedCount = staged.length;
+                staged.length = 0;
+                return publishedCount;
             },
         };
     },
@@ -3117,6 +3496,13 @@ export const audioBufferCache = {
                 ]);
                 requireCurrentAudioOwnership(durableOwnedIds, tx);
 
+                // The named storage lock excludes current staging in this and other tabs.
+                // Remaining private keys are from interrupted attempts and carry no authority.
+                for (const key of recordKeys) {
+                    if (isFolderPcmStageKey(key)) {
+                        store.delete(key);
+                    }
+                }
                 const migratedIds = new Set<IDBValidKey>(keys);
                 const collectedSources = new Map<string, CachedAudioDurabilitySource | undefined>();
                 let pendingDeletedCount = 0;
@@ -3180,9 +3566,10 @@ export const audioBufferCache = {
                     ) {
                         continue;
                     }
-                    const record = await awaitRequest(store.get(key) as IDBRequest<SerializedBuffer | undefined>);
+                    const value = await awaitRequest(store.get(key) as IDBRequest<unknown>);
                     requireCurrentAudioOwnership(durableOwnedIds, tx);
-                    if (!record) {
+                    const record = readOrdinaryStoredBuffer(value);
+                    if (!record || 'channelBlobs' in record) {
                         continue;
                     }
                     const sizeInBytes = recordSizeInBytes(record);

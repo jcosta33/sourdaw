@@ -16,7 +16,8 @@ export async function readProjectPcmChannel(
     file: ProjectFileSnapshot,
     entry: ProjectPcmFile,
     checkCurrent: () => void,
-    copy?: (frames: Float32Array<ArrayBuffer>, startFrame: number) => void
+    copy?: (frames: Float32Array<ArrayBuffer>, startFrame: number) => void,
+    boundedWrite?: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
 ): Promise<void> {
     function integrityError(): Error {
         return new Error(`Project file failed integrity verification: ${entry.path}`);
@@ -27,6 +28,9 @@ export async function readProjectPcmChannel(
         throw integrityError();
     }
     const slice = fileSize === undefined ? undefined : file.slice?.bind(file);
+    if (boundedWrite && !slice && entry.byteLength > PCM_WINDOW_BYTES) {
+        throw new Error(`Project PCM does not support bounded reads: ${entry.path}`);
+    }
     const windowBytes = slice ? PCM_WINDOW_BYTES : entry.byteLength;
 
     // Keep the turn until any pending Blob read has settled and its scratch
@@ -47,6 +51,10 @@ export async function readProjectPcmChannel(
             }
             digest.update(new Uint8Array(bytes));
             copy?.(new Float32Array(bytes), start / Float32Array.BYTES_PER_ELEMENT);
+            if (boundedWrite) {
+                await boundedWrite(new Uint8Array(bytes));
+                checkCurrent();
+            }
         }
         if (`sha256:${bytesToHex(digest.digest())}` !== entry.sha256) {
             throw integrityError();

@@ -45,6 +45,15 @@ export type ProjectDirectoryContent = ProjectDirectoryGeneration<Map<string, Sto
 type ReopenedPcm = {
     decoded: Map<string, AudioBuffer>;
     frozen: Map<string, StoredPcm & { freezeProjectId: number }>;
+    durabilitySources: Map<string, ProjectPcmDurabilitySource>;
+};
+
+export type ProjectPcmDurabilitySource = {
+    readChannel: (
+        channel: number,
+        isCurrent: () => boolean,
+        write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
+    ) => Promise<void>;
 };
 
 type CreateAudioBuffer = (channels: number, length: number, sampleRate: number) => AudioBuffer;
@@ -439,6 +448,32 @@ async function readRegularPcm(
     return buffer;
 }
 
+function createPcmDurabilitySource(
+    directory: ProjectDirectoryHandle,
+    entry: ProjectPcmBuffer
+): ProjectPcmDurabilitySource {
+    return {
+        async readChannel(index, isCurrent, write) {
+            const channel = entry.channels[index];
+            if (!channel) {
+                throw new Error(`Project PCM channel is unavailable: ${entry.bufferId}`);
+            }
+            function checkCurrent(): void {
+                if (!isCurrent()) {
+                    throw new Error('Project PCM durability was superseded');
+                }
+            }
+            checkCurrent();
+            const file = await openStoredFile(directory, channel, checkCurrent);
+            checkCurrent();
+            // The sink must stage these bytes provisionally until this full-channel
+            // digest succeeds. The reader holds its shared window turn across writes.
+            await readProjectPcmChannel(file, channel, checkCurrent, undefined, write);
+            checkCurrent();
+        },
+    };
+}
+
 /** Read and verify the committed generation, falling back to the previous valid manifest. */
 async function readDirectoryGeneration<Pcm>(
     directory: ProjectDirectoryHandle,
@@ -520,15 +555,17 @@ async function readProjectDirectoryForReopen(
         async (entries): Promise<ReopenedPcm> => {
             const decoded = new Map<string, AudioBuffer>();
             const frozen: ReopenedPcm['frozen'] = new Map();
+            const durabilitySources: ReopenedPcm['durabilitySources'] = new Map();
             for (const entry of entries) {
                 if (entry.freezeProjectId === undefined) {
                     decoded.set(entry.bufferId, await readRegularPcm(directory, entry, checkCurrent, createBuffer));
+                    durabilitySources.set(entry.bufferId, createPcmDurabilitySource(directory, entry));
                 } else {
                     const pcm = await readStoredPcm(directory, entry, checkCurrent);
                     frozen.set(entry.bufferId, { ...pcm, freezeProjectId: entry.freezeProjectId });
                 }
             }
-            return { decoded, frozen };
+            return { decoded, frozen, durabilitySources };
         },
         {
             checkCurrent,
