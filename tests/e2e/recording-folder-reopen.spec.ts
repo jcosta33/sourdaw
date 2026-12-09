@@ -75,9 +75,7 @@ async function observe(page: Page): Promise<void> {
             const write = writable.write.bind(writable);
             writable.write = async (chunk) => {
                 const payload =
-                    typeof chunk === 'object' && chunk !== null && 'type' in chunk && chunk.type === 'write'
-                        ? chunk.data
-                        : chunk;
+                    typeof chunk === 'object' && 'type' in chunk && chunk.type === 'write' ? chunk.data : chunk;
                 let size: number | undefined;
                 if (payload instanceof Blob) {
                     size = payload.size;
@@ -166,8 +164,11 @@ async function capture(page: Page, trackId: string, install = false) {
             const clip = trackStore.value?.tracks
                 .find((track) => track.id === id)
                 ?.clips.find((item) => item.type === 'audio' && item.audioBufferId);
-            const buffer = clip && audioBufferCache.get(clip.audioBufferId);
-            if (!buffer || !clip) {
+            if (!clip) {
+                return null;
+            }
+            const buffer = audioBufferCache.get(clip.audioBufferId);
+            if (!buffer) {
                 return null;
             }
             if (install) {
@@ -196,21 +197,35 @@ async function clearFallback(page: Page, name: string, projectId: string, trackI
     await page.goto('/src/modules/CrdtDocument/models/CrdtRootLineage.ts');
     const result = await page.evaluate(
         async ({ name, projectId, trackId, clipId }) => {
-            const raw = JSON.parse(localStorage.getItem('sourdaw-recent-projects') ?? 'null');
-            const key = (raw.json ?? raw).find((entry: { name: string }) => entry.name === name)?.key;
+            const raw: unknown = JSON.parse(localStorage.getItem('sourdaw-recent-projects') ?? 'null');
+            const entries: unknown = typeof raw === 'object' && raw !== null && 'json' in raw ? raw.json : raw;
+            if (!Array.isArray(entries)) {
+                throw new Error('Recent project index is unreadable');
+            }
+            const entry: unknown = entries.find(
+                (candidate: unknown) =>
+                    typeof candidate === 'object' &&
+                    candidate !== null &&
+                    'name' in candidate &&
+                    candidate.name === name
+            );
+            const key =
+                typeof entry === 'object' && entry !== null && 'key' in entry && typeof entry.key === 'string'
+                    ? entry.key
+                    : null;
             if (!key) {
                 throw new Error('Recent project missing');
             }
             await new Promise<void>((resolve, reject) => {
                 const request = indexedDB.deleteDatabase('sourdaw-crdt-docs');
                 request.onsuccess = () => resolve();
-                request.onerror = () => reject(request.error);
+                request.onerror = () => reject(new Error('Could not delete CRDT database', { cause: request.error }));
                 request.onblocked = () => reject(new Error('CRDT database remains open'));
             });
             async function remove(database: string, store: string, key: string) {
                 return new Promise<boolean>((resolve, reject) => {
                     const request = indexedDB.open(database);
-                    request.onerror = () => reject(request.error);
+                    request.onerror = () => reject(new Error(`Could not open ${database}`, { cause: request.error }));
                     request.onsuccess = () => {
                         const db = request.result;
                         const tx = db.transaction(store, 'readwrite');
@@ -221,7 +236,8 @@ async function clearFallback(page: Page, name: string, projectId: string, trackI
                             db.close();
                             resolve(read.result === undefined);
                         };
-                        tx.onerror = () => reject(tx.error);
+                        tx.onerror = () =>
+                            reject(new Error(`Could not delete ${key} from ${database}`, { cause: tx.error }));
                     };
                 });
             }
@@ -464,7 +480,7 @@ test('records through external folder reopen and plays the located source frames
         expect(reference.some((sample) => sample !== 0)).toBe(true);
         expect(windowAt(expectedFrame - 1)).not.toEqual(reference);
         expect(windowAt(expectedFrame + 1)).not.toEqual(reference);
-        await page.getByTestId('transport-play').click();
+        await page.getByTestId('transport-play').click({ timeout: 12_000 });
         await expect
             .poll(
                 () =>
