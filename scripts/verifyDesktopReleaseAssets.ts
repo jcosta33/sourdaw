@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, mkdtemp, open, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { devNull, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
@@ -10,14 +9,12 @@ import {
     MACOS_MINIMUM_SYSTEM_VERSION,
     type ElectronReleaseTarget,
 } from './electronRuntimeContract.ts';
+import { checkReleaseAssetLimit, hashChunks, readCandidateFile } from './desktopReleaseFile.ts';
 import { formatSemanticVersion, parseSemanticVersion } from './releaseVersion.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
-const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants;
-
 const MANIFEST = 'desktop-release-assets.json';
 const MAX_JSON_BYTES = 16 * 1024;
-const GITHUB_RELEASE_ASSET_LIMIT_BYTES = 2 * 1024 ** 3;
 const SOURCE_REVISION = /^[0-9a-f]{40}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
 const RENDERER_URL = 'app://sourdaw/';
@@ -71,50 +68,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function fail(message: string): never {
     throw new Error(message);
-}
-
-function checkReleaseAssetLimit(name: string, size: number | bigint): void {
-    if (size >= GITHUB_RELEASE_ASSET_LIMIT_BYTES) {
-        fail(`${name}: GitHub release assets must be smaller than 2 GiB`);
-    }
-}
-
-async function* readCandidateFile(root: string, name: string, expectedAssetSize?: number): AsyncGenerator<Buffer> {
-    const path = join(root, name);
-    const file = await open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-    try {
-        const metadata = await file.stat({ bigint: true });
-        if (!metadata.isFile()) {
-            fail(`${name}: expected a regular file`);
-        }
-        if (O_NOFOLLOW === 0) {
-            const entry = await lstat(path, { bigint: true });
-            if (!entry.isFile() || entry.dev !== metadata.dev || entry.ino !== metadata.ino) {
-                fail(`${name}: expected a regular file`);
-            }
-        }
-        if (expectedAssetSize === undefined) {
-            if (metadata.size > MAX_JSON_BYTES) {
-                fail(`${name}: exceeds ${MAX_JSON_BYTES} bytes`);
-            }
-        } else {
-            checkReleaseAssetLimit(name, metadata.size);
-            if (metadata.size !== BigInt(expectedAssetSize)) {
-                fail(`${name}: size does not match the manifest`);
-            }
-        }
-        // The inclusive end allows one extra byte to detect growth after stat.
-        const end = expectedAssetSize ?? MAX_JSON_BYTES;
-        const stream: AsyncIterable<unknown> = file.createReadStream({ start: 0, end, autoClose: false });
-        for await (const chunk of stream) {
-            if (!Buffer.isBuffer(chunk)) {
-                fail(`${name}: expected binary input`);
-            }
-            yield chunk;
-        }
-    } finally {
-        await file.close();
-    }
 }
 
 async function readJson(root: string, name: string): Promise<unknown> {
@@ -516,16 +469,11 @@ async function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: str
 }
 
 async function hashAsset(root: string, name: string, expectedSize: number): Promise<string> {
-    const hash = createHash('sha256');
-    let size = 0;
-    for await (const chunk of readCandidateFile(root, name, expectedSize)) {
-        size += chunk.length;
-        hash.update(chunk);
-    }
+    const { size, sha256 } = await hashChunks(readCandidateFile(root, name, expectedSize));
     if (size !== expectedSize) {
         fail(`${name}: size does not match the manifest`);
     }
-    return hash.digest('hex');
+    return sha256;
 }
 
 async function printManifest(root: string, version: string, revision: string, strict: boolean): Promise<void> {
