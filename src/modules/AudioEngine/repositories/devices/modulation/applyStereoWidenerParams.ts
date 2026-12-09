@@ -1,37 +1,70 @@
 import { type OfflineDeviceNode } from '../types';
 
-import { BUTTERWORTH_Q_DB } from './createStereoWidener';
-
-/** Web Audio's default filter Q, in the decibels a highpass reads it in: the legacy single stage's resonance. */
-const LEGACY_MONO_BASS_Q_DB = 1;
+/**
+ * How long Steep Mono Bass crossfades between its two side filters. 10 ms reads as instant on a switch,
+ * and its linear fade spreads the paths' difference no further than about 100 Hz around the bass it
+ * carries, where a 5 ms fade would spread it twice as wide, towards the more audible midrange.
+ */
+const MONO_BASS_SWITCH_CROSSFADE_SECONDS = 0.01;
 
 /**
- * Steep Mono Bass (ADR 0067). On is the 4th-order Linkwitz-Riley high-pass: both stages Butterworth.
- * Off is the legacy graph: stage one at the default Q and stage two an exact identity, since a peaking
- * filter at 0 dB gain has H = 1 by the Audio EQ Cookbook formula.
+ * The switch position each widener last selected, keyed by its steep-path gain. A widener's first write
+ * of the switch is its stored value, handed over as it is built (ADR 0067), and selects the graph at
+ * once; only a later change is a toggle, which crossfades.
  */
-function applyMonoBassSteepSwitch(first: BiquadFilterNode, second: BiquadFilterNode, steep: boolean): void {
-    first.type = 'highpass';
-    first.Q.value = steep ? BUTTERWORTH_Q_DB : LEGACY_MONO_BASS_Q_DB;
-    second.type = steep ? 'highpass' : 'peaking';
-    // A peaking filter reads Q linearly, so the legacy identity stage takes a plain 1, never a dB figure.
-    second.Q.value = steep ? BUTTERWORTH_Q_DB : 1;
-    second.gain.value = 0;
+const selectedSteepSwitch = new WeakMap<GainNode, boolean>();
+
+function selectMonoBassPath(steepGain: GainNode, legacyGain: GainNode, steep: boolean): void {
+    steepGain.gain.value = steep ? 1 : 0;
+    legacyGain.gain.value = steep ? 0 : 1;
 }
 
-/** The mono-bass crossover: its frequency on both stages, and the steep switch when the write carries it. */
+/** Ramp from wherever the gain is now, so a toggle during a running fade turns back without a step. */
+function rampGain(gain: AudioParam, target: number, now: number): void {
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(target, now + MONO_BASS_SWITCH_CROSSFADE_SECONDS);
+}
+
+/**
+ * Steep Mono Bass (ADR 0067). On sounds the 4th-order Linkwitz-Riley path, off the legacy single
+ * high-pass. Both filters always run on the side signal, so a toggle is an equal-gain linear crossfade
+ * of their two output gains: the paths carry one signal, so their sum holds its level through the fade.
+ */
+function applyMonoBassSteepSwitch(steepGain: GainNode, legacyGain: GainNode, steep: boolean): void {
+    const selected = selectedSteepSwitch.get(steepGain);
+    selectedSteepSwitch.set(steepGain, steep);
+    if (selected === undefined) {
+        selectMonoBassPath(steepGain, legacyGain, steep);
+        return;
+    }
+    if (selected === steep) {
+        return;
+    }
+    const now = steepGain.context.currentTime;
+    rampGain(steepGain.gain, steep ? 1 : 0, now);
+    rampGain(legacyGain.gain, steep ? 0 : 1, now);
+}
+
+/** The mono-bass crossover: its frequency on every filter, and the steep switch when the write carries it. */
 function applyMonoBassParams(dn: OfflineDeviceNode, params: Record<string, number>): void {
     const nn = dn.namedNodes;
-    const first = (nn?.monoBassFilter ?? dn.nodes[9]) as BiquadFilterNode;
-    const second = (nn?.monoBassFilterSecondStage ?? dn.nodes[12]) as BiquadFilterNode;
     const frequency = params['width-mono-bass'];
     if (frequency !== undefined) {
-        first.frequency.value = frequency;
-        second.frequency.value = frequency;
+        const filters = [
+            nn?.monoBassFilter ?? dn.nodes[9],
+            nn?.monoBassFilterSecondStage ?? dn.nodes[12],
+            nn?.monoBassLegacyFilter ?? dn.nodes[13],
+        ] as BiquadFilterNode[];
+        for (const filter of filters) {
+            filter.frequency.value = frequency;
+        }
     }
     const steep = params['width-mono-bass-steep'];
     if (steep !== undefined) {
-        applyMonoBassSteepSwitch(first, second, steep !== 0);
+        const steepGain = (nn?.monoBassSteepGain ?? dn.nodes[14]) as GainNode;
+        const legacyGain = (nn?.monoBassLegacyGain ?? dn.nodes[15]) as GainNode;
+        applyMonoBassSteepSwitch(steepGain, legacyGain, steep !== 0);
     }
 }
 

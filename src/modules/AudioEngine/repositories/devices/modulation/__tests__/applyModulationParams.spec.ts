@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, type Mock } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext } from '../../../../../../helpers/__tests__/audioContext.mock';
 import { type OfflineDeviceNode } from '../../types';
@@ -234,6 +234,7 @@ describe('applyStereoWidenerParams', () => {
         expect(param(device.namedNodes!.sideLevel, 'gain').value).toBeCloseTo(10 ** (-12 / 20));
         expect(param(device.namedNodes!.monoBassFilter, 'frequency').value).toBe(120);
         expect(param(device.namedNodes!.monoBassFilterSecondStage, 'frequency').value).toBe(120);
+        expect(param(device.namedNodes!.monoBassLegacyFilter, 'frequency').value).toBe(120);
     });
 
     it('resolves nodes through the nodes[] fallback when namedNodes is absent', () => {
@@ -241,7 +242,7 @@ describe('applyStereoWidenerParams', () => {
         const base = createStereoWidener(asBaseAudioContext(ctx));
         // nodes: [input(0), output(1), splitter(2), merger(3), midSum(4), sideSum(5),
         // rightInvert(6), midGain(7), sideGain(8), monoBassFilter(9), sideInvert(10), sideLevel(11),
-        // monoBassFilterSecondStage(12)]
+        // monoBassFilterSecondStage(12), monoBassLegacyFilter(13), monoBassSteepGain(14), monoBassLegacyGain(15)]
         const fallback = deviceFromNodesOnly(base.nodes);
         applyStereoWidenerParams(fallback, {
             'width-amount': 0.8,
@@ -254,6 +255,7 @@ describe('applyStereoWidenerParams', () => {
         expect(param(fallback.nodes[11], 'gain').value).toBeCloseTo(10 ** (6 / 20));
         expect(param(fallback.nodes[9], 'frequency').value).toBe(80);
         expect(param(fallback.nodes[12], 'frequency').value).toBe(80);
+        expect(param(fallback.nodes[13], 'frequency').value).toBe(80);
     });
 
     it('leaves values untouched when params object is empty', () => {
@@ -265,72 +267,115 @@ describe('applyStereoWidenerParams', () => {
     });
 
     describe('Steep Mono Bass switch (ADR 0067)', () => {
-        type StageLike = { type: string; Q: { value: number }; gain: { value: number } };
+        type GainParamLike = {
+            value: number;
+            cancelScheduledValues: Mock;
+            setValueAtTime: Mock;
+            linearRampToValueAtTime: Mock;
+        };
+        type FilterLike = { type: string; Q: { value: number } };
         const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
 
-        function stagesOf(device: OfflineDeviceNode): [StageLike, StageLike] {
-            return [device.nodes[9] as unknown as StageLike, device.nodes[12] as unknown as StageLike];
-        }
-
-        /** What the two stages are set to, with Q rounded so a decibel figure compares exactly. */
-        function stageState(device: OfflineDeviceNode) {
-            const [first, second] = stagesOf(device);
+        function switchGains(device: OfflineDeviceNode): { steep: GainParamLike; legacy: GainParamLike } {
             return {
-                first: { type: first.type, qDb: Number(first.Q.value.toFixed(6)) },
-                second: { type: second.type, qDb: Number(second.Q.value.toFixed(6)), gainDb: second.gain.value },
+                steep: param(device.nodes[14], 'gain') as GainParamLike,
+                legacy: param(device.nodes[15], 'gain') as GainParamLike,
             };
         }
 
-        const STEEP_STATE = {
-            first: { type: 'highpass', qDb: Number(BUTTERWORTH_Q_DB.toFixed(6)) },
-            second: { type: 'highpass', qDb: Number(BUTTERWORTH_Q_DB.toFixed(6)), gainDb: 0 },
-        };
+        /** Every filter's type and Q, with Q rounded so a decibel figure compares exactly. */
+        function filterState(device: OfflineDeviceNode) {
+            return [9, 12, 13].map((index) => {
+                const filter = device.nodes[index] as unknown as FilterLike;
+                return { type: filter.type, qDb: Number(filter.Q.value.toFixed(6)) };
+            });
+        }
 
-        // The old graph: one highpass at the default 1 dB Q, then an exact identity (peaking at 0 dB gain).
-        // A peaking stage reads Q linearly, so its identity takes a plain 1.
-        const LEGACY_STATE = {
-            first: { type: 'highpass', qDb: 1 },
-            second: { type: 'peaking', qDb: 1, gainDb: 0 },
-        };
+        const FILTERS = [
+            { type: 'highpass', qDb: Number(BUTTERWORTH_Q_DB.toFixed(6)) },
+            { type: 'highpass', qDb: Number(BUTTERWORTH_Q_DB.toFixed(6)) },
+            { type: 'highpass', qDb: 1 },
+        ];
 
-        it('builds the steep graph and switches 1 -> 0 -> 1 both ways through namedNodes', () => {
+        function setCurrentTime(node: AudioNode | undefined, seconds: number): void {
+            Reflect.set(Reflect.get(node ?? {}, 'context'), 'currentTime', seconds);
+        }
+
+        it('builds the steep path selected, and a first write selects its path at once without a ramp', () => {
             const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
-            const states = [stageState(device)];
+            const { steep, legacy } = switchGains(device);
+            expect([steep.value, legacy.value]).toEqual([1, 0]);
 
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
-            states.push(stageState(device));
 
+            expect([steep.value, legacy.value]).toEqual([0, 1]);
+            expect(steep.linearRampToValueAtTime).not.toHaveBeenCalled();
+            expect(legacy.linearRampToValueAtTime).not.toHaveBeenCalled();
+        });
+
+        it('crossfades a later toggle over 10 ms from the current time, both ways, and never touches a filter', () => {
+            const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
+            const { steep, legacy } = switchGains(device);
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
-            states.push(stageState(device));
+            setCurrentTime(device.nodes[14], 2);
 
-            expect(states).toEqual([STEEP_STATE, LEGACY_STATE, STEEP_STATE]);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
+
+            expect(steep.cancelScheduledValues).toHaveBeenLastCalledWith(2);
+            expect(steep.setValueAtTime).toHaveBeenLastCalledWith(1, 2);
+            expect(steep.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 2.01);
+            expect(legacy.cancelScheduledValues).toHaveBeenLastCalledWith(2);
+            expect(legacy.setValueAtTime).toHaveBeenLastCalledWith(0, 2);
+            expect(legacy.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, 2.01);
+            expect(filterState(device)).toEqual(FILTERS);
+
+            setCurrentTime(device.nodes[14], 3);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
+
+            expect(steep.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, 3.01);
+            expect(legacy.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 3.01);
+            expect(filterState(device)).toEqual(FILTERS);
+        });
+
+        it('schedules nothing when a write repeats the position the switch already holds', () => {
+            const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
+            const { steep, legacy } = switchGains(device);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
+
+            expect(steep.linearRampToValueAtTime).not.toHaveBeenCalled();
+            expect(legacy.linearRampToValueAtTime).not.toHaveBeenCalled();
+            expect([steep.value, legacy.value]).toEqual([0, 1]);
         });
 
         it('switches through the nodes[] fallback when namedNodes is absent', () => {
             const base = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
             const fallback = deviceFromNodesOnly(base.nodes);
+            const { steep, legacy } = switchGains(fallback);
 
             applyStereoWidenerParams(fallback, { 'width-mono-bass-steep': 0 });
-            const legacy = stageState(fallback);
+            expect([steep.value, legacy.value]).toEqual([0, 1]);
 
             applyStereoWidenerParams(fallback, { 'width-mono-bass-steep': 1 });
-            const steep = stageState(fallback);
-
-            expect([legacy, steep]).toEqual([LEGACY_STATE, STEEP_STATE]);
+            expect(steep.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, 0.01);
+            expect(legacy.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 0.01);
         });
 
-        it('keeps both stages on the same crossover frequency whichever way the switch is set', () => {
+        it('keeps every filter on the same crossover frequency whichever way the switch is set', () => {
             const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0, 'width-mono-bass': 90 });
             expect(param(device.namedNodes!.monoBassFilter, 'frequency').value).toBe(90);
             expect(param(device.namedNodes!.monoBassFilterSecondStage, 'frequency').value).toBe(90);
+            expect(param(device.namedNodes!.monoBassLegacyFilter, 'frequency').value).toBe(90);
         });
 
-        it('leaves the graph as it is when a write does not carry the switch', () => {
+        it('leaves the selection as it is when a write does not carry the switch', () => {
             const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
+            const { steep, legacy } = switchGains(device);
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
             applyStereoWidenerParams(device, { 'width-amount': 1.2, 'width-mono-bass': 140 });
-            expect(stageState(device)).toEqual(LEGACY_STATE);
+            expect([steep.value, legacy.value]).toEqual([0, 1]);
+            expect(steep.linearRampToValueAtTime).not.toHaveBeenCalled();
         });
     });
 });

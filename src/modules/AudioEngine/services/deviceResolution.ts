@@ -221,6 +221,7 @@ const paramTargetMap: Record<string, readonly DeviceParamTargetDefinition[]> = {
     'builtin-stereo-widener:width-mono-bass': [
         { nodeName: 'monoBassFilter', property: 'frequency' },
         { nodeName: 'monoBassFilterSecondStage', property: 'frequency' },
+        { nodeName: 'monoBassLegacyFilter', property: 'frequency' },
     ],
 };
 

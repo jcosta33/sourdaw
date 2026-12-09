@@ -5,7 +5,10 @@ import { type OfflineDeviceNode } from '../types';
 // ── Stereo Widener ───────────────────────────────────────────────────────
 
 // Web Audio reads a highpass filter's Q in decibels, so Butterworth's 1/√2 is -3.01 dB.
-export const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+
+/** Web Audio's default filter Q, in the decibels a highpass reads it in: the legacy filter's resonance. */
+const LEGACY_MONO_BASS_Q_DB = 1;
 
 export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
     const input = ctx.createGain();
@@ -44,6 +47,19 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
     monoBassFilterSecondStage.frequency.value = 200;
     monoBassFilterSecondStage.Q.value = BUTTERWORTH_Q_DB;
 
+    // Steep Mono Bass off is the old graph's single resonant high-pass (ADR 0067). Both filters run
+    // all the time, so the switch crossfades these two gains instead of rewriting live coefficients.
+    const monoBassLegacyFilter = ctx.createBiquadFilter();
+    monoBassLegacyFilter.type = 'highpass';
+    monoBassLegacyFilter.frequency.value = 200;
+    monoBassLegacyFilter.Q.value = LEGACY_MONO_BASS_Q_DB;
+
+    const monoBassSteepGain = ctx.createGain();
+    monoBassSteepGain.gain.value = 1;
+
+    const monoBassLegacyGain = ctx.createGain();
+    monoBassLegacyGain.gain.value = 0;
+
     const sideInvert = ctx.createGain();
     sideInvert.gain.value = -1; // -S for Right channel reconstruction
 
@@ -69,7 +85,11 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
     // Side goes through highpass to keep bass mono, then width, then level
     sideSum.connect(monoBassFilter);
     monoBassFilter.connect(monoBassFilterSecondStage);
-    monoBassFilterSecondStage.connect(sideGain);
+    monoBassFilterSecondStage.connect(monoBassSteepGain);
+    monoBassSteepGain.connect(sideGain);
+    sideSum.connect(monoBassLegacyFilter);
+    monoBassLegacyFilter.connect(monoBassLegacyGain);
+    monoBassLegacyGain.connect(sideGain);
     sideGain.connect(sideLevel);
 
     // Decode Matrix: L = M + S, R = M - S
@@ -103,6 +123,9 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
             sideLevel,
             // Appended: callers read the earlier nodes by position.
             monoBassFilterSecondStage,
+            monoBassLegacyFilter,
+            monoBassSteepGain,
+            monoBassLegacyGain,
         ],
         namedNodes: {
             input,
@@ -118,6 +141,9 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
             sideInvert,
             sideLevel,
             monoBassFilterSecondStage,
+            monoBassLegacyFilter,
+            monoBassSteepGain,
+            monoBassLegacyGain,
         },
     };
 }
