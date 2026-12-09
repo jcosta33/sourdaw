@@ -2,7 +2,6 @@ import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 import { isValidMidiNoteExpression, isValidMidiProbabilitySeed, sanitizeMidiStoreState } from '#/modules/MIDI/stores';
 import { type AudioSourceSnapshot, type AudioSourceTile } from '#/utils/audioSourceTime';
-import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
 const DOC_PREFIX_ROOT = 'root';
 
@@ -541,7 +540,7 @@ function normalize_track_rows(value: unknown): ProjectTrack[] {
     if (!Array.isArray(value)) {
         return [];
     }
-    return breakTrackParentCycles(value.map(normalize_track_row).filter(is_not_null));
+    return value.map(normalize_track_row).filter(is_not_null);
 }
 
 function is_exact_tracks_section(value: unknown): value is ProjectTrackStoreState {
@@ -550,7 +549,6 @@ function is_exact_tracks_section(value: unknown): value is ProjectTrackStoreStat
         has_exact_keys({ value, required_keys: TRACKS_SECTION_KEYS }) &&
         Array.isArray(value.tracks) &&
         value.tracks.every((track) => is_exact_track_row(track)) &&
-        breakTrackParentCycles(value.tracks) === value.tracks &&
         is_string_or_null(value.selectedTrackId)
     );
 }

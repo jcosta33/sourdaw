@@ -33,7 +33,6 @@ import {
     defaultArrangementStoreState,
     sanitize_arrangement_store_state,
     type ArrangementSnapshot,
-    type ProjectTrack,
 } from '../arrangementStore';
 
 type CapturedStoreOptions = {
@@ -81,65 +80,6 @@ function createValidSnapshot(id: string): ArrangementSnapshot {
         midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
     };
 }
-
-function createFolderRow(id: string, parentId: string | null): ProjectTrack {
-    return {
-        id,
-        name: id,
-        kind: 'folder',
-        muted: false,
-        soloed: false,
-        armed: false,
-        gain: 1,
-        pan: 0,
-        color: '#ffffff',
-        clips: [],
-        devices: [],
-        sends: [],
-        midiFx: [],
-        frozen: false,
-        freezeState: { status: 'unfrozen' },
-        parentId,
-        collapsed: false,
-        inputMonitoring: 'auto',
-        hidden: false,
-        disabled: false,
-        height: 80,
-        outputId: 'master',
-        automationMode: 'read',
-        groupId: null,
-        soloSafe: false,
-        notes: '',
-        inputId: null,
-        activeAlternativeId: `${id}-alt-default`,
-        alternatives: [{ id: `${id}-alt-default`, name: 'Alternative 1', clips: [] }],
-        vcaGroupId: null,
-        midiOutputTrackId: null,
-        followChordTrack: false,
-    };
-}
-
-describe('sanitize_arrangement_store_state parent cycles', () => {
-    it('breaks a parent cycle in a saved arrangement that is otherwise valid', () => {
-        const snapshot = createValidSnapshot('saved');
-        snapshot.tracks.tracks = [createFolderRow('folder-a', 'folder-b'), createFolderRow('folder-b', 'folder-a')];
-
-        const sanitized = sanitize_arrangement_store_state({ arrangements: [snapshot], activeArrangementId: 'saved' });
-
-        expect(sanitized.arrangements[0]?.tracks.tracks.map((track) => [track.id, track.parentId])).toEqual([
-            ['folder-a', null],
-            ['folder-b', 'folder-a'],
-        ]);
-    });
-
-    it('keeps an acyclic saved arrangement as the same state object', () => {
-        const snapshot = createValidSnapshot('saved');
-        snapshot.tracks.tracks = [createFolderRow('folder-a', null), createFolderRow('folder-b', 'folder-a')];
-        const state = { arrangements: [snapshot], activeArrangementId: 'saved' };
-
-        expect(sanitize_arrangement_store_state(state)).toBe(state);
-    });
-});
 
 describe('sanitize_arrangement_store_state', () => {
     it('keeps valid saved MIDI identity but excludes malformed expression from inactive snapshots', () => {
