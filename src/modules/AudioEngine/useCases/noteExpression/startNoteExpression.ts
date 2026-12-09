@@ -55,8 +55,7 @@ type StartNoteExpressionInput = {
     frameAtBeat: (beat: number) => number;
     /**
      * The clock `channelBend` frames are on, when it differs from `frameAtBeat` by not clamping a beat before
-     * the render region's start. The note's own bend and the channel move are compared on it, by where each
-     * was recorded, because the clamp would put a note's earlier bend on the same frame as a later move.
+     * the render region's start. Comparing on this clock preserves the order of moves before the render starts.
      * Defaults to `frameAtBeat`.
      */
     channelBendFrameAtBeat?: (beat: number) => number;
@@ -173,9 +172,9 @@ function findOwnBendFrame({
  * At the start the later of the note's own last bend and the channel move in force there holds the bend,
  * by frame: the note's last bend point at or before the start, else its scalar counted at the uncut note
  * start (a performer's note-on carries its own bend, so an earlier channel move leaves it alone, while a
- * move recorded after it, before a cut head, is in force). The move counts where it was recorded
- * (`recordedBeat`), not where it plays: a trimmed clip head carries its rows onto the head the cut note
- * starts on, though they may precede the note's own bend. A tie on one frame stays with the note. A note
+ * move recorded after it, before a cut head, is in force). A carried bend sounded again at an interior
+ * loop restart counts on its playback frame. Other moves count where they were recorded, which preserves
+ * the recorded order of bends carried to a trimmed clip head. A tie on one frame stays with the note. A note
  * with no bend sounds under the channel bend in force, the last move at or before the start frame that
  * reaches it (`reachesChannel`). From then on the later event wins (`advanceNoteExpression`).
  */
@@ -208,9 +207,11 @@ export function startNoteExpression({
         recordedOwnBendBeat,
         frameAtBeat: channelBendFrameAtBeat,
     });
+    const channelBendFrame = inForce?.replayedAtLoopRestart
+        ? inForce.frame
+        : inForce && channelBendFrameAtBeat(inForce.recordedBeat);
     const channelBentLast =
-        inForce !== undefined &&
-        (ownBendFrame === undefined || channelBendFrameAtBeat(inForce.recordedBeat) > ownBendFrame);
+        channelBendFrame !== undefined && (ownBendFrame === undefined || channelBendFrame > ownBendFrame);
     const bendOwner = channelBentLast ? 'channel' : 'note';
     const timeline: NoteExpressionTimeline = {
         noteChannel: note.channel,
