@@ -3,12 +3,14 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { VIRTUAL_KEYBOARD_HEIGHT_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
 
+import { defaultWorkspaceState, type WorkspaceState } from '../../models/WorkspaceState';
 import { workspaceStore } from '../../stores/workspaceStore';
 import { updateWorkspaceState } from '../../useCases/workspaceState';
 
-export const MIXER_MIN_HEIGHT = 120;
+const EDITOR_MIN_HEIGHT = 280;
+const MIXER_MIN_HEIGHT = 120;
 
-export function useMixerDockHeight(
+function useMixerDockHeight(
     visible: boolean,
     preferredHeight: number,
     arrangementMinHeight: number,
@@ -80,5 +82,49 @@ export function useMixerDockHeight(
             onResize: (delta: number) => resize((current) => current + delta),
             onSetSize: (size: number) => resize(() => size),
         },
+    };
+}
+
+type BottomDockPreferences = Pick<
+    WorkspaceState,
+    'mixerOpen' | 'mixerHeight' | 'editorHeight' | 'virtualKeyboardOpen' | 'virtualKeyboardHeight'
+>;
+
+export function useBottomDockResize(
+    activeTab: string,
+    {
+        mixerOpen,
+        mixerHeight,
+        editorHeight = defaultWorkspaceState.editorHeight,
+        virtualKeyboardOpen,
+        virtualKeyboardHeight,
+    }: BottomDockPreferences,
+    arrangementMinHeight: number
+) {
+    const isMixer = activeTab === 'mixer';
+    const isEditor = activeTab === 'editor';
+    const mixer = useMixerDockHeight(
+        mixerOpen && isMixer,
+        mixerHeight,
+        arrangementMinHeight,
+        virtualKeyboardOpen ? virtualKeyboardHeight : null
+    );
+
+    const height = isEditor ? editorHeight : mixerHeight;
+    const minHeight = isEditor ? EDITOR_MIN_HEIGHT : MIXER_MIN_HEIGHT;
+    const heightPreference = isEditor ? 'editorHeight' : 'mixerHeight';
+    const onLegacyResize = (delta: number): void => {
+        updateWorkspaceState({ [heightPreference]: Math.max(minHeight, height + delta) });
+    };
+
+    return {
+        columnRef: mixer.columnRef,
+        keyboardSeparatorRef: mixer.keyboardSeparatorRef,
+        separatorProps: {
+            ref: mixer.mixerSeparatorRef,
+            'aria-label': isEditor ? 'Resize editor panel' : 'Resize mixer panel',
+            ...(isMixer ? mixer.separatorProps : { onResize: onLegacyResize }),
+        },
+        style: { height: isMixer ? mixer.height : height, minHeight },
     };
 }
