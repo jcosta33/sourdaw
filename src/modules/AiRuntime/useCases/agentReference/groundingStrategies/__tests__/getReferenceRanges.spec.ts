@@ -37,6 +37,12 @@ describe('getReferenceRanges reads a name as the shared finder does', () => {
     });
 });
 
+describe('getReferenceRanges states a lone indexed track by its name without the index', () => {
+    it.each([['mute kick'], ['mute Kick']])('finds the name in "%s" for 01 Kick', (text) => {
+        expect(getReferenceRanges(text, '01 Kick')).toEqual([{ start: 5, end: 9 }]);
+    });
+});
+
 describe('getNamedReferenceSpans reads names as the shared finder does', () => {
     it('spans a folded name once, on the range admission finds, under the track id', () => {
         const text = 'set Drums to -6 dB, Bobs Guitar to -3 dB';
@@ -77,6 +83,10 @@ describe('getNamedReferenceSpans gives a range to the name that states it most c
         ['02 Kick listed first', [secondIndexedKick, indexedKick]],
     ])('gives "mute Kick" to neither 01 Kick nor 02 Kick, which read it equally, with %s', (_order, objects) => {
         expect(getNamedReferenceSpans('mute Kick', objects)).toEqual([]);
+    });
+
+    it('gives "mute kick" to a lone 01 Kick, which is stated by its name without the index', () => {
+        expect(getNamedReferenceSpans('mute kick', [indexedKick])).toEqual([{ start: 5, end: 9, id: indexedKick.id }]);
     });
 
     const drums = { id: 'track-drums', name: 'Drums' };
