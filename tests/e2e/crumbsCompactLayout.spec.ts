@@ -96,7 +96,7 @@ for (const height of [160, 120]) {
                 const geometry = await panel.evaluate((element, names) => {
                     const rect = element.getBoundingClientRect();
                     const hitModes = Array.from(element.querySelectorAll('button')).flatMap((button) => {
-                        const name = button.textContent?.trim();
+                        const name = button.textContent.trim();
                         if (!name || !names.includes(name)) {
                             return [];
                         }
