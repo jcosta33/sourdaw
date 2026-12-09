@@ -14,7 +14,7 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutput, ClapAuxOutputBinding,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputBinding, ClapAuxOutputs,
     ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
     HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
     PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
@@ -310,17 +310,17 @@ impl HostedPluginRuntime for HostedRuntime {
         }
     }
 
-    fn process_with_clap_aux_output(
+    fn process_with_clap_aux_outputs(
         &mut self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         num_samples: usize,
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
-        auxiliary: ClapAuxOutput<'_>,
+        auxiliary: ClapAuxOutputs<'_>,
     ) {
         match self {
-            Self::Clap(plugin) => plugin.process_with_aux_output(
+            Self::Clap(plugin) => plugin.process_with_aux_outputs(
                 inputs,
                 outputs,
                 num_samples,

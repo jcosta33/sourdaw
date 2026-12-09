@@ -2,9 +2,18 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 
 import { type ClapAuxReturn } from '../../events/routingAppActions';
+import { describeClapAuxReturnPairRefusal, getClapAuxReturns } from '../../stores/clapAuxReturnStore';
 import { sidechainStore } from '../../stores/sidechainStore';
 
-export function describeClapAuxReturnEndpointRefusal(route: ClapAuxReturn): string | null {
+import { getClapAuxReturn } from './getClapAuxReturn';
+
+export function describeClapAuxReturnEndpointRefusal(route: ClapAuxReturn, routes?: ClapAuxReturn[]): string | null {
+    const replaced = routes ? null : getClapAuxReturn(route.busId, { replaceMissingSingleton: true });
+    const remaining = routes ?? getClapAuxReturns().filter((other) => other.busId !== replaced?.busId);
+    const pairRefusal = describeClapAuxReturnPairRefusal(route, remaining);
+    if (pairRefusal) {
+        return pairRefusal;
+    }
     const tracks = trackStore.value?.tracks ?? [];
     const source = tracks.find(
         (track) => track.id === route.sourceTrackId && track.kind !== 'bus' && track.kind !== 'master'

@@ -1,6 +1,8 @@
-import { type ClapAuxReturn } from '../../events/routingAppActions';
-import { clapAuxReturnStore } from '../../stores/clapAuxReturnStore';
+import { clapAuxReturnStore, type readPersistedClapAuxReturn } from '../../stores/clapAuxReturnStore';
 
-export function restoreClapAuxReturnFromProject(route: ClapAuxReturn | null): void {
-    clapAuxReturnStore.set({ route });
+type SavedReturn = NonNullable<ReturnType<typeof readPersistedClapAuxReturn>>;
+
+export function restoreClapAuxReturnFromProject(saved: SavedReturn | null): void {
+    const routes = saved === null ? [] : 'busId' in saved ? [saved] : saved;
+    clapAuxReturnStore.set({ routesByBusId: Object.fromEntries(routes.map((route) => [route.busId, route])) });
 }

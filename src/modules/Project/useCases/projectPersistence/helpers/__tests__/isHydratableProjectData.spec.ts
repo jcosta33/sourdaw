@@ -698,7 +698,23 @@ describe('isHydratableProjectData', () => {
             portId: 12,
             busId: 'return',
         };
-        expect(isHydratableProjectData({ ...buildValidProjectData(), clapAuxReturn })).toBe(true);
+        expect(isHydratableProjectData({ ...buildValidProjectData(), version: 2, clapAuxReturn })).toBe(true);
+        const second = { ...clapAuxReturn, busId: 'return-b', portId: 81 };
+        const pair = [clapAuxReturn, second];
+        expect(isHydratableProjectData({ ...buildValidProjectData(), version: 3, clapAuxReturn: pair })).toBe(true);
+        for (const version of [1, 2, 4]) {
+            expect(isHydratableProjectData({ ...buildValidProjectData(), version, clapAuxReturn: pair })).toBe(false);
+        }
+        for (const invalid of [
+            [clapAuxReturn],
+            [clapAuxReturn, second, { ...second, busId: 'third-return', portId: 82 }],
+            [clapAuxReturn, { ...second, busId: clapAuxReturn.busId }],
+            [clapAuxReturn, { ...second, portId: clapAuxReturn.portId }],
+            [clapAuxReturn, { ...second, deviceId: 'other-instance' }],
+            [clapAuxReturn, { ...second, layoutWitness: '57' }],
+        ]) {
+            expect(isHydratableProjectData({ ...buildValidProjectData(), clapAuxReturn: invalid })).toBe(false);
+        }
         expect(
             isHydratableProjectData({
                 ...buildValidProjectData(),

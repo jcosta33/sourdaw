@@ -529,7 +529,7 @@ export type AudioGraphClapAuxReturnCommand =
           busId: string;
           source: Readonly<{ deviceId: string; instanceId: string; portId: number; layoutWitness: string }>;
       }>
-    | Readonly<{ kind: 'disconnect-clap-aux-return' }>;
+    | Readonly<{ kind: 'disconnect-clap-aux-return'; busId?: string; engineIncarnation?: string }>;
 
 export type AudioGraphReleaseTrackInputCarrierCommand = Readonly<{
     kind: 'release-track-input-carrier';

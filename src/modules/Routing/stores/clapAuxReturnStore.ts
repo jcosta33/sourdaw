@@ -5,7 +5,17 @@ import { isRecord } from '#/utils/structuralEquality';
 import { type ClapAuxReturn } from '../events/routingAppActions';
 
 const DOC_PREFIX_ROOT = 'root';
-const empty = { route: null };
+type RoutesByBusId = Readonly<Partial<Record<string, ClapAuxReturn>>>;
+
+type ClapAuxReturnState = {
+    routesByBusId: RoutesByBusId;
+    // Retained in the hydrated base until the next edit removes the old CRDT field.
+    route?: ClapAuxReturn | null;
+};
+
+type PersistedClapAuxReturn = ClapAuxReturn | readonly [ClapAuxReturn, ClapAuxReturn];
+
+const empty: ClapAuxReturnState = { routesByBusId: {} };
 
 function isNonEmptyId(value: unknown): boolean {
     return typeof value === 'string' && value.length > 0;
@@ -32,16 +42,87 @@ export function isClapAuxReturn(value: unknown): value is ClapAuxReturn {
     );
 }
 
-function sanitize(value: unknown): { route: ClapAuxReturn | null } {
-    if (typeof value !== 'object' || value === null || !('route' in value) || !isClapAuxReturn(value.route)) {
-        return empty;
-    }
-    const { sourceTrackId, deviceId, pluginId, direction, portId, busId } = value.route;
-    return { route: { sourceTrackId, deviceId, pluginId, direction, portId, busId } };
+function sameInstrument(left: ClapAuxReturn, right: ClapAuxReturn): boolean {
+    return (
+        left.sourceTrackId === right.sourceTrackId &&
+        left.deviceId === right.deviceId &&
+        left.pluginId === right.pluginId
+    );
 }
 
-export const clapAuxReturnStore = createStore<{ route: ClapAuxReturn | null }>({
-    storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'clapAuxReturn', { hydrateMissing: () => empty }),
+function isClapAuxReturnPair(first: ClapAuxReturn, second: ClapAuxReturn): boolean {
+    return first.busId !== second.busId && first.portId !== second.portId && sameInstrument(first, second);
+}
+
+export function isPersistedClapAuxReturn(value: unknown): value is PersistedClapAuxReturn {
+    if (!Array.isArray(value)) {
+        return isClapAuxReturn(value);
+    }
+    const [first, second] = value;
+    return (
+        value.length === 2 && isClapAuxReturn(first) && isClapAuxReturn(second) && isClapAuxReturnPair(first, second)
+    );
+}
+
+export function getClapAuxReturns(routesByBusId = clapAuxReturnStore.value?.routesByBusId): ClapAuxReturn[] {
+    return Object.values(routesByBusId ?? {}).filter(isClapAuxReturn);
+}
+
+export function readClapAuxReturn(
+    busId: string,
+    routesByBusId = clapAuxReturnStore.value?.routesByBusId
+): ClapAuxReturn | null {
+    return routesByBusId && Object.hasOwn(routesByBusId, busId) ? (routesByBusId[busId] ?? null) : null;
+}
+
+export function describeClapAuxReturnPairRefusal(route: ClapAuxReturn, routes = getClapAuxReturns()): string | null {
+    const siblings = routes.filter((other) => other.busId !== route.busId);
+    if (siblings.length >= 2) {
+        return 'Only two auxiliary returns can be selected.';
+    }
+    if (siblings.some((other) => !sameInstrument(other, route))) {
+        return 'Select two auxiliary returns on the same CLAP instrument.';
+    }
+    if (siblings.some((other) => other.portId === route.portId)) {
+        return 'This CLAP output is already assigned to another Bus.';
+    }
+    return null;
+}
+
+export function readPersistedClapAuxReturn(): PersistedClapAuxReturn | undefined {
+    const routes = getClapAuxReturns();
+    const [first, second] = routes;
+    if (routes.length > 2 || (first && second && !isClapAuxReturnPair(first, second))) {
+        throw new Error('The saved CLAP auxiliary returns must use distinct outputs on the same instrument.');
+    }
+    return first && second ? [first, second] : first;
+}
+
+function sanitize(value: unknown): ClapAuxReturnState {
+    if (!isRecord(value)) {
+        return empty;
+    }
+    if (isRecord(value.routesByBusId)) {
+        const rows = Object.entries(value.routesByBusId).filter(
+            ([id, route]) => isClapAuxReturn(route) && route.busId === id
+        );
+        const routesByBusId = Object.fromEntries(rows);
+        return value.route === null || isClapAuxReturn(value.route)
+            ? { routesByBusId, route: value.route }
+            : { routesByBusId };
+    }
+    const route = value.route;
+    if (isClapAuxReturn(route)) {
+        return { route, routesByBusId: { [route.busId]: route } };
+    }
+    return route === null ? { ...empty, route } : empty;
+}
+
+export const clapAuxReturnStore = createStore<ClapAuxReturnState>({
+    storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'clapAuxReturn', {
+        hydrateMissing: () => empty,
+        fromCrdt: sanitize,
+    }),
     initialData: empty,
     sanitize,
 });

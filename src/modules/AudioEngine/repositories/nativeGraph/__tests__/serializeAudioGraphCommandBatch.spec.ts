@@ -73,7 +73,7 @@ describe('serializeAudioGraphCommandBatch', () => {
         expect(wire.commands[0]).not.toHaveProperty('write.value');
     });
 
-    it('keeps the hosted return endpoint on connection and only the command tag on release', () => {
+    it('keeps the hosted endpoint on connection and the Bus and incarnation on release', () => {
         const wire = serializeAudioGraphCommandBatch({
             schemaVersion: 1,
             commands: [
@@ -83,7 +83,7 @@ describe('serializeAudioGraphCommandBatch', () => {
                     busId: 'return',
                     source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portId: 12 },
                 },
-                { kind: 'disconnect-clap-aux-return' },
+                { kind: 'disconnect-clap-aux-return', busId: 'return', engineIncarnation: 'test-incarnation' },
             ],
         });
 
@@ -94,7 +94,7 @@ describe('serializeAudioGraphCommandBatch', () => {
                 busId: 'return',
                 source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portId: 12 },
             },
-            { kind: 'disconnect-clap-aux-return' },
+            { kind: 'disconnect-clap-aux-return', busId: 'return', engineIncarnation: 'test-incarnation' },
         ]);
     });
 

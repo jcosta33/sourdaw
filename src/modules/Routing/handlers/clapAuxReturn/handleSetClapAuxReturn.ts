@@ -5,9 +5,14 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type RoutingAppAction } from '../../events/routingAppActions';
 import { clapAuxReturnKey } from '../../stores/clapAuxReturnKey';
-import { clapAuxReturnStore, isClapAuxReturn } from '../../stores/clapAuxReturnStore';
+import {
+    clapAuxReturnStore,
+    describeClapAuxReturnPairRefusal,
+    getClapAuxReturns,
+    isClapAuxReturn,
+    readClapAuxReturn,
+} from '../../stores/clapAuxReturnStore';
 import { describeClapAuxReturnEndpointRefusal } from '../../useCases/clapAuxReturn/describeClapAuxReturnEndpointRefusal';
-import { getClapAuxReturn } from '../../useCases/clapAuxReturn/getClapAuxReturn';
 
 type ReturnPayload = Extract<RoutingAppAction, { type: 'setClapAuxReturn' }>['payload'];
 
@@ -15,51 +20,82 @@ function hasStableRoutes({ route, expectedRoute }: ReturnPayload): boolean {
     return (route === null || isClapAuxReturn(route)) && (expectedRoute === null || isClapAuxReturn(expectedRoute));
 }
 
-function routeBeforeAction(context?: HandlerValidationContext) {
-    let route = getClapAuxReturn();
+type RoutesByBusId = NonNullable<typeof clapAuxReturnStore.value>['routesByBusId'];
+
+type ReturnEdit = { routes: RoutesByBusId; reason?: never } | { reason: string; routes?: never };
+
+function projectEdit(routes: RoutesByBusId, { route, expectedRoute }: ReturnPayload): ReturnEdit {
+    const busId = expectedRoute?.busId ?? route?.busId;
+    if (busId === undefined) {
+        return { routes };
+    }
+    const previous = readClapAuxReturn(busId, routes);
+    // Old history recorded replacing the only return across Buses as one action.
+    const replacesLegacySingleton = route !== null && route.busId !== busId;
+    if (
+        clapAuxReturnKey(previous) !== clapAuxReturnKey(expectedRoute) ||
+        (replacesLegacySingleton && getClapAuxReturns(routes).length !== 1)
+    ) {
+        return { reason: 'The selected CLAP auxiliary return changed.' };
+    }
+    const next = { ...routes };
+    delete next[busId];
+    if (route) {
+        const reason = describeClapAuxReturnPairRefusal(route, getClapAuxReturns(next));
+        if (reason) {
+            return { reason };
+        }
+        return { routes: { ...next, [route.busId]: route } };
+    }
+    return { routes: next };
+}
+
+function routesBeforeAction(context?: HandlerValidationContext): RoutesByBusId {
+    let routes = clapAuxReturnStore.value?.routesByBusId ?? {};
     for (const action of context?.actions.slice(0, context.actionIndex) ?? []) {
-        if (
-            action.type === 'setClapAuxReturn' &&
-            clapAuxReturnKey(route) === clapAuxReturnKey(action.payload.expectedRoute)
-        ) {
-            route = action.payload.route;
+        if (action.type === 'setClapAuxReturn' && hasStableRoutes(action.payload)) {
+            routes = projectEdit(routes, action.payload).routes ?? routes;
         }
     }
-    return route;
+    return routes;
 }
 
 export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
     canReapplyAfterDivergence: () => true,
     validate: (action, context) =>
         hasStableRoutes(action.payload) &&
-        clapAuxReturnKey(routeBeforeAction(context)) === clapAuxReturnKey(action.payload.expectedRoute),
+        projectEdit(routesBeforeAction(context), action.payload).routes !== undefined,
     execute: ({ payload }) => {
         if (transportStore.value?.isPlaying || readRecordingEngaged()) {
             return { status: 'conflict', reason: 'Stop playback to change a CLAP auxiliary return.', blocked: true };
         }
-        if (clapAuxReturnKey(getClapAuxReturn()) !== clapAuxReturnKey(payload.expectedRoute)) {
-            return { status: 'conflict', reason: 'The selected CLAP auxiliary return changed.' };
+        const edit = projectEdit(routesBeforeAction(), payload);
+        if (!edit.routes) {
+            return { status: 'conflict', reason: edit.reason };
         }
-        const reason = payload.route && describeClapAuxReturnEndpointRefusal(payload.route);
+        const reason =
+            payload.route && describeClapAuxReturnEndpointRefusal(payload.route, getClapAuxReturns(edit.routes));
         if (reason) {
             return { status: 'conflict', reason, blocked: true };
         }
-        clapAuxReturnStore.set({ route: payload.route });
+        clapAuxReturnStore.set({ routesByBusId: edit.routes });
+        const previous = payload.expectedRoute;
+        const clearParked = () => (previous ? clearParkedNativeClapAuxReturn(previous) : undefined);
         return {
             status: 'written',
             postCommitEffect: { kind: 'runtime-graph', remediation: 'retry' },
-            afterCommit: clearParkedNativeClapAuxReturn,
-            afterAmbiguousCommit: clearParkedNativeClapAuxReturn,
+            afterCommit: clearParked,
+            afterAmbiguousCommit: clearParked,
         };
     },
     isNoop: ({ payload }) =>
-        clapAuxReturnKey(getClapAuxReturn()) === clapAuxReturnKey(payload.expectedRoute) &&
-        clapAuxReturnKey(payload.route) === clapAuxReturnKey(payload.expectedRoute),
-    describe: (action, context) => ({
+        clapAuxReturnKey(payload.route) === clapAuxReturnKey(payload.expectedRoute) &&
+        projectEdit(routesBeforeAction(), payload).routes !== undefined,
+    describe: (action) => ({
         label: action.payload.route ? 'Set CLAP auxiliary return' : 'Disconnect CLAP auxiliary return',
         inverseAction: {
             type: 'setClapAuxReturn',
-            payload: { route: routeBeforeAction(context), expectedRoute: action.payload.route },
+            payload: { route: action.payload.expectedRoute, expectedRoute: action.payload.route },
         },
         redoAction: action,
     }),

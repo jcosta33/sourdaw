@@ -9,6 +9,7 @@ import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     redo,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
@@ -17,6 +18,7 @@ import {
 import {
     createCrdtDoc,
     getCrdtDoc,
+    mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -24,6 +26,7 @@ import {
 import { applyImportedProjectData, runProjectLoadTransaction } from '#/modules/Project/useCases';
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
+import { clapAuxReturnStore, readPersistedClapAuxReturn } from '../../stores/clapAuxReturnStore';
 import { getClapAuxReturn } from '../clapAuxReturn/getClapAuxReturn';
 import { resetClapAuxReturnWitnesses } from '../clapAuxReturn/resetClapAuxReturnWitnesses';
 
@@ -37,6 +40,11 @@ const route = {
     direction: 'output',
     portId: 12,
 } as const;
+
+const second = { ...route, busId: 'return-b', portId: 81 };
+const firstOnly = { routesByBusId: { return: route } };
+const both = { routesByBusId: { return: route, 'return-b': second } };
+const noReturns = { routesByBusId: {} };
 
 type SavedReturnEntry = Record<
     'action' | 'inverseAction' | 'redoAction',
@@ -74,6 +82,24 @@ describe('CLAP auxiliary return history', () => {
                     ],
                 },
                 createTrack({ id: 'return', name: 'Return', kind: 'bus' }),
+                createTrack({ id: 'return-b', name: 'Return B', kind: 'bus' }),
+                createTrack({ id: 'third', name: 'Third Bus', kind: 'bus' }),
+                createTrack({
+                    id: 'other-keys',
+                    kind: 'midi',
+                    withoutDefaultDevice: true,
+                    devices: [
+                        {
+                            id: 'other-instrument',
+                            name: 'Other instrument',
+                            type: 'external-plugin',
+                            bypassed: false,
+                            parameterValues: {},
+                            externalPluginId: 'clap-harness',
+                            externalInstanceId: 'loaded-b',
+                        },
+                    ],
+                }),
             ],
             selectedTrackId: null,
             ghostClips: [],
@@ -94,16 +120,133 @@ describe('CLAP auxiliary return history', () => {
 
     it('commits only the stable edge to the document and replays its exact inverse', async () => {
         await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
-        expect(getClapAuxReturn()).toEqual(route);
-        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+        expect(getClapAuxReturn('return')).toEqual(route);
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
 
         await undo();
-        expect(getClapAuxReturn()).toBeNull();
-        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route: null });
+        expect(getClapAuxReturn('return')).toBeNull();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(noReturns);
 
         await redo();
-        expect(getClapAuxReturn()).toEqual(route);
-        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+        expect(getClapAuxReturn('return')).toEqual(route);
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
+    });
+
+    it('keeps the first Bus when a second is set and replays a scoped disconnect', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: second, expectedRoute: null } });
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(both);
+
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } });
+        const remaining = { routesByBusId: { 'return-b': second } };
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(remaining);
+        await undo();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(both);
+        await redo();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(remaining);
+    });
+
+    it('decodes the old Automerge slot and migrates it on a subsequent paired save', async () => {
+        mutateCrdtDoc({
+            id: 'root',
+            changeFn: (doc) => {
+                doc.clapAuxReturn = { route };
+            },
+        });
+        clapAuxReturnStore.hydrate();
+        expect(getClapAuxReturn('return')).toEqual(route);
+        expect(readPersistedClapAuxReturn()).toEqual(route);
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: second, expectedRoute: null } });
+
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(both);
+        expect(readPersistedClapAuxReturn()).toEqual([route, second]);
+    });
+
+    it('retains legacy cross-Bus replay only for the captured singleton', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: second, expectedRoute: route } });
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ routesByBusId: { 'return-b': second } });
+        await undo();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
+        await redo();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ routesByBusId: { 'return-b': second } });
+
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        await expect(
+            executeAppAction({
+                type: 'setClapAuxReturn',
+                payload: { route: { ...second, busId: 'third' }, expectedRoute: second },
+            })
+        ).rejects.toThrow();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(both);
+    });
+
+    it('allows replacing a singleton whose Bus was deleted while reserving one with an existing Bus', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        const reassignPort = { ...second, portId: route.portId };
+        const retained = trackStore.value;
+        expect(retained).toBeDefined();
+        if (!retained) {
+            throw new Error('Test fixture requires a track store');
+        }
+        const options = { replaceMissingSingleton: true };
+        expect(getClapAuxReturn('return-b', options)).toBeNull();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
+
+        trackStore.set({ ...retained, tracks: retained.tracks.filter((track) => track.id !== route.busId) });
+        const expectedRoute = getClapAuxReturn('return-b', options);
+        expect(expectedRoute).toEqual(route);
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: reassignPort, expectedRoute } });
+
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ routesByBusId: { 'return-b': reassignPort } });
+    });
+
+    it('replays a grouped scoped edit using its committed action prefix', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        const moved = { ...second, portId: 82 };
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setClapAuxReturn', payload: { route: second, expectedRoute: null } },
+                { type: 'setClapAuxReturn', payload: { route: moved, expectedRoute: second } },
+            ],
+            { groupId: 'paired-first-and-replace' }
+        );
+        const final = { routesByBusId: { return: route, 'return-b': moved } };
+        expect(result.status).toBe('committed');
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(final);
+        expect(getClapAuxReturn('return-b')).toEqual(moved);
+        await undo();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
+        expect(getClapAuxReturn('return-b')).toBeNull();
+        await redo();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(final);
+        expect(getClapAuxReturn('return-b')).toEqual(moved);
+    });
+
+    it('refuses duplicate ports, a second instrument, a third Bus and rolling edits without deleting the other return', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        for (const refused of [
+            { ...second, portId: route.portId },
+            { ...second, sourceTrackId: 'other-keys', deviceId: 'other-instrument' },
+        ]) {
+            await expect(
+                executeAppAction({ type: 'setClapAuxReturn', payload: { route: refused, expectedRoute: null } })
+            ).rejects.toThrow();
+            expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
+        }
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: second, expectedRoute: null } });
+        await expect(
+            executeAppAction({
+                type: 'setClapAuxReturn',
+                payload: { route: { ...route, busId: 'third', portId: 82 }, expectedRoute: null },
+            })
+        ).rejects.toThrow();
+
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        await expect(
+            executeAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute: second } })
+        ).rejects.toThrow();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(both);
     });
 
     it('refuses a project import containing a live CLAP witness before replacing the open route', async () => {
@@ -131,7 +274,7 @@ describe('CLAP auxiliary return history', () => {
 
         expect(stablePreparation).toHaveBeenCalledExactlyOnceWith();
         expect(getCrdtDoc('root')).toBe(current);
-        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
 
         const malformedTransaction = runProjectLoadTransaction();
         const malformedPreparation = vi.spyOn(malformedTransaction, 'prepare').mockResolvedValue(false);
@@ -146,7 +289,7 @@ describe('CLAP auxiliary return history', () => {
 
         expect(malformedPreparation).not.toHaveBeenCalled();
         expect(getCrdtDoc('root')).toBe(current);
-        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
     });
 
     async function hydrateSavedReturn(corrupt?: (entry: SavedReturnEntry) => void): Promise<void> {
@@ -175,9 +318,9 @@ describe('CLAP auxiliary return history', () => {
         await hydrateSavedReturn();
 
         await undo();
-        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route: null });
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(noReturns);
         await redo();
-        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
     });
 
     it.each(['inverseAction', 'redoAction'] as const)(
@@ -188,7 +331,7 @@ describe('CLAP auxiliary return history', () => {
             });
 
             await undo();
-            expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+            expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
             expect(undoHistoryStore.value).toEqual({ past: [], future: [] });
         }
     );
@@ -204,7 +347,7 @@ describe('CLAP auxiliary return history', () => {
 
         expect(undoHistoryStore.value).toEqual({ past: [], future: [] });
         await undo();
-        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
     });
 
     it('refuses an invalid declared port even when the saved route tuple agrees', async () => {
@@ -217,7 +360,7 @@ describe('CLAP auxiliary return history', () => {
 
         expect(undoHistoryStore.value).toEqual({ past: [], future: [] });
         await undo();
-        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
     });
 
     it.each(['rolling playback', 'a pending or closing recording'])(
@@ -228,7 +371,7 @@ describe('CLAP auxiliary return history', () => {
             await expect(
                 executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } })
             ).rejects.toThrow();
-            expect(getClapAuxReturn()).toBeNull();
+            expect(getClapAuxReturn('return')).toBeNull();
             expect(getCrdtDoc('root')?.clapAuxReturn).toBeUndefined();
         }
     );

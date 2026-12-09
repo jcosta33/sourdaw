@@ -9,7 +9,7 @@ import {
 import { type AutomationStoreState, type ModulationStoreState } from '#/modules/Automation/stores';
 import { type MidiStoreState, type GrooveTemplateState, type ChordTrackState } from '#/modules/MIDI/stores';
 import { type externalPluginParameterStore } from '#/modules/PluginHost/stores';
-import { type clapAuxReturnStore, type sidechainStore } from '#/modules/Routing/stores';
+import { type readPersistedClapAuxReturn, type sidechainStore } from '#/modules/Routing/stores';
 import {
     type TransportState,
     type TempoMapStoreState,
@@ -60,7 +60,7 @@ export type OfflineRenderProjectSource = {
     takeLanes: TakeLaneStoreState | null;
     gainEnvelopes: GainEnvelopeStoreState['envelopes'];
     sidechainRoutes: NonNullable<typeof sidechainStore.value>['routes'];
-    clapAuxReturn?: NonNullable<typeof clapAuxReturnStore.value>['route'];
+    clapAuxReturn?: ReturnType<typeof readPersistedClapAuxReturn> | null;
     vcaGroups: VcaGroupState['groups'];
     grooveTemplates: GrooveTemplateState | null;
     chordTrack: ChordTrackState | null;

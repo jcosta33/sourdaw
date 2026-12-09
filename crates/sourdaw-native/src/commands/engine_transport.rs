@@ -214,8 +214,8 @@ pub struct EngineTransportPosition {
     pub batches_applied: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_monitor_ready: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub clap_aux_return_readiness: Option<ClapAuxReturnReadinessPayload>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub clap_aux_return_readiness: BTreeMap<String, ClapAuxReturnReadinessPayload>,
     /// String: witnessed handle; null: modern no-handle; absent: unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_incarnation: Option<Option<String>>,
@@ -368,9 +368,7 @@ fn transport_position_payload(
         loop_wraps: snapshot.loop_wraps as f64,
         batches_applied: snapshot.batches_applied as f64,
         input_monitor_ready: None,
-        clap_aux_return_readiness: snapshot
-            .clap_aux_return_readiness
-            .map(ClapAuxReturnReadinessPayload::from),
+        clap_aux_return_readiness: BTreeMap::new(),
         engine_incarnation: None,
         tempo: snapshot.tempo,
         time_sig_num: snapshot.time_sig_num,
@@ -688,6 +686,18 @@ pub async fn engine_transport_position(
         sample_rate,
         rendering,
     );
+    payload.clap_aux_return_readiness = snapshot
+        .clap_aux_return_readiness
+        .into_iter()
+        .flatten()
+        .filter_map(|(bus_id, readiness)| {
+            let id = registry_guard.bus_id_for_native_id(bus_id)?;
+            Some((
+                id.to_owned(),
+                ClapAuxReturnReadinessPayload::from(readiness),
+            ))
+        })
+        .collect();
     payload.capture_clock_query = Some(EngineCaptureClockQuery {
         epoch,
         entered_seconds,
@@ -1258,7 +1268,7 @@ mod tests {
             loop_wraps: 2.0,
             batches_applied: 11.0,
             input_monitor_ready: None,
-            clap_aux_return_readiness: None,
+            clap_aux_return_readiness: BTreeMap::new(),
             engine_incarnation: None,
             capture_clock: Some(EngineCaptureClock {
                 epoch: 7,
@@ -1446,7 +1456,7 @@ mod tests {
     #[test]
     fn the_payload_carries_the_master_peak_the_engine_published() {
         let snapshot = TransportPositionSnapshot {
-            clap_aux_return_readiness: None,
+            clap_aux_return_readiness: [None; 2],
             playing: true,
             playhead_frame: 72_000,
             ..TransportPositionSnapshot::default()
@@ -1504,7 +1514,7 @@ mod tests {
     #[test]
     fn a_position_is_the_transport_snapshot_the_engine_published() {
         let snapshot = TransportPositionSnapshot {
-            clap_aux_return_readiness: None,
+            clap_aux_return_readiness: [None; 2],
             playing: true,
             playhead_frame: 72_000,
             loop_wraps: 2,
@@ -1549,7 +1559,7 @@ mod tests {
     #[test]
     fn a_stalled_engine_answers_running_false_with_its_last_counters() {
         let snapshot = TransportPositionSnapshot {
-            clap_aux_return_readiness: None,
+            clap_aux_return_readiness: [None; 2],
             playing: true,
             playhead_frame: 72_000,
             loop_wraps: 2,

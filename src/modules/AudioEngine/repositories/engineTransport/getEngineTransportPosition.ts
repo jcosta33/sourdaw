@@ -3,6 +3,7 @@ import { isDesktopRuntime, desktopInvoke } from '#/utils/desktopBridge';
 import { type NativeGrinderModelReceipt } from '../../models/AudioGraphBackend';
 import {
     stoppedEngineTransportPosition,
+    type ClapAuxReturnReadiness,
     type EngineTransportPosition,
     type NativeTunerReading,
     type EngineCaptureClock,
@@ -234,8 +235,14 @@ function readGraphObservation(payload: Record<string, unknown>, position: Engine
         position.engineIncarnation = incarnation;
     }
     const readiness = payload.clapAuxReturnReadiness;
-    if (readiness === 'ready' || readiness === 'needs-latency-alignment' || readiness === 'activation-invalidated') {
-        position.clapAuxReturnReadiness = readiness;
+    if (typeof readiness === 'object' && readiness !== null && !Array.isArray(readiness)) {
+        const valid = Object.entries(readiness).filter(
+            (entry): entry is [string, ClapAuxReturnReadiness] =>
+                entry[1] === 'ready' || entry[1] === 'needs-latency-alignment' || entry[1] === 'activation-invalidated'
+        );
+        if (valid.length > 0) {
+            position.clapAuxReturnReadiness = Object.fromEntries(valid);
+        }
     }
     if (typeof payload.inputMonitorReady === 'boolean') {
         position.inputMonitorReady = payload.inputMonitorReady;
