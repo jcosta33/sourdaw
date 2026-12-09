@@ -486,9 +486,7 @@ pub enum GraphCommandPayload {
         target: ClapDetectorTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
-    DisconnectClapDetector {
-        target: ClapDetectorTargetPayload,
-    },
+    DisconnectClapDetector { target: ClapDetectorTargetPayload },
     #[serde(rename_all = "camelCase")]
     ConnectVst3Detector {
         source_strip_id: String,
@@ -496,18 +494,11 @@ pub enum GraphCommandPayload {
         target: Vst3DetectorTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
-    DisconnectVst3Detector {
-        target: Vst3DetectorTargetPayload,
-    },
+    DisconnectVst3Detector { target: Vst3DetectorTargetPayload },
     #[serde(rename_all = "camelCase")]
-    SetTrackInputMonitoring {
-        track_id: String,
-        enabled: bool,
-    },
+    SetTrackInputMonitoring { track_id: String, enabled: bool },
     #[serde(rename_all = "camelCase")]
-    ReleaseTrackInputCarrier {
-        track_id: String,
-    },
+    ReleaseTrackInputCarrier { track_id: String },
     #[serde(rename_all = "camelCase")]
     AddSend {
         track_id: String,
@@ -516,10 +507,7 @@ pub enum GraphCommandPayload {
         level: f64,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveSend {
-        track_id: String,
-        bus_id: String,
-    },
+    RemoveSend { track_id: String, bus_id: String },
     #[serde(rename_all = "camelCase")]
     InsertDevice {
         track_id: String,
@@ -527,15 +515,9 @@ pub enum GraphCommandPayload {
         index: u32,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveDevice {
-        track_id: String,
-        device_id: String,
-    },
+    RemoveDevice { track_id: String, device_id: String },
     #[serde(rename_all = "camelCase")]
-    SetStripVcaMultiplier {
-        track_id: String,
-        multiplier: f64,
-    },
+    SetStripVcaMultiplier { track_id: String, multiplier: f64 },
     #[serde(rename_all = "camelCase")]
     WriteParameter {
         target: StripParameterTargetPayload,
@@ -772,17 +754,13 @@ pub enum GraphCommandPayload {
         to_time: Option<f64>,
     },
     #[serde(rename_all = "camelCase")]
-    ScheduleClip {
-        playback: ClipPlaybackPayload,
-    },
+    ScheduleClip { playback: ClipPlaybackPayload },
     /// Take every clip this registry scheduled off a track strip, so a
     /// producer can re-place a strip's programme in the same batch — the
     /// loop region moving under a running play re-cuts every compensated clip
     /// at its seam.
     #[serde(rename_all = "camelCase")]
-    ClearClips {
-        track_id: String,
-    },
+    ClearClips { track_id: String },
     #[serde(rename_all = "camelCase")]
     SetTransport {
         playing: bool,
@@ -809,9 +787,7 @@ pub enum GraphCommandPayload {
     /// batch — and because the cutover has to be expressible on a session
     /// that is already rolling.
     #[serde(rename_all = "camelCase")]
-    SetMonitorShadow {
-        shadowed: bool,
-    },
+    SetMonitorShadow { shadowed: bool },
     /// The master fader, as a linear amplitude on the same scale a strip's
     /// `gain` uses (`1.0` is unity, and the ceiling is the fader's headroom
     /// rather than unity). Session-level like the monitor gate: it addresses
@@ -820,9 +796,7 @@ pub enum GraphCommandPayload {
     /// engine takes it as a target to approach rather than as a change stamped
     /// at a frame.
     #[serde(rename_all = "camelCase")]
-    SetMasterGain {
-        gain: f64,
-    },
+    SetMasterGain { gain: f64 },
 }
 
 #[derive(Debug, Deserialize)]
