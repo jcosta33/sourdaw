@@ -185,7 +185,7 @@ async function capture(page: Page, trackId: string, install = false) {
             }
             const projectId = projectStore.value?.projectId;
             if (typeof projectId !== 'string') {
-                throw new Error('Active project identity is unavailable');
+                throw new TypeError('Active project identity is unavailable');
             }
             const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer.getChannelData(0)));
             return {
@@ -213,7 +213,7 @@ async function clearFallback(page: Page, name: string, projectId: string, trackI
             const raw: unknown = JSON.parse(localStorage.getItem('sourdaw-recent-projects') ?? 'null');
             const entries: unknown = typeof raw === 'object' && raw !== null && 'json' in raw ? raw.json : raw;
             if (!Array.isArray(entries)) {
-                throw new Error('Recent project index is unreadable');
+                throw new TypeError('Recent project index is unreadable');
             }
             const entry: unknown = entries.find(
                 (candidate: unknown) =>
