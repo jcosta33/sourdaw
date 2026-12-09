@@ -4,7 +4,7 @@
  * Shows the current algorithm topology: input → processing stages → output.
  * Updates dynamically when the algorithm or routing changes.
  */
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import { DawDiagramFrame } from '#/components/daw/DawDiagramFrame';
 
@@ -134,51 +134,86 @@ function getFlowForAlgorithm(
     }
 }
 
+type FlowConnection = { from: FlowNode; to: FlowNode; label: FlowEdge['label'] };
+
+function SignalFlowEdges({
+    connections,
+    arrowheadId,
+}: {
+    connections: readonly FlowConnection[];
+    arrowheadId: string;
+}): ReactElement {
+    return (
+        <>
+            {connections.map(({ from, to, label }) => {
+                const x1 = from.x + 30;
+                const y1 = from.y;
+                const x2 = to.x - 5;
+                const y2 = to.y;
+                return (
+                    <g key={`${from.id}-${to.id}`}>
+                        <line
+                            x1={x1}
+                            y1={y1}
+                            x2={x2}
+                            y2={y2}
+                            stroke="rgba(127,184,196,0.3)"
+                            strokeWidth="1"
+                            markerEnd={`url(#${arrowheadId})`}
+                        />
+                        {label ? (
+                            <text
+                                x={(x1 + x2) / 2}
+                                y={(y1 + y2) / 2 - 3}
+                                fill="rgba(255,255,255,0.25)"
+                                fontSize="6"
+                                textAnchor="middle"
+                            >
+                                {label}
+                            </text>
+                        ) : null}
+                    </g>
+                );
+            })}
+        </>
+    );
+}
+
 export const SignalFlowDiagram = ({
     algorithm,
     shimmerEnabled,
     freezeEnabled,
 }: SignalFlowDiagramProps): ReactElement => {
+    const diagramId = useId();
+    const arrowheadId = `${diagramId}-arrowhead`;
+    const descriptionId = `${diagramId}-description`;
     const { nodes, edges } = getFlowForAlgorithm(algorithm, shimmerEnabled, freezeEnabled);
+    const connections = edges.flatMap((edge) => {
+        const from = nodes.find((node) => node.id === edge.from);
+        const to = nodes.find((node) => node.id === edge.to);
+        return from && to ? [{ from, to, label: edge.label }] : [];
+    });
+    const description = connections
+        .map(({ from, to, label }) => `${from.label} to ${to.label}${label ? ` (${label})` : ''}.`)
+        .join(' ');
 
     return (
-        <DawDiagramFrame title="Signal flow" compact className="bg-black/[0.16]" viewportClassName="p-2">
-            <svg viewBox="0 0 500 65" className="h-[65px] w-full" xmlns="http://www.w3.org/2000/svg">
-                {edges.map((edge, index) => {
-                    const from = nodes.find((node) => node.id === edge.from);
-                    const to = nodes.find((node) => node.id === edge.to);
-                    if (!from || !to) {
-                        return null;
-                    }
-                    const x1 = from.x + 30;
-                    const y1 = from.y;
-                    const x2 = to.x - 5;
-                    const y2 = to.y;
-                    return (
-                        <g key={index}>
-                            <line
-                                x1={x1}
-                                y1={y1}
-                                x2={x2}
-                                y2={y2}
-                                stroke="rgba(127,184,196,0.3)"
-                                strokeWidth="1"
-                                markerEnd="url(#arrowhead)"
-                            />
-                            {edge.label ? (
-                                <text
-                                    x={(x1 + x2) / 2}
-                                    y={(y1 + y2) / 2 - 3}
-                                    fill="rgba(255,255,255,0.25)"
-                                    fontSize="6"
-                                    textAnchor="middle"
-                                >
-                                    {edge.label}
-                                </text>
-                            ) : null}
-                        </g>
-                    );
-                })}
+        <DawDiagramFrame
+            title="Signal flow"
+            compact
+            className="bg-black/[0.16]"
+            viewportClassName="overflow-visible p-2"
+        >
+            <svg
+                role="img"
+                aria-label="Signal flow diagram"
+                aria-describedby={descriptionId}
+                viewBox="0 0 535 65"
+                className="h-[65px] w-full"
+                xmlns="http://www.w3.org/2000/svg"
+            >
+                <desc id={descriptionId}>{description}</desc>
+                <SignalFlowEdges connections={connections} arrowheadId={arrowheadId} />
 
                 {nodes.map((node) => (
                     <g key={node.id}>
@@ -206,7 +241,7 @@ export const SignalFlowDiagram = ({
                 ))}
 
                 <defs>
-                    <marker id="arrowhead" markerWidth="6" markerHeight="4" refX="5" refY="2" orient="auto">
+                    <marker id={arrowheadId} markerWidth="6" markerHeight="4" refX="5" refY="2" orient="auto">
                         <polygon points="0 0, 6 2, 0 4" fill="rgba(127,184,196,0.3)" />
                     </marker>
                 </defs>
