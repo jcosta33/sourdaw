@@ -322,17 +322,14 @@ line is `operation <contract id> <name> <version> <availability>`; the `command`
 operations are the executable commands. Registering, retiring or changing one entry therefore edits
 one line, so changes to entries that are not neighbours in sort order merge without a re-stamp,
 which a single manifest digest could not allow. Because the file is keyed and sorted, it does not
-freeze the order in which contracts are published or a contract lists its operations. No consumer
-reads that order: `normalizeExternalClientContract` and `getAgentProductionReadiness` find a
-contract by id, every capability-catalog entry, including each one `agent.capabilities` returns to
-an external client, carries the id `<contract id>:<operation name>`, and agent discovery pages
-capability entries in a content-derived order. The inventory is a value of the running
-application, evaluated where the `#/` module alias resolves:
-`src/app/__tests__/agentCampaignBaseline.spec.ts` compares the live inventory with the committed
-file and fails naming every added, removed and changed entry, and fails on a missing or empty file.
-`pnpm test:run src/app/__tests__/agentCampaignBaseline.spec.ts --update` regenerates the file.
-Outside CI a plain run of that spec also writes the file when it is missing, and the non-empty case
-fails that run; in CI a missing file is never written. The manifest names the file rather than
+freeze the order in which contracts are published or a contract lists its operations;
+`normalizeExternalClientContract` and `getAgentProductionReadiness` look contracts up by id, not by
+position. The inventory is a value of the running application, evaluated where the `#/` module alias
+resolves: `src/app/__tests__/agentCampaignBaseline.spec.ts` compares the live inventory with the
+committed file and fails naming every added, removed and changed entry, and fails on a missing or
+empty file. `pnpm test:run src/app/__tests__/agentCampaignBaseline.spec.ts --update` regenerates the
+file. Outside CI a plain run of that spec also writes the file when it is missing, and the non-empty
+case fails that run; in CI a missing file is never written. The manifest names the file rather than
 pinning its digest, so the runner never evaluates the application.
 
 The runner writes one record per executed gate to `evidence/agent-campaign/records/<id>.json`. A
