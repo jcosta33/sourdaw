@@ -197,7 +197,9 @@ describe('project tempo admission during Loop Station capture', () => {
             status: 'previewed',
             projectDocument: { transport: { tempo: 136 } },
         });
-        if (preview.status !== 'previewed') throw new Error('Expected tempo preview');
+        if (preview.status !== 'previewed') {
+            throw new Error('Expected tempo preview');
+        }
         preview.resource.release();
         const document = getCrdtDoc('root');
         const sources = structuredClone(trackStore.value);
