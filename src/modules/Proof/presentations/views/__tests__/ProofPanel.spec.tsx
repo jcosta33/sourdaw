@@ -388,7 +388,7 @@ function renderProofPanel() {
     return rendered;
 }
 
-function knobsForSelectedTier(container: HTMLElement): HTMLElement[] {
+function knobsForSelectedSection(container: HTMLElement): HTMLElement[] {
     const section = container.querySelector('section[aria-label$=" controls"]');
     return Array.from(section?.querySelectorAll<HTMLElement>('.cursor-ns-resize') ?? []);
 }
@@ -854,7 +854,7 @@ describe('ProofPanel', () => {
         seedState({ uiLevel: 2 });
 
         const { container } = renderProofPanel();
-        const knobs = knobsForSelectedTier(container);
+        const knobs = knobsForSelectedSection(container);
         expect(knobs).toHaveLength(3);
         const exciterKnob = knobs[2]!;
 
@@ -880,7 +880,7 @@ describe('ProofPanel', () => {
         seedState({ uiLevel: 2 });
 
         const { container, unmount } = renderProofPanel();
-        const knobs = knobsForSelectedTier(container);
+        const knobs = knobsForSelectedSection(container);
         expect(knobs).toHaveLength(3);
         const exciterKnob = knobs[2]!;
 
@@ -981,7 +981,7 @@ describe('ProofPanel', () => {
         fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 21 });
         const curveBand = getProofState(DEVICE_ID).patch.eqBands[2];
         selectSection('Dynamics');
-        const dynamicsCrossover = knobsForSelectedTier(container)[0];
+        const dynamicsCrossover = knobsForSelectedSection(container)[0];
         if (!dynamicsCrossover) throw new Error('Expected the first Dynamics crossover knob');
 
         fireEvent.pointerDown(dynamicsCrossover, { button: 0, pointerId: 22, clientY: 100 });
@@ -1032,7 +1032,7 @@ describe('ProofPanel', () => {
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const knobs = knobsForSelectedTier(container);
+        const knobs = knobsForSelectedSection(container);
         const otherEqGain = knobs[10];
         if (!otherEqGain) {
             throw new Error('Expected the next EQ band gain knob');
@@ -1091,7 +1091,7 @@ describe('ProofPanel', () => {
         seedState({ uiLevel: 3, patch: factoryPreset.patch });
 
         const { container, unmount } = renderProofPanel();
-        const knobs = knobsForSelectedTier(container);
+        const knobs = knobsForSelectedSection(container);
         expect(knobs.length).toBeGreaterThan(10);
         const firstKnob = knobs[6];
         const secondKnob = knobs[10];
@@ -1153,7 +1153,7 @@ describe('ProofPanel', () => {
             if (!canvas) {
                 throw new Error('Expected the Level 3 EQ curve canvas');
             }
-            const knobs = knobsForSelectedTier(container);
+            const knobs = knobsForSelectedSection(container);
             const knob = knobs[field === 'frequency' ? 6 : 7];
             if (!knob) {
                 throw new Error(`Expected the EQ band 2 ${field} knob`);
@@ -1273,7 +1273,7 @@ describe('ProofPanel', () => {
             seedState({ uiLevel: 3 });
 
             const { container, unmount } = renderProofPanel();
-            const knobs = knobsForSelectedTier(container);
+            const knobs = knobsForSelectedSection(container);
             const knob = knobs[6 + fieldIndex];
             if (!knob) {
                 throw new Error(`Expected the EQ ${_field} knob`);
@@ -1343,7 +1343,7 @@ describe('ProofPanel', () => {
         seedState({ uiLevel: 3 });
 
         const { container } = renderProofPanel();
-        const knobs = knobsForSelectedTier(container);
+        const knobs = knobsForSelectedSection(container);
         const knob = knobs[6 + fieldIndex];
         if (!knob) {
             throw new Error(`Expected the EQ ${_field} knob`);
@@ -1396,6 +1396,7 @@ describe('ProofPanel', () => {
         expect(screen.getByLabelText('Move EQ later in the chain')).toBeInTheDocument();
         expect(screen.getByLabelText('Move Limiter earlier in the chain')).toBeInTheDocument();
         const status = within(screen.getByRole('region', { name: 'Signal Chain controls' })).getByRole('status');
+        expect(status.parentElement).toHaveClass('relative');
         expect(status).toHaveTextContent('Signal chain order: EQ, Dynamics, Imager, Exciter, Limiter');
     });
 
@@ -1592,7 +1593,7 @@ describe('ProofPanel', () => {
         seedState({ uiLevel: 2, patch: edm.patch });
 
         const { container } = renderProofPanel();
-        const imagerKnob = knobsForSelectedTier(container)[1]!;
+        const imagerKnob = knobsForSelectedSection(container)[1]!;
 
         fireEvent.pointerDown(imagerKnob, { button: 0, pointerId: 71, clientY: 100 });
         fireEvent.pointerMove(imagerKnob, { pointerId: 71, clientY: 80 });
@@ -1616,7 +1617,7 @@ describe('ProofPanel', () => {
         seedState({ uiLevel: 2, patch: warm.patch });
 
         const { container } = renderProofPanel();
-        const exciterKnob = knobsForSelectedTier(container)[2]!;
+        const exciterKnob = knobsForSelectedSection(container)[2]!;
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 72, clientY: 100 });
         fireEvent.pointerMove(exciterKnob, { pointerId: 72, clientY: 80 });
@@ -1643,7 +1644,7 @@ describe('ProofPanel', () => {
         seedState({ uiLevel: 2, patch: edm.patch });
 
         const { container } = renderProofPanel();
-        const dynamicsKnob = knobsForSelectedTier(container)[0]!;
+        const dynamicsKnob = knobsForSelectedSection(container)[0]!;
 
         fireEvent.pointerDown(dynamicsKnob, { button: 0, pointerId: 73, clientY: 100 });
         fireEvent.pointerMove(dynamicsKnob, { pointerId: 73, clientY: 80 });

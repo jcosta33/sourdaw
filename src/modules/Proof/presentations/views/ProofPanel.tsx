@@ -2,7 +2,6 @@ import { type ReactElement, useEffect, useLayoutEffect, useReducer, useRef, useS
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginMetricStrip } from '#/components/daw/DawPluginMetricStrip';
 import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
@@ -20,7 +19,6 @@ import {
     getProofPatchSnapshot,
     PROOF_PATCH_RANGES,
     TARGET_LABELS,
-    TARGET_LUFS,
     type ProofPatch,
     type ProofPatchEdit,
     type ProofTarget,
@@ -61,11 +59,10 @@ const MODULE_COLORS = [
 ] as const;
 
 // Selectable delivery targets. `custom` is deliberately absent: it is the state
-// a saved project can carry, not one the user picks here. Label and loudness
-// both come from the model so a chip cannot disagree with the alert copy.
-const TARGET_OPTIONS: { value: ProofTarget; label: string; lufs: number }[] = (
+// a saved project can carry, not one the user picks here.
+const TARGET_OPTIONS: { value: ProofTarget; label: string }[] = (
     ['streaming', 'cd', 'club', 'broadcast', 'podcast'] as const
-).map((value) => ({ value, label: TARGET_LABELS[value], lufs: TARGET_LUFS[value] }));
+).map((value) => ({ value, label: TARGET_LABELS[value] }));
 
 type ProofPatchChange = (edit: ProofPatchEdit) => void;
 
@@ -105,7 +102,7 @@ const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactElement => {
     const lra = useProofMeter(deviceId, (state) => state.lra);
 
     return (
-        <DawPluginMetricStrip>
+        <div className="grid min-w-0 grid-cols-2 gap-2 @md:grid-cols-4">
             <DawPluginMetricTile
                 className="proof-window"
                 label="In"
@@ -130,7 +127,7 @@ const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactElement => {
                 value={`${lra.toFixed(1)} LU`}
                 detail="Loudness range"
             />
-        </DawPluginMetricStrip>
+        </div>
     );
 };
 
@@ -422,7 +419,10 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                             className="max-w-full"
                             aria-label="Target"
                             value={patch.target}
-                            onChange={(event) => handleTargetSelection(event.target.value as ProofTarget)}
+                            onChange={(event) => {
+                                const option = TARGET_OPTIONS.find(({ value }) => value === event.target.value);
+                                if (option) handleTargetSelection(option.value);
+                            }}
                         >
                             {patch.target === 'custom' && (
                                 <option value="custom" disabled>
@@ -493,12 +493,10 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         </DawPluginChip>
                     ))}
                 </div>
-                <div className="grid min-w-0 grid-cols-1 gap-3 @3xl:grid-cols-2">
-                    <ProofDeskMetrics deviceId={deviceId} />
-                    <DawPluginReadoutList>
-                        <ProofQuickReadMeters deviceId={deviceId} />
-                    </DawPluginReadoutList>
-                </div>
+                <ProofDeskMetrics deviceId={deviceId} />
+                <DawPluginReadoutList className="proof-window min-w-0 p-3">
+                    <ProofQuickReadMeters deviceId={deviceId} />
+                </DawPluginReadoutList>
                 <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
                 <section aria-label={`${section} controls`} className="proof-window min-w-0 p-3">
                     {section === 'Macros' && (
@@ -868,7 +866,7 @@ const ProofSignalChain = ({
     return (
         <Stack grow gap={4} className="px-4 py-3">
             {/* Chain reorder */}
-            <div>
+            <div className="relative">
                 <span
                     id={`${deviceId}-chain-order-label`}
                     className="text-[8px] font-bold text-muted-foreground uppercase tracking-wider mb-2 block"

@@ -164,7 +164,7 @@ async function pressProofSlider(
     });
 }
 
-async function selectSection(name: string): Promise<void> {
+function selectSection(name: string): void {
     const group = screen.getByRole('group', { name: 'Proof editor sections' });
     fireEvent.click(within(group).getByRole('button', { name }));
     expect(within(group).getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
@@ -381,8 +381,7 @@ describe('Proof cumulative disclosure in project truth', () => {
     it('recovers explicit preset identity through target Undo and the saved session history', async () => {
         render(<ProofPanel deviceId="a" />);
         const preset = screen.getByRole('combobox', { name: 'Preset' });
-        const streaming = screen.getByRole('combobox', { name: 'Target' });
-        const broadcast = streaming;
+        const target = screen.getByRole('combobox', { name: 'Target' });
         choosePreset('streaming');
         await waitFor(() => expect(preset).toHaveValue('streaming'));
         const history = captureUndoHistory();
@@ -398,7 +397,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(captureUndoHistory()).toEqual(history);
 
         chooseTarget('broadcast');
-        await waitFor(() => expect(broadcast).toHaveValue('broadcast'));
+        await waitFor(() => expect(target).toHaveValue('broadcast'));
         expect(preset).not.toHaveValue('streaming');
         expect(getProofState('a').patch.name).toBe('Streaming Master');
         expect(captureUndoHistory().past).toHaveLength(2);
@@ -409,7 +408,7 @@ describe('Proof cumulative disclosure in project truth', () => {
 
         await act(() => undo());
         expect(preset).toHaveValue('streaming');
-        expect(streaming).toHaveValue('streaming');
+        expect(target).toHaveValue('streaming');
         expect(getProofState('a').patch.name).toBe('Streaming Master');
         stampSessionUndoWitness();
         registerHandlers();
@@ -417,11 +416,11 @@ describe('Proof cumulative disclosure in project truth', () => {
 
         await act(() => redo());
         expect(preset).not.toHaveValue('streaming');
-        expect(broadcast).toHaveValue('broadcast');
+        expect(target).toHaveValue('broadcast');
         expect(getProofState('a').patch.name).toBe('Streaming Master');
 
         chooseTarget('streaming');
-        await waitFor(() => expect(streaming).toHaveValue('streaming'));
+        await waitFor(() => expect(target).toHaveValue('streaming'));
         expect(preset).not.toHaveValue('streaming');
         const numericallyEqual = captureUndoHistory();
         choosePreset('streaming');
@@ -488,67 +487,67 @@ describe('Proof cumulative disclosure in project truth', () => {
         }
     });
 
-    it.each([
-        { kind: 'target', button: /^Broadcast$/ },
-        { kind: 'preset', button: /^Club \/ DJ club/ },
-    ])('does not retarget a waiting $kind choice to a replacement with the same ID', async ({ kind }) => {
-        const device = () => getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks[0]?.devices[0];
-        const original = device();
-        const originalIdentity = original && getObjectId(original);
-        if (!original || !originalIdentity) {
-            throw new Error('Missing the original Proof owner');
-        }
-        const replacement = { ...structuredClone(original), parameterValues: { lim_ceiling: -3 } };
-        render(<ProofPanel deviceId="a" />);
-        const entered = Promise.withResolvers<void>();
-        const held = Promise.withResolvers<void>();
-        const barrier = transactSnapshot(async (snapshotTransaction) => {
-            entered.resolve();
-            await held.promise;
-            mutateCrdtDoc<{ tracks: TrackStoreState }>({
-                id: 'root',
-                snapshotTransaction,
-                changeFn: (doc) => {
-                    const track = doc.tracks.tracks[0];
-                    if (!track) {
-                        throw new Error('Missing the Proof track');
-                    }
-                    track.devices.splice(0, 1, replacement);
-                },
+    it.each([{ kind: 'target' }, { kind: 'preset' }])(
+        'does not retarget a waiting $kind choice to a replacement with the same ID',
+        async ({ kind }) => {
+            const device = () => getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks[0]?.devices[0];
+            const original = device();
+            const originalIdentity = original && getObjectId(original);
+            if (!original || !originalIdentity) {
+                throw new Error('Missing the original Proof owner');
+            }
+            const replacement = { ...structuredClone(original), parameterValues: { lim_ceiling: -3 } };
+            render(<ProofPanel deviceId="a" />);
+            const entered = Promise.withResolvers<void>();
+            const held = Promise.withResolvers<void>();
+            const barrier = transactSnapshot(async (snapshotTransaction) => {
+                entered.resolve();
+                await held.promise;
+                mutateCrdtDoc<{ tracks: TrackStoreState }>({
+                    id: 'root',
+                    snapshotTransaction,
+                    changeFn: (doc) => {
+                        const track = doc.tracks.tracks[0];
+                        if (!track) {
+                            throw new Error('Missing the Proof track');
+                        }
+                        track.devices.splice(0, 1, replacement);
+                    },
+                });
+                trackStore.hydrate();
             });
-            trackStore.hydrate();
-        });
-        await entered.promise;
-        try {
-            const ceiling = beginMasterCeilingPreview();
-            if (kind === 'preset') {
-                fireEvent.pointerUp(ceiling, { pointerId: 1 });
-            }
-            if (kind === 'target') {
-                chooseTarget('broadcast');
-            } else {
-                choosePreset('club');
-            }
-            const settlement = proofLimiterCeiling.settlement('a');
-            if (!settlement) {
-                throw new Error('Expected a held ceiling release');
-            }
-            await act(async () => {
+            await entered.promise;
+            try {
+                const ceiling = beginMasterCeilingPreview();
+                if (kind === 'preset') {
+                    fireEvent.pointerUp(ceiling, { pointerId: 1 });
+                }
+                if (kind === 'target') {
+                    chooseTarget('broadcast');
+                } else {
+                    choosePreset('club');
+                }
+                const settlement = proofLimiterCeiling.settlement('a');
+                if (!settlement) {
+                    throw new Error('Expected a held ceiling release');
+                }
+                await act(async () => {
+                    held.resolve();
+                    await barrier;
+                    await settlement.done;
+                });
+                const committedDevice = device();
+                expect(committedDevice).toEqual(replacement);
+                expect(committedDevice && getObjectId(committedDevice)).not.toBe(originalIdentity);
+                expect(captureUndoHistory().past).toEqual([]);
+                expect(getProofState('a').patch.target).toBe('streaming');
+                expect(getProofState('a').patch.presetId).toBeUndefined();
+            } finally {
                 held.resolve();
                 await barrier;
-                await settlement.done;
-            });
-            const committedDevice = device();
-            expect(committedDevice).toEqual(replacement);
-            expect(committedDevice && getObjectId(committedDevice)).not.toBe(originalIdentity);
-            expect(captureUndoHistory().past).toEqual([]);
-            expect(getProofState('a').patch.target).toBe('streaming');
-            expect(getProofState('a').patch.presetId).toBeUndefined();
-        } finally {
-            held.resolve();
-            await barrier;
+            }
         }
-    });
+    );
 
     it('discards a still-held ceiling when selecting a preset and ignores the late terminal event', async () => {
         render(<ProofPanel deviceId="a" />);
@@ -643,7 +642,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         const patch = getProofState('a').patch;
         const sections = ['Macros', 'EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter', 'Signal Chain', 'Metering'];
         for (const section of sections) {
-            await selectSection(section);
+            selectSection(section);
             expect(screen.getByRole('region', { name: `${section} controls` })).toBeVisible();
             expect(getProofState('a').patch).toBe(patch);
             expect(captureUndoHistory()).toEqual(history);
@@ -664,14 +663,14 @@ describe('Proof cumulative disclosure in project truth', () => {
             })
         );
         expect(getProofState('a').uiLevel).toBe(4);
-        await selectSection('EQ');
+        selectSection('EQ');
         expect(screen.getByRole('slider', { name: 'EQ Low Cut frequency' })).toBeVisible();
     });
 
     it('resets section selection when replacing the device while retaining restored ceiling', async () => {
         seedProofParameters({ lim_ceiling: -1.1 });
         const panel = render(<ProofPanel deviceId="a" />);
-        await selectSection('Signal Chain');
+        selectSection('Signal Chain');
         panel.rerender(<ProofPanel deviceId="b" />);
         expect(screen.getByRole('button', { name: 'Macros' })).toHaveAttribute('aria-pressed', 'true');
         panel.rerender(<ProofPanel deviceId="a" />);
@@ -698,7 +697,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         const panel = render(<ProofPanel deviceId="a" />);
         expect(getProofState('a').uiLevel).toBe(5);
         expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toHaveAttribute('aria-valuenow', '-1.1');
-        await selectSection('EQ');
+        selectSection('EQ');
         act(() => proofStore.set({}));
         expect(getProofState('a').uiLevel).toBe(5);
         expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toHaveAttribute('aria-valuenow', '-1.1');
@@ -734,7 +733,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(getProofState('a').patch).toBe(instance.patch);
         expect(getProofState('a').tapPeaks).toBe(instance.tapPeaks);
         expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual({ version: 1, data: { uiLevel: 4 } });
-        await selectSection('Signal Chain');
+        selectSection('Signal Chain');
         expect(screen.getByRole('group', { name: 'Signal Chain Order' })).toBeVisible();
     });
 
@@ -751,7 +750,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             'Signal Chain',
             'Metering',
         ]) {
-            await selectSection(section);
+            selectSection(section);
             expect(screen.getByRole('alert')).toHaveTextContent(/LUFS/);
         }
     });
@@ -801,7 +800,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             { label: 'Limiter', key: 'limBypassed', parameter: 'lim_bypass', initial: false },
         ] as const;
         for (const module of modules) {
-            await selectSection(module.label);
+            selectSection(module.label);
             const controls = screen.getByRole('region', { name: `${module.label} controls` });
             const toggle = within(controls).getByRole('button', { name: `${module.label} module` });
             const initialPatch = getProofState('a').patch;
@@ -849,7 +848,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         // Covers the first Dynamics-band threshold and ratio keyboard values
         // through the real ProofDynSection.
         render(<ProofPanel deviceId="a" />);
-        await selectSection('Dynamics');
+        selectSection('Dynamics');
 
         const initial = getProofState('a').patch;
         await pressProofSlider('Dynamics Sub threshold', -20, -19.5, 'dyn_band0_threshold');
@@ -867,7 +866,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         // Covers the Low Cut gain and frequency keyboard values through the
         // real ProofEqSection.
         render(<ProofPanel deviceId="a" />);
-        await selectSection('EQ');
+        selectSection('EQ');
 
         const initial = getProofState('a').patch;
         await pressProofSlider('EQ Low Cut gain', 0, 0.5, 'eq_band0_gain');
@@ -884,14 +883,14 @@ describe('Proof cumulative disclosure in project truth', () => {
         // Covers the Low-Mid width and Hi-Mid drive writes through the real
         // controls; no audio output is claimed.
         render(<ProofPanel deviceId="a" />);
-        await selectSection('Imager');
+        selectSection('Imager');
 
         const initial = getProofState('a').patch;
         await pressProofSlider('Imager Low-Mid width', 0.8, 0.81, 'img_width1');
         expect(getProofState('a').patch.imgBandWidth).toEqual([0, 0.81, 1, 1.3]);
         expect(projectParameter('b', 'img_width1')).toBeUndefined();
 
-        await selectSection('Exciter');
+        selectSection('Exciter');
         await pressProofSlider('Exciter Hi-Mid drive', 0.2, 0.21, 'exc_band2_drive');
         expect(getProofState('a').patch.excBands[2]?.drive).toBe(0.21);
         expect(getProofState('a').patch.excBands[2]?.enabled).toBe(initial.excBands[2]?.enabled);
@@ -922,7 +921,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         const before = captureUndoHistory();
         expect(before.past).toHaveLength(1);
         render(<ProofPanel deviceId="a" />);
-        await selectSection('Limiter');
+        selectSection('Limiter');
         const ceiling = screen.getByRole('slider', { name: /^Master limiter ceiling$/ });
         const sliders = [ceiling, screen.getByRole('slider', { name: /^Limiter ceiling$/ })];
         const assertDisplay = (value: number): void => {
@@ -1054,7 +1053,9 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(documentParameter('a', 'lim_ceiling')).toBeUndefined();
         expect(captureUndoHistory()).toEqual(baselineHistory);
 
-        await selectSection('Macros');
+        selectSection('EQ');
+        expect(screen.getByRole('region', { name: 'EQ controls' })).toBeVisible();
+        expect(getProofState('a').patch.limCeiling).toBe(preview);
         const device = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks[0]?.devices[0];
         expect(device?.deviceState).toBeUndefined();
         expect(ceiling).toHaveAttribute('aria-valuenow', String(preview));
@@ -1098,7 +1099,7 @@ describe('Proof cumulative disclosure in project truth', () => {
 
     it('settles successive ceiling releases before the bypass write waiting on them', async () => {
         render(<ProofPanel deviceId="a" />);
-        await selectSection('Macros');
+        selectSection('Macros');
         const entered = Promise.withResolvers<void>();
         const held = Promise.withResolvers<void>();
         const barrier = transactSnapshot(async () => {
@@ -1277,7 +1278,7 @@ describe('Proof cumulative disclosure in project truth', () => {
 
     it('refuses the held release and its waiting bypass when the owner freezes during admission', async () => {
         render(<ProofPanel deviceId="a" />);
-        await selectSection('Macros');
+        selectSection('Macros');
         const entered = Promise.withResolvers<void>();
         const held = Promise.withResolvers<void>();
         const barrier = transactSnapshot(async (snapshotTransaction) => {
@@ -1351,11 +1352,11 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(getProofState('a').patch.limCeiling).toBeCloseTo(-0.9, 12);
         expect(projectParameter('b', 'lim_ceiling')).toBeUndefined();
 
-        await selectSection('Macros');
+        selectSection('Macros');
         await pressProofSlider('Master limiter ceiling', -0.9, -0.8, 'lim_ceiling');
         expect(getProofState('a').patch.limCeiling).toBeCloseTo(-0.8, 12);
 
-        await selectSection('Limiter');
+        selectSection('Limiter');
         await pressProofSlider('Limiter ceiling', -0.8, -0.7, 'lim_ceiling');
         expect(getProofState('a').patch.limCeiling).toBeCloseTo(-0.7, 12);
         expect(documentParameter('b', 'lim_ceiling')).toBeUndefined();
