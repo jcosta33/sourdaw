@@ -104,16 +104,9 @@ export function createLoopStationOverdubPreview(input: PreviewInput) {
         releasePreviewBranch(current);
     }
 
-    function finish(): number | undefined {
-        if (compensation === undefined) {
-            return undefined;
-        }
-        return publishFinish(context, branch, quantum) + compensation;
-    }
-
     return {
         prepare,
-        finish,
+        finish: () => publishFinish(context, branch, quantum, compensation),
         silenceAt: (frame: number) => branch?.gate.gain.setValueAtTime(0, frame / context.sampleRate),
         keepSoundingFrom: (frame: number) => branch?.gate.gain.cancelScheduledValues(frame / context.sampleRate),
         dispose: () => {
@@ -132,14 +125,22 @@ function releasePreviewBranch(current: PreviewBranch): void {
     runAllEffects([() => worker.terminate(), () => node.disconnect(), () => gate.disconnect()]);
 }
 
-function publishFinish(context: AudioContext, branch: PreviewBranch | undefined, quantum: number): number {
+function publishFinish(
+    context: AudioContext,
+    branch: PreviewBranch | undefined,
+    quantum: number,
+    compensation: number | undefined
+): number | undefined {
+    if (compensation === undefined) {
+        return undefined;
+    }
     // The audio thread may already be rendering the quantum beginning at currentTime.
     const cutoff = Math.round(context.currentTime * context.sampleRate) + 2 * quantum;
     if (branch) {
         branch.views.positions[overdubPosition.finish] = cutoff;
         Atomics.store(branch.views.control, overdubControl.finished, 1);
     }
-    return cutoff;
+    return cutoff + compensation;
 }
 
 function describePreviewFailure(reply: Exclude<OverdubPreviewReply, { type: 'ready' }>): string {

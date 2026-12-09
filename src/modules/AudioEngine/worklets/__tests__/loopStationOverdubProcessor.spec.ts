@@ -201,22 +201,27 @@ describe('Loop Station live PCM worklet', () => {
         expect(render(firstDue + 2 * quantum, 1)).toEqual({ left: [0], right: [0] });
     });
 
-    it.each([0, -128])(
-        'plays the first exact due page after acquiring it %i frames from its deadline',
-        async (offset) => {
-            const { control, render, firstDue, quantum, publishCapture } = await startPreviewOnRecordingRing();
-            publishCapture();
-            await vi.advanceTimersByTimeAsync(OVERDUB_POLL_MS);
-            if (offset < 0) {
-                expect(render(firstDue + offset, quantum)).toEqual({
-                    left: Array(quantum).fill(0),
-                    right: Array(quantum).fill(0),
-                });
-            }
-            expect(render(firstDue, 1)).toEqual({ left: [expect.closeTo(0.1, 6)], right: [expect.closeTo(0.15, 6)] });
-            expect(Atomics.load(control, overdubControl.missed)).toBe(0);
-        }
-    );
+    it('plays the first page when part of the worker output first reaches the renderer at its deadline', async () => {
+        const { control, render, firstDue, publishCapture } = await startPreviewOnRecordingRing();
+        publishCapture();
+        await vi.advanceTimersByTimeAsync(OVERDUB_POLL_MS);
+
+        expect(render(firstDue, 1)).toEqual({ left: [expect.closeTo(0.1, 6)], right: [expect.closeTo(0.15, 6)] });
+        expect(Atomics.load(control, overdubControl.missed)).toBe(0);
+    });
+
+    it('holds early worker output until its exact first due frame', async () => {
+        const { control, render, firstDue, quantum, publishCapture } = await startPreviewOnRecordingRing();
+        publishCapture();
+        await vi.advanceTimersByTimeAsync(OVERDUB_POLL_MS);
+
+        expect(render(firstDue - quantum, quantum)).toEqual({
+            left: Array(quantum).fill(0),
+            right: Array(quantum).fill(0),
+        });
+        expect(render(firstDue, 1)).toEqual({ left: [expect.closeTo(0.1, 6)], right: [expect.closeTo(0.15, 6)] });
+        expect(Atomics.load(control, overdubControl.missed)).toBe(0);
+    });
 
     it('admits mono ring geometry and adds the input to both channels of the stereo history', async () => {
         const { render, firstDue, publishCapture } = await startPreviewOnRecordingRing(1);

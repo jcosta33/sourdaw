@@ -68,13 +68,7 @@ function startOverdubPreview(init: NonNullable<ReturnType<typeof readLoopStation
         if (chunk.byteLength === 0) {
             return readHead;
         }
-        if (sampleZeroContextFrame === null || (origin !== null && origin !== sampleZeroContextFrame)) {
-            throw new Error('The live overdub input clock changed.');
-        }
-        if ((nextReadHead - readHead) % channelCount !== 0) {
-            throw new Error('The live overdub reader received an incomplete audio frame.');
-        }
-        origin = sampleZeroContextFrame;
+        origin = requireChunkOrigin(sampleZeroContextFrame, origin, nextReadHead - readHead, channelCount);
         const rawStart = origin + readHead / channelCount;
         const captureFrontier = readRecordingPublication(recordingControl);
         if (readHead === 0 && captureFrontier.status === 'stable') {
@@ -109,6 +103,21 @@ function startOverdubPreview(init: NonNullable<ReturnType<typeof readLoopStation
     }
 
     waitForRender();
+}
+
+function requireChunkOrigin(
+    sampleZeroContextFrame: number | null,
+    origin: number | null,
+    sampleCount: number,
+    channelCount: 1 | 2
+): number {
+    if (sampleZeroContextFrame === null || (origin !== null && origin !== sampleZeroContextFrame)) {
+        throw new Error('The live overdub input clock changed.');
+    }
+    if (sampleCount % channelCount !== 0) {
+        throw new Error('The live overdub reader received an incomplete audio frame.');
+    }
+    return sampleZeroContextFrame;
 }
 
 function verifyFirstDeadline(init: OverdubPreviewInit, rawStart: number, rawCount: number, quantum: number): void {

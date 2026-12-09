@@ -16,7 +16,8 @@ type DestinationPage = { cycle: number; phase: number; end: number };
 export function createOverdubPageWriter(init: OverdubPreviewInit) {
     const { pages, baseLeft, baseRight, compensation, feedback, fadeFrames, capture } = init;
     const { origin, period } = pages;
-    const { control, positions, versions, pcm, pagesPerBank } = openOverdubPages(pages);
+    const views = openOverdubPages(pages);
+    const { control, positions } = views;
     const history = createStereoHistory(baseLeft, baseRight);
     const historyFrame = new Float32Array(2);
     const staging = new Float32Array(OVERDUB_PAGE_FRAMES * 4);
@@ -29,14 +30,7 @@ export function createOverdubPageWriter(init: OverdubPreviewInit) {
         if (!current) {
             return;
         }
-        const { cycle, phase, end } = current;
-        const slot = overdubPageSlot(cycle, phase, pagesPerBank);
-        const offset = overdubPcmOffset(cycle, phase, period);
-        Atomics.add(versions, slot, 1);
-        pcm.set(staging.subarray(0, (end - phase) * 4), offset);
-        positions[overdubEpochIndex(slot)] = cycle + 1;
-        Atomics.add(versions, slot, 1);
-        publishedThrough = origin + cycle * period + end;
+        publishedThrough = publishOverdubPage(current, staging, pages, views);
         current = null;
     }
 
@@ -78,15 +72,7 @@ export function createOverdubPageWriter(init: OverdubPreviewInit) {
         const frameCount = samples.length / channelCount;
         const logicalStart = rawStart - compensation;
         const firstTarget = logicalStart + period;
-        if (
-            !Number.isSafeInteger(rawStart) ||
-            rawStart < 0 ||
-            !Number.isInteger(frameCount) ||
-            firstTarget < origin ||
-            !Number.isSafeInteger(firstTarget + frameCount)
-        ) {
-            throw new RangeError('The live overdub input interval does not fit its playback clock.');
-        }
+        requireDestinationSpan(rawStart, frameCount, firstTarget, origin);
         if (fullFromCycle === undefined) {
             fullFromCycle = Math.ceil((logicalStart - origin) / period);
             positions[overdubPosition.firstDue] = firstTarget;
@@ -108,6 +94,33 @@ export function createOverdubPageWriter(init: OverdubPreviewInit) {
     }
 
     return { consume, getPublishedThrough: () => publishedThrough };
+}
+
+function requireDestinationSpan(rawStart: number, frameCount: number, firstTarget: number, origin: number): void {
+    if (
+        !Number.isSafeInteger(rawStart) ||
+        rawStart < 0 ||
+        !Number.isInteger(frameCount) ||
+        firstTarget < origin ||
+        !Number.isSafeInteger(firstTarget + frameCount)
+    ) {
+        throw new RangeError('The live overdub input interval does not fit its playback clock.');
+    }
+}
+
+function publishOverdubPage(
+    { cycle, phase, end }: DestinationPage,
+    staging: Float32Array,
+    { origin, period }: OverdubPreviewInit['pages'],
+    { versions, pcm, positions, pagesPerBank }: ReturnType<typeof openOverdubPages>
+): number {
+    const slot = overdubPageSlot(cycle, phase, pagesPerBank);
+    const offset = overdubPcmOffset(cycle, phase, period);
+    Atomics.add(versions, slot, 1);
+    pcm.set(staging.subarray(0, (end - phase) * 4), offset);
+    positions[overdubEpochIndex(slot)] = cycle + 1;
+    Atomics.add(versions, slot, 1);
+    return origin + cycle * period + end;
 }
 
 function createStereoHistory(left: Float32Array, right: Float32Array): Float32Array {

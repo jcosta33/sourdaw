@@ -130,9 +130,10 @@ class LoopStationOverdubProcessor extends AudioWorkletProcessor {
 
     private finishFrame(): number {
         const { control, positions } = this.views;
-        return Atomics.load(control, overdubControl.finished) === 0
-            ? Infinity
-            : (positions[overdubPosition.finish] ?? Infinity);
+        if (Atomics.load(control, overdubControl.finished) === 0) {
+            return Infinity;
+        }
+        return positions[overdubPosition.finish] ?? Infinity;
     }
 
     private partialCycle(finish: number): number {
