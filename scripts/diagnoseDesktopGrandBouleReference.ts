@@ -25,8 +25,7 @@ export function canonicalReferenceFailureDigest(bytes: Buffer, build: BuildRecei
         canonical?.schemaVersion !== 1 ||
         canonical.scope !== 'packaged-grand-boule-output-audition' ||
         canonical.verdict !== 'failed' ||
-        (canonical.failureCode !== 'reference-continuity-invalid' &&
-            canonical.failureCode !== 'receiver-integrity-invalid') ||
+        canonical.failureCode !== 'reference-continuity-invalid' ||
         signed?.schemaVersion !== 1 ||
         signed.payloadSha256 !== build.payloadSha256 ||
         signed.executableSha256 !== build.executableSha256

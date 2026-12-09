@@ -106,6 +106,9 @@ describe('reference witness canonical input', () => {
 
     it('binds only the raw canonical reference failure for the exact signed attempt', () => {
         expect(canonicalReferenceFailureDigest(bytes(record), build)).toMatch(/^[a-f0-9]{64}$/u);
+        expect(
+            canonicalReferenceFailureDigest(bytes({ ...record, failureCode: 'receiver-integrity-invalid' }), build)
+        ).toBeNull();
         expect(canonicalReferenceFailureDigest(bytes({ ...record, verdict: 'proven' }), build)).toBeNull();
         expect(
             canonicalReferenceFailureDigest(bytes({ ...record, failureCode: 'preview-did-not-release' }), build)
