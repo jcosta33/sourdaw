@@ -48,6 +48,7 @@ import { setGrandBouleTemperament } from '../../useCases/setGrandBouleTemperamen
 import { setGrandBouleUnaCorda } from '../../useCases/setGrandBouleUnaCorda';
 import { setGrandBouleVelocityCurve } from '../../useCases/setGrandBouleVelocityCurve';
 import { startGrandBoulePreviewNote } from '../../useCases/startGrandBoulePreviewNote';
+import { GrandBouleControls } from '../components/GrandBouleControls';
 import {
     GrandBouleVisualizationControls,
     GrandBouleVisualizations,
@@ -57,7 +58,6 @@ import { MidiCalibrationPanel } from '../components/MidiCalibrationPanel';
 import { MorphPanel } from '../components/MorphPanel';
 import { PerNoteEditor } from '../components/PerNoteEditor';
 import { GRAND_BOULE_PER_NOTE_AVAILABLE } from '../helpers/perNoteAvailability';
-import { scrollGrandBouleControls } from '../helpers/scrollGrandBouleControls';
 import { useGrandBouleRuntime } from '../hooks/useGrandBouleRuntime';
 
 const SectionCard = ({
@@ -363,410 +363,398 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
     };
 
     return (
-        <div className="relative h-full min-h-0 min-w-0">
-            <div
-                className="grand-boule-faceplate @container absolute inset-0 grid grid-cols-1 content-start gap-2 overflow-y-auto overscroll-contain rounded-xl p-2 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                role="region"
-                aria-label="Grand Boule controls"
-                tabIndex={0}
-                onKeyDown={scrollGrandBouleControls}
-            >
-                <div className="grand-boule-window grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-2.5 py-1.5">
-                    <Row wrap gap={1.5} role="group" aria-label="Grand Boule presets" className="min-w-0">
-                        <span className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
-                            Presets
-                        </span>
-                        {presets.map((preset) => (
-                            <DawPluginChip
-                                key={preset.id}
-                                caps={false}
-                                active={matchingPresetId === preset.id}
-                                className="min-w-0 whitespace-normal wrap-anywhere text-left"
-                                title={preset.description}
-                                onClick={() => loadGrandBoulePreset({ deviceId, engine, store, presetId: preset.id })}
-                            >
-                                {preset.name}
-                            </DawPluginChip>
-                        ))}
-                    </Row>
-                    <DawPluginChip
-                        tone="danger"
-                        size="sm"
-                        caps={false}
-                        className="shrink-0 gap-1"
-                        onClick={() => {
-                            panicGrandBoule({ engine });
-                            setExternalNotes(new Map());
-                            setPreviewNotes(new Map());
-                        }}
-                    >
-                        <Power aria-hidden="true" className="size-3.5" />
-                        Panic
-                    </DawPluginChip>
-                </div>
+        <GrandBouleControls>
+            <div className="grand-boule-window grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-2.5 py-1.5">
+                <Row wrap gap={1.5} role="group" aria-label="Grand Boule presets" className="min-w-0">
+                    <span className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
+                        Presets
+                    </span>
+                    {presets.map((preset) => (
+                        <DawPluginChip
+                            key={preset.id}
+                            caps={false}
+                            active={matchingPresetId === preset.id}
+                            className="min-w-0 whitespace-normal wrap-anywhere text-left"
+                            title={preset.description}
+                            onClick={() => loadGrandBoulePreset({ deviceId, engine, store, presetId: preset.id })}
+                        >
+                            {preset.name}
+                        </DawPluginChip>
+                    ))}
+                </Row>
+                <DawPluginChip
+                    tone="danger"
+                    size="sm"
+                    caps={false}
+                    className="shrink-0 gap-1"
+                    onClick={() => {
+                        panicGrandBoule({ engine });
+                        setExternalNotes(new Map());
+                        setPreviewNotes(new Map());
+                    }}
+                >
+                    <Power aria-hidden="true" className="size-3.5" />
+                    Panic
+                </DawPluginChip>
+            </div>
 
-                <GrandBouleVisualizationControls
-                    visualizationId={visualizationId}
-                    engineReady={engineReady}
-                    openVisualizations={openVisualizations}
-                    pianoPreviewHeld={pianoPreviewHeld}
-                    onToggleVisualization={handleToggleVisualization}
-                />
+            <GrandBouleVisualizationControls
+                visualizationId={visualizationId}
+                engineReady={engineReady}
+                openVisualizations={openVisualizations}
+                pianoPreviewHeld={pianoPreviewHeld}
+                onToggleVisualization={handleToggleVisualization}
+            />
 
-                <div className="grid gap-2 @[26rem]:grid-cols-3">
-                    <SectionCard title="Mix" detail="Master, soundboard, sympathetic.">
-                        <Grid cols={3} gap={2}>
-                            <Knob
-                                value={config.masterGain}
-                                onChange={(value, isTransient) =>
-                                    setGrandBouleMasterGain({ deviceId, engine, store, gain: value, isTransient })
-                                }
-                                label="Master"
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0.1}
-                                readout={`${Math.round(config.masterGain * 100)}%`}
-                            />
-                            <Knob
-                                value={config.soundboardSend}
-                                onChange={(value, isTransient) =>
-                                    setGrandBouleSoundboardSend({
-                                        deviceId,
-                                        engine,
-                                        store,
-                                        amount: value,
-                                        isTransient,
-                                    })
-                                }
-                                label="Board"
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0.6}
-                                readout={`${Math.round(config.soundboardSend * 100)}%`}
-                            />
-                            <Knob
-                                value={config.sympatheticSend}
-                                onChange={(value, isTransient) =>
-                                    setGrandBouleSympatheticSend({
-                                        deviceId,
-                                        engine,
-                                        store,
-                                        amount: value,
-                                        isTransient,
-                                    })
-                                }
-                                label="Symp"
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0.25}
-                                readout={`${Math.round(config.sympatheticSend * 100)}%`}
-                            />
-                        </Grid>
-                    </SectionCard>
-                    <SectionCard title="Radiation" detail="Audible lid transfer and microphone perspective.">
-                        <Grid cols={2} gap={2} className="items-center">
-                            <Knob
-                                value={config.lidPosition}
-                                onChange={(value, isTransient) =>
+            <div className="grid gap-2 @[26rem]:grid-cols-3">
+                <SectionCard title="Mix" detail="Master, soundboard, sympathetic.">
+                    <Grid cols={3} gap={2}>
+                        <Knob
+                            value={config.masterGain}
+                            onChange={(value, isTransient) =>
+                                setGrandBouleMasterGain({ deviceId, engine, store, gain: value, isTransient })
+                            }
+                            label="Master"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            defaultValue={0.1}
+                            readout={`${Math.round(config.masterGain * 100)}%`}
+                        />
+                        <Knob
+                            value={config.soundboardSend}
+                            onChange={(value, isTransient) =>
+                                setGrandBouleSoundboardSend({
+                                    deviceId,
+                                    engine,
+                                    store,
+                                    amount: value,
+                                    isTransient,
+                                })
+                            }
+                            label="Board"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            defaultValue={0.6}
+                            readout={`${Math.round(config.soundboardSend * 100)}%`}
+                        />
+                        <Knob
+                            value={config.sympatheticSend}
+                            onChange={(value, isTransient) =>
+                                setGrandBouleSympatheticSend({
+                                    deviceId,
+                                    engine,
+                                    store,
+                                    amount: value,
+                                    isTransient,
+                                })
+                            }
+                            label="Symp"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            defaultValue={0.25}
+                            readout={`${Math.round(config.sympatheticSend * 100)}%`}
+                        />
+                    </Grid>
+                </SectionCard>
+                <SectionCard title="Radiation" detail="Audible lid transfer and microphone perspective.">
+                    <Grid cols={2} gap={2} className="items-center">
+                        <Knob
+                            value={config.lidPosition}
+                            onChange={(value, isTransient) =>
+                                setGrandBouleRadiationParam({
+                                    deviceId,
+                                    engine,
+                                    store,
+                                    paramId: 'lidPosition',
+                                    value,
+                                    isTransient,
+                                })
+                            }
+                            label="Lid position"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            defaultValue={1}
+                            readout={`${Math.round(config.lidPosition * 100)}% open`}
+                        />
+                        <Stack as="label" gap={1} className="min-w-0 items-start text-caption text-muted-foreground">
+                            Microphone
+                            <DawCompactSelect
+                                aria-label="Microphone position"
+                                className="max-w-full"
+                                value={config.micPosition}
+                                onChange={(event) =>
                                     setGrandBouleRadiationParam({
                                         deviceId,
                                         engine,
                                         store,
-                                        paramId: 'lidPosition',
-                                        value,
-                                        isTransient,
+                                        paramId: 'micPosition',
+                                        value: Number(event.currentTarget.value),
                                     })
                                 }
-                                label="Lid position"
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={1}
-                                readout={`${Math.round(config.lidPosition * 100)}% open`}
-                            />
-                            <Stack
-                                as="label"
-                                gap={1}
-                                className="min-w-0 items-start text-caption text-muted-foreground"
                             >
-                                Microphone
+                                {MICROPHONE_POSITIONS.map((position) => (
+                                    <option key={position.value} value={position.value}>
+                                        {position.label}
+                                    </option>
+                                ))}
+                            </DawCompactSelect>
+                        </Stack>
+                    </Grid>
+                </SectionCard>
+                <SectionCard title="Voicing" detail="Stretched tuning, attack bite and velocity curve.">
+                    <Grid cols={3} gap={2}>
+                        <Knob
+                            value={config.stretchAmount}
+                            onChange={(value) => setGrandBouleStretchAmount({ engine, store, amount: value })}
+                            label="Stretch"
+                            min={0}
+                            max={2}
+                            step={0.01}
+                            defaultValue={1.0}
+                            readout={`${Math.round(config.stretchAmount * 100)}%`}
+                        />
+                        <Knob
+                            value={config.attackBite}
+                            onChange={(value) => setGrandBouleAttackBite({ engine, store, amount: value })}
+                            label="Bite"
+                            min={0}
+                            max={2}
+                            step={0.01}
+                            defaultValue={1.0}
+                            readout={`${Math.round(config.attackBite * 100)}%`}
+                        />
+                        <Knob
+                            value={parameters.velocityCurve}
+                            onChange={(value, isTransient) =>
+                                setGrandBouleVelocityCurve({
+                                    deviceId,
+                                    engine,
+                                    store,
+                                    exponent: value,
+                                    isTransient,
+                                })
+                            }
+                            label="Curve"
+                            min={0.5}
+                            max={2}
+                            step={0.05}
+                            defaultValue={1.0}
+                            readout={velocityCurveReadout}
+                        />
+                    </Grid>
+                </SectionCard>
+            </div>
+
+            <Row as="nav" wrap gap={1.5} aria-label="Grand Boule sections">
+                {EDITOR_SECTIONS.map(({ id, label }) => (
+                    <DawPluginChip
+                        key={id}
+                        active={editorSection === id}
+                        caps={false}
+                        aria-controls={`${editorSectionId}-${id}`}
+                        onClick={() => setEditorSection(id)}
+                    >
+                        {label}
+                    </DawPluginChip>
+                ))}
+            </Row>
+
+            <div
+                className={
+                    openVisualizations.length > 0
+                        ? 'grid items-start gap-2 @[42rem]:grid-cols-[minmax(0,3fr)_minmax(14rem,2fr)]'
+                        : 'grid gap-2'
+                }
+            >
+                <GrandBouleVisualizations
+                    visualizationId={visualizationId}
+                    deviceId={deviceId}
+                    activeNotes={activeNotes}
+                    sustainPedal={pedals.sustain}
+                    lidPosition={config.lidPosition}
+                    analyser={analyser}
+                    sampleRate={engineSampleRate}
+                    openVisualizations={openVisualizations}
+                    onPreviewHoldChange={setPianoPreviewHeld}
+                    onPreviewNote={handlePreviewNote}
+                />
+                <div className="min-w-0">
+                    <div id={`${editorSectionId}-performance`} hidden={editorSection !== 'performance'}>
+                        <SectionCard title="Pedals and tuning">
+                            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+                                <Knob
+                                    value={pedals.sustain}
+                                    onChange={(value) => setGrandBouleSustain({ engine, store, position: value })}
+                                    label="Sustain"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    defaultValue={0}
+                                    readout={`${Math.round(pedals.sustain * 100)}%`}
+                                />
+                                <Stack gap={2}>
+                                    <Row justify="between" gap={2}>
+                                        <span className="text-caption uppercase tracking-[0.18em] text-muted-foreground/60">
+                                            Una corda
+                                        </span>
+                                        <DawPluginToggle
+                                            aria-label="Una corda"
+                                            pressed={pedals.unaCorda}
+                                            tone="neutral"
+                                            onClick={() =>
+                                                setGrandBouleUnaCorda({
+                                                    engine,
+                                                    store,
+                                                    engaged: !pedals.unaCorda,
+                                                })
+                                            }
+                                        />
+                                    </Row>
+                                    <Row justify="between" gap={2}>
+                                        <span className="text-caption uppercase tracking-[0.18em] text-muted-foreground/60">
+                                            Sostenuto
+                                        </span>
+                                        <DawPluginToggle
+                                            aria-label="Sostenuto"
+                                            pressed={pedals.sostenuto}
+                                            tone="neutral"
+                                            onClick={() =>
+                                                setGrandBouleSostenuto({
+                                                    engine,
+                                                    store,
+                                                    engaged: !pedals.sostenuto,
+                                                })
+                                            }
+                                        />
+                                    </Row>
+                                </Stack>
+                            </div>
+                            <Row
+                                as="label"
+                                justify="between"
+                                wrap
+                                gap={2}
+                                className="text-caption text-muted-foreground"
+                            >
+                                Temperament
                                 <DawCompactSelect
-                                    aria-label="Microphone position"
                                     className="max-w-full"
-                                    value={config.micPosition}
-                                    onChange={(event) =>
-                                        setGrandBouleRadiationParam({
-                                            deviceId,
-                                            engine,
-                                            store,
-                                            paramId: 'micPosition',
-                                            value: Number(event.currentTarget.value),
-                                        })
-                                    }
+                                    value={temperament}
+                                    onChange={(event) => {
+                                        const value = Number(event.currentTarget.value);
+                                        const option = TEMPERAMENT_OPTIONS.find(
+                                            (candidate) => candidate.value === value
+                                        );
+                                        if (option) {
+                                            setGrandBouleTemperament({
+                                                deviceId,
+                                                store,
+                                                temperament: option.value,
+                                            });
+                                        }
+                                    }}
                                 >
-                                    {MICROPHONE_POSITIONS.map((position) => (
-                                        <option key={position.value} value={position.value}>
-                                            {position.label}
+                                    {TEMPERAMENT_OPTIONS.map(({ value, label }) => (
+                                        <option key={value} value={value}>
+                                            {label}
                                         </option>
                                     ))}
                                 </DawCompactSelect>
-                            </Stack>
-                        </Grid>
-                    </SectionCard>
-                    <SectionCard title="Voicing" detail="Stretched tuning, attack bite and velocity curve.">
-                        <Grid cols={3} gap={2}>
-                            <Knob
-                                value={config.stretchAmount}
-                                onChange={(value) => setGrandBouleStretchAmount({ engine, store, amount: value })}
-                                label="Stretch"
-                                min={0}
-                                max={2}
-                                step={0.01}
-                                defaultValue={1.0}
-                                readout={`${Math.round(config.stretchAmount * 100)}%`}
-                            />
-                            <Knob
-                                value={config.attackBite}
-                                onChange={(value) => setGrandBouleAttackBite({ engine, store, amount: value })}
-                                label="Bite"
-                                min={0}
-                                max={2}
-                                step={0.01}
-                                defaultValue={1.0}
-                                readout={`${Math.round(config.attackBite * 100)}%`}
-                            />
-                            <Knob
-                                value={parameters.velocityCurve}
-                                onChange={(value, isTransient) =>
-                                    setGrandBouleVelocityCurve({
-                                        deviceId,
-                                        engine,
-                                        store,
-                                        exponent: value,
-                                        isTransient,
-                                    })
-                                }
-                                label="Curve"
-                                min={0.5}
-                                max={2}
-                                step={0.05}
-                                defaultValue={1.0}
-                                readout={velocityCurveReadout}
-                            />
-                        </Grid>
-                    </SectionCard>
-                </div>
-
-                <Row as="nav" wrap gap={1.5} aria-label="Grand Boule sections">
-                    {EDITOR_SECTIONS.map(({ id, label }) => (
-                        <DawPluginChip
-                            key={id}
-                            active={editorSection === id}
-                            caps={false}
-                            aria-controls={`${editorSectionId}-${id}`}
-                            onClick={() => setEditorSection(id)}
-                        >
-                            {label}
-                        </DawPluginChip>
-                    ))}
-                </Row>
-
-                <div
-                    className={
-                        openVisualizations.length > 0
-                            ? 'grid items-start gap-2 @[42rem]:grid-cols-[minmax(0,3fr)_minmax(14rem,2fr)]'
-                            : 'grid gap-2'
-                    }
-                >
-                    <GrandBouleVisualizations
-                        visualizationId={visualizationId}
-                        deviceId={deviceId}
-                        activeNotes={activeNotes}
-                        sustainPedal={pedals.sustain}
-                        lidPosition={config.lidPosition}
-                        analyser={analyser}
-                        sampleRate={engineSampleRate}
-                        openVisualizations={openVisualizations}
-                        onPreviewHoldChange={setPianoPreviewHeld}
-                        onPreviewNote={handlePreviewNote}
-                    />
-                    <div className="min-w-0">
-                        <div id={`${editorSectionId}-performance`} hidden={editorSection !== 'performance'}>
-                            <SectionCard title="Pedals and tuning">
-                                <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
-                                    <Knob
-                                        value={pedals.sustain}
-                                        onChange={(value) => setGrandBouleSustain({ engine, store, position: value })}
-                                        label="Sustain"
-                                        min={0}
-                                        max={1}
-                                        step={0.01}
-                                        defaultValue={0}
-                                        readout={`${Math.round(pedals.sustain * 100)}%`}
-                                    />
-                                    <Stack gap={2}>
-                                        <Row justify="between" gap={2}>
-                                            <span className="text-caption uppercase tracking-[0.18em] text-muted-foreground/60">
-                                                Una corda
-                                            </span>
-                                            <DawPluginToggle
-                                                aria-label="Una corda"
-                                                pressed={pedals.unaCorda}
-                                                tone="neutral"
-                                                onClick={() =>
-                                                    setGrandBouleUnaCorda({
-                                                        engine,
-                                                        store,
-                                                        engaged: !pedals.unaCorda,
-                                                    })
+                            </Row>
+                        </SectionCard>
+                    </div>
+                    <div id={`${editorSectionId}-morph`} hidden={editorSection !== 'morph'}>
+                        <MorphPanel
+                            morph={morph}
+                            onMorphPositionChange={(position, isTransient) =>
+                                setGrandBouleMorphPosition({
+                                    deviceId,
+                                    engine,
+                                    store,
+                                    morphPosition: position,
+                                    isTransient,
+                                })
+                            }
+                            onLayerBalanceChange={(balance, isTransient) =>
+                                setGrandBouleMorphBalance({ deviceId, engine, store, balance, isTransient })
+                            }
+                            onModelAChange={(modelId) =>
+                                setGrandBouleMorphModel({ deviceId, engine, store, slot: 'modelA', modelId })
+                            }
+                            onModelBChange={(modelId) =>
+                                setGrandBouleMorphModel({ deviceId, engine, store, slot: 'modelB', modelId })
+                            }
+                            onEnabledChange={(enabled) =>
+                                setGrandBouleMorphEnabled({ deviceId, engine, store, enabled })
+                            }
+                        />
+                    </div>
+                    <div id={`${editorSectionId}-calibration`} hidden={editorSection !== 'calibration'}>
+                        <MidiCalibrationPanel
+                            calibration={liveState.midiCalibration}
+                            showHistogram={editorSection === 'calibration'}
+                            lastVelocity={lastVelocity}
+                            onVelocityCurveExponentChange={(value) => setVelocityCurveExponent({ store, value })}
+                            onVelocityFloorChange={(value) => setVelocityFloor({ store, value })}
+                            onVelocityCeilingChange={(value) => setVelocityCeiling({ store, value })}
+                            onCcSmoothingMsChange={(value) => setCcSmoothingMs({ engine, store, value })}
+                            onSustainThresholdChange={(value) => setSustainThreshold({ engine, store, value })}
+                            onReset={() => resetMidiCalibration({ engine, store })}
+                        />
+                    </div>
+                    <div id={`${editorSectionId}-per-note`} hidden={editorSection !== 'per-note'}>
+                        <SectionCard title="Per-note" detail="Key-specific parameter editing.">
+                            {GRAND_BOULE_PER_NOTE_AVAILABLE ? (
+                                <PerNoteEditor
+                                    perNoteOverrides={liveState.perNoteOverrides}
+                                    onParamChange={(key, param, value) =>
+                                        setGrandBoulePerNoteParam({
+                                            engine,
+                                            store,
+                                            key,
+                                            param,
+                                            value,
+                                            perNoteMap: liveState.perNoteOverrides,
+                                            setPerNoteMap: (next) => {
+                                                const s = store.value;
+                                                if (s !== null) {
+                                                    store.set({ ...s, perNoteOverrides: next });
                                                 }
-                                            />
-                                        </Row>
-                                        <Row justify="between" gap={2}>
-                                            <span className="text-caption uppercase tracking-[0.18em] text-muted-foreground/60">
-                                                Sostenuto
-                                            </span>
-                                            <DawPluginToggle
-                                                aria-label="Sostenuto"
-                                                pressed={pedals.sostenuto}
-                                                tone="neutral"
-                                                onClick={() =>
-                                                    setGrandBouleSostenuto({
-                                                        engine,
-                                                        store,
-                                                        engaged: !pedals.sostenuto,
-                                                    })
+                                            },
+                                        })
+                                    }
+                                    onReset={(key) =>
+                                        resetGrandBoulePerNoteParams({
+                                            engine,
+                                            store,
+                                            key,
+                                            perNoteMap: liveState.perNoteOverrides,
+                                            setPerNoteMap: (next) => {
+                                                const s = store.value;
+                                                if (s !== null) {
+                                                    store.set({ ...s, perNoteOverrides: next });
                                                 }
-                                            />
-                                        </Row>
-                                    </Stack>
-                                </div>
-                                <Row
-                                    as="label"
-                                    justify="between"
-                                    wrap
-                                    gap={2}
-                                    className="text-caption text-muted-foreground"
-                                >
-                                    Temperament
-                                    <DawCompactSelect
-                                        className="max-w-full"
-                                        value={temperament}
-                                        onChange={(event) => {
-                                            const value = Number(event.currentTarget.value);
-                                            const option = TEMPERAMENT_OPTIONS.find(
-                                                (candidate) => candidate.value === value
-                                            );
-                                            if (option) {
-                                                setGrandBouleTemperament({
-                                                    deviceId,
-                                                    store,
-                                                    temperament: option.value,
-                                                });
-                                            }
-                                        }}
-                                    >
-                                        {TEMPERAMENT_OPTIONS.map(({ value, label }) => (
-                                            <option key={value} value={value}>
-                                                {label}
-                                            </option>
-                                        ))}
-                                    </DawCompactSelect>
-                                </Row>
-                            </SectionCard>
-                        </div>
-                        <div id={`${editorSectionId}-morph`} hidden={editorSection !== 'morph'}>
-                            <MorphPanel
-                                morph={morph}
-                                onMorphPositionChange={(position, isTransient) =>
-                                    setGrandBouleMorphPosition({
-                                        deviceId,
-                                        engine,
-                                        store,
-                                        morphPosition: position,
-                                        isTransient,
-                                    })
-                                }
-                                onLayerBalanceChange={(balance, isTransient) =>
-                                    setGrandBouleMorphBalance({ deviceId, engine, store, balance, isTransient })
-                                }
-                                onModelAChange={(modelId) =>
-                                    setGrandBouleMorphModel({ deviceId, engine, store, slot: 'modelA', modelId })
-                                }
-                                onModelBChange={(modelId) =>
-                                    setGrandBouleMorphModel({ deviceId, engine, store, slot: 'modelB', modelId })
-                                }
-                                onEnabledChange={(enabled) =>
-                                    setGrandBouleMorphEnabled({ deviceId, engine, store, enabled })
-                                }
-                            />
-                        </div>
-                        <div id={`${editorSectionId}-calibration`} hidden={editorSection !== 'calibration'}>
-                            <MidiCalibrationPanel
-                                calibration={liveState.midiCalibration}
-                                showHistogram={editorSection === 'calibration'}
-                                lastVelocity={lastVelocity}
-                                onVelocityCurveExponentChange={(value) => setVelocityCurveExponent({ store, value })}
-                                onVelocityFloorChange={(value) => setVelocityFloor({ store, value })}
-                                onVelocityCeilingChange={(value) => setVelocityCeiling({ store, value })}
-                                onCcSmoothingMsChange={(value) => setCcSmoothingMs({ engine, store, value })}
-                                onSustainThresholdChange={(value) => setSustainThreshold({ engine, store, value })}
-                                onReset={() => resetMidiCalibration({ engine, store })}
-                            />
-                        </div>
-                        <div id={`${editorSectionId}-per-note`} hidden={editorSection !== 'per-note'}>
-                            <SectionCard title="Per-note" detail="Key-specific parameter editing.">
-                                {GRAND_BOULE_PER_NOTE_AVAILABLE ? (
-                                    <PerNoteEditor
-                                        perNoteOverrides={liveState.perNoteOverrides}
-                                        onParamChange={(key, param, value) =>
-                                            setGrandBoulePerNoteParam({
-                                                engine,
-                                                store,
-                                                key,
-                                                param,
-                                                value,
-                                                perNoteMap: liveState.perNoteOverrides,
-                                                setPerNoteMap: (next) => {
-                                                    const s = store.value;
-                                                    if (s !== null) {
-                                                        store.set({ ...s, perNoteOverrides: next });
-                                                    }
-                                                },
-                                            })
-                                        }
-                                        onReset={(key) =>
-                                            resetGrandBoulePerNoteParams({
-                                                engine,
-                                                store,
-                                                key,
-                                                perNoteMap: liveState.perNoteOverrides,
-                                                setPerNoteMap: (next) => {
-                                                    const s = store.value;
-                                                    if (s !== null) {
-                                                        store.set({ ...s, perNoteOverrides: next });
-                                                    }
-                                                },
-                                            })
-                                        }
-                                    />
-                                ) : (
-                                    <DawBlockedState
-                                        compact
-                                        eyebrow="Per-Note Voicing"
-                                        title="Per-note voicing not yet active"
-                                        description="Per-key overrides are captured but the piano engine does not apply them yet."
-                                        summary="These controls return once the per-note engine path lands."
-                                    />
-                                )}
-                            </SectionCard>
-                        </div>
+                                            },
+                                        })
+                                    }
+                                />
+                            ) : (
+                                <DawBlockedState
+                                    compact
+                                    eyebrow="Per-Note Voicing"
+                                    title="Per-note voicing not yet active"
+                                    description="Per-key overrides are captured but the piano engine does not apply them yet."
+                                    summary="These controls return once the per-note engine path lands."
+                                />
+                            )}
+                        </SectionCard>
                     </div>
                 </div>
             </div>
-        </div>
+        </GrandBouleControls>
     );
 };

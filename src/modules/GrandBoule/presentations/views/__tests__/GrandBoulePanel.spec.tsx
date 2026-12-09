@@ -134,15 +134,20 @@ describe('GrandBoulePanel', () => {
         vi.clearAllMocks();
     });
 
-    it('pages and jumps within the focused Grand Boule controls while leaving keys to a focused control', () => {
+    it('enters the Grand Boule controls from a button and scrolls only while the region is focused', () => {
         render(<GrandBoulePanel deviceId="dev-1" />);
         const controls = screen.getByRole('region', { name: 'Grand Boule controls' });
         Object.defineProperties(controls, {
             clientHeight: { value: 120 },
             scrollHeight: { value: 620 },
         });
-        expect(controls).toHaveAttribute('tabindex', '0');
-        controls.focus();
+        const entry = screen.getByRole('button', { name: 'Focus Grand Boule controls' });
+        expect(controls).toHaveAttribute('tabindex', '-1');
+        expect(controls).not.toContainElement(entry);
+        entry.focus();
+        expect(entry).toHaveFocus();
+        // jsdom does not synthesize the native button click from Enter.
+        fireEvent.click(entry, { detail: 0 });
         expect(controls).toHaveFocus();
 
         expect(fireEvent.keyDown(controls, { key: 'PageDown' })).toBe(false);
@@ -158,7 +163,10 @@ describe('GrandBoulePanel', () => {
         expect(fireEvent.keyDown(microphone, { key: 'End' })).toBe(true);
         expect(controls.scrollTop).toBe(120);
 
-        controls.focus();
+        entry.focus();
+        fireEvent.click(entry, { detail: 0 });
+        expect(controls).toHaveFocus();
+        expect(controls.scrollTop).toBe(120);
         expect(fireEvent.keyDown(controls, { key: 'End', shiftKey: true })).toBe(true);
         expect(controls.scrollTop).toBe(120);
         fireEvent.keyDown(controls, { key: 'End' });
