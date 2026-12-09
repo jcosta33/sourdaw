@@ -1477,8 +1477,9 @@ setInterval(() => {}, 1000);
                     const path = join(trace, stage);
                     try {
                         const timestamp = Number(readFileSync(path, 'utf8'));
-                        if (Number.isSafeInteger(timestamp))
+                        if (Number.isSafeInteger(timestamp)) {
                             return [{ stage, elapsedMs: timestamp - observationStartedAt }];
+                        }
                         traceReadErrors.push(stage);
                         return [];
                     } catch (error) {
