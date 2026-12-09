@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loopSlotAudio } from '../loopSlotAudio';
 import { createSlotPlaybackProgressReader } from '../createSlotPlaybackProgressReader';
+import { loopSlotAudio } from '../loopSlotAudio';
 
 const audio = vi.hoisted(() => ({ getAudioContext: vi.fn(), getCachedAudioBuffer: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', () => audio);
