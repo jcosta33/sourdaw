@@ -336,7 +336,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 // module registered afterwards is registered too late.
                 await prepareOfflineContext({
                     offlineCtx,
-                    tracks: groupedTracks,
+                    tracks: [...groupedTracks, ...stemSidechain.keySourceTracks],
                     onWarning,
                 });
                 for (const groupedTrack of groupedTracks) {

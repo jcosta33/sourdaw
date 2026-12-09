@@ -895,6 +895,93 @@ describe('exportStems', () => {
                 (call) => (call[0] as { track: { id: string } }).track.id === trackId
             ).length;
 
+        it.each([
+            { source: 'direct', bypassed: false, routed: true, expected: true },
+            { source: 'indirect', bypassed: false, routed: true, expected: true },
+            { source: 'direct', bypassed: true, routed: true, expected: false },
+            { source: 'direct', bypassed: false, routed: false, expected: false },
+        ])(
+            'registers the rate module before building a $source key (bypassed=$bypassed, routed=$routed)',
+            async ({ source, bypassed, routed, expected }) => {
+                const { bitcrusherRateProcessorUrl } = await import('../../engine/workletProcessorUrls');
+                primeStemRender();
+                const bitcrusher = { id: 'key-crusher', type: 'builtin-bitcrusher', bypassed };
+                const keyTrackId = source === 'indirect' ? 'trigger' : 'kick';
+                const tracks = keyedPair().map((track) => {
+                    if (track.id !== 'kick') {
+                        return track;
+                    }
+                    return {
+                        ...track,
+                        devices: source === 'indirect' ? [{ ...compressorDevice, id: 'key-comp' }] : [bitcrusher],
+                    };
+                });
+                if (source === 'indirect') {
+                    tracks.push({ ...tracks[0]!, id: 'trigger', devices: [bitcrusher] });
+                }
+                offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(tracks));
+                offlineRenderMocks.sidechainStore.value = {
+                    routes: routed
+                        ? [
+                              { sourceTrackId: 'kick', targetTrackId: 'bass', targetDeviceId: 'comp-1' },
+                              ...(source === 'indirect'
+                                  ? [{ sourceTrackId: 'trigger', targetTrackId: 'kick', targetDeviceId: 'key-comp' }]
+                                  : []),
+                          ]
+                        : [],
+                };
+                const modulesByContext = new WeakMap<object, Set<string>>();
+                class Context {
+                    readonly destination = { id: 'destination' };
+                    readonly audioWorklet = {
+                        addModule: vi.fn(async (url: string) => {
+                            await Promise.resolve();
+                            modulesByContext.get(this)!.add(url);
+                        }),
+                    };
+                    constructor() {
+                        modulesByContext.set(this, new Set());
+                    }
+                }
+                vi.stubGlobal('OfflineAudioContext', Context);
+                const stripBuilds: { ctx: object; trackId: string; rateRegistered: boolean }[] = [];
+                const createStrip = offlineRenderMocks.createOfflineTrackStrip.getMockImplementation()!;
+                offlineRenderMocks.createOfflineTrackStrip.mockImplementation((ctx, track, options) => {
+                    stripBuilds.push({
+                        ctx,
+                        trackId: track.id,
+                        rateRegistered: modulesByContext.get(ctx)!.has(bitcrusherRateProcessorUrl),
+                    });
+                    return createStrip(ctx, track, options);
+                });
+
+                await exportStems(4);
+
+                const bassBuild = stripBuilds.find((build) => build.trackId === 'bass');
+                expect(bassBuild).toBeDefined();
+                const ownKeyBuild = stripBuilds.find(
+                    (build) =>
+                        build.ctx !== bassBuild!.ctx &&
+                        build.trackId === keyTrackId &&
+                        stripBuilds.every((other) => other.ctx !== build.ctx || other.trackId === keyTrackId)
+                );
+                expect(ownKeyBuild).toBeDefined();
+                expect(ownKeyBuild!.rateRegistered).toBe(!bypassed);
+                // Snapshot at construction: registration on the key's independent
+                // stem, or after this strip was built, cannot satisfy this check.
+                const keyBuild = stripBuilds.find(
+                    (build) => build.ctx === bassBuild!.ctx && build.trackId === keyTrackId
+                );
+                if (routed) {
+                    expect(keyBuild).toBeDefined();
+                    expect(keyBuild!.rateRegistered).toBe(expected);
+                } else {
+                    expect(keyBuild).toBeUndefined();
+                }
+                expect(bassBuild!.rateRegistered).toBe(expected);
+            }
+        );
+
         it('refuses when an auxiliary sidechain key cannot load its Faust effect', async () => {
             const { createOfflineTrackStrip } = await vi.importActual<
                 typeof import('../offlineRender/createOfflineTrackStrip')
