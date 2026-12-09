@@ -106,6 +106,22 @@ describe('serializeAudioGraphCommandBatch', () => {
         expect(wire.commands).toStrictEqual([{ kind: 'disconnect-clap-aux-return' }]);
     });
 
+    it.each([
+        { missing: 'busId', expected: { kind: 'disconnect-clap-aux-return', engineIncarnation: 'active-engine' } },
+        { missing: 'engineIncarnation', expected: { kind: 'disconnect-clap-aux-return', busId: 'return' } },
+    ])('preserves a disconnect missing $missing for native validation', ({ missing, expected }) => {
+        const command = {
+            kind: 'disconnect-clap-aux-return',
+            busId: 'return',
+            engineIncarnation: 'active-engine',
+        } satisfies AudioGraphCommandBatch['commands'][number];
+        expect(Reflect.deleteProperty(command, missing)).toBe(true);
+
+        const wire = serializeAudioGraphCommandBatch({ schemaVersion: 1, commands: [command] });
+
+        expect(wire.commands).toStrictEqual([expected]);
+    });
+
     it('serializes every command kind onto the graph.rs wire spellings', () => {
         const buffer = fakeAudioBuffer(16);
         const batch: AudioGraphCommandBatch = {
