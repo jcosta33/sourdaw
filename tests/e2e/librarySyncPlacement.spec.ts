@@ -177,6 +177,10 @@ test('dragging a Sync Library row places the source beat span in one undoable ed
 });
 
 async function readPeerState(page: Page, assetHash: string, bufferId?: string, digest = false) {
+    let wav: string | null = null;
+    if (digest) {
+        wav = FIXTURE_WAV.toString('base64');
+    }
     return page.evaluate(
         async ({ entry, name, assetHash, bufferId, digest, wav }) => {
             const { arrangement, audio, collaboration, collaborationStores, crdt, project, transport }: HydrationEntry =
@@ -217,6 +221,32 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
                 Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
                     byte.toString(16).padStart(2, '0')
                 ).join('');
+            let wavDigest: string | null = null;
+            if (digest && asset) {
+                wavDigest = await sha256(await asset.arrayBuffer());
+            }
+            let pcm: {
+                frames: number;
+                sampleRate: number;
+                channels: number;
+                digest: string | null;
+                maxError: number | null;
+            } | null = null;
+            if (buffer) {
+                let pcmDigest: string | null = null;
+                let maxError: number | null = null;
+                if (digest) {
+                    pcmDigest = await sha256(buffer.getChannelData(0).slice());
+                    maxError = maxPcmError();
+                }
+                pcm = {
+                    frames: buffer.length,
+                    sampleRate: buffer.sampleRate,
+                    channels: buffer.numberOfChannels,
+                    digest: pcmDigest,
+                    maxError,
+                };
+            }
             return {
                 rawClips: clips(raw),
                 projectedClips,
@@ -231,16 +261,8 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
                 tempo: transport.readTempoAtBeat({ beat: 4 }),
                 beat: transport.playheadPositionRef.current,
                 bytes: asset?.size ?? null,
-                wavDigest: digest && asset ? await sha256(await asset.arrayBuffer()) : null,
-                pcm: buffer
-                    ? {
-                          frames: buffer.length,
-                          sampleRate: buffer.sampleRate,
-                          channels: buffer.numberOfChannels,
-                          digest: digest ? await sha256(buffer.getChannelData(0).slice()) : null,
-                          maxError: digest ? maxPcmError() : null,
-                      }
-                    : null,
+                wavDigest,
+                pcm,
             };
         },
         {
@@ -249,7 +271,7 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
             assetHash,
             bufferId,
             digest,
-            wav: digest ? FIXTURE_WAV.toString('base64') : null,
+            wav,
         }
     );
 }
