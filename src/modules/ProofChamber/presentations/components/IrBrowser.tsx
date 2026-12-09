@@ -26,6 +26,45 @@ type IrBrowserProps = {
     onIrLoaded: (data: Float32Array, channels: number, sampleRate: number) => void;
 };
 
+function drawIrWaveform(canvas: HTMLCanvasElement, waveform: readonly number[]): void {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+        return;
+    }
+
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(127,184,196,0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let index = 0; index < waveform.length; index++) {
+        const x = (index / waveform.length) * w;
+        const amp = waveform[index] ?? 0;
+        const y = h / 2 - amp * h * 0.45;
+        if (index === 0) {
+            ctx.moveTo(x, y);
+        } else {
+            ctx.lineTo(x, y);
+        }
+    }
+    // Mirror for bottom half
+    for (let index = waveform.length - 1; index >= 0; index--) {
+        const x = (index / waveform.length) * w;
+        const amp = waveform[index] ?? 0;
+        const y = h / 2 + amp * h * 0.45;
+        ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(127,184,196,0.15)';
+    ctx.fill();
+    ctx.stroke();
+}
+
 export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElement => {
     const [irName, setIrName] = useState<string | null>(null);
     const [waveform, setWaveform] = useState<number[] | null>(null);
@@ -60,48 +99,11 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
         void loadFile(event.dataTransfer.files[0]);
     }
 
-    // Draw waveform
     useEffect(() => {
         if (!waveform || !canvasRef.current) {
             return;
         }
-        const canvas = canvasRef.current;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            return;
-        }
-
-        const w = canvas.width;
-        const h = canvas.height;
-        ctx.clearRect(0, 0, w, h);
-
-        ctx.fillStyle = 'rgba(0,0,0,0.3)';
-        ctx.fillRect(0, 0, w, h);
-
-        ctx.strokeStyle = 'rgba(127,184,196,0.7)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let index = 0; index < waveform.length; index++) {
-            const x = (index / waveform.length) * w;
-            const amp = waveform[index] ?? 0;
-            const y = h / 2 - amp * h * 0.45;
-            if (index === 0) {
-                ctx.moveTo(x, y);
-            } else {
-                ctx.lineTo(x, y);
-            }
-        }
-        // Mirror for bottom half
-        for (let index = waveform.length - 1; index >= 0; index--) {
-            const x = (index / waveform.length) * w;
-            const amp = waveform[index] ?? 0;
-            const y = h / 2 + amp * h * 0.45;
-            ctx.lineTo(x, y);
-        }
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(127,184,196,0.15)';
-        ctx.fill();
-        ctx.stroke();
+        drawIrWaveform(canvasRef.current, waveform);
     }, [waveform]);
 
     return (

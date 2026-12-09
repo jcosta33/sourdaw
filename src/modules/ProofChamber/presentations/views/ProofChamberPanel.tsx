@@ -683,7 +683,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                     title={space.mood}
                                     aria-label={`${space.label} ${space.mood}`}
                                     active={params.space === space.id}
-                                    onClick={() => void selectSpace(space.id)}
+                                    onClick={() => selectSpace(space.id)}
                                 >
                                     {space.label}
                                 </ChamberChip>

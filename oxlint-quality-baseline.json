@@ -16259,15 +16259,10 @@
             "count": 1
         },
         "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 7
+            "count": 5
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
-        }
-    },
-    "src/modules/ProofChamber/presentations/views/__tests__/ProofChamberDisclosure.integration.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 6
         }
     },
     "src/modules/ProofChamber/presentations/views/__tests__/ProofChamberPanel.spec.tsx": {

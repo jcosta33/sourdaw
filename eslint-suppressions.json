@@ -569,11 +569,6 @@
       "count": 1
     }
   },
-  "src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
   "src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx": {
     "react-hooks/refs": {
       "count": 2

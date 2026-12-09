@@ -134,6 +134,51 @@ function getFlowForAlgorithm(
     }
 }
 
+type FlowConnection = { from: FlowNode; to: FlowNode; label: FlowEdge['label'] };
+
+function SignalFlowEdges({
+    connections,
+    arrowheadId,
+}: {
+    connections: readonly FlowConnection[];
+    arrowheadId: string;
+}): ReactElement {
+    return (
+        <>
+            {connections.map(({ from, to, label }) => {
+                const x1 = from.x + 30;
+                const y1 = from.y;
+                const x2 = to.x - 5;
+                const y2 = to.y;
+                return (
+                    <g key={`${from.id}-${to.id}`}>
+                        <line
+                            x1={x1}
+                            y1={y1}
+                            x2={x2}
+                            y2={y2}
+                            stroke="rgba(127,184,196,0.3)"
+                            strokeWidth="1"
+                            markerEnd={`url(#${arrowheadId})`}
+                        />
+                        {label ? (
+                            <text
+                                x={(x1 + x2) / 2}
+                                y={(y1 + y2) / 2 - 3}
+                                fill="rgba(255,255,255,0.25)"
+                                fontSize="6"
+                                textAnchor="middle"
+                            >
+                                {label}
+                            </text>
+                        ) : null}
+                    </g>
+                );
+            })}
+        </>
+    );
+}
+
 export const SignalFlowDiagram = ({
     algorithm,
     shimmerEnabled,
@@ -168,36 +213,7 @@ export const SignalFlowDiagram = ({
                 xmlns="http://www.w3.org/2000/svg"
             >
                 <desc id={descriptionId}>{description}</desc>
-                {connections.map(({ from, to, label }) => {
-                    const x1 = from.x + 30;
-                    const y1 = from.y;
-                    const x2 = to.x - 5;
-                    const y2 = to.y;
-                    return (
-                        <g key={`${from.id}-${to.id}`}>
-                            <line
-                                x1={x1}
-                                y1={y1}
-                                x2={x2}
-                                y2={y2}
-                                stroke="rgba(127,184,196,0.3)"
-                                strokeWidth="1"
-                                markerEnd={`url(#${arrowheadId})`}
-                            />
-                            {label ? (
-                                <text
-                                    x={(x1 + x2) / 2}
-                                    y={(y1 + y2) / 2 - 3}
-                                    fill="rgba(255,255,255,0.25)"
-                                    fontSize="6"
-                                    textAnchor="middle"
-                                >
-                                    {label}
-                                </text>
-                            ) : null}
-                        </g>
-                    );
-                })}
+                <SignalFlowEdges connections={connections} arrowheadId={arrowheadId} />
 
                 {nodes.map((node) => (
                     <g key={node.id}>
