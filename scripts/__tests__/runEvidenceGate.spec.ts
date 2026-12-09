@@ -100,7 +100,7 @@ function releaseState(root: string, manifest: EvidenceManifest, head: string): R
     };
 }
 
-function passingRecord(manifest: EvidenceManifest, suite: EvidenceSuite, release: ReleaseState): EvidenceRecord {
+function passingRecord(suite: EvidenceSuite, release: ReleaseState): EvidenceRecord {
     return {
         schemaVersion: 2,
         suite: suite.id,
@@ -274,7 +274,7 @@ describe('release evaluation', () => {
         const suite = suiteOf(manifest, DRIFTING_GATE);
         const release = releaseState(root, manifest, head);
 
-        expect(evaluateRelease(scopedTo(manifest, suite), [passingRecord(manifest, suite, release)], release)).toEqual({
+        expect(evaluateRelease(scopedTo(manifest, suite), [passingRecord(suite, release)], release)).toEqual({
             blockers: [],
         });
     });
@@ -292,7 +292,7 @@ describe('release evaluation', () => {
         const { root, manifest, head } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);
         const release = releaseState(root, manifest, head);
-        const stale = { ...passingRecord(manifest, suite, release), integratedCommit: 'c'.repeat(40) };
+        const stale = { ...passingRecord(suite, release), integratedCommit: 'c'.repeat(40) };
 
         expect(evaluateRelease(scopedTo(manifest, suite), [stale], release).blockers).toEqual([
             `AC-017: record integrates ${'c'.repeat(40)}, not the current head ${head}`,
@@ -304,7 +304,7 @@ describe('release evaluation', () => {
         const suite = suiteOf(manifest, DRIFTING_GATE);
         const release = releaseState(root, manifest, head);
         const drifted = {
-            ...passingRecord(manifest, suite, release),
+            ...passingRecord(suite, release),
             fixtures: suite.fixtures.map((entry) => ({ path: entry.path, digest: 'd'.repeat(64) })),
         };
 
@@ -316,7 +316,7 @@ describe('release evaluation', () => {
     it('blocks a record taken before an environment input changed', () => {
         const { root, manifest, head } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);
-        const record = passingRecord(manifest, suite, releaseState(root, manifest, head));
+        const record = passingRecord(suite, releaseState(root, manifest, head));
         write(root, ENVIRONMENT_INPUT, '{"name":"temp","version":"1.0.0"}\n');
 
         const release = releaseState(root, manifest, head);
@@ -329,7 +329,7 @@ describe('release evaluation', () => {
     it('blocks a record taken before the capability inventory changed', () => {
         const { root, manifest, head } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);
-        const record = passingRecord(manifest, suite, releaseState(root, manifest, head));
+        const record = passingRecord(suite, releaseState(root, manifest, head));
         write(root, EVIDENCE_CAPABILITY_INVENTORY_PATH, `${INVENTORY}operation command track.remove 1 available\n`);
 
         const release = releaseState(root, manifest, head);
@@ -343,7 +343,7 @@ describe('release evaluation', () => {
         const { root, manifest, head } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);
         const release = releaseState(root, manifest, head);
-        const failed: EvidenceRecord = { ...passingRecord(manifest, suite, release), exitCode: 1, outcome: 'failed' };
+        const failed: EvidenceRecord = { ...passingRecord(suite, release), exitCode: 1, outcome: 'failed' };
 
         expect(evaluateRelease(scopedTo(manifest, suite), [failed], release).blockers).toEqual([
             'AC-017: record outcome is failed, not passed',
@@ -354,7 +354,7 @@ describe('release evaluation', () => {
         const { root, manifest, head } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);
         const release = releaseState(root, manifest, head);
-        const blocked: EvidenceRecord = { ...passingRecord(manifest, suite, release), exitCode: 2, outcome: 'blocked' };
+        const blocked: EvidenceRecord = { ...passingRecord(suite, release), exitCode: 2, outcome: 'blocked' };
 
         expect(evaluateRelease(scopedTo(manifest, suite), [blocked], release).blockers).toEqual([
             'AC-017: record outcome is blocked, not passed',

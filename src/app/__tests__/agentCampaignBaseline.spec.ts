@@ -134,9 +134,13 @@ function inventoryDrift(committed: readonly InventoryEntry[], live: readonly Inv
     const recorded = new Map(committed.map(({ key, value }) => [key, value]));
     const published = new Map(live.map(({ key, value }) => [key, value]));
     return {
-        added: [...published.keys()].filter((key) => !recorded.has(key)).sort(),
-        removed: [...recorded.keys()].filter((key) => !published.has(key)).sort(),
-        changed: [...published.keys()]
+        added: Array.from(published.keys())
+            .filter((key) => !recorded.has(key))
+            .sort(),
+        removed: Array.from(recorded.keys())
+            .filter((key) => !published.has(key))
+            .sort(),
+        changed: Array.from(published.keys())
             .filter((key) => recorded.has(key) && recorded.get(key) !== published.get(key))
             .sort(),
     };
