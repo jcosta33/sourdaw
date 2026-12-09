@@ -149,6 +149,64 @@ describe('tempo map admission during Loop Station capture', () => {
         expect(trackStore.value?.tracks[0]?.clips[0]).toHaveProperty('audioOffsetSeconds');
         expect(undoHistoryStore.value?.past).toHaveLength(1);
     });
+    it('rejects an invalid authored edit as a conflict during capture without changing the project', async () => {
+        seedAudioSource();
+        flushAutomergeStorageWrites();
+        setSlotState('recording');
+        const map = structuredClone(tempoMapStore.value);
+        const sources = structuredClone(trackStore.value);
+        const document = getCrdtDoc('root');
+        const history = structuredClone(undoHistoryStore.value);
+        const action = { type: 'editTempoMap', payload: { edit: { type: 'add', beat: -1, tempo: 137 } } } as const;
+        const handler = getHandlerMap().editTempoMap;
+        if (handler?.previewExecution !== 'isolated-project') {
+            throw new Error('Expected tempo map handler');
+        }
+        expect(handler.execute(action)).toEqual({ status: 'conflict' });
+        await expect(executeAppAction(action)).rejects.toThrow(
+            /^Action conflicts with current project state: editTempoMap$/u
+        );
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(tempoMapStore.value).toEqual(map);
+        expect(trackStore.value).toEqual(sources);
+        expect(getCrdtDoc('root')).toBe(document);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+    it('rejects an inconsistent captured replay without changing the project or warning', async () => {
+        seedAudioSource();
+        flushAutomergeStorageWrites();
+        await executeAppAction({ type: 'editTempoMap', payload: { edit: { type: 'add', beat: 8, tempo: 137 } } });
+        const entry = undoHistoryStore.value?.past.at(-1);
+        if (entry?.kind !== 'action' || entry.inverseAction?.type !== 'restoreTempoMapEdit') {
+            throw new Error('Expected a tempo map inverse');
+        }
+        const inverse = entry.inverseAction;
+        const malformed: Extract<AppAction, { type: 'restoreTempoMapEdit' }> = {
+            ...inverse,
+            payload: { ...inverse.payload, rowDirection: 'apply', sourceDirection: 'restore' },
+        };
+        const handler = getHandlerMap().restoreTempoMapEdit;
+        if (handler?.previewExecution !== 'isolated-project') {
+            throw new Error('Expected tempo map replay handler');
+        }
+        setSlotState('recording');
+        const map = structuredClone(tempoMapStore.value);
+        const sources = structuredClone(trackStore.value);
+        const document = getCrdtDoc('root');
+        const history = structuredClone(undoHistoryStore.value);
+        expect(handler.canReapplyAfterDivergence?.(inverse)).toBe(true);
+        expect(handler.canReapplyAfterDivergence?.(malformed)).toBe(false);
+        expect(handler.describe(inverse)).toEqual({ label: 'Restore tempo-map edit', inverseAction: null });
+        expect(handler.execute(malformed)).toEqual({ status: 'conflict' });
+        await expect(executeAppAction(malformed)).rejects.toThrow(
+            /^Action conflicts with current project state: restoreTempoMapEdit$/u
+        );
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(tempoMapStore.value).toEqual(map);
+        expect(trackStore.value).toEqual(sources);
+        expect(getCrdtDoc('root')).toBe(document);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
     it('allows true no-ops during capture', async () => {
         setSlotState('recording');
         await executeAppAction({
