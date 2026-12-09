@@ -294,6 +294,7 @@ describe('LibraryBrowser', () => {
         });
         const sample = state.samples[0]!;
         sample.analysis = { bpm: toBpm(120) };
+        sample.sync = { ...sample.sync, mtimeMs: 1 };
         mocks.libraryState = state;
         const { rerender } = render(<LibraryBrowser preview={mocks.preview} />);
         fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
@@ -308,7 +309,10 @@ describe('LibraryBrowser', () => {
         rerender(<LibraryBrowser preview={mocks.preview} />);
         expect(bpm).toHaveValue(401);
         expect(bpm).toHaveAccessibleDescription(/Source BPM is invalid/);
-        state.samples[0] = { ...sample, sync: { ...sample.sync } };
+        state.samples[0] = { ...sample, sync: { ...sample.sync, mtimeMs: 2 } };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(120);
+        state.samples[0] = { ...sample, sync: { ...sample.sync, mtimeMs: 1 } };
         rerender(<LibraryBrowser preview={mocks.preview} />);
         expect(bpm).toHaveValue(120);
     });

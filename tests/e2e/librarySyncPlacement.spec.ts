@@ -49,7 +49,11 @@ async function chooseLibraryFolder(page: Page, includeOther = false): Promise<vo
         async ({ name, wav, otherWav, includeOther }) => {
             const root = await navigator.storage.getDirectory();
             const folder = await root.getDirectoryHandle('Sync placement samples', { create: true });
-            for (const filename of [`${name}.wav`, ...(includeOther ? ['Other loop.wav'] : [])]) {
+            const filenames = [`${name}.wav`];
+            if (includeOther) {
+                filenames.push('Other loop.wav');
+            }
+            for (const filename of filenames) {
                 const file = await folder.getFileHandle(filename, { create: true });
                 const writer = await file.createWritable();
                 await writer.write(
