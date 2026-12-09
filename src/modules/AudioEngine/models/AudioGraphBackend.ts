@@ -839,6 +839,50 @@ export type AudioGraphSendMidiNoteCommand = Readonly<{
     isNoteOn: boolean;
 }>;
 
+/**
+ * One channel voice message the player sent, passed through to a hosted
+ * instrument (#7685): a control change (any controller, RPN and NRPN selects,
+ * data entry and channel-mode messages included, as the wire bytes), a pitch
+ * bend, or channel pressure.
+ *
+ * MIDI thru. It reaches the plugin at the head of the first block the backend
+ * renders after this batch is applied, playing or stopped, and merges with the
+ * stored messages the transport plays rather than taking over from them: a live
+ * message lands at the block head and a stored one at its own frame, so the
+ * last one to reach the instrument wins. A pedal it presses is the player's
+ * foot, never tracked as stored, so no stop, locate or loop wrap lifts it.
+ *
+ * Only a device the backend hosts as a plugin takes it; a built-in body voices
+ * keys alone and is refused, as is a channel the wire has no room for.
+ */
+export type AudioGraphSendMidiChannelCommand = Readonly<{
+    kind: 'send-midi-channel';
+    target: AudioGraphDeviceTarget;
+    /** `0` through `15`. */
+    channel: number;
+    message: AudioGraphMidiChannelMessage;
+}>;
+
+/**
+ * The controller, pedal and bend state in force where a transport edge lands,
+ * restored to a hosted instrument (#7685).
+ *
+ * Queued at the head of the next block like {@link AudioGraphSendMidiChannelCommand},
+ * but it is stored material, not the player's hands: a pedal it presses is owed
+ * a lift by the next stop, locate or loop wrap, as one a stored message pressed
+ * is. It rides the opening batch of an arm made for a play start or a locate,
+ * after the target's `schedule-midi`, because a stored entry on the entry frame
+ * would be behind a playhead the backend already rolls and counted late, never
+ * delivered. Refused for a device that is not a hosted plugin.
+ */
+export type AudioGraphChaseMidiChannelCommand = Readonly<{
+    kind: 'chase-midi-channel';
+    target: AudioGraphDeviceTarget;
+    /** `0` through `15`. */
+    channel: number;
+    message: AudioGraphMidiChannelMessage;
+}>;
+
 /** One realized native Grand Boule body. Its generation is supplied by the live engine. */
 export type AudioGraphGrandBoulePreviewTarget = Readonly<{
     deviceId: string;
@@ -1009,6 +1053,8 @@ export type AudioGraphCommand =
     | AudioGraphClearClipsCommand
     | AudioGraphScheduleMidiCommand
     | AudioGraphSendMidiNoteCommand
+    | AudioGraphSendMidiChannelCommand
+    | AudioGraphChaseMidiChannelCommand
     | AudioGraphStartGrandBoulePreviewCommand
     | AudioGraphReleaseGrandBoulePreviewCommand
     | AudioGraphSendMidiControlCommand

@@ -337,3 +337,146 @@ fn a_loop_wrap_lifts_a_stored_sustain_after_releasing_its_notes_and_spares_the_p
         "the note-off, then the stored sustain's lift; the player's pedal on channel 1 stays down"
     );
 }
+
+/// Live channel input is MIDI thru: it lands at the head of the block, and
+/// stored playback keeps its own frames, so the last message to reach the
+/// instrument wins. Neither side takes over from the other.
+#[test]
+fn a_live_channel_message_lands_at_the_block_head_ahead_of_a_stored_one_later_in_it() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(20, 0, control(1, 50))]));
+    harness.send(GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(0, control(1, 90)),
+    ));
+
+    harness.render(BLOCK);
+
+    assert_eq!(
+        messages(&received),
+        vec![(0, 0, control(1, 90)), (20, 0, control(1, 50))]
+    );
+}
+
+/// The live pedal is the player's foot: a stop lifts what stored playback
+/// pressed and leaves a pedal that arrived as live input down.
+#[test]
+fn a_stop_leaves_a_live_sustain_down() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(0, control(64, 127)),
+    ));
+
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(messages(&received), vec![(0, 0, control(64, 127))]);
+}
+
+/// A locate pays the lift stored playback owed, and the chase that follows
+/// presses the pedal again: the instrument sees the lift, then the press. The
+/// chased press is stored material, so the next stop owes it a lift.
+#[test]
+fn a_chased_sustain_follows_the_locate_lift_and_is_owed_a_lift_by_the_next_stop() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SeekFrames(1_000));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::ChaseMidi(
+        7,
+        MidiNoteEvent::channel_message(0, control(64, 127)),
+    ));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        messages(&received)
+            .into_iter()
+            .map(|(_, channel, message)| (channel, message))
+            .collect::<Vec<_>>(),
+        vec![
+            (0, control(64, 127)),
+            (0, control(64, 0)),
+            (0, control(64, 127)),
+            (0, control(64, 0)),
+        ],
+        "stored press, the locate's lift, the chased press, the stop's lift"
+    );
+}
+
+/// A chase is never a key: it leaves the sounding set alone.
+#[test]
+fn a_chased_message_is_never_read_as_a_release_of_key_zero() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SendMidiNote(7, note_on(0)));
+    harness.send(GraphCommand::ChaseMidi(
+        7,
+        MidiNoteEvent::channel_message(0, control(1, 64)),
+    ));
+
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        keys(&received),
+        vec![(0, 0, true), (BLOCK as u64, 0, false)]
+    );
+}
+
+/// A chase that reaches the engine in the very drain a locate does is still
+/// pressed after the lift the locate owes: the lifts are otherwise paid behind
+/// the whole drain, and would take back the pedal the chase restores.
+#[test]
+fn a_chase_in_the_drain_of_the_locate_presses_after_the_lift_it_owes() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SeekFrames(1_000));
+    harness.send(GraphCommand::ChaseMidi(
+        7,
+        MidiNoteEvent::channel_message(0, control(64, 127)),
+    ));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        messages(&received)
+            .into_iter()
+            .map(|(_, _, message)| message)
+            .collect::<Vec<_>>(),
+        vec![
+            control(64, 127),
+            control(64, 0),
+            control(64, 127),
+            control(64, 0),
+        ]
+    );
+}

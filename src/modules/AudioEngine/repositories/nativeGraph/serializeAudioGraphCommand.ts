@@ -40,6 +40,7 @@ import {
     type AudioGraphClipFade,
     type AudioGraphClipPassScope,
     type AudioGraphClipPlayback,
+    type AudioGraphChaseMidiChannelCommand,
     type AudioGraphClipWindow,
     type AudioGraphClearClipsCommand,
     type AudioGraphCommand,
@@ -47,6 +48,7 @@ import {
     type AudioGraphDevice,
     type AudioGraphDeviceParameterTarget,
     type AudioGraphMidiChannelEvent,
+    type AudioGraphMidiChannelMessage,
     type AudioGraphMidiNoteEvent,
     type AudioGraphParameterWrite,
     type AudioGraphReleaseGrandBoulePreviewCommand,
@@ -54,6 +56,7 @@ import {
     type AudioGraphScheduleClipCommand,
     type AudioGraphScheduleMidiCommand,
     type AudioGraphScheduledMidiEvent,
+    type AudioGraphSendMidiChannelCommand,
     type AudioGraphSendMidiControlCommand,
     type AudioGraphSendMidiNoteCommand,
     type AudioGraphSendTap,
@@ -224,6 +227,13 @@ export type NativeGraphWireCommand =
           velocity: number;
           channel: number;
           isNoteOn: boolean;
+      }>
+    | Readonly<{
+          kind: 'send-midi-channel' | 'chase-midi-channel';
+          trackId: string;
+          deviceId: string;
+          channel: number;
+          message: AudioGraphMidiChannelMessage;
       }>
     | Readonly<{
           kind: 'start-grand-boule-preview';
@@ -440,6 +450,8 @@ function serializeTimelineMaterial(command: AudioGraphTimelineMaterialCommand): 
 type AudioGraphLiveInputCommand =
     | Extract<AudioGraphCommand, { kind: 'set-track-input-monitoring' | 'release-track-input-carrier' }>
     | AudioGraphSendMidiNoteCommand
+    | AudioGraphSendMidiChannelCommand
+    | AudioGraphChaseMidiChannelCommand
     | AudioGraphSendMidiControlCommand
     | AudioGraphStartGrandBoulePreviewCommand
     | AudioGraphReleaseGrandBoulePreviewCommand;
@@ -448,6 +460,8 @@ const LIVE_INPUT_COMMAND_KINDS: ReadonlySet<AudioGraphCommand['kind']> = new Set
     'set-track-input-monitoring',
     'release-track-input-carrier',
     'send-midi-note',
+    'send-midi-channel',
+    'chase-midi-channel',
     'send-midi-control',
     'start-grand-boule-preview',
     'release-grand-boule-preview',
@@ -476,6 +490,9 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
                 channel: command.channel,
                 isNoteOn: command.isNoteOn,
             };
+        case 'send-midi-channel':
+        case 'chase-midi-channel':
+            return { kind: command.kind, ...target, channel: command.channel, message: command.message };
         case 'send-midi-control':
             return {
                 kind: command.kind,

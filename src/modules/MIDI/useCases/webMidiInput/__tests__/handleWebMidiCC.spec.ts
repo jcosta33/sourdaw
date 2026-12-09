@@ -61,6 +61,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: () => 0,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
     };
@@ -1137,5 +1138,94 @@ describe('handleWebMidiCC', () => {
             expect(noteStartBeat).toBeCloseTo(1.625, 9);
             expect(recorded_cc_rows()[0]?.beat).toBeCloseTo(1.625, 9);
         });
+    });
+});
+
+describe('handleWebMidiCC passing a controller through to a hosted instrument (#7685)', () => {
+    const send_native_live_midi_channel = vi.fn(async () => true);
+    const hosted_track_state = () => ({
+        tracks: [{ id: 'track-1', devices: [{ id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' }] }],
+        selectedTrackId: 'track-1',
+    });
+
+    function hosted_handler(overrides: Partial<HandleWebMidiCCDependencies> = {}) {
+        return handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: hosted_track_state,
+                isDeviceCarriedByNativeSession: () => true,
+                takesCarriedNativeNotes: () => false,
+                sendNativeLiveMidiChannel: send_native_live_midi_channel,
+                ...overrides,
+            })
+        );
+    }
+
+    beforeEach(() => {
+        resetLiveInputDispatchFrameFloor();
+        resetChannelControllerState();
+        mpe_enabled.value = false;
+        target_track_id.value = 'track-1';
+        send_native_live_midi_channel.mockClear();
+    });
+
+    it('sends the controller as the raw message the keyboard sent, on its channel', () => {
+        hosted_handler()(0, 1, 90);
+
+        expect(send_native_live_midi_channel).toHaveBeenCalledTimes(1);
+        expect(send_native_live_midi_channel).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            deviceId: 'plugin-1',
+            channel: 0,
+            message: { kind: 'control-change', controller: 1, value: 90 },
+        });
+    });
+
+    it('sends an RPN select and its data entry raw although the decoder consumes them', () => {
+        const fn = hosted_handler();
+
+        fn(2, 101, 0);
+        fn(2, 100, 0);
+        fn(2, 6, 12);
+
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => sent.message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+        ]);
+    });
+
+    it('sends nothing for a controller MIDI Learn captured', () => {
+        const fn = hosted_handler({
+            getMidiLearnState: () => ({
+                mappingsSchemaVersion: 1,
+                mappings: [],
+                isLearning: true,
+                learningTarget: { targetType: 'trackGain', trackId: 'track-1' },
+            }),
+        });
+
+        fn(0, 1, 90);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing to a built-in instrument sink', () => {
+        const fn = hosted_handler({
+            getTrackStoreState: () => ({
+                tracks: [{ id: 'track-1', devices: [{ id: 'fermenter-1', type: 'fermenter' }] }],
+                selectedTrackId: 'track-1',
+            }),
+            takesCarriedNativeNotes: () => true,
+        });
+
+        fn(0, 1, 90);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing to a hosted instrument the session does not carry', () => {
+        hosted_handler({ isDeviceCarriedByNativeSession: () => false })(0, 1, 90);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
 });

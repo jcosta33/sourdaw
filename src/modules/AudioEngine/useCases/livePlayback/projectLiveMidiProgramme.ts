@@ -64,6 +64,7 @@ import { type TrackMidiFxNote } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import {
     type AudioGraphDeviceTarget,
+    type AudioGraphMidiChannelEvent,
     type AudioGraphMidiNoteEvent,
     type AudioGraphScheduledMidiEvent,
 } from '../../models/AudioGraphBackend';
@@ -77,11 +78,16 @@ import { type OfflinePpqEndpointProjector } from '../../repositories/offlineSche
 import { getSourceOccurrenceOffset } from '../offlineRender/getSourceOccurrenceOffset';
 import { resolveTrackClipsWithComping, type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
+import { chaseHostedChannelState } from './chaseHostedChannelState';
 import { type ResolutionTempoTimeline } from './liveTempoTimeline';
 import { mergeChannelMessages } from './mergeChannelMessages';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeMidiNoteSink } from './nativeMidiNoteSink';
-import { projectHostedChannelMessages, type HostedChannelMessageSource } from './projectHostedChannelMessages';
+import {
+    channelMessagesInSpan,
+    projectHostedChannelStream,
+    type HostedChannelMessageSource,
+} from './projectHostedChannelMessages';
 
 /** The lowest velocity a sounding note may carry; `0` is a release on the wire. */
 const MIN_NOTE_ON_VELOCITY = 1;
@@ -94,6 +100,13 @@ export type LiveMidiProgrammeTarget = Readonly<{
      * channel messages, then note-ons.
      */
     events: readonly AudioGraphScheduledMidiEvent[];
+    /**
+     * The controller, pedal and bend state in force where this arm enters, for
+     * a hosted instrument, stamped at the entry. Not part of {@link events}: it
+     * is delivered at the head of the arm's opening batch, because a stored
+     * entry on the entry frame is behind a playhead the engine already rolls.
+     */
+    entryChase: readonly AudioGraphMidiChannelEvent[];
 }>;
 
 export type LiveMidiProgrammeExclusion = Readonly<{ stripId: string; reason: string }>;
@@ -172,7 +185,16 @@ export type LiveMidiProgrammeInput = Readonly<{
      * the span by that move, so a note is admitted by where it will sound.
      */
     spanForStrip?: (stripId: string) => LiveMidiSpan;
+    /**
+     * Where one strip's chase is folded, in the strip's own note time: the entry
+     * the arm starts from, for an arm made for a transport edge, and the loop
+     * start a wrap returns to. `null` asks for none; absent, no strip chases.
+     * A built-in target is never chased.
+     */
+    chaseForStrip?: (stripId: string) => ChasePositions;
 }>;
+
+export type ChasePositions = Readonly<{ entrySeconds: number | null; loopStartSeconds: number | null }>;
 
 /** One projected note, before it becomes a note-on and a note-off. */
 type ProjectedNote = {
@@ -510,14 +532,22 @@ function conformPitch(input: {
     return projectChordPitch({ pitch, referenceBeat, targetBeat });
 }
 
+type ScheduledTarget = Readonly<{
+    events: readonly AudioGraphScheduledMidiEvent[];
+    entryChase: readonly AudioGraphMidiChannelEvent[];
+}>;
+
 /**
  * What a target is sent: its notes, and for a hosted plugin the track's
  * stored controllers and bend merged in, admitted against the same strip
- * span as its notes. Every built-in — Crumbs too, which has no built-in body
- * here — voices keys alone, so it is sent none.
+ * span as its notes, plus the state chased at the loop start (a wrap's
+ * restore, an ordinary stored message) and at the entry (delivered apart).
+ * Every built-in — Crumbs too, which has no built-in body here — voices keys
+ * alone, so it is sent none.
  */
-function scheduledEvents(
+function scheduledTarget(
     target: Readonly<{
+        stripId: string;
         hosted: boolean;
         events: readonly AudioGraphMidiNoteEvent[];
         clips: readonly ResolvedClip[];
@@ -525,19 +555,27 @@ function scheduledEvents(
     }>,
     input: LiveMidiProgrammeInput,
     projectBeatToSeconds: (beat: number) => number
-): readonly AudioGraphScheduledMidiEvent[] {
+): ScheduledTarget {
     const { hosted, events, clips, span } = target;
     if (!hosted) {
-        return events;
+        return { events, entryChase: [] };
     }
-    const messages = projectHostedChannelMessages({
+    const stream = projectHostedChannelStream({
         clips,
         source: input.hostedChannelMessages,
         projectBeatToSeconds,
         sampleRate: input.sampleRate,
-        span,
     });
-    return mergeChannelMessages(events, messages);
+    const positions = input.chaseForStrip?.(target.stripId);
+    const chaseAt = (atSeconds: number | null | undefined): AudioGraphMidiChannelEvent[] =>
+        atSeconds === null || atSeconds === undefined
+            ? []
+            : chaseHostedChannelState({ stream, atSeconds, sampleRate: input.sampleRate });
+    const wrapChase = chaseAt(positions?.loopStartSeconds);
+    return {
+        events: mergeChannelMessages(events, [...channelMessagesInSpan(stream, span), ...wrapChase]),
+        entryChase: chaseAt(positions?.entrySeconds),
+    };
 }
 
 export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMidiProgramme {
@@ -601,11 +639,15 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
                       stripSpan
                   );
         const hosted = sink.device.externalInstanceId !== undefined;
-        const scheduled = scheduledEvents({ hosted, events, clips, span: stripSpan }, input, projectBeatToSeconds);
-        if (scheduled.length === 0) {
+        const scheduled = scheduledTarget(
+            { stripId: track.id, hosted, events, clips, span: stripSpan },
+            input,
+            projectBeatToSeconds
+        );
+        if (scheduled.events.length === 0 && scheduled.entryChase.length === 0) {
             continue;
         }
-        targets.push({ target: { trackId: track.id, deviceId: sink.device.id }, events: scheduled });
+        targets.push({ target: { trackId: track.id, deviceId: sink.device.id }, ...scheduled });
     }
 
     return { targets, exclusions, nativeVoicedStripIds };

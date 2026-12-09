@@ -32,6 +32,12 @@ export type RearmNativeLiveMidiWriterInPlaceInput = Readonly<{
      * the pass re-opens at its own entry.
      */
     positionSeconds?: number;
+    /**
+     * Whether the re-arm is made for a locate, which restores the state in
+     * force at the new position. A re-arm for an edit does not: the playhead it
+     * continues already holds that state.
+     */
+    chase: boolean;
 }>;
 
 export async function rearmNativeLiveMidiWriterInPlace(input: RearmNativeLiveMidiWriterInPlaceInput): Promise<void> {
@@ -45,5 +51,6 @@ export async function rearmNativeLiveMidiWriterInPlace(input: RearmNativeLiveMid
         carriedStripIds: pass.carriedStripIds,
         sampleRate: pass.sampleRate,
         positionSeconds: input.positionSeconds ?? pass.entrySeconds,
+        chase: input.chase,
     });
 }

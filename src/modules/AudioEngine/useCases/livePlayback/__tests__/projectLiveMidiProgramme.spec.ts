@@ -569,6 +569,7 @@ describe('projectLiveMidiProgramme', () => {
                     { time: seconds(1), note: 64, velocity: 90, channel: 0, isNoteOn: true },
                     { time: seconds(3), note: 64, velocity: 0, channel: 0, isNoteOn: false },
                 ],
+                entryChase: [],
             },
         ]);
     });
@@ -730,6 +731,7 @@ describe('projectLiveMidiProgramme', () => {
                     { time: seconds(1), note: 64, velocity: 90, channel: 0, isNoteOn: true, articulationId: 10 },
                     { time: seconds(3), note: 64, velocity: 0, channel: 0, isNoteOn: false },
                 ],
+                entryChase: [],
             },
         ]);
         // A release addresses the key; nothing about it selects a sound.

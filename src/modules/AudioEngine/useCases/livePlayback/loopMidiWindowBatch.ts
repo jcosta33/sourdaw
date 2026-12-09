@@ -292,6 +292,16 @@ function retainTrail(
     return clearedBefore;
 }
 
+/** The state a hosted target is restored to at the entry, one command per value, in order. */
+function chaseCommands(slot: LiveMidiWriterTarget): AudioGraphCommand[] {
+    return slot.entryChase.map((event): AudioGraphCommand => ({
+        kind: 'chase-midi-channel',
+        target: slot.target,
+        channel: event.channel,
+        message: event.message,
+    }));
+}
+
 export function loopMidiWindowBatch(
     pass: LiveMidiWriterPass,
     positionSeconds: number,
@@ -372,6 +382,9 @@ export function loopMidiWindowBatch(
                 probabilitySeed: pass.probabilitySeed,
                 notes: added.map((index) => slot.events[index]).filter((event) => event !== undefined),
             });
+        }
+        if (opening) {
+            commands.push(...chaseCommands(slot));
         }
         for (const index of added) {
             heldAfter.add(index);

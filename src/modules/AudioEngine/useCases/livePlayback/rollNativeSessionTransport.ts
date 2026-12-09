@@ -224,6 +224,9 @@ export async function rollNativeSessionTransport(input: {
         carriedStripIds: input.carriedStripIds,
         sampleRate: input.sampleRate,
         positionSeconds: input.positionSeconds,
+        // A play start from a position: the instrument is owed the state in
+        // force there.
+        chase: true,
     });
     const loopEnabled = maps.applied.loopEnabled;
 

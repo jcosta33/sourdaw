@@ -71,11 +71,12 @@ function storedRowPasses(clip: ResolvedClip, source: HostedChannelMessageSource)
     ];
 }
 
-function frameAt(time: number, sampleRate: number): number {
+/** The sample frame a position names, the rounding the writer indexes with. */
+export function frameAt(time: number, sampleRate: number): number {
     return Math.round(time * sampleRate);
 }
 
-function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
+function controllerMessages(input: ProjectHostedChannelStreamInput): AudioGraphMidiChannelEvent[] {
     const { projectClipControllers } = input.source;
     if (!projectClipControllers) {
         return [];
@@ -105,7 +106,7 @@ function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGrap
     }));
 }
 
-function bendMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
+function bendMessages(input: ProjectHostedChannelStreamInput): AudioGraphMidiChannelEvent[] {
     const { projectChannelBend } = input.source;
     if (!projectChannelBend) {
         return [];
@@ -127,12 +128,27 @@ function bendMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiC
 }
 
 /**
+ * Every channel message the target's clips store, controllers then bends, each
+ * in posting order and none dropped for lying outside a span. It is what the
+ * chase folds, because the state in force at a position is written by messages
+ * behind it.
+ */
+export function projectHostedChannelStream(input: ProjectHostedChannelStreamInput): AudioGraphMidiChannelEvent[] {
+    return [...controllerMessages(input), ...bendMessages(input)];
+}
+
+/** The messages of a stream that fall inside the half-open span, in posting order. */
+export function channelMessagesInSpan(
+    stream: readonly AudioGraphMidiChannelEvent[],
+    span: Readonly<{ startSeconds: number; endSeconds: number }>
+): AudioGraphMidiChannelEvent[] {
+    return stream.filter((event) => event.time >= span.startSeconds && event.time < span.endSeconds);
+}
+
+/**
  * The channel messages a hosted instrument's track plays over the span, in
  * posting order: controllers, then bends, each sorted by time within its kind.
  */
 export function projectHostedChannelMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
-    const { span } = input;
-    return [...controllerMessages(input), ...bendMessages(input)].filter(
-        (event) => event.time >= span.startSeconds && event.time < span.endSeconds
-    );
+    return channelMessagesInSpan(projectHostedChannelStream(input), input.span);
 }

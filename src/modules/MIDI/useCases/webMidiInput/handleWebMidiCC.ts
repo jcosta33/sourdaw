@@ -18,6 +18,7 @@ import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 import { isRegisteredParameterController } from '../../services/registeredParameterState';
 import { readLiveRegisteredStateRows } from '../recordedControllerTake/readLiveRegisteredStateRows';
 
+import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
 import { isCapturedByMidiLearn } from './isCapturedByMidiLearn';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordChannelEvent } from './recordChannelEvent';
@@ -46,6 +47,15 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 deps.completeMidiLearn(channel, cc);
                 return;
             }
+
+            // MIDI thru to a hosted instrument, the raw wire message: it sits
+            // ahead of the decoder below because an RPN select, a data entry
+            // and a channel-mode message are consumed or acted on there, and
+            // the instrument reads them as the keyboard sent them.
+            forwardLiveChannelMessageToHostedSink(deps, {
+                channel,
+                message: { kind: 'control-change', controller: cc, value },
+            });
 
             // Decode the byte against this channel's controller state before
             // anything acts on it: assemble 14-bit MSB/LSB pairs (audit MD-7)

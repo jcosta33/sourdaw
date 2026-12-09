@@ -130,6 +130,7 @@ export function updateNativeLiveGraphSessionTransportMaps(
             // which of those a pass is, and only a re-read can change it.
             await rearmNativeLiveMidiWriterInPlace({
                 positionSeconds: nativeEnginePlayheadFeed.reading?.positionSeconds,
+                chase: false,
             });
             // The clips were cut at the seam of the region that went away, so
             // they are placed again for the one the engine now plays.

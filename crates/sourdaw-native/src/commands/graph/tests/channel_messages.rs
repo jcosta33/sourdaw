@@ -101,3 +101,164 @@ fn schedule_midi_refuses_a_channel_message_midi_has_no_room_for() {
         );
     }
 }
+
+/// One raw channel message batch, spelled the way a producer spells one.
+fn channel_wire_batch(
+    kind: &str,
+    track_id: &str,
+    device_id: &str,
+    channel: u8,
+    message: Value,
+) -> GraphBatchPayload {
+    midi_batch(json!([{
+        "kind": kind,
+        "trackId": track_id,
+        "deviceId": device_id,
+        "channel": channel,
+        "message": message,
+    }]))
+}
+
+fn map_wire_batch(
+    batch: &GraphBatchPayload,
+    registry: &mut GraphRegistry,
+) -> Result<MappedBatch, String> {
+    map_unbound_batch(batch, registry, &TimelineSamplePool::default(), 48_000.0)
+}
+
+#[test]
+fn send_midi_channel_maps_onto_an_immediate_channel_message_at_the_block_head() {
+    for (message, expected) in [
+        (
+            json!({ "kind": "control-change", "controller": 1, "value": 90 }),
+            MidiChannelMessage::ControlChange {
+                controller: 1,
+                value: 90,
+            },
+        ),
+        (
+            json!({ "kind": "pitch-bend", "value": 12_000 }),
+            MidiChannelMessage::PitchBend { value: 12_000 },
+        ),
+        (
+            json!({ "kind": "channel-pressure", "value": 77 }),
+            MidiChannelMessage::ChannelPressure { value: 77 },
+        ),
+    ] {
+        let mut registry = registry_with_hosted_device("t1", "d1");
+        let batch = channel_wire_batch("send-midi-channel", "t1", "d1", 3, message);
+
+        let mapped = map_wire_batch(&batch, &mut registry).expect("a live message maps");
+
+        assert_eq!(mapped.ops.len(), 1);
+        let GraphCommand::SendMidiNote(plugin_id, event) = &mapped.ops[0] else {
+            panic!("send-midi-channel must map onto SendMidiNote");
+        };
+        assert_eq!(*plugin_id, MIDI_DEVICE_EFFECT_ID);
+        assert_eq!(event.message, expected);
+        assert_eq!(event.channel, 3);
+        assert_eq!(event.frame_offset, 0);
+        assert_eq!(event.probability_cutoff, PROBABILITY_CUTOFF_RANGE);
+    }
+}
+
+#[test]
+fn chase_midi_channel_maps_onto_a_chase_op() {
+    let mut registry = registry_with_hosted_device("t1", "d1");
+    let batch = channel_wire_batch(
+        "chase-midi-channel",
+        "t1",
+        "d1",
+        0,
+        json!({ "kind": "control-change", "controller": 64, "value": 127 }),
+    );
+
+    let mapped = map_wire_batch(&batch, &mut registry).expect("a chase maps");
+
+    assert_eq!(mapped.ops.len(), 1);
+    let GraphCommand::ChaseMidi(plugin_id, event) = &mapped.ops[0] else {
+        panic!("chase-midi-channel must map onto ChaseMidi");
+    };
+    assert_eq!(*plugin_id, MIDI_DEVICE_EFFECT_ID);
+    assert_eq!(
+        event.message,
+        MidiChannelMessage::ControlChange {
+            controller: 64,
+            value: 127
+        }
+    );
+    assert_eq!(event.frame_offset, 0);
+}
+
+#[test]
+fn the_channel_wires_refuse_a_number_midi_has_no_room_for_by_name() {
+    for kind in ["send-midi-channel", "chase-midi-channel"] {
+        for (message, channel, expected) in [
+            (
+                json!({ "kind": "control-change", "controller": 1, "value": 64 }),
+                16,
+                "channel 16 has no address in the note store",
+            ),
+            (
+                json!({ "kind": "control-change", "controller": 128, "value": 0 }),
+                0,
+                "controller 128 is outside 0..=127",
+            ),
+            (
+                json!({ "kind": "control-change", "controller": 1, "value": 128 }),
+                0,
+                "controller value 128 is outside 0..=127",
+            ),
+            (
+                json!({ "kind": "pitch-bend", "value": 16_384 }),
+                0,
+                "pitch bend 16384 is outside 0..=16383",
+            ),
+            (
+                json!({ "kind": "channel-pressure", "value": 200 }),
+                0,
+                "channel pressure 200 is outside 0..=127",
+            ),
+        ] {
+            let mut registry = registry_with_hosted_device("t1", "d1");
+            let batch = channel_wire_batch(kind, "t1", "d1", channel, message);
+
+            let refusal = map_wire_batch(&batch, &mut registry)
+                .expect_err("a message MIDI cannot carry is refused");
+
+            assert!(
+                refusal.contains(&format!("{kind}: ")) && refusal.contains(expected),
+                "refusal must name the command and the number: {refusal}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_channel_wires_refuse_a_device_that_is_not_a_hosted_plugin_by_name() {
+    for kind in ["send-midi-channel", "chase-midi-channel"] {
+        let message = json!({ "kind": "control-change", "controller": 1, "value": 64 });
+        let mut registry =
+            registry_with_builtin_device("t1", "d-ferm", BuiltinEffectType::Fermenter);
+        let refusal = map_wire_batch(
+            &channel_wire_batch(kind, "t1", "d-ferm", 0, message.clone()),
+            &mut registry,
+        )
+        .expect_err("a built-in takes no raw channel message");
+        assert!(
+            refusal.contains(&format!("{kind}: device 'd-ferm' is not a hosted plugin")),
+            "{refusal}"
+        );
+
+        let mut registry = registry_with_hosted_device("t1", "d1");
+        let refusal = map_wire_batch(
+            &channel_wire_batch(kind, "t1", "d-nobody", 0, message),
+            &mut registry,
+        )
+        .expect_err("an unknown device is refused");
+        assert!(
+            refusal.contains(&format!("{kind}: unknown device 'd-nobody'")),
+            "{refusal}"
+        );
+    }
+}

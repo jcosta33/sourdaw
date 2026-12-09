@@ -44,6 +44,7 @@ import { type Track } from '#/modules/Arrangement/stores';
 import {
     type AudioGraphCommand,
     type AudioGraphDeviceTarget,
+    type AudioGraphMidiChannelEvent,
     type AudioGraphScheduledMidiEvent,
 } from '../../models/AudioGraphBackend';
 import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
@@ -74,6 +75,12 @@ export type LiveMidiWriterTarget = {
     trackName: string;
     /** This target's events for its span, ascending by time. */
     events: readonly AudioGraphScheduledMidiEvent[];
+    /**
+     * The state a hosted instrument is restored to where an arm made for a
+     * transport edge enters, sent after the opening `schedule-midi`. Empty for
+     * any other arm and for a built-in.
+     */
+    entryChase: readonly AudioGraphMidiChannelEvent[];
     /** Prepared once on every arm; owned and invalidated with this programme. */
     loopFrameGroups?: readonly LiveMidiFrameGroup[];
     /** Real on/off partners after the programme's same-key normalization. */

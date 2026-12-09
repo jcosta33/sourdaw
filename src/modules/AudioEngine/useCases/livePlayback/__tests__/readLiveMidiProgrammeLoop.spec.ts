@@ -454,3 +454,125 @@ describe('compensated material across a loop seam', () => {
         ]);
     });
 });
+
+/**
+ * The state in force where a pass enters and where a wrap lands (#7685): the
+ * entry chase rides the read target apart from its events, the wrap chase is
+ * an ordinary stored message at the loop start and so moves with the strip's
+ * compensation like every other one.
+ */
+describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
+    const REGION = { ...LOOP, enabled: true };
+
+    /** Sustain pressed on beat 2, ahead of the loop, and lifted on beat 6, inside it. */
+    function writePedalAcrossTheLoopStart(): void {
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {},
+            ccByClipId: {
+                'lead-clip': [
+                    { id: 'down', controller: 64, value: 127, beat: 2, channel: 0 },
+                    { id: 'up', controller: 64, value: 0, beat: 6, channel: 0 },
+                ],
+            },
+            pitchBendByClipId: {},
+        });
+    }
+
+    function read(input: {
+        deviceType: string;
+        span: { startSeconds: number; endSeconds: number };
+        loopRegion?: typeof REGION;
+        entrySeconds?: number;
+    }) {
+        mocks.delayByStripId.set('lead', DELAY_SECONDS);
+        return readLiveMidiProgramme({
+            stripTracks: [strip('lead', input.deviceType)],
+            attachedInstanceIds: new Set([HOSTED_INSTANCE_ID]),
+            carriedStripIds: new Set(['lead']),
+            sampleRate: SAMPLE_RATE,
+            span: input.span,
+            loopRegion: input.loopRegion,
+            entrySeconds: input.entrySeconds,
+        });
+    }
+
+    const pedal = (time: number, value: number) => ({
+        time,
+        channel: 0,
+        message: { kind: 'control-change', controller: 64, value },
+    });
+
+    it('adds the state at the loop start to the programme, every pass, where the compensation places the loop start', () => {
+        writePedalAcrossTheLoopStart();
+
+        const target = read({ deviceType: 'external-plugin', span: LOOP, loopRegion: REGION }).targets[0];
+
+        expect(target?.events).toEqual([pedal(4 + DELAY_SECONDS, 127), pedal(6 + DELAY_SECONDS, 0)]);
+        expect(target?.passScopes).toEqual(['every-pass', 'every-pass']);
+    });
+
+    it('carries the state at the strip’s own entry note time as the entry chase, apart from the events', () => {
+        writePedalAcrossTheLoopStart();
+
+        const target = read({
+            deviceType: 'external-plugin',
+            span: LOOP,
+            loopRegion: REGION,
+            entrySeconds: 4.5,
+        }).targets[0];
+
+        expect(target?.entryChase).toEqual([pedal(4.5 - DELAY_SECONDS, 127)]);
+        expect(target?.events.map((event) => event.time)).toEqual([4 + DELAY_SECONDS, 6 + DELAY_SECONDS]);
+    });
+
+    it('chases no pedal where the stream has already let it go', () => {
+        writePedalAcrossTheLoopStart();
+
+        const target = read({
+            deviceType: 'external-plugin',
+            span: { startSeconds: 6.5, endSeconds: LOOP.endSeconds },
+            loopRegion: REGION,
+            entrySeconds: 6.5,
+        }).targets[0];
+
+        expect(target?.entryChase).toEqual([]);
+    });
+
+    it('chases nothing for an arm made for an edit', () => {
+        writePedalAcrossTheLoopStart();
+
+        const target = read({ deviceType: 'external-plugin', span: LOOP, loopRegion: REGION }).targets[0];
+
+        expect(target?.entryChase).toEqual([]);
+    });
+
+    it('still emits a target with no events where the entry chase holds a pedal across a stretch with no clip', () => {
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {},
+            ccByClipId: { 'lead-clip': [{ id: 'down', controller: 64, value: 127, beat: 2, channel: 0 }] },
+            pitchBendByClipId: {},
+        });
+
+        const programme = read({
+            deviceType: 'external-plugin',
+            span: { startSeconds: 20, endSeconds: Number.POSITIVE_INFINITY },
+            entrySeconds: 20,
+        });
+
+        expect(programme.targets).toHaveLength(1);
+        expect(programme.targets[0]?.events).toEqual([]);
+        expect(programme.targets[0]?.entryChase).toEqual([pedal(20 - DELAY_SECONDS, 127)]);
+    });
+
+    it('chases nothing to a built-in instrument', () => {
+        writePedalAcrossTheLoopStart();
+        writeNotes('lead', [5], [2, 6]);
+
+        const programme = read({ deviceType: 'fermenter', span: LOOP, loopRegion: REGION, entrySeconds: 4.5 });
+
+        expect(programme.targets[0]?.entryChase).toEqual([]);
+        expect(programme.targets[0]?.events.every(isMidiNoteEvent)).toBe(true);
+    });
+});

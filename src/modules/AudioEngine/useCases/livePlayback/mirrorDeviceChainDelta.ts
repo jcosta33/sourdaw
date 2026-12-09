@@ -349,6 +349,7 @@ export function mirrorDeviceChainDelta(input: MirrorDeviceChainDeltaInput): Prom
             // would otherwise keep replaying from.
             await rearmNativeLiveMidiWriterInPlace({
                 positionSeconds: nativeEnginePlayheadFeed.reading?.positionSeconds,
+                chase: false,
             });
         }
         return { outcome: 'mirrored' };
