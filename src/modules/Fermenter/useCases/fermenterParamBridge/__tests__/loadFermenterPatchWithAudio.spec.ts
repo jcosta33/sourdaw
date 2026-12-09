@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { createPatchWriteHarness } from '../../../__tests__/patchWriteHarness';
@@ -9,7 +10,10 @@ import { loadFermenterPatchWithAudio } from '../loadFermenterPatchWithAudio';
 
 const harness = createPatchWriteHarness();
 describe('loadFermenterPatchWithAudio', () => {
-    beforeEach(() => harness.setup());
+    beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
+        await harness.setup();
+    });
     afterEach(() => {
         harness.teardown();
         vi.restoreAllMocks();

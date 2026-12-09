@@ -1,6 +1,7 @@
 import { from } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { logger } from '#/infra/logger/appLogger';
 import {
     configureAutomergeStoragePort,
     createAutomergeStorage,
@@ -10,6 +11,13 @@ import {
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandProjectRevisionPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { type CommandBatchIdempotencyRepository } from '../../models/CommandBatchIdempotency';
 import { commandBatchIdempotencyStore } from '../../stores/commandBatchIdempotencyStore';
 import { undoStore as undoHistoryStore } from '../../stores/undoStore';
@@ -51,6 +59,12 @@ const mocks = vi.hoisted(() => ({
     recordActionHistoryMetadata: vi.fn<(entry: ActionHistoryMetadata) => string[]>(() => []),
     setSemanticContext: vi.fn(),
 }));
+
+const REVISION_PROVIDER_UNAVAILABLE = 'revision provider unavailable';
+
+function unavailableRevisionProvider(): string {
+    throw new Error(REVISION_PROVIDER_UNAVAILABLE);
+}
 
 const EXACT_CHECKPOINT_REVISION_RECOVERY_REASON =
     'Pending project checkpoint recovery requires exact post-commit project revision evidence.';
@@ -176,6 +190,8 @@ describe('command batch idempotency', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        fillProductionBriefAdmissionPort();
+        fillUndoReplayPreparationPort();
         vi.stubGlobal('navigator', {
             ...navigator,
             locks: {
@@ -301,7 +317,7 @@ describe('command batch idempotency', () => {
                 mutationCount += 1;
                 if (removeRevisionProviderAfterPublication) {
                     removeRevisionProviderAfterPublication = false;
-                    commandProjectRevisionPort.setProvider(null);
+                    commandProjectRevisionPort.setProvider(unavailableRevisionProvider);
                 }
             },
         });
@@ -343,6 +359,9 @@ describe('command batch idempotency', () => {
                 },
             }),
         });
+        fillCommandProjectRevisionPort();
+        fillCommandDeviceVersionsPort();
+        fillCommandTrackDefaultsPort();
         commandProjectRevisionPort.setProvider(() => projectRevisionOverride ?? revision(mutationCount));
         commandBatchPreflightPort.setProvider(() => ({
             audioGraphValid: true,
@@ -359,7 +378,6 @@ describe('command batch idempotency', () => {
         vi.unstubAllGlobals();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem(durableStorageKey);
         clearHandlerRegistry();
     });
@@ -1227,6 +1245,215 @@ describe('command batch idempotency', () => {
         expect(discard).toHaveBeenCalledOnce();
         expect(mutationCount).toBe(0);
         expect(runtimeEffectCount).toBe(0);
+    });
+
+    it('surfaces the execution error and clears the in-session claim when the repository release rejects', async () => {
+        const batch = compileBatch();
+        const projectBeforeCommit = structuredClone(projectDocument);
+        const first = await executeVersionedCommandBatchEnvelope({
+            authority: batch.authority,
+            confirmed: true,
+            serialized: batch.serialized,
+        });
+        expect(first).toMatchObject({ status: 'committed' });
+        const projectWithCompletedCheckpoint = structuredClone(projectDocument);
+        const mutationsAfterFirst = mutationCount;
+
+        // Forget the completed checkpoint so the failing attempt starts unclaimed.
+        projectDocument = projectBeforeCommit;
+        commandBatchIdempotencyStore.hydrate();
+        const executionError = new Error('divergence classifier unavailable');
+        const releaseError = new Error('repository release unavailable');
+        const release = vi.fn(() => Promise.reject(releaseError));
+        const loggedError = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        try {
+            commandBatchIdempotencyPort.setRepository({
+                lookup: () => Promise.resolve({ status: 'missing' }),
+                claim: () => Promise.resolve({ status: 'claimed' }),
+                complete: () => Promise.resolve(),
+                release,
+            });
+            clearHandlerRegistry();
+            registerHandlerMap({
+                setTrackGain: {
+                    ...createHandler({ execute: () => ({ status: 'written' }) }),
+                    canReapplyAfterDivergence: () => {
+                        throw executionError;
+                    },
+                },
+            });
+
+            await expect(
+                executeVersionedCommandBatchEnvelope({
+                    authority: batch.authority,
+                    confirmed: true,
+                    serialized: batch.serialized,
+                })
+            ).rejects.toBe(executionError);
+            expect(release).toHaveBeenCalledOnce();
+            expect(loggedError).toHaveBeenCalledOnce();
+            const reportedError = loggedError.mock.calls[0]?.[0];
+            expect(reportedError).toBeInstanceOf(Error);
+            expect(reportedError?.message).toBe(
+                'Command batch idempotency release failed after the batch execution failed'
+            );
+            expect(reportedError?.cause).toBe(releaseError);
+        } finally {
+            loggedError.mockRestore();
+        }
+
+        // A leaked in-session claim would hide the completed project checkpoint and
+        // let the resubmission execute again instead of replaying the receipt.
+        projectDocument = projectWithCompletedCheckpoint;
+        commandBatchIdempotencyStore.hydrate();
+        const resubmission = await executeVersionedCommandBatchEnvelope({
+            authority: batch.authority,
+            confirmed: true,
+            serialized: batch.serialized,
+        });
+        expect(resubmission).toMatchObject({ status: 'idempotent-replay' });
+        expect(mutationCount).toBe(mutationsAfterFirst);
+    });
+
+    it('surfaces the execution error and clears the in-session claim when the repository release throws synchronously', async () => {
+        const batch = compileBatch();
+        const projectBeforeCommit = structuredClone(projectDocument);
+        const first = await executeVersionedCommandBatchEnvelope({
+            authority: batch.authority,
+            confirmed: true,
+            serialized: batch.serialized,
+        });
+        expect(first).toMatchObject({ status: 'committed' });
+        const projectWithCompletedCheckpoint = structuredClone(projectDocument);
+        const mutationsAfterFirst = mutationCount;
+
+        // Forget the completed checkpoint so the failing attempt starts unclaimed.
+        projectDocument = projectBeforeCommit;
+        commandBatchIdempotencyStore.hydrate();
+        const executionError = new Error('divergence classifier unavailable');
+        const releaseError = new Error('repository release unavailable');
+        const release = vi.fn(() => {
+            throw releaseError;
+        });
+        const loggedError = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        try {
+            commandBatchIdempotencyPort.setRepository({
+                lookup: () => Promise.resolve({ status: 'missing' }),
+                claim: () => Promise.resolve({ status: 'claimed' }),
+                complete: () => Promise.resolve(),
+                release,
+            });
+            clearHandlerRegistry();
+            registerHandlerMap({
+                setTrackGain: {
+                    ...createHandler({ execute: () => ({ status: 'written' }) }),
+                    canReapplyAfterDivergence: () => {
+                        throw executionError;
+                    },
+                },
+            });
+
+            await expect(
+                executeVersionedCommandBatchEnvelope({
+                    authority: batch.authority,
+                    confirmed: true,
+                    serialized: batch.serialized,
+                })
+            ).rejects.toBe(executionError);
+            expect(release).toHaveBeenCalledOnce();
+            expect(loggedError).toHaveBeenCalledOnce();
+            const reportedError = loggedError.mock.calls[0]?.[0];
+            expect(reportedError).toBeInstanceOf(Error);
+            expect(reportedError?.message).toBe(
+                'Command batch idempotency release failed after the batch execution failed'
+            );
+            expect(reportedError?.cause).toBe(releaseError);
+        } finally {
+            loggedError.mockRestore();
+        }
+
+        // A leaked in-session claim would hide the completed project checkpoint and
+        // let the resubmission execute again instead of replaying the receipt.
+        projectDocument = projectWithCompletedCheckpoint;
+        commandBatchIdempotencyStore.hydrate();
+        const resubmission = await executeVersionedCommandBatchEnvelope({
+            authority: batch.authority,
+            confirmed: true,
+            serialized: batch.serialized,
+        });
+        expect(resubmission).toMatchObject({ status: 'idempotent-replay' });
+        expect(mutationCount).toBe(mutationsAfterFirst);
+    });
+
+    it('clears the in-session claim even when reporting a failed release throws', async () => {
+        const batch = compileBatch();
+        const projectBeforeCommit = structuredClone(projectDocument);
+        const first = await executeVersionedCommandBatchEnvelope({
+            authority: batch.authority,
+            confirmed: true,
+            serialized: batch.serialized,
+        });
+        expect(first).toMatchObject({ status: 'committed' });
+        const projectWithCompletedCheckpoint = structuredClone(projectDocument);
+        const mutationsAfterFirst = mutationCount;
+
+        // Forget the completed checkpoint so the failing attempt starts unclaimed.
+        projectDocument = projectBeforeCommit;
+        commandBatchIdempotencyStore.hydrate();
+        const executionError = new Error('divergence classifier unavailable');
+        const releaseError = new Error('repository release unavailable');
+        const loggerError = new Error('logger writer unavailable');
+        const release = vi.fn(() => Promise.reject(releaseError));
+        const loggedError = vi.spyOn(logger, 'error').mockImplementation(() => {
+            throw loggerError;
+        });
+        try {
+            commandBatchIdempotencyPort.setRepository({
+                lookup: () => Promise.resolve({ status: 'missing' }),
+                claim: () => Promise.resolve({ status: 'claimed' }),
+                complete: () => Promise.resolve(),
+                release,
+            });
+            clearHandlerRegistry();
+            registerHandlerMap({
+                setTrackGain: {
+                    ...createHandler({ execute: () => ({ status: 'written' }) }),
+                    canReapplyAfterDivergence: () => {
+                        throw executionError;
+                    },
+                },
+            });
+
+            await expect(
+                executeVersionedCommandBatchEnvelope({
+                    authority: batch.authority,
+                    confirmed: true,
+                    serialized: batch.serialized,
+                })
+            ).rejects.toBe(loggerError);
+            expect(release).toHaveBeenCalledOnce();
+            expect(loggedError).toHaveBeenCalledOnce();
+            const reportedError = loggedError.mock.calls[0]?.[0];
+            expect(reportedError).toBeInstanceOf(Error);
+            expect(reportedError?.message).toBe(
+                'Command batch idempotency release failed after the batch execution failed'
+            );
+            expect(reportedError?.cause).toBe(releaseError);
+        } finally {
+            loggedError.mockRestore();
+        }
+
+        // A leaked in-session claim would hide the completed project checkpoint and
+        // let the resubmission execute again instead of replaying the receipt.
+        projectDocument = projectWithCompletedCheckpoint;
+        commandBatchIdempotencyStore.hydrate();
+        const resubmission = await executeVersionedCommandBatchEnvelope({
+            authority: batch.authority,
+            confirmed: true,
+            serialized: batch.serialized,
+        });
+        expect(resubmission).toMatchObject({ status: 'idempotent-replay' });
+        expect(mutationCount).toBe(mutationsAfterFirst);
     });
 
     it('returns the prior receipt after the durable repository is recreated', async () => {
@@ -2492,14 +2719,14 @@ describe('command batch idempotency', () => {
         });
     });
 
-    it('refuses execution without a revision provider before project, checkpoint, undo or runtime effects', async () => {
+    it('refuses execution when the revision provider cannot answer before project, checkpoint, undo or runtime effects', async () => {
         const batch = compileBatch({ batchId: 'finalization-revision-provider-unavailable' });
         const proof = await getVersionedCommandBatchCommitProof(batch);
         const onProjectCommitFinalized = vi.fn();
         const onProjectCommitFinalizationUnavailable = vi.fn();
         const documentBefore = structuredClone(projectDocument);
         const historyBefore = undoHistoryStore.value;
-        commandProjectRevisionPort.setProvider(null);
+        commandProjectRevisionPort.setProvider(unavailableRevisionProvider);
 
         try {
             const result = await executeVersionedCommandBatchEnvelope({
@@ -2510,10 +2737,10 @@ describe('command batch idempotency', () => {
             });
 
             expect(result).toMatchObject({
-                status: 'conflicted',
-                reason: 'Command batch execution preparation failed: Command batch postcondition authority requires a configured project revision provider',
+                status: 'rejected',
+                reason: `Command batch validation failed: ${REVISION_PROVIDER_UNAVAILABLE}`,
                 actions: [],
-                receipt: { outcome: 'verification-failed', observedBase: null, resulting: null, affectedIds: [] },
+                receipt: { outcome: 'rejected', observedBase: null, resulting: null, affectedIds: [] },
             });
             expect(mutationCount).toBe(0);
             expect(projectDocument).toEqual(documentBefore);
@@ -2530,7 +2757,7 @@ describe('command batch idempotency', () => {
         }
     });
 
-    it('keeps the durable checkpoint when the revision provider disappears after project publication', async () => {
+    it('keeps the durable checkpoint when the revision provider fails after project publication', async () => {
         const batch = compileBatch({ batchId: 'finalization-provider-lost-after-publication' });
         const proof = await getVersionedCommandBatchCommitProof(batch);
         const onProjectCommitFinalized = vi.fn();
@@ -2558,10 +2785,9 @@ describe('command batch idempotency', () => {
                 { action: { type: 'setTrackGain', payload: { gain: 0.8 } }, groupId: proof.batchId },
             ]);
             expect(getProjectCommandBatchIdempotencyCheckpoint(proof)).toMatchObject({ status: 'complete' });
-            expect(commandProjectRevisionPort.isConfigured()).toBe(false);
             expect(onProjectCommitFinalized).not.toHaveBeenCalled();
             expect(onProjectCommitFinalizationUnavailable).toHaveBeenCalledExactlyOnceWith({
-                reason: 'The project revision provider is unavailable at the storage commit.',
+                reason: REVISION_PROVIDER_UNAVAILABLE,
             });
         } finally {
             commandProjectRevisionPort.setProvider(() => projectRevisionOverride ?? revision(mutationCount));

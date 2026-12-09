@@ -54,9 +54,14 @@
  */
 
 import { logger } from '#/infra/logger/appLogger';
+import { clapAuxReturnStore } from '#/modules/Routing/stores';
 
 import { type EngineTransportPosition } from '../../models/EngineTransportPosition';
 import { getEngineTransportPosition } from '../../repositories/engineTransport/getEngineTransportPosition';
+import {
+    invalidatedClapAuxReturnReason,
+    nativeClapAuxReturnStatusStore,
+} from '../../stores/nativeClapAuxReturnStatusStore';
 
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
@@ -126,6 +131,24 @@ function takePendingMidiRearm(writerEpoch: number, positionSeconds: number): num
     return nativeLiveMidiWriter.epoch;
 }
 
+function publishClapAuxReturnInvalidation(
+    reading: EngineTransportPosition,
+    auxiliary: typeof nativeClapAuxReturnStatusStore.value
+): void {
+    if (
+        reading.clapAuxReturnReadiness === 'activation-invalidated' &&
+        reading.running &&
+        auxiliary?.active &&
+        auxiliary.admission &&
+        reading.engineIncarnation === auxiliary.admission.engineIncarnation &&
+        reading.batchesApplied >= auxiliary.admission.batchesApplied &&
+        auxiliary === nativeClapAuxReturnStatusStore.value &&
+        auxiliary.route === clapAuxReturnStore.value?.route
+    ) {
+        nativeClapAuxReturnStatusStore.set({ ...auxiliary, active: false, reason: invalidatedClapAuxReturnReason });
+    }
+}
+
 /** Ask the engine where it is, unless this run's previous ask is unanswered. */
 export function pollNativeEnginePlayheadOnce(): void {
     const epoch = nativeEnginePlayheadFeed.epoch;
@@ -145,6 +168,7 @@ export function pollNativeEnginePlayheadOnce(): void {
         return;
     }
     nativeEnginePlayheadFeed.inFlightEpoch = epoch;
+    const auxiliary = nativeClapAuxReturnStatusStore.value;
     const sentSeconds = performance.now() / 1000;
     void getEngineTransportPosition()
         .then((reading) => {
@@ -154,6 +178,7 @@ export function pollNativeEnginePlayheadOnce(): void {
             if (nativeEnginePlayheadFeed.epoch !== epoch || !nativeEnginePlayheadFeed.running) {
                 return;
             }
+            publishClapAuxReturnInvalidation(reading, auxiliary);
             nativeEnginePlayheadFeed.reading = reading;
             nativeRecordingCaptureClockState.observe(reading, sentSeconds, performance.now() / 1000);
             // Before the stopped-transport return below, deliberately. A tuner

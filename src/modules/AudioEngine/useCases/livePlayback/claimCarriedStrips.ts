@@ -1,19 +1,67 @@
 /**
- * Claim the strips the native session sounds, in both places that have to know
- * (#3568).
- *
- * Web Audio has to shut its gates for them, and the tick path has to know that
- * a device on one of them is having its parameters stamped by the engine rather
- * than written over IPC. Those are one claim, so they are made in one call: two
- * call sites for the same fact is how they come to disagree, and a disagreement
- * here either doubles a mix or drives one plugin parameter from both engines.
+ * Claim the native sources and the racks their signal reaches (#3568).
+ * Only the sources need their Web Audio gates closed. Downstream racks can
+ * still receive sources Web Audio is playing, so both bodies need controls.
  */
 
+import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { setNativeCarriedTracks } from '../trackAudioControls/setNativeCarriedTracks';
 
+import { isNativeProgrammeOutputOwned } from './isNativeProgrammeOutputOwned';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
-export function claimCarriedStrips(stripIds: ReadonlySet<string>): void {
+function indexStripRoutes(topology: readonly AudioGraphCommand[]): ReadonlyMap<string, readonly string[]> {
+    const routes = new Map<string, string[]>();
+    for (const command of topology) {
+        let destination: string;
+        if (command.kind === 'add-send') {
+            // An admitted send can be opened by automation while rolling.
+            destination = command.busId;
+        } else if (command.kind === 'set-track-output' && command.target.kind !== 'master') {
+            destination = command.target.kind === 'bus' ? command.target.busId : command.target.trackId;
+        } else {
+            continue;
+        }
+        const destinations = routes.get(command.trackId);
+        if (destinations) {
+            destinations.push(destination);
+        } else {
+            routes.set(command.trackId, [destination]);
+        }
+    }
+    return routes;
+}
+
+function downstreamStripIds(
+    sourceStripIds: ReadonlySet<string>,
+    routes: ReadonlyMap<string, readonly string[]>
+): ReadonlySet<string> {
+    const downstream = new Set<string>();
+    if (sourceStripIds.size === 0) {
+        return downstream;
+    }
+
+    const stripsToVisit = [...sourceStripIds];
+    for (const stripId of stripsToVisit) {
+        for (const destination of routes.get(stripId) ?? []) {
+            if (sourceStripIds.has(destination) || downstream.has(destination)) {
+                continue;
+            }
+            downstream.add(destination);
+            stripsToVisit.push(destination);
+        }
+    }
+    return downstream;
+}
+
+export function claimCarriedStrips(stripIds: ReadonlySet<string>, topology?: readonly AudioGraphCommand[]): void {
+    if (topology) {
+        nativeLiveGraphSession.stripRoutes = indexStripRoutes(topology);
+    }
     nativeLiveGraphSession.carriedStripIds = stripIds;
-    setNativeCarriedTracks(stripIds);
+    nativeLiveGraphSession.downstreamStripIds = downstreamStripIds(stripIds, nativeLiveGraphSession.stripRoutes);
+    setNativeCarriedTracks(
+        stripIds,
+        () => nativeLiveGraphSession.carriedStripIds.size > 0 || isNativeProgrammeOutputOwned()
+    );
 }

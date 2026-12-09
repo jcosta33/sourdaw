@@ -491,7 +491,7 @@ jobs:
         run: pnpm deps:validate
 
   unit:
-    name: Unit suite ${{ matrix.shard }}/4
+    name: Unit suite ${{ matrix.shard }}/6
     needs: decide
     if: (needs.decide.outputs.web == 'true')
     runs-on: ubuntu-latest
@@ -499,7 +499,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -552,11 +552,11 @@ jobs:
         id: run_shard
         env:
           VITEST_MAX_WORKERS: 2
-        run: node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/4
+        run: node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6
 
       # The shard failure is already fatal above; this only names which of the
-      # four it was, in the annotation list and the run summary, so a reader
-      # does not open four logs to find the one that failed. `!cancelled()`
+      # six it was, in the annotation list and the run summary, so a reader
+      # does not open six logs to find the one that failed. `!cancelled()`
       # replaces the implicit `success()` that a failed shard would otherwise
       # skip this step on.
       - name: Report shard failure
@@ -986,8 +986,8 @@ jobs:
           restore-keys: |
             cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
 
-      # This job checks the Windows audio crates. The desktop package smoke independently
-      # builds sourdaw-native for the configured installer and exercises the installed app.
+      # This job checks the Windows audio crates. `native-windows-crate` below lints and
+      # tests sourdaw-native; the desktop package smoke builds it for the installer.
       - name: Lint the Windows audio crates
         env:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
@@ -1152,6 +1152,72 @@ jobs:
           test "$(cat "$guest_out/status")" = 0
           grep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
           grep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' "$guest_out/tests.log"
+
+  native-windows-crate:
+    name: Native crate (Windows)
+    needs: decide
+    # The Windows half of the native crate's platform evidence. The `rust` leg
+    # excludes sourdaw-native and `native-windows` names only the audio
+    # crates, so without this leg its `cfg(windows)` code (the scan helper's
+    # job object and parent watch, the known-folder scan roots, the registry
+    # file identity, the DXGI memory budget among it) is linted and tested
+    # nowhere, while the Windows installer links it. Debug profile for the
+    # reason `native-macos` records above.
+    #
+    # A job of its own rather than steps in `native-windows`: that job's
+    # dependency layers (rust-cache and an index keyed on Cargo.lock alone)
+    # archive only the audio crates' graph, so the same key would read as an
+    # exact hit while missing whisper-rs, napi, reqwest and rusb and fail the
+    # offline build. This job keys its dependency layer per job, as
+    # `native-linux` does, and the seed workflow's job of the same ID archives
+    # that graph on main. It also keeps the whisper.cpp and aws-lc C++ builds
+    # off the audio crates' 60-minute budget and runs beside them.
+    if: (needs.decide.outputs.rust == 'true')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # Third-party build scripts run in this job; none needs the job token.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No package install: whisper-rs-sys builds whisper.cpp with cmake, MSVC
+      # and libclang for bindgen, aws-lc-sys with cmake and MSVC, and
+      # libusb1-sys (rusb `vendored`) compiles libusb itself, all on the hosted
+      # image. The Windows desktop package smoke builds this crate on the same
+      # image with nothing added.
+      - name: Install the pinned Rust toolchain
+        run: rustup show
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Cache Cargo dependencies
+        id: cargo-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
+
+      # No `-D warnings`, for the reason `native-linux` records above.
+      - name: Lint the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
+
+      # No skips: the two ALSA-sequencer tests `native-linux` runs in its
+      # guest are `cfg(unix)` and do not compile here, and every device lookup
+      # the remaining tests reach falls back when the runner has no audio or
+      # MIDI device.
+      - name: Test the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo test --package sourdaw-native --features napi-addon
 
   native-parity:
     name: Native parity (macOS)
@@ -1434,6 +1500,7 @@ jobs:
       - native-macos
       - native-windows
       - native-linux
+      - native-windows-crate
       - native-parity
       - dependency-review
       - pr-secrets
@@ -1452,7 +1519,7 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "smoke", "build", "rust", "native-macos", "native-windows", "native-linux", "native-parity", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "smoke", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "native-parity", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
             (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
@@ -1465,6 +1532,7 @@ jobs:
             .["native-macos"].result == selected(.decide.outputs.rust) and
             .["native-windows"].result == selected(.decide.outputs.rust) and
             .["native-linux"].result == selected(.decide.outputs.rust) and
+            .["native-windows-crate"].result == selected(.decide.outputs.rust) and
             .["native-parity"].result == selected(if .decide.outputs.rust == "true" or .decide.outputs.web == "true" then "true" else "false" end) and
             .smoke.result == (if $pr == "true" then selected(.decide.outputs.e2e) elif $pr == "false" then "skipped" else error("missing PR verdict") end) and
             .["dependency-review"].result == selected($pr) and

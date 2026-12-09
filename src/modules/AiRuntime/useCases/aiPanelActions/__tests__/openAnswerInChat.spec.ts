@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -64,6 +65,7 @@ describe('openAnswerInChat', () => {
     let database: ReturnType<typeof installTransactionalIndexedDb>;
 
     beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         database = installTransactionalIndexedDb();

@@ -1,6 +1,7 @@
 import { change, clone, merge, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -101,6 +102,7 @@ function expect_playback_running(): void {
 
 describe('projecting the document into the transport store', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();

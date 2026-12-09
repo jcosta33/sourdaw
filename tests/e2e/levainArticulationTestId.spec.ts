@@ -12,7 +12,7 @@ async function openLevain(page: Page): Promise<void> {
     });
 }
 
-test.describe('Levain articulation rail', () => {
+test.describe('Levain Articulations section', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
@@ -23,20 +23,19 @@ test.describe('Levain articulation rail', () => {
     test('Staccato takes the Long latch exclusively, then Close Levain unmounts the panel', async ({ page }) => {
         await expect(page.getByRole('status', { name: 'Engine ready' })).toBeVisible({ timeout: 30_000 });
 
-        const expert = page
-            .getByRole('group', { name: 'Levain control detail' })
-            .getByRole('button', { name: 'Expert' });
-        await expert.click();
-        await expect(expert).toHaveAttribute('aria-pressed', 'true');
+        const sections = page.getByRole('combobox', { name: 'Levain section' });
+        await sections.selectOption('Articulations');
+        await expect(sections).toHaveValue('Articulations');
 
-        const rail = page.locator('section').filter({ hasText: 'Articulation rail' });
+        const rail = page.getByRole('region', { name: 'Articulations' });
         const long = rail.getByRole('button', { name: 'Long C1' });
         const staccato = rail.getByRole('button', { name: 'Staccato F1' });
 
         await expect(long).toHaveAttribute('aria-pressed', 'true');
         await expect(staccato).not.toHaveAttribute('aria-pressed', 'true');
 
-        await staccato.click();
+        await staccato.focus();
+        await staccato.press('Enter');
 
         await expect(staccato).toHaveAttribute('aria-pressed', 'true');
         await expect(long).not.toHaveAttribute('aria-pressed', 'true');
@@ -46,5 +45,8 @@ test.describe('Levain articulation rail', () => {
         await close.click();
         await expect(close).toHaveCount(0);
         await expect(rail).toHaveCount(0);
+        await expect(
+            page.getByRole('complementary', { name: 'Browser panel' }).getByRole('button', { name: /^Levain/ })
+        ).toBeFocused();
     });
 });

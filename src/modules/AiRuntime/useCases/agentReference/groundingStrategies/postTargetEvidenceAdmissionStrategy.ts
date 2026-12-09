@@ -13,6 +13,7 @@ import { getMoveBeatAssertions } from './getMoveBeatAssertions';
 import { getTargetPromptScope } from './getTargetPromptScope';
 import { isDirectGlueClipPairScope } from './isDirectGlueClipPairScope';
 import { kindNounFitsTrack } from './kindNounFitsTrack';
+import { BUS_KIND_SUFFIX, PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { normalizePromptText } from './normalizePromptText';
 import { type ActionPromptScope } from './promptScope';
 
@@ -151,6 +152,20 @@ function isReferencedSlotTheTrack(actionScope: ActionPromptScope, trackId: unkno
     return namedTracks.some((track) => track.id === trackId);
 }
 
+const BUS_QUALIFIED_REFERENCE = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}+${BUS_KIND_SUFFIX}`, 'giu');
+
+/** A kind-qualified reference to a bus cannot be satisfied by an audio track with that spelling. */
+function fitsExplicitBusReference(actionScope: ActionPromptScope, trackId: unknown, context: ProjectContext): boolean {
+    const track = context.tracks.find((candidate) => candidate.id === trackId);
+    if (!track || track.kind === 'bus') {
+        return true;
+    }
+    const names = new Set([normalizePromptText(track.id), normalizePromptText(track.name)]);
+    return !Array.from(actionScope.masked.matchAll(BUS_QUALIFIED_REFERENCE)).some((match) =>
+        names.has(normalizePromptText(actionScope.text.slice(match.index, match.index + match[0].length)))
+    );
+}
+
 export const postTargetEvidenceAdmissionStrategyDefinitions = [
     {
         name: 'moveClip',
@@ -197,10 +212,15 @@ export const postTargetEvidenceAdmissionStrategyDefinitions = [
     },
     {
         name: 'setTrackGain',
-        transform: ({ actionScope, context, groundedArguments }) =>
-            isReferencedSlotTheTrack(actionScope, groundedArguments.trackId, context)
+        transform: ({ actionScope, context, groundedArguments }) => {
+            const { trackId } = groundedArguments;
+            if (!fitsExplicitBusReference(actionScope, trackId, context)) {
+                return 'Provider track is not the bus named in the level request';
+            }
+            return isReferencedSlotTheTrack(actionScope, trackId, context)
                 ? null
-                : 'Provider track is not the reference the level phrase names',
+                : 'Provider track is not the reference the level phrase names';
+        },
     },
 ] satisfies readonly PostTargetEvidenceAdmissionStrategyDefinition<PostTargetEvidenceActionName>[];
 

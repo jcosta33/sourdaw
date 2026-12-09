@@ -1,3 +1,4 @@
+import { decodeStoredAudioPcm } from '../engine/decodeStoredAudioPcm';
 import {
     canonicalAudioBufferIds,
     checkpointAudioVersionKey,
@@ -12,15 +13,9 @@ import {
     type CheckpointAudioRetention,
     type CheckpointAudioVersionMetadata,
 } from '../models/CheckpointAudioRetention';
-import {
-    isValidPreparedSerializedAudioBuffer,
-    readPersistentPcmRevision,
-    readPreparedOwner,
-    requiresPromotionReconciliation,
-    type PreparedAudioBufferMetadata,
-} from '../transformers/audioBufferPersistenceIdentity';
+import { isValidStoredAudioPcm, readDurableAudioBufferRevision } from '../transformers/audioBufferPersistenceIdentity';
 
-import type { SerializedAudioBuffer } from '../models/SerializedAudioBuffer';
+import type { StoredAudioPcm } from '../models/SerializedAudioBuffer';
 
 const BUFFER_STORE_NAME = 'buffers';
 const META_STORE_NAME = 'bufferMeta';
@@ -56,8 +51,7 @@ type ReleaseInput = {
 };
 
 type OrdinaryPair = {
-    data: SerializedAudioBuffer & { lastAccessed: number };
-    metadata: PreparedAudioBufferMetadata;
+    data: StoredAudioPcm & { lastAccessed: number };
     persistenceRevision: string;
 };
 
@@ -103,46 +97,29 @@ async function abortThenThrow(
 }
 
 function readOrdinaryPair(data: unknown, metadata: unknown): OrdinaryPair | null {
-    if (
-        !isValidPreparedSerializedAudioBuffer(data) ||
-        metadata === null ||
-        typeof metadata !== 'object' ||
-        Array.isArray(metadata)
-    ) {
+    if (!isValidStoredAudioPcm(data)) {
         return null;
     }
-    const candidate = metadata as Record<string, unknown>;
-    if (
-        typeof candidate.lastAccessed !== 'number' ||
-        !Number.isFinite(candidate.lastAccessed) ||
-        candidate.sizeInBytes !== data.sizeInBytes ||
-        (candidate.freezeProjectId !== undefined &&
-            (typeof candidate.freezeProjectId !== 'number' ||
-                !Number.isSafeInteger(candidate.freezeProjectId) ||
-                candidate.freezeProjectId < 0))
-    ) {
-        return null;
-    }
-    const owner = readPreparedOwner(metadata);
-    if (!(
-        owner === null ||
-        (owner !== 'invalid' && owner.status === 'project-owned' && !requiresPromotionReconciliation(owner))
-    )) {
-        return null;
-    }
-    const persistenceRevision = readPersistentPcmRevision(metadata);
-    if (persistenceRevision === null) {
-        return null;
-    }
-    return { data, metadata: metadata as PreparedAudioBufferMetadata, persistenceRevision };
+    const persistenceRevision = readDurableAudioBufferRevision(data, metadata);
+    return persistenceRevision === null ? null : { data, persistenceRevision };
 }
 
-function immutableVersionFromOrdinary(pair: OrdinaryPair): SerializedAudioBuffer {
+function immutableVersionFromOrdinary(pair: OrdinaryPair): StoredAudioPcm {
+    const { data } = pair;
+    if ('channelBlobs' in data) {
+        return {
+            format: data.format,
+            sampleRate: data.sampleRate,
+            numberOfChannels: data.numberOfChannels,
+            channelBlobs: data.channelBlobs,
+            sizeInBytes: data.sizeInBytes,
+        };
+    }
     return {
-        sampleRate: pair.data.sampleRate,
-        numberOfChannels: pair.data.numberOfChannels,
-        channelData: pair.data.channelData,
-        sizeInBytes: pair.data.sizeInBytes,
+        sampleRate: data.sampleRate,
+        numberOfChannels: data.numberOfChannels,
+        channelData: data.channelData,
+        sizeInBytes: data.sizeInBytes,
     };
 }
 
@@ -167,7 +144,7 @@ function assertVersionPair(
     versionKey: string,
     data: unknown,
     metadata: unknown
-): { data: SerializedAudioBuffer; metadata: CheckpointAudioVersionMetadata } {
+): { data: StoredAudioPcm; metadata: CheckpointAudioVersionMetadata } {
     const validMetadata = readCheckpointAudioVersionMetadata(metadata, versionKey);
     if (validMetadata === null) {
         throw new Error(`Checkpoint audio version metadata is invalid for ${versionKey}.`);
@@ -198,21 +175,6 @@ function assertRetentionIdentity(checkpointId: string, projectOwnerId: string): 
     if (!isNonEmptyAudioStorageId(checkpointId) || !isNonEmptyAudioStorageId(projectOwnerId)) {
         throw new Error('Checkpoint audio retention requires checkpoint and project owner IDs.');
     }
-}
-
-function createAudioBuffer(
-    audioContext: Pick<BaseAudioContext, 'createBuffer'>,
-    serialized: SerializedAudioBuffer
-): AudioBuffer {
-    const runtime = audioContext.createBuffer(
-        serialized.numberOfChannels,
-        serialized.channelData[0]!.length,
-        serialized.sampleRate
-    );
-    for (const [index, channel] of serialized.channelData.entries()) {
-        runtime.getChannelData(index).set(channel);
-    }
-    return runtime;
 }
 
 async function readAcquisitionRows(
@@ -446,7 +408,7 @@ async function read(
         ),
         transactionSettlement
     );
-    let versions: Array<{ data: SerializedAudioBuffer; metadata: CheckpointAudioVersionMetadata }>;
+    let versions: Array<{ data: StoredAudioPcm; metadata: CheckpointAudioVersionMetadata }>;
     try {
         versions = pairs.map(([data, metadata], index) =>
             assertVersionPair(retention.versionKeys[index]!, data, metadata)
@@ -455,10 +417,19 @@ async function read(
         return settleThenThrow(transactionSettlement, error);
     }
     await transactionSettlement;
-    const decodedAudioBuffers = Object.fromEntries(
-        versions.map(({ data, metadata }) => [metadata.bufferId, createAudioBuffer(audioContext, data)])
-    ) as Record<string, AudioBuffer>;
-    return { status: 'read' as const, decodedAudioBuffers };
+    const decodedEntries: Array<[string, AudioBuffer]> = [];
+    for (const { data, metadata } of versions) {
+        const buffer = await decodeStoredAudioPcm(
+            data,
+            (...args) => audioContext.createBuffer(...args),
+            (blob, start, end) => blob.slice(start, end).arrayBuffer()
+        );
+        if (buffer === null) {
+            throw new Error(`Checkpoint audio version could not be decoded for ${metadata.versionKey}.`);
+        }
+        decodedEntries.push([metadata.bufferId, buffer]);
+    }
+    return { status: 'read' as const, decodedAudioBuffers: Object.fromEntries(decodedEntries) };
 }
 
 async function release(

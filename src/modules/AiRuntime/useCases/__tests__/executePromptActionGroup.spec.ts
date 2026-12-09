@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandDeviceVersionsPort } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -401,6 +402,7 @@ function pendingEffect(
 describe('executePromptActionGroup', () => {
     beforeEach(async () => {
         vi.resetAllMocks();
+        fillCommandDeviceVersionsPort();
         agentRunLifecycle.clear();
         registerHandlerMap({
             importStemSet: getArrangementHandlers().importStemSet,

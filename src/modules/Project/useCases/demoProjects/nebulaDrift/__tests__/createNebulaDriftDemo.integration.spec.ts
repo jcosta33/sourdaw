@@ -1,5 +1,6 @@
 import { assert, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -111,6 +112,7 @@ function phraseStarts(notes: MidiNote[], windows: readonly (readonly [number, nu
 }
 
 it('publishes the sequencer and sitar phrases across Nebula Drift’s arrangement', async () => {
+    fillActionDispatchRegisteredPorts();
     registerDeviceEnginePorts();
     registerProjectLifecycle();
     registerHandlerMap({ createProjectFromTemplate: handleCreateProjectFromTemplate });

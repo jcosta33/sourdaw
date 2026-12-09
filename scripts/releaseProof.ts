@@ -32,11 +32,17 @@ import { fileURLToPath } from 'node:url';
 import { extractFile, listPackage, statFile } from '@electron/asar';
 import { FuseV1Options, type FuseState } from '@electron/fuses';
 import { Unzip, UnzipInflate } from 'fflate';
-import { Parser as TarParser } from 'tar';
 
 import { checkReleaseInventory, readReleaseInventory, type ReleaseInventory } from './checkReleaseInventory.ts';
-import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from './electronRuntimeContract.ts';
+import {
+    ELECTRON_RUNTIME_CONTRACT,
+    MACOS_ELECTRON_FFMPEG_PATH,
+    MACOS_ELECTRON_FRAMEWORK_VERSION_PATH,
+    type ElectronRuntimeContract,
+} from './electronRuntimeContract.ts';
 import { findFuseMismatches, REQUIRED_FUSES } from './flipElectronFuses.ts';
+import { createCorrespondingSourceProof, ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
+import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 const SCHEMA_VERSION = 2;
@@ -44,13 +50,12 @@ const PROOF_FILE = 'release-proof.json';
 const DESKTOP_APP_ROOT = 'Sourdaw.app';
 const DESKTOP_RESOURCE_ROOT = `${DESKTOP_APP_ROOT}/Contents/Resources`;
 const DESKTOP_EXECUTABLE = `${DESKTOP_APP_ROOT}/Contents/MacOS/Sourdaw`;
-const DESKTOP_FRAMEWORK_EXECUTABLE = `${DESKTOP_APP_ROOT}/Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Sourdaw Framework`;
-const DESKTOP_FFMPEG = `${DESKTOP_APP_ROOT}/Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Libraries/libffmpeg.dylib`;
+const DESKTOP_FRAMEWORK_EXECUTABLE = `${DESKTOP_APP_ROOT}/${MACOS_ELECTRON_FRAMEWORK_VERSION_PATH}/Electron Framework`;
+const DESKTOP_FFMPEG = `${DESKTOP_APP_ROOT}/${MACOS_ELECTRON_FFMPEG_PATH}`;
 const DESKTOP_NATIVE_ADDON = `${DESKTOP_RESOURCE_ROOT}/sourdaw-native.node`;
 const DESKTOP_SCAN_HELPER = `${DESKTOP_RESOURCE_ROOT}/sourdaw-plugin-scan-helper`;
 const DESKTOP_ASAR = `${DESKTOP_RESOURCE_ROOT}/app.asar`;
-const ELECTRON_RUNTIME_FFMPEG =
-    'node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib';
+const ELECTRON_RUNTIME_FFMPEG = `node_modules/electron/dist/Electron.app/${MACOS_ELECTRON_FFMPEG_PATH}`;
 const FUSE_SENTINEL = Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');
 const MACH_HEADER_64_SIZE = 32;
 const CPU_TYPE_ARM64 = 0x0100000c;
@@ -84,15 +89,7 @@ const WEBLLM_SURFACE_ID = 'webllm-qwen-artifacts';
 const PUBLIC_LEGAL_PREFIX = 'public/legal/';
 const PACKAGED_LEGAL_PREFIX = 'legal/';
 
-export const ELECTRON_FFMPEG_BUILD_INPUTS = [
-    '.github/actions/build-electron/action.yml',
-    'DEPS',
-    'build/args/all.gn',
-    'build/args/release.gn',
-    'patches/config.json',
-    'patches/ffmpeg/.patches',
-    'patches/ffmpeg/link_with_loader_path.patch',
-] as const;
+export { ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 
 const ELECTRON_CONFIGURE_COMMAND =
     'TARGET_ARCH=arm64 e init -f --root=. --out=Default release --import release --target-cpu arm64';
@@ -151,7 +148,7 @@ export type ReleaseBuildPhase = 'web' | 'desktop';
 export type ReleaseBuildRunner = (phase: ReleaseBuildPhase, root: string) => void;
 export type ReleaseGateRunner = (root: string, releaseInventory?: ReleaseInventory) => void;
 export type ReleaseInventoryReader = (root: string) => ReleaseInventory;
-export type ReleaseProofValidator = (options: ReleaseProofOptions) => string[];
+export type ReleaseProofValidator = (options: ReleaseProofOptions) => string[] | Promise<string[]>;
 export type ReleaseProofFileReader = {
     open?: (path: string, flags: number) => number;
     noFollowFlag?: () => unknown;
@@ -1285,12 +1282,12 @@ function assertDirectorySnapshotUnchanged(
     }
 }
 
-function validatePublicationCandidate(
+async function validatePublicationCandidate(
     options: ReleaseProofOptions,
     fileReader: ReleaseProofFileReader,
     expectedIdentity: DirectoryIdentity,
     expectedSource: ValidatedDirectorySnapshot
-): ValidatedDirectorySnapshot {
+): Promise<ValidatedDirectorySnapshot> {
     const before = validateDirectorySnapshot(options.candidate, fileReader, 'release proof publication candidate');
     if (
         !sameDirectoryIdentity(before.identity, expectedIdentity) ||
@@ -1299,7 +1296,7 @@ function validatePublicationCandidate(
     ) {
         throw new Error('release proof publication snapshot differs from the pre-gate validated candidate');
     }
-    const errors = validateReleaseProof({ ...options, fileReader });
+    const errors = await validateReleaseProof({ ...options, fileReader });
     let after: ValidatedDirectorySnapshot;
     try {
         after = validateDirectorySnapshot(options.candidate, fileReader, 'release proof publication candidate');
@@ -2129,65 +2126,58 @@ function archivePathContainsGitMetadata(path: string): boolean {
     return path.split('/').some((segment) => segment.toLowerCase() === '.git');
 }
 
-function streamTarArchive(
+async function streamTarArchive(
     path: string,
     destination?: string,
     limits: ArchiveLimits = RELEASE_PROOF_ARCHIVE_LIMITS
-): ArchiveEntry[] {
+): Promise<ArchiveEntry[]> {
     const entries: ArchiveEntry[] = [];
     let total = 0;
-    const input = openSync(path, 'r');
-    const outputs = new Set<number>();
     const destinationIdentity = destination === undefined ? undefined : directoryIdentity(destination);
     try {
-        const parser = new TarParser({
-            file: path,
-            strict: true,
-            maxMetaEntrySize: Math.min(RELEASE_PROOF_TYPE_LIMITS.jsonBytes, limits.entryBytes),
-            onReadEntry(entry) {
-                let type: ArchiveEntry['type'] | undefined;
-                if (entry.type === 'File') {
-                    type = 'file';
-                } else if (entry.type === 'Directory') {
-                    type = 'directory';
+        await readGzipTar(path, Math.min(RELEASE_PROOF_TYPE_LIMITS.jsonBytes, limits.entryBytes), async (entry) => {
+            let type: ArchiveEntry['type'];
+            if (entry.type === 'File') {
+                type = 'file';
+            } else if (entry.type === 'Directory') {
+                type = 'directory';
+            } else {
+                throw new Error(`unsupported TAR entry metadata: ${entry.type}`);
+            }
+            const archivePath = normalizedArchivePath(entry.path);
+            if (archivePath.split('/').filter(Boolean).length > limits.pathDepth) {
+                throw archiveLimitError('a path exceeds the depth limit');
+            }
+            if (
+                destination !== undefined &&
+                (archivePathIsUnsafe(archivePath) || archivePathContainsGitMetadata(archivePath))
+            ) {
+                throw new Error('TAR entry path is unsafe for extraction');
+            }
+            if (entry.size > limits.entryBytes) {
+                throw archiveLimitError('an entry exceeds the expanded-size limit');
+            }
+            entries.push({ path: archivePath, type, expandedBytes: entry.size, mode: entry.mode ?? 0 });
+            if (entries.length > limits.entries) {
+                throw archiveLimitError('entry count exceeds the limit');
+            }
+            let actualBytes = 0;
+            let output: number | undefined;
+            let outputPath: string | undefined;
+            if (destination !== undefined && archivePath.length > 0) {
+                outputPath = resolve(destination, ...archivePath.split('/'));
+                if (!isContained(destination, outputPath)) {
+                    throw new Error('TAR entry path escapes the extraction root');
                 }
-                if (type === undefined) {
-                    throw new Error(`unsupported TAR entry metadata: ${entry.type}`);
+                if (type === 'directory') {
+                    mkdirSync(outputPath, { recursive: true });
+                } else {
+                    mkdirSync(dirname(outputPath), { recursive: true });
+                    output = openSync(outputPath, 'w', entry.mode ?? 0o644);
                 }
-                const archivePath = normalizedArchivePath(entry.path);
-                if (archivePath.split('/').filter(Boolean).length > limits.pathDepth) {
-                    throw archiveLimitError('a path exceeds the depth limit');
-                }
-                if (
-                    destination !== undefined &&
-                    (archivePathIsUnsafe(archivePath) || archivePathContainsGitMetadata(archivePath))
-                ) {
-                    throw new Error('TAR entry path is unsafe for extraction');
-                }
-                if (entry.size > limits.entryBytes) {
-                    throw archiveLimitError('an entry exceeds the expanded-size limit');
-                }
-                entries.push({ path: archivePath, type, expandedBytes: entry.size, mode: entry.mode ?? 0 });
-                if (entries.length > limits.entries) {
-                    throw archiveLimitError('entry count exceeds the limit');
-                }
-                let actualBytes = 0;
-                let output: number | undefined;
-                let outputPath: string | undefined;
-                if (destination !== undefined && archivePath.length > 0) {
-                    outputPath = resolve(destination, ...archivePath.split('/'));
-                    if (!isContained(destination, outputPath)) {
-                        throw new Error('TAR entry path escapes the extraction root');
-                    }
-                    if (type === 'directory') {
-                        mkdirSync(outputPath, { recursive: true });
-                    } else {
-                        mkdirSync(dirname(outputPath), { recursive: true });
-                        output = openSync(outputPath, 'w', entry.mode ?? 0o644);
-                        outputs.add(output);
-                    }
-                }
-                entry.on('data', (chunk: Buffer) => {
+            }
+            try {
+                for await (const chunk of entry.body) {
                     actualBytes += chunk.length;
                     total += chunk.length;
                     if (actualBytes > limits.entryBytes) {
@@ -2199,34 +2189,19 @@ function streamTarArchive(
                     if (output !== undefined) {
                         writeSync(output, chunk);
                     }
-                });
-                entry.on('end', () => {
-                    if (actualBytes !== entry.size) {
-                        throw new Error('TAR entry expanded bytes do not match its header');
-                    }
-                    if (output !== undefined) {
-                        closeSync(output);
-                        outputs.delete(output);
-                        if (outputPath !== undefined) {
-                            chmodSync(outputPath, (entry.mode ?? 0o644) & 0o777);
-                        }
-                    }
-                });
-                entry.resume();
-            },
-        });
-        const size = statSync(path).size;
-        let position = 0;
-        while (position < size) {
-            const chunk = Buffer.allocUnsafe(Math.min(HASH_CHUNK_BYTES, size - position));
-            const bytesRead = readSync(input, chunk, 0, chunk.length, position);
-            if (bytesRead === 0) {
-                throw new Error('TAR archive is truncated');
+                }
+                if (actualBytes !== entry.size) {
+                    throw new Error('TAR entry expanded bytes do not match its header');
+                }
+            } finally {
+                if (output !== undefined) {
+                    closeSync(output);
+                }
             }
-            parser.write(chunk.subarray(0, bytesRead));
-            position += bytesRead;
-        }
-        parser.end();
+            if (type === 'file' && outputPath !== undefined) {
+                chmodSync(outputPath, (entry.mode ?? 0o644) & 0o777);
+            }
+        });
         return entries.filter((entry) => entry.path.length > 0);
     } catch (error) {
         if (destination !== undefined) {
@@ -2237,17 +2212,12 @@ function streamTarArchive(
             );
         }
         throw error;
-    } finally {
-        for (const output of outputs) {
-            closeSync(output);
-        }
-        closeSync(input);
     }
 }
 
-function tarEntries(path: string, errors: string[]): ArchiveEntry[] {
+async function tarEntries(path: string, errors: string[]): Promise<ArchiveEntry[]> {
     try {
-        return streamTarArchive(path);
+        return await streamTarArchive(path);
     } catch (error) {
         errors.push(
             error instanceof Error ? `tar archive is unreadable: ${error.message}` : 'tar archive is unreadable'
@@ -2564,10 +2534,6 @@ function streamZipArchive(
     }
 }
 
-function archiveEntries(path: string, type: 'tar' | 'zip', errors: string[]): ArchiveEntry[] {
-    return type === 'tar' ? tarEntries(path, errors) : zipEntries(path, errors);
-}
-
 function validateArchivePaths(
     entries: readonly ArchiveEntry[],
     label: string,
@@ -2648,9 +2614,9 @@ function materializeZipLinks(destination: string, targets: ReadonlyMap<string, B
     }
 }
 
-function extractTarArchive(path: string, destination: string): void {
+async function extractTarArchive(path: string, destination: string): Promise<void> {
     try {
-        streamTarArchive(path, destination);
+        await streamTarArchive(path, destination);
     } catch {
         throw new Error('tar archive extraction failed');
     }
@@ -2678,7 +2644,7 @@ function commitTree(
     return match[1];
 }
 
-function validateGitArchive(
+async function validateGitArchive(
     archive: string,
     commitObject: Buffer,
     expectedRevision: string,
@@ -2686,9 +2652,9 @@ function validateGitArchive(
     requiredPaths: readonly string[],
     label: string,
     errors: string[]
-): void {
+): Promise<void> {
     const errorCount = errors.length;
-    const entries = archiveEntries(archive, 'tar', errors);
+    const entries = await tarEntries(archive, errors);
     validateArchivePaths(entries, `${label} archive`, errors, true);
     const prefix = `${prefixName}-${expectedRevision}`;
     if (entries.some((entry) => entry.path !== prefix && !entry.path.startsWith(`${prefix}/`))) {
@@ -2707,7 +2673,7 @@ function validateGitArchive(
     const temporary = mkdtempSync(join(tmpdir(), 'sourdaw-release-tree-'));
     const temporaryIdentity = directoryIdentity(temporary);
     try {
-        extractTarArchive(archive, temporary);
+        await extractTarArchive(archive, temporary);
         const sourceRoot = join(temporary, prefix);
         if (
             !existsSync(sourceRoot) ||
@@ -2767,7 +2733,7 @@ function archiveFileBytes(archive: string, prefix: string, path: string): Buffer
     }
 }
 
-function validateSourceManifest(
+async function validateSourceManifest(
     candidate: string,
     proof: JsonRecord,
     expectedRevision: string,
@@ -2775,7 +2741,7 @@ function validateSourceManifest(
     snapshotRoot: string,
     snapshotBudget: CandidateSnapshotBudget,
     fileReader: ReleaseProofFileReader
-): void {
+): Promise<void> {
     const source = requiredRecord(proof, 'source', 'release proof', errors);
     if (source === undefined) {
         return;
@@ -2818,7 +2784,7 @@ function validateSourceManifest(
             ? undefined
             : readCommitObject(snapshotRoot, commitPath.snapshotPath, 'source', errors);
     if (archive !== undefined && commitObject !== undefined) {
-        validateGitArchive(
+        await validateGitArchive(
             archive.snapshotPath,
             commitObject,
             expectedRevision,
@@ -2853,7 +2819,7 @@ function validateSourceManifest(
 
 function validateWebArchive(path: string, errors: string[]): ZipArchiveRead | undefined {
     const errorCount = errors.length;
-    const entries = archiveEntries(path, 'zip', errors);
+    const entries = zipEntries(path, errors);
     validateArchivePaths(entries, 'web archive', errors);
     if (errors.length !== errorCount) {
         return undefined;
@@ -3186,7 +3152,7 @@ function requiredFuseClaims(): Record<string, boolean> {
 
 function desktopSnapshot(archive: string): DesktopSnapshot {
     const errors: string[] = [];
-    const entries = archiveEntries(archive, 'zip', errors);
+    const entries = zipEntries(archive, errors);
     validateArchivePaths(entries, 'desktop archive', errors, true);
     if (entries.some((entry) => entry.path !== DESKTOP_APP_ROOT && !entry.path.startsWith(`${DESKTOP_APP_ROOT}/`))) {
         errors.push('desktop archive must contain exactly one top-level Sourdaw.app');
@@ -3396,7 +3362,7 @@ function validateDesktopArchiveContents(
     }
 }
 
-function validateBuildMaterial(
+async function validateBuildMaterial(
     snapshotRoot: string,
     desktop: JsonRecord,
     runtimeContract: ElectronRuntimeContract,
@@ -3411,7 +3377,7 @@ function validateBuildMaterial(
     errors: string[],
     snapshotBudget: CandidateSnapshotBudget,
     fileReader: ReleaseProofFileReader
-): Record<string, string> | undefined {
+): Promise<Record<string, string> | undefined> {
     const electronCommit =
         paths.electronCommit === undefined
             ? undefined
@@ -3429,7 +3395,7 @@ function validateBuildMaterial(
             ? undefined
             : commitTree(ffmpegCommit, runtimeContract.ffmpeg.revision, 'FFmpeg source', errors);
     if (paths.electronArchive !== undefined && electronCommit !== undefined) {
-        validateGitArchive(
+        await validateGitArchive(
             paths.electronArchive.snapshotPath,
             electronCommit,
             runtimeContract.revision,
@@ -3440,7 +3406,7 @@ function validateBuildMaterial(
         );
     }
     if (paths.ffmpegArchive !== undefined && ffmpegCommit !== undefined) {
-        validateGitArchive(
+        await validateGitArchive(
             paths.ffmpegArchive.snapshotPath,
             ffmpegCommit,
             runtimeContract.ffmpeg.revision,
@@ -3511,7 +3477,7 @@ function validateBuildMaterial(
     return inputs;
 }
 
-function validateDesktop(
+async function validateDesktop(
     root: string,
     candidate: string,
     proof: JsonRecord,
@@ -3522,7 +3488,7 @@ function validateDesktop(
     snapshotRoot: string,
     snapshotBudget: CandidateSnapshotBudget,
     fileReader: ReleaseProofFileReader
-): Record<string, string> | undefined {
+): Promise<Record<string, string> | undefined> {
     const desktop = requiredRecord(proof, 'desktop', 'release proof', errors);
     if (desktop === undefined) {
         return undefined;
@@ -3700,7 +3666,7 @@ function validateDesktop(
     if (material !== undefined && !sameValue(material, expectedDesktopMaterial(runtimeContract))) {
         errors.push('desktop material contract identity drifted');
     }
-    return validateBuildMaterial(
+    return await validateBuildMaterial(
         snapshotRoot,
         desktop,
         runtimeContract,
@@ -3766,7 +3732,7 @@ function validateCandidateCensus(
     }
 }
 
-export function validateReleaseProof(options: ReleaseProofOptions): string[] {
+export async function validateReleaseProof(options: ReleaseProofOptions): Promise<string[]> {
     const errors: string[] = [];
     const runtimeContract = options.runtimeContract ?? ELECTRON_RUNTIME_CONTRACT;
     let releaseInventory: ReleaseInventory | undefined;
@@ -3841,7 +3807,7 @@ export function validateReleaseProof(options: ReleaseProofOptions): string[] {
     const snapshotRoot = mkdtempSync(join(tmpdir(), 'sourdaw-release-proof-snapshot-'));
     const snapshotRootIdentity = directoryIdentity(snapshotRoot);
     try {
-        validateSourceManifest(
+        await validateSourceManifest(
             options.candidate,
             proof,
             options.expectedRevision,
@@ -3864,7 +3830,7 @@ export function validateReleaseProof(options: ReleaseProofOptions): string[] {
                 snapshotBudget,
                 fileReader
             );
-            buildInputs = validateDesktop(
+            buildInputs = await validateDesktop(
                 options.root,
                 options.candidate,
                 proof,
@@ -3891,10 +3857,10 @@ function gitRevision(root: string): string {
     return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 }
 
-function assertClean(root: string): void {
+function assertClean(root: string, label = 'release proof assembly'): void {
     const status = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
     if (status.trim() !== '') {
-        throw new Error('release proof assembly requires a clean worktree');
+        throw new Error(`${label} requires a clean worktree`);
     }
 }
 
@@ -4084,7 +4050,7 @@ function selectDesktopArtifact(root: string): string {
     return join(directory, artifactName);
 }
 
-export function assembleReleaseProof(
+export async function assembleReleaseProof(
     root: string,
     output: string,
     electronSource: string,
@@ -4097,7 +4063,7 @@ export function assembleReleaseProof(
     validator: ReleaseProofValidator = validateReleaseProof,
     publicationFileReader: ReleaseProofFileReader = releaseProofFileReader,
     publisherPreparer: ReleaseProofPublisherPreparer = prepareAtomicDirectoryPublisher
-): void {
+): Promise<void> {
     assertClean(root);
     const revision = gitRevision(root);
     const releaseInventory = inventoryReader(root);
@@ -4324,12 +4290,12 @@ export function assembleReleaseProof(
             runtimeContract,
             releaseInventory,
         };
-        const defaultStagingErrors = validateReleaseProof(stagingOptions);
+        const defaultStagingErrors = await validateReleaseProof(stagingOptions);
         if (defaultStagingErrors.length > 0) {
             throw new Error(defaultStagingErrors.join('\n'));
         }
         if (validator !== validateReleaseProof) {
-            const customStagingErrors = validator(stagingOptions);
+            const customStagingErrors = await validator(stagingOptions);
             if (customStagingErrors.length > 0) {
                 throw new Error(customStagingErrors.join('\n'));
             }
@@ -4368,7 +4334,7 @@ export function assembleReleaseProof(
         if (publicationCandidateIdentity === undefined) {
             throw new Error('release proof publication snapshot returned no bound directory identity');
         }
-        const semanticCandidate = validatePublicationCandidate(
+        const semanticCandidate = await validatePublicationCandidate(
             {
                 root,
                 candidate: publicationCandidate,
@@ -4405,28 +4371,107 @@ export function assembleReleaseProof(
     }
 }
 
-function main(args: readonly string[]): void {
-    const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+function openCorrespondingSourceCandidate(candidate: string, snapshots: string, fileReader = releaseProofFileReader) {
+    const budget = candidateSnapshotBudget(fileReader);
+    return {
+        readArchive: (path: string) =>
+            snapshotCandidateFile(
+                candidate,
+                join(candidate, path),
+                snapshots,
+                RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes,
+                budget,
+                fileReader
+            ),
+        readFile: (path: string, limit: number, label: string) =>
+            readBoundedFile(candidate, join(candidate, path), limit, label, fileReader, budget),
+        readJson: (path: string, errors: string[]) =>
+            readJsonForValidation(candidate, join(candidate, path), path, errors, fileReader, budget),
+        listFiles: (errors: string[]) => listFiles(candidate, 'corresponding source candidate', errors),
+    };
+}
+
+async function publishCorrespondingSourceCandidate(
+    output: string,
+    assemble: (candidate: string) => () => Promise<string[]>
+): Promise<void> {
+    if (existsSync(output)) {
+        throw new Error('assembly output must not already exist');
+    }
+    const publisher = prepareAtomicDirectoryPublisher();
+    try {
+        mkdirSync(dirname(output), { recursive: true });
+        const candidate = mkdtempSync(join(dirname(output), `.${basename(output)}.source-`));
+        const identity = directoryIdentity(candidate);
+        try {
+            const validate = assemble(candidate);
+            const snapshot = validateDirectorySnapshot(candidate);
+            const errors = await validate();
+            if (errors.length > 0) {
+                throw new Error(errors.join('\n'));
+            }
+            publishValidatedDirectory(publisher, snapshot, output);
+        } catch (error) {
+            throwAfterOwnedPathCleanup(
+                error,
+                removeOwnedPath(candidate, identity),
+                'corresponding source assembly candidate'
+            );
+        }
+    } finally {
+        publisher.dispose();
+    }
+}
+
+export const { assembleCorrespondingSourceProof, validateCorrespondingSourceProof } = createCorrespondingSourceProof({
+    typeLimits: RELEASE_PROOF_TYPE_LIMITS,
+    archiveLimits: RELEASE_PROOF_ARCHIVE_LIMITS,
+    assertClean,
+    assertOwnedPathCleanup,
+    commitTree,
+    createGitArchive,
+    directoryIdentity,
+    gitFile,
+    gitRevision,
+    openCandidate: openCorrespondingSourceCandidate,
+    publishCandidate: publishCorrespondingSourceCandidate,
+    removeOwnedPath,
+    sameDirectoryIdentity,
+    sha256Bytes,
+    sha256File,
+    validateArchivePaths,
+    verifyGitCheckout,
+    writeJson,
+});
+
+export async function runReleaseProofCli(
+    args: readonly string[],
+    root = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
+): Promise<string> {
     const mode = args[0] ?? 'check';
-    if (mode === 'check') {
-        const candidate = argument(args, '--candidate');
-        const revision = gitRevision(root);
-        const errors = validateReleaseProof({ root, candidate: resolve(candidate), expectedRevision: revision });
+    if (mode === 'check' || mode === 'check-source') {
+        const candidate = resolve(argument(args, '--candidate'));
+        const expectedRevision = gitRevision(root);
+        const validate = mode === 'check-source' ? validateCorrespondingSourceProof : validateReleaseProof;
+        const label = mode === 'check-source' ? 'corresponding source proof' : 'release proof';
+        const errors = await validate({ root, candidate, expectedRevision, runtimeContract });
         if (errors.length > 0) {
             throw new Error(errors.join('\n'));
         }
-        process.stdout.write(`release proof valid: ${revision}\n`);
-        return;
+        return `${label} valid: ${expectedRevision}\n`;
     }
-    if (mode === 'assemble') {
-        assembleReleaseProof(
+    if (mode === 'assemble' || mode === 'assemble-source') {
+        const assemble = mode === 'assemble-source' ? assembleCorrespondingSourceProof : assembleReleaseProof;
+        const label = mode === 'assemble-source' ? 'corresponding source proof' : 'release proof';
+        await assemble(
             root,
             resolve(argument(args, '--output')),
             resolve(argument(args, '--electron-source')),
-            resolve(argument(args, '--ffmpeg-source'))
+            resolve(argument(args, '--ffmpeg-source')),
+            runtimeContract
         );
-        process.stdout.write(`release proof assembled: ${gitRevision(root)}\n`);
-        return;
+        return `${label} assembled: ${gitRevision(root)}\n`;
     }
     throw new Error(`unknown release-proof mode: ${mode}`);
 }
@@ -4434,7 +4479,7 @@ function main(args: readonly string[]): void {
 const entry = process.argv[1];
 if (entry !== undefined && fileURLToPath(import.meta.url) === resolve(entry)) {
     try {
-        main(process.argv.slice(2));
+        process.stdout.write(await runReleaseProofCli(process.argv.slice(2)));
     } catch (error) {
         process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
         process.exitCode = 1;

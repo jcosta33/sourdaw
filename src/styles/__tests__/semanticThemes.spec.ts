@@ -611,18 +611,20 @@ describe('semantic light theme', () => {
 
     it('keeps Crust metric rows and captions readable on every real gradient stop', () => {
         const metricWrapper =
-            /<DawPluginMetricTile className="([^"]+)" label=\{label\} value=\{value\} detail=\{detail\} \/>/u.exec(
+            /<DawPluginMetricTile\s+compact\s+className="([^"]+)"\s+label=\{label\}\s+value=\{value\}\s+detail=\{detail\}[\s\S]*?\/>/u.exec(
                 crustPanelSource
             )?.[0] ?? '';
         expect(metricWrapper).toContain('crust-window');
-        expect(metricWrapper).not.toMatch(/labelClassName|detailClassName/u);
+        expect(metricWrapper).not.toMatch(/labelClassName/u);
+        expect(metricWrapper).not.toMatch(/detailClassName="[^"]*text-/u);
         for (const label of ['Push', 'Shave', 'Target', 'Penalty']) {
             expect(crustPanelSource).toMatch(new RegExp(`<MetricTile\\s+label="${label}"`, 'u'));
         }
 
         const markup = renderToStaticMarkup(
             createElement(DawPluginMetricTile, {
-                className: 'crust-window min-w-[92px]',
+                compact: true,
+                className: 'crust-window',
                 label: 'Push',
                 value: '1.0 dB',
                 detail: 'Input shove',
@@ -634,12 +636,14 @@ describe('semantic light theme', () => {
             { role: 'Metric detail', className: spans[2]?.getAttribute('class') ?? '' },
         ];
         const captions = Array.from(
-            crustPanelSource.matchAll(/className="([^"]*)">\s*(Preset|Target|Ceiling)\s*<\/(?:div|span)>/gu),
-            (match) => ({ role: `${match[2]} caption`, className: match[1] ?? '' })
+            crustPanelSource.matchAll(/className="([^"]*)">\s*(\{label\}|Ceiling)\s*<\/(?:div|span)>/gu),
+            (match) => ({
+                role: match[2] === '{label}' ? 'Picker caption' : 'Ceiling caption',
+                className: match[1] ?? '',
+            })
         );
         expect(captions.map((caption) => caption.role)).toEqual([
-            'Preset caption',
-            'Target caption',
+            'Picker caption',
             'Ceiling caption',
             'Ceiling caption',
         ]);
@@ -694,23 +698,26 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps all six Level 5 labels readable on both real Crust window stops', () => {
-        const level5Source = /const Level5Stats =[\s\S]*?\n\};\n\n\/\/ ── Main/u.exec(controlZoneSource)?.[0] ?? '';
-        const labels = Array.from(level5Source.matchAll(/\['([^']+)',/gu), (match) => match[1]);
+    it('keeps all six loudness statistics labels readable on both real Crust window stops', () => {
+        const statisticsSource =
+            /const LoudnessStatistics =[\s\S]*?\n\};\n\nconst SECTIONS/u.exec(controlZoneSource)?.[0] ?? '';
+        const labels = Array.from(statisticsSource.matchAll(/\['([^']+)',/gu), (match) => match[1]);
         expect(labels).toEqual(['Integrated', 'ST Max', 'MOM Max', 'LRA', 'TP Max', 'GR Max']);
-        const labelClass = /labelClassName="([^"]*)"/u.exec(level5Source)?.[1] ?? '';
+        const labelClass = /labelClassName="([^"]*)"/u.exec(statisticsSource)?.[1] ?? '';
         expect(labelClass).toContain('text-muted-foreground');
         expect(labelClass).not.toContain('text-muted-foreground/');
 
         const secondary = readToken(lightBlock, '--color-text-secondary');
         for (const [stop, background] of Object.entries(crustWindowStops())) {
-            expect(contrast(secondary, background), `Level 5 labels on ${stop}`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(secondary, background), `loudness statistics labels on ${stop}`).toBeGreaterThanOrEqual(
+                4.5
+            );
         }
     });
 
     it('keeps every remaining Crust control label and value opaque and readable on real window stops', () => {
         expect(controlZoneSource).not.toMatch(/\btext-(?:muted-foreground|foreground)\/\d+/u);
-        expect(controlZoneSource).toContain('valueClassName="text-micro text-foreground"');
+        expect(controlZoneSource).toContain('valueClassName="text-micro text-foreground tabular-nums"');
 
         for (const token of ['--color-text-primary', '--color-text-secondary']) {
             const foreground = readLightColor(token);
@@ -985,9 +992,10 @@ describe('semantic light theme', () => {
     );
 
     it('keeps both Crust Style tile text rows readable on their nested black wells', () => {
-        const levelTileSource = /const LevelTile =[\s\S]*?\n\);\n\nconst Level1/u.exec(controlZoneSource)?.[0] ?? '';
-        const inactiveClass = /:\s*'([^']*bg-black\/20[^']*)'/u.exec(levelTileSource)?.[1] ?? '';
-        const subtitleClass = /<span className="([^"]*whitespace-pre-line[^"]*)">/u.exec(levelTileSource)?.[1] ?? '';
+        const styleTileSource =
+            /const StyleTile =[\s\S]*?\n\);\n\nexport const CrustStyleControls/u.exec(controlZoneSource)?.[0] ?? '';
+        const inactiveClass = /:\s*'([^']*bg-black\/20[^']*)'/u.exec(styleTileSource)?.[1] ?? '';
+        const subtitleClass = /<span className="([^"]*text-micro[^"]*)">\{subtitle\}/u.exec(styleTileSource)?.[1] ?? '';
         const wellAlphaSource = /bg-black\/(\d+)/u.exec(inactiveClass)?.[1];
         expect(inactiveClass).toContain('text-foreground');
         expect(inactiveClass).not.toContain('text-white');

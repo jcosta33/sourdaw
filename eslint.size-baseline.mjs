@@ -185,7 +185,6 @@ export const sizeBaselineFiles = [
     'src/modules/Arrangement/useCases/device/restoreDevice.ts',
     'src/modules/Arrangement/useCases/duplicateTrack.ts',
     'src/modules/Arrangement/useCases/freezeBounce/bounceSelection.ts',
-    'src/modules/Arrangement/useCases/freezeBounce/bounceTrack.ts',
     'src/modules/Arrangement/useCases/freezeBounce/freezeTrack.ts',
     'src/modules/Arrangement/useCases/freezeBounce/renderOffline.ts',
     'src/modules/Arrangement/useCases/getArrangementHandlers.ts',

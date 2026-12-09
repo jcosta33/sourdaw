@@ -1,7 +1,9 @@
 import { getAudioContext } from '#/modules/AudioEngine/useCases';
+import { clearAppliedModulationValues } from '#/modules/Automation/useCases';
 
 import { forgetStoredControllerEngagements } from '../../services/storedControllerEngagement';
 import { playheadClockRef, releasePlayheadClockHold } from '../../stores/playheadClockRef';
+import { clearAppliedAutomationBases } from '../scheduling/applyAutomation/appliedAutomationBases';
 import { disposeAudioClipScheduling } from '../scheduling/disposeAudioClipScheduling';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
@@ -28,6 +30,8 @@ export function disposePlayheadScheduler(): void {
     schedulerSession.automaticPunch = null;
     releasePlayheadClockHold(schedulerSession.generation);
     schedulerSession.generation += 1;
+    clearAppliedAutomationBases();
+    clearAppliedModulationValues();
     schedulerSession.loopAudioSchedule?.reset();
     schedulerSession.loopAudioSchedule = null;
     advanceSchedulerDiscontinuityEpoch();
@@ -48,6 +52,7 @@ export function disposePlayheadScheduler(): void {
     schedulerSession.accumulatedPosition = 0;
     playheadClockRef.beat = 0;
     playheadClockRef.audioTimeSeconds = 0;
+    schedulerSession.browserPreviewClock = null;
     playheadClockRef.pendingLoopSeam = null;
     schedulerSession.lastScheduledBeat = -1;
     schedulerSession.punchRecordingActive = false;

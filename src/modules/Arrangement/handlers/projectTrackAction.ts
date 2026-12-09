@@ -73,6 +73,18 @@ function projectHidden(action: ActionOf<'hideTrack'>, projected: Track): void {
     projected.hidden = action.payload.hidden;
 }
 
+function projectDisabled(action: ActionOf<'disableTrack'>, projected: Track): void {
+    projected.disabled = action.payload.disabled;
+}
+
+function projectRestoredDisabled(action: ActionOf<'restoreTrackDisabled'>, projected: Track): void {
+    projected.disabled = action.payload.replacement;
+}
+
+function projectNotes(action: ActionOf<'setTrackNotes'>, projected: Track): void {
+    projected.notes = action.payload.notes;
+}
+
 function projectFolded(action: ActionOf<'foldTrack'>, projected: Track): void {
     projected.collapsed = action.payload.folded;
 }
@@ -277,6 +289,7 @@ export const trackProjectionByActionType: {
     setBacteriaFactoryPatch: keepTrack,
     setCrustFactoryPreset: keepTrack,
     setGlutenFactoryPreset: keepTrack,
+    setGrinderFactoryPreset: keepTrack,
     setProofPatchSelection: keepTrack,
     createBus: keepTrack,
     createFolder: keepTrack,
@@ -390,8 +403,8 @@ export const trackProjectionByActionType: {
     removeAutomationPoint: keepTrack,
     setAutomationMode: projectAutomationMode,
     hideTrack: projectHidden,
-    disableTrack: keepTrack,
-    restoreTrackDisabled: keepTrack,
+    disableTrack: projectDisabled,
+    restoreTrackDisabled: projectRestoredDisabled,
     setTrackHeight: projectTrackHeight,
     setSnapValue: keepTrack,
     zoomToFit: keepTrack,
@@ -451,7 +464,7 @@ export const trackProjectionByActionType: {
     muteClip: projectClipFields,
     clearSolos: keepTrack,
     restoreTrackSoloStates: keepTrack,
-    setTrackNotes: keepTrack,
+    setTrackNotes: projectNotes,
     deleteTime: keepTrack,
     insertTime: keepTrack,
     duplicateTimeRange: keepTrack,
@@ -533,6 +546,7 @@ export const trackProjectionByActionType: {
     compareToReference: keepTrack,
     toggleControlRoomMono: keepTrack,
     toggleControlRoomDim: keepTrack,
+    setAuditionOutput: keepTrack,
     switchMonitor: keepTrack,
     getMentorTips: keepTrack,
     searchSamples: keepTrack,
@@ -564,6 +578,7 @@ export const trackProjectionByActionType: {
     elasticToggleMarkerLock: keepTrack,
     elasticSetTool: keepTrack,
     toggleNodeView: keepTrack,
+    setClapAuxReturn: keepTrack,
     setControlSurface: keepTrack,
     addCvOutput: keepTrack,
     removeCvOutput: keepTrack,

@@ -42,12 +42,20 @@ leave behind, with enough detail for a new session to act.
 
 ## Worktrees
 
-One change, one owned lane under `.agents/worktrees/`, one PR. Edit tracked files only in that lane.
-The protected primary hosts credentials and gitignored operations, including review bundles and
-their caller documents. Stash, processes, disk, and author locks are shared across worktrees.
+One change, one owned lane, one PR. The default lane directory is `.agents/worktrees/`. Edit tracked
+files and run local checks only in the owned lane. Keep ordinary check outputs in the lane or the designated
+[artifact workspace](#artifacts). Keep scratch files and check outputs containing unpublished or
+secret work in the artifact workspace. Stash, processes, disk, and author locks are shared across
+worktrees.
+
+Reserve the protected primary for trusted delivery operations, their credentials and gitignored
+files (including review bundles and their caller documents), and safe fast-forward synchronization
+of `main` with `origin/main`. Keep loose files out of the primary.
 
 - Survey live lanes, PRs and overlaps before opening. Open with
-  `pnpm lane:open [issue] [slug] --type <type> --model <model>`. Use the actual author model and a
+  `pnpm lane:open [issue] [slug] --type <type> --model <model>`. When the host specifies a checkout
+  location, pass `--path <absolute-checkout-path>` to the same command and attach the printed
+  checkout. Use the actual author model and a
   conventional PR title type. The command locks the new lane as `active:sourdaw-author` without
   minting an App token or running `gh`. Claim bound issues immediately with
   `pnpm issue:claim <issue>` from the protected primary. Bound PRs close their issue by default.
@@ -64,7 +72,8 @@ their caller documents. Stash, processes, disk, and author locks are shared acro
 - Give browser verification a lane-unique `SOURDAW_E2E_PORT` derived from the slug. Warmup and
   UI scripts verify the server belongs to your checkout.
 - Delivery queues guarded local cleanup. Consult `pnpm lane:cleanup --status` for pending work.
-  Use native proof before removal, and strand abandoned work to preserve its tip.
+  Clean up finished lanes using native proof before removal, and strand abandoned work to
+  preserve its tip. If cleanup is blocked, hand off the lane path, tip, branch if present, and blocker.
   [Cleanup and preservation procedure](./.agents/skills/delivery-orchestration/references/lane-operations.md#local-cleanup-after-delivery)
 
 ## Resource Safety
@@ -132,39 +141,30 @@ attempt failed, and the remedy is a new push.
 
 ## Delegation
 
-The orchestrator specifies and dispatches all implementation. It owns the outcome, findings,
-global review, and approval and merge decisions. Each agent executes one precise task and returns
-evidence to the orchestrator. Agents neither contact the user nor own those decisions.
+Authors commit through the native checkpoint route in their owned lane. The orchestrator owns
+findings, global review, approval and merge decisions, runs native publication, and communicates
+with the user; delegated agents report internally. Preserve owned lanes, write-disjoint work, and
+real stack dependencies under [Worktrees](#worktrees) and [Delivery](#delivery).
 
-Use the cheapest adequate tier for the task, independent of the orchestrator's model. Economy
-fits bounded mechanical work with a decisive check. Standard fits ordinary behavior and
-integration work. Strongest fits architecture, real-time audio, security, data loss, irreversible
-work, and consequential ambiguity. Diagnose blockers before changing tiers. Repair or report
-missing credentials, dependencies, access, capacity, and deterministic environment failures.
-Escalate genuine reasoning failures or disputed interpretations for the affected subproblem,
-then return to the cheapest adequate tier. Reviewers have the separate ceiling below.
+Use the cheapest adequate tier independent of the orchestrator's model: economy for bounded
+mechanical work with a decisive check, standard for ordinary behavior and integration, and strongest
+for architecture, real-time audio, security, data loss, irreversible work, and consequential
+ambiguity. At dispatch select an available model and supported reasoning setting explicitly. Use
+deployment profiles for mappings; without one, give the capability basis and mark the choice
+provisional. Use the harness default where reasoning effort cannot be set. Diversify among equally
+adequate models at the cheapest adequate tier. Apply the separate reviewer ceiling and diversity
+rules in [Review](#review).
 
-At dispatch, explicitly select an available model and supported reasoning setting. Use deployment
-profiles for mappings. Without one, give the capability basis and mark the choice provisional.
-Use the harness default where it cannot set reasoning effort. Diversify among equally adequate
-models at the cheapest adequate tier. Apply the reviewer diversity rule below.
+Give authors and repair agents implementation guidance in prose, with more detail for lower tiers.
 
-Design the whole outcome before dispatch. Specify the objective, lane, branch, paths, exclusions,
-dependencies, preservation guarantees, acceptance conditions, integration observable, and exact
-checks for each independently safe slice. Trace each observable to its producer and each required
-mechanism to all its routes. For handwritten paths under `src/modules/`, `src/components/`, or
-`electron/`, specify user-observable How to test steps. Give reviewers only neutral conditions
-from the request and governing contract with the fixed head, bundle, and stance. Brief authors
-and repair agents on the approach, code, and sequence. Keep that reasoning away from reviewers
-and PR bodies. [Dispatch briefs](./.agents/skills/delivery-orchestration/SKILL.md#briefs)
-
-Default to one PR for a cohesive change, including callers and tests. Split independently useful
-outcomes when review benefits and each slice can land safely. Stack only on a real dependency.
-Size alone never decides a split. When distinct outcomes must land together, name the invariant
-or dependency. Reassess scope before a repair introduces a new mechanism or outcome. Parallelize
-only write-disjoint tasks within a lane and follow [Delivery](#delivery) for overlaps across lanes.
+For handwritten paths under `src/modules/`, `src/components/`, or `electron/`, specify
+user-observable How to test steps. Give reviewers only neutral conditions from the request and
+governing contract with the fixed head, bundle, and stance. Keep author and repair reasoning away
+from reviewers and PR bodies. [Dispatch briefs](./.agents/skills/delivery-orchestration/SKILL.md#briefs)
 
 ## Review
+
+<!-- sourdaw-review-same-model-blind-sessions-v1 -->
 
 ### Governing revision
 
@@ -206,12 +206,20 @@ and the human minimum. [Risk classes](./.agents/skills/delivery-orchestration/re
 Use fast, low-cost mid-tier models or below for every stance, including real-time audio, security,
 data loss, irreversible change, and disputed findings. Use economy or standard. Fable, Astra,
 Opus and all Sol models are excluded. Record public model names. Prefer a permitted model
-different from the author's and diversify equally adequate models. If a reviewer matches an
-author, explain the unavailability of every eligible alternative in `modelExhaustion` and name
-the matching model in the published body. The script checks tier and author diversity. Choosing
+different from the author's and diversify equally adequate models. A matching author model may review
+when every completed draw has a distinct private fresh session bound to the reviewed head and each
+matched summary model appears among the draws. Name every matching model in the published body.
+The worker ensures actual fresh, blind dispatch and independent stances; session receipts alone cannot
+prove isolation or the actual model. The publisher checks their structure. Governing revisions without
+this marker retain the `modelExhaustion` fallback. The script checks tier and author diversity. Choosing
 a model within the cost ceiling remains the orchestrator's duty.
 
 ### Evidence and adjudication
+
+For the delivery-orchestration pilot, the senior worker reviews the entire exact coder diff and
+records sign-off with evidence before blind dispatch. A changed head requires fresh applicable
+sign-off. The worker adjudicates findings and owns rework. The policy change itself remains subject
+to its governing merge-base rules.
 
 Every reviewer tries to break the change and reports the strongest surviving failure with concrete
 input, state, or mutation and observed result, or reports none. For each existing check, determine
@@ -416,9 +424,10 @@ release inventory rewrites when triggered. [Affected generators](./.agents/skill
 recorded authorization, with every thread resolved, and squash-merges as the immutable author App.
 [Validation, admission and retry semantics](./.agents/skills/delivery-orchestration/references/delivery-checks.md#validation-order)
 
-Keep at most five live lanes. Keep batches small and merge each once CI and review permit.
-Waits on CI or review leave room for independent work. If reviewers cannot attack the whole diff,
-reassess scope under [Delegation](#delegation).
+Keep batches small and merge each once CI and review permit.
+Open a lane for independent work as soon as its dependencies are ready, regardless of how many
+other authors are active. If reviewers cannot attack the whole diff, reassess scope under
+[Delegation](#delegation).
 
 Independent lanes may change the same files in their own worktrees, including handwritten files,
 generator inputs and outputs, hand-curated records, and measured baselines. Coordinate genuine

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -34,6 +35,10 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type NotificationEvents = {
     'ui.notify': NotifyPayload;

@@ -34,6 +34,7 @@
  *   `processorOptions.wasmModule: WebAssembly.Module`
  *   { type: 'init' }
  *   → { type: 'ready' }
+ *   { type: 'dispose' } | { type: 'shutdown' }
  *   every member of `GrandBouleDispatchMsg`
  */
 
@@ -59,6 +60,17 @@ const RENDER_QUANTUM_FRAMES = 128;
 const MAX_BLOCK_FRAMES = 4096;
 
 type RuntimeHealthCheckMessage = { type: 'runtimeHealthCheck'; requestId: number };
+type TerminalMessage = { type: 'dispose' } | { type: 'shutdown' };
+
+function silenceOutput(outputs: Float32Array[][]): void {
+    const output = outputs[0];
+    if (!output) {
+        return;
+    }
+    for (let channel = 0; channel < output.length; channel++) {
+        output[channel]?.fill(0);
+    }
+}
 type OfflineAutomationSegment = {
     startFrame: number;
     endFrame: number;
@@ -164,6 +176,7 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
     _faulted = false;
+    _disposed = false;
     _faultMessage: string | null = null;
     _pendingMessages: GrandBouleControlMessage[] = [];
     _paramAutomation: ScheduledParam[][] = [[], [], [], [], []];
@@ -177,9 +190,19 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
         super();
         let wasmModule = resolveProcessorWasmModule(args[0]);
         this.port.onmessage = (
-            event: MessageEvent<{ type: 'init' } | RuntimeHealthCheckMessage | GrandBouleControlMessage>
+            event: MessageEvent<
+                { type: 'init' } | TerminalMessage | RuntimeHealthCheckMessage | GrandBouleControlMessage
+            >
         ) => {
             const msg = event.data;
+            if (this._disposed) {
+                return;
+            }
+            if (msg.type === 'dispose' || msg.type === 'shutdown') {
+                wasmModule = null;
+                this._dispose();
+                return;
+            }
             if (msg.type === 'runtimeHealthCheck') {
                 this.port.postMessage({
                     type: 'runtimeHealth',
@@ -213,6 +236,29 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
                 this._reportFault(error);
             }
         };
+    }
+
+    _dispose(): void {
+        if (this._disposed) {
+            return;
+        }
+        this._disposed = true;
+        this._ready = false;
+        this._pendingMessages.length = 0;
+        this._queue.clear();
+        for (const schedules of this._paramAutomation) {
+            schedules.length = 0;
+        }
+        const instance = this._instance;
+        this._instance = null;
+        this._memory = null;
+        this.port.onmessage = null;
+        try {
+            instance?.free();
+        } catch (error) {
+            console.error('GrandBouleOfflineProcessor dispose failed:', error);
+        }
+        this.port.close();
     }
 
     _reportFault(error: unknown): void {
@@ -303,6 +349,10 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        if (this._disposed) {
+            silenceOutput(outputs);
+            return false;
+        }
         const instance = this._instance;
         if (!this._ready || !instance || this._faulted) {
             return true;

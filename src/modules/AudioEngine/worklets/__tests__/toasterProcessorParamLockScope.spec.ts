@@ -11,9 +11,12 @@ function padParamId(name: string): number {
     return id;
 }
 
-/** Reverse of TOASTER_PAD_PARAM_IDS, so the mock can key staged locks by name. */
+/** Reverse of TOASTER_PAD_PARAM_IDS, normalized to Rust's snake_case pad_param_name_for_id. */
 const PAD_PARAM_NAMES_BY_ID: Readonly<Record<number, string>> = Object.fromEntries(
-    Object.entries(TOASTER_PAD_PARAM_IDS).map(([name, id]) => [id, name])
+    Object.entries(TOASTER_PAD_PARAM_IDS).map(([name, id]) => [
+        id,
+        name.replaceAll(/[A-Z]/g, (upper) => `_${upper.toLowerCase()}`),
+    ])
 );
 
 // --- Worklet global scope shims -------------------------------------------
@@ -212,5 +215,30 @@ describe('ToasterProcessor parameter-lock scope', () => {
         const tuneKey = tuneKeys[0]!;
         expect(padStateAtNoteOn[0]?.[tuneKey]).toBe(7);
         expect(padStateAtNoteOn[1]?.[tuneKey]).toBe(0);
+    });
+
+    it('applies parameter and sound lock overlays to every retrigger hit and restores base pad state on the next unlocked step', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        send(proc, { type: 'padParam', pad: 0, name: 'tune', value: 0 });
+        send(proc, { type: 'padParam', pad: 0, name: 'engineType', value: 13 });
+
+        const stepLocks = [
+            { id: padParamId('tune'), value: -5 },
+            { id: padParamId('engineType'), value: 15 },
+        ];
+        // Three hits of one ratcheted locked step, followed by one unlocked step.
+        send(proc, { type: 'scheduledHit', pad: 0, velocity: 127, sampleFrame: 1000, padParams: stepLocks });
+        send(proc, { type: 'scheduledHit', pad: 0, velocity: 112, sampleFrame: 1000, padParams: stepLocks });
+        send(proc, { type: 'scheduledHit', pad: 0, velocity: 97, sampleFrame: 1000, padParams: stepLocks });
+        send(proc, { type: 'scheduledHit', pad: 0, velocity: 127, sampleFrame: 1000, padParams: [] });
+
+        expect(noteOnCalls).toEqual([0, 0, 0, 0]);
+        expect(padStateAtNoteOn).toEqual([
+            { tune: -5, engine_type: 15 },
+            { tune: -5, engine_type: 15 },
+            { tune: -5, engine_type: 15 },
+            { tune: 0, engine_type: 13 },
+        ]);
     });
 });

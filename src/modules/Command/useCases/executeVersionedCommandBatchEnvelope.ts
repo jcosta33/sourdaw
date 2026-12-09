@@ -1,3 +1,4 @@
+import { logger } from '#/infra/logger/appLogger';
 import { type AppAction, type ExecuteOptions } from '#/utils/handlerContract';
 
 import { type CommandBatchAuthority } from '../models/VersionedCommandBatchEnvelope';
@@ -79,6 +80,73 @@ function reportUnavailableProjectCommitFinalization(
     }
 }
 
+async function releaseFailedExecutionIdempotencyClaim(input: {
+    projectId: string;
+    idempotencyKey: string;
+    contentHash: string;
+}): Promise<void> {
+    try {
+        await commandBatchIdempotencyPort.release(input);
+    } catch (releaseError: unknown) {
+        // The execution error stays the outcome the caller sees; the failed release is reported, not raised.
+        logger.error(
+            new Error('Command batch idempotency release failed after the batch execution failed', {
+                cause: releaseError,
+            })
+        );
+    }
+}
+
+function reportVerifiedFinalizedProjectCommit(input: {
+    baseRevision: string;
+    batchId: string;
+    commands: Parameters<typeof parseStoredVerifiedBatchReceipt>[0]['commands'];
+    contentHash: string;
+    exactStorageCommitRevision: string | undefined;
+    finalProjectReceipt: ReturnType<typeof createVerifiedBatchReceipt>;
+    idempotencyKey: string;
+    options: ExecuteVersionedCommandBatchEnvelopeInput['options'];
+    projectId: string;
+    runId: string;
+    storageCommitRevisionError: Error | null;
+}): void {
+    const { exactStorageCommitRevision, options } = input;
+    try {
+        const checkpoint = getProjectCommandBatchIdempotencyCheckpoint({
+            projectId: input.projectId,
+            idempotencyKey: input.idempotencyKey,
+            contentHash: input.contentHash,
+        });
+        if (checkpoint.status !== 'complete' && checkpoint.status !== 'pending') {
+            throw new Error('The durable project checkpoint is unavailable for finalization evidence.');
+        }
+        const serializedFinalReceipt = JSON.stringify(input.finalProjectReceipt);
+        if (checkpoint.serializedReceipt !== serializedFinalReceipt) {
+            throw new Error('The durable project checkpoint does not contain the exact finalized receipt.');
+        }
+        const durableFinalReceipt = parseStoredVerifiedBatchReceipt({
+            baseRevision: input.baseRevision,
+            batchId: input.batchId,
+            commands: input.commands,
+            contentHash: input.contentHash,
+            runId: input.runId,
+            serializedReceipt: checkpoint.serializedReceipt,
+        });
+        if (!durableFinalReceipt) {
+            throw new Error('The durable project checkpoint receipt is invalid for finalization evidence.');
+        }
+        if (exactStorageCommitRevision === undefined) {
+            throw input.storageCommitRevisionError ?? new Error('The exact storage-commit revision is unavailable.');
+        }
+        options?.onProjectCommitFinalized?.({
+            receipt: durableFinalReceipt,
+            revision: exactStorageCommitRevision,
+        });
+    } catch (error) {
+        reportUnavailableProjectCommitFinalization(options, error);
+    }
+}
+
 function settlePreparedProjectCommitRecovery(input: {
     preparation: ProjectCommitRecoveryPreparation | null;
     envelope: Parameters<typeof getProjectCommandBatchIdempotencyCheckpoint>[0] & {
@@ -137,11 +205,7 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
     let observedBaseRevision: string | null = null;
     const receiptWarnings: string[] = [];
     try {
-        if (commandProjectRevisionPort.isConfigured()) {
-            observedBaseRevision = commandProjectRevisionPort.capture();
-        } else {
-            receiptWarnings.push('Observed base revision is unavailable: revision provider is not configured');
-        }
+        observedBaseRevision = commandProjectRevisionPort.capture();
     } catch (error) {
         receiptWarnings.push(
             `Observed base revision could not be captured: ${error instanceof Error ? error.message : String(error)}`
@@ -172,8 +236,8 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
             }),
         };
     }
+    const activeClaimId = `${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`;
     try {
-        const activeClaimId = `${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`;
         const projectCheckpoint = activeIdempotencyClaims.has(activeClaimId)
             ? { status: 'missing' as const }
             : getProjectCommandBatchIdempotencyCheckpoint({
@@ -463,7 +527,6 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                 }),
             };
         }
-        activeIdempotencyClaims.add(`${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`);
     } catch (error) {
         const result = {
             status: 'rejected' as const,
@@ -482,85 +545,201 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
             }),
         };
     }
-    let result: Awaited<ReturnType<typeof executeVersionedCommandBatch>>;
-    const callerShouldExecute = input.options?.shouldExecute;
-    const callerOnCommitted = input.options?.onCommitted;
-    let exactStorageCommitRevision: string | undefined;
-    let storageCommitRevisionError: Error | null = null;
+    activeIdempotencyClaims.add(activeClaimId);
     try {
-        result = await executeVersionedCommandBatch({
-            commands: resolvedCommands.map((command) =>
-                serializeVersionedCommandEnvelope({ ...command, groupId: parsed.envelope.batchId })
-            ),
-            divergenceTargetIds: getVersionedCommandBatchDivergenceTargetIds(resolvedEnvelope),
-            normalizedProjectRevision: parsed.envelope.baseRevision,
-            options: {
-                ...input.options,
-                authorizeFirstHandler: () => {
-                    const approval = consumeCommandApprovalBinding({
-                        approvalBinding: input.approvalBinding!,
-                        authority: input.authority,
-                        serialized: input.serialized,
-                    });
-                    return approval.status === 'invalid' ? approval.reason : null;
-                },
-                groupId: parsed.envelope.batchId,
-                shouldExecute: () =>
-                    commandBatchExecutionAuthorityPort.canExecute() && (callerShouldExecute?.() ?? true),
-                onCommitted: (actions) => {
-                    try {
-                        if (!commandProjectRevisionPort.isConfigured()) {
-                            throw new Error('The project revision provider is unavailable at the storage commit.');
+        let result: Awaited<ReturnType<typeof executeVersionedCommandBatch>>;
+        const callerShouldExecute = input.options?.shouldExecute;
+        const callerOnCommitted = input.options?.onCommitted;
+        let exactStorageCommitRevision: string | undefined;
+        let storageCommitRevisionError: Error | null = null;
+        try {
+            result = await executeVersionedCommandBatch({
+                commands: resolvedCommands.map((command) =>
+                    serializeVersionedCommandEnvelope({ ...command, groupId: parsed.envelope.batchId })
+                ),
+                divergenceTargetIds: getVersionedCommandBatchDivergenceTargetIds(resolvedEnvelope),
+                normalizedProjectRevision: parsed.envelope.baseRevision,
+                options: {
+                    ...input.options,
+                    authorizeFirstHandler: () => {
+                        const approval = consumeCommandApprovalBinding({
+                            approvalBinding: input.approvalBinding!,
+                            authority: input.authority,
+                            serialized: input.serialized,
+                        });
+                        return approval.status === 'invalid' ? approval.reason : null;
+                    },
+                    groupId: parsed.envelope.batchId,
+                    shouldExecute: () =>
+                        commandBatchExecutionAuthorityPort.canExecute() && (callerShouldExecute?.() ?? true),
+                    onCommitted: (actions) => {
+                        try {
+                            exactStorageCommitRevision = commandProjectRevisionPort.capture();
+                        } catch (error) {
+                            storageCommitRevisionError =
+                                error instanceof Error
+                                    ? error
+                                    : new Error('Unknown storage-commit revision capture failure.');
                         }
-                        exactStorageCommitRevision = commandProjectRevisionPort.capture();
-                    } catch (error) {
-                        storageCommitRevisionError =
-                            error instanceof Error
-                                ? error
-                                : new Error('Unknown storage-commit revision capture failure.');
-                    }
-                    callerOnCommitted?.(actions);
+                        callerOnCommitted?.(actions);
+                    },
+                    onProjectCommitPrepared: (committedResult) => {
+                        const recoveryResult = {
+                            status: 'committed-with-warning' as const,
+                            actions: committedResult.actions,
+                            warning: PROJECT_COMMIT_RECOVERY_WARNING,
+                            warningDetails: [
+                                { kind: 'observer' as const, message: PROJECT_COMMIT_RECOVERY_WARNING },
+                                ...committedResult.pendingEffects.map((pendingEffect) => ({
+                                    kind: 'external-effect' as const,
+                                    commandId: pendingEffect.commandId,
+                                    message: pendingEffect.reason,
+                                    pendingEffect,
+                                })),
+                            ],
+                        };
+                        projectCommitRecovery.receipt = createVerifiedBatchReceipt({
+                            contentHash: batchContentHash,
+                            envelope: resolvedEnvelope,
+                            observedBaseRevision,
+                            receiptWarnings: [...receiptWarnings, PROJECT_RECEIPT_REVISION_WARNING],
+                            resultingRevision: null,
+                            result: recoveryResult,
+                        });
+                        recordProjectCommandBatchIdempotencyCheckpoint({
+                            projectId: parsed.envelope.projectId,
+                            idempotencyKey: parsed.envelope.idempotencyKey,
+                            contentHash: batchContentHash,
+                            state: 'effects-pending',
+                            serializedReceipt: JSON.stringify(projectCommitRecovery.receipt),
+                        });
+                        projectCommitRecovery.preparation =
+                            input.options?.onProjectCommitCheckpoint?.({ receipt: projectCommitRecovery.receipt }) ??
+                            null;
+                        input.onProjectCommitPrepared?.();
+                    },
+                    prepareValidation: ({ allowCompatibleProjectDivergence }) =>
+                        prepareCommandBatchPreflight(resolvedEnvelope, { allowCompatibleProjectDivergence }),
+                    requireCompensation: true,
                 },
-                onProjectCommitPrepared: (committedResult) => {
-                    const recoveryResult = {
+            });
+        } catch (error) {
+            settlePreparedProjectCommitRecovery({
+                preparation: projectCommitRecovery.preparation,
+                envelope: {
+                    baseRevision: parsed.envelope.baseRevision,
+                    batchId: parsed.envelope.batchId,
+                    commands: parsed.envelope.commands,
+                    contentHash: batchContentHash,
+                    idempotencyKey: parsed.envelope.idempotencyKey,
+                    projectId: parsed.envelope.projectId,
+                    runId: parsed.envelope.runId,
+                },
+            });
+            await releaseFailedExecutionIdempotencyClaim({
+                projectId: parsed.envelope.projectId,
+                idempotencyKey: parsed.envelope.idempotencyKey,
+                contentHash: batchContentHash,
+            });
+            throw error;
+        }
+        let resultingRevision: string | null = null;
+        if (result.status === 'committed' || result.status === 'committed-with-warning') {
+            resultingRevision = exactStorageCommitRevision ?? null;
+            if (resultingRevision === null) {
+                const reason = getStorageCommitRevisionFailureMessage(storageCommitRevisionError);
+                receiptWarnings.push(`Resulting project revision could not be captured: ${reason}`);
+            }
+        } else {
+            try {
+                resultingRevision = commandProjectRevisionPort.capture();
+            } catch (error) {
+                receiptWarnings.push(
+                    `Resulting project revision could not be captured: ${error instanceof Error ? error.message : String(error)}`
+                );
+            }
+        }
+        let finalized = {
+            ...result,
+            receipt: createVerifiedBatchReceipt({
+                contentHash: batchContentHash,
+                envelope: resolvedEnvelope,
+                observedBaseRevision,
+                receiptWarnings,
+                resultingRevision,
+                result,
+            }),
+        };
+        if (result.status === 'committed' || result.status === 'committed-with-warning') {
+            let finalizationEvidenceError: unknown = null;
+            let finalProjectReceipt: ReturnType<typeof createVerifiedBatchReceipt> | null = null;
+            let projectCheckpointPersistenceError: unknown = null;
+            try {
+                if (input.options?.shouldFinalizeProjectCommit?.() === false) {
+                    finalizationEvidenceError = new Error(
+                        'The project changed outside the confirmed command before finalization evidence was recorded.'
+                    );
+                }
+            } catch (error) {
+                finalizationEvidenceError = error;
+            }
+            try {
+                const hasPendingExternalEffect =
+                    result.status === 'committed-with-warning' &&
+                    result.warningDetails?.some(({ kind }) => kind === 'external-effect') === true;
+                const projectReceipt = createVerifiedBatchReceipt({
+                    contentHash: batchContentHash,
+                    envelope: resolvedEnvelope,
+                    observedBaseRevision,
+                    receiptWarnings: [...receiptWarnings, PROJECT_RECEIPT_REVISION_WARNING],
+                    resultingRevision: null,
+                    result,
+                });
+                persistProjectCommandBatchIdempotencyCheckpoint({
+                    projectId: parsed.envelope.projectId,
+                    idempotencyKey: parsed.envelope.idempotencyKey,
+                    contentHash: batchContentHash,
+                    state: hasPendingExternalEffect ? 'effects-pending' : 'complete',
+                    serializedReceipt: JSON.stringify(projectReceipt),
+                });
+                finalProjectReceipt = projectReceipt;
+                finalized = { ...finalized, receipt: projectReceipt };
+            } catch (error) {
+                projectCheckpointPersistenceError = error;
+                if (projectCommitRecovery.receipt) {
+                    finalized = {
                         status: 'committed-with-warning' as const,
-                        actions: committedResult.actions,
+                        actions: result.actions,
                         warning: PROJECT_COMMIT_RECOVERY_WARNING,
-                        warningDetails: [
-                            { kind: 'observer' as const, message: PROJECT_COMMIT_RECOVERY_WARNING },
-                            ...committedResult.pendingEffects.map((pendingEffect) => ({
-                                kind: 'external-effect' as const,
-                                commandId: pendingEffect.commandId,
-                                message: pendingEffect.reason,
-                                pendingEffect,
-                            })),
-                        ],
+                        warningDetails: [{ kind: 'observer' as const, message: PROJECT_COMMIT_RECOVERY_WARNING }],
+                        receipt: projectCommitRecovery.receipt,
                     };
-                    projectCommitRecovery.receipt = createVerifiedBatchReceipt({
-                        contentHash: batchContentHash,
-                        envelope: resolvedEnvelope,
-                        observedBaseRevision,
-                        receiptWarnings: [...receiptWarnings, PROJECT_RECEIPT_REVISION_WARNING],
-                        resultingRevision: null,
-                        result: recoveryResult,
-                    });
-                    recordProjectCommandBatchIdempotencyCheckpoint({
-                        projectId: parsed.envelope.projectId,
-                        idempotencyKey: parsed.envelope.idempotencyKey,
-                        contentHash: batchContentHash,
-                        state: 'effects-pending',
-                        serializedReceipt: JSON.stringify(projectCommitRecovery.receipt),
-                    });
-                    projectCommitRecovery.preparation =
-                        input.options?.onProjectCommitCheckpoint?.({ receipt: projectCommitRecovery.receipt }) ?? null;
-                    input.onProjectCommitPrepared?.();
-                },
-                prepareValidation: ({ allowCompatibleProjectDivergence }) =>
-                    prepareCommandBatchPreflight(resolvedEnvelope, { allowCompatibleProjectDivergence }),
-                requireCompensation: true,
-            },
-        });
-    } catch (error) {
+                }
+            }
+            if (finalizationEvidenceError !== null) {
+                reportUnavailableProjectCommitFinalization(input.options, finalizationEvidenceError);
+            } else if (projectCheckpointPersistenceError !== null || finalProjectReceipt === null) {
+                reportUnavailableProjectCommitFinalization(
+                    input.options,
+                    projectCheckpointPersistenceError ??
+                        new Error('The durable project checkpoint could not be persisted for finalization evidence.')
+                );
+            } else {
+                reportVerifiedFinalizedProjectCommit({
+                    baseRevision: parsed.envelope.baseRevision,
+                    batchId: parsed.envelope.batchId,
+                    commands: parsed.envelope.commands,
+                    contentHash: batchContentHash,
+                    exactStorageCommitRevision,
+                    finalProjectReceipt,
+                    idempotencyKey: parsed.envelope.idempotencyKey,
+                    options: input.options,
+                    projectId: parsed.envelope.projectId,
+                    runId: parsed.envelope.runId,
+                    storageCommitRevisionError,
+                });
+            }
+        }
         settlePreparedProjectCommitRecovery({
             preparation: projectCommitRecovery.preparation,
             envelope: {
@@ -573,177 +752,32 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                 runId: parsed.envelope.runId,
             },
         });
-        await commandBatchIdempotencyPort.release({
-            projectId: parsed.envelope.projectId,
-            idempotencyKey: parsed.envelope.idempotencyKey,
-            contentHash: batchContentHash,
-        });
-        activeIdempotencyClaims.delete(`${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`);
-        throw error;
-    }
-    let resultingRevision: string | null = null;
-    if (result.status === 'committed' || result.status === 'committed-with-warning') {
-        resultingRevision = exactStorageCommitRevision ?? null;
-        if (resultingRevision === null) {
-            if (!commandProjectRevisionPort.isConfigured()) {
-                receiptWarnings.push('Resulting project revision is unavailable: revision provider is not configured');
-            } else {
-                const reason = getStorageCommitRevisionFailureMessage(storageCommitRevisionError);
-                receiptWarnings.push(`Resulting project revision could not be captured: ${reason}`);
-            }
-        }
-    } else {
         try {
-            if (commandProjectRevisionPort.isConfigured()) {
-                resultingRevision = commandProjectRevisionPort.capture();
-            } else {
-                receiptWarnings.push('Resulting project revision is unavailable: revision provider is not configured');
-            }
-        } catch (error) {
-            receiptWarnings.push(
-                `Resulting project revision could not be captured: ${error instanceof Error ? error.message : String(error)}`
-            );
-        }
-    }
-    let finalized = {
-        ...result,
-        receipt: createVerifiedBatchReceipt({
-            contentHash: batchContentHash,
-            envelope: resolvedEnvelope,
-            observedBaseRevision,
-            receiptWarnings,
-            resultingRevision,
-            result,
-        }),
-    };
-    if (result.status === 'committed' || result.status === 'committed-with-warning') {
-        let finalizationEvidenceError: unknown = null;
-        let finalProjectReceipt: ReturnType<typeof createVerifiedBatchReceipt> | null = null;
-        let projectCheckpointPersistenceError: unknown = null;
-        try {
-            if (input.options?.shouldFinalizeProjectCommit?.() === false) {
-                finalizationEvidenceError = new Error(
-                    'The project changed outside the confirmed command before finalization evidence was recorded.'
-                );
-            }
-        } catch (error) {
-            finalizationEvidenceError = error;
-        }
-        try {
-            const hasPendingExternalEffect =
-                result.status === 'committed-with-warning' &&
-                result.warningDetails?.some(({ kind }) => kind === 'external-effect') === true;
-            const projectReceipt = createVerifiedBatchReceipt({
-                contentHash: batchContentHash,
-                envelope: resolvedEnvelope,
-                observedBaseRevision,
-                receiptWarnings: [...receiptWarnings, PROJECT_RECEIPT_REVISION_WARNING],
-                resultingRevision: null,
-                result,
-            });
-            persistProjectCommandBatchIdempotencyCheckpoint({
+            await commandBatchIdempotencyPort.complete({
                 projectId: parsed.envelope.projectId,
                 idempotencyKey: parsed.envelope.idempotencyKey,
                 contentHash: batchContentHash,
-                state: hasPendingExternalEffect ? 'effects-pending' : 'complete',
-                serializedReceipt: JSON.stringify(projectReceipt),
+                serializedReceipt: JSON.stringify(finalized.receipt),
             });
-            finalProjectReceipt = projectReceipt;
-            finalized = { ...finalized, receipt: projectReceipt };
         } catch (error) {
-            projectCheckpointPersistenceError = error;
-            if (projectCommitRecovery.receipt) {
-                finalized = {
-                    status: 'committed-with-warning' as const,
-                    actions: result.actions,
-                    warning: PROJECT_COMMIT_RECOVERY_WARNING,
-                    warningDetails: [{ kind: 'observer' as const, message: PROJECT_COMMIT_RECOVERY_WARNING }],
-                    receipt: projectCommitRecovery.receipt,
-                };
+            if (result.status === 'committed' || result.status === 'committed-with-warning') {
+                return finalized;
             }
-        }
-        if (finalizationEvidenceError !== null) {
-            reportUnavailableProjectCommitFinalization(input.options, finalizationEvidenceError);
-        } else if (projectCheckpointPersistenceError !== null || finalProjectReceipt === null) {
-            reportUnavailableProjectCommitFinalization(
-                input.options,
-                projectCheckpointPersistenceError ??
-                    new Error('The durable project checkpoint could not be persisted for finalization evidence.')
-            );
-        } else {
-            try {
-                const checkpoint = getProjectCommandBatchIdempotencyCheckpoint({
-                    projectId: parsed.envelope.projectId,
-                    idempotencyKey: parsed.envelope.idempotencyKey,
+            const warning = `Verified idempotency receipt could not be persisted: ${error instanceof Error ? error.message : String(error)}.`;
+            return {
+                ...finalized,
+                receipt: createVerifiedBatchReceipt({
                     contentHash: batchContentHash,
-                });
-                if (checkpoint.status !== 'complete' && checkpoint.status !== 'pending') {
-                    throw new Error('The durable project checkpoint is unavailable for finalization evidence.');
-                }
-                const serializedFinalReceipt = JSON.stringify(finalProjectReceipt);
-                if (checkpoint.serializedReceipt !== serializedFinalReceipt) {
-                    throw new Error('The durable project checkpoint does not contain the exact finalized receipt.');
-                }
-                const durableFinalReceipt = parseStoredVerifiedBatchReceipt({
-                    baseRevision: parsed.envelope.baseRevision,
-                    batchId: parsed.envelope.batchId,
-                    commands: parsed.envelope.commands,
-                    contentHash: batchContentHash,
-                    runId: parsed.envelope.runId,
-                    serializedReceipt: checkpoint.serializedReceipt,
-                });
-                if (!durableFinalReceipt) {
-                    throw new Error('The durable project checkpoint receipt is invalid for finalization evidence.');
-                }
-                if (exactStorageCommitRevision === undefined) {
-                    throw storageCommitRevisionError ?? new Error('The exact storage-commit revision is unavailable.');
-                }
-                input.options?.onProjectCommitFinalized?.({
-                    receipt: durableFinalReceipt,
-                    revision: exactStorageCommitRevision,
-                });
-            } catch (error) {
-                reportUnavailableProjectCommitFinalization(input.options, error);
-            }
+                    envelope: resolvedEnvelope,
+                    observedBaseRevision,
+                    receiptWarnings: [...receiptWarnings, warning],
+                    resultingRevision,
+                    result,
+                }),
+            };
         }
+        return finalized;
+    } finally {
+        activeIdempotencyClaims.delete(activeClaimId);
     }
-    settlePreparedProjectCommitRecovery({
-        preparation: projectCommitRecovery.preparation,
-        envelope: {
-            baseRevision: parsed.envelope.baseRevision,
-            batchId: parsed.envelope.batchId,
-            commands: parsed.envelope.commands,
-            contentHash: batchContentHash,
-            idempotencyKey: parsed.envelope.idempotencyKey,
-            projectId: parsed.envelope.projectId,
-            runId: parsed.envelope.runId,
-        },
-    });
-    try {
-        await commandBatchIdempotencyPort.complete({
-            projectId: parsed.envelope.projectId,
-            idempotencyKey: parsed.envelope.idempotencyKey,
-            contentHash: batchContentHash,
-            serializedReceipt: JSON.stringify(finalized.receipt),
-        });
-    } catch (error) {
-        activeIdempotencyClaims.delete(`${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`);
-        if (result.status === 'committed' || result.status === 'committed-with-warning') {
-            return finalized;
-        }
-        const warning = `Verified idempotency receipt could not be persisted: ${error instanceof Error ? error.message : String(error)}.`;
-        return {
-            ...finalized,
-            receipt: createVerifiedBatchReceipt({
-                contentHash: batchContentHash,
-                envelope: resolvedEnvelope,
-                observedBaseRevision,
-                receiptWarnings: [...receiptWarnings, warning],
-                resultingRevision,
-                result,
-            }),
-        };
-    }
-    activeIdempotencyClaims.delete(`${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`);
-    return finalized;
 }

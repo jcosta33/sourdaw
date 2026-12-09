@@ -8,10 +8,10 @@ function make_track(devices: Array<{ id: string; type: string; externalInstanceI
     return { id: 'track-x', devices } as unknown as Track;
 }
 
-/** The real predicate is proven in nativeBuiltinBodies.spec; fermenter stands in for it here. */
+/** The real predicate is proven in takesCarriedNativeNotes.spec; fermenter and Crumbs stand in for it here. */
 const deps = (isCarried: (trackId: string, deviceId: string) => boolean) => ({
     isDeviceCarriedByNativeSession: isCarried,
-    soundsNativeNotes: (type: string) => type === 'fermenter',
+    takesCarriedNativeNotes: (type: string) => type === 'fermenter' || type === 'builtin-crumbs',
 });
 
 describe('resolveNativeNoteSink', () => {
@@ -91,7 +91,8 @@ describe('resolveNativeNoteSink', () => {
     // carrier law refuses to carry a strip holding a Crumbs device the engine
     // does not hold. `soundsNativeNotes` answers false for it — the engine
     // builds no Crumbs body — so a rule reading only that dropped every live
-    // note a musician played into a carried sampler.
+    // note a musician played into a carried sampler; `takesCarriedNativeNotes`
+    // answers true for it.
     it('takes a carried Crumbs device as the sink', () => {
         const track = make_track([{ id: 'crumbs-1', type: 'builtin-crumbs' }]);
 
