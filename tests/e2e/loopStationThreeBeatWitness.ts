@@ -140,12 +140,7 @@ function readTapNeighborhood(tap: PcmTap, ledger: Int32Array, channels: number, 
     const observations = frames.map((frame) => {
         const slot = frame % capacity;
         const stampBefore = Atomics.load(stamps, slot + 1);
-        const offset = slot * channels;
-        const monitor = [pcm[offset], pcm[offset + 1]];
-        const raw =
-            channels === PRIMARY_CHANNELS
-                ? { monitor, inlet: [pcm[offset + 2], pcm[offset + 3]], reference: [pcm[offset + 4], pcm[offset + 5]] }
-                : { monitor };
+        const raw = readRawPcm(slot * channels);
         const stampAfter = Atomics.load(stamps, slot + 1);
         return { frame, slot, expectedStamp: frame + 1, stampBefore, stampAfter, raw };
     });
@@ -167,6 +162,18 @@ function readTapNeighborhood(tap: PcmTap, ledger: Int32Array, channels: number, 
         };
     });
     return { capacity, frontierBefore, frontierAfter, reservedThroughBefore, reservedThroughAfter, samples };
+
+    function readRawPcm(offset: number) {
+        const monitor = [pcm[offset], pcm[offset + 1]];
+        if (channels === PRIMARY_CHANNELS) {
+            return {
+                monitor,
+                inlet: [pcm[offset + 2], pcm[offset + 3]],
+                reference: [pcm[offset + 4], pcm[offset + 5]],
+            };
+        }
+        return { monitor };
+    }
 }
 
 export function createThreeBeatWitness(capacity: number) {
@@ -210,7 +217,8 @@ export function createThreeBeatWitness(capacity: number) {
                 }
             }
         }
-        const frames = [...candidates].filter((candidate) => candidate >= 0).sort((a, b) => a - b);
+        const candidateFrames = Array.from(candidates);
+        const frames = candidateFrames.filter((candidate) => candidate >= 0).sort((a, b) => a - b);
         return {
             primary: {
                 callbacks: primaryLedger,
