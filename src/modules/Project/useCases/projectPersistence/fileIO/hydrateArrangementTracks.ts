@@ -1,3 +1,4 @@
+import { breakTrackParentCycles } from '#/modules/Arrangement/stores';
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
 
 import {
@@ -134,5 +135,5 @@ function hydrateTrack(track: HydratableProjectTrack): ProjectTrack {
 }
 
 export function hydrateArrangementTracks(tracks: readonly HydratableProjectTrack[]): ProjectTrack[] {
-    return tracks.map(hydrateTrack);
+    return breakTrackParentCycles(tracks.map(hydrateTrack));
 }
