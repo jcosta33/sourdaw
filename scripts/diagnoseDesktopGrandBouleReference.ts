@@ -10,7 +10,6 @@ import { captureReferencePair, compileReferenceTap } from './desktopGrandBouleRe
 import { traceRecord } from './desktopGrandBouleUpstreamTrace.ts';
 import {
     APP_PATH,
-    FermenterProofError,
     readStableRegularFile,
     runBoundObservation,
     writeFinalJson,
@@ -71,7 +70,8 @@ async function main() {
                 process.env.GITHUB_REF !== 'refs/heads/main' ||
                 build.runAttempt !== '1'
             ) {
-                throw new FermenterProofError('reference-witness-not-scheduled-hosted-main');
+                unavailable = 'reference-witness-not-scheduled-hosted-main';
+                return;
             }
             try {
                 canonicalSha256 = canonicalReferenceFailureDigest(

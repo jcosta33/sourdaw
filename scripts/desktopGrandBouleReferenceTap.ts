@@ -68,7 +68,7 @@ async function packagedProcessId(page: Page): Promise<number | null> {
     }
 }
 
-async function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+async function within<Result>(promise: Promise<Result>, ms: number): Promise<Result | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         return await Promise.race([

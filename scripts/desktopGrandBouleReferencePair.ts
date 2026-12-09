@@ -56,7 +56,7 @@ function relativeHostNs(current: bigint, origin: bigint): number {
     return Number(current - origin);
 }
 
-function readCapture(data: Buffer, origin: bigint): Capture | null {
+function captureLayout(data: Buffer) {
     if (
         data.length < HEADER_BYTES ||
         data.length > MAX_REFERENCE_CAPTURE_BYTES ||
@@ -78,7 +78,15 @@ function readCapture(data: Buffer, origin: bigint): Capture | null {
     ) {
         return null;
     }
+    return { count, sampleFrames, omitted, pcmOffset };
+}
 
+function readCapture(data: Buffer, origin: bigint): Capture | null {
+    const layout = captureLayout(data);
+    if (!layout) {
+        return null;
+    }
+    const { count, sampleFrames, omitted, pcmOffset } = layout;
     let frames = 0;
     let timestampGaps = 0;
     let previousHostNs: number | undefined;
@@ -114,7 +122,7 @@ function readCapture(data: Buffer, origin: bigint): Capture | null {
     if (frames !== sampleFrames) {
         return null;
     }
-    const blocks = [...histogram.entries()].map(([frames, callbacks]) => ({ frames, callbacks }));
+    const blocks = Array.from(histogram, ([frames, callbacks]) => ({ frames, callbacks }));
     return { pcm: data.subarray(pcmOffset), firstNs, sampleFrames, blocks, timestampGaps, omitted };
 }
 
@@ -134,11 +142,10 @@ function wrappedPhase(radians: number): number {
     return Math.atan2(Math.sin(radians), Math.cos(radians));
 }
 
-function matchesCallback(event: Excursion, stream: Capture): boolean {
-    return stream.blocks.some(
+function matchesCallback(radians: number, blocks: readonly BlockCount[]): boolean {
+    return blocks.some(
         ({ frames }) =>
-            Math.abs(wrappedPhase(event.radians - (2 * Math.PI * REFERENCE_HZ * frames) / SAMPLE_RATE)) <=
-            SIGNATURE_TOLERANCE
+            Math.abs(wrappedPhase(radians - (2 * Math.PI * REFERENCE_HZ * frames) / SAMPLE_RATE)) <= SIGNATURE_TOLERANCE
     );
 }
 
@@ -256,6 +263,47 @@ function referenceExcursions(stream: Capture, scoreStart: number): Excursion[] |
     return excursions;
 }
 
+function singleTimedBreak({ excursions }: StreamSummary) {
+    const [event] = excursions;
+    if (excursions.length !== 1 || typeof event?.hostNs !== 'number') {
+        return null;
+    }
+    return { hostNs: event.hostNs, radians: event.radians };
+}
+
+function classifyBreaks(
+    source: StreamSummary,
+    input: StreamSummary,
+    window: { startNs: number; endNs: number },
+    inputDelayNs: number
+): PairReading['status'] {
+    if (source.excursions.length === 0 && input.excursions.length === 0) {
+        return 'reference-continuous';
+    }
+    const inputBreak = singleTimedBreak(input);
+    if (!inputBreak) {
+        return 'inconclusive';
+    }
+    const inputNs = inputBreak.hostNs - inputDelayNs;
+    if (source.excursions.length === 0) {
+        return matchesCallback(inputBreak.radians, input.blocks) && inputNs >= window.startNs && inputNs <= window.endNs
+            ? 'input-only-phase-break'
+            : 'inconclusive';
+    }
+    const sourceBreak = singleTimedBreak(source);
+    if (
+        sourceBreak &&
+        sourceBreak.hostNs >= window.startNs &&
+        sourceBreak.hostNs <= window.endNs &&
+        Math.abs(inputNs - sourceBreak.hostNs) <= ALIGNMENT_TOLERANCE_NS &&
+        matchesCallback(sourceBreak.radians, source.blocks) &&
+        Math.abs(wrappedPhase(inputBreak.radians - sourceBreak.radians)) <= SIGNATURE_TOLERANCE
+    ) {
+        return 'matching-phase-breaks';
+    }
+    return 'inconclusive';
+}
+
 export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: Buffer): PairReading {
     const incomplete: PairReading = {
         status: 'inconclusive',
@@ -302,34 +350,7 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
         source: { ...sourceSummary, excursions: sourceEvents },
         input: { ...inputSummary, excursions: inputEvents },
     };
-    if (sourceEvents.length === 0 && inputEvents.length === 0) {
-        return { ...measured, status: 'reference-continuous', reason: null };
-    }
-    if (sourceEvents.length === 0 && inputEvents.length === 1) {
-        const [event] = inputEvents;
-        if (
-            typeof event?.hostNs === 'number' &&
-            matchesCallback(event, input) &&
-            event.hostNs - inputDelayNs >= start + EVENT_EDGE_NS &&
-            event.hostNs - inputDelayNs <= end - EVENT_EDGE_NS
-        ) {
-            return { ...measured, status: 'input-only-phase-break', reason: null };
-        }
-    }
-    const [sourceEvent] = sourceEvents;
-    const [inputEvent] = inputEvents;
-    if (
-        sourceEvents.length === 1 &&
-        inputEvents.length === 1 &&
-        typeof sourceEvent?.hostNs === 'number' &&
-        typeof inputEvent?.hostNs === 'number' &&
-        sourceEvent.hostNs >= start + EVENT_EDGE_NS &&
-        sourceEvent.hostNs <= end - EVENT_EDGE_NS &&
-        Math.abs(inputEvent.hostNs - inputDelayNs - sourceEvent.hostNs) <= ALIGNMENT_TOLERANCE_NS &&
-        matchesCallback(sourceEvent, source) &&
-        Math.abs(wrappedPhase(inputEvent.radians - sourceEvent.radians)) <= SIGNATURE_TOLERANCE
-    ) {
-        return { ...measured, status: 'matching-phase-breaks', reason: null };
-    }
-    return { ...measured, status: 'inconclusive', reason: 'events-disagree' };
+    const window = { startNs: start + EVENT_EDGE_NS, endNs: end - EVENT_EDGE_NS };
+    const status = classifyBreaks(measured.source, measured.input, window, inputDelayNs);
+    return { ...measured, status, reason: status === 'inconclusive' ? 'events-disagree' : null };
 }
