@@ -11,6 +11,7 @@ const EVENT_EDGE_NS = 100_000_000;
 const ALIGNMENT_TOLERANCE_NS = 2_000_000;
 const MAX_ONSET_DELAY_NS = 150_000_000;
 const CALIBRATION_FRAMES = 2400;
+const LOCALIZATION_UNCERTAINTY_FRAMES = 48;
 const REFERENCE_FLOOR = 0.01;
 const SIGNATURE_TOLERANCE = 0.25;
 const REFERENCE_HZ = 220;
@@ -27,7 +28,8 @@ type Capture = {
     timestampGaps: number;
     omitted: number;
 };
-type Excursion = { hostNs: number; radians: number };
+type PhaseFit = NonNullable<ReturnType<typeof measureReferencePhase>>['windows'][number];
+type Excursion = { hostNs: number | null; fitWindowStartNs: number; radians: number };
 type StreamSummary = Omit<Capture, 'pcm'> & { lastNs: number; excursions: Excursion[] };
 type Alignment = {
     sourceOnsetNs: number;
@@ -183,6 +185,40 @@ function alignReference(source: Capture, input: Capture): Alignment | null {
     return { sourceOnsetNs, inputOnsetNs, inputDelayNs, onsetCorrelation };
 }
 
+function refineBreak(values: number[], firstFrame: number, before: PhaseFit, after: PhaseFit): number | null {
+    const start = before.endFrame - firstFrame;
+    const end = after.firstFrame - firstFrame;
+    const radiansPerFrame = (2 * Math.PI * REFERENCE_HZ) / SAMPLE_RATE;
+    // Moving the split by one sample replaces only that sample's post-break residual.
+    const costs = new Float64Array(end - start + 1);
+    let rightCost = 0;
+    let best = 0;
+    for (let offset = start; offset < end; offset++) {
+        const sample = values[offset]!;
+        const phase = offset * radiansPerFrame;
+        const left = (sample - before.amplitude * Math.sin(phase + before.phaseRadians)) ** 2;
+        const right = (sample - after.amplitude * Math.sin(phase + after.phaseRadians)) ** 2;
+        rightCost += right;
+        const index = offset - start + 1;
+        costs[index] = costs[index - 1]! + left - right;
+        if (costs[index]! < costs[best]!) {
+            best = index;
+        }
+    }
+    // Reject an abrupt split when it fits poorly or leaves a competing time beyond one millisecond.
+    const noise = Math.max(before.residualRms, after.residualRms, 0.001);
+    if (rightCost + costs[best]! > 4 * noise ** 2 * (end - start)) {
+        return null;
+    }
+    const margin = noise ** 2 * LOCALIZATION_UNCERTAINTY_FRAMES;
+    for (let index = 0; index < costs.length; index++) {
+        if (Math.abs(best - index) > LOCALIZATION_UNCERTAINTY_FRAMES && costs[index]! - costs[best]! <= margin) {
+            return null;
+        }
+    }
+    return firstFrame + start + best;
+}
+
 function referenceExcursions(stream: Capture, scoreStart: number): Excursion[] | null {
     const firstFrame = Math.ceil((scoreStart - stream.firstNs) / NANOS_PER_FRAME);
     if (firstFrame < 0 || firstFrame + SCORE_FRAMES > stream.sampleFrames) {
@@ -198,18 +234,23 @@ function referenceExcursions(stream: Capture, scoreStart: number): Excursion[] |
     if (!observation || observation.windows.some((window) => window.amplitude < REFERENCE_FLOOR)) {
         return null;
     }
-    let previous = observation.windows[0];
-    const excursions = [];
-    for (const window of observation.windows.slice(1)) {
-        if (!previous) {
-            return null;
+    const { windows } = observation;
+    const excursions: Excursion[] = [];
+    for (let index = 1; index < windows.length; index++) {
+        const previous = windows[index - 1]!;
+        const window = windows[index]!;
+        const delta = wrappedPhase(window.phaseRadians - previous.phaseRadians);
+        if (Math.abs(delta) <= PHASE_LIMIT) {
+            continue;
         }
-        const delta = window.phaseRadians - previous.phaseRadians;
-        const radians = wrappedPhase(delta);
-        if (Math.abs(radians) > PHASE_LIMIT) {
-            excursions.push({ hostNs: stream.firstNs + window.firstFrame * NANOS_PER_FRAME, radians });
-        }
-        previous = window;
+        const before = windows[index - 2];
+        const after = windows[index + 1];
+        const frame = before && after ? refineBreak(values, firstFrame, before, after) : null;
+        excursions.push({
+            hostNs: frame === null ? null : stream.firstNs + frame * NANOS_PER_FRAME,
+            fitWindowStartNs: stream.firstNs + window.firstFrame * NANOS_PER_FRAME,
+            radians: before && after ? wrappedPhase(after.phaseRadians - before.phaseRadians) : delta,
+        });
     }
     return excursions;
 }
@@ -266,7 +307,7 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
     if (sourceEvents.length === 0 && inputEvents.length === 1) {
         const [event] = inputEvents;
         if (
-            event &&
+            event?.hostNs != null &&
             matchesCallback(event, input) &&
             event.hostNs - inputDelayNs >= start + EVENT_EDGE_NS &&
             event.hostNs - inputDelayNs <= end - EVENT_EDGE_NS
@@ -279,8 +320,8 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
     if (
         sourceEvents.length === 1 &&
         inputEvents.length === 1 &&
-        sourceEvent &&
-        inputEvent &&
+        sourceEvent?.hostNs != null &&
+        inputEvent?.hostNs != null &&
         sourceEvent.hostNs >= start + EVENT_EDGE_NS &&
         sourceEvent.hostNs <= end - EVENT_EDGE_NS &&
         Math.abs(inputEvent.hostNs - inputDelayNs - sourceEvent.hostNs) <= ALIGNMENT_TOLERANCE_NS &&

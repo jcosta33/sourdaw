@@ -15,6 +15,7 @@ function captured({
     omit = false,
     omitAt = omission,
     delayFrames = 0,
+    driftFrames = 0,
     silence = false,
     badClock = false,
 } = {}): Buffer {
@@ -33,7 +34,8 @@ function captured({
         bytes.writeUInt32LE(period, offset + 16);
     }
     for (let frame = 0; frame < frames; frame++) {
-        const toneFrame = frame + (omit && frame >= omitAt ? period : 0);
+        const shift = driftFrames > 0 ? period * Math.min(1, Math.max(0, (frame - omitAt) / driftFrames)) : period;
+        const toneFrame = frame + (omit && frame >= omitAt ? shift : 0);
         bytes.writeFloatLE(
             silence || frame < onset ? 0 : 0.06 * Math.sin((2 * Math.PI * 220 * (toneFrame - onset)) / rate),
             pcmAt + frame * 4
@@ -52,6 +54,7 @@ describe('paired hosted Grand Boule reference', () => {
         expect(result.source?.excursions).toHaveLength(1);
         expect(result.input?.excursions).toHaveLength(1);
         expect(result.source?.excursions[0]?.radians).toBeCloseTo(-2.597, 2);
+        expect(result.source?.excursions[0]?.hostNs).toBeCloseTo((omission * 1e9) / rate, -4);
         expect(result.alignment?.inputDelayNs).toBeCloseTo((256 * 1e9) / rate, 0);
         expect(result.input?.blocks).toEqual([{ frames: 128, callbacks: 1125 }]);
     });
@@ -64,12 +67,21 @@ describe('paired hosted Grand Boule reference', () => {
         });
     });
 
-    it('keeps independent callback-sized breaks 150 ms apart inconclusive', () => {
+    it.each([480, 7200])('keeps independent callback-sized breaks %i frames apart inconclusive', (separation) => {
         const result = compareGrandBouleReferencePair(
             captured({ omit: true }),
-            captured({ omit: true, omitAt: omission + 7200 })
+            captured({ omit: true, omitAt: omission + separation })
         );
         expect(result).toMatchObject({ status: 'inconclusive', reason: 'events-disagree' });
+    });
+
+    it('declines to time a gradual phase drift as an abrupt omission', () => {
+        const gradual = captured({ omit: true, driftFrames: 960 });
+        expect(compareGrandBouleReferencePair(gradual, gradual)).toMatchObject({
+            status: 'inconclusive',
+            source: { excursions: [{ hostNs: null }] },
+            input: { excursions: [{ hostNs: null }] },
+        });
     });
 
     it('reports an intact shared span and declines to classify missing tone or a broken clock', () => {
