@@ -98,6 +98,14 @@ describe('serializeAudioGraphCommandBatch', () => {
         ]);
     });
 
+    it('keeps the legacy singleton release destinationless', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [{ kind: 'disconnect-clap-aux-return' }],
+        });
+        expect(wire.commands).toStrictEqual([{ kind: 'disconnect-clap-aux-return' }]);
+    });
+
     it('serializes every command kind onto the graph.rs wire spellings', () => {
         const buffer = fakeAudioBuffer(16);
         const batch: AudioGraphCommandBatch = {

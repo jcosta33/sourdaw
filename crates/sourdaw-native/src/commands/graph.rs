@@ -5402,24 +5402,26 @@ fn map_command(
             if hosted.law == HostedBindingLaw::Offline {
                 return Err(GraphRefusal::ClapAuxOffline);
             }
-            if let Some(expected) = engine_incarnation {
-                if registry.engine_incarnation().as_ref() != Some(expected) {
-                    return Err(GraphRefusal::ClapAuxUnavailable);
-                }
-            }
-            if let Some(bus_id) = bus_id {
-                let Some(native_id) = registry.bus_native_id(bus_id) else {
-                    return Ok(());
-                };
-                for route in &mut registry.clap_aux_returns {
-                    if route.is_some_and(|route| route.bus_id == native_id) {
-                        *route = None;
+            let mut routes = registry.clap_aux_returns;
+            match (bus_id, engine_incarnation) {
+                (Some(bus_id), Some(expected)) => {
+                    if registry.engine_incarnation().as_ref() != Some(expected) {
+                        return Err(GraphRefusal::ClapAuxUnavailable);
+                    }
+                    let Some(native_id) = registry.bus_native_id(bus_id) else {
+                        return Ok(());
+                    };
+                    for route in &mut routes {
+                        if route.is_some_and(|route| route.bus_id == native_id) {
+                            *route = None;
+                        }
                     }
                 }
-            } else {
-                registry.clap_aux_returns = [None; 2];
+                (None, None) if routes.iter().flatten().count() <= 1 => routes = [None; 2],
+                _ => return Err(GraphRefusal::ClapAuxDisconnectScope),
             }
-            ops.push(GraphCommand::SetClapAuxReturns(registry.clap_aux_returns));
+            registry.clap_aux_returns = routes;
+            ops.push(GraphCommand::SetClapAuxReturns(routes));
             Ok(())
         }
 

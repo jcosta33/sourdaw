@@ -2286,14 +2286,49 @@ fn native_clap_auxiliary_returns_keep_distinct_buses_in_both_orders() {
                 "commands[0]: Connect both auxiliary returns to outputs on the same activated CLAP instrument"
             );
 
-            applied(apply(vec![connect(
-                "return-b",
-                CLAP_AUX_B_PORT_ID,
-                witness,
-            )]));
+            let second_connection = apply(vec![connect("return-b", CLAP_AUX_B_PORT_ID, witness)]);
+            let incarnation = second_connection["engineIncarnation"]
+                .as_str()
+                .expect("the applied return names its engine")
+                .to_owned();
+            applied(second_connection);
             output.render(1).expect("settle Bus B");
             applied(apply(vec![play.clone()]));
             verify(&mut output, [0.125, 0.0625], [MONO, STEREO]);
+
+            let scope_required =
+                "Disconnect a CLAP auxiliary return by Bus and current engine incarnation";
+            for (disconnect, reason) in [
+                (
+                    json!({ "kind": "disconnect-clap-aux-return" }),
+                    scope_required,
+                ),
+                (
+                    json!({ "kind": "disconnect-clap-aux-return", "busId": "return-a" }),
+                    scope_required,
+                ),
+                (
+                    json!({ "kind": "disconnect-clap-aux-return", "engineIncarnation": incarnation }),
+                    scope_required,
+                ),
+                (
+                    json!({ "kind": "disconnect-clap-aux-return", "busId": "return-a",
+                            "engineIncarnation": "stale-incarnation" }),
+                    "stale or unavailable",
+                ),
+            ] {
+                let result = apply(vec![disconnect]);
+                assert_eq!(result["application"], "not-applied", "{result}");
+                assert!(
+                    result["reason"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .contains(reason),
+                    "{result}"
+                );
+                applied(apply(vec![play.clone()]));
+                verify(&mut output, [0.125, 0.0625], [MONO, STEREO]);
+            }
 
             refused(apply(vec![connect("return-b", 0, witness)]));
             refused(apply(vec![connect(
@@ -2328,13 +2363,10 @@ fn native_clap_auxiliary_returns_keep_distinct_buses_in_both_orders() {
                 [MONO, STEREO],
             );
 
-            refused(apply(vec![json!({
+            applied(apply(vec![json!({
                 "kind": "disconnect-clap-aux-return", "busId": "return-a",
-                "engineIncarnation": "stale-incarnation"
+                "engineIncarnation": incarnation
             })]));
-            applied(apply(vec![
-                json!({ "kind": "disconnect-clap-aux-return", "busId": "return-a" }),
-            ]));
             output.render(1).expect("settle scoped disconnect");
             applied(apply(vec![
                 write("return-b", "track-fader", 1.0),

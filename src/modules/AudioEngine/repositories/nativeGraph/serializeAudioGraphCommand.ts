@@ -636,7 +636,7 @@ function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeGraph
             };
         }
         case 'disconnect-clap-aux-return':
-            return { kind: command.kind, busId: command.busId, engineIncarnation: command.engineIncarnation };
+            return { ...command };
         case 'set-track-output':
             return { kind: 'set-track-output', trackId: command.trackId, target: { ...command.target } };
         case 'add-send':
