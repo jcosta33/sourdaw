@@ -35,7 +35,12 @@ type LoopWitness = {
 
 type WitnessWindow = Window & { __firstPassWitness?: LoopWitness };
 
-async function attachAudioWitness(page: Page, trackId: string, useSharedTap = false): Promise<void> {
+async function attachAudioWitness(
+    page: Page,
+    trackId: string,
+    useSharedTap = false,
+    inputLatency = FIXTURE_INPUT_LATENCY_SECONDS
+): Promise<void> {
     await page.evaluate(
         async ({ id, inputLatency, useSharedTap }) => {
             const { getAudioContext, getCompensationDelay }: typeof import('../../src/modules/AudioEngine/useCases') =
@@ -260,7 +265,7 @@ async function attachAudioWitness(page: Page, trackId: string, useSharedTap = fa
                 Reflect.apply(realStop, this, args);
             };
         },
-        { id: trackId, inputLatency: FIXTURE_INPUT_LATENCY_SECONDS, useSharedTap }
+        { id: trackId, inputLatency, useSharedTap }
     );
 }
 
@@ -934,4 +939,178 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
         expect(channel.modelError).toBeLessThan(1e-5);
         expect(channel.stickyPlaybackError).toBeLessThan(1e-6);
     }
+});
+
+test('sounds stereo overdub and feedback on each next repetition before Finish', async ({ page }, testInfo) => {
+    const inputLatency = 0.15;
+    const trackId = await openLoopStationWithStereoInput(page, { markers: true, inputLatencySeconds: inputLatency });
+    await attachAudioWitness(page, trackId, true, inputLatency);
+    const region = page.getByRole('region', { name: 'Loop station' });
+    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
+    const finish = region.getByRole('button', { name: 'Finish slot 1', exact: true });
+    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    await record.click();
+    await expect(region.getByText('Rec', { exact: true })).toBeVisible();
+    const baseMarkerEnd = await page.evaluate(() => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        const input = (window as MarkerInputWindow).__loopStationMarkerInput;
+        if (!witness || !input) {
+            throw new Error('Missing browser stereo fixture');
+        }
+        const frame = witness.outputFrames() + Math.round(0.48 * witness.rate);
+        input.schedule([{ frame, left: 0.36, right: -0.3 }]);
+        return frame + Math.round(0.85 * witness.rate);
+    });
+    await waitForWitnessFrame(page, baseMarkerEnd);
+    await finish.click();
+    const base = await readWitnessLaunch(page, 0);
+    await waitForWitnessFrame(page, base.frame + base.frames);
+    expect(base.channels).toBe(2);
+
+    const feedback = region.getByRole('slider', { name: /Overdub feedback.*slot 1/ });
+    await feedback.press('Home');
+    for (let percent = 0; percent < 50; percent += 10) {
+        await feedback.press('PageUp');
+    }
+    await expect(feedback).toHaveAttribute('aria-valuetext', '50%');
+    await page.getByTestId('transport-play').click();
+    await expect
+        .poll(() =>
+            page.evaluate(async () => {
+                const { transportStore }: typeof import('../../src/modules/Transport/stores') =
+                    await import('/src/modules/Transport/stores/index.ts');
+                return transportStore.value?.isPlaying;
+            })
+        )
+        .toBe(true);
+
+    const start = await page.evaluate(({ frame, frames }) => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        if (!witness) {
+            throw new Error('Missing production monitor output');
+        }
+        const nextPass = Math.floor((witness.outputFrames() - frame) / frames) + 1;
+        return frame + nextPass * frames + Math.round(frames / 4) + witness.offsetFrames;
+    }, base);
+    await waitForWitnessFrame(page, start);
+    await record.click();
+    await expect(region.getByText('Dub', { exact: true })).toBeVisible();
+    await expect
+        .poll(() => page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[1]?.readFrames()))
+        .toBeTruthy();
+
+    const program = await page.evaluate(({ frame, frames }) => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        const input = (window as MarkerInputWindow).__loopStationMarkerInput;
+        const capture = witness?.captures[1]?.readFrames();
+        if (!witness || !input || !capture) {
+            throw new Error('The overdub did not admit the independent stereo input');
+        }
+        const compensation = witness.offsetFrames;
+        const alignedStart = capture.frame - compensation;
+        const firstFull = frame + (Math.floor((alignedStart - frame) / frames) + 1) * frames;
+        const markers = [
+            { frame: firstFull + compensation + Math.round(compensation / 4), left: -0.31, right: 0.2 },
+            { frame: firstFull + frames + compensation + Math.round(frames * 0.37), left: 0.27, right: 0.19 },
+            { frame: firstFull + 2 * frames + compensation + Math.round(frames * 0.63), left: -0.11, right: 0.23 },
+        ];
+        input.schedule(markers);
+        return { compensation, firstFull, markers };
+    }, base);
+    await waitForWitnessFrame(page, program.firstFull + 4 * base.frames);
+    await expect(region.getByText('Dub', { exact: true })).toBeVisible();
+    await expect(region.getByText('1L', { exact: true })).toBeVisible();
+
+    const measured = await page.evaluate(
+        ({ base, program }) => {
+            const witness = (window as WitnessWindow).__firstPassWitness;
+            const tap = witness?.shared;
+            const firstCapture = witness?.captures[0]?.readFrames();
+            if (!witness || !firstCapture || !tap) {
+                throw new Error('Missing sample-indexed stereo input or output');
+            }
+            const { pcm, stamps } = tap;
+            const capacity = stamps.length - 1;
+            function read(frame: number, lane: 0 | 1 | 2 | 3 | 4 | 5): number {
+                const slot = frame % capacity;
+                if (stamps[slot + 1] !== frame + 1) {
+                    throw new Error(`Missing rendered sample at frame ${frame}`);
+                }
+                return pcm[slot * 6 + lane];
+            }
+
+            const { firstFull, compensation, markers } = program;
+            const period = base.frames;
+            const observed = markers.map(({ frame, left, right }, pass) => {
+                let onset: number | undefined;
+                for (let candidate = frame; candidate < frame + Math.round(0.1 * witness.rate); candidate++) {
+                    if (Math.abs(read(candidate, 2) - left) < 0.02 && Math.abs(read(candidate, 3) - right) < 0.02) {
+                        onset = candidate;
+                        break;
+                    }
+                }
+                if (onset === undefined) {
+                    throw new Error(`Stereo marker ${pass + 1} never reached the real recorder`);
+                }
+                const phase = onset - compensation - (firstFull + pass * period);
+                const nextOutput = firstFull + (pass + 1) * period + phase;
+                return { phase, onset, nextOutput, reference: [read(frame + 256, 4), read(frame + 256, 5)] };
+            });
+            const channelResults = ([0, 1] as const).map((channel) => {
+                const input = channel === 0 ? 2 : 3;
+                let dryPeak = 0;
+                let gain = 0;
+                for (let phase = 0; phase < period; phase++) {
+                    const original = read(base.frame + phase, channel);
+                    if (Math.abs(original) <= dryPeak) {
+                        continue;
+                    }
+                    const raw = read(firstCapture.frame + compensation + phase, input);
+                    if (Math.abs(raw) > 0.1) {
+                        gain = original / raw;
+                        dryPeak = Math.abs(original);
+                    }
+                }
+
+                const errors = [0, 0, 0];
+                const audiblePeaks = [0, 0, 0];
+                const fade = Math.floor(0.003 * witness.rate);
+                for (let phase = 0; phase < period; phase++) {
+                    let expected = read(base.frame + phase, channel);
+                    const taper = Math.min(1, Math.min(phase, period - 1 - phase) / fade);
+                    for (let pass = 0; pass < 3; pass++) {
+                        const captured = firstFull + pass * period + phase + compensation;
+                        const actual = read(captured + period - compensation, channel);
+                        expected = expected * 0.5 + read(captured, input) * taper * gain;
+                        errors[pass] = Math.max(errors[pass], Math.abs(actual - expected));
+                        audiblePeaks[pass] = Math.max(audiblePeaks[pass], Math.abs(actual));
+                    }
+                }
+                return { dryPeak, gain, errors, audiblePeaks };
+            });
+            return { rate: witness.rate, observed, channelResults };
+        },
+        { base, program }
+    );
+    await testInfo.attach('measured-ongoing-loop-overdubs', {
+        body: JSON.stringify({ base, program, measured }, null, 2),
+        contentType: 'application/json',
+    });
+    expect(measured.observed[0]?.phase).toBeLessThan(program.compensation);
+    for (const [index, marker] of program.markers.entries()) {
+        expect(measured.observed[index]?.phase).toBeGreaterThan(0);
+        expect(measured.observed[index]?.phase).toBeLessThan(base.frames);
+        expect(measured.observed[index]?.reference[0]).toBeCloseTo(marker.left, 5);
+        expect(measured.observed[index]?.reference[1]).toBeCloseTo(marker.right, 5);
+    }
+    for (const channel of measured.channelResults) {
+        expect(channel.dryPeak).toBeGreaterThan(0.1);
+        expect(channel.errors, 'The next three recurrences must already contain the live stereo mix').toEqual([
+            expect.closeTo(0, 5),
+            expect.closeTo(0, 5),
+            expect.closeTo(0, 5),
+        ]);
+    }
+    await finish.click();
+    await expect(region.getByText('Play', { exact: true })).toBeVisible();
 });

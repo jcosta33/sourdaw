@@ -12,7 +12,10 @@ export type MarkerInputWindow = Window & {
 };
 
 /** Browser-generated stereo MediaStream, supplied only as the getUserMedia grant. */
-export async function openLoopStationWithStereoInput(page: Page, options?: { markers: true }): Promise<string> {
+export async function openLoopStationWithStereoInput(
+    page: Page,
+    options?: { markers: true; inputLatencySeconds?: number }
+): Promise<string> {
     await setupWorkspace(page);
     await launch_new_project(page);
     const trackId = await page.evaluate(async (name) => {
@@ -103,7 +106,7 @@ export async function openLoopStationWithStereoInput(page: Page, options?: { mar
                 return Promise.resolve(grant);
             };
         },
-        { latency: FIXTURE_INPUT_LATENCY_SECONDS, markers: options?.markers ?? false }
+        { latency: options?.inputLatencySeconds ?? FIXTURE_INPUT_LATENCY_SECONDS, markers: options?.markers ?? false }
     );
     return trackId;
 }
