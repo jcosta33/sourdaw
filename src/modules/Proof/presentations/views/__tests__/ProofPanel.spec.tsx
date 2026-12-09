@@ -982,7 +982,9 @@ describe('ProofPanel', () => {
         const curveBand = getProofState(DEVICE_ID).patch.eqBands[2];
         selectSection('Dynamics');
         const dynamicsCrossover = knobsForSelectedSection(container)[0];
-        if (!dynamicsCrossover) throw new Error('Expected the first Dynamics crossover knob');
+        if (!dynamicsCrossover) {
+            throw new Error('Expected the first Dynamics crossover knob');
+        }
 
         fireEvent.pointerDown(dynamicsCrossover, { button: 0, pointerId: 22, clientY: 100 });
         fireEvent.pointerMove(dynamicsCrossover, { pointerId: 22, clientY: 80 });
@@ -1311,8 +1313,12 @@ describe('ProofPanel', () => {
             seedState({ uiLevel });
 
             const { unmount } = renderProofPanel();
-            if (_shape === 'scalar') selectSection('Limiter');
-            if (_shape === 'indexed band') selectSection('Dynamics');
+            if (_shape === 'scalar') {
+                selectSection('Limiter');
+            }
+            if (_shape === 'indexed band') {
+                selectSection('Dynamics');
+            }
             const knob = screen.getByRole('slider', { name: slider });
 
             fireEvent.pointerDown(knob, { button: 0, pointerId: 16, clientY: 100 });
@@ -1736,6 +1742,9 @@ describe('ProofPanel', () => {
         expect(faceplate).not.toBeNull();
         expect(faceplate).toHaveClass('h-full');
         expect(faceplate).toHaveClass('overflow-y-auto');
+        expect(faceplate?.tagName).toBe('SECTION');
+        expect(faceplate).toHaveAttribute('tabindex', '0');
+        expect(faceplate).toHaveClass('[&>*]:shrink-0');
         expect(faceplate).not.toHaveClass('overflow-hidden');
         expect(minHeightClasses(faceplate)).toEqual(['min-h-0']);
     });

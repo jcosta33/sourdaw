@@ -384,11 +384,12 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     const presetValue = PROOF_PRESETS.some((preset) => preset.id === patch.presetId) ? patch.presetId : '';
 
     return (
-        <div
+        <Stack
+            as="section"
             role="region"
             aria-label="Proof mastering panel"
             tabIndex={0}
-            className="proof-faceplate @container h-full min-h-0 overflow-y-auto rounded-[26px] p-3"
+            className="proof-faceplate @container h-full min-h-0 overflow-y-auto rounded-[26px] p-3 [&>*]:shrink-0"
         >
             <Stack gap={3} className="min-w-0">
                 <div className="text-[8px] uppercase tracking-[0.26em] text-[var(--color-accent-mint)]/70">
@@ -421,7 +422,9 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                             value={patch.target}
                             onChange={(event) => {
                                 const option = TARGET_OPTIONS.find(({ value }) => value === event.target.value);
-                                if (option) handleTargetSelection(option.value);
+                                if (option) {
+                                    handleTargetSelection(option.value);
+                                }
                             }}
                         >
                             {patch.target === 'custom' && (
@@ -445,7 +448,9 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         size="sm"
                         disabled={!presetValue}
                         onClick={() => {
-                            if (presetValue) handlePresetSelection(presetValue);
+                            if (presetValue) {
+                                handlePresetSelection(presetValue);
+                            }
                         }}
                     >
                         Apply preset
@@ -564,7 +569,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     {section === 'Metering' && <ProofMetering patch={patch} deviceId={deviceId} />}
                 </section>
             </Stack>
-        </div>
+        </Stack>
     );
 };
 

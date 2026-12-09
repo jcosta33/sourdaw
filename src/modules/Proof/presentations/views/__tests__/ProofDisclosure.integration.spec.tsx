@@ -680,7 +680,9 @@ describe('Proof cumulative disclosure in project truth', () => {
 
     it('restores independent legacy depth and sound after cache reset without a bridge', async () => {
         const project = trackStore.value;
-        if (!project) throw new Error('Missing project');
+        if (!project) {
+            throw new Error('Missing project');
+        }
         trackStore.set({
             ...project,
             tracks: project.tracks.map((track) => ({

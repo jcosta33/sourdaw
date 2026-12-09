@@ -45,7 +45,9 @@ test.describe('Proof device — add to chain', () => {
         const ceiling = page.getByRole('slider', { name: 'Master limiter ceiling', exact: true });
         await expect(ceiling).toBeVisible();
         const before = await ceiling.getAttribute('aria-valuenow');
-        if (before === null) throw new Error('Proof ceiling has no current value');
+        if (before === null) {
+            throw new Error('Proof ceiling has no current value');
+        }
         for (const section of [
             'Macros',
             'EQ',
