@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-import { acquireRingChunk } from '../models/acquireRecordingRingChunk';
+import { acquireRingChunk } from '../models/RecordingRingChunk';
 import {
     isRecordingSampleCount,
     RECORDING_RING_CONTROL_BYTES,

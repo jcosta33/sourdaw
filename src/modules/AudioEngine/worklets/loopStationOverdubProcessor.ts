@@ -20,14 +20,45 @@ type OutputSpan = {
     partialCycle: number;
 };
 
+function isNonnegativeFrame(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isOverdubPageOptions(value: unknown): value is OverdubPageOptions {
+    return (
+        value !== null &&
+        typeof value === 'object' &&
+        'buffer' in value &&
+        value.buffer instanceof SharedArrayBuffer &&
+        'origin' in value &&
+        isNonnegativeFrame(value.origin) &&
+        'period' in value &&
+        isNonnegativeFrame(value.period) &&
+        value.period > 0
+    );
+}
+
+function readOverdubPageOptions(options: unknown): OverdubPageOptions {
+    if (
+        options === null ||
+        typeof options !== 'object' ||
+        !('processorOptions' in options) ||
+        !isOverdubPageOptions(options.processorOptions)
+    ) {
+        throw new TypeError('Invalid Loop Station overdub page options.');
+    }
+    return options.processorOptions;
+}
+
 class LoopStationOverdubProcessor extends AudioWorkletProcessor {
     private readonly pages: OverdubPageOptions;
     private readonly views: ReturnType<typeof openOverdubPages>;
     private readonly span: OutputSpan;
+    private firstDue: number | undefined;
 
-    constructor(options: { processorOptions: OverdubPageOptions }) {
+    constructor(...args: unknown[]) {
         super();
-        this.pages = options.processorOptions;
+        this.pages = readOverdubPageOptions(args[0]);
         this.views = openOverdubPages(this.pages);
         this.span = {
             left: new Float32Array(0),
@@ -57,18 +88,24 @@ class LoopStationOverdubProcessor extends AudioWorkletProcessor {
         if (Atomics.load(control, overdubControl.started) === 0) {
             return true;
         }
-        this.render(span, left, right);
+        if (this.firstDue === undefined) {
+            const firstDue = positions[overdubPosition.firstDue] ?? Infinity;
+            if (firstDue < currentFrame) {
+                // This deadline elapsed before the worker made the first page visible to the renderer.
+                if (firstDue < this.finishFrame() + this.pages.period) {
+                    this.recordMiss(firstDue);
+                }
+                return false;
+            }
+            this.firstDue = firstDue;
+        }
+        this.render(span, left, right, this.firstDue);
         return true;
     }
 
-    private render(span: OutputSpan, left: Float32Array, right: Float32Array): void {
+    private render(span: OutputSpan, left: Float32Array, right: Float32Array, firstDue: number): void {
         const { origin, period } = this.pages;
-        const { control, positions } = this.views;
-        const firstDue = positions[overdubPosition.firstDue] ?? Infinity;
-        let finish = Infinity;
-        if (Atomics.load(control, overdubControl.finished) !== 0) {
-            finish = positions[overdubPosition.finish] ?? Infinity;
-        }
+        const finish = this.finishFrame();
         span.left = left;
         span.right = right;
         span.partialCycle = this.partialCycle(finish);
@@ -89,6 +126,13 @@ class LoopStationOverdubProcessor extends AudioWorkletProcessor {
             }
             index = span.until;
         }
+    }
+
+    private finishFrame(): number {
+        const { control, positions } = this.views;
+        return Atomics.load(control, overdubControl.finished) === 0
+            ? Infinity
+            : (positions[overdubPosition.finish] ?? Infinity);
     }
 
     private partialCycle(finish: number): number {

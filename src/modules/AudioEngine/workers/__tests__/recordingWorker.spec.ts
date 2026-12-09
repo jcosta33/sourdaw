@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-import { acquireRingChunk } from '../../models/acquireRecordingRingChunk';
+import { acquireRingChunk } from '../../models/RecordingRingChunk';
 import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,

@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { acquireRingChunk } from '../models/acquireRecordingRingChunk';
+import { acquireRingChunk } from '../models/RecordingRingChunk';
 import {
     openOverdubPages,
     OVERDUB_PAGE_FRAMES,

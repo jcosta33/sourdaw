@@ -73,12 +73,17 @@ export function openOverdubPages({ buffer, period }: OverdubPageOptions) {
     const positions = new Float64Array(buffer, CONTROL_WORDS * Int32Array.BYTES_PER_ELEMENT, POSITION_WORDS + slots);
     const versionOffset = positions.byteOffset + positions.byteLength;
     const versions = new Int32Array(buffer, versionOffset, slots);
+    const pcmOffset = versionOffset + versions.byteLength;
+    const pcmLength = BANKS * period * VALUES_PER_FRAME;
+    if (buffer.byteLength !== pcmOffset + pcmLength * Float32Array.BYTES_PER_ELEMENT) {
+        throw new RangeError('The Loop Station overdub page buffer does not match its period.');
+    }
     return {
         pagesPerBank,
         control: new Int32Array(buffer, 0, CONTROL_WORDS),
         positions,
         versions,
-        pcm: new Float32Array(buffer, versionOffset + versions.byteLength),
+        pcm: new Float32Array(buffer, pcmOffset, pcmLength),
     };
 }
 
