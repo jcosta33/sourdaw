@@ -2,6 +2,7 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 
 import { type getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { splitClausesAtSentenceMarks } from './splitClausesAtSentenceMarks';
 
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
 type PromptClauses = ReturnType<typeof getPromptClauses>;
@@ -34,14 +35,16 @@ function findSentenceEnd(prompt: string, clauses: PromptClauses, index: number):
 
 /**
  * The clauses that open a sentence on a track name and a comma and state no instruction. Such a lead
- * belongs to the instructions that follow it in its sentence, never to those of another sentence.
+ * belongs to the instructions that follow it in its sentence, never to those of another sentence. An
+ * exclamation or question mark ends a sentence as a period does, though the clause splitter keeps it.
  */
 export function findSentenceLeads(
     prompt: string,
-    clauses: PromptClauses,
+    promptClauses: PromptClauses,
     catalog: GroundingCatalog,
     namesTrack: (text: string) => boolean
 ): SentenceLead[] {
+    const clauses = splitClausesAtSentenceMarks(promptClauses);
     return clauses.flatMap((clause, index) => {
         const previous = clauses[index - 1];
         const next = clauses[index + 1];

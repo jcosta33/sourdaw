@@ -1,8 +1,8 @@
 import { getSectionRangeFromPrompt } from './getSectionRangeFromPrompt';
-import { readSectionNameSlots, type SectionNameSlots } from './readSectionNameSlots';
+import { readSectionNameSlots, type SectionCommandReading, type SectionNameSlots } from './readSectionNameSlots';
 
 /** The name and new-name text of a section request that states one beat range, or null without one. */
-export function readSectionRequestSlots(promptText: string): SectionNameSlots | null {
+export function readSectionRequestSlots(promptText: string, reading: SectionCommandReading): SectionNameSlots | null {
     const range = getSectionRangeFromPrompt(promptText);
-    return range ? readSectionNameSlots(promptText, range) : null;
+    return range ? readSectionNameSlots(promptText, range, reading) : null;
 }

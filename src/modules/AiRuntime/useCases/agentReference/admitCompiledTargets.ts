@@ -39,6 +39,7 @@ import { readStatedNaming, STATED_NAME_FORMS } from './readStatedNaming';
 import { readTrackPosition } from './readTrackPosition';
 import { resolveAgentReference, type ResolveAgentReferenceInput } from './resolveAgentReference';
 import { scopeToInstruction } from './scopeToInstruction';
+import { splitClausesAtSentenceMarks } from './splitClausesAtSentenceMarks';
 
 /*
  * Compiled target authority (#5295).
@@ -350,7 +351,7 @@ type MaskedRequest = { prompt: string; maskedPrompt: string; clauses: ReturnType
 
 function maskRequest(prompt: string, context: ProjectContext): MaskedRequest {
     const maskedPrompt = maskQuotedLabels(maskProjectReferences(prompt, context));
-    return { prompt, maskedPrompt, clauses: getPromptClauses(prompt, maskedPrompt) };
+    return { prompt, maskedPrompt, clauses: splitClausesAtSentenceMarks(getPromptClauses(prompt, maskedPrompt)) };
 }
 
 /** Whether the text names a track by whole name, id or position. */

@@ -82,6 +82,7 @@ import {
     resolveBatchLocalBindingProducer,
 } from './batchLocalBindingProducers';
 import { type BoundRefinementValue, type RefinementClause } from './bindRefinementFigure';
+import { blankQuotedLabels } from './blankQuotedLabels';
 import { bridgeBackingVocalPlatePlan } from './bridgeBackingVocalPlatePlan';
 import { bridgeDrumRenderComparisonPlan } from './bridgeDrumRenderComparisonPlan';
 import { bridgeParallelCompressionBusPlan } from './bridgeParallelCompressionBusPlan';
@@ -189,6 +190,7 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
+import { type SectionCommandReading } from './readSectionNameSlots';
 import { readSectionRequestSlots } from './readSectionRequestSlots';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readTrackControlLeads } from './readTrackControlLeads';
@@ -202,6 +204,7 @@ import { refusesCreativeWholePromptScope } from './refusesCreativeWholePromptSco
 import { resolveAgentReference, type ResolveAgentReferenceResult } from './resolveAgentReference';
 import { resolveCompleteClipReference } from './resolveCompleteClipReference';
 import { retainsCourtesyLevelContinuation } from './retainsCourtesyLevelContinuation';
+import { splitClausesAtSentenceMarks } from './splitClausesAtSentenceMarks';
 
 type BridgeGroundedLlmToolCallsInput = {
     calls: readonly ToolCallResult[];
@@ -926,7 +929,8 @@ function hasUnsafeControlCue(
 function hasGroundedControlValueEvidence(
     valueRule: GroundingRules['valueRules'][number],
     assertedValue: string,
-    promptText: string
+    promptText: string,
+    sectionReading: SectionCommandReading
 ): boolean {
     const referenceRanges = getReferenceRanges(promptText, assertedValue);
     if (referenceRanges.length === 0) {
@@ -954,11 +958,11 @@ function hasGroundedControlValueEvidence(
         return markerColor !== null && normalizePromptText(assertedValue) === markerColor;
     }
     if (valueRule.kind === 'section-name' || valueRule.kind === 'section-reference') {
-        const sectionName = getSectionNameFromPrompt(promptText);
+        const sectionName = getSectionNameFromPrompt(promptText, sectionReading);
         return sectionName !== null && normalizePromptText(assertedValue) === normalizePromptText(sectionName);
     }
     if (valueRule.kind === 'section-new-name') {
-        const sectionName = getSectionNewNameFromPrompt(promptText);
+        const sectionName = getSectionNewNameFromPrompt(promptText, sectionReading);
         return sectionName !== null && normalizePromptText(assertedValue) === normalizePromptText(sectionName);
     }
     if (valueRule.kind === 'text-after-connector') {
@@ -995,7 +999,10 @@ function getAssertedControlTargetReferences(
         }
         for (const valueRule of groundingRules.valueRules) {
             const value = assertedArguments[valueRule.argument];
-            if (typeof value === 'string' && hasGroundedControlValueEvidence(valueRule, value, promptText)) {
+            if (
+                typeof value === 'string' &&
+                hasGroundedControlValueEvidence(valueRule, value, promptText, readSectionCommand('', context))
+            ) {
                 direct.add(value);
             }
         }
@@ -2310,13 +2317,16 @@ function stripTrackControlProtectionSpans(text: string, tracks: readonly { id: s
     );
 }
 
-/** The clause a scope stands on: the one at its position, since two sentences may repeat its text ("mute"). */
+/**
+ * The clause a scope stands on: the one at its position, since two sentences may repeat its text ("mute").
+ * At its position the clause may be only the scope's first sentence ("mute" of "mute! For Vocals").
+ */
 function findScopeClauseIndex(
     clauses: ReturnType<typeof getPromptClauses>,
     scopeText: string,
     scopeStart: number | undefined
 ): number {
-    const atScope = clauses.findIndex((clause) => clause.start === scopeStart && clause.text === scopeText);
+    const atScope = clauses.findIndex((clause) => clause.start === scopeStart && scopeText.startsWith(clause.text));
     return atScope < 0 ? clauses.findIndex((clause) => clause.text === scopeText) : atScope;
 }
 
@@ -2327,7 +2337,8 @@ function getTrackControlTargetPrompt(
     { catalog, context }: { catalog: GroundingCatalog; context: ProjectContext }
 ): string {
     const tracks = context.tracks;
-    const clauses = getPromptClauses(prompt, prompt);
+    // A sentence ends at "!" or "?" too, so a later sentence's lead ("mute! For Vocals,") ends this instruction.
+    const clauses = splitClausesAtSentenceMarks(getPromptClauses(prompt, prompt));
     const startIndex = findScopeClauseIndex(clauses, actionScope.text, scopeStart);
     if (startIndex < 0) {
         return stripTrackControlProtectionSpans(prompt, tracks);
@@ -2950,9 +2961,10 @@ function namesSeveralSections(name: string, sections: readonly { name: string }[
  */
 function getWholeSectionReferenceName(
     promptText: string,
-    sections: readonly { id: string; name: string }[]
+    sections: readonly { id: string; name: string }[],
+    reading: SectionCommandReading
 ): string | null {
-    const slot = getSectionNameSlot(promptText);
+    const slot = getSectionNameSlot(promptText, reading);
     if (slot === null) {
         return null;
     }
@@ -3200,9 +3212,7 @@ type MarkerBeatReference = {
 };
 
 function getMarkerBeatReference(promptText: string): MarkerBeatReference | null {
-    const withoutQuotedLabels = promptText.replaceAll(/"[^"]*"|'[^']*'|“[^”]*”|‘[^’]*’/gu, (quotedLabel) =>
-        ' '.repeat(quotedLabel.length)
-    );
+    const withoutQuotedLabels = blankQuotedLabels(promptText);
     const matches = [...withoutQuotedLabels.matchAll(/\b(?:at|on)\s+beat\s+([+-]?(?:\d+(?:\.\d+)?|\.\d+))\b/giu)];
     if (matches.length !== 1) {
         return null;
@@ -3219,8 +3229,13 @@ function getMarkerBeatFromPrompt(promptText: string): number | null {
     return getMarkerBeatReference(promptText)?.beat ?? null;
 }
 
-function getSectionNameSlot(promptText: string): string | null {
-    return readSectionRequestSlots(promptText)?.nameSlot ?? null;
+/** The section command a scope's intent phrase names, read against every section the project holds. */
+function readSectionCommand(intentPhrase: string, context: ProjectContext): SectionCommandReading {
+    return { intentPhrase, sectionNames: (context.sections ?? []).map((section) => section.name) };
+}
+
+function getSectionNameSlot(promptText: string, reading: SectionCommandReading): string | null {
+    return readSectionRequestSlots(promptText, reading)?.nameSlot ?? null;
 }
 
 /** The text after a leading "named" or "called" label in a section name slot, or null without one. */
@@ -3228,8 +3243,8 @@ function getLabeledSectionName(slot: string): string | null {
     return /^(?:named|called)\s+(.+)$/iu.exec(slot)?.[1] ?? null;
 }
 
-function getSectionNameFromPrompt(promptText: string): string | null {
-    const assertedName = getSectionNameSlot(promptText);
+function getSectionNameFromPrompt(promptText: string, reading: SectionCommandReading): string | null {
+    const assertedName = getSectionNameSlot(promptText, reading);
     if (assertedName === null) {
         return null;
     }
@@ -3963,11 +3978,13 @@ function validateCreativeValue(
 function validateSectionNameValue(
     valueRule: Extract<GroundingValueRule, { kind: 'section-name' | 'section-reference' }>,
     assertedValue: unknown,
-    promptText: string,
+    actionScope: ActionPromptScope,
     context: ProjectContext
 ): string | null {
     const sections = context.sections ?? [];
-    let expectedValue = getSectionNameFromPrompt(promptText);
+    const promptText = actionScope.text;
+    const reading = readSectionCommand(actionScope.matchedIntentPhrase, context);
+    let expectedValue = getSectionNameFromPrompt(promptText, reading);
     if (
         expectedValue !== null &&
         valueRule.kind === 'section-reference' &&
@@ -3976,7 +3993,7 @@ function validateSectionNameValue(
         return getValueMismatchReason(valueRule.argument);
     }
     if (expectedValue === null && valueRule.kind === 'section-reference') {
-        expectedValue = getWholeSectionReferenceName(promptText, sections);
+        expectedValue = getWholeSectionReferenceName(promptText, sections, reading);
     }
     if (
         expectedValue === null ||
@@ -4074,9 +4091,12 @@ function validateGroundedValue(
         }
         case 'section-name':
         case 'section-reference':
-            return validateSectionNameValue(valueRule, assertedValue, actionScope.text, context);
+            return validateSectionNameValue(valueRule, assertedValue, actionScope, context);
         case 'section-new-name': {
-            const expectedValue = getSectionNewNameFromPrompt(actionScope.text);
+            const expectedValue = getSectionNewNameFromPrompt(
+                actionScope.text,
+                readSectionCommand(actionScope.matchedIntentPhrase, context)
+            );
             if (
                 expectedValue === null ||
                 typeof assertedValue !== 'string' ||

@@ -3589,6 +3589,26 @@ describe('a leading clause naming a track without an instruction ties to the nex
         expect(result.rejections).toEqual([{ index: 2, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
     });
 
+    // An exclamation or question mark ends the lead's sentence as a period does.
+    it.each([
+        'For Keys, mute! For Vocals, set the volume to 75%.',
+        'For Keys, mute? For Vocals, set the volume to 75%.',
+    ])('admits the Keys mute and refuses the Keys gain for "%s"', (prompt) => {
+        const result = compileLeadingClause(prompt, [
+            trackItem('muteTrack', mixKeys, { muted: true }),
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixKeys, { gain: 0.75 }),
+        ]);
+
+        expect(
+            result.actions.map((action) => [action.type, (action.payload as Record<string, unknown>).trackId])
+        ).toEqual([
+            ['muteTrack', mixKeys.id],
+            ['setTrackGain', mixVocals.id],
+        ]);
+        expect(result.rejections).toEqual([{ index: 2, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+    });
+
     // The same evidence text feeds the name-fragment reading, so a lead names no fragment for another
     // sentence's call, and still does for the sentence it opens.
     it('refuses a Keys fragment pick in a sentence the "For Keys," lead does not open', () => {

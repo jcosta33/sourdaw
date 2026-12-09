@@ -111,6 +111,16 @@ describe('resolveClauseActionIntent', () => {
         }
     );
 
+    // The subordinate clause ends where its own words end: an action it reports, intends or negates is
+    // no command the clause gives.
+    it.each([
+        'before i decide whether to remove the section chorus from beat 16 to beat 32 tell me the tempo',
+        'when i say i will remove the section chorus from beat 16 to beat 32 tell me the tempo',
+        "after we agree don't remove the section chorus from beat 16 to beat 32 tell me the tempo",
+    ])('reads no expected command inside the subordinate clause of "%s"', (clause) => {
+        expect(resolveClauseActionIntent(clause, catalog, 'removeSection')).toBeNull();
+    });
+
     it('resolves no referenced level phrase when the clause states no figure the action can read', () => {
         const overflowingFigure = `1${'0'.repeat(400)}`;
 

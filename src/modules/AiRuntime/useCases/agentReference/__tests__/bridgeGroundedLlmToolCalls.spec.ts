@@ -1523,6 +1523,123 @@ describe('section references beside a section whose name the other contains', ()
         });
     });
 
+    // The section intent naming the slot is the grounded command's own, read outside quoted names: a
+    // quoted name holding an intent, or an earlier clause's intent, names nothing.
+    describe("the grounded command's own section intent", () => {
+        const INTRO = { id: 'section-intro', name: 'Intro', startBeat: 16, endBeat: 32 };
+        const CHORUS_TWO_IN_RANGE = { ...CHORUS_TWO, startBeat: 16, endBeat: 32 };
+        const LEAD_IN_PROMPTS = [
+            'After I add a section Intro, from beat 16 to beat 32 remove the section Chorus Two',
+            'After I add a section Intro from beat 16 to beat 32 remove the section Chorus Two',
+        ];
+
+        it('grounds a removal of a section whose quoted name holds an intent', () => {
+            const addSection = { ...CHORUS, id: 'section-add', name: 'Add section' };
+            const call = { name: 'removeSection', arguments: { startBeat: 16, endBeat: 32, name: 'Add section' } };
+
+            expect(
+                groundSectionCall(call, 'Remove the section "Add section" from beat 16 to beat 32', [addSection, VERSE])
+            ).toEqual({ actions: [{ type: 'removeSection', payload: { sectionId: 'section-add' } }], rejections: [] });
+        });
+
+        it.each(LEAD_IN_PROMPTS)('grounds the section the range-first removal names in "%s"', (prompt) => {
+            const call = { name: 'removeSection', arguments: { startBeat: 16, endBeat: 32, name: 'Chorus Two' } };
+
+            expect(
+                groundSectionCall(call, prompt, [CHORUS_TWO_IN_RANGE, { ...INTRO, startBeat: 48, endBeat: 64 }])
+            ).toEqual({
+                actions: [{ type: 'removeSection', payload: { sectionId: 'section-chorus-two' } }],
+                rejections: [],
+            });
+        });
+
+        it.each(LEAD_IN_PROMPTS)('refuses the section the earlier add clause names in "%s"', (prompt) => {
+            const call = { name: 'removeSection', arguments: { startBeat: 16, endBeat: 32, name: 'Intro' } };
+
+            expect(groundSectionCall(call, prompt, [INTRO, { ...CHORUS_TWO, startBeat: 48, endBeat: 64 }])).toEqual({
+                actions: [],
+                rejections: [
+                    { index: 0, name: 'removeSection', reason: 'Provider value name does not match the user request' },
+                ],
+            });
+        });
+
+        // A reported intent after a subordinate lead-in is no command the request gives.
+        it('refuses a removal the request only weighs', () => {
+            const call = { name: 'removeSection', arguments: { startBeat: 16, endBeat: 32, name: 'Chorus' } };
+
+            expect(
+                groundSectionCall(
+                    call,
+                    'Before I decide whether to remove the section Chorus from beat 16 to beat 32 tell me the tempo',
+                    [CHORUS, VERSE]
+                ).actions
+            ).toEqual([]);
+        });
+    });
+
+    // A rename's old and new names split at a "to" or "as" outside quotes, and an unquoted text that
+    // could split more than one way splits only where the old name is one whole existing section.
+    describe('a rename whose names hold "to"', () => {
+        const BACK = { id: 'section-back', name: 'Back', startBeat: 16, endBeat: 32 };
+        const BACK_TO_FRONT = { id: 'section-back-to-front', name: 'Back to Front', startBeat: 48, endBeat: 64 };
+
+        function rename(name: string, newName: string) {
+            return { name: 'renameSection', arguments: { startBeat: 16, endBeat: 32, name, newName } };
+        }
+
+        it('refuses a labelled rename that splits two ways onto two existing sections', () => {
+            const result = groundSectionCall(
+                rename('Back', 'Front to Hook'),
+                'rename the section from beat 16 to beat 32 named Back to Front to Hook',
+                [BACK, BACK_TO_FRONT]
+            );
+
+            expect(result.actions).toEqual([]);
+        });
+
+        it('grounds a range-first rename of a quoted name holding "to"', () => {
+            expect(
+                groundSectionCall(
+                    rename('Back to Front', 'Hook'),
+                    'From beat 16 to beat 32 rename the section "Back to Front" to Hook',
+                    [
+                        { ...BACK_TO_FRONT, startBeat: 16, endBeat: 32 },
+                        { ...BACK, startBeat: 48, endBeat: 64 },
+                    ]
+                )
+            ).toEqual({
+                actions: [{ type: 'renameSection', payload: { sectionId: 'section-back-to-front', name: 'Hook' } }],
+                rejections: [],
+            });
+        });
+
+        it('grounds an unquoted range-first rename whose one whole existing old name settles the split', () => {
+            expect(
+                groundSectionCall(
+                    rename('Back to Front', 'Hook'),
+                    'From beat 16 to beat 32 rename the section Back to Front to Hook',
+                    [{ ...BACK_TO_FRONT, startBeat: 16, endBeat: 32 }, VERSE]
+                )
+            ).toEqual({
+                actions: [{ type: 'renameSection', payload: { sectionId: 'section-back-to-front', name: 'Hook' } }],
+                rejections: [],
+            });
+        });
+
+        it('still grounds an unquoted range-first rename with one "to"', () => {
+            expect(
+                groundSectionCall(rename('Back', 'Hook'), 'From beat 16 to beat 32 rename the section Back to Hook', [
+                    BACK,
+                    BACK_TO_FRONT,
+                ])
+            ).toEqual({
+                actions: [{ type: 'renameSection', payload: { sectionId: 'section-back', name: 'Hook' } }],
+                rejections: [],
+            });
+        });
+    });
+
     // #7494: a "named" or "called" label after the range names the section whole, as one before it does.
     it.each([
         {
