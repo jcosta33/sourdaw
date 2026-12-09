@@ -174,5 +174,12 @@ export const LoudnessHistory = ({
         }
     }, [samples, capacity, targetLufs, integratedLufs, width, height]);
 
-    return <canvas ref={canvasRef} style={{ width, height }} className="rounded" aria-label="Loudness history graph" />;
+    return (
+        <canvas
+            ref={canvasRef}
+            style={{ width, maxWidth: '100%', height }}
+            className="rounded"
+            aria-label="Loudness history graph"
+        />
+    );
 };

@@ -271,10 +271,10 @@ export const TonalBalance = ({
     }, [fftData, fftVersion, sampleRate, fftSize, genre, width, height]);
 
     return (
-        <div className="relative" style={{ width, height }}>
+        <div className="relative" style={{ width, maxWidth: '100%', height }}>
             <canvas
                 ref={canvasRef}
-                style={{ width, height }}
+                style={{ width: '100%', height }}
                 className="rounded border border-border/20"
                 aria-label="Tonal balance display with Harman target curve"
             />

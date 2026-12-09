@@ -183,8 +183,10 @@ export async function addEffectTrack(page: Page): Promise<void> {
 
 export async function observeProofInstance(page: Page, dialog: Locator, id: string): Promise<void> {
     await observeShell(page, dialog);
-    const depth = dialog.getByRole('group', { name: 'Effect control detail', exact: true });
-    await exactButton(depth, 'route').press('Enter');
+    const sections = dialog.getByRole('group', { name: 'Proof editor sections', exact: true });
+    const signalChain = exactButton(sections, 'Signal Chain');
+    await signalChain.press('Enter');
+    await signalChain.and(page.locator(':focus')).waitFor({ state: 'visible' });
     const chain = dialog.getByRole('group', { name: 'Signal Chain Order', exact: true });
     await chain.waitFor({ state: 'visible' });
     assert.equal(await chain.getAttribute('aria-labelledby'), `${id}-chain-order-label`);

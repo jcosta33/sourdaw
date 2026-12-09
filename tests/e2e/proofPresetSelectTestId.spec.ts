@@ -9,12 +9,7 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
     await page.getByRole('option', { name: `Add ${kind} Track` }).click();
 }
 
-// Proof's "Mission" rail lists factory presets as DawPluginChoiceRow buttons;
-// the "Quick read" SideCard mirrors the active patch name in its "Preset"
-// readout row. No prior E2E covered preset selection — this asserts that
-// selecting a preset row swaps the patch name readout, the contract a user
-// relies on to know the mastering desk reconfigured.
-test.describe('Proof preset selection — changes patch name readout', () => {
+test.describe('Proof preset selection — applies the mastering patch', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
@@ -31,19 +26,14 @@ test.describe('Proof preset selection — changes patch name readout', () => {
         });
     });
 
-    test('selecting a preset updates the Preset readout', async ({ page }) => {
-        // The "Preset" readout label (singular) is unique vs the "Presets" rail
-        // header (plural); its sole following-sibling span holds the active
-        // patch name (default "Init").
-        const presetReadout = page.getByText('Preset', { exact: true }).locator('xpath=following-sibling::span');
-
-        const before = (await presetReadout.textContent()) ?? '';
-
-        // The preset rows are DawPluginChoiceRow buttons titled with the preset
-        // name; pick one that differs from the default "Init" patch.
-        await page.getByRole('button', { name: 'Streaming Master' }).click();
-
-        await expect(presetReadout).toHaveText('Streaming Master');
-        expect(before.trim()).not.toBe('Streaming Master');
+    test('selecting a preset updates the selected preset and its ceiling', async ({ page }) => {
+        const preset = page.getByRole('combobox', { name: 'Preset', exact: true });
+        const ceiling = page.getByRole('slider', { name: 'Master limiter ceiling', exact: true });
+        await preset.selectOption({ label: 'Club / DJ' });
+        await expect(preset).toHaveValue('club');
+        await expect(ceiling).toHaveAttribute('aria-valuenow', '-0.5');
+        await preset.selectOption({ label: 'Streaming Master' });
+        await expect(preset).toHaveValue('streaming');
+        await expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
     });
 });
