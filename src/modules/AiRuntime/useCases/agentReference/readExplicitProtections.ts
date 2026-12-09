@@ -10,6 +10,7 @@ import {
     SEND_ACTIONS,
     CONTROL_WORDS,
     STATE_TOGGLE_ACTIONS,
+    STATE_TOGGLE_VERBS,
     TRACK_KIND_NOUNS,
     protectionObjectForms,
     type ProtectableObjectName,
@@ -105,6 +106,9 @@ function countLeadingVerbs(tokens: readonly Token[]): number {
 }
 
 const isBoundToken = (token: Token) => token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);
+/** A control word, or in a state prohibition a state verb a member states of its own owner ("or bypass Drums"). */
+const isMemberControl = (word: string, slot: Slot) =>
+    isControl(word) || (slot.stateVerb !== null && STATE_TOGGLE_VERBS.includes(word));
 
 type MemberInput = {
     tokens: readonly Token[];
@@ -123,7 +127,7 @@ function readMember(input: MemberInput): MemberReading {
         return { kind: 'ignore' };
     }
     const content = tokens.filter((token) => !CONNECTIVE_WORDS.has(token.lower));
-    const controls = content.filter((token) => isControl(token.lower)).map((token) => token.lower);
+    const controls = content.filter((token) => isMemberControl(token.lower, slot)).map((token) => token.lower);
     const position = slot.strict ? readTrackPosition(lowered) : undefined;
     if (position !== undefined) {
         const leftover = lowered
@@ -137,7 +141,7 @@ function readMember(input: MemberInput): MemberReading {
         }
     }
     const selectionPhrase = content
-        .filter((token) => !isControl(token.lower))
+        .filter((token) => !isMemberControl(token.lower, slot))
         .map((token) => token.lower)
         .join(' ');
     const scope = SELECTION_PHRASES.get(selectionPhrase);
@@ -153,7 +157,7 @@ function readMember(input: MemberInput): MemberReading {
     if (tokens.some(isBoundToken)) {
         // "the Drums clip" or "the Drums plugin" names an object on the track, never the track itself.
         const onlyNames = content.every(
-            (token) => isBoundToken(token) || isControl(token.lower) || TRACK_KIND_NOUNS.has(token.lower)
+            (token) => isBoundToken(token) || isMemberControl(token.lower, slot) || TRACK_KIND_NOUNS.has(token.lower)
         );
         return { kind: 'bound', controls, onlyNames };
     }
@@ -162,7 +166,7 @@ function readMember(input: MemberInput): MemberReading {
     if (form !== null) {
         return form;
     }
-    if (content.length > 0 && content.every((token) => isControl(token.lower))) {
+    if (content.length > 0 && content.every((token) => isMemberControl(token.lower, slot))) {
         return { kind: 'controls', controls };
     }
     return { kind: 'ignore' };
@@ -173,6 +177,8 @@ type SlotMemberState = {
     reading: SlotReading;
     namedBefore: boolean;
     pendingControls: string[];
+    /** Whether the slot's negated state verb still waits, first among the pending controls, for its first owner. */
+    stateVerbWaits: boolean;
     lastOwner: { controls: string[] } | null;
 };
 type NamedRange = Range & { denotes: ReadonlySet<string> };
@@ -302,6 +308,10 @@ function applySlotMember(
 ): void {
     const { member, tokens, complete } = parsed;
     state.reading.complete &&= complete;
+    // An empty member ("don't mute, solo and arm Keys" before its comma) names nothing, so the controls wait on.
+    if (tokens.length === 0) {
+        return;
+    }
     if (range.afterThen && !complete && member.kind !== 'variant' && member.kind !== 'family') {
         state.reading.unreadContinuations.push({ start: range.start, end: range.end });
         if (member.kind === 'unbound' || member.kind === 'position') {
@@ -321,12 +331,24 @@ function applySlotMember(
             anaphoric: member.pronoun && member.phrase.toLocaleLowerCase().startsWith('its') && state.namedBefore,
         };
         state.reading.selection.push(selection);
-        state.lastOwner = adoptControls(selection, state.pendingControls);
-        state.pendingControls = [];
+        state.lastOwner = adoptControls(selection, takePendingControls(state));
     } else {
         applyOwnerMember(state, member, (bound) => readBoundTrackMember(bound, references, range, trackIds));
     }
     state.namedBefore ||= tokens.some(isBoundToken);
+}
+
+/** The controls waiting for an owner, handed to the member that takes them; the state verb among them goes too. */
+function takePendingControls(state: SlotMemberState): string[] {
+    const pending = state.pendingControls;
+    state.pendingControls = [];
+    state.stateVerbWaits = false;
+    return pending;
+}
+
+/** The controls still waiting once every member is read, less a state verb no owner took, which names nothing. */
+function readUnclaimedControls(state: SlotMemberState): string[] {
+    return state.stateVerbWaits ? state.pendingControls.slice(1) : state.pendingControls;
 }
 
 /** Attach a member naming an owner, or one it cannot bind, giving it the controls listed before it. */
@@ -335,8 +357,7 @@ function applyOwnerMember(
     member: MemberReading,
     readBound: (member: MemberReading) => ReturnType<typeof readBoundTrackMember>
 ): void {
-    const pending = state.pendingControls;
-    state.pendingControls = [];
+    const pending = takePendingControls(state);
     state.lastOwner = null;
     if (member.kind === 'unbound' || member.kind === 'position') {
         state.reading.unresolved.push(member.text);
@@ -381,32 +402,46 @@ function readSlotMembers(input: {
     };
     const bounds = readMemberRanges(masked, slot);
     // Controls listed before their owner ("the fader and pan of Vocals") wait for it; ones after an owner that
-    // names a control ("the Vocals pan and fader") join it. An owner protected whole never narrows to them.
-    const state: SlotMemberState = { reading, namedBefore: false, pendingControls: [], lastOwner: null };
+    // names a control ("the Vocals pan and fader") join it. An owner protected whole never narrows to them. A
+    // negated state verb waits first, as a control listed before the first owner ("don't mute and solo Keys").
+    const stateControls = readStateControls(slot);
+    const state: SlotMemberState = {
+        reading,
+        namedBefore: false,
+        pendingControls: [...stateControls],
+        stateVerbWaits: stateControls.length > 0,
+        lastOwner: null,
+    };
     for (const range of bounds) {
         if (range.resetsOwner) {
-            reading.complete &&= state.pendingControls.length === 0;
-            state.pendingControls = [];
+            reading.complete &&= readUnclaimedControls(state).length === 0;
+            takePendingControls(state);
             state.lastOwner = null;
         }
         const parsed = parseSlotMember({ prompt, blanked, masked, slot, range, objects, familyTrackIds });
         applySlotMember(state, range, parsed, references, trackIds);
     }
-    if (slot.memberSeparators.length > 0 && state.pendingControls.length > 0) {
+    const unclaimed = readUnclaimedControls(state);
+    if (slot.memberSeparators.length > 0 && unclaimed.length > 0) {
         reading.complete = false;
     }
-    reading.controls.push(...state.pendingControls);
+    reading.controls.push(...unclaimed);
     keepOnlyStateVerb(reading, slot.stateVerb);
     return reading;
 }
 
-/** A negated state verb ("don't mute Keys") keeps that state of each owner it names, never the whole owner. */
+/**
+ * A negated state verb ("don't mute Keys or Drums") keeps that state of each owner a member names bare, never the whole
+ * owner; a member stating its own state or control ("or solo Drums") keeps only its own.
+ */
 function keepOnlyStateVerb(reading: SlotReading, stateVerb: string | null): void {
     if (stateVerb === null) {
         return;
     }
     for (const owner of [...reading.bound, ...reading.selection]) {
-        owner.controls.push(stateVerb);
+        if (owner.controls.length === 0) {
+            owner.controls.push(stateVerb);
+        }
     }
 }
 

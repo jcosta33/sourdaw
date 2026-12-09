@@ -3525,6 +3525,30 @@ describe('a negated state verb protects only the state it names', () => {
         ['do not change Keys, mute Drums', 'the Drums mute', true, mute(mixDrums)],
         ['do not mute Keys or Drums', 'the Keys mute', false, mute(mixKeys)],
         ['do not mute Keys or Drums', 'the Drums mute', false, mute(mixDrums)],
+        ['Raise Drums by 2 dB, but do not change solo and mute for Keys', 'the Keys mute', false, mute(mixKeys)],
+        ['Raise Drums by 2 dB, but do not change solo and mute for Keys', 'the Keys solo', false, solo(mixKeys)],
+        ["don't change pan and mute for Keys", 'the Keys mute', false, mute(mixKeys)],
+        ["don't mute and solo Keys", 'the Keys solo', false, solo(mixKeys)],
+        ["don't mute and solo Keys", 'the Keys mute', false, mute(mixKeys)],
+        ['do not mute, solo and arm Keys', 'the Keys arm', false, trackItem('armTrack', mixKeys, { armed: true })],
+        ['do not mute, solo and arm Keys', 'the Keys solo', false, solo(mixKeys)],
+        ["Don't mute Keys or solo Drums, mute Drums", 'the Drums mute', true, mute(mixDrums)],
+        ["Don't mute Keys or solo Drums, mute Drums", 'the Drums solo', false, solo(mixDrums)],
+        ["Don't mute Keys or solo Drums, mute Drums", 'the Keys mute', false, mute(mixKeys)],
+        [
+            "don't mute Keys, change the Bass volume to -6 dB",
+            'the Bass gain',
+            true,
+            trackItem('setTrackGain', mixBass, { gainDb: -6 }),
+        ],
+        ["don't mute Keys, change the Bass volume to -6 dB", 'the Keys mute', false, mute(mixKeys)],
+        ["don't mute Keys, pan Bass 20% left", 'the Bass pan', true, trackItem('setTrackPan', mixBass, { pan: -20 })],
+        [
+            "don't solo Keys, change Bass volume to 50%",
+            'the Bass gain',
+            true,
+            trackItem('setTrackGain', mixBass, { gain: 0.5 }),
+        ],
     ])('"%s" with %s admitted: %s', (prompt, _label, admitted, item) => {
         const result = compileMix(prompt, [item]);
 
@@ -4160,13 +4184,36 @@ describe('punctuation the name lacks breaks it only into a list of two or more s
 });
 
 describe('a figure stated before every track of a coordinated pair is read for each', () => {
-    it('grounds both gains for "set the volume to 75% on Vocals and Drums"', () => {
-        const result = compileMix('set the volume to 75% on Vocals and Drums', [
-            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
-            trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
-        ]);
+    it.each(['set the volume to 75% on Vocals and Drums', 'set Vocals volume to 75% and Drums'])(
+        'grounds both gains for "%s"',
+        (prompt) => {
+            const result = compileMix(prompt, [
+                trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+                trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
+            ]);
 
-        expect(result.rejections).toEqual([]);
-        expect(targetsOf(result)).toEqual([mixVocals.id, mixDrums.id]);
-    });
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.payload)).toEqual([
+                expect.objectContaining({ trackId: mixVocals.id, gain: 0.75 }),
+                expect.objectContaining({ trackId: mixDrums.id, gain: 0.75 }),
+            ]);
+        }
+    );
+
+    // A call reading no figure admits any value, so only a figure the request does not state shows that each
+    // member reads the one before the list.
+    it.each(['set the volume to 75% on Vocals and Drums', 'set Vocals volume to 75% and Drums'])(
+        'refuses a Drums gain other than the stated figure in "%s"',
+        (prompt) => {
+            const result = compileMix(prompt, [
+                trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+                trackItem('setTrackGain', mixDrums, { gain: 0.6 }),
+            ]);
+
+            expect(result.rejections).toEqual([
+                { index: 1, name: 'setTrackGain', reason: 'Provider value gain does not match the user request' },
+            ]);
+            expect(targetsOf(result)).toEqual([mixVocals.id]);
+        }
+    );
 });

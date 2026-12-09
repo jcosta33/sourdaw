@@ -1049,6 +1049,50 @@ describe('readExplicitProtections', () => {
             expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedControls });
         });
 
+        // A state verb ends the prohibition only once it has bound an owner and only after a comma or `and`; before
+        // its owner, or after `or`/`nor`, the negation carries on, and a member stating its own verb keeps only that.
+        it.each([
+            [
+                'Raise Drums by 2 dB, but do not change solo and mute for Keys',
+                [{ trackId: keys.id, actionTypes: ['soloTrack', 'muteTrack'] }],
+            ],
+            ["don't change pan and mute for Keys", [{ trackId: keys.id, actionTypes: ['setTrackPan', 'muteTrack'] }]],
+            ["don't mute and solo Keys", [{ trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack'] }]],
+            ['do not mute, solo and arm Keys', [{ trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack', 'armTrack'] }]],
+            [
+                "Mute Drums, don't mute Keys or solo Drums",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: drums.id, actionTypes: ['soloTrack'] },
+                ],
+            ],
+            [
+                "Don't mute Keys or solo Drums, mute Drums",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: drums.id, actionTypes: ['soloTrack'] },
+                ],
+            ],
+            [
+                "don't mute Keys, or solo Drums",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: drums.id, actionTypes: ['soloTrack'] },
+                ],
+            ],
+            [
+                "don't mute Keys or bypass Drums",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: drums.id, actionTypes: ['bypassDevice'] },
+                ],
+            ],
+            ["don't mute Keys and solo Drums", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
+            ["don't mute Keys, change the Bass volume to -6 dB", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
+        ])('reads where the prohibition ends in "%s"', (prompt, protectedControls) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedControls });
+        });
+
         it('ends a prohibition at a member that states its own instruction: "do not change Keys, mute Drums"', () => {
             expect(readExplicitProtections('do not change Keys, mute Drums', context)).toEqual({
                 ...NOTHING,

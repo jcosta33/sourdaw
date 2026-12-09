@@ -479,6 +479,18 @@ function listActedDeviceNames(input: RequestReadingInput): string[] {
 }
 
 /**
+ * Every negated state verb clause ("don't mute Keys"), up to where admission ends its instruction, so a clause the
+ * protection reader runs past a later instruction ("don't mute Keys, change Bass to -6 dB") never hides that one's
+ * targets.
+ */
+function getStateProhibitionRanges(input: RequestReadingInput, request: MaskedRequest): AgentReferenceTextRange[] {
+    return stateProtectionClauses.read(input.prompt, input.context).map((clause) => ({
+        start: clause.start,
+        end: Math.min(clause.end, getInstructionEnd(request, clause.start, input.catalog)),
+    }));
+}
+
+/**
  * The whole request with its restrictions, its negated state verb clauses and the values the batch writes blanked.
  */
 function getRequestText(
@@ -486,7 +498,7 @@ function getRequestText(
     request: MaskedRequest,
     restrictionRanges: readonly AgentReferenceTextRange[]
 ): string {
-    const stateClauses = stateProtectionClauses.read(input.prompt, input.context);
+    const stateClauses = getStateProhibitionRanges(input, request);
     const unrestricted = blankRanges(request.prompt, [...restrictionRanges, ...stateClauses], ' ');
     return maskWrittenValues(unrestricted, input.valueTexts, input.context);
 }

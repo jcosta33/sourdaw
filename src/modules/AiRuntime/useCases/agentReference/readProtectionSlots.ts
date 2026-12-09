@@ -1,4 +1,5 @@
-import { protectionObjectForms, SKIP_VERBS, STATE_TOGGLE_ACTIONS, STATE_TOGGLE_VERBS } from './protectionObjectForms';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
+import { protectionObjectForms, SKIP_VERBS, STATE_TOGGLE_VERBS } from './protectionObjectForms';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
@@ -43,9 +44,9 @@ const instructionPattern = new RegExp(String.raw`\b${INSTRUCTION_VERBS}\b`, 'giu
 /** The words after the verb that close a protection, the refinement grammar's own plus the ones it shares. */
 const CLOSING_WORDS = String.raw`alone|intact|be|as\s+they\s+are|${refinementProtectionForms.closingPhrase}|should\s+not\s+change`;
 /**
- * A state verb that names its own object gives an instruction of its own where an instruction may start ("don't mute
- * Keys, mute Drums"); one a list joiner, an owner or a closing word follows is a control the list names ("do not change
- * pan, solo, and fader of Vocals").
+ * A state verb that names its own object may give an instruction of its own where an instruction may start ("don't
+ * mute Keys, mute Drums"); one a list joiner, an owner or a closing word follows is a control the list names ("do not
+ * change pan, solo, and fader of Vocals").
  */
 const stateInstructionPattern = new RegExp(
     String.raw`\b(?:${STATE_TOGGLE_VERBS.join('|')})\b(?!\s*(?:$|[,;:.!?&]|(?:and|or|nor|plus|of|on|${CLOSING_WORDS})\b))`,
@@ -252,15 +253,45 @@ function insideOpenProtection(masked: string, event: Event, lead: Piece['lead'])
     return lead?.kind === 'verb' || lead?.kind === 'prohibition';
 }
 
+/** Whether the protection names a project object between its opening words and the index. */
+function namesOwnerBefore(
+    masked: string,
+    lead: NonNullable<Piece['lead']>,
+    index: number,
+    names: readonly Range[]
+): boolean {
+    return (
+        masked.slice(lead.end, index).includes(PROJECT_REFERENCE_MASK_GLYPH) ||
+        names.some((name) => name.start >= lead.end && name.end <= index)
+    );
+}
+
+/**
+ * A state verb ends a prohibition as an instruction of its own only once the prohibition has named its owner, and only
+ * where an instruction may start, after a comma, `and`, `but` or `then` ("don't mute Keys, mute Drums"). Before any
+ * owner it is one more state the prohibition lists ("don't mute and solo Keys"), and after `or` or `nor` the negation
+ * carries on ("don't mute Keys or solo Drums"). A protection verb's closing word decides what it keeps ("leave Bass
+ * then mute Keys alone"), so a state verb never ends one.
+ */
+function continuesStateProhibition(
+    masked: string,
+    event: Event,
+    lead: Piece['lead'],
+    names: readonly Range[]
+): boolean {
+    if (lead?.kind !== 'prohibition' || !namesOwnerBefore(masked, lead, event.index, names)) {
+        return true;
+    }
+    return continuesProtectionOwner(masked, event, lead);
+}
+
 /** Whether an instruction verb or a coordinated "not" belongs to the protection still open before it. */
-function continuesOpenProtection(masked: string, event: Event, lead: Piece['lead']): boolean {
+function continuesOpenProtection(masked: string, event: Event, lead: Piece['lead'], names: readonly Range[]): boolean {
     if (event.kind === 'instruction') {
         return continuesProtectionOwner(masked, event, lead);
     }
-    // A protection verb's closing word decides what it keeps ("leave Bass then mute Keys alone"), so only a
-    // prohibition, which needs none, ends at a state verb naming its own object.
     if (event.kind === 'state-instruction') {
-        return lead?.kind !== 'prohibition' || continuesProtectionOwner(masked, event, lead);
+        return continuesStateProhibition(masked, event, lead, names);
     }
     return insideOpenProtection(masked, event, lead);
 }
@@ -275,7 +306,7 @@ function splitPieces(masked: string, names: readonly Range[]): Piece[] {
         if (event.index < cursor) {
             continue;
         }
-        if (continuesOpenProtection(masked, event, lead)) {
+        if (continuesOpenProtection(masked, event, lead, names)) {
             continue;
         }
         if (
@@ -401,7 +432,7 @@ function readSlot(masked: string, piece: Piece): Omit<Slot, 'lead' | 'clause'> |
 /** The state verb that ends a prohibition's opening words ("don't mute"), or null for any other prohibition. */
 function readStateVerb(opening: string): string | null {
     const verb = opening.toLowerCase().split(/\s+/u).at(-1) ?? '';
-    return Object.hasOwn(STATE_TOGGLE_ACTIONS, verb) ? verb : null;
+    return STATE_TOGGLE_VERBS.includes(verb) ? verb : null;
 }
 
 /** A carve-out of what the request itself does ("other than that", "besides that"), which reads as `otherwise`. */
