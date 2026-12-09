@@ -997,9 +997,9 @@ const ProofMetering = ({ patch, deviceId }: { patch: ProofPatch; deviceId: strin
     const { status, fftData, fftVersion, sampleRate, fftSize } = useProofAnalyser(deviceId);
 
     return (
-        <Row wrap align="stretch" className="min-w-0">
-            {/* Left: Advanced metering dashboard */}
-            <Stack grow gap={3} className="min-w-0 py-2">
+        <div className="grid min-w-0 grid-cols-1 @3xl:grid-cols-[minmax(0,1fr)_10rem]">
+            {/* Advanced metering dashboard */}
+            <Stack gap={3} className="min-w-0 py-2">
                 {/* Loudness history */}
                 <div>
                     <span className="text-[8px] font-bold text-muted-foreground uppercase tracking-wider mb-1 block">
@@ -1041,9 +1041,9 @@ const ProofMetering = ({ patch, deviceId }: { patch: ProofPatch; deviceId: strin
                     Reset Integrated LUFS + True Peak
                 </Button>
             </Stack>
-            {/* Right: Input vs Output comparison */}
+            {/* Input vs Output comparison */}
             <ProofGainComparison deviceId={deviceId} />
-        </Row>
+        </div>
     );
 };
 
@@ -1111,12 +1111,7 @@ const ProofGainComparison = ({ deviceId }: { deviceId: string }): ReactElement =
     const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
 
     return (
-        <Stack
-            justify="center"
-            gap={2}
-            shrink={false}
-            className="w-full min-w-0 border-t border-border/20 p-2 @3xl:w-[160px]"
-        >
+        <Stack justify="center" gap={2} className="min-w-0 border-t border-border/20 p-2 @3xl:border-t-0 @3xl:border-l">
             <div className="text-center">
                 <span className="text-[7px] text-muted-foreground uppercase tracking-wider block mb-1">Input</span>
                 <span className="text-lg font-mono text-foreground">{formatLufs(inputLufs)}</span>

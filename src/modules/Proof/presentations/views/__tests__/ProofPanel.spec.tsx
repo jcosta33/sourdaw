@@ -1512,6 +1512,21 @@ describe('ProofPanel', () => {
         expect(lab.queryByRole('alert', { name: correlationWarning })).not.toBeInTheDocument();
     });
 
+    it('places the metering plots and comparison in separate narrow grid rows', () => {
+        renderProofPanel();
+        selectSection('Metering');
+        const history = screen.getByLabelText('Loudness history graph');
+        const balance = screen.getByLabelText('Tonal balance display with Harman target curve');
+        const comparison = screen.getByText('Gain Applied').parentElement?.parentElement;
+        const chartColumn = history.parentElement?.parentElement;
+        const grid = chartColumn?.parentElement;
+        expect(chartColumn).toContainElement(balance);
+        expect(chartColumn).toHaveClass('min-w-0');
+        expect(comparison).toHaveClass('min-w-0');
+        expect(grid).toHaveClass('grid', 'grid-cols-1', '@3xl:grid-cols-[minmax(0,1fr)_10rem]');
+        expect(comparison?.parentElement).toBe(grid);
+    });
+
     it('shows signed Lab gain from live input and output only when both readings are available', () => {
         seedState({ uiLevel: 5 });
         renderProofPanel();
