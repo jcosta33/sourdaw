@@ -291,7 +291,7 @@ export function YeastPreviewSurface({
     const processorSummary = `${processorCounts.active} active · ${processorCounts.enabled} enabled · ${processorCounts.bypassed} bypassed · ${processorCounts.failed} failed`;
 
     return (
-        <section className="yeast-window min-w-0 rounded-lg p-2" aria-label="Scheduled event preview">
+        <section className="yeast-window relative min-w-0 rounded-lg p-2" aria-label="Scheduled event preview">
             <Row align="start" justify="between" wrap gap={2} className="mb-2">
                 <div>
                     <div className="text-dense font-medium text-foreground">Phrase view</div>

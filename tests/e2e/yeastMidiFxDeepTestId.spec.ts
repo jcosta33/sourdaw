@@ -115,6 +115,30 @@ test.describe('Yeast MIDI FX rack — deep', () => {
         await expect(arp).toBeInViewport();
 
         await panel.getByRole('button', { name: 'Notes', exact: true }).press('Enter');
+        const frame = panel.getByRole('heading', { name: 'Rack frame' });
+        const frameBox = await frame.boundingBox();
+        if (!frameBox) {
+            throw new Error('The Rack frame has no pointer target');
+        }
+        const preview = controls.getByRole('region', { name: 'Scheduled event preview' });
+        const canvas = preview.getByRole('img');
+        await arp.focus();
+        await page.keyboard.press('Tab');
+        await expect(controls).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(canvas).toBeFocused();
+        await expect.poll(() => controls.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+        await expect(preview.getByRole('status')).toContainText('Scheduling latency');
+
+        await page.mouse.move(frameBox.x + frameBox.width / 2, frameBox.y + frameBox.height / 2);
+        await page.mouse.wheel(0, 400);
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
+        expect(await frame.boundingBox()).toEqual(frameBox);
+        await expect(arp).toBeInViewport();
+        await rack.click();
+
+        await panel.getByRole('button', { name: 'Notes', exact: true }).press('Enter');
         const keyboard = controls.getByRole('region', { name: 'Note activity' });
         await expect
             .poll(() =>

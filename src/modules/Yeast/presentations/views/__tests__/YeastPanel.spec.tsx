@@ -405,6 +405,42 @@ describe('YeastPanel', () => {
         });
     });
 
+    it('reads and edits the processor selected later in the chain', async () => {
+        storeMock.yeastState = {
+            processors: [
+                {
+                    id: 'transpose-1',
+                    name: 'Pitch shift',
+                    type: 'transposer',
+                    bypassed: false,
+                    params: { semitones: 7 },
+                },
+                { id: 'arp-2', name: 'Phrase arp', type: 'arpeggiator', bypassed: false, params: { mode: 2 } },
+            ],
+            uiLevel: 1,
+        };
+
+        render(<YeastPanel />);
+        fireEvent.click(screen.getByRole('button', { name: 'Rack', exact: true }));
+        const chain = within(screen.getByRole('list', { name: 'Processor chain' }));
+        fireEvent.click(chain.getByRole('button', { name: 'Inspect Phrase arp' }));
+        const mode = chain.getByRole('combobox', { name: 'Mode', exact: true });
+        expect(mode).toHaveValue('2');
+        expect(chain.getByRole('button', { name: 'Inspect Pitch shift' })).toHaveAttribute('aria-expanded', 'false');
+
+        fireEvent.change(mode, { target: { value: '3' } });
+        await waitFor(() => {
+            expect(storeMock.yeastState?.processors.map(({ id, params }) => ({ id, params }))).toEqual([
+                { id: 'transpose-1', params: { semitones: 7 } },
+                { id: 'arp-2', params: { mode: 3 } },
+            ]);
+            expect(runtimeMocks.applyProjection).toHaveBeenLastCalledWith([
+                { id: 'transpose-1', type: 'transposer', bypassed: false, params: { semitones: 7 } },
+                { id: 'arp-2', type: 'arpeggiator', bypassed: false, params: { mode: 3 } },
+            ]);
+        });
+    });
+
     it('should bind a groove processor to the MIDI-owned template library', () => {
         storeMock.yeastState = {
             processors: [{ id: 'groove-1', type: 'groove', name: 'Groove', bypassed: false }],
