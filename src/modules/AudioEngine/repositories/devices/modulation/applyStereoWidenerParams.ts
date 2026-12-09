@@ -1,3 +1,4 @@
+import { RENDER_QUANTUM_FRAMES } from '../../offlineScheduler/quantiseSuspendFrame';
 import { type OfflineDeviceNode } from '../types';
 
 /**
@@ -8,22 +9,46 @@ import { type OfflineDeviceNode } from '../types';
 const MONO_BASS_SWITCH_CROSSFADE_SECONDS = 0.01;
 
 /**
- * The switch position each widener last selected, keyed by its steep-path gain. A widener's first write
- * of the switch is its stored value, handed over as it is built (ADR 0067), and selects the graph at
- * once; only a later change is a toggle, which crossfades.
+ * A widener's switch: the position it last selected, and the steep path's gain fade that selection
+ * started (the legacy gain is always one minus it). A settled path is a fade whose levels are equal.
  */
-const selectedSteepSwitch = new WeakMap<GainNode, boolean>();
+type MonoBassSwitch = { steep: boolean; fadeStart: number; fromLevel: number; toLevel: number };
 
-function selectMonoBassPath(steepGain: GainNode, legacyGain: GainNode, steep: boolean): void {
-    steepGain.gain.value = steep ? 1 : 0;
-    legacyGain.gain.value = steep ? 0 : 1;
+/**
+ * Each widener's switch, keyed by its steep-path gain. A widener's first write of the switch is its
+ * stored value, handed over as it is built (ADR 0067), and selects the graph at once; only a later
+ * change is a toggle, which crossfades.
+ */
+const monoBassSwitches = new WeakMap<GainNode, MonoBassSwitch>();
+
+function selectMonoBassPath(steepGain: GainNode, legacyGain: GainNode, steep: boolean): MonoBassSwitch {
+    const level = steep ? 1 : 0;
+    steepGain.gain.value = level;
+    legacyGain.gain.value = 1 - level;
+    return { steep, fadeStart: 0, fromLevel: level, toLevel: level };
 }
 
-/** Ramp from wherever the gain is now, so a toggle during a running fade turns back without a step. */
-function rampGain(gain: AudioParam, target: number, now: number): void {
-    gain.cancelScheduledValues(now);
-    gain.setValueAtTime(gain.value, now);
-    gain.linearRampToValueAtTime(target, now + MONO_BASS_SWITCH_CROSSFADE_SECONDS);
+/** The steep path's gain at `time` on the switch's last fade. */
+function steepLevelAt(state: MonoBassSwitch, time: number): number {
+    const progress = (time - state.fadeStart) / MONO_BASS_SWITCH_CROSSFADE_SECONDS;
+    if (progress >= 1) {
+        return state.toLevel;
+    }
+    if (progress <= 0) {
+        return state.fromLevel;
+    }
+    return state.fromLevel + (state.toLevel - state.fromLevel) * progress;
+}
+
+/**
+ * Fade a gain from `level` at `start` to `target`. Ending the cut fade on its own line at `start`,
+ * rather than holding a fresh value there, keeps a fade that is still running continuous until the
+ * new one turns it around.
+ */
+function fadeGain(gain: AudioParam, level: number, target: number, start: number): void {
+    gain.cancelScheduledValues(start);
+    gain.linearRampToValueAtTime(level, start);
+    gain.linearRampToValueAtTime(target, start + MONO_BASS_SWITCH_CROSSFADE_SECONDS);
 }
 
 /**
@@ -32,18 +57,26 @@ function rampGain(gain: AudioParam, target: number, now: number): void {
  * of their two output gains: the paths carry one signal, so their sum holds its level through the fade.
  */
 function applyMonoBassSteepSwitch(steepGain: GainNode, legacyGain: GainNode, steep: boolean): void {
-    const selected = selectedSteepSwitch.get(steepGain);
-    selectedSteepSwitch.set(steepGain, steep);
-    if (selected === undefined) {
-        selectMonoBassPath(steepGain, legacyGain, steep);
+    const state = monoBassSwitches.get(steepGain);
+    if (!state) {
+        monoBassSwitches.set(steepGain, selectMonoBassPath(steepGain, legacyGain, steep));
         return;
     }
-    if (selected === steep) {
+    if (state.steep === steep) {
         return;
     }
-    const now = steepGain.context.currentTime;
-    rampGain(steepGain.gain, steep ? 1 : 0, now);
-    rampGain(legacyGain.gain, steep ? 0 : 1, now);
+    const { context } = steepGain;
+    // The main thread's currentTime trails the render thread, so a fade starting there would begin
+    // part-way through; one render quantum ahead it starts at its first frame.
+    const start = context.currentTime + RENDER_QUANTUM_FRAMES / context.sampleRate;
+    const level = steepLevelAt(state, start);
+    const target = steep ? 1 : 0;
+    fadeGain(steepGain.gain, level, target, start);
+    fadeGain(legacyGain.gain, 1 - level, 1 - target, start);
+    state.steep = steep;
+    state.fadeStart = start;
+    state.fromLevel = level;
+    state.toLevel = target;
 }
 
 /** The mono-bass crossover: its frequency on every filter, and the steep switch when the write carries it. */

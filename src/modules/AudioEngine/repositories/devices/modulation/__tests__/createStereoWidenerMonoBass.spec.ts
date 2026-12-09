@@ -389,6 +389,47 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
         }
     );
 
+    // Toggling back while the first fade still runs must turn the fade around where it is. The reference
+    // slope is the larger of the two positions' steady slopes, since a fade mixes the two.
+    it.for([
+        [100, 1],
+        [100, 2],
+        [200, 1],
+        [200, 2],
+    ] as const)(
+        'turns a %i Hz side tone back %i render quanta into the fade without a step in the waveform',
+        { timeout: RENDER_BUDGET_MS },
+        async ([toneHz, quanta], ctx) => {
+            if (!(await pageOnce())) {
+                skipWithoutRender(ctx);
+            }
+            const params = { ...baseParams, 'width-mono-bass': SWITCH_CROSSOVER_HZ };
+            const retoggleFrame = TOGGLE_OFF_FRAME + quanta * 128;
+            const render = await renderWidener('side', toneHz, params, false, [
+                { frame: TOGGLE_OFF_FRAME, params: { 'width-mono-bass-steep': 0 } },
+                { frame: retoggleFrame, params: { 'width-mono-bass-steep': 1 } },
+            ]);
+            const legacy = await renderWidener('side', toneHz, { ...params, 'width-mono-bass-steep': 0 });
+            const side = sideOf(render);
+            const steepWindows = [
+                [TOGGLE_OFF_FRAME - STEADY_WINDOW_FRAMES, TOGGLE_OFF_FRAME],
+                [FRAMES - STEADY_WINDOW_FRAMES, FRAMES],
+            ] as const;
+            const [steepBefore, steepAfter] = steepWindows.map(
+                ([from, to]) => binMagnitude(side, toneHz, from, to) / SIDE_AMPLITUDE
+            );
+            const steadyStep = Math.max(
+                ...steepWindows.map(([from, to]) => largestStep(side, from, to)),
+                largestStep(sideOf(legacy), FRAMES - STEADY_WINDOW_FRAMES, FRAMES)
+            );
+
+            expect(steepAfter).toBeCloseTo(steepBefore!, 3);
+            expect(largestStep(side, TOGGLE_OFF_FRAME - 128, retoggleFrame + TRANSITION_FRAMES)).toBeLessThanOrEqual(
+                STEP_HEADROOM * steadyStep
+            );
+        }
+    );
+
     // `it.for` hands the test context as the second argument; `it.each` would pass none.
     it.for([60, 110, 1000, 8000])(
         'passes a %i Hz mid tone unchanged at width 1',

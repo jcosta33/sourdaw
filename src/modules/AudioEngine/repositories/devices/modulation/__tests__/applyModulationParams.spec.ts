@@ -313,7 +313,21 @@ describe('applyStereoWidenerParams', () => {
             expect(legacy.linearRampToValueAtTime).not.toHaveBeenCalled();
         });
 
-        it('crossfades a later toggle over 10 ms from the current time, both ways, and never touches a filter', () => {
+        /** One render quantum at the mock context's 48 kHz: how far ahead of currentTime a fade starts. */
+        const QUANTUM_SECONDS = 128 / 48_000;
+
+        /** The fade a toggle scheduled on a gain: the [level, time] of its last two ramp points. */
+        function lastFade(gain: GainParamLike): number[][] {
+            return gain.linearRampToValueAtTime.mock.calls.slice(-2).map(([level, time]) => [level, time]);
+        }
+
+        function expectFade(gain: GainParamLike, expected: number[][]): void {
+            const fade = lastFade(gain);
+            expect(fade).toHaveLength(2);
+            fade.flat().forEach((value, index) => expect(value).toBeCloseTo(expected.flat()[index]!, 9));
+        }
+
+        it('crossfades a later toggle over 10 ms, a render quantum ahead, both ways, and never touches a filter', () => {
             const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
             const { steep, legacy } = switchGains(device);
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
@@ -321,20 +335,56 @@ describe('applyStereoWidenerParams', () => {
 
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
 
-            expect(steep.cancelScheduledValues).toHaveBeenLastCalledWith(2);
-            expect(steep.setValueAtTime).toHaveBeenLastCalledWith(1, 2);
-            expect(steep.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 2.01);
-            expect(legacy.cancelScheduledValues).toHaveBeenLastCalledWith(2);
-            expect(legacy.setValueAtTime).toHaveBeenLastCalledWith(0, 2);
-            expect(legacy.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, 2.01);
+            const start = 2 + QUANTUM_SECONDS;
+            expect(steep.cancelScheduledValues).toHaveBeenLastCalledWith(start);
+            expect(legacy.cancelScheduledValues).toHaveBeenLastCalledWith(start);
+            expectFade(steep, [
+                [1, start],
+                [0, start + 0.01],
+            ]);
+            expectFade(legacy, [
+                [0, start],
+                [1, start + 0.01],
+            ]);
             expect(filterState(device)).toEqual(FILTERS);
 
             setCurrentTime(device.nodes[14], 3);
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
 
-            expect(steep.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, 3.01);
-            expect(legacy.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 3.01);
+            const back = 3 + QUANTUM_SECONDS;
+            expectFade(steep, [
+                [0, back],
+                [1, back + 0.01],
+            ]);
+            expectFade(legacy, [
+                [1, back],
+                [0, back + 0.01],
+            ]);
             expect(filterState(device)).toEqual(FILTERS);
+        });
+
+        it('turns a toggle during a running fade around from the level the fade has reached', () => {
+            const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
+            const { steep, legacy } = switchGains(device);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
+            setCurrentTime(device.nodes[14], 2);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
+
+            // Halfway through the 10 ms fade from 1 to 0 the steep gain stands at 0.5.
+            setCurrentTime(device.nodes[14], 2.005);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
+
+            const start = 2.005 + QUANTUM_SECONDS;
+            expect(steep.cancelScheduledValues).toHaveBeenLastCalledWith(start);
+            expectFade(steep, [
+                [0.5, start],
+                [1, start + 0.01],
+            ]);
+            expectFade(legacy, [
+                [0.5, start],
+                [0, start + 0.01],
+            ]);
+            expect(steep.setValueAtTime).not.toHaveBeenCalled();
         });
 
         it('schedules nothing when a write repeats the position the switch already holds', () => {
@@ -357,8 +407,14 @@ describe('applyStereoWidenerParams', () => {
             expect([steep.value, legacy.value]).toEqual([0, 1]);
 
             applyStereoWidenerParams(fallback, { 'width-mono-bass-steep': 1 });
-            expect(steep.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, 0.01);
-            expect(legacy.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 0.01);
+            expectFade(steep, [
+                [0, QUANTUM_SECONDS],
+                [1, QUANTUM_SECONDS + 0.01],
+            ]);
+            expectFade(legacy, [
+                [1, QUANTUM_SECONDS],
+                [0, QUANTUM_SECONDS + 0.01],
+            ]);
         });
 
         it('keeps every filter on the same crossover frequency whichever way the switch is set', () => {

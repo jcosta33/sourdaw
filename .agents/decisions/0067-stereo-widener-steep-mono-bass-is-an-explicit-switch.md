@@ -51,10 +51,12 @@ track that printed it.
    path. A device's first write of the switch is its stored value, handed over as it is built, and
    sets the gains at once, so a legacy device never plays a block with the steep graph and an offline
    render with a stored value prints exactly one graph. A later change is a hand toggle and ramps
-   the gains complementarily over 10 ms from the context's current time, an equal-gain linear fade
-   because the two paths carry one correlated signal; no filter's type or Q changes, so no biquad
-   state meets new coefficients (issue 7727). A parameter write that does not carry the key leaves
-   the graph as it is.
+   the gains complementarily over 10 ms, starting one render quantum after the context's current
+   time so the render thread meets the fade from its first frame, an equal-gain linear fade because
+   the two paths carry one correlated signal; a toggle during a running fade turns it around from
+   the level it has reached. No filter's type or Q changes, so no biquad state meets new
+   coefficients (issue 7727). A parameter write that does not carry the key leaves the graph as it
+   is.
 5. **Sites that place a widener state the switch on.** New content that names the widener's
    parameters states `width-mono-bass-steep: 1` so an absent key never silently selects the legacy
    graph: the mix recipes' insert steps, the project templates and the Nebula Drift demo. A recipe
