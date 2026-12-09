@@ -278,7 +278,7 @@ function macSourceClaim(proof: Json, path: string, revision: string): string {
     if (/^desktop\/ffmpeg-[a-f0-9]{40}\.tar\.gz$/u.test(path) && path === desktop.ffmpegSourcePath) {
         return sha256(desktop.ffmpegSourceSha256, path);
     }
-    fail(`${path}: no matching release-proof source archive`);
+    return fail(`${path}: no matching release-proof source archive`);
 }
 
 function correspondingClaim(proof: Json, path: string, revision: string): string {
@@ -392,7 +392,7 @@ async function claims(
             }
             return sha256(files[path], path);
         }
-        fail(`${path}: no matching release-proof attachment claim`);
+        return fail(`${path}: no matching release-proof attachment claim`);
     }
 
     const claimed = [];
