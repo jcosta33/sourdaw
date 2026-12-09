@@ -16,11 +16,15 @@ type BottomDockElements = {
     keyboardSeparatorRef: RefObject<HTMLDivElement | null>;
 };
 
+type MixerDockSizing = {
+    visible: boolean;
+    preferredHeight: number;
+    arrangementMinHeight: number;
+    keyboardPreferredHeight: number | null;
+};
+
 function useMixerDockHeight(
-    visible: boolean,
-    preferredHeight: number,
-    arrangementMinHeight: number,
-    keyboardPreferredHeight: number | null,
+    { visible, preferredHeight, arrangementMinHeight, keyboardPreferredHeight }: MixerDockSizing,
     { columnRef, mixerSeparatorRef, keyboardSeparatorRef }: BottomDockElements
 ) {
     const keyboardVisible = keyboardPreferredHeight !== null;
@@ -58,10 +62,10 @@ function useMixerDockHeight(
     // existing flex shrink and overflow handle contention once Mixer reaches its floor.
     const keyboardHeight =
         keyboardPreferredHeight === null ? 0 : Math.max(VIRTUAL_KEYBOARD_HEIGHT_BOUNDS.min, keyboardPreferredHeight);
-    const maxHeight =
-        panelSpace === undefined
-            ? undefined
-            : Math.max(MIXER_MIN_HEIGHT, Math.floor(panelSpace - arrangementMinHeight - keyboardHeight));
+    let maxHeight: number | undefined;
+    if (panelSpace !== undefined) {
+        maxHeight = Math.max(MIXER_MIN_HEIGHT, Math.floor(panelSpace - arrangementMinHeight - keyboardHeight));
+    }
     const fit = (size: number): number => clamp(size, MIXER_MIN_HEIGHT, maxHeight ?? Infinity);
 
     const resize = (requested: (current: number) => number): void => {
@@ -106,10 +110,12 @@ export function useBottomDockResize(
     const isMixer = activeTab === 'mixer';
     const isEditor = activeTab === 'editor';
     const mixer = useMixerDockHeight(
-        mixerOpen && isMixer,
-        mixerHeight,
-        arrangementMinHeight,
-        virtualKeyboardOpen ? virtualKeyboardHeight : null,
+        {
+            visible: mixerOpen && isMixer,
+            preferredHeight: mixerHeight,
+            arrangementMinHeight,
+            keyboardPreferredHeight: virtualKeyboardOpen ? virtualKeyboardHeight : null,
+        },
         elements
     );
 
@@ -120,10 +126,11 @@ export function useBottomDockResize(
         updateWorkspaceState({ [heightPreference]: Math.max(minHeight, height + delta) });
     };
 
+    const resizeProps = isMixer ? mixer.separatorProps : { onResize: onLegacyResize };
     return {
         separatorProps: {
             'aria-label': isEditor ? 'Resize editor panel' : 'Resize mixer panel',
-            ...(isMixer ? mixer.separatorProps : { onResize: onLegacyResize }),
+            ...resizeProps,
         },
         style: { height: isMixer ? mixer.height : height, minHeight },
     };
