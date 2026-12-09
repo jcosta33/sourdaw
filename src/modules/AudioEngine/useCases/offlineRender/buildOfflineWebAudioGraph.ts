@@ -11,11 +11,11 @@ import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
 import { composeOfflineStripLevel } from './composeOfflineStripLevel';
 import { connectOfflineToasterPadRoutes } from './connectOfflineToasterPadRoutes';
-import { conservativeSpanEndBeat } from './conservativeSpanEndBeat';
 import { createOfflineAdjustmentBusChain } from './createOfflineAdjustmentBusChain';
 import { type WebAudioOfflineBackend } from './createWebAudioOfflineBackend';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
 import { prepareOfflineContext } from './prepareOfflineContext';
+import { projectMixdownRenderEndBeat } from './projectMixdownRenderEndBeat';
 import { readOfflineAdjustmentLayerSnapshot } from './readOfflineAdjustmentLayerSnapshot';
 import { type resolveOfflineMixPlan } from './resolveOfflineMixPlan';
 import { resolveOutputTarget } from './resolveOutputTarget';
@@ -226,18 +226,21 @@ function scheduleMovingAdjustmentCurves({
  * curve reads the same layers, however long the render takes.
  */
 function resolveTrackCompositionsForRender(
-    allRenderableTracks: readonly { id: string }[],
-    projectTrackIds: readonly string[],
-    durationSeconds: number,
-    defaultTempo: number,
-    changes: { beat: number; tempo: number }[]
+    plan: ReturnType<typeof resolveOfflineMixPlan>,
+    sampleRate: number
 ): {
     layers: ReturnType<typeof readOfflineAdjustmentLayerSnapshot>;
     allTrackIds: readonly string[];
     compositionsByTrackId: Map<string, ReturnType<typeof resolveTrackAdjustmentComposition>>;
 } {
     const layers = readOfflineAdjustmentLayerSnapshot();
-    const spanEndBeat = conservativeSpanEndBeat(durationSeconds, defaultTempo, changes);
+    const { allRenderableTracks, frameCount, renderContext } = plan;
+    const { tracks, defaultTempo, changes, beatAtSecondsFromAnchor } = renderContext;
+    const projectTrackIds = (tracks?.tracks ?? allRenderableTracks).map((track) => track.id);
+    const spanEndBeat =
+        layers.length === 0
+            ? 0
+            : projectMixdownRenderEndBeat({ frameCount, sampleRate, defaultTempo, changes, beatAtSecondsFromAnchor });
     return {
         layers,
         allTrackIds: projectTrackIds,
@@ -258,13 +261,7 @@ function resolveTrackCompositionsForRender(
 
 export async function buildOfflineWebAudioGraph(args: GraphInput) {
     const { input, plan, offlineCtx, backend, masterNode, onWarning, abortSignal } = args;
-    const {
-        allRenderableTracks,
-        contributingTrackIds,
-        soloGatedByTrackId,
-        vcaMultiplierByTrackId,
-        renderContext: { tracks, durationSeconds, defaultTempo, changes },
-    } = plan;
+    const { allRenderableTracks, contributingTrackIds, soloGatedByTrackId, vcaMultiplierByTrackId } = plan;
     const sidechainRoutes = input.scheduling.latency.routes;
     const trackStripsById = new Map<string, OfflineTrackStrip>();
     const busStripsById = new Map<string, OfflineBusStrip>();
@@ -292,13 +289,7 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
         layers: adjustmentLayers,
         allTrackIds,
         compositionsByTrackId,
-    } = resolveTrackCompositionsForRender(
-        allRenderableTracks,
-        (tracks?.tracks ?? allRenderableTracks).map((track) => track.id),
-        durationSeconds,
-        defaultTempo,
-        changes
-    );
+    } = resolveTrackCompositionsForRender(plan, input.sampleRate);
 
     for (const track of allRenderableTracks) {
         checkCancel(abortSignal);
@@ -343,7 +334,11 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
         }
     }
 
-    connectOfflineToasterPadRoutes({ tracks: tracks?.tracks ?? [], trackStripsById, deviceEntriesByTrack });
+    connectOfflineToasterPadRoutes({
+        tracks: plan.renderContext.tracks?.tracks ?? [],
+        trackStripsById,
+        deviceEntriesByTrack,
+    });
     connectOfflineSidechainRoutes({
         offlineCtx,
         routes: sidechainRoutes,

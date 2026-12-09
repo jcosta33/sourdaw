@@ -28,18 +28,10 @@ const LATE_EQ: AdjustmentLayer = {
 };
 
 const LIVE = { tempo: 120, changes: [] };
-/**
- * The preview document halves its tempo at beat 10. Its mixdown walks a render of `[0, 8]` (4 s) to
- * beat 10 + 4 = 14, short of the layer, and one of `[0, 16]` (5 s + 6 s) to beat 10 + 11 = 21, past
- * it: a render of both sections drops the layer the verse alone keeps. The live project walks
- * `[0, 16]` to beat 16 and keeps it either way.
- */
+// At 127 BPM, frame rounding puts the preview's render just past beat 16.
 const PREVIEW = {
     tempo: 120,
-    changes: [
-        { id: 'start', beat: 0, tempo: 120, curve: 'instant' as const },
-        { id: 'halved', beat: 10, tempo: 60, curve: 'instant' as const },
-    ],
+    changes: [{ id: 'start', beat: 0, tempo: 127, curve: 'instant' as const }],
 };
 
 const SECTIONS = [
@@ -103,6 +95,23 @@ describe('preview measurement units under a prefix document with its own tempo m
         ]);
         // What the fit counts is what this grouping renders: the live project and the prefix, per group.
         expect(countMeasurementUnitWork(unit!).renderJobs).toBe(4);
+    });
+
+    it('shares a mixdown when a slower prefix ends exactly at the layer threshold', () => {
+        const [unit] = planMetricMeasurementUnits({
+            requests: requests({ kind: 'master' }),
+            subject: 'preview',
+            readPrefixTimeline: () => ({
+                tempo: 120,
+                changes: [
+                    { id: 'start', beat: 0, tempo: 120, curve: 'instant' },
+                    { id: 'slower', beat: 10, tempo: 60, curve: 'instant' },
+                ],
+            }),
+        });
+
+        expect(groupSpans(unit)).toEqual([{ startBeat: 0, endBeat: 16 }]);
+        expect(countMeasurementUnitWork(unit!).renderJobs).toBe(2);
     });
 
     it('opens no prefix document for a subgraph unit, whose classification walks no tempo map', () => {

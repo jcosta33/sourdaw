@@ -35,7 +35,10 @@ shared Git publication in `trusted-script-delivery.md`.
    slider with a selected clip and no open editor must change authoritative automatic markers while
    locked/user rows, another clip and PCM stay exact, and selected-only resolution must not override an
    explicitly opened editor; do not open the editor to satisfy the test). Ask what a
-   one-bit-per-key model cannot represent (two of one key, an order, a count).
+   one-bit-per-key model cannot represent (two of one key, an order, a count). For mixdown cache
+   grouping (#5593), pin a preview whose frame-rounded render end crosses an adjustment threshold while
+   the live end lands on it. Compare the grouped measurement decisions with the renderer's captured
+   tempo map and frame count. A future point must never extend the rendered span.
 4. **Population and producer sweep.** When a detector, sanitizer, adapter or narrowed store rule
    asserts an invariant over a registered population or every writer of a record, enumerate every member
    and producer at head and drive each through the new clause; the population, not the incident, bounds

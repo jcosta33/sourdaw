@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { adjustmentLayerStore, type AdjustmentLayer, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState } from '#/modules/Transport/stores';
@@ -106,7 +106,7 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
         adjustmentLayerStore.set({ layers: [] });
     });
 
-    it.each([false, true])('preserves steady DSP beside mixer movement and moving DSP=%s', async (movingDsp) => {
+    beforeEach(() => {
         configureOfflinePpqEndpointProjection({
             project: projectPpqEndpoints,
             resolveTempoAtBeat,
@@ -119,6 +119,9 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             evaluateAutomationValue: () => 0,
         });
         configureOfflineYeastMidiProcessing({ createProcessor: () => () => [] });
+    });
+
+    it.each([false, true])('preserves steady DSP beside mixer movement and moving DSP=%s', async (movingDsp) => {
         const firstEq: AdjustmentLayer = {
             ...earlyLayer,
             id: 'first-eq',
@@ -182,4 +185,119 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             backend.dispose();
         }
     });
+
+    it.each([
+        {
+            name: 'beat-zero acceleration',
+            curve: 'instant',
+            changeBeat: 0,
+            tempo: 240,
+            durationBeats: 8,
+            tailSeconds: 0,
+            fadeStart: 6,
+            frames: 96_000,
+            moving: true,
+        },
+        {
+            name: 'linear tempo ramp',
+            curve: 'linear',
+            changeBeat: 8,
+            tempo: 240,
+            durationBeats: 8,
+            tailSeconds: 0,
+            fadeStart: 7,
+            frames: 133_084,
+            moving: true,
+        },
+        {
+            name: 'render tail',
+            curve: 'instant',
+            changeBeat: 0,
+            tempo: 240,
+            durationBeats: 6,
+            tailSeconds: 0.5,
+            fadeStart: 7,
+            frames: 96_000,
+            moving: true,
+        },
+        {
+            name: 'future tempo change',
+            curve: 'instant',
+            changeBeat: 20,
+            tempo: 60,
+            durationBeats: 8,
+            tailSeconds: 0,
+            fadeStart: 10,
+            frames: 192_000,
+            moving: false,
+        },
+    ] as const)(
+        'classifies a filter fade through $name',
+        async ({ curve, changeBeat, tempo, durationBeats, tailSeconds, fadeStart, frames, moving }) => {
+            const steadyEq: AdjustmentLayer = {
+                ...earlyLayer,
+                id: 'steady-eq',
+                effectType: 'eq',
+                regions: [],
+                parameters: [{ name: 'Low Gain', value: 6, min: -24, max: 24, unit: 'dB' }],
+            };
+            const endBeat = fadeStart + 2;
+            const filter: AdjustmentLayer = {
+                ...earlyLayer,
+                id: 'filter',
+                effectType: 'filter',
+                regions: [{ id: 'fade', startBeat: fadeStart, endBeat, blend: 1, fadeInBeats: 2, fadeOutBeats: 0 }],
+            };
+            adjustmentLayerStore.set({ layers: [steadyEq, filter] });
+            const input = captureOfflineRenderInput(
+                { durationBeats, tailSeconds, sampleRate: 48_000 },
+                {
+                    project: {
+                        ...project,
+                        tempoMap: {
+                            changes: [
+                                ...(changeBeat === 0 ? [] : [{ id: 'start', beat: 0, tempo: 120, curve }]),
+                                { id: 'change', beat: changeBeat, tempo, curve: 'instant' },
+                            ],
+                        },
+                    },
+                }
+            );
+            const plan = resolveOfflineMixPlan(input);
+            expect(plan.frameCount).toBe(frames);
+            expect(plan.allRenderableTracks.map((renderTrack) => renderTrack.id)).toEqual([track.id]);
+            const ctx = context();
+            const offlineCtx = ctx as unknown as OfflineAudioContext;
+            const masterNode = node() as unknown as AudioNode;
+            const backend = createWebAudioOfflineBackend({ context: offlineCtx, masterNode });
+            const onWarning = vi.fn();
+            try {
+                const graph = await buildOfflineWebAudioGraph({
+                    input,
+                    plan,
+                    offlineCtx,
+                    backend,
+                    masterNode,
+                    onWarning,
+                });
+                const filters = ctx.createBiquadFilter.mock.results.map(({ value }) => value);
+                expect(filters.map((node) => node.type)).toEqual(
+                    moving ? ['peaking', 'peaking', 'peaking'] : ['peaking', 'peaking', 'peaking', 'lowpass']
+                );
+                expect(filters[0]?.gain.value).toBe(6);
+                const output = graph.trackStripsById.get(track.id)!.outputNode;
+                const busInput = vi.mocked(output.connect).mock.calls.at(-1)?.[0] as unknown as ReturnType<typeof node>;
+                expect(busInput.connect).toHaveBeenCalledWith(filters[0]);
+                if (moving) {
+                    expect(onWarning).toHaveBeenCalledExactlyOnceWith(
+                        'A DSP adjustment layer that fades across this export is skipped; only steady layers render offline.'
+                    );
+                } else {
+                    expect(onWarning).not.toHaveBeenCalled();
+                }
+            } finally {
+                backend.dispose();
+            }
+        }
+    );
 });
