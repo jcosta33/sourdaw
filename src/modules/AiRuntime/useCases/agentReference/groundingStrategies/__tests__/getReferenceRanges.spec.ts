@@ -78,4 +78,22 @@ describe('getNamedReferenceSpans gives a range to the name that states it most c
     ])('gives "mute Kick" to neither 01 Kick nor 02 Kick, which read it equally, with %s', (_order, objects) => {
         expect(getNamedReferenceSpans('mute Kick', objects)).toEqual([]);
     });
+
+    const drums = { id: 'track-drums', name: 'Drums' };
+    const secondDrums = { id: 'track-drums-2', name: 'Drums' };
+    const renamedDrums = { ...secondDrums, name: 'Percussion' };
+
+    it.each([
+        ['the first Drums listed first', [drums, secondDrums]],
+        ['the second Drums listed first', [secondDrums, drums]],
+    ])('gives "mute Drums" to neither of two tracks named Drums, with %s', (_order, objects) => {
+        expect(getNamedReferenceSpans('mute Drums', objects)).toEqual([]);
+    });
+
+    it.each([
+        ['Drums listed first', [drums, renamedDrums]],
+        ['the renamed track listed first', [renamedDrums, drums]],
+    ])('gives "mute Drums" to Drums once the other is renamed, with %s', (_order, objects) => {
+        expect(getNamedReferenceSpans('mute Drums', objects)).toEqual([{ start: 5, end: 10, id: drums.id }]);
+    });
 });
