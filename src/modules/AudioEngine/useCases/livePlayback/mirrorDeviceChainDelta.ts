@@ -58,6 +58,7 @@ import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { notifyDeferredChainChange } from './notifyDeferredChainChange';
+import { pendingNativeDeviceInserts } from './pendingNativeDeviceInserts';
 // A re-inserted chain reaches `map_device` under the strip's `contributes_audio`,
 // which refuses the whole batch by device and key over one camelCase id it does
 // not hold a vocabulary for — every `insert-device` this file builds carries a
@@ -292,6 +293,7 @@ function planMirror(input: MirrorDeviceChainDeltaInput, nativeChain: readonly st
 }
 
 export function mirrorDeviceChainDelta(input: MirrorDeviceChainDeltaInput): Promise<MirrorDeviceChainDeltaResult> {
+    const inserts = pendingNativeDeviceInserts.begin(input.before, input.after);
     return queueOnNativeLiveGraphSession(async (): Promise<MirrorDeviceChainDeltaResult> => {
         const backend = nativeLiveGraphSession.backend;
         if (!backend) {
@@ -332,6 +334,7 @@ export function mirrorDeviceChainDelta(input: MirrorDeviceChainDeltaInput): Prom
         }
         deferredBefore?.delete(input.after.id);
         recordNativeChains(result.reports);
+        inserts?.acknowledge(backend, plan.commands, result.reports);
         if (changesWhatThePassCarries(plan.commands)) {
             // The pass in flight was projected against the chain this batch has
             // just changed — missing a plugin's parameters, or still naming a
@@ -352,5 +355,5 @@ export function mirrorDeviceChainDelta(input: MirrorDeviceChainDeltaInput): Prom
             });
         }
         return { outcome: 'mirrored' };
-    });
+    }).finally(() => inserts?.settle());
 }
