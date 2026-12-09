@@ -659,8 +659,8 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                 body: JSON.stringify(gap, null, 2),
                 contentType: 'application/json',
             });
-        } catch (cause) {
-            throw new Error(gap.message, { cause });
+        } catch (error) {
+            throw new Error(gap.message, { cause: error });
         }
         throw new Error(gap.message);
     }
