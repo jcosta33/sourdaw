@@ -152,6 +152,7 @@ import { getReferencedCancellationAction } from './groundingStrategies/getRefere
 import { getReferenceRanges, type ReferenceRange } from './groundingStrategies/getReferenceRanges';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
+import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
@@ -178,6 +179,7 @@ import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseAc
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
+import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withoutCarriedTimelineEditFigures } from './groundingStrategies/withoutCarriedTimelineEditFigures';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
@@ -3321,10 +3323,6 @@ function getRangeStatementForAction(actionName: string, statement: string): stri
     return statement;
 }
 
-function getValueMismatchReason(argument: string): string {
-    return `Provider value ${argument} does not match the user request`;
-}
-
 function validateBooleanIntentValue(
     valueRule: Extract<GroundingValueRule, { kind: 'boolean-intent' }>,
     assertedValue: unknown,
@@ -3703,94 +3701,6 @@ function validateNumberValue(
         context
     );
     return matchesDirection ? null : getValueMismatchReason(valueRule.argument);
-}
-
-function getConnectorBoundTimeSignatures(
-    maskedScope: string,
-    matches: readonly RegExpExecArray[],
-    connectorName: 'from' | 'to'
-): RegExpExecArray[] {
-    const boundMatches: RegExpExecArray[] = [];
-    const connectorPattern = new RegExp(`\\b${connectorName}\\b`, 'giu');
-    for (const connector of maskedScope.matchAll(connectorPattern)) {
-        const connectorEnd = connector.index + connector[0].length;
-        const candidate = matches.find((item) => {
-            if (item.index < connectorEnd) {
-                return false;
-            }
-            return /^[\s:=]*$/u.test(maskedScope.slice(connectorEnd, item.index));
-        });
-        if (candidate && !boundMatches.includes(candidate)) {
-            boundMatches.push(candidate);
-        }
-    }
-    return boundMatches;
-}
-
-function isExplicitTimeSignatureDestination(actionScope: ActionPromptScope, match: RegExpExecArray): boolean {
-    const fromConnector = /\bfrom\b/iu.exec(actionScope.masked);
-    if (fromConnector && fromConnector.index < match.index) {
-        return false;
-    }
-    const normalizedPrefix = normalizePromptText(actionScope.masked.slice(0, match.index));
-    const normalizedIntent = normalizePromptText(actionScope.matchedIntentPhrase);
-    const intentIndex = normalizedPrefix.lastIndexOf(normalizedIntent);
-    if (intentIndex < 0) {
-        return false;
-    }
-    const intentSuffix = normalizedPrefix.slice(intentIndex + normalizedIntent.length).trim();
-    return (
-        intentSuffix.length === 0 ||
-        intentSuffix === 'to' ||
-        intentSuffix === 'as' ||
-        intentSuffix === 'at' ||
-        intentSuffix.endsWith(' to') ||
-        intentSuffix.endsWith(' as')
-    );
-}
-
-function validateTimeSignatureValue(
-    valueRule: Extract<GroundingValueRule, { kind: 'time-signature' }>,
-    assertedValue: unknown,
-    actionScope: ActionPromptScope,
-    groundedArguments: Record<string, unknown>,
-    context: ProjectContext
-): string | null {
-    if (/\b(?:either|or)\b/iu.test(actionScope.masked)) {
-        return `Provider value ${valueRule.argument} is not grounded in the user request`;
-    }
-    const matches = [...actionScope.masked.matchAll(/\b(\d{1,2})\s*\/\s*(\d{1,2})\b/gu)];
-    let match = matches.length === 1 ? matches[0] : null;
-    if (match && !isExplicitTimeSignatureDestination(actionScope, match)) {
-        match = null;
-    }
-    if (matches.length === 2) {
-        const sourceMatches = getConnectorBoundTimeSignatures(actionScope.masked, matches, 'from');
-        const destinationMatches = getConnectorBoundTimeSignatures(actionScope.masked, matches, 'to');
-        const source = sourceMatches[0];
-        const destination = destinationMatches[0];
-        const sourceNumerator = Number.parseInt(source?.[1] ?? '', 10);
-        const sourceDenominator = Number.parseInt(source?.[2] ?? '', 10);
-        if (
-            sourceMatches.length === 1 &&
-            destinationMatches.length === 1 &&
-            source === matches[0] &&
-            destination === matches[1] &&
-            sourceNumerator === context.timeSignature[0] &&
-            sourceDenominator === context.timeSignature[1]
-        ) {
-            match = destination;
-        }
-    }
-    if (!match) {
-        return `Provider value ${valueRule.argument} is not grounded in the user request`;
-    }
-    const numerator = Number.parseInt(match[1] ?? '', 10);
-    const denominator = Number.parseInt(match[2] ?? '', 10);
-    if (assertedValue !== numerator || groundedArguments[valueRule.denominatorArgument] !== denominator) {
-        return getValueMismatchReason(valueRule.argument);
-    }
-    return null;
 }
 
 /** The references that name this device and none of the other devices carrying the same parameter. */
