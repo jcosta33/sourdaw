@@ -90,33 +90,44 @@ describe('offline Faust note admission', () => {
         plan.dispose();
     });
 
-    it.each([
+    it.each<{
+        reason: string;
+        trigger: (instance: ReturnType<typeof fixture>) => Promise<void>;
+        error: string;
+    }>([
         {
             reason: 'refusal',
-            trigger: ({ node }: ReturnType<typeof fixture>) =>
-                node.port.receive({ type: 'error', message: 'bad note plan' }),
+            trigger: async ({ node }) => {
+                node.port.receive({ type: 'error', message: 'bad note plan' });
+            },
             error: 'Offline device processor failed: bad note plan',
         },
         {
             reason: 'processor error',
-            trigger: ({ node }: ReturnType<typeof fixture>) => node.dispatchEvent(new Event('processorerror')),
+            trigger: async ({ node }) => {
+                node.dispatchEvent(new Event('processorerror'));
+            },
             error: 'Offline device processor failed: Faust offline processor failed',
         },
         {
             reason: 'disposal',
-            trigger: ({ plan }: ReturnType<typeof fixture>) => plan.dispose(),
+            trigger: async ({ plan }) => {
+                plan.dispose();
+            },
             error: 'Offline device processor failed: Faust offline node was disposed',
         },
         {
             reason: 'missing reply',
-            trigger: () => vi.advanceTimersByTimeAsync(10_000),
+            trigger: async () => {
+                await vi.advanceTimersByTimeAsync(10_000);
+            },
             error: 'Offline device processor failed: Faust offline note admission init timeout',
         },
         {
             reason: 'cancel',
-            trigger: ({ cancelSource }: ReturnType<typeof fixture>) => {
+            trigger: async ({ cancelSource }) => {
                 cancelSource.isCancelled.mockReturnValue(true);
-                return vi.advanceTimersByTimeAsync(25);
+                await vi.advanceTimersByTimeAsync(25);
             },
             error: 'Bounce cancelled',
         },

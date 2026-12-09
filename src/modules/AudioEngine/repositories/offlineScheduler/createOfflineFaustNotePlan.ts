@@ -9,9 +9,9 @@ export function createOfflineFaustNotePlan(ctx: OfflineAudioContext, node: Audio
     let accepting = true;
     const lifetime = new AbortController();
     const { promise: runtimeFailure, reject } = Promise.withResolvers<never>();
-    const onProcessorError = (): void => {
+    function onProcessorError(): void {
         reject(new Error('Faust offline processor failed'));
-    };
+    }
     // An error can arrive during graph construction, before renderInSegments observes it.
     void runtimeFailure.catch(() => undefined);
     node.addEventListener('processorerror', onProcessorError);

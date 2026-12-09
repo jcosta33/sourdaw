@@ -80,11 +80,11 @@ export async function createOfflineFaustNode(
 
     const name = await getProcessorName(context, generator, voiceFactory);
     const voiceMeta = JSON.parse(voiceFactory.json) as FaustDspMeta;
-    const soundfiles = await SoundfileReader.loadSoundfiles(voiceMeta, voiceFactory.soundfiles ?? {}, context);
+    const soundfiles = await SoundfileReader.loadSoundfiles(voiceMeta, voiceFactory.soundfiles, context);
     const effectSoundfiles = effectFactory
         ? await SoundfileReader.loadSoundfiles(
               JSON.parse(effectFactory.json) as FaustDspMeta,
-              effectFactory.soundfiles ?? {},
+              effectFactory.soundfiles,
               context
           )
         : undefined;

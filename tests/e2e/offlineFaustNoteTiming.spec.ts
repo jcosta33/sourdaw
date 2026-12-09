@@ -3,18 +3,6 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from './e2eTest';
 
 type Note = readonly [frame: number, type: 'keyOn' | 'keyOff', channel: number, pitch: number, velocity: number];
-type RenderObservation = {
-    type: 'faust-test-final-block';
-    admission: { frame: number; processedBlocks: number } | null;
-    frames: number;
-    processedBlocks: number;
-    blockSize: number;
-    applied: Note[];
-    plotted: Note[];
-    voices: number;
-    effect: boolean;
-};
-
 const sampleRate = 48_000;
 const quantum = 128;
 const mainLength = 192_000;
@@ -166,7 +154,7 @@ globalThis.registerProcessor = (name, Base) => {
             async function render(frames: number, notes: readonly Note[]) {
                 const ctx = new OfflineAudioContext(2, frames, sampleRate);
                 await addProcessorObserver(ctx);
-                const final = Promise.withResolvers<RenderObservation>();
+                const final = Promise.withResolvers<object>();
                 const strategy = await createFaustStrategy({
                     ctx,
                     device: {
@@ -183,10 +171,17 @@ globalThis.registerProcessor = (name, Base) => {
                             createFaustNode: async (id, target) => {
                                 const node = await createFaustNode(id, target);
                                 if (!(node instanceof AudioWorkletNode)) {
-                                    throw new Error('The production Faust instrument must be a real AudioWorkletNode');
+                                    throw new TypeError(
+                                        'The production Faust instrument must be a real AudioWorkletNode'
+                                    );
                                 }
-                                node.port.addEventListener('message', ({ data }: MessageEvent<RenderObservation>) => {
-                                    if (data.type === 'faust-test-final-block') {
+                                node.port.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
+                                    if (
+                                        typeof data === 'object' &&
+                                        data !== null &&
+                                        'type' in data &&
+                                        data.type === 'faust-test-final-block'
+                                    ) {
                                         final.resolve(data);
                                     }
                                 });
@@ -262,7 +257,7 @@ globalThis.registerProcessor = (name, Base) => {
                 for (let frame = from; frame < to; frame++) {
                     const delta = Math.abs(actual[frame] - expected[frame]);
                     if (!Number.isFinite(delta)) {
-                        throw new Error(`Non-finite PCM at frame ${frame}`);
+                        throw new TypeError(`Non-finite PCM at frame ${frame}`);
                     }
                     if (delta !== 0) {
                         firstDifferingFrame ??= frame;

@@ -1,7 +1,6 @@
 import { type FaustPolyDspGenerator } from '@grame/faustwasm';
 
 import {
-    type AdmitOfflineFaustNotes,
     OFFLINE_FAUST_REGISTRAR,
     OFFLINE_FAUST_REGISTER,
     OFFLINE_FAUST_RUNTIME,
@@ -9,14 +8,24 @@ import {
     type RegisterOfflineFaust,
 } from '#/infra/audioWorklet/offlineFaustMessages';
 
-function validateNotePlan({ notes, renderFrames }: AdmitOfflineFaustNotes): void {
-    if (!Number.isSafeInteger(renderFrames) || renderFrames <= 0) {
-        throw new Error('Invalid Faust offline render length');
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function validateNotePlan(notes: unknown, renderFrames: unknown): asserts notes is readonly OfflineFaustNote[] {
+    if (typeof renderFrames !== 'number' || !Number.isSafeInteger(renderFrames) || renderFrames <= 0) {
+        throw new TypeError('Invalid Faust offline render length');
     }
+    if (!Array.isArray(notes)) {
+        throw new TypeError('Invalid Faust offline note plan');
+    }
+    const entries: readonly unknown[] = notes;
     let previousFrame = 0;
-    for (const note of notes) {
+    for (const note of entries) {
         if (
+            !isRecord(note) ||
             (note.type !== 'keyOn' && note.type !== 'keyOff') ||
+            typeof note.frame !== 'number' ||
             !Number.isSafeInteger(note.frame) ||
             // The normal Faust worklet processes 128-frame blocks.
             note.frame % 128 !== 0 ||
@@ -26,10 +35,17 @@ function validateNotePlan({ notes, renderFrames }: AdmitOfflineFaustNotes): void
             !Number.isFinite(note.pitch) ||
             !Number.isFinite(note.velocity)
         ) {
-            throw new Error('Invalid Faust offline note plan');
+            throw new TypeError('Invalid Faust offline note plan');
         }
         previousFrame = note.frame;
     }
+}
+
+function readFactory(value: unknown): RegisterOfflineFaust['voiceFactory'] {
+    if (!isRecord(value) || typeof value.json !== 'string' || !(value.module instanceof WebAssembly.Module)) {
+        throw new TypeError('Invalid Faust offline processor factory');
+    }
+    return { json: value.json, module: value.module };
 }
 
 type ProcessorConstructor = Parameters<typeof registerProcessor>[1];
@@ -49,12 +65,13 @@ scope[OFFLINE_FAUST_REGISTER] = (name) => {
     registerProcessor(name, processor);
 };
 
-async function prepareOfflineFaust({
-    processorName,
-    dspName,
-    voiceFactory,
-    effectFactory,
-}: RegisterOfflineFaust): Promise<void> {
+async function prepareOfflineFaust(data: Record<string, unknown>): Promise<void> {
+    const { processorName, dspName } = data;
+    if (typeof processorName !== 'string' || typeof dspName !== 'string') {
+        throw new TypeError('Invalid Faust offline processor registration');
+    }
+    const voiceFactory = readFactory(data.voiceFactory);
+    const effectFactory = data.effectFactory === null ? null : readFactory(data.effectFactory);
     const Generator = scope[OFFLINE_FAUST_RUNTIME];
     if (!Generator) {
         throw new Error('Faust offline worklet runtime is missing');
@@ -78,8 +95,8 @@ async function prepareOfflineFaust({
             this.port.addEventListener('message', this.admit);
         }
 
-        private readonly admit = ({ data }: MessageEvent<AdmitOfflineFaustNotes>): void => {
-            if (data.type !== 'admit-offline-faust-notes') {
+        private readonly admit = ({ data }: MessageEvent<unknown>): void => {
+            if (!isRecord(data) || data.type !== 'admit-offline-faust-notes') {
                 return;
             }
             this.port.removeEventListener('message', this.admit);
@@ -87,7 +104,7 @@ async function prepareOfflineFaust({
                 if (this.started) {
                     throw new Error('Faust offline notes arrived after rendering started');
                 }
-                validateNotePlan(data);
+                validateNotePlan(data.notes, data.renderFrames);
                 this.notes = data.notes;
                 this.port.postMessage({ type: 'ready' });
             } catch (error) {
@@ -121,8 +138,8 @@ async function prepareOfflineFaust({
 class OfflineFaustRegistrar extends AudioWorkletProcessor {
     constructor() {
         super();
-        this.port.onmessage = ({ data }: MessageEvent<RegisterOfflineFaust>) => {
-            if (data.type !== 'register-offline-faust') {
+        this.port.onmessage = ({ data }: MessageEvent<unknown>) => {
+            if (!isRecord(data) || data.type !== 'register-offline-faust') {
                 return;
             }
             this.port.onmessage = null;
