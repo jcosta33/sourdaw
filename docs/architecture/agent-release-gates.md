@@ -332,9 +332,9 @@ evaluates the application.
 The runner writes one record per executed gate to `evidence/agent-campaign/records/<id>.json`. A
 record names the suite, its task, the command, the commit the run integrated, the SHA-256 of the
 capability inventory file's bytes, the fixture and environment digests the run observed, the
-closure it observed (each closure file with its digest, and one digest over that sorted list; null for a blocked run),
-its start time, duration, exit code, and outcome (`passed`, `failed`, or `blocked`). Records are run output, not source: they
-are not committed.
+closure it observed (each closure file with its digest, and one digest over that sorted list; null
+for a blocked run), its start time, duration, exit code, and outcome (`passed`, `failed`, or
+`blocked`). Records are run output, not source: they are not committed.
 
 ## Runner
 

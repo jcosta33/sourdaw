@@ -3,7 +3,7 @@
     "campaign": "sourdaw-agent-production-system",
     "thresholds": {
         "path": "docs/architecture/agent-release-gates.md",
-        "digest": "b602f9b9a220c36186c81f4d172a7c0bfddda2e5c10b90c6a0c67782fbfa6a46"
+        "digest": "f8cb5e444c1a79fcb117db24b5906943d3f156c5da8b7c9e8fd38ce4178b6e36"
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
@@ -883,7 +883,7 @@
                 },
                 {
                     "path": "src/app/__tests__/agentCampaignBaseline.spec.ts",
-                    "digest": "3fc9782900c73f787f4d7184e205fa88c42b4a24c3ce69430aacc9745cf0ba51"
+                    "digest": "fbe8b0c8aaaadcbb6602199302a435c0b966ea024dafd179b401c798ffc447e7"
                 }
             ]
         },
