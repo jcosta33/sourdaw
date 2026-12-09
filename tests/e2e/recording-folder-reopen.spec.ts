@@ -7,7 +7,7 @@ import { stringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
-import { currentPunchRecordingClock, installPunchRecordingClockWitness } from './punchRecordingClockObserver';
+import { installPunchRecordingClockWitness, type DiagnosticWindow } from './punchRecordingClockObserver';
 
 const MAX_BYTES = 262_144;
 const PROJECT = 'Recording folder regression';
@@ -317,8 +317,9 @@ test('records through external folder reopen and plays the located source frames
         await expect
             .poll(
                 async () => {
-                    const witness = await currentPunchRecordingClock(page).catch(() => null);
-                    return witness?.recording?.publishedFrames ?? 0;
+                    return page.evaluate(
+                        () => (window as DiagnosticWindow).__readPunchRecordingClock?.().recording?.publishedFrames ?? 0
+                    );
                 },
                 { timeout: 30_000 }
             )
