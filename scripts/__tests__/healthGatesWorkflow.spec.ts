@@ -1507,7 +1507,7 @@ function addonLoadingSpecs(directory: string): string[] {
             `${scope}/*.spec.ts`,
             `${scope}/*.spec.tsx`,
         ],
-        { encoding: 'utf8' },
+        { encoding: 'utf8', env: environmentWithoutGitOverrides() },
         ADDON_DISCOVERY_CEILING_MS
     );
     // git grep exits 1 when nothing matches; the caller refuses an empty discovery.
@@ -1517,6 +1517,14 @@ function addonLoadingSpecs(directory: string): string[] {
     const discovered = result.stdout.split('\n').filter((line) => line !== '');
     addonLoadingSpecCache.set(directory, discovered);
     return [...discovered];
+}
+
+/**
+ * The process environment without the `GIT_*` variables a hook sets (`GIT_DIR`, `GIT_INDEX_FILE`),
+ * which would point a nested git command at the hook's repository instead of `-C`.
+ */
+function environmentWithoutGitOverrides(): NodeJS.ProcessEnv {
+    return Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
 }
 
 function assertNativeParityJob(candidate: UnknownRecord): void {

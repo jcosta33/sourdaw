@@ -78,6 +78,7 @@ import {
 } from '../trustedGithubWriteBootstrap.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 
 import type {
     DeliveryAuthentication,
@@ -503,10 +504,11 @@ const PR_CONTRACT_TRUSTED_ENV_STUB = [
     .join('');
 
 /**
- * The 30 s budget of every row that calls `runPackageRoute`. Vitest cannot interrupt a
- * synchronous spawn, so the spawn's own timeout is what turns a hang into a named failure.
- * Bounding one spawn by its row's budget lets a loaded machine slow a row (a package-route spawn
- * takes about half a second idle) without failing a single spawn early (#7708).
+ * The bound on one package-route spawn. Vitest cannot interrupt a synchronous spawn, so the
+ * spawn's own bound turns a hang into a named failure, and it must kill the whole process tree:
+ * a hung grandchild holding an inherited pipe would outlive a plain `execFileSync` timeout. A
+ * spawn takes about half a second idle; a row runs up to four, so a hang can hold its row past
+ * the row's 30 s budget, but never indefinitely (#7708).
  */
 const PACKAGE_ROUTE_SPAWN_TIMEOUT_MS = 30_000;
 
@@ -518,12 +520,18 @@ function runPackageRoute(repository: string, args: string[]): string {
     const javascriptCli = /\.(?:c|m)?js$/u.test(pnpmCli);
     const executable = javascriptCli ? process.execPath : pnpmCli;
     const cliArgs = javascriptCli ? [pnpmCli, ...args] : args;
-    return execFileSync(executable, cliArgs, {
-        cwd: repository,
-        env: process.env,
-        encoding: 'utf8',
-        timeout: PACKAGE_ROUTE_SPAWN_TIMEOUT_MS,
-    });
+    const result = spawnBoundedSync(
+        executable,
+        cliArgs,
+        { cwd: repository, env: process.env, encoding: 'utf8' },
+        PACKAGE_ROUTE_SPAWN_TIMEOUT_MS
+    );
+    if (result.status !== 0) {
+        throw new Error(
+            `pnpm ${args.join(' ')} exited with ${String(result.status ?? result.signal)}\n${result.stdout}${result.stderr}`
+        );
+    }
+    return result.stdout;
 }
 
 function trustedPublishFixture(root: string, policy: string): void {
