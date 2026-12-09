@@ -12,7 +12,7 @@ import { initStalenessDetection } from '../initStalenessDetection';
 import { readLiveFreezePrintInput } from '../readLiveFreezePrintInput';
 
 const targetId = 'track-t';
-const target = createTrack({ id: targetId, name: 'Target', kind: 'audio' });
+const target = createTrack({ id: targetId, name: 'Target', kind: 'bus' });
 const x = { ...createTrack({ id: 'track-x', name: 'X', kind: 'audio' }), outputId: targetId };
 const y = { ...createTrack({ id: 'track-y', name: 'Y', kind: 'audio' }), outputId: targetId };
 const layer: AdjustmentLayer = {
