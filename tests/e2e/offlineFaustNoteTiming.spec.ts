@@ -306,9 +306,15 @@ globalThis.registerProcessor = (name, Base) => {
         },
         { sampleRate, quantum, mainLength, requests, intended, shortLength, edgeRequests, edgeIntended }
     );
-    const packageJson = JSON.parse(readFileSync('node_modules/@grame/faustwasm/package.json', 'utf8')) as {
-        version: string;
-    };
+    const packageJson: unknown = JSON.parse(readFileSync('node_modules/@grame/faustwasm/package.json', 'utf8'));
+    if (
+        typeof packageJson !== 'object' ||
+        packageJson === null ||
+        !('version' in packageJson) ||
+        typeof packageJson.version !== 'string'
+    ) {
+        throw new TypeError('The installed FaustWasm package must declare its version');
+    }
     await testInfo.attach('offline-faust-render', {
         body: JSON.stringify({ chromium: browser.version(), faustwasm: packageJson.version, ...result }, null, 2),
         contentType: 'application/json',

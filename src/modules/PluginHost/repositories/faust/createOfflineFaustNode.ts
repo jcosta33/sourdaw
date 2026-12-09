@@ -1,7 +1,7 @@
 import {
-    type FaustDspMeta,
     FaustPolyAudioWorkletNode,
-    type FaustPolyDspGenerator,
+    type FaustPolyAudioWorkletProcessorOptions,
+    FaustPolyDspGenerator,
     SoundfileReader,
 } from '@grame/faustwasm';
 
@@ -68,6 +68,21 @@ function getProcessorName(
     return pending;
 }
 
+async function loadFactorySoundfiles(
+    factory: NonNullable<FaustPolyDspGenerator['voiceFactory']>,
+    context: OfflineAudioContext
+) {
+    // Read one factory's metadata so its soundfiles keep their own search URLs.
+    const metadataReader = new FaustPolyDspGenerator();
+    metadataReader.voiceFactory = factory;
+    const metadata = metadataReader.getMeta();
+    const soundfiles = await SoundfileReader.loadSoundfiles(metadata, factory.soundfiles, context);
+    return {
+        factory: { ...factory, soundfiles },
+        sampleSize: metadata.compile_options.includes('-double') ? 8 : 4,
+    };
+}
+
 export async function createOfflineFaustNode(
     context: OfflineAudioContext,
     generator: FaustPolyDspGenerator,
@@ -79,23 +94,19 @@ export async function createOfflineFaustNode(
     }
 
     const name = await getProcessorName(context, generator, voiceFactory);
-    const voiceMeta = JSON.parse(voiceFactory.json) as FaustDspMeta;
-    const soundfiles = await SoundfileReader.loadSoundfiles(voiceMeta, voiceFactory.soundfiles, context);
-    const effectSoundfiles = effectFactory
-        ? await SoundfileReader.loadSoundfiles(
-              JSON.parse(effectFactory.json) as FaustDspMeta,
-              effectFactory.soundfiles,
-              context
-          )
-        : undefined;
+    const voice = await loadFactorySoundfiles(voiceFactory, context);
+    let effect: FaustPolyAudioWorkletProcessorOptions['effectFactory'];
+    if (effectFactory) {
+        effect = (await loadFactorySoundfiles(effectFactory, context)).factory;
+    }
     const node = new FaustPolyAudioWorkletNode(context, {
         processorOptions: {
             name,
-            voiceFactory: { ...voiceFactory, soundfiles },
-            effectFactory: effectFactory ? { ...effectFactory, soundfiles: effectSoundfiles } : undefined,
+            voiceFactory: voice.factory,
+            effectFactory: effect,
             mixerModule,
             voices,
-            sampleSize: voiceMeta.compile_options.includes('-double') ? 8 : 4,
+            sampleSize: voice.sampleSize,
         },
     });
     // Report offline processor errors through the export lifecycle.

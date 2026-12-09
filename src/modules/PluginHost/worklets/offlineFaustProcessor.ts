@@ -12,6 +12,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isOfflineNote(note: unknown): note is OfflineFaustNote {
+    return (
+        isRecord(note) &&
+        (note.type === 'keyOn' || note.type === 'keyOff') &&
+        typeof note.frame === 'number' &&
+        Number.isSafeInteger(note.frame) &&
+        // Faust's worklet runs 128-frame blocks.
+        note.frame % 128 === 0 &&
+        Number.isFinite(note.channel) &&
+        Number.isFinite(note.pitch) &&
+        Number.isFinite(note.velocity)
+    );
+}
+
 function validateNotePlan(notes: unknown, renderFrames: unknown): asserts notes is readonly OfflineFaustNote[] {
     if (typeof renderFrames !== 'number' || !Number.isSafeInteger(renderFrames) || renderFrames <= 0) {
         throw new TypeError('Invalid Faust offline render length');
@@ -22,19 +36,7 @@ function validateNotePlan(notes: unknown, renderFrames: unknown): asserts notes 
     const entries: readonly unknown[] = notes;
     let previousFrame = 0;
     for (const note of entries) {
-        if (
-            !isRecord(note) ||
-            (note.type !== 'keyOn' && note.type !== 'keyOff') ||
-            typeof note.frame !== 'number' ||
-            !Number.isSafeInteger(note.frame) ||
-            // The normal Faust worklet processes 128-frame blocks.
-            note.frame % 128 !== 0 ||
-            note.frame < previousFrame ||
-            note.frame >= renderFrames ||
-            !Number.isFinite(note.channel) ||
-            !Number.isFinite(note.pitch) ||
-            !Number.isFinite(note.velocity)
-        ) {
+        if (!isOfflineNote(note) || note.frame < previousFrame || note.frame >= renderFrames) {
             throw new TypeError('Invalid Faust offline note plan');
         }
         previousFrame = note.frame;
