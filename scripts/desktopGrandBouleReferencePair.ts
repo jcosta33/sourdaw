@@ -200,8 +200,9 @@ function refineBreak(values: number[], firstFrame: number, before: PhaseFit, aft
         const right = (sample - after.amplitude * Math.sin(phase + after.phaseRadians)) ** 2;
         rightCost += right;
         const index = offset - start + 1;
-        costs[index] = costs[index - 1]! + left - right;
-        if (costs[index]! < costs[best]!) {
+        const cost = costs[index - 1]! + left - right;
+        costs[index] = cost;
+        if (cost < costs[best]!) {
             best = index;
         }
     }
@@ -307,7 +308,7 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
     if (sourceEvents.length === 0 && inputEvents.length === 1) {
         const [event] = inputEvents;
         if (
-            event?.hostNs != null &&
+            typeof event?.hostNs === 'number' &&
             matchesCallback(event, input) &&
             event.hostNs - inputDelayNs >= start + EVENT_EDGE_NS &&
             event.hostNs - inputDelayNs <= end - EVENT_EDGE_NS
@@ -320,8 +321,8 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
     if (
         sourceEvents.length === 1 &&
         inputEvents.length === 1 &&
-        sourceEvent?.hostNs != null &&
-        inputEvent?.hostNs != null &&
+        typeof sourceEvent?.hostNs === 'number' &&
+        typeof inputEvent?.hostNs === 'number' &&
         sourceEvent.hostNs >= start + EVENT_EDGE_NS &&
         sourceEvent.hostNs <= end - EVENT_EDGE_NS &&
         Math.abs(inputEvent.hostNs - inputDelayNs - sourceEvent.hostNs) <= ALIGNMENT_TOLERANCE_NS &&
