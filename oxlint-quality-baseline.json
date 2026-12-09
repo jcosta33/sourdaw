@@ -18728,7 +18728,7 @@
     },
     "src/modules/Yeast/presentations/views/YeastPanel.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 3
@@ -19703,16 +19703,6 @@
     "tests/e2e/virtualKeyboardTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 3
-        }
-    },
-    "tests/e2e/yeastMidiFxDeepTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 10
-        }
-    },
-    "tests/e2e/yeastParamMatrix.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 1
         }
     }
 }
