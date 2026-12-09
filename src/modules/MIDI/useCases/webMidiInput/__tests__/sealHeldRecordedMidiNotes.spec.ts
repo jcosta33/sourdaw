@@ -43,9 +43,11 @@ const { sealHeldRecordedMidiNotes } = await import('../sealHeldRecordedMidiNotes
 
 type SealEngine = { context: Pick<AudioContext, 'currentTime'> };
 
+let engine: SealEngine;
+
 describe('sealHeldRecordedMidiNotes', () => {
     beforeEach(() => {
-        const engine: SealEngine = { context: { currentTime: 3 } };
+        engine = { context: { currentTime: 2 } };
         injectDependencies(sealHeldRecordedMidiNotes, { audioEngine: engine });
         fillMidiRegisteredPorts();
     });
@@ -77,6 +79,9 @@ describe('sealHeldRecordedMidiNotes', () => {
     });
 
     it('closes a held key at the engine clock when Stop names no end time', () => {
+        // A seal with nothing held resolves the use case first, so a clock read once at resolution would miss the move to 3.
+        sealHeldRecordedMidiNotes({ clipId: 'clip-1', trackId: 'track-1' });
+        engine.context.currentTime = 3;
         activeNotes.set(createWebMidiNoteKey(1, 60), {
             channel: 1,
             note: 60,

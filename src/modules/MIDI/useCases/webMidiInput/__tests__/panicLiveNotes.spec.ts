@@ -47,6 +47,8 @@ const { panicLiveNotes } = await import('../panicLiveNotes');
 type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
 type PanicEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: Pick<AudioContext, 'currentTime'> };
 
+let engine: PanicEngine;
+
 /** All Sound Off and Reset All Controllers, spelled as the wire literals. */
 const CC_ALL_SOUND_OFF = 120;
 const CC_RESET_ALL_CONTROLLERS = 121;
@@ -86,7 +88,7 @@ describe('panicLiveNotes', () => {
         grand_boule_controls.setSostenuto.mockClear();
         grand_boule_controls.setUnaCorda.mockClear();
         track_store.value = null;
-        const engine: PanicEngine = { context: { currentTime: 7 }, getTrackStrip: get_track_strip };
+        engine = { context: { currentTime: 7 }, getTrackStrip: get_track_strip };
         injectDependencies(panicLiveNotes, { audioEngine: engine });
     });
 
@@ -99,7 +101,8 @@ describe('panicLiveNotes', () => {
             getCurrentTime: () => number;
             getTrackStrip: (trackId: string) => unknown;
         };
-        expect(input.getCurrentTime()).toBe(7);
+        engine.context.currentTime = 8.5;
+        expect(input.getCurrentTime()).toBe(8.5);
         input.getTrackStrip('track-1');
         expect(get_track_strip).toHaveBeenCalledWith('track-1');
         expect(send_panic_to_midi_outputs).toHaveBeenCalledTimes(1);

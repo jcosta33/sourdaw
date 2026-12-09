@@ -23,13 +23,14 @@ type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngin
 type ResetEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: Pick<AudioContext, 'currentTime'> };
 
 const getTrackStrip = vi.fn<AudioEngine['getTrackStrip']>();
+let engine: ResetEngine;
 
 describe('resetMidiState', () => {
     beforeEach(() => {
         vi.mocked(repoReset).mockClear();
         send_native_live_midi_note.mockClear();
         getTrackStrip.mockReset();
-        const engine: ResetEngine = { context: { currentTime: 4.5 }, getTrackStrip };
+        engine = { context: { currentTime: 4.5 }, getTrackStrip };
         injectDependencies(resetMidiState, { audioEngine: engine });
     });
 
@@ -47,8 +48,9 @@ describe('resetMidiState', () => {
             getTrackStrip: (trackId: string) => unknown;
         };
         input.getTrackStrip('track-9');
+        engine.context.currentTime = 6.25;
 
-        expect(input.getCurrentTime()).toBe(4.5);
+        expect(input.getCurrentTime()).toBe(6.25);
         expect(getTrackStrip).toHaveBeenCalledExactlyOnceWith('track-9');
     });
 
