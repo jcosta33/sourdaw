@@ -110,6 +110,7 @@ const midiReplayProducerByActionType: {
     setBacteriaFactoryPatch: producesNothing,
     setCrustFactoryPreset: producesNothing,
     setGlutenFactoryPreset: producesNothing,
+    setGrinderFactoryPreset: producesNothing,
     setProofPatchSelection: producesNothing,
     createBus: producesNothing,
     createFolder: producesNothing,

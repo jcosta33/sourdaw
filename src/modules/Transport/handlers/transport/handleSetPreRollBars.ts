@@ -20,16 +20,30 @@ export const handleSetPreRollBars = createHandler<'setPreRollBars'>({
     },
     // A written change reports nothing, as an unconditional write always has; only a refusal reports a status.
     execute: (alpha) => {
+        if (!isRequestableTransportBars(alpha.payload.bars)) {
+            return { status: 'conflict', reason: transportBarsRefusalReason(alpha.payload.bars) ?? undefined };
+        }
         const result = setPreRollBars(alpha.payload.bars, alpha.payload.expectedBars);
         return result.status === 'written' ? undefined : result;
     },
-    isNoop: (alpha) => getTransportState()?.preRollBars === alpha.payload.bars,
+    isNoop: (alpha) => {
+        const live = getTransportState()?.preRollBars;
+        if (live === undefined) {
+            return false;
+        }
+        // A diverged guard must reach `execute` to be reported as a conflict;
+        // treating it as a no-op would swallow the divergence silently.
+        if (alpha.payload.expectedBars !== undefined && live !== alpha.payload.expectedBars) {
+            return false;
+        }
+        return live === alpha.payload.bars;
+    },
     describe: (alpha, context) => {
         const live = getTransportState()?.preRollBars;
         const { bars } = alpha.payload;
         const label = `Set pre-roll to ${bars} bars`;
-        if (live === undefined) {
-            return { label, inverseAction: null, redoAction: { type: 'setPreRollBars', payload: { bars } } };
+        if (live === undefined || !isRequestableTransportBars(bars)) {
+            return { label, inverseAction: null };
         }
         // Both legs name the bar count they expect, so a later edit conflicts instead of being overwritten.
         const previous = projectBarsThroughPriorBatchActions('preRoll', live, context);

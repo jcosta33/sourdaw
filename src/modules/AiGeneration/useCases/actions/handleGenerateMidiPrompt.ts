@@ -1,4 +1,5 @@
 import { getTrackStoreState, selectClip } from '#/modules/Arrangement/useCases';
+import { isDrumDevice } from '#/modules/AudioEngine/useCases';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 import { getNotesForClip } from '#/modules/MIDI/useCases';
@@ -26,10 +27,6 @@ function isTaskProcessing(taskId: string): boolean {
  */
 const PROMPT_METADATA_PATTERN = /^\[([^\]]*)\]\s*/u;
 const DRUM_KIT_DEVICE_TYPE = 'builtin-drum-kit';
-
-function isDrumKitDeviceType(type: string): boolean {
-    return type === DRUM_KIT_DEVICE_TYPE || type.startsWith('builtin-drum-machine');
-}
 
 function readInstrumentChoice(prompt: string): string | null {
     const metadata = PROMPT_METADATA_PATTERN.exec(prompt)?.[1];
@@ -124,7 +121,7 @@ export async function handleGenerateMidiPrompt(
         // instruments must not mutate anything — least of all silently replace
         // the existing instrument. Ask before touching the project.
         const existingDevices = selectedMidiTrack?.devices ?? [];
-        const hasDrumKitAlready = existingDevices.some((device) => isDrumKitDeviceType(device.type));
+        const hasDrumKitAlready = existingDevices.some((device) => isDrumDevice(device.type));
         if (wantsDrumKit && selectedMidiTrack && existingDevices.length > 0 && !hasDrumKitAlready) {
             const instrumentNames = existingDevices.map((device) => `"${device.name}"`).join(', ');
             updateTask(taskId, {

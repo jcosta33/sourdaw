@@ -1,6 +1,8 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import {
     holdNextNativePreparation,
     installNativePreparationWorker,
@@ -21,6 +23,11 @@ import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 
 import type { ProjectDirectoryHandle } from '../../../../repositories/project/projectDirectory';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 function filePosition(value: number | null | undefined): number {
     if (value === null || value === undefined || !Number.isSafeInteger(value) || value < 0) {
@@ -1342,9 +1349,9 @@ describe('project directory save and cold Recent open', () => {
                     await hold();
                 });
             } else if (boundary === 'unload') {
-                const unload = runtime.plugins.unloadPlugin;
-                vi.spyOn(runtime.plugins, 'unloadPlugin').mockImplementationOnce(async (...args) => {
-                    await unload(...args);
+                const unload = runtime.plugins.unloadPluginsBeforeProjectSwitch;
+                vi.spyOn(runtime.plugins, 'unloadPluginsBeforeProjectSwitch').mockImplementationOnce(async () => {
+                    await unload();
                     await hold();
                 });
             } else {

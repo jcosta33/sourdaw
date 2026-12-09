@@ -1,14 +1,9 @@
 ---
 name: delivery-orchestration
 description: >-
-    Orchestrate a Sourdaw change from claim to cleanup: survey claims and open a
-    lane, brief and dispatch author, repair, and reviewer agents, publish with
-    lane:publish, run review rounds (review:prepare, review.json, review:publish,
-    review:repair, review:confirm), deliver, clean up after delivery, and recover
-    crashed or blocked operations (delivery lock, review publication recovery,
-    blocked Gate, pr:supersede, pr:retire, branch:prune). ALWAYS load when
-    orchestrating any change or running any review or delivery trusted script,
-    even for a single command.
+    Follow Sourdaw's native lane, review, publication, delivery, and cleanup workflow.
+    Load before orchestrating a Sourdaw change or running a review or delivery script,
+    including a single command. Covers trusted primary routes and recovery procedures.
 ---
 
 ## Purpose
@@ -50,19 +45,21 @@ credentials after the check. When the primary check fails, report the blocker.
    existing claim or overlap. Inspect live diffs and trace changed inputs to generated fields.
    Apply root [lane limits and overlap rules](../../../AGENTS.md#delivery).
 2. Open `pnpm lane:open [issue] [slug] --type <type> --model <model>` with the
-   author's actual model. This opens the lane from `origin/main` and stamps author identity.
+   author's actual model. For a host-selected location, add `--path <absolute-checkout-path>`
+   and attach the printed checkout. Omitting the option uses `.agents/worktrees/`. The command
+   opens the lane from `origin/main` and stamps author identity.
    For a dependent lane add `--stack-on <absolute-parent-lane>`.
    If opening prints a guidance warning, read the instructions at the named lane revision before proceeding.
 3. For an issue-bound lane, run `pnpm issue:claim <issue>` from the primary. Verify the claim
    succeeds before assigning work. For an issueless change, the lane and early PR establish the
-   claim. File longer campaigns and handoffs first so each lane can claim against the tracker.
+   claim. Follow root [tracker requirements](../../../AGENTS.md#artifacts) for longer work.
 
 [Claim refusals](references/lane-publication.md#issue-claims) · [Stack procedure](references/lane-publication.md#stack-synchronization)
 
 ### b. Brief and dispatch the author
 
-Apply root [Delegation](../../../AGENTS.md#delegation) and the [author brief](#author-brief).
-The author commits in the lane. The orchestrator publishes.
+Use an owned lane and checkpoint commits as required by root [Worktrees](../../../AGENTS.md#worktrees).
+Use the [author brief](#author-brief) and satisfy the native PR requirements in [step d](#d-publish).
 
 ### c. Before publishing
 
@@ -108,8 +105,13 @@ Apply the pinned Review rules to derive the stances, including the human minimum
 exception. Use the bundle's `risk-plan.json` with the pinned risk-class rules to determine the
 machine floor. The risk-class table is in the merge-base delivery guidance or the reference it names.
 
-Dispatch blind reviewers with the [reviewer brief](#reviewer-brief). Review the whole exact head
-yourself before reading any stance report.
+Apply the pinned [Review](../../../AGENTS.md#review) rules. When required by the governing
+revision, the senior worker reviews the full exact coder diff and records evidence-backed sign-off
+before blind dispatch; a changed head requires fresh applicable sign-off. Record the actual model
+and fresh session evidence for each stance under the governing revision. Review the whole exact
+head before reading any stance report. The worker adjudicates findings and owns rework. The policy
+change itself follows its governing revision. Use the [reviewer brief](#reviewer-brief) and see
+[review records](references/review-records.md).
 
 ### g. Validate findings
 
@@ -137,8 +139,8 @@ when the broader outcome was unobserved.
 
 - Require `SUCCESS` for the whole exact-head `Health gates` workflow, `MERGEABLE` and
   zero unresolved threads, including CodeQL. Use [repair](#k-repair) to clear eligible findings.
-- Confirm the exact head still passes your global review and the round meets the pinned Review
-  policy from [step f](#f-review-round). Keep the compact body within 600 Unicode code points.
+- Confirm the exact head still passes the applicable exact-head review in [step f](#f-review-round)
+  and the round meets the pinned Review policy. Keep the compact body within 600 Unicode code points.
 
 ### j. Publish the review
 
@@ -178,7 +180,7 @@ squash-merges into `main` as the author App.
 
 #### Refusals and retries
 
-[Mergeability and lint-ledger crossings](references/delivery-checks.md#refusals-and-retries) ·
+[Mergeability, lint-ledger crossings and their measurement](references/delivery-checks.md#refusals-and-retries) ·
 [Operation-specific lock recovery](references/repair-and-lock-recovery.md)
 
 ### Recovering a blocked Gate
@@ -221,42 +223,24 @@ it to obtain green. Diagnostic retries never replace the original failure or aut
 
 ### Author brief
 
-- Include the objective, lane, branch, paths, exclusions, dependencies, preservation guarantees,
-  acceptance conditions, integration observable, exact checks, and required product How to test
-  steps. Trace the observables and routes before dispatch under root [Delegation](../../../AGENTS.md#delegation).
-- Give the chosen approach and rejected alternative with its reason. Point to the files and
-  functions to change and the patterns to follow using `path:line`. Leave naming and local
-  structure to the author. Scale detail inversely with tier and use prose rather than pseudo-code.
-- Order the work from a failing reproduction for behavior changes through the fix, callers, and
-  formatting. Name applicable skills, nested guidance, architecture traps and generated artifacts.
-  Give each step an exact check and expected result.
-- If the code contradicts the brief or an observable or route is missing, stop and report.
-  Commit in the lane with a conventional subject and leave pushing to the orchestrator.
-  Return status, changed paths, decisive evidence and blockers.
+Name the owned lane and applicable repository instructions. Commit through the checkpoint route
+and satisfy the [native PR requirements](#d-publish), including product How to test steps where
+required.
 
 ### Repair brief
 
-- Restate the finding in your own words. Give the chosen repair, code to follow and step order.
-- If loosening a validator or check, name the inputs still rejected and the cases that still
-  fail, each with a spec.
-- Use the author brief's stop rule, lane commit and return requirements.
+Publish validated blockers before repair dispatch as required by [step j](#j-publish-the-review).
+After repair, follow [step k](#k-repair), including a fresh review on the new head.
 
 ### Reviewer brief
 
-- Give the printed bundle path, exact head, one failure mode as the stance, and the neutral
-  acceptance and check conditions from the request and governing contract. Include only the
-  most specific matching stance reference from the merge base when one exists.
-- Use the same [pinned sources](#f-review-round). Read `contracts/AGENTS.md`, the selected stance
-  reference and any review instructions it links at `baseSha`, and the proposed changes at
-  `headSha`. Try to break the change. Establish what should make each check fail, and verify
-  through a targeted revert or mutation and its named spec if given exclusive handoff of the
-  clean, committed author lane under the pinned reviewer isolation rules. Never create a worktree
-  or clone or install dependencies. For an unrun probe, return the mutation, spec and limitation.
-- Return the strongest surviving findings with `path`, `line`, `side`, `defect`, `consequence`,
-  `done` and reproduction with observed result, or report clean with probe results. Return
-  reports only to the orchestrator. Discard hedged findings without a concrete break.
-- Choose the model under the pinned Review policy. If the harness cannot choose subagent models,
-  read the merge-base review-records reference for headless reviewer dispatch.
+Give the fixed bundle, exact head, one stance, and neutral conditions from the request and pinned
+contract. Apply root [Review](../../../AGENTS.md#review) for pinned sources, evidence and mutation
+probes. Run probes only under the pinned exclusive-lane rules; an unrun probe must name the mutation,
+check and limitation. Record the actual model and session evidence required by the governing base.
+Return reports only to the orchestrator: the strongest surviving findings with `path`, `line`,
+`side`, `defect`, `consequence`, `done`, and reproduction with observed result, or a clean report
+with probe results.
 
 ## Freeze
 

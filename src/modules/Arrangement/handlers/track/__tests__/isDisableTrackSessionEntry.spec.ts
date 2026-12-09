@@ -40,6 +40,7 @@ describe('isDisableTrackSessionEntry', () => {
 
     it.each<[string, AppAction, AppAction | undefined]>([
         ['an inverse for another track', restoreDisabled('t2', true, false), redo],
+        ['a redo for another track', inverse, restoreDisabled('t2', false, true)],
         ['an inverse expecting a state the action did not leave', restoreDisabled('t1', false, false), redo],
         ['a redo that does not write the action state', inverse, restoreDisabled('t1', false, false)],
         ['a redo that does not start where the inverse ends', inverse, restoreDisabled('t1', true, true)],

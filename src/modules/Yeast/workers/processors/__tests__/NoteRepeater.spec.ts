@@ -80,30 +80,42 @@ describe('NoteRepeater', () => {
         expect(out[0]).toEqual(note_on(0, 60));
     });
 
-    it('generates repeat notes', () => {
+    it('generates a repeat note and its matching note off inside the block', () => {
         const r = new NoteRepeater('t2');
         r.setParam('repeat_count', 3);
+        const original = note_on(0, 60);
         const out: MidiEvent[] = [];
-        r.processMidi([note_on(0, 60)], out, { ...transport, blockStartSamples: 0, blockEndSamples: 10_000 });
-        const note_ons = out.filter((e) => e.kind.type === 'noteOn');
-        expect(note_ons.length).toBeGreaterThanOrEqual(1);
-        const generated = note_ons.find((event) => event.noteInstanceId !== undefined);
-        expect(generated).toEqual(expect.objectContaining({ durationSamples: 3_000 }));
-        expect(
-            out.some((event) => event.kind.type === 'noteOff' && event.noteInstanceId === generated?.noteInstanceId)
-        ).toBe(true);
+        r.processMidi([original], out, { ...transport, blockStartSamples: 0, blockEndSamples: 10_000 });
+
+        expect(out).toMatchObject([
+            original,
+            {
+                ...note_on(6_000, 60, 70),
+                durationSamples: 3_000,
+                noteInstanceId: expect.any(String),
+            },
+            {
+                timeSamples: 9_000,
+                kind: { type: 'noteOff', channel: 0, note: 60 },
+                noteInstanceId: expect.any(String),
+            },
+        ]);
+        expect(out[2]?.noteInstanceId).toBe(out[1]?.noteInstanceId);
     });
 
     it('decay reduces velocity on repeats', () => {
         const r = new NoteRepeater('t3');
         r.setParam('repeat_count', 2);
-        r.setParam('decay', 0.5);
+        r.setParam('decay', 0.8);
         const out: MidiEvent[] = [];
-        r.processMidi([note_on(0, 60, 100)], out, transport);
-        const ons = out.filter((e) => e.kind.type === 'noteOn');
-        if (ons[1]?.kind.type === 'noteOn' && ons[0]?.kind.type === 'noteOn') {
-            expect(ons[1].kind.velocity).toBeLessThan(ons[0].kind.velocity);
-        }
+        r.processMidi([note_on(0, 60, 93)], out, {
+            ...transport,
+            blockStartSamples: 0,
+            blockEndSamples: 20_000,
+        });
+
+        const noteOns = out.filter((event) => event.kind.type === 'noteOn');
+        expect(noteOns).toMatchObject([note_on(0, 60, 93), note_on(6_000, 60, 74), note_on(12_000, 60, 60)]);
     });
 
     it('pitch step transposes repeats', () => {
@@ -111,30 +123,45 @@ describe('NoteRepeater', () => {
         r.setParam('repeat_count', 2);
         r.setParam('pitch_step', 12);
         const out: MidiEvent[] = [];
-        r.processMidi([note_on(0, 60)], out, transport);
-        const ons = out.filter((e) => e.kind.type === 'noteOn');
-        if (ons[1]?.kind.type === 'noteOn') {
-            expect(ons[1].kind.note).toBe(72);
-        }
-        if (ons[2]?.kind.type === 'noteOn') {
-            expect(ons[2].kind.note).toBe(84);
-        }
+        r.processMidi([note_on(0, 60)], out, {
+            ...transport,
+            blockStartSamples: 0,
+            blockEndSamples: 20_000,
+        });
+
+        const noteOns = out.filter((event) => event.kind.type === 'noteOn');
+        expect(noteOns.map((event) => event.kind)).toMatchObject([
+            { type: 'noteOn', note: 60 },
+            { type: 'noteOn', note: 72 },
+            { type: 'noteOn', note: 84 },
+        ]);
     });
 
-    it('clamps repeat count', () => {
+    it('clamps repeat count to at least one repeat', () => {
         const r = new NoteRepeater('t5');
         r.setParam('repeat_count', 0);
         const out: MidiEvent[] = [];
-        r.processMidi([note_on(0, 60)], out, transport);
-        expect(out.filter((e) => e.kind.type === 'noteOn').length).toBeGreaterThanOrEqual(1);
+        r.processMidi([note_on(0, 60)], out, {
+            ...transport,
+            blockStartSamples: 0,
+            blockEndSamples: 20_000,
+        });
+
+        expect(out.filter((event) => event.kind.type === 'noteOn')).toHaveLength(2);
     });
 
     it('reset clears scheduled events', () => {
         const r = new NoteRepeater('t6');
-        r.processMidi([note_on(0, 60)], [], transport);
+        const original = note_on(0, 60);
+        const initialOut: MidiEvent[] = [];
+        r.processMidi([original], initialOut, { ...transport, blockStartSamples: 0, blockEndSamples: 128 });
+        expect(initialOut).toEqual([original]);
+
         r.reset();
+
         const out: MidiEvent[] = [];
-        r.processMidi([], out, transport);
+        r.processMidi([], out, { ...transport, blockStartSamples: 128, blockEndSamples: 24_000 });
+        expect(out).toEqual([]);
     });
 
     it('all setParam values accepted', () => {
@@ -166,25 +193,24 @@ describe('NoteRepeater', () => {
         expect(ons[1]?.kind).toMatchObject({ velocity: 25 });
     });
 
-    it('clamps the pitch-step repeat to the 0–127 MIDI range', () => {
+    it.each([
+        { pitchStep: 40, expectedPitches: [100, 127, 127, 127] },
+        { pitchStep: -40, expectedPitches: [20, 0, 0, 0] },
+    ])('clamps repeats with pitch step $pitchStep to the MIDI range', ({ pitchStep, expectedPitches }) => {
         const r = new NoteRepeater('pitch-clamp');
         r.setParam('repeat_count', 4);
-        r.setParam('pitch_step', 40); // 60 + 4*40 = 220 → clamped to 127
+        r.setParam('pitch_step', pitchStep);
         const out: MidiEvent[] = [];
         r.processMidi([note_on(0, 60)], out, {
             ...transport,
             blockStartSamples: 0,
-            blockEndSamples: 20_000,
+            blockEndSamples: 30_000,
         });
-        const ons = out.filter((e) => e.kind.type === 'noteOn' && e.noteInstanceId !== undefined);
-        for (const on of ons) {
-            expect((on.kind as { note: number }).note).toBeLessThanOrEqual(127);
-            expect((on.kind as { note: number }).note).toBeGreaterThanOrEqual(0);
-        }
-        // the last repeat (60+160) is clamped to 127
-        const last = ons[ons.length - 1];
-        expect(last).toBeDefined();
-        expect((last!.kind as { note: number }).note).toBe(127);
+
+        const echoes = out.filter((event) => event.kind.type === 'noteOn' && event.noteInstanceId !== undefined);
+        expect(echoes.map((event) => event.kind)).toMatchObject(
+            expectedPitches.map((note) => ({ type: 'noteOn', note }))
+        );
     });
 
     it('clamps the repeat count to a maximum of 16', () => {

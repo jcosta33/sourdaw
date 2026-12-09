@@ -9,6 +9,9 @@ await vi.hoisted(async () => {
     });
 });
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -26,7 +29,6 @@ import {
     migrateLegacyAppActionToVersionedCommandEnvelope,
     resetActionReplayAuthority,
     serializeVersionedCommandEnvelope,
-    setActionHistoryMetadataPort,
 } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
@@ -35,22 +37,18 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { type AppAction } from '#/utils/handlerContract';
+import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
-const noActionHistoryMetadataPort = {
-    record: () => [],
-    markReverted: () => ({ status: 'unavailable' as const }),
-    clear: () => undefined,
-};
-
 function readTrack(trackId: string) {
     return trackStore.value?.tracks.find((track) => track.id === trackId);
 }
 
-async function runDisableThroughEnvelope(trackId: string, disabled: boolean, key: string) {
+async function runActionThroughEnvelope(action: AppAction, intent: string, key: string) {
     const baseRevision = captureProjectRevision();
     commandProjectRevisionPort.setProvider(() => baseRevision);
     commandBatchPreflightPort.setProvider(({ targetIds }) => ({
@@ -63,14 +61,14 @@ async function runDisableThroughEnvelope(trackId: string, disabled: boolean, key
         targetFingerprints: Object.fromEntries(targetIds.map((targetId) => [targetId, `present:${targetId}`])),
     }));
     const command = migrateLegacyAppActionToVersionedCommandEnvelope({
-        action: { type: 'disableTrack', payload: { trackId, disabled } },
+        action,
         normalizedProjectRevision: baseRevision,
     });
     const batch = compileVersionedCommandBatchEnvelope({
         baseRevision,
         batchId: `batch-${key}`,
         commands: [serializeVersionedCommandEnvelope(command)],
-        intent: 'Disable a track',
+        intent,
         mode: 'commit',
         projectId: `project-${key}`,
         runId: `run-${key}`,
@@ -86,9 +84,18 @@ async function runDisableThroughEnvelope(trackId: string, disabled: boolean, key
     });
 }
 
+function runDisableThroughEnvelope(trackId: string, disabled: boolean, key: string) {
+    return runActionThroughEnvelope({ type: 'disableTrack', payload: { trackId, disabled } }, 'Disable a track', key);
+}
+
 describe('disableTrack through the versioned envelope route', () => {
     beforeEach(() => {
         Container.clear();
+        // The engine mutes a disabled track's strip, which needs a context to build the strip on.
+        vi.stubGlobal('AudioContext', createMockAudioContext);
+        vi.stubGlobal('AudioWorkletNode', function MockAudioWorkletNode(this: object) {
+            Object.assign(this, createMockAudioNode('audio-worklet'));
+        });
         vi.stubGlobal('navigator', {
             ...navigator,
             locks: {
@@ -105,7 +112,8 @@ describe('disableTrack through the versioned envelope route', () => {
         registerHandlerMap(getArrangementHandlers());
         clearUndoHistory();
         resetActionReplayAuthority();
-        setActionHistoryMetadataPort(noActionHistoryMetadataPort);
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         trackStore.set({
             tracks: [
                 TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
@@ -118,7 +126,6 @@ describe('disableTrack through the versioned envelope route', () => {
     });
 
     afterEach(() => {
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         clearUndoHistory();
@@ -144,5 +151,30 @@ describe('disableTrack through the versioned envelope route', () => {
         expect(result).toMatchObject({ status: 'conflicted' });
         expect(JSON.stringify(result)).toContain('The master track cannot be disabled');
         expect(readTrack('master')?.disabled).toBe(false);
+    });
+
+    it('refuses oversize setTrackNotes that names the live notes and leaves the notes unchanged', async () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
+                TrackDummy.create({ id: 'track-1', notes: 'live' }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+
+        const result = await runActionThroughEnvelope(
+            {
+                type: 'setTrackNotes',
+                payload: { trackId: 'track-1', notes: 'x'.repeat(MAX_TRACK_NOTES_LENGTH + 1), expectedNotes: 'live' },
+            },
+            'Set track notes',
+            'notes-oversize'
+        );
+
+        expect(result).toMatchObject({ status: 'conflicted' });
+        expect(JSON.stringify(result)).toContain(`Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`);
+        expect(readTrack('track-1')?.notes).toBe('live');
     });
 });

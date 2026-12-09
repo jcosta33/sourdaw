@@ -1,6 +1,8 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -146,6 +148,11 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     setTrackMute: vi.fn(),
 }));
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 
@@ -1168,7 +1175,6 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         });
         stopProjectionBridge();
         stopProjectionBridge = () => undefined;
-        agentProjectInspectionPort.setProvider(null);
         productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
         clearHandlerRegistry();
         takeLaneStore.set({ lanes: [] });
@@ -1938,7 +1944,10 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             createGrooveTemplate({ ...template, name: 'Collaborator groove' });
             flushAutomergeStorageWrites();
 
-            const refusal = await executeAppAction({ type: 'extractGroove', payload: { clipId: 'clip-a' } }).then(
+            const refusal = await executeAppAction({
+                type: 'extractGroove',
+                payload: { clipId: 'clip-a', templateId: template.id },
+            }).then(
                 () => null,
                 (error: unknown) => error
             );
@@ -3035,6 +3044,194 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             expect(undoStore.value?.past).toHaveLength(1);
         });
 
+        it('refuses to undo a disableTrack whose disabled flag a later edit reverted, keeping that edit', async () => {
+            expect(
+                await runAsAgent([{ type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: true } }])
+            ).toMatchObject({ status: 'committed' });
+            // A collaborator re-enables the track; that edit is not on this session's undo stack.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) =>
+                    track.id === TRACK_ID ? { ...track, disabled: false } : track
+                ),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                expect((await undo()).headConsumed).toBe(false);
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(trackNamed(TRACK_ID).disabled).toBe(false);
+                expect(undoStore.value?.past).toHaveLength(1);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it('refuses to undo a disable-then-enable toggle batch when a later edit disabled the track, preserving disabled: true', async () => {
+            expect(
+                await runAsAgent([
+                    { type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: true } },
+                    { type: 'disableTrack', payload: { trackId: TRACK_ID, disabled: false } },
+                ])
+            ).toMatchObject({ status: 'committed' });
+            expect(trackNamed(TRACK_ID).disabled).toBe(false);
+
+            // A collaborator disables the track after the toggle batch; that edit is not on this session's undo stack.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) =>
+                    track.id === TRACK_ID ? { ...track, disabled: true } : track
+                ),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                expect((await undo()).headConsumed).toBe(false);
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(trackNamed(TRACK_ID).disabled).toBe(true);
+                expect(undoStore.value?.past).toHaveLength(2);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it('refuses to undo a setTrackNotes whose notes a later edit reverted, keeping that edit', async () => {
+            expect(
+                await runAsAgent([{ type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'New' } }])
+            ).toMatchObject({ status: 'committed' });
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) =>
+                    track.id === TRACK_ID ? { ...track, notes: '' } : track
+                ),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                expect((await undo()).headConsumed).toBe(false);
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(trackNamed(TRACK_ID).notes).toBe('');
+                expect(undoStore.value?.past).toHaveLength(1);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it('refuses grouped undo of a setTrackNotes batch after peer track removal as a clean conflict', async () => {
+            expect(
+                await runAsAgent([
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'first' } },
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'second' } },
+                ])
+            ).toMatchObject({ status: 'committed' });
+
+            // A collaborator removes the track while the batch sits on past.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.filter((track) => track.id !== TRACK_ID),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                expect((await undo()).headConsumed).toBe(false);
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(undoStore.value?.past).toHaveLength(2);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it('refuses grouped redo of a setTrackNotes batch after peer track removal as a clean conflict', async () => {
+            expect(
+                await runAsAgent([
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'first' } },
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'second' } },
+                ])
+            ).toMatchObject({ status: 'committed' });
+            expect((await undo()).headConsumed).toBe(true);
+            expect(undoStore.value?.future).toHaveLength(2);
+
+            // A collaborator removes the track while the batch sits on future.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.filter((track) => track.id !== TRACK_ID),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                await redo();
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(undoStore.value?.future).toHaveLength(2);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
         it.each([
             [
                 'two heights for one track',
@@ -3305,9 +3502,9 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             }
         );
 
-        // The group undo cannot tell the restore snapshot's disabled state apart: a restore at the pre-batch
-        // state makes the disable's guarded inverse a no-op, so the final value reads as original either way.
-        // The snapshot itself is what must carry the state the batch left, so it is read where it is written.
+        // The group undo would fail as a conflict if the restore snapshot still held the pre-batch
+        // state, because the disable's guarded inverse expects the state the batch left. The snapshot
+        // itself is also read where it is written so both disabled and notes are asserted directly.
         it.each([
             [
                 'disableTrack',
@@ -12010,7 +12207,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             } else if (facet === 'cc') {
                 project.midi.ccByClipId['clip-a']![0]!.value = 42;
             } else if (facet === 'bends') {
-                project.midi.pitchBendByClipId['clip-a']![0]!.value = 0.5;
+                project.midi.pitchBendByClipId['clip-a']![0]!.value = 1;
             } else {
                 project.midi.notesByClipId['unrelated-midi']![0]!.velocity = 42;
             }

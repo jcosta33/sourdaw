@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -50,6 +51,10 @@ function batchOf(actions: readonly AppAction[]) {
     }
     return parsed.envelope;
 }
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('describeCommandBatchRecovery', () => {
     afterEach(() => {

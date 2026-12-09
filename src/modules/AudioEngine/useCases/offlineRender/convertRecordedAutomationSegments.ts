@@ -21,7 +21,10 @@
  * the delivered value has stopped, and restating it would spend a queue slot
  * per tick on a value the engine is already holding. The comparison is against
  * what was emitted rather than against the previous segment, so a slow drift
- * still lands as one step once it has crossed the threshold in total.
+ * still lands as one step once it has crossed the threshold in total. The one
+ * exception is a segment marked `restatesSeed`: a compensated stream's
+ * opening value, stated again where the delay ends, which the live writer's
+ * loop span needs because it drops the hold that stated it first (#7610).
  */
 
 import { AUTOMATION_SLEW_EPSILON } from '#/utils/automationSlew';
@@ -43,7 +46,11 @@ export function convertRecordedAutomationSegments(input: ConvertRecordedSegments
     const writes: AudioGraphStepWrite[] = [];
     let lastEmitted: number | null = null;
     for (const segment of segments) {
-        if (lastEmitted !== null && Math.abs(segment.startValue - lastEmitted) <= AUTOMATION_SLEW_EPSILON) {
+        const repeatsLastEmitted =
+            lastEmitted !== null && Math.abs(segment.startValue - lastEmitted) <= AUTOMATION_SLEW_EPSILON;
+        // A restatement is the value a pass hears once the delay has passed,
+        // which the live loop span keeps when it drops the hold before it.
+        if (repeatsLastEmitted && !segment.restatesSeed) {
             continue;
         }
         writes.push({ shape: 'step', value: segment.startValue, time: segment.startFrame / sampleRate });

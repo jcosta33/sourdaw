@@ -16,8 +16,8 @@ function findRefusal(action: SetTrackNotesAction, context: HandlerValidationCont
     if (track === null) {
         return describeMissingTrack(trackId);
     }
-    // Only a fresh write is bounded: a restore puts back notes a saved project already held.
-    if (expectedNotes === undefined && notes.length > MAX_TRACK_NOTES_LENGTH) {
+    // Only a history replay is exempt: an undo puts back notes a saved project already held past the limit.
+    if (context.replaysRecordedHistory !== true && notes.length > MAX_TRACK_NOTES_LENGTH) {
         return `Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`;
     }
     return expectedNotes === undefined || track.notes === expectedNotes
@@ -52,8 +52,10 @@ export const handleSetTrackNotes = createHandler<'setTrackNotes'>({
         // Both legs name the notes they expect, so a later edit conflicts instead of being overwritten.
         const { trackId, notes } = alpha.payload;
         const prev = readPlannedDisplayTrack(trackId, context);
-        // A batch describes every action before executing any, so a missing track is refused here with its reason.
-        if (!prev && context) {
+        // A batch describes every action before executing any, so an unguarded action on a missing track is
+        // refused here with its reason. Guarded replay actions (expectedNotes !== undefined) return a null
+        // inverse so executeAppActionBatch reaches validate and reports a clean conflict when the track was removed.
+        if (!prev && context && alpha.payload.expectedNotes === undefined) {
             throw new Error(describeMissingTrack(trackId));
         }
         const label = 'Set track notes';

@@ -20,6 +20,19 @@ import tseslint from 'typescript-eslint';
 import sourdawPlugin from './scripts/lint/sourdaw.mjs';
 import sourdawCraftPlugin from './scripts/oxlintCraft/plugin.mjs';
 
+const directLocalStorageRestrictions = [
+    {
+        selector: "CallExpression[callee.object.name='localStorage']",
+        message:
+            'Do not use `localStorage` directly; go through a storage adapter in `src/infra/store/storage/` or a repository.',
+    },
+    {
+        selector: "CallExpression[callee.object.object.name='window'][callee.object.property.name='localStorage']",
+        message:
+            'Do not use `localStorage` directly; go through a storage adapter in `src/infra/store/storage/` or a repository.',
+    },
+];
+
 const jsxA11yPlugin = eslintPluginJsxA11yX.configs.recommended.plugins['jsx-a11y-x'];
 const commentsPlugin = eslintPluginComments.recommended.plugins?.['@eslint-community/eslint-comments'];
 if (!commentsPlugin) {
@@ -336,17 +349,7 @@ export default tseslint.config(
         rules: {
             'no-restricted-syntax': [
                 'error',
-                {
-                    selector: "CallExpression[callee.object.name='localStorage']",
-                    message:
-                        'Do not use `localStorage` directly; go through a storage adapter in `src/infra/store/storage/` or a repository.',
-                },
-                {
-                    selector:
-                        "CallExpression[callee.object.object.name='window'][callee.object.property.name='localStorage']",
-                    message:
-                        'Do not use `localStorage` directly; go through a storage adapter in `src/infra/store/storage/` or a repository.',
-                },
+                ...directLocalStorageRestrictions,
                 {
                     selector: "CallExpression[callee.object.name='sessionStorage']",
                     message: 'Do not use `sessionStorage` directly; go through a repository that owns the key.',
@@ -358,6 +361,11 @@ export default tseslint.config(
                 },
             ],
         },
+    },
+    {
+        // This repository owns the creative thread's single sessionStorage key.
+        files: ['src/modules/AiRuntime/repositories/creativeThreadSessionMirror.ts'],
+        rules: { 'no-restricted-syntax': ['error', ...directLocalStorageRestrictions] },
     },
     {
         files: ['**/*.tsx'],

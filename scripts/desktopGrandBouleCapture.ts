@@ -150,6 +150,7 @@ type BlackHoleInputOptions = {
     device: string;
     allowHiddenDefault?: boolean;
     grandBouleAudition?: true;
+    captureLatency?: number;
 };
 
 /** Runs in the packaged app renderer. The caller verifies the OS input before the request. */
@@ -157,6 +158,7 @@ export async function openBlackHoleMedia({
     device,
     allowHiddenDefault = false,
     grandBouleAudition,
+    captureLatency,
 }: BlackHoleInputOptions) {
     const runtimeNavigator: { mediaDevices?: MediaDevices } = navigator;
     const media = runtimeNavigator.mediaDevices;
@@ -199,15 +201,14 @@ export async function openBlackHoleMedia({
         );
     }
     const deviceId = selectDeviceId(await listInputs());
-    const stream = await media.getUserMedia({
-        audio: {
-            deviceId: { exact: deviceId },
-            echoCancellation: { exact: false },
-            noiseSuppression: { exact: false },
-            autoGainControl: { exact: false },
-        },
-        video: false,
-    });
+    const rawAudio = {
+        deviceId: { exact: deviceId },
+        echoCancellation: { exact: false },
+        noiseSuppression: { exact: false },
+        autoGainControl: { exact: false },
+    };
+    const audio = captureLatency === undefined ? rawAudio : { ...rawAudio, latency: { ideal: captureLatency } };
+    const stream = await media.getUserMedia({ audio, video: false });
     try {
         const [track, ...extra] = stream.getAudioTracks();
         const settings = track?.getSettings();
@@ -253,8 +254,16 @@ export function captureBlackHole(page: Pick<Page, 'evaluateHandle'>, allowHidden
     return captureBlackHoleInput(page, { device: BLACKHOLE_INPUT, allowHiddenDefault });
 }
 
-export function captureGrandBouleBlackHole(page: Pick<Page, 'evaluateHandle'>, allowHiddenDefault = false) {
-    return captureBlackHoleInput(page, { device: BLACKHOLE_INPUT, allowHiddenDefault, grandBouleAudition: true });
+export function captureGrandBouleBlackHole(
+    page: Pick<Page, 'evaluateHandle'>,
+    allowHiddenDefault = false,
+    captureLatency?: number
+) {
+    const options: BlackHoleInputOptions = { device: BLACKHOLE_INPUT, allowHiddenDefault, grandBouleAudition: true };
+    if (captureLatency !== undefined) {
+        options.captureLatency = captureLatency;
+    }
+    return captureBlackHoleInput(page, options);
 }
 
 /** Isolated receive-only graph. It never connects to any audible destination. */

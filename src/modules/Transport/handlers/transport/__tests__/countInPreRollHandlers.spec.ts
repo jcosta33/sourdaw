@@ -1,9 +1,28 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { Container } from '#/infra/di/Container';
+import { createEventBus } from '#/infra/events/createEventBus';
+import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    executeAppActionBatch,
+    isAppActionConflictError,
+    undo,
+} from '#/modules/Command/useCases';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 
 import { defaultTransportState } from '../../../models/TransportState';
 import { transportStore } from '../../../stores/transportStore';
+import { getTransportHandlers } from '../../../useCases/getTransportHandlers';
 import { handleSetCountInBars } from '../handleSetCountInBars';
 import { handleSetPreRollBars } from '../handleSetPreRollBars';
 import { handleToggleCountIn } from '../handleToggleCountIn';
@@ -82,13 +101,25 @@ function flagSuite<Action extends AppAction>({ type, handler, make: action, key 
             });
         });
 
-        it('reports a restore whose target state already holds as no-write, and only a guarded restore may reapply', async () => {
+        it('refuses a restore whose expected state changed since, writing nothing', async () => {
             const restore = action({ enabled: false, expectedEnabled: true });
 
-            expect(await handler.execute(restore)).toEqual({ status: 'no-write' });
+            expect(handler.isNoop?.(restore)).toBe(false);
+            expect(await handler.execute(restore)).toEqual({ status: 'conflict' });
             expect(transportStore.value?.[key]).toBe(false);
             expect(handler.canReapplyAfterDivergence?.(restore)).toBe(true);
             expect(handler.canReapplyAfterDivergence?.(action({ enabled: true }))).toBe(false);
+        });
+
+        it('reports an unguarded or matching target state as no-write and noop', async () => {
+            const unguarded = action({ enabled: false });
+            const matching = action({ enabled: false, expectedEnabled: false });
+
+            expect(handler.isNoop?.(unguarded)).toBe(true);
+            expect(await handler.execute(unguarded)).toEqual({ status: 'no-write' });
+            expect(handler.isNoop?.(matching)).toBe(true);
+            expect(await handler.execute(matching)).toEqual({ status: 'no-write' });
+            expect(transportStore.value?.[key]).toBe(false);
         });
 
         it('applies a restore whose expected state still holds', async () => {
@@ -176,10 +207,28 @@ function barsSuite<Action extends AppAction>({ type, handler, make: action, key,
         it('refuses a restore whose expected bars changed since, writing nothing', async () => {
             const restore = action(initial, 4);
 
+            expect(handler.isNoop?.(restore)).toBe(false);
             expect(await handler.execute(restore)).toEqual({ status: 'conflict' });
             expect(transportStore.value?.[key]).toBe(initial);
             expect(handler.canReapplyAfterDivergence?.(restore)).toBe(true);
             expect(handler.canReapplyAfterDivergence?.(action(4))).toBe(false);
+        });
+
+        it('reports matching unguarded or expected bars as noop', () => {
+            expect(handler.isNoop?.(action(initial))).toBe(true);
+            expect(handler.isNoop?.(action(initial, initial))).toBe(true);
+        });
+
+        it.each([20, 2.5, 0])('omits inverse and redo actions when describing %s bars', (bars) => {
+            const invalid = action(bars);
+            const described = handler.describe(invalid, batchOf([invalid], 0)) as {
+                label: string;
+                inverseAction: unknown;
+                redoAction?: unknown;
+            };
+
+            expect(described.inverseAction).toBeNull();
+            expect(described.redoAction).toBeUndefined();
         });
 
         it('applies a restore whose expected bars still hold', async () => {
@@ -213,4 +262,140 @@ barsSuite({
     make: (bars, expectedBars) => ({ type: 'setPreRollBars', payload: { bars, expectedBars } }),
     key: 'preRollBars',
     initial: 2,
+});
+
+describe('count-in and pre-roll undo divergence through Command dispatch', () => {
+    beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        clearHandlerRegistry();
+        registerHandlerMap(getTransportHandlers());
+        setNotificationEventBus(
+            createEventBus<{
+                'ui.notify': NotifyPayload;
+                'ui.confirm': ConfirmPayload;
+                'ui.prompt': PromptPayload;
+            }>()
+        );
+        clearUndoHistory();
+        transportStore.set(defaultTransportState);
+    });
+
+    afterEach(() => {
+        clearUndoHistory();
+        clearHandlerRegistry();
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        transportStore.set(defaultTransportState);
+    });
+
+    it.each([
+        {
+            type: 'setCountInBars' as const,
+            key: 'countInBars' as const,
+            initial: 1,
+            forward: { type: 'setCountInBars', payload: { bars: 4 } } satisfies AppAction,
+            companionKey: 'preRollBars' as const,
+            companion: { type: 'setPreRollBars', payload: { bars: 6 } } satisfies AppAction,
+        },
+        {
+            type: 'setPreRollBars' as const,
+            key: 'preRollBars' as const,
+            initial: 2,
+            forward: { type: 'setPreRollBars', payload: { bars: 4 } } satisfies AppAction,
+            companionKey: 'countInBars' as const,
+            companion: { type: 'setCountInBars', payload: { bars: 6 } } satisfies AppAction,
+        },
+    ])(
+        '$type conflicts on single and grouped undo when a peer restored the initial bar count',
+        async ({ key, initial, forward, companionKey, companion }) => {
+            await executeAppAction(forward);
+            expect(transportStore.value?.[key]).toBe(4);
+
+            transportStore.set({ ...transportStore.value!, [key]: initial });
+            expect(await undo()).toEqual({ headConsumed: false });
+            expect(transportStore.value?.[key]).toBe(initial);
+            expect(undoStore.value?.past).toHaveLength(1);
+
+            clearUndoHistory();
+            transportStore.set(defaultTransportState);
+
+            expect(
+                await executeAppActionBatch([companion, forward], { groupId: 'grouped-transport-bars' })
+            ).toMatchObject({ status: 'committed' });
+            expect(transportStore.value?.[key]).toBe(4);
+            expect(transportStore.value?.[companionKey]).toBe(6);
+
+            // Peer sets the bar count back to `initial` (which matches the inverse target,
+            // while diverging from expectedBars: 4). Index 0 of grouped undo must conflict
+            // rather than skipping as a no-op and undoing companion at index 1.
+            transportStore.set({ ...transportStore.value!, [key]: initial });
+            expect(await undo()).toEqual({ headConsumed: false });
+            expect(transportStore.value?.[key]).toBe(initial);
+            expect(transportStore.value?.[companionKey]).toBe(6);
+            expect(undoStore.value?.past).toHaveLength(2);
+        }
+    );
+
+    it.each([
+        {
+            type: 'toggleCountIn' as const,
+            key: 'countInEnabled' as const,
+            forward: { type: 'toggleCountIn', payload: { enabled: true } } satisfies AppAction,
+            companionKey: 'preRollEnabled' as const,
+            companion: { type: 'togglePreRoll', payload: { enabled: true } } satisfies AppAction,
+        },
+        {
+            type: 'togglePreRoll' as const,
+            key: 'preRollEnabled' as const,
+            forward: { type: 'togglePreRoll', payload: { enabled: true } } satisfies AppAction,
+            companionKey: 'countInEnabled' as const,
+            companion: { type: 'toggleCountIn', payload: { enabled: true } } satisfies AppAction,
+        },
+    ])(
+        '$type conflicts on single and grouped undo when a peer flipped the flag back',
+        async ({ key, forward, companionKey, companion }) => {
+            await executeAppAction(forward);
+            expect(transportStore.value?.[key]).toBe(true);
+
+            transportStore.set({ ...transportStore.value!, [key]: false });
+            expect(await undo()).toEqual({ headConsumed: false });
+            expect(transportStore.value?.[key]).toBe(false);
+            expect(undoStore.value?.past).toHaveLength(1);
+
+            clearUndoHistory();
+            transportStore.set(defaultTransportState);
+
+            expect(
+                await executeAppActionBatch([companion, forward], { groupId: 'grouped-transport-toggles' })
+            ).toMatchObject({ status: 'committed' });
+            expect(transportStore.value?.[key]).toBe(true);
+            expect(transportStore.value?.[companionKey]).toBe(true);
+
+            transportStore.set({ ...transportStore.value!, [key]: false });
+            expect(await undo()).toEqual({ headConsumed: false });
+            expect(transportStore.value?.[key]).toBe(false);
+            expect(transportStore.value?.[companionKey]).toBe(true);
+            expect(undoStore.value?.past).toHaveLength(2);
+        }
+    );
+
+    it.each([
+        { type: 'setCountInBars' as const, key: 'countInBars' as const, bars: 20 },
+        { type: 'setCountInBars' as const, key: 'countInBars' as const, bars: 2.5 },
+        { type: 'setCountInBars' as const, key: 'countInBars' as const, bars: 0 },
+        { type: 'setPreRollBars' as const, key: 'preRollBars' as const, bars: 20 },
+        { type: 'setPreRollBars' as const, key: 'preRollBars' as const, bars: 2.5 },
+        { type: 'setPreRollBars' as const, key: 'preRollBars' as const, bars: 0 },
+    ])(
+        '$type refuses non-requestable $bars bars in direct dispatch without writing or recording undo',
+        async ({ type, key, bars }) => {
+            transportStore.set({ ...defaultTransportState, countInBars: 3, preRollBars: 3 });
+
+            await expect(executeAppAction({ type, payload: { bars } })).rejects.toSatisfy(isAppActionConflictError);
+            expect(transportStore.value?.[key]).toBe(3);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+    );
 });

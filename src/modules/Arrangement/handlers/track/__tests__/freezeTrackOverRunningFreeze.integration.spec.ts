@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { logger } from '#/infra/logger/appLogger';
@@ -50,6 +51,10 @@ import { FREEZE_REFUSED_WHILE_RECORDING_MESSAGE } from '../../../useCases/freeze
 import { type renderTrackOffline } from '../../../useCases/freezeBounce/renderOffline';
 import { settledBeforeFreeze } from '../../../useCases/freezeBounce/settledBeforeFreeze';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 const render = vi.hoisted(() => vi.fn<typeof renderTrackOffline>());
 vi.mock('../../../useCases/freezeBounce/renderOffline', () => ({ renderTrackOffline: render }));

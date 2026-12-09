@@ -148,7 +148,12 @@ export type LiveAutomationWriterTarget = {
  * arm, because the seam arrives on an animation frame and re-reading the stores
  * there would put a projection on the tick that has to send writes.
  */
-type AutomationSpan = Readonly<{ startSeconds: number; endSeconds: number; clipsAtEnd: boolean }>;
+type AutomationSpan = Readonly<{
+    startSeconds: number;
+    endSeconds: number;
+    clipsAtEnd: boolean;
+    wrapsOverhang: boolean;
+}>;
 type StripValues = Readonly<{ multiplier: number; gain: number; muted: boolean; soloGated: boolean }>;
 type InputProjection = Readonly<{
     revision: number;

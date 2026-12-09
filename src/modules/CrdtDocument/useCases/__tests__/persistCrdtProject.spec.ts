@@ -1,6 +1,7 @@
-import { free, getHeads, getMissingDeps, init, loadIncremental } from '@automerge/automerge';
+import { free, from, getHeads, getMissingDeps, init, loadIncremental, save } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { createHmrPersistentState } from '#/utils/HMR/createHmrPersistentState';
 
 import { type DocumentBundle } from '../../models/CrdtDocumentTypes';
@@ -69,6 +70,10 @@ vi.mock('../../repositories/crdtPersistence/helpers', () => ({
 vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/infra/store/storage/createAutomergeStorage')>()),
     flushAutomergeStorageWrites: vi.fn(),
+}));
+// Every case loads a fresh module graph, which holds no shared spec fill; the stamp is not what this spec observes.
+vi.mock('../sessionUndoWitnessStampPort', () => ({
+    sessionUndoWitnessStampPort: { stamp: vi.fn(), setProvider: vi.fn() },
 }));
 
 vi.stubGlobal(
@@ -423,7 +428,8 @@ describe('persistCrdtProject', () => {
         await saving;
     });
 
-    it('exports the full external file baseline because its incoming heads are not yet durable', async () => {
+    it('exports the full external file baseline under a fresh replacement epoch because its incoming heads are not yet durable', async () => {
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         const projectId = '00000000-0000-4000-8000-000000000001';
         automergeRepository.createProject('external');
         automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
@@ -433,16 +439,16 @@ describe('persistCrdtProject', () => {
         const expectedHeads = automergeRepository.getHeads('root');
         const prepared = await prepareExternalProjectDocument(encodeSdawFile(automergeRepository.saveAll()), projectId);
         automergeRepository.reset();
-        const commit = prepared.commit(() => true);
+        const commit = prepared.commit({ isQuietAtSwitch: () => true });
         (await persistence.waitForTransaction('readonly', 1)).complete();
-        expect(await commit).toBe(true);
+        expect(await commit).toMatchObject({ status: 'replaced' });
         const saving = persistCrdtProject();
         const transaction = await persistence.waitForTransaction('readwrite', 1);
-        const chunk = transaction.writes.find((write) => write.kind === 'add');
-        if (!chunk) {
-            throw new Error('Expected the imported baseline to be exported');
+        const rootWrite = transaction.writes.find((write) => write.kind === 'put' && write.key === 'root');
+        if (!rootWrite) {
+            throw new Error('Expected the imported baseline to be exported as a full replacement snapshot');
         }
-        const standalone = loadIncremental(init<Record<string, unknown>>(), chunk.value);
+        const standalone = loadIncremental(init<Record<string, unknown>>(), rootWrite.value);
         try {
             expect(getMissingDeps(standalone, [])).toEqual([]);
             expect(getHeads(standalone)).toEqual(expectedHeads);
@@ -844,6 +850,80 @@ describe('persistCrdtProject', () => {
 
         expect(persistence.getTransactions('readwrite')).toHaveLength(3);
         expect(getPersistedDocumentKeys(persistence)).toEqual(['root']);
+    });
+
+    it('discards an autosave awaiting IndexedDB authority when loading another project', async () => {
+        const outgoingId = '00000000-0000-4000-8000-000000000001';
+        const incomingId = '00000000-0000-4000-8000-000000000002';
+        automergeRepository.createProject('Outgoing');
+        automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+            doc.projectMeta = { projectId: outgoingId };
+        });
+        const initialSave = compactProject();
+        (await persistence.waitForTransaction('readwrite', 1)).complete();
+        await initialSave;
+
+        // A declined load leaves the live project in place with an uncached persistence authority.
+        await expect(loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
+        automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+            doc.outgoingEdit = true;
+        });
+
+        // Another renderer published a different project on a non-main lineage. A superseded
+        // autosave must settle without treating that authority as a conflict with its live root.
+        const incomingRoot = from({ projectMeta: { projectId: incomingId }, incomingTrackName: 'Original' });
+        const incomingBytes = save(incomingRoot);
+        free(incomingRoot);
+        const publication = saveAllToIdb(new Map([['root', incomingBytes]]), {
+            nextEpoch: crypto.randomUUID(),
+            nextRootLineage: 'feature',
+        });
+        (await persistence.waitForTransaction('readwrite', 2)).complete();
+        await expect(publication).resolves.toMatchObject({ status: 'committed' });
+        const publishedRecords = new Map(persistence.records);
+
+        const outgoingSave = persistCrdtProject();
+        const outgoingRead = await persistence.waitForTransaction('readonly', 1);
+        expect(outgoingRead.isSettled()).toBe(false);
+        const projectLoad = loadCrdtProject();
+        outgoingRead.complete();
+
+        const outcome = await settleOperationCapturingWrites({
+            firstWriteOccurrence: 3,
+            operation: outgoingSave,
+            persistence,
+        });
+        expect(outcome).toEqual({ error: null, writes: [] });
+        await expect(projectLoad).resolves.toBe(true);
+        expect(persistence.getTransactions('readwrite')).toHaveLength(2);
+        expect(persistence.records).toEqual(publishedRecords);
+        expect(automergeRepository.getDoc('root')).toMatchObject({
+            projectMeta: { projectId: incomingId },
+            incomingTrackName: 'Original',
+        });
+
+        automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+            doc.incomingTrackName = 'Renamed after switch';
+        });
+        const incomingSave = persistCrdtProject();
+        const incomingTransaction = await Promise.race([persistence.waitForTransaction('readwrite', 3), incomingSave]);
+        if (!incomingTransaction) {
+            throw new Error('Expected the incoming project autosave to write');
+        }
+        incomingTransaction.complete();
+        await incomingSave;
+
+        const reopenedBundle = await readCurrentBundle(persistence);
+        if (!reopenedBundle) {
+            throw new Error('Expected the saved incoming project');
+        }
+        automergeRepository.reset();
+        await expect(automergeRepository.loadAll({ bundle: reopenedBundle })).resolves.toBe(true);
+        expect(automergeRepository.getDoc('root')).toMatchObject({
+            projectMeta: { projectId: incomingId },
+            incomingTrackName: 'Renamed after switch',
+        });
+        expect(automergeRepository.getDoc('root')).not.toHaveProperty('outgoingEdit');
     });
 
     it('does not let an old-generation incremental completion overwrite a new project', async () => {

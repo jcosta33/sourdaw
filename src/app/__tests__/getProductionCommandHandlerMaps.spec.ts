@@ -6,6 +6,7 @@ import { clearHandlerRegistry, undoStore } from '#/modules/Command/stores';
 import { getExecutableCommandRegistrations, registerProductionCommandHandlers } from '#/modules/Command/useCases';
 import { getCrustHandlers } from '#/modules/Crust/useCases';
 import { getGlutenHandlers } from '#/modules/Gluten/useCases';
+import { getGrinderHandlers } from '#/modules/Grinder/useCases';
 import { getLevainHandlers } from '#/modules/Levain/useCases';
 import { getProofHandlers } from '#/modules/Proof/useCases';
 import { getToasterHandlers } from '#/modules/Toaster/useCases';
@@ -112,6 +113,9 @@ describe('getProductionCommandHandlerMaps', () => {
         expect(allHandlers.filter(({ actionType }) => actionType === 'setGlutenFactoryPreset')).toEqual([
             { actionType: 'setGlutenFactoryPreset', handler: getGlutenHandlers().setGlutenFactoryPreset },
         ]);
+        expect(allHandlers.filter(({ actionType }) => actionType === 'setGrinderFactoryPreset')).toEqual([
+            { actionType: 'setGrinderFactoryPreset', handler: getGrinderHandlers().setGrinderFactoryPreset },
+        ]);
         expect(allHandlers.filter(({ actionType }) => actionType === 'setProofPatchSelection')).toEqual([
             { actionType: 'setProofPatchSelection', handler: getProofHandlers().setProofPatchSelection },
         ]);
@@ -155,6 +159,7 @@ describe('getProductionCommandHandlerMaps', () => {
         expect(registrations.map(({ actionType }) => actionType)).not.toContain('setToasterMasterGain');
         expect(registrations.map(({ actionType }) => actionType)).not.toContain('setCrustFactoryPreset');
         expect(registrations.map(({ actionType }) => actionType)).not.toContain('setGlutenFactoryPreset');
+        expect(registrations.map(({ actionType }) => actionType)).not.toContain('setGrinderFactoryPreset');
         expect(registrations.map(({ actionType }) => actionType)).not.toContain('setLevainIdentity');
         expect(registrations.every((registration) => typeof registration.handler.execute === 'function')).toBe(true);
         expect(

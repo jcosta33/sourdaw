@@ -34,6 +34,10 @@ export type ElectronRuntimeContract = {
     targets: ElectronReleaseTarget[];
 };
 
+export const MACOS_MINIMUM_SYSTEM_VERSION = '13.0';
+export const MACOS_ELECTRON_FRAMEWORK_VERSION_PATH = 'Contents/Frameworks/Electron Framework.framework/Versions/A';
+export const MACOS_ELECTRON_FFMPEG_PATH = `${MACOS_ELECTRON_FRAMEWORK_VERSION_PATH}/Libraries/libffmpeg.dylib`;
+
 export const ELECTRON_RUNTIME_CONTRACT: ElectronRuntimeContract = {
     schemaVersion: 1,
     package: 'electron',

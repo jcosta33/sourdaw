@@ -8,6 +8,7 @@ export { captureProjectRootIdentity } from './captureProjectRootIdentity';
 export { captureProjectRevision } from './captureProjectRevision';
 export { captureRootDocumentHeads } from './captureRootDocumentHeads';
 export { captureDurableDocumentWitness } from './captureDurableDocumentWitness';
+export { durableDocumentMatchesLiveIgnoringSaveWrites } from './durableDocumentMatchesLiveIgnoringSaveWrites';
 export { projectRevisionMatchesLiveIgnoringCommandCheckpoint } from './projectRevisionMatchesLiveIgnoringCommandCheckpoint';
 export { projectRevisionMatchesLiveIgnoringSaveWrites } from './projectRevisionMatchesLiveIgnoringSaveWrites';
 export { settlePendingProjectWritesAndCaptureRevision } from './settlePendingProjectWritesAndCaptureRevision';

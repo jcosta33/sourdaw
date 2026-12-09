@@ -419,12 +419,35 @@ describe('readsAsLevelClause', () => {
     });
 
     it("reads a level word a section name holds as the level's own", () => {
-        const project = { ...contextWithoutPlaces, sections: [buildUp] };
+        const drop = { id: 'section-drop', name: 'Drop', startBeat: 32, endBeat: 48 };
+        const project = { ...contextWithoutPlaces, sections: [buildUp, drop] };
 
         expect(reads('turn Drums up 2 dB', 'setTrackGain', project)).toBe(true);
+        expect(reads('drop Drums by 3 dB', 'setTrackGain', project)).toBe(true);
+        expect(reads('turn Drums down 2 dB over Drop', 'setTrackGain', project)).toBe(false);
     });
 
     it('refuses the words a head opening on its range holds, which are no level words', () => {
         expect(reads('In Chorus Two lift Drums by 1.5 dB', 'automateParameterRange')).toBe(false);
+    });
+
+    it('keeps non-range closing and preposition phrases clear alongside multi-word places while refusing "at <section>"', () => {
+        const kickIn = { id: 'section-kick-in', name: 'Kick-In', startBeat: 16, endBeat: 32 };
+        const waitForIt = { id: 'marker-wait-for-it', name: 'Wait For It', beat: 24 };
+        const project = {
+            ...contextWithoutMixTrack,
+            sections: [buildUp, kickIn, finale],
+            markers: [waitForIt],
+        };
+
+        expect(reads('lower Drums by 3 dB in the mix', 'setTrackGain', project)).toBe(true);
+        expect(reads('turn the volume for Drums down 3 dB', 'setTrackGain', project)).toBe(true);
+        expect(reads('set Drums volume to 75% at the finale', 'setTrackGain', project)).toBe(false);
+    });
+
+    it('keeps pre-verb softeners clear on non-dB level clauses while refusing post-figure restriction tails', () => {
+        expect(reads('just set Drums volume to 75%', 'setTrackGain')).toBe(true);
+        expect(reads('simply set Drums volume to 75%', 'setTrackGain')).toBe(true);
+        expect(reads('set Drums volume to 75% only for now', 'setTrackGain')).toBe(false);
     });
 });

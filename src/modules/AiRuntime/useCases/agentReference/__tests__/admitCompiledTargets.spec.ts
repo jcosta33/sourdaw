@@ -304,6 +304,14 @@ describe('a compiled pick reads the request less the other instructions that nam
             ).toEqual(UNAUTHORIZED);
         });
 
+        it('refuses the pad for "set Keys volume to 75% and mute the pads"', () => {
+            expect(
+                admitPick('set Keys volume to 75% and mute the pads', 'set Keys volume to 75%', (instruction) =>
+                    pickTerms(padFragment, ['track-synth-pad'], instruction, padMix)
+                )
+            ).toEqual(UNAUTHORIZED);
+        });
+
         it('refuses the choir for "set Keys volume to 75% and mute the choir", a fragment no role states', () => {
             const choirMix = createProjectContext([keys, createTrack('track-warm-choir', 'Warm Choir')]);
             const choirFragment: CompiledSelectorTerms = {

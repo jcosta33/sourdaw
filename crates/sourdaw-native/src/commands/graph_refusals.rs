@@ -26,10 +26,10 @@ use daw_engine::timeline::{
 
 use super::graph::{
     BACTERIA_MOD_SOURCE_COUNT, BACTERIA_MOD_TARGET_COUNT, GRAND_BOULE_PREVIEW_LIVE_ONLY,
-    MAX_BACTERIA_MOD_ASSIGNMENTS, MAX_BATCH_COMMANDS, MAX_IMMEDIATE_DEVICE_PARAMETERS,
-    MAX_IMMEDIATE_DEVICE_PARAMETERS_PER_BATCH, MAX_MIDI_CONTROLLER, MAX_MIDI_CONTROLLER_VALUE,
-    MAX_MIDI_VELOCITY, MAX_OFFLINE_RENDER_FRAMES, OFFLINE_RENDER_HEAD_PAST_CEILING,
-    OFFLINE_RENDER_SAMPLE_RATES,
+    MAX_BACTERIA_MOD_ASSIGNMENTS, MAX_BATCH_COMMANDS, MAX_GRINDER_PRESET_PARAMETERS,
+    MAX_IMMEDIATE_DEVICE_PARAMETERS, MAX_IMMEDIATE_DEVICE_PARAMETERS_PER_BATCH,
+    MAX_MIDI_CONTROLLER, MAX_MIDI_CONTROLLER_VALUE, MAX_MIDI_VELOCITY, MAX_OFFLINE_RENDER_FRAMES,
+    OFFLINE_RENDER_HEAD_PAST_CEILING, OFFLINE_RENDER_SAMPLE_RATES,
 };
 use super::offline_plugins::OfflineRenderError;
 
@@ -221,6 +221,10 @@ pub(crate) enum GraphRefusal {
     PreviewLiveOnly,
     PreviewNoteOutOfRange,
     PreviewVelocityOutOfRange,
+    InputMonitorLiveOnly,
+    InputMonitorNeedsCarriedTrack {
+        track_id: String,
+    },
 
     NamAdmission(NamAdmissionError),
     NamPayloadLimit,
@@ -355,6 +359,13 @@ pub(crate) enum GraphRefusal {
     },
     GrinderModelUnknownDevice,
     GrinderModelTargetMismatch,
+    GrinderPresetParameterCeiling {
+        parameters: usize,
+    },
+    GrinderPresetUnknownParameter {
+        parameter_id: String,
+    },
+    GrinderPresetInvalidDefaults,
     HostedParametersElsewhere {
         device_id: String,
     },
@@ -401,6 +412,18 @@ pub(crate) enum GraphRefusal {
         key: String,
     },
     NoTransientShaperParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockEqParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockFilterParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockGainParameter {
         device_id: String,
         key: String,
     },
@@ -456,6 +479,23 @@ pub(crate) enum GraphRefusal {
     ClipGainNegative,
     FadeInBeforeStart,
     FadeOutAfterEnd,
+    ClipWindowFrameInvalid {
+        field: &'static str,
+        value: f64,
+    },
+    ClipWindowEmpty {
+        from_frame: u64,
+        to_frame: u64,
+    },
+    ClipWindowPastParent {
+        to_frame: u64,
+        parent_length: u64,
+    },
+    ClipWindowSampleRate {
+        window_rate: f64,
+        engine_rate: f32,
+    },
+    ClipWindowWithEnvelope,
 
     PcmNotWholeFrames {
         pcm_len: usize,
@@ -608,6 +648,10 @@ impl fmt::Display for GraphRefusal {
                 f.write_str("Grand Boule preview target generation is stale")
             }
             Self::PreviewLiveOnly => f.write_str(GRAND_BOULE_PREVIEW_LIVE_ONLY),
+            Self::InputMonitorLiveOnly => f.write_str("Track input monitoring needs a live audio device"),
+            Self::InputMonitorNeedsCarriedTrack { track_id } => {
+                write!(f, "Track '{track_id}' needs a carried native rack to monitor input")
+            }
             Self::PreviewNoteOutOfRange => {
                 f.write_str("Grand Boule preview note must be in A0 through C8")
             }
@@ -779,6 +823,17 @@ impl fmt::Display for GraphRefusal {
             Self::GrinderModelTargetMismatch => {
                 f.write_str("set-grinder-model: target is not the requested Grinder")
             }
+            Self::GrinderPresetParameterCeiling { parameters } => write!(
+                f,
+                "set-grinder-model: preset carries {parameters} parameters, past the ceiling of {MAX_GRINDER_PRESET_PARAMETERS}"
+            ),
+            Self::GrinderPresetUnknownParameter { parameter_id } => write!(
+                f,
+                "set-grinder-model: unknown Grinder preset parameter '{parameter_id}'"
+            ),
+            Self::GrinderPresetInvalidDefaults => {
+                f.write_str("set-grinder-model: preset default resets must name unique supported parameters")
+            }
             Self::HostedParametersElsewhere { device_id } => write!(
                 f,
                 "set-device-parameters: device '{device_id}' is an externally hosted plugin, \
@@ -846,6 +901,15 @@ impl fmt::Display for GraphRefusal {
                 f,
                 "device '{device_id}' has no Transient Shaper parameter '{key}'"
             ),
+            Self::NoStockEqParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock EQ parameter '{key}'")
+            }
+            Self::NoStockFilterParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock Filter parameter '{key}'")
+            }
+            Self::NoStockGainParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock Gain parameter '{key}'")
+            }
             Self::KneadUnmapped { device_id, key } => write!(
                 f,
                 "device '{device_id}' carries parameter '{key}', which knead does not map"
@@ -934,6 +998,37 @@ impl fmt::Display for GraphRefusal {
             Self::FadeOutAfterEnd => {
                 f.write_str("schedule-clip: fadeOut begins after the clip ends")
             }
+            Self::ClipWindowFrameInvalid { field, value } => write!(
+                f,
+                "schedule-clip: window {field} {value} refused — a window frame must be a whole, \
+                 non-negative engine frame"
+            ),
+            Self::ClipWindowEmpty {
+                from_frame,
+                to_frame,
+            } => write!(
+                f,
+                "schedule-clip: window [{from_frame}, {to_frame}) holds no frame"
+            ),
+            Self::ClipWindowPastParent {
+                to_frame,
+                parent_length,
+            } => write!(
+                f,
+                "schedule-clip: window ends at frame {to_frame}, past its parent clip's \
+                 {parent_length} frames"
+            ),
+            Self::ClipWindowSampleRate {
+                window_rate,
+                engine_rate,
+            } => write!(
+                f,
+                "schedule-clip: window frames counted at {window_rate} Hz cannot be placed on an \
+                 engine running at {engine_rate} Hz"
+            ),
+            Self::ClipWindowWithEnvelope => f.write_str(
+                "schedule-clip: a windowed clip carries a gain envelope the native wire cannot play",
+            ),
 
             Self::PcmNotWholeFrames { pcm_len, channels } => write!(
                 f,

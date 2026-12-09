@@ -24,6 +24,11 @@
 //! and the release reads it before taking that lock, so a clone let go between
 //! the refusal and the debt is seen by the debt itself.
 //!
+//! A pass refused for command-ring room (the room it reserved spent before its
+//! pushes, or a reservation the callback did not drain for in time) owes a
+//! wake due at once: room frees as the callback drains, with no release to
+//! count, and the next pass reserves again before it pushes.
+//!
 //! A release only wakes what it is owed: an editor snapshot dropping clones
 //! never re-runs a pass that another instance's call or a held lease refused,
 //! so no release that a pass itself causes can keep a refused instance spinning.
@@ -116,6 +121,18 @@ pub(crate) fn owe_reattach(holds: impl IntoIterator<Item = AttachHold>, since: R
             mark_due(&mut state);
         }
     }
+}
+
+/// Owe a re-attach to command-ring room, which is due at once.
+///
+/// The room an attach found missing frees as the callback drains, and that
+/// drain is no release anything here can count, so the debt is paid by the
+/// next pass: it provisions the room again before it pushes. A callback that
+/// stopped draining fails that provision within its bound, and a stream the
+/// watchdog has declared silent takes no pass at all (`dormant_reattach`), so
+/// the debt cannot turn into a pass that spins.
+pub(crate) fn owe_reattach_now() {
+    mark_due(&mut wake_state());
 }
 
 /// Owe a re-attach to the dormant runtime a call was still inside, once it is

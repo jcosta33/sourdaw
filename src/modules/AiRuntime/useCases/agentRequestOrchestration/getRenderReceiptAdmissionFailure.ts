@@ -103,6 +103,7 @@ const renderReceiptGateByActionType: GateLookup = {
     setBacteriaFactoryPatch: notRenderReceiptGated,
     setCrustFactoryPreset: notRenderReceiptGated,
     setGlutenFactoryPreset: notRenderReceiptGated,
+    setGrinderFactoryPreset: notRenderReceiptGated,
     setProofPatchSelection: notRenderReceiptGated,
     createBus: notRenderReceiptGated,
     createFolder: notRenderReceiptGated,

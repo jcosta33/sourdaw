@@ -107,6 +107,7 @@ export const plannedOwnerProjectorByActionType: {
     setBacteriaFactoryPatch: projectCapturedPatchUnsupported,
     setCrustFactoryPreset: projectCapturedPatchUnsupported,
     setGlutenFactoryPreset: projectCapturedPatchUnsupported,
+    setGrinderFactoryPreset: projectCapturedPatchUnsupported,
     setProofPatchSelection: projectCapturedPatchUnsupported,
     createBus: projectMaterializedTrack,
     createFolder: projectEveryOwner,

@@ -3,6 +3,7 @@ import { type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -49,6 +50,10 @@ import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers
 import { useTrackMuteToggle } from '../../hooks/useTrackMuteToggle';
 import { useTracks } from '../../hooks/useTracks';
 import { TrackHeader } from '../TrackHeader';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const engine = vi.hoisted(() => ({ mute: vi.fn(), gain: vi.fn(), soloGate: vi.fn() }));
 // Keep the action, handler, storage, projection, and notification bus real; cut audio hardware and unrelated header editors.

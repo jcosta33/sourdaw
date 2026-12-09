@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     runWithAutomergeStorageTransaction,
@@ -31,6 +32,10 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { DeviceParameterControl } from '../DeviceParameterControl';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 // Command, Arrangement, Automerge and history stay real. This is the engine's
 // shared Web Audio/native parameter boundary; no live graph exists in Vitest.
 const engineWrites: { trackId: string; deviceId: string; paramId: string; value: number }[] = [];
@@ -48,7 +53,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     rearmCommittedTrackInputMonitoring: vi.fn(),
 
     startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
     mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
     projectsToDifferentNativeBank: vi.fn(() => false),

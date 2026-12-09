@@ -1288,14 +1288,14 @@ const TREE_REPORT_MAX_BYTES: usize = 1024;
 /// Test builds only: a tree supervisor whose environment names this dies of
 /// `SIGKILL` right after spawning its helper, before it reports the start —
 /// the death a plugin can cause by killing its parent.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 const TEST_TREE_SUPERVISOR_DIES_AFTER_SPAWN_ENV: &str =
     "SOURDAW_TEST_TREE_SUPERVISOR_DIES_AFTER_SPAWN";
 
 /// Test builds only: a tree supervisor whose environment names this dies of
 /// `SIGKILL` when the application releases it, before its own end path —
 /// the death a plugin or the OOM killer can cause inside the release grace.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 const TEST_TREE_SUPERVISOR_DIES_ON_RELEASE_ENV: &str =
     "SOURDAW_TEST_TREE_SUPERVISOR_DIES_ON_RELEASE";
 

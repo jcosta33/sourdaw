@@ -134,6 +134,7 @@ const controllerRestoresByActionType: {
     setBacteriaFactoryPatch: noControllerRestores,
     setCrustFactoryPreset: noControllerRestores,
     setGlutenFactoryPreset: noControllerRestores,
+    setGrinderFactoryPreset: noControllerRestores,
     setProofPatchSelection: noControllerRestores,
     createBus: noControllerRestores,
     createFolder: noControllerRestores,
