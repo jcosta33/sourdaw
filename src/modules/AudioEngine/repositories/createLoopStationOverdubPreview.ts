@@ -7,6 +7,7 @@ import {
     overdubControl,
     overdubPosition,
 } from '../models/LoopStationOverdubPages';
+import { readRecordingPublication, RECORDING_RING_CONTROL_INTS } from '../models/RecordingRingProtocol';
 
 import type { OverdubCaptureRing, OverdubPreviewInit, OverdubPreviewReply } from '../models/LoopStationOverdubPages';
 
@@ -34,6 +35,7 @@ type PreviewBranch = {
 export function createLoopStationOverdubPreview(input: PreviewInput) {
     const { context, onFailure } = input;
     let branch: PreviewBranch | undefined;
+    let captureControl: Int32Array | undefined;
     let disposed = false;
     let compensation: number | undefined;
     let quantum = 0;
@@ -42,6 +44,7 @@ export function createLoopStationOverdubPreview(input: PreviewInput) {
     let previewUnavailable = false;
 
     function prepare(capture: OverdubCaptureRing): Promise<void> {
+        captureControl = new Int32Array(capture.sab, 0, RECORDING_RING_CONTROL_INTS);
         compensation = Math.round((input.playbackDelay + (capture.inputLatencySeconds ?? 0)) * context.sampleRate);
         if (!Number.isSafeInteger(compensation) || compensation < 0) {
             fallback('Live overdub did not receive a valid audio latency.');
@@ -81,13 +84,18 @@ export function createLoopStationOverdubPreview(input: PreviewInput) {
 
     function fallback(reason: string): void {
         previewUnavailable = true;
+        // The terminal recorder owns failures from the shared producer.
+        const captureFailed = captureControl && readRecordingPublication(captureControl).status === 'protocol-error';
         retireBranch();
-        onFailure(reason);
+        if (!captureFailed) {
+            onFailure(reason);
+        }
     }
 
     function retireBranch(): void {
         const current = branch;
         branch = undefined;
+        captureControl = undefined;
         clearTimeout(deadline);
         readiness.resolve();
         if (!current) {
