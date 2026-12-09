@@ -328,10 +328,12 @@ describe('projectChannelBend', () => {
                 replayedAtLoopRestart,
             ])
         ).toEqual([
+            [24_000, 0, 1024, 2, undefined],
             [24_000, 0.5, 2048, 12, undefined],
             [48_000, 1, 4096, 7, true],
             [48_000, 2, 1024, 2, undefined],
             [60_000, 2.5, 2048, 12, undefined],
+            [72_000, 2, 1024, 2, undefined],
             [72_000, 2.5, 2048, 12, undefined],
         ]);
     });
