@@ -52,8 +52,8 @@ function observeFullSizePcmAllocations() {
             return result;
         },
     };
-    globalThis.Float32Array = new Proxy(Float32Array, typedArrayObserver);
-    globalThis.Uint8Array = new Proxy(Uint8Array, typedArrayObserver);
+    globalThis.Float32Array = new Proxy<Float32ArrayConstructor>(Float32Array, typedArrayObserver);
+    globalThis.Uint8Array = new Proxy<Uint8ArrayConstructor>(Uint8Array, typedArrayObserver);
     globalThis.ArrayBuffer = new Proxy(ArrayBuffer, {
         construct(target, args, newTarget) {
             const result: ArrayBuffer = Reflect.construct(target, args, newTarget);
