@@ -84,10 +84,8 @@ describe('CLAP auxiliary return history', () => {
                 createTrack({ id: 'return', name: 'Return', kind: 'bus' }),
                 createTrack({ id: 'return-b', name: 'Return B', kind: 'bus' }),
                 createTrack({ id: 'third', name: 'Third Bus', kind: 'bus' }),
-                createTrack({
-                    id: 'other-keys',
-                    kind: 'midi',
-                    withoutDefaultDevice: true,
+                {
+                    ...createTrack({ id: 'other-keys', name: 'Other Keys', kind: 'midi', withoutDefaultDevice: true }),
                     devices: [
                         {
                             id: 'other-instrument',
@@ -99,7 +97,7 @@ describe('CLAP auxiliary return history', () => {
                             externalInstanceId: 'loaded-b',
                         },
                     ],
-                }),
+                },
             ],
             selectedTrackId: null,
             ghostClips: [],
