@@ -230,7 +230,9 @@ describe('IOSection', () => {
             fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
             fireEvent.click(await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A (1 channel)' }));
             expect(listClapAuxOutputs).toHaveBeenNthCalledWith(2, 'loaded');
-            if (changed === 'project generation') act(() => resetClapAuxReturnWitnesses());
+            if (changed === 'project generation') {
+                act(() => resetClapAuxReturnWitnesses());
+            }
             const result =
                 changed === 'layout witness'
                     ? { ...live, outputs: [{ ...live.outputs[0], layoutWitness: '58' }] }
