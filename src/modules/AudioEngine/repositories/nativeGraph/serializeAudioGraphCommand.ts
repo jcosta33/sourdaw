@@ -635,8 +635,13 @@ function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeGraph
                 source: { deviceId, instanceId, layoutWitness, portId },
             };
         }
-        case 'disconnect-clap-aux-return':
-            return { ...command };
+        case 'disconnect-clap-aux-return': {
+            const { kind, busId, engineIncarnation } = command;
+            if (busId === undefined) {
+                return { kind };
+            }
+            return { kind, busId, engineIncarnation };
+        }
         case 'set-track-output':
             return { kind: 'set-track-output', trackId: command.trackId, target: { ...command.target } };
         case 'add-send':

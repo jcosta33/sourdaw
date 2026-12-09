@@ -25,11 +25,11 @@ export function readNativeClapAuxReturnStatus(
 }
 
 export function setNativeClapAuxReturnStatus(busId: string, status: NativeClapAuxReturnStatus | undefined): void {
-    const revised = { ...nativeClapAuxReturnStatusStore.value };
+    const current = nativeClapAuxReturnStatusStore.value;
     if (status) {
-        nativeClapAuxReturnStatusStore.set({ ...revised, [busId]: status });
-    } else {
-        delete revised[busId];
-        nativeClapAuxReturnStatusStore.set(revised);
+        nativeClapAuxReturnStatusStore.set({ ...current, [busId]: status });
+        return;
     }
+    const remaining = Object.entries(current ?? {}).filter(([id]) => id !== busId);
+    nativeClapAuxReturnStatusStore.set(Object.fromEntries(remaining));
 }

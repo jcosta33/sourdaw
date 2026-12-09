@@ -38,8 +38,7 @@ function projectEdit(routes: RoutesByBusId, { route, expectedRoute }: ReturnPayl
     ) {
         return { reason: 'The selected CLAP auxiliary return changed.' };
     }
-    const next = { ...routes };
-    delete next[busId];
+    const next = Object.fromEntries(Object.entries(routes).filter(([id]) => id !== busId));
     if (route) {
         const reason = describeClapAuxReturnPairRefusal(route, getClapAuxReturns(next));
         if (reason) {

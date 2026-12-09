@@ -1057,19 +1057,19 @@ describe('startNativeLiveGraphSession', () => {
 
             const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
             await fenceRead.promise;
-            if (pendingFence === 'the sibling fence') {
-                expect(nativeClapAuxReturnStatusStore.value?.return?.active).toBe(true);
-            }
+            const firstWasAdmitted = nativeClapAuxReturnStatusStore.value?.return?.active ?? false;
+            expect(firstWasAdmitted).toBe(pendingFence === 'the sibling fence');
+
             restoreClapAuxReturnFromProject(second);
-            pendingPosition.resolve(
-                pendingFence === 'its own fence'
-                    ? firstReady
-                    : {
-                          ...parked,
-                          batchesApplied: 7,
-                          clapAuxReturnReadiness: { return: 'ready', 'return-b': 'ready' },
-                      }
-            );
+            let resumed: EngineTransportPosition = firstReady;
+            if (pendingFence === 'the sibling fence') {
+                resumed = {
+                    ...parked,
+                    batchesApplied: 7,
+                    clapAuxReturnReadiness: { return: 'ready', 'return-b': 'ready' },
+                };
+            }
+            pendingPosition.resolve(resumed);
 
             await expect(start).resolves.toMatchObject({ outcome: 'started' });
             const commands = appliedBatches().flatMap((batch) => batch.commands);
@@ -1083,11 +1083,7 @@ describe('startNativeLiveGraphSession', () => {
             const roll = commands.findIndex((command) => command.kind === 'set-transport' && command.playing);
             expect(disconnect).toBeGreaterThan(-1);
             expect(secondConnect).toBeGreaterThan(-1);
-            if (pendingFence === 'its own fence') {
-                expect(secondConnect).toBeGreaterThan(disconnect);
-            } else {
-                expect(disconnect).toBeGreaterThan(secondConnect);
-            }
+            expect(disconnect < secondConnect).toBe(pendingFence === 'its own fence');
             expect(roll).toBeGreaterThan(Math.max(disconnect, secondConnect));
             expect(nativeClapAuxReturnStatusStore.value).toEqual({
                 'return-b': expect.objectContaining({ route: second, active: true }),

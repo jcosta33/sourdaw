@@ -7,10 +7,16 @@ import { sidechainStore } from '../../stores/sidechainStore';
 
 import { getClapAuxReturn } from './getClapAuxReturn';
 
+function remainingClapAuxReturns(busId: string, projected?: ClapAuxReturn[]): ClapAuxReturn[] {
+    if (projected) {
+        return projected;
+    }
+    const replaced = getClapAuxReturn(busId, { replaceMissingSingleton: true });
+    return getClapAuxReturns().filter((other) => other.busId !== replaced?.busId);
+}
+
 export function describeClapAuxReturnEndpointRefusal(route: ClapAuxReturn, routes?: ClapAuxReturn[]): string | null {
-    const replaced = routes ? null : getClapAuxReturn(route.busId, { replaceMissingSingleton: true });
-    const remaining = routes ?? getClapAuxReturns().filter((other) => other.busId !== replaced?.busId);
-    const pairRefusal = describeClapAuxReturnPairRefusal(route, remaining);
+    const pairRefusal = describeClapAuxReturnPairRefusal(route, remainingClapAuxReturns(route.busId, routes));
     if (pairRefusal) {
         return pairRefusal;
     }
