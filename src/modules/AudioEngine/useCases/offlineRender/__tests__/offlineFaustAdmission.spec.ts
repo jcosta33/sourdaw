@@ -70,6 +70,26 @@ describe('offline Faust note admission', () => {
         plan.dispose();
     });
 
+    it('refuses a concurrent render while the first caller owns waiting for the plan', async () => {
+        const { node, plan, strike, startRendering, close, render, buffer } = fixture();
+        plan.schedule(strike);
+
+        const first = render();
+        const second = render();
+
+        await expect(second).rejects.toThrow('Faust offline context was already claimed for rendering');
+        expect(startRendering).not.toHaveBeenCalled();
+        expect(close).not.toHaveBeenCalled();
+        expect(node.port.postMessage).toHaveBeenCalledTimes(1);
+        node.port.receive({ type: 'ready' });
+
+        await expect(first).resolves.toBe(buffer);
+        await expect(render()).rejects.toThrow('Faust offline context was already claimed for rendering');
+        expect(startRendering).toHaveBeenCalledTimes(1);
+        expect(close).not.toHaveBeenCalled();
+        plan.dispose();
+    });
+
     it.each([
         {
             reason: 'refusal',
@@ -108,6 +128,7 @@ describe('offline Faust note admission', () => {
         const result = expect(render()).rejects.toThrow(error);
         await trigger(instance);
         await result;
+        await expect(render()).rejects.toThrow('Faust offline context was already claimed for rendering');
         node.port.receive({ type: 'ready' });
         await Promise.resolve();
 

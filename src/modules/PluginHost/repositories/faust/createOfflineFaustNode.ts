@@ -5,31 +5,14 @@ import {
     SoundfileReader,
 } from '@grame/faustwasm';
 
-import {
-    OFFLINE_FAUST_REGISTRAR,
-    OFFLINE_FAUST_REGISTER,
-    OFFLINE_FAUST_RUNTIME,
-    type RegisterOfflineFaust,
-} from '#/infra/audioWorklet/offlineFaustMessages';
+import { OFFLINE_FAUST_REGISTER, type RegisterOfflineFaust } from '#/infra/audioWorklet/offlineFaustMessages';
 import { markOfflineFaustNoteTarget } from '#/infra/audioWorklet/offlineFaustNoteTargets';
 import { requestWorkletReady } from '#/infra/audioWorklet/requestWorkletReady';
 
-import processorUrl from '../worklets/offlineFaustProcessor.ts?worker&url';
+import { createOfflineFaustRegistrar } from '../../engine/createOfflineFaustRegistrar';
 
-const runtimeModules = new WeakMap<OfflineAudioContext, Promise<void>>();
 const processorNames = new WeakMap<OfflineAudioContext, WeakMap<FaustPolyDspGenerator, Promise<string>>>();
 let nextProcessorId = 0;
-
-function ensureOfflineFaustRuntime(context: OfflineAudioContext): Promise<void> {
-    const existing = runtimeModules.get(context);
-    if (existing) {
-        return existing;
-    }
-    const loading = loadOfflineFaustRuntime(context);
-    runtimeModules.set(context, loading);
-    void loading.catch(() => runtimeModules.delete(context));
-    return loading;
-}
 
 async function addWorkletScript(context: OfflineAudioContext, source: string): Promise<void> {
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
@@ -40,29 +23,8 @@ async function addWorkletScript(context: OfflineAudioContext, source: string): P
     }
 }
 
-async function loadOfflineFaustRuntime(context: OfflineAudioContext): Promise<void> {
-    // Serving Faust as an ordinary Vite module injects its browser client for
-    // variable imports. The worklet needs the pinned ESM without that client.
-    const { default: moduleSource } = await import('@grame/faustwasm/dist/esm/index.js?raw');
-    const vendor = URL.createObjectURL(new Blob([moduleSource], { type: 'text/javascript' }));
-    const registrar = new URL(processorUrl, location.href).href;
-    try {
-        await addWorkletScript(
-            context,
-            `
-            import { FaustPolyDspGenerator } from ${JSON.stringify(vendor)};
-            import ${JSON.stringify(registrar)};
-            Object.defineProperty(globalThis, ${JSON.stringify(OFFLINE_FAUST_RUNTIME)}, { value: FaustPolyDspGenerator });
-        `
-        );
-    } finally {
-        URL.revokeObjectURL(vendor);
-    }
-}
-
 async function registerOfflineFaust(context: OfflineAudioContext, request: RegisterOfflineFaust): Promise<string> {
-    await ensureOfflineFaustRuntime(context);
-    const registrar = new AudioWorkletNode(context, OFFLINE_FAUST_REGISTRAR, { numberOfInputs: 0 });
+    const registrar = await createOfflineFaustRegistrar(context);
     try {
         await requestWorkletReady(registrar, request, `Faust offline registration (${request.dspName})`);
     } finally {

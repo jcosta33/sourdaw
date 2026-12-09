@@ -1,5 +1,7 @@
 import { offlineFaustNotePlans } from './offlineFaustNotePlans';
 
+const claimedContexts = new WeakSet<OfflineAudioContext>();
+
 type NoteAdmissionCancel = {
     isCancelled: () => boolean;
     createCancelError: () => Error;
@@ -8,11 +10,17 @@ type NoteAdmissionCancel = {
 export function prepareOfflineFaustNotes(
     ctx: OfflineAudioContext,
     cancelSource: NoteAdmissionCancel
-): Promise<void> | undefined {
+): Promise<void> | 'already-claimed' | undefined {
+    if (claimedContexts.has(ctx)) {
+        return 'already-claimed';
+    }
     const plans = offlineFaustNotePlans.get(ctx);
     if (plans === undefined || plans.size === 0) {
         return undefined;
     }
+    // OfflineAudioContext is single-use. Keep this seal even if admission
+    // fails, since some nodes may already have accepted the plan.
+    claimedContexts.add(ctx);
     offlineFaustNotePlans.delete(ctx);
     return admit(plans);
 

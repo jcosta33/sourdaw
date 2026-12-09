@@ -4,7 +4,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { type FaustModule } from '../../models/FaustEngineTypes';
 
-import { createOfflineFaustNode } from '../../engine/createOfflineFaustNode';
+import { createOfflineFaustNode } from '../../repositories/faust/createOfflineFaustNode';
 import { faustEngineState } from './faustEngineState';
 import { getFaustErrorMessage } from './getFaustErrorMessage';
 

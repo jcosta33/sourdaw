@@ -156,6 +156,9 @@ export function renderInSegments(input: RenderInSegmentsInput): Promise<AudioBuf
     if (!prepared) {
         return renderPreparedContext(input);
     }
+    if (prepared === 'already-claimed') {
+        return Promise.reject(createExportError('Faust offline context was already claimed for rendering'));
+    }
     return prepared.then(
         () => renderPreparedContext(input),
         (error: unknown) => {
