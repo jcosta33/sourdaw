@@ -62,24 +62,25 @@ describe('freeze staleness on adjustment reach reorder', () => {
         setTracks(tracks);
         const hash = digestFreezePrintInput(input());
         setTracks(
-            tracks.map((track) =>
-                track.id === targetId
-                    ? {
-                          ...track,
-                          freezeState: {
-                              status: 'frozen',
-                              sourceContentHash: hash,
-                              renderSettings: {
-                                  sampleRate: 44_100,
-                                  bitDepth: 32,
-                                  channelCount: 2,
-                                  tailLengthSeconds: 0,
-                                  bakeVersion: FREEZE_BAKE_VERSION,
-                              },
-                          },
-                      }
-                    : track
-            )
+            tracks.map((track) => {
+                if (track.id !== targetId) {
+                    return track;
+                }
+                return {
+                    ...track,
+                    freezeState: {
+                        status: 'frozen',
+                        sourceContentHash: hash,
+                        renderSettings: {
+                            sampleRate: 44_100,
+                            bitDepth: 32,
+                            channelCount: 2,
+                            tailLengthSeconds: 0,
+                            bakeVersion: FREEZE_BAKE_VERSION,
+                        },
+                    },
+                };
+            })
         );
         stop = initStalenessDetection();
     }
