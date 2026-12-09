@@ -2,7 +2,8 @@ import { getAudioContext } from '#/modules/AudioEngine/useCases';
 import { prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases';
 import { bytesToBase64 } from '#/utils/base64';
 
-import { projectDirectory, type ProjectPcmDurabilitySource } from '../../repositories/project/projectDirectory';
+import { type ProjectPcmDurabilitySource } from '../../repositories/project/prepareRegularProjectPcm';
+import { projectDirectory } from '../../repositories/project/projectDirectory';
 import {
     projectDirectoryBinding,
     type ProjectDirectoryBinding,

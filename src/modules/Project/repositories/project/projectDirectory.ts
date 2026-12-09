@@ -1,3 +1,8 @@
+import {
+    prepareRegularProjectPcm,
+    ProjectPcmDestinationError,
+    type ProjectPcmDurabilitySource,
+} from './prepareRegularProjectPcm';
 import { projectOriginalMedia, type ProjectMediaFile } from './projectOriginalMedia';
 import { readProjectPcmChannel, type ProjectFileSnapshot } from './readProjectPcmChannel';
 import { type ProjectPcmDirectory, writeProjectPcmChannel } from './writeProjectPcmChannel';
@@ -48,17 +53,7 @@ type ReopenedPcm = {
     durabilitySources: Map<string, ProjectPcmDurabilitySource>;
 };
 
-export type ProjectPcmDurabilitySource = {
-    readChannel: (
-        channel: number,
-        isCurrent: () => boolean,
-        write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
-    ) => Promise<void>;
-};
-
 type CreateAudioBuffer = (channels: number, length: number, sampleRate: number) => AudioBuffer;
-
-class ProjectPcmDestinationError extends Error {}
 
 type WriteProjectDirectoryInput = {
     directory: ProjectDirectoryHandle;
@@ -416,64 +411,6 @@ async function verifySavedPcm(
     }
 }
 
-async function readRegularPcm(
-    directory: ProjectDirectoryHandle,
-    entry: ProjectPcmBuffer,
-    checkCurrent: () => void,
-    createBuffer: CreateAudioBuffer
-): Promise<AudioBuffer> {
-    const byteLength = pcmChannelLength(entry);
-
-    let buffer: AudioBuffer | undefined;
-    for (const [index, channel] of entry.channels.entries()) {
-        const file = await openStoredFile(directory, channel, checkCurrent);
-        await readProjectPcmChannel(file, channel, checkCurrent, (frames, startFrame) => {
-            try {
-                buffer ??= createBuffer(
-                    entry.channels.length,
-                    byteLength / Float32Array.BYTES_PER_ELEMENT,
-                    entry.sampleRate
-                );
-                buffer.copyToChannel(frames, index, startFrame);
-            } catch (error) {
-                throw new ProjectPcmDestinationError('Could not prepare a resident project PCM buffer', {
-                    cause: error,
-                });
-            }
-        });
-    }
-    if (!buffer) {
-        throw new Error(`Project directory PCM has no samples: ${entry.bufferId}`);
-    }
-    return buffer;
-}
-
-function createPcmDurabilitySource(
-    directory: ProjectDirectoryHandle,
-    entry: ProjectPcmBuffer
-): ProjectPcmDurabilitySource {
-    return {
-        async readChannel(index, isCurrent, write) {
-            const channel = entry.channels[index];
-            if (!channel) {
-                throw new Error(`Project PCM channel is unavailable: ${entry.bufferId}`);
-            }
-            function checkCurrent(): void {
-                if (!isCurrent()) {
-                    throw new Error('Project PCM durability was superseded');
-                }
-            }
-            checkCurrent();
-            const file = await openStoredFile(directory, channel, checkCurrent);
-            checkCurrent();
-            // The sink must stage these bytes provisionally until this full-channel
-            // digest succeeds. The reader holds its shared window turn across writes.
-            await readProjectPcmChannel(file, channel, checkCurrent, undefined, write);
-            checkCurrent();
-        },
-    };
-}
-
 /** Read and verify the committed generation, falling back to the previous valid manifest. */
 async function readDirectoryGeneration<Pcm>(
     directory: ProjectDirectoryHandle,
@@ -558,8 +495,15 @@ async function readProjectDirectoryForReopen(
             const durabilitySources: ReopenedPcm['durabilitySources'] = new Map();
             for (const entry of entries) {
                 if (entry.freezeProjectId === undefined) {
-                    decoded.set(entry.bufferId, await readRegularPcm(directory, entry, checkCurrent, createBuffer));
-                    durabilitySources.set(entry.bufferId, createPcmDurabilitySource(directory, entry));
+                    const { buffer, durabilitySource } = await prepareRegularProjectPcm(
+                        entry,
+                        pcmChannelLength(entry),
+                        checkCurrent,
+                        createBuffer,
+                        (channel, current) => openStoredFile(directory, channel, current)
+                    );
+                    decoded.set(entry.bufferId, buffer);
+                    durabilitySources.set(entry.bufferId, durabilitySource);
                 } else {
                     const pcm = await readStoredPcm(directory, entry, checkCurrent);
                     frozen.set(entry.bufferId, { ...pcm, freezeProjectId: entry.freezeProjectId });
