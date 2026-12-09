@@ -41,7 +41,7 @@ const GROOVE_PROCESSOR_ID = 'groove-proc-1';
 const USER_TEMPLATE_ID = 'user-pocket-1';
 
 function expandGrooveRow(): void {
-    fireEvent.click(screen.getByRole('button', { name: 'Rack', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Inspect Groove' }));
 }
 

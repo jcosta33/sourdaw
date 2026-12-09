@@ -337,7 +337,7 @@ describe('YeastPanel', () => {
 
         render(<YeastPanel />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Rack', exact: true }));
+        fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
         const chain = within(screen.getByRole('list', { name: 'Processor chain' }));
         expect(chain.getByRole('button', { name: 'Inspect Lead arp lane' })).toBeVisible();
         expect(chain.getByRole('button', { name: 'Inspect Harmony latch lane' })).toBeVisible();
@@ -362,7 +362,7 @@ describe('YeastPanel', () => {
         beforeEach(() => {
             storeMock.yeastState = structuredClone(rackState);
             render(<YeastPanel />);
-            fireEvent.click(screen.getByRole('button', { name: 'Rack', exact: true }));
+            fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
         });
 
         it.each(['Move Arpeggiator down', 'Move Note Filter up'])('commits the new order with %s', async (name) => {
@@ -421,10 +421,10 @@ describe('YeastPanel', () => {
         };
 
         render(<YeastPanel />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rack', exact: true }));
+        fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
         const chain = within(screen.getByRole('list', { name: 'Processor chain' }));
         fireEvent.click(chain.getByRole('button', { name: 'Inspect Phrase arp' }));
-        const mode = chain.getByRole('combobox', { name: 'Mode', exact: true });
+        const mode = chain.getByRole('combobox', { name: /^Mode$/ });
         expect(mode).toHaveValue('2');
         expect(chain.getByRole('button', { name: 'Inspect Pitch shift' })).toHaveAttribute('aria-expanded', 'false');
 
@@ -479,7 +479,7 @@ describe('YeastPanel', () => {
         };
 
         render(<YeastPanel />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rack', exact: true }));
+        fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Inspect Groove' }));
         const templateSelect = screen.getByRole('combobox', { name: 'Groove template' });
         expect(templateSelect).toHaveValue('pocket-1');
@@ -510,7 +510,7 @@ describe('YeastPanel', () => {
         });
 
         render(<YeastPanel />);
-        fireEvent.click(screen.getByRole('button', { name: 'Rack', exact: true }));
+        fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Inspect Groove' }));
         fireEvent.change(screen.getByRole('combobox', { name: 'Groove extraction subdivision' }), {
             target: { value: '1/32' },
