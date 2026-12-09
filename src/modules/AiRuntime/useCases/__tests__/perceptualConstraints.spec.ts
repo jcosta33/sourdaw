@@ -4901,6 +4901,17 @@ describe('recording the unmeasured members a list names on their own objects', (
             [LOUDER],
             [unread("don't make the vocal louder & the drums punchier", unmeasured('punchier'))],
         ],
+        // a member naming a track with no determiner is still a member
+        [
+            "don't make the vocal louder or Verb Bus punchier",
+            [LOUDER],
+            [unread("don't make the vocal louder or Verb Bus punchier", unmeasured('punchier'))],
+        ],
+        [
+            "don't make Verb Bus punchier or the vocal louder",
+            [measured('loudness-not-raised-v1', "don't make Verb Bus punchier or the vocal louder", onTracks('vocal'))],
+            [unread("don't make Verb Bus punchier or the vocal louder", unmeasured('punchier'))],
+        ],
         [
             "I don't want the vocal louder, the bass boomier, or the keys thinner",
             [measured('loudness-not-raised-v1', "don't want the vocal louder", onTracks('vocal'))],

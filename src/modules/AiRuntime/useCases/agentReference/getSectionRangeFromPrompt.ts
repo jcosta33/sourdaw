@@ -1,4 +1,5 @@
 import { blankQuotedLabels } from './blankQuotedLabels';
+import { FROM_BEAT_RANGE } from './groundingStrategies/fromBeatRangePattern';
 
 type SectionRange = {
     endBeat: number;
@@ -10,11 +11,7 @@ type SectionRange = {
 /** The one "from beat N to beat M" range a section request states outside quoted labels, or null. */
 export function getSectionRangeFromPrompt(promptText: string): SectionRange | null {
     const withoutQuotedLabels = blankQuotedLabels(promptText);
-    const matches = [
-        ...withoutQuotedLabels.matchAll(
-            /\bfrom\s+beat\s+([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s+(?:to|through)\s+beat\s+([+-]?(?:\d+(?:\.\d+)?|\.\d+))\b/giu
-        ),
-    ];
+    const matches = [...withoutQuotedLabels.matchAll(new RegExp(FROM_BEAT_RANGE, 'giu'))];
     const match = matches.at(0);
     if (!match || matches.length !== 1) {
         return null;

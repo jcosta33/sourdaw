@@ -33,10 +33,21 @@ function findSentenceEnd(prompt: string, clauses: PromptClauses, index: number):
     return end;
 }
 
+function givesInstruction(clause: PromptClauses[number], catalog: GroundingCatalog): boolean {
+    return resolveClauseActionIntent(clause.masked, catalog) !== null;
+}
+
+/** Whether the clause continues the one before it as a list that clause introduces ("by 3 dB:\nKeys, Vocals"). */
+function continuesIntroducedList(previous: PromptClauses[number] | undefined): boolean {
+    return previous !== undefined && previous.masked.trimEnd().endsWith(':');
+}
+
 /**
  * The clauses that open a sentence on a track name and a comma and state no instruction. Such a lead
  * belongs to the instructions that follow it in its sentence, never to those of another sentence. An
  * exclamation or question mark ends a sentence as a period does, though the clause splitter keeps it.
+ * A line listing tracks after the instruction it continues ("Turn down these tracks by 3 dB:\nKeys,
+ * Vocals") owns no instruction in its sentence, so it is no lead.
  */
 export function findSentenceLeads(
     prompt: string,
@@ -52,9 +63,14 @@ export function findSentenceLeads(
         if (!opensSentence || next === undefined || !COMMA_ONLY.test(prompt.slice(clause.end, next.start))) {
             return [];
         }
-        if (resolveClauseActionIntent(clause.masked, catalog) !== null || !namesTrack(clause.text)) {
+        if (continuesIntroducedList(previous) || givesInstruction(clause, catalog) || !namesTrack(clause.text)) {
             return [];
         }
-        return [{ start: clause.start, end: clause.end, sentenceEnd: findSentenceEnd(prompt, clauses, index) }];
+        const sentenceEnd = findSentenceEnd(prompt, clauses, index);
+        const later = clauses.slice(index + 1).filter((laterClause) => laterClause.start <= sentenceEnd);
+        if (!later.some((laterClause) => givesInstruction(laterClause, catalog))) {
+            return [];
+        }
+        return [{ start: clause.start, end: clause.end, sentenceEnd }];
     });
 }

@@ -121,6 +121,21 @@ describe('resolveClauseActionIntent', () => {
         expect(resolveClauseActionIntent(clause, catalog, 'removeSection')).toBeNull();
     });
 
+    // A leading range reads every beat form the section range reader reads, and a range inside a
+    // subordinate clause's object reports nothing.
+    it.each([
+        'from beat .5 to beat 8 remove the section chorus',
+        'after i add a section from beat 16 to beat 32 remove the section chorus',
+    ])('reads the expected removal after the lead-in of "%s"', (clause) => {
+        expect(resolveClauseActionIntent(clause, catalog, 'removeSection')).toMatchObject({
+            actionType: 'removeSection',
+        });
+    });
+
+    it('reads no command of another type after a lead-in', () => {
+        expect(resolveClauseActionIntent('after i add a track set keys to -6 dB', catalog, 'removeSection')).toBeNull();
+    });
+
     it('resolves no referenced level phrase when the clause states no figure the action can read', () => {
         const overflowingFigure = `1${'0'.repeat(400)}`;
 

@@ -3609,6 +3609,75 @@ describe('a leading clause naming a track without an instruction ties to the nex
         expect(result.rejections).toEqual([{ index: 2, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
     });
 
+    // A list line continuing the instruction before it names that instruction's tracks; it opens no
+    // sentence of its own, so it is no lead.
+    it.each([
+        'Turn down these tracks by 3 dB:\nKeys, Vocals',
+        'Turn down these tracks by 3 dB:\n- Keys, Vocals',
+        'Turn down these tracks by 3 dB\n- Keys, Vocals',
+    ])('grounds both list members of "%s"', (prompt) => {
+        const result = compileLeadingClause(prompt, [
+            trackItem('setTrackGain', mixKeys, { deltaDb: -3 }),
+            trackItem('setTrackGain', mixVocals, { deltaDb: -3 }),
+        ]);
+
+        expect(
+            result.actions.map((action) => [action.type, (action.payload as Record<string, unknown>).trackId])
+        ).toEqual([
+            ['setTrackGain', mixKeys.id],
+            ['setTrackGain', mixVocals.id],
+        ]);
+        expect(result.rejections).toEqual([]);
+    });
+
+    // Leads in successive sentences, or one whose instruction sits in a later clause of its sentence,
+    // still open that sentence's instructions.
+    it('ties each lead to its sentence in "For Keys, mute. For Vocals, mute. For Bass, set the volume to 75%."', () => {
+        const result = compileLeadingClause('For Keys, mute. For Vocals, mute. For Bass, set the volume to 75%.', [
+            trackItem('muteTrack', mixKeys, { muted: true }),
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            trackItem('setTrackGain', mixBass, { gain: 0.75 }),
+            trackItem('setTrackGain', mixKeys, { gain: 0.75 }),
+        ]);
+
+        expect(
+            result.actions.map((action) => [action.type, (action.payload as Record<string, unknown>).trackId])
+        ).toEqual([
+            ['muteTrack', mixKeys.id],
+            ['muteTrack', mixVocals.id],
+            ['setTrackGain', mixBass.id],
+        ]);
+        expect(result.rejections).toEqual([{ index: 3, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+    });
+
+    it('ties the lead to an instruction in a later clause of its sentence', () => {
+        const result = compileLeadingClause('For Keys, please, mute. For Vocals, set the volume to 75%.', [
+            trackItem('muteTrack', mixKeys, { muted: true }),
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixKeys, { gain: 0.75 }),
+        ]);
+
+        expect(
+            result.actions.map((action) => [action.type, (action.payload as Record<string, unknown>).trackId])
+        ).toEqual([
+            ['muteTrack', mixKeys.id],
+            ['setTrackGain', mixVocals.id],
+        ]);
+        expect(result.rejections).toEqual([{ index: 2, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+    });
+
+    // Mute and solo scoping read the same leads, so the list line stays in its instruction's scope.
+    it.each([
+        ['Mute the following:\nKeys, please', 'muteTrack', { muted: true }],
+        ['Mute the following:\n- Keys, please', 'muteTrack', { muted: true }],
+        ['Solo the following:\nKeys, please', 'soloTrack', { soloed: true }],
+    ] as const)('grounds the list line of "%s"', (prompt, name, arguments_) => {
+        const result = compileLeadingClause(prompt, [trackItem(name, mixKeys, arguments_)]);
+
+        expect(result.rejections).toEqual([]);
+        expect(payloadTargets(result)).toEqual([mixKeys.id]);
+    });
+
     // The same evidence text feeds the name-fragment reading, so a lead names no fragment for another
     // sentence's call, and still does for the sentence it opens.
     it('refuses a Keys fragment pick in a sentence the "For Keys," lead does not open', () => {

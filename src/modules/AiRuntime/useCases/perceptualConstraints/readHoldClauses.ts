@@ -497,14 +497,14 @@ function nextContinuation(continuations: readonly RegExp[], end: number, masked:
 
 /**
  * The comparatives no measurement reads in a clause, in the order it states them: each part's own, then
- * the members between and after its parts. A clause that states one such move and nothing else
+ * the members between and after its parts, read on the masked text so a member naming a track with no
+ * determiner ("or Verb Bus punchier") is a member. A clause that states one such move and nothing else
  * ("don't make the intro longer") holds nothing and records nothing.
  */
 function readUnmeasuredMembers(
     matches: readonly RegExpExecArray[],
     parts: readonly HoldPart[],
-    masked: string,
-    prompt: string
+    masked: string
 ): SkippedMembers | null {
     const terms: string[] = [];
     let end = 0;
@@ -515,7 +515,7 @@ function readUnmeasuredMembers(
         }
         end = match.index + match[0].length;
         const following = matches[index + 1]?.index ?? skipUnmeasuredMembers(masked, end);
-        terms.push(...readUnmeasuredTerms(prompt.slice(end, following)));
+        terms.push(...readUnmeasuredTerms(masked.slice(end, following)));
     }
     const listsMoreThanOne = terms.length > 1;
     const statesMeasuredMove = parts.some((part) => part.unmeasured === null || part.constraintIds.length > 0);
@@ -548,7 +548,7 @@ function readHoldMatch(matches: readonly RegExpExecArray[], masked: string, prom
         const part = readPart(match, lead, inherited);
         parts.push(part.object === null && inherited !== undefined ? { ...part, object: inherited.object } : part);
     }
-    return { clause, start, end, parts, skipped: readUnmeasuredMembers(matches, parts, masked, prompt) };
+    return { clause, start, end, parts, skipped: readUnmeasuredMembers(matches, parts, masked) };
 }
 
 function readUnreadableDirection(match: RegExpExecArray, masked: string, prompt: string): HoldClause {

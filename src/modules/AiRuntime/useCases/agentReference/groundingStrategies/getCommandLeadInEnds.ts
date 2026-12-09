@@ -1,15 +1,9 @@
-const BEAT_NUMBER = String.raw`[+-]?\d+(?:\.\d+)?`;
+import { FROM_BEAT_RANGE } from './fromBeatRangePattern';
 
-const RANGE_LEAD_IN = new RegExp(
-    String.raw`^\s*from\s+beat\s+${BEAT_NUMBER}\s+(?:to|through)\s+beat\s+${BEAT_NUMBER}\s+(?=\S)`,
-    'iu'
-);
+const RANGE_LEAD_IN = new RegExp(String.raw`^\s*${FROM_BEAT_RANGE}\s+(?=\S)`, 'iu');
 
 /** A stated beat range, whose "to" or "through" joins its beats and reports nothing. */
-const BEAT_RANGE = new RegExp(
-    String.raw`\bfrom\s+beat\s+${BEAT_NUMBER}\s+(?:to|through)\s+beat\s+${BEAT_NUMBER}\b`,
-    'giu'
-);
+const BEAT_RANGE = new RegExp(FROM_BEAT_RANGE, 'giu');
 
 /** A subordinate clause of another command, read through that command's own verb. */
 const SUBORDINATE_LEAD_IN = /^\s*(?:after|before|once|when|while)\s+(?:i|we)\s+\S+/iu;
