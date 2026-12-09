@@ -36,15 +36,17 @@ import { fillCommandRegisteredPorts } from './fillCommandRegisteredPorts';
 
 const originalLoopStation = structuredClone(loopStationStore.value);
 
-function setSlotState(state: 'recording' | 'overdubbing' | 'queuedFinish' | 'finishing' | 'playing' | 'waiting'): void {
+function setSlotState(
+    ...states: Array<'recording' | 'overdubbing' | 'queuedFinish' | 'finishing' | 'playing' | 'waiting'>
+): void {
     const current = loopStationStore.value;
     if (!current) {
         throw new Error('Expected Loop Station to be initialized');
     }
-    const slot: LoopStationState['slots'][number] = {
-        id: 'slot',
-        trackId: 'audio-track',
-        row: 0,
+    const slots: LoopStationState['slots'] = states.map((state, index) => ({
+        id: `slot-${index}`,
+        trackId: `audio-track-${index}`,
+        row: index,
         column: 0,
         state,
         lengthBeats: state === 'recording' ? 0 : 4,
@@ -53,8 +55,8 @@ function setSlotState(state: 'recording' | 'overdubbing' | 'queuedFinish' | 'fin
         volume: 1,
         quantize: false,
         fadeBeats: 0,
-    };
-    loopStationStore.set({ ...current, slots: [slot] });
+    }));
+    loopStationStore.set({ ...current, slots });
 }
 
 describe('project tempo admission during Loop Station capture', () => {
@@ -90,7 +92,7 @@ describe('project tempo admission during Loop Station capture', () => {
         if (tempoChangeId) {
             tempoMapStore.set({ changes: [{ id: tempoChangeId, beat: 0, tempo: 120, curve: 'instant' }] });
         }
-        setSlotState(state);
+        setSlotState('playing', state);
         const action = {
             type: 'setTempo',
             payload: tempoChangeId ? { bpm: 136, tempoChangeId } : { bpm: 136 },
@@ -109,7 +111,7 @@ describe('project tempo admission during Loop Station capture', () => {
             undo: 0,
         });
 
-        setSlotState('playing');
+        setSlotState('playing', 'playing');
         await executeAppAction(action);
         expect(readTargetTempo()).toBe(136);
         expect(undoStore.value?.past).toHaveLength(1);
