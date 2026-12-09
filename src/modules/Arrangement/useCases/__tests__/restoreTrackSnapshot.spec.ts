@@ -51,4 +51,25 @@ describe('restoreTrackSnapshot', () => {
             selectedTrackId: 'selected-track',
         });
     });
+
+    it('preserves freezing status and progress on the generic restore path', () => {
+        restoreTrackSnapshot({
+            tracks: [
+                {
+                    id: 'running-track',
+                    name: 'Running Track',
+                    kind: 'audio',
+                    frozen: false,
+                    freezeState: { status: 'freezing', freezeId: 'active-freeze', renderProgress: 0.5 },
+                },
+            ],
+            selectedTrackId: 'running-track',
+        });
+
+        expect(trackStore.value?.tracks[0]?.freezeState).toEqual({
+            status: 'freezing',
+            freezeId: 'active-freeze',
+            renderProgress: 0.5,
+        });
+    });
 });

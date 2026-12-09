@@ -173,19 +173,19 @@ async function createCheckpoint(label: string): Promise<string> {
     return versionId;
 }
 
-function readRawTimelineSlots(): { takeLanes: unknown; tempoMap: unknown } {
+function readRawTimelineSlots(): { takeLanes: unknown; tempoMap: unknown; tracks: unknown } {
     flushAutomergeStorageWrites();
     for (const docId of getCrdtDocIds().toSorted()) {
         const document = getCrdtDoc<Record<string, unknown>>(docId);
         if (!document) {
             throw new Error(`expected CRDT document ${docId} to exist`);
         }
-        if ('tempoMap' in document && 'takeLanes' in document) {
+        if ('tempoMap' in document && 'takeLanes' in document && 'tracks' in document) {
             const content = structuredClone(toJS(document));
-            return { tempoMap: content.tempoMap, takeLanes: content.takeLanes };
+            return { tempoMap: content.tempoMap, takeLanes: content.takeLanes, tracks: content.tracks };
         }
     }
-    throw new Error('expected a CRDT document carrying the tempoMap and takeLanes slots');
+    throw new Error('expected a CRDT document carrying the tracks, tempoMap, and takeLanes slots');
 }
 
 function capturedTimelineState() {
@@ -388,6 +388,178 @@ describe('legacy version timeline snapshot round trip', () => {
         expect(tempoMapStore.value?.changes).toEqual([expect.objectContaining({ beat: 0, tempo: 60 })]);
         expect(currentLane().takes.find((take) => take.id === takeBId)?.selected).toBe(true);
         expect(readSecondsAtBeat({ beat: 4 })).toBe(4);
+    });
+
+    it('settles interrupted freeze state only when restoring a saved version', async () => {
+        await activateProject('Interrupted Freeze Snapshot');
+        await executeAppAction(
+            {
+                type: 'addTrack',
+                payload: { id: 'freeze-no-take', name: 'No take', kind: 'audio', withoutDefaultDevice: true },
+            },
+            actionOptions
+        );
+        await executeAppAction(
+            {
+                type: 'addTrack',
+                payload: { id: 'freeze-refresh', name: 'Refresh', kind: 'audio', withoutDefaultDevice: true },
+            },
+            actionOptions
+        );
+        await executeAppAction(
+            {
+                type: 'addTrack',
+                payload: { id: 'freeze-healthy', name: 'Healthy', kind: 'audio', withoutDefaultDevice: true },
+            },
+            actionOptions
+        );
+        const versionId = await createCheckpoint('Interrupted freeze');
+        const catalog = versionControlStore.value;
+        if (!catalog) {
+            throw new Error('expected a live version-control catalog');
+        }
+        const version = catalog.versions.find((candidate) => candidate.id === versionId);
+        if (!version) {
+            throw new Error('expected the interrupted-freeze version');
+        }
+        const payload = JSON.parse(version.snapshot.data) as Record<string, unknown>;
+        const tracksSnapshot = payload.tracks as {
+            tracks: Array<Record<string, unknown>>;
+            selectedTrackId: string | null;
+        };
+        const interruptedTracks = {
+            ...tracksSnapshot,
+            selectedTrackId: 'freeze-refresh',
+            tracks: tracksSnapshot.tracks.map((track) => {
+                if (track.id === 'freeze-no-take') {
+                    return {
+                        ...track,
+                        frozen: false,
+                        freezeState: { status: 'freezing', freezeId: 'interrupted-first', renderProgress: 0.6 },
+                    };
+                }
+                if (track.id === 'freeze-refresh') {
+                    return {
+                        ...track,
+                        frozen: true,
+                        frozenBufferId: 'existing-take',
+                        freezeState: {
+                            status: 'freezing',
+                            freezeId: 'interrupted-refresh',
+                            frozenBufferId: 'existing-take',
+                            frozenAudioHash: 'audio-hash',
+                            sourceContentHash: 'source-hash',
+                            deviceChainHash: 'device-hash',
+                            renderSettings: {
+                                sampleRate: 48000,
+                                bitDepth: 24,
+                                channelCount: 2,
+                                tailLengthSeconds: 0.5,
+                            },
+                            compensationSeconds: 0.01,
+                            renderProgress: 0.7,
+                            renderedAt: 123,
+                        },
+                    };
+                }
+                if (track.id === 'freeze-healthy') {
+                    return {
+                        ...track,
+                        frozen: true,
+                        frozenBufferId: 'healthy-take',
+                        freezeState: { status: 'frozen', freezeId: 'healthy-freeze', frozenBufferId: 'healthy-take' },
+                    };
+                }
+                return track;
+            }),
+        };
+        payload.tracks = interruptedTracks;
+        const data = JSON.stringify(payload);
+        versionControlStore.set({
+            ...catalog,
+            versions: catalog.versions.map((candidate) =>
+                candidate.id === versionId
+                    ? {
+                          ...candidate,
+                          snapshot: { ...candidate.snapshot, data, size: new TextEncoder().encode(data).byteLength },
+                      }
+                    : candidate
+            ),
+        });
+
+        const beforeRestore = capturedTimelineState();
+        const outcome = await dispatchRestore(versionId);
+
+        expect(outcome.rejectionName).toBeUndefined();
+        expect(outcome.committed).toHaveBeenCalledOnce();
+        const projected = trackStore.value?.tracks ?? [];
+        const noTake = projected.find((track) => track.id === 'freeze-no-take');
+        const refresh = projected.find((track) => track.id === 'freeze-refresh');
+        const healthy = projected.find((track) => track.id === 'freeze-healthy');
+        expect(noTake).toMatchObject({ frozen: false, freezeState: { status: 'unfrozen' } });
+        expect(noTake?.frozenBufferId).toBeUndefined();
+        expect(noTake?.freezeState).toEqual({ status: 'unfrozen' });
+        expect(refresh).toMatchObject({
+            frozen: true,
+            frozenBufferId: 'existing-take',
+            freezeState: {
+                status: 'stale',
+                freezeId: 'interrupted-refresh',
+                frozenBufferId: 'existing-take',
+                frozenAudioHash: 'audio-hash',
+                sourceContentHash: 'source-hash',
+                deviceChainHash: 'device-hash',
+                renderSettings: { sampleRate: 48000, bitDepth: 24, channelCount: 2, tailLengthSeconds: 0.5 },
+                compensationSeconds: 0.01,
+                renderedAt: 123,
+            },
+        });
+        expect(refresh?.freezeState).not.toHaveProperty('renderProgress');
+        expect(healthy?.freezeState).toEqual({
+            status: 'frozen',
+            freezeId: 'healthy-freeze',
+            frozenBufferId: 'healthy-take',
+        });
+        const rawTracks = readRawTimelineSlots();
+        const rawTrackList = (rawTracks.tracks as { tracks: Array<Record<string, unknown>> }).tracks;
+        expect(rawTrackList.find((track) => track.id === 'freeze-no-take')).toMatchObject({
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+        });
+        expect(rawTrackList.find((track) => track.id === 'freeze-no-take')).not.toHaveProperty('frozenBufferId');
+        expect(rawTrackList.find((track) => track.id === 'freeze-no-take')?.freezeState).toEqual({
+            status: 'unfrozen',
+        });
+        expect(rawTrackList.find((track) => track.id === 'freeze-refresh')).toMatchObject({
+            frozen: true,
+            frozenBufferId: 'existing-take',
+            freezeState: {
+                status: 'stale',
+                freezeId: 'interrupted-refresh',
+                frozenBufferId: 'existing-take',
+                frozenAudioHash: 'audio-hash',
+                sourceContentHash: 'source-hash',
+                deviceChainHash: 'device-hash',
+                renderSettings: { sampleRate: 48000, bitDepth: 24, channelCount: 2, tailLengthSeconds: 0.5 },
+                compensationSeconds: 0.01,
+                renderedAt: 123,
+            },
+        });
+        expect(
+            rawTrackList.find((track) => track.id === 'freeze-refresh')?.freezeState as Record<string, unknown>
+        ).not.toHaveProperty('renderProgress');
+        expect(rawTrackList.find((track) => track.id === 'freeze-healthy')?.freezeState).toEqual({
+            status: 'frozen',
+            freezeId: 'healthy-freeze',
+            frozenBufferId: 'healthy-take',
+        });
+        expect(trackStore.value?.selectedTrackId).toBe('freeze-refresh');
+        expect(tempoMapStore.value).toEqual(beforeRestore.tempoMap);
+        expect(takeLaneStore.value).toEqual(beforeRestore.takeLanes);
+        expect(readRawTimelineSlots()).toMatchObject({
+            tempoMap: beforeRestore.raw.tempoMap,
+            takeLanes: beforeRestore.raw.takeLanes,
+        });
     });
 
     it('refuses a foreign-owned snapshot without touching the timeline state', async () => {

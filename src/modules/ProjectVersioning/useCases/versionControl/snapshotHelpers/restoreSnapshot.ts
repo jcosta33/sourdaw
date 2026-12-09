@@ -83,7 +83,7 @@ export const restoreSnapshot = inject({ logger })(
                 });
             }
             if (parsed.tracks) {
-                restoreTrackSnapshot(parsed.tracks);
+                restoreTrackSnapshot(parsed.tracks, { settleInterruptedFreezes: true });
             }
             if (parsed.markers || parsed.takeLanes) {
                 // The metadata route writes both sections; a field the payload
