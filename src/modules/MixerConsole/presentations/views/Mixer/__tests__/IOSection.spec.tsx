@@ -220,10 +220,8 @@ describe('IOSection', () => {
         'refuses a selection after the %s changes during recheck',
         async (changed) => {
             const { bus } = seedAuxReturnTracks();
-            const live = {
-                outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57', channelCount: 1 as const }],
-                reason: null,
-            };
+            const port = { portId: 12, name: 'Return A', layoutWitness: '57', channelCount: 1 as const };
+            const live = { outputs: [port], reason: null };
             const recheck = Promise.withResolvers<Awaited<ReturnType<typeof listClapAuxOutputs>>>();
             vi.mocked(listClapAuxOutputs).mockResolvedValueOnce(live).mockReturnValueOnce(recheck.promise);
             render(<IOSection track={bus} />);
@@ -234,9 +232,7 @@ describe('IOSection', () => {
                 act(() => resetClapAuxReturnWitnesses());
             }
             const result =
-                changed === 'layout witness'
-                    ? { ...live, outputs: [{ ...live.outputs[0], layoutWitness: '58' }] }
-                    : live;
+                changed === 'layout witness' ? { ...live, outputs: [{ ...port, layoutWitness: '58' }] } : live;
             await act(async () => recheck.resolve(result));
             expect(await screen.findByRole('status')).toHaveTextContent('The selected CLAP output changed');
             expect(executeUserAppAction).not.toHaveBeenCalled();
