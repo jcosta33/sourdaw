@@ -40,6 +40,7 @@ type Selected = { kind: Kind; root: string; path: string; name: string; stat: Bi
 type Json = Record<string, unknown>;
 type ReleaseIdentity = { version: string; revision: string };
 type Claimed = Selected & { sha256: string };
+type PackageClaim = { size: number; sha256: string };
 
 function fail(message: string): never {
     throw new Error(message);
@@ -203,29 +204,66 @@ function isKind(value: string): value is Kind {
     return Object.hasOwn(ATTACHMENT_ROOT, value);
 }
 
-function packageClaim(manifest: Json, selected: Selected, identity: ReleaseIdentity): string {
-    assertIdentity(manifest, 1, identity.revision, PACKAGE_MANIFEST);
-    if (manifest.version !== identity.version) {
+function macZipName(version: string): string {
+    return `Sourdaw-${version}-arm64-mac.zip`;
+}
+
+function readPackageClaims(manifest: Json, { version, revision }: ReleaseIdentity): Map<string, PackageClaim> {
+    assertIdentity(manifest, 1, revision, PACKAGE_MANIFEST);
+    if (manifest.version !== version) {
         fail('desktop asset manifest version does not match the expected version');
     }
-    if (!Array.isArray(manifest.assets)) {
-        fail('desktop asset manifest requires an asset list');
+    // The package producer declares these four names in desktop-release-assets.json.
+    const targets = [
+        { format: 'dmg', platform: 'darwin', arch: 'arm64', name: `Sourdaw-${version}-arm64.dmg` },
+        { format: 'zip', platform: 'darwin', arch: 'arm64', name: macZipName(version) },
+        { format: 'nsis', platform: 'win32', arch: 'x64', name: `Sourdaw Setup ${version}.exe` },
+        { format: 'appimage', platform: 'linux', arch: 'x64', name: `Sourdaw-${version}.AppImage` },
+    ];
+    if (!Array.isArray(manifest.assets) || manifest.assets.length !== targets.length) {
+        fail('manifest must describe all four desktop formats');
     }
-    const { path, name, stat } = selected;
     const assets: unknown[] = manifest.assets;
-    const matches = assets.map((value) => record(value, 'desktop asset')).filter((asset) => asset.name === path);
-    const asset = matches[0];
-    if (matches.length !== 1 || asset === undefined || path !== name) {
+    const formats = new Set<string>();
+    const claims = new Map<string, PackageClaim>();
+    for (const value of assets) {
+        const asset = record(value, 'desktop asset');
+        if (Object.keys(asset).length !== 6) {
+            fail('manifest asset must contain format, platform, arch, name, size, and sha256');
+        }
+        const { format, platform, arch, name, size } = asset;
+        const target = targets.find((entry) => entry.format === format);
+        if (target === undefined) {
+            fail('manifest has an unsupported desktop format');
+        }
+        if (formats.has(target.format)) {
+            fail(`manifest repeats the ${target.format} format`);
+        }
+        if (platform !== target.platform || arch !== target.arch) {
+            fail(`${target.format} asset must target ${target.platform}/${target.arch}`);
+        }
+        if (name !== target.name) {
+            fail(`${target.format} asset name must be ${target.name}`);
+        }
+        if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) {
+            fail(`${name}: manifest size must be a positive safe integer`);
+        }
+        checkReleaseAssetLimit(name, size);
+        claims.set(name, { size, sha256: sha256(asset.sha256, name) });
+        formats.add(target.format);
+    }
+    return claims;
+}
+
+function packageClaim(claims: ReadonlyMap<string, PackageClaim>, { path, name, stat }: Selected): string {
+    const asset = claims.get(path);
+    if (asset === undefined || path !== name) {
         fail(`${path}: expected one declared package with its original attachment name`);
     }
-    if (typeof asset.size !== 'number' || !Number.isSafeInteger(asset.size) || asset.size < 1) {
-        fail(`${path}: manifest size must be a positive safe integer`);
-    }
-    checkReleaseAssetLimit(path, asset.size);
     if (stat.size !== BigInt(asset.size)) {
         fail(`${path}: size does not match the manifest`);
     }
-    return sha256(asset.sha256, path);
+    return asset.sha256;
 }
 
 function macSourceClaim(proof: Json, path: string, revision: string): string {
@@ -265,7 +303,7 @@ async function contentsProof(root: string, proof: Json, identity: ReleaseIdentit
     const desktop = record(proof.desktop, 'release proof desktop');
     if (
         desktop.contentsManifestPath !== CONTENTS_MANIFEST ||
-        desktop.artifactPath !== `desktop/Sourdaw-${identity.version}-arm64-mac.zip`
+        desktop.artifactPath !== `desktop/${macZipName(identity.version)}`
     ) {
         fail(`${CONTENTS_MANIFEST}: desktop proof paths do not match the expected release`);
     }
@@ -307,7 +345,10 @@ async function claims(
     identity: ReleaseIdentity
 ): Promise<Claimed[]> {
     const packages = selected.find(({ kind }) => kind === 'package');
-    const manifest = packages === undefined ? undefined : await readJson(packages.root, PACKAGE_MANIFEST);
+    const packageClaims =
+        packages === undefined
+            ? undefined
+            : readPackageClaims(await readJson(packages.root, PACKAGE_MANIFEST), identity);
     const corresponding = selected.find(({ kind }) => kind === 'corresponding-source');
     const correspondingProof =
         corresponding === undefined
@@ -329,8 +370,8 @@ async function claims(
 
     function claim(item: Selected): string | Promise<string> {
         const { kind, path } = item;
-        if (kind === 'package' && manifest !== undefined) {
-            return packageClaim(manifest, item, identity);
+        if (kind === 'package' && packageClaims !== undefined) {
+            return packageClaim(packageClaims, item);
         }
         if (kind === 'corresponding-source' && correspondingProof !== undefined) {
             return correspondingClaim(correspondingProof, path, identity.revision);
@@ -371,7 +412,7 @@ function verifyStage(stage: string, plan: string, admitted: { name: string; size
         throw child.error;
     }
     if (child.status !== 0) {
-        fail(child.stderr.trim() || `attachment verifier exited with ${child.signal ?? child.status}`);
+        fail(child.stderr.trim() || `attachment verifier exited with ${String(child.signal ?? child.status)}`);
     }
     const report = record(
         parseJsonWithUniqueKeys(child.stdout, 'attachment verifier report'),

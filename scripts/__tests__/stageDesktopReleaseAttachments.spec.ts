@@ -250,6 +250,50 @@ it('rejects an independently supplied version mismatch for a package', () => {
     refuse(input, run(input, { version: '2.5.8', revision }), 'manifest version');
 });
 
+it('rejects a selected old-version installer named by an otherwise current package manifest', () => {
+    const input = fixture();
+    const name = 'Sourdaw Setup 1.0.0.exe';
+    const assets = input.manifest.assets.map((asset) => (asset.format === 'nsis' ? { ...asset, name } : asset));
+    write(input.manifestPath, JSON.stringify({ ...input.manifest, assets }));
+    write(join(input.packageRoot, name), packageBytes);
+    input.selection.attachments = [{ kind: 'package', path: name, name }];
+    write(input.selectionPath, JSON.stringify(input.selection));
+
+    refuse(input, run(input), `nsis asset name must be ${packageName}`);
+});
+
+it.each([
+    ['nsis', { platform: 'linux' }, 'nsis asset must target win32/x64'],
+    ['nsis', { arch: 'arm64' }, 'nsis asset must target win32/x64'],
+    ['nsis', { format: 'msi' }, 'unsupported desktop format'],
+    ['dmg', { name: 'Sourdaw-1.0.0-arm64.dmg' }, 'dmg asset name must be Sourdaw-2.5.7-arm64.dmg'],
+])('rejects invalid %s package metadata %j', (format, replacement, reason) => {
+    const input = fixture();
+    const assets = input.manifest.assets.map((asset) =>
+        asset.format === format ? { ...asset, ...replacement } : asset
+    );
+    write(input.manifestPath, JSON.stringify({ ...input.manifest, assets }));
+
+    refuse(input, run(input), reason);
+});
+
+it('rejects a repeated target even when the selected installer is canonical', () => {
+    const input = fixture();
+    const zip = input.manifest.assets.find(({ format }) => format === 'zip');
+    const assets = input.manifest.assets.map((asset) => (asset.format === 'dmg' ? zip : asset));
+    write(input.manifestPath, JSON.stringify({ ...input.manifest, assets }));
+
+    refuse(input, run(input), 'manifest repeats the zip format');
+});
+
+it('requires metadata for all four targets even when only one package is selected', () => {
+    const input = fixture();
+    const assets = input.manifest.assets.filter(({ format }) => format !== 'dmg');
+    write(input.manifestPath, JSON.stringify({ ...input.manifest, assets }));
+
+    refuse(input, run(input), 'manifest must describe all four desktop formats');
+});
+
 it('rejects an independently supplied version mismatch for desktop legal material', () => {
     const input = fixture();
     input.selection.attachments = input.selection.attachments.filter(({ kind }) => kind === 'legal');
@@ -259,7 +303,7 @@ it('rejects an independently supplied version mismatch for desktop legal materia
 
 it('rejects a package whose actual size differs from its claim', () => {
     const input = fixture();
-    write(join(input.packageRoot, packageName), packageBytes + 'extra');
+    write(join(input.packageRoot, packageName), `${packageBytes}extra`);
     refuse(input, run(input), `${packageName}: size does not match the manifest`);
 });
 
