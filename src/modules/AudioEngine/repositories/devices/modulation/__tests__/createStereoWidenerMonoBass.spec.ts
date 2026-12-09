@@ -203,6 +203,15 @@ function binMagnitude(signal: readonly number[], frequency: number, from = SETTL
     return (2 * Math.hypot(real, imaginary)) / (to - from);
 }
 
+/** The largest difference between two signals over [from, to). */
+function largestDeviation(signal: readonly number[], reference: readonly number[], from: number, to: number): number {
+    let largest = 0;
+    for (let index = from; index < to; index++) {
+        largest = Math.max(largest, Math.abs(signal[index]! - reference[index]!));
+    }
+    return largest;
+}
+
 /** The largest sample-to-sample step of a signal over [from, to). */
 function largestStep(signal: readonly number[], from: number, to: number): number {
     let largest = 0;
@@ -391,6 +400,15 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
 
     // Toggling back while the first fade still runs must turn the fade around where it is. The reference
     // slope is the larger of the two positions' steady slopes, since a fade mixes the two.
+    /** The 10 ms crossfade at the render's 48 kHz. */
+    const FADE_FRAMES = 480;
+    /**
+     * How much of the first fade's peak share must show against a render that never left steep. The fade
+     * peaks at `quanta * 128 / FADE_FRAMES` of the full switch and stays above half of that for at least a
+     * render quantum, long enough for a 100 or 200 Hz difference to reach most of its peak, so a quarter
+     * of the peak share leaves margin while a switch that ignored the toggle shows none.
+     */
+    const ADMITTED_SHARE_OF_PEAK = 0.25;
     it.for([
         [100, 1],
         [100, 2],
@@ -409,8 +427,12 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
                 { frame: TOGGLE_OFF_FRAME, params: { 'width-mono-bass-steep': 0 } },
                 { frame: retoggleFrame, params: { 'width-mono-bass-steep': 1 } },
             ]);
-            const legacy = await renderWidener('side', toneHz, { ...params, 'width-mono-bass-steep': 0 });
+            const legacy = sideOf(await renderWidener('side', toneHz, { ...params, 'width-mono-bass-steep': 0 }));
+            const steep = sideOf(await renderWidener('side', toneHz, params));
             const side = sideOf(render);
+            const pathGap = largestDeviation(legacy, steep, FRAMES - STEADY_WINDOW_FRAMES, FRAMES);
+            const peakShare = (quanta * 128) / FADE_FRAMES;
+            const toggledAway = largestDeviation(side, steep, TOGGLE_OFF_FRAME, retoggleFrame + TRANSITION_FRAMES);
             const steepWindows = [
                 [TOGGLE_OFF_FRAME - STEADY_WINDOW_FRAMES, TOGGLE_OFF_FRAME],
                 [FRAMES - STEADY_WINDOW_FRAMES, FRAMES],
@@ -420,9 +442,11 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
             );
             const steadyStep = Math.max(
                 ...steepWindows.map(([from, to]) => largestStep(side, from, to)),
-                largestStep(sideOf(legacy), FRAMES - STEADY_WINDOW_FRAMES, FRAMES)
+                largestStep(legacy, FRAMES - STEADY_WINDOW_FRAMES, FRAMES)
             );
 
+            // The first toggle really faded towards legacy before the second turned it back.
+            expect(toggledAway).toBeGreaterThanOrEqual(ADMITTED_SHARE_OF_PEAK * peakShare * pathGap);
             expect(steepAfter).toBeCloseTo(steepBefore!, 3);
             expect(largestStep(side, TOGGLE_OFF_FRAME - 128, retoggleFrame + TRANSITION_FRAMES)).toBeLessThanOrEqual(
                 STEP_HEADROOM * steadyStep

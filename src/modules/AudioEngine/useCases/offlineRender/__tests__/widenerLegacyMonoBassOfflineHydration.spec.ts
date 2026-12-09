@@ -11,7 +11,8 @@ import { captureOfflineRenderProjectSource } from '../captureOfflineRenderProjec
  * as off, and the offline render reads the project through that same store
  * (`captureOfflineRenderProjectSource`), so an export selects the legacy path the live engine selects
  * from the same record (ADR 0067): the single high-pass at the default 1 dB Q sounds, the steep pair
- * is silent, and the selection is set outright, so the print holds no crossfade from the steep path.
+ * is silent, and the selection is set outright (ADR 0069), so the print holds no crossfade from the
+ * steep path.
  */
 
 type SwitchGainLike = { gain: { value: number; linearRampToValueAtTime: Mock } };

@@ -266,7 +266,7 @@ describe('applyStereoWidenerParams', () => {
         expect(param(device.namedNodes!.sideGain, 'gain').value).toBe(before);
     });
 
-    describe('Steep Mono Bass switch (ADR 0067)', () => {
+    describe('Steep Mono Bass switch (ADR 0067, crossfaded per ADR 0069)', () => {
         type GainParamLike = {
             value: number;
             cancelScheduledValues: Mock;

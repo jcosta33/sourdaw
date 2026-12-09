@@ -48,7 +48,8 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
     monoBassFilterSecondStage.Q.value = BUTTERWORTH_Q_DB;
 
     // Steep Mono Bass off is the old graph's single resonant high-pass (ADR 0067). Both filters run
-    // all the time, so the switch crossfades these two gains instead of rewriting live coefficients.
+    // all the time, so the switch crossfades these two gains instead of rewriting live coefficients
+    // (ADR 0069).
     const monoBassLegacyFilter = ctx.createBiquadFilter();
     monoBassLegacyFilter.type = 'highpass';
     monoBassLegacyFilter.frequency.value = 200;

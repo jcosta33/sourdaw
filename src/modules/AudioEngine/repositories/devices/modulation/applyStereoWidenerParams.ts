@@ -16,8 +16,8 @@ type MonoBassSwitch = { steep: boolean; fadeStart: number; fromLevel: number; to
 
 /**
  * Each widener's switch, keyed by its steep-path gain. A widener's first write of the switch is its
- * stored value, handed over as it is built (ADR 0067), and selects the graph at once; only a later
- * change is a toggle, which crossfades.
+ * stored value, handed over as it is built, and selects the graph at once; only a later change is a
+ * toggle, which crossfades (ADR 0069).
  */
 const monoBassSwitches = new WeakMap<GainNode, MonoBassSwitch>();
 
@@ -52,9 +52,11 @@ function fadeGain(gain: AudioParam, level: number, target: number, start: number
 }
 
 /**
- * Steep Mono Bass (ADR 0067). On sounds the 4th-order Linkwitz-Riley path, off the legacy single
- * high-pass. Both filters always run on the side signal, so a toggle is an equal-gain linear crossfade
- * of their two output gains: the paths carry one signal, so their sum holds its level through the fade.
+ * Steep Mono Bass (ADR 0067), toggled by crossfade (ADR 0069). On sounds the 4th-order Linkwitz-Riley
+ * path, off the legacy single high-pass. Both filters always run on the side signal, so a toggle is an
+ * equal-gain linear crossfade of their two output gains. The paths differ in magnitude and phase near
+ * the crossover, so the fade does not hold the level exactly: at its midpoint a side tone just below
+ * the crossover dips up to about 2.7 dB below the mean of the two positions' levels, for 10 ms.
  */
 function applyMonoBassSteepSwitch(steepGain: GainNode, legacyGain: GainNode, steep: boolean): void {
     const state = monoBassSwitches.get(steepGain);
@@ -67,7 +69,8 @@ function applyMonoBassSteepSwitch(steepGain: GainNode, legacyGain: GainNode, ste
     }
     const { context } = steepGain;
     // The main thread's currentTime trails the render thread, so a fade starting there would begin
-    // part-way through; one render quantum ahead it starts at its first frame.
+    // part-way through; one render quantum ahead it starts at its first frame. That assumes the render
+    // thread runs at most a quantum ahead, which a live context with a larger output buffer can exceed.
     const start = context.currentTime + RENDER_QUANTUM_FRAMES / context.sampleRate;
     const level = steepLevelAt(state, start);
     const target = steep ? 1 : 0;

@@ -2,7 +2,7 @@
 type: adr
 id: 0067
 title: The stereo widener's steep mono-bass crossover is an explicit switch
-status: accepted
+status: accepted; superseded in part by 0069 (decision 4's coefficient-switched filter pair and the alternatives that argued for it)
 date: 2026-12-04
 owner: The Sourdaw team (extends ADR 0064 to the widener's mono-bass filter, issue 7555)
 sources:
@@ -33,10 +33,10 @@ track that printed it.
 ## Decision
 
 1. **The steep crossover is a declared switch parameter, `width-mono-bass-steep`** ("Steep Mono
-   Bass", `bool`, 0..1, default 1, not automatable). On sounds two Butterworth high-passes in series
-   (Q −3.01 dB, which is 1/√2 in the decibels Web Audio reads Q in). Off sounds exactly the old
-   graph's response: one high-pass at the node's default Q (the old graph's second stage was an
-   identity, a `peaking` filter at 0 dB gain, and is left out).
+   Bass", `bool`, 0..1, default 1, not automatable). On, both stages are Butterworth high-passes
+   (Q −3.01 dB, which is 1/√2 in the decibels Web Audio reads Q in). Off is exactly the old graph:
+   stage one a high-pass at the node's default Q, stage two an identity (a `peaking` filter at 0 dB
+   gain, which the Audio EQ Cookbook formula makes H = 1).
 2. **A new device starts on.** The declared default is 1 and `addDevice` writes every declared
    parameter's value.
 3. **A stored device without the value reads as off.** `STORED_PARAMETER_FILLS` gains
@@ -45,18 +45,10 @@ track that printed it.
    ADR 0064 does for Auto Makeup with the polarity reversed. Saved projects, frozen-track signatures
    and undo histories keep their sound, and an unrelated edit never writes the key into a legacy
    record.
-4. **The factory builds both filters and the switch crossfades them.** The side signal runs through
-   the steep pair and the legacy high-pass in parallel, each into its own gain, and the two gains
-   sum into the side path; every filter follows `width-mono-bass`. The factory selects the steep
-   path. A device's first write of the switch is its stored value, handed over as it is built, and
-   sets the gains at once, so a legacy device never plays a block with the steep graph and an offline
-   render with a stored value prints exactly one graph. A later change is a hand toggle and ramps
-   the gains complementarily over 10 ms, starting one render quantum after the context's current
-   time so the render thread meets the fade from its first frame, an equal-gain linear fade because
-   the two paths carry one correlated signal; a toggle during a running fade turns it around from
-   the level it has reached. No filter's type or Q changes, so no biquad state meets new
-   coefficients (issue 7727). A parameter write that does not carry the key leaves the graph as it
-   is.
+4. **The factory builds the steep graph and the applier switches it.** Every device is created and
+   then handed its stored `parameterValues` in the same synchronous step, before it is connected, so
+   a legacy device never plays a block with the steep graph and a steep device never plays one with
+   the legacy graph. A parameter write that does not carry the key leaves the graph as it is.
 5. **Sites that place a widener state the switch on.** New content that names the widener's
    parameters states `width-mono-bass-steep: 1` so an absent key never silently selects the legacy
    graph: the mix recipes' insert steps, the project templates and the Nebula Drift demo. A recipe
@@ -70,11 +62,11 @@ track that printed it.
 
 ## Alternatives considered
 
-| Alternative                            | Why rejected                                                                                                                                   |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Replace the filter for every widener   | Changes the sound of every stored project, preset and template, as ADR 0064 found for the compressor.                                          |
-| Rewrite one filter pair's coefficients | The first mechanism, replaced under issue 7727: biquad state meets new coefficients and steps the side waveform, a click on every hand toggle. |
-| Disconnect and reconnect the two paths | Rewires a live graph and cuts between the paths in one sample, the same step as a coefficient rewrite.                                         |
+| Alternative                                  | Why rejected                                                                                          |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Replace the filter for every widener         | Changes the sound of every stored project, preset and template, as ADR 0064 found for the compressor. |
+| Add the second stage as a second node chain  | A switchable pair keeps one graph for both readings and one place that names the legacy sound.        |
+| Bypass stage two with a gain or a disconnect | A disconnect rewires a live graph; a 0 dB peaking filter is an exact identity and changes no wiring.  |
 
 ## Consequences
 
@@ -82,7 +74,5 @@ track that printed it.
   Mono Bass off restores the old, resonant 12 dB/oct sound. The one exception is the widener a
   `stereo-width` adjustment layer builds, which keeps the legacy filter (decision 6).
 - The mix recipes that retune an existing widener gain one `setDeviceParameter` turning the switch on.
-- Every widener runs the legacy high-pass beside the steep pair, one biquad more than one filter
-  path would, so a toggle creates no node and changes no wiring.
 - The switch lives entirely in the Web Audio graph, live and offline alike, and the acceptance render
   law reads it the same way (a missing key means the old single resonant stage).
