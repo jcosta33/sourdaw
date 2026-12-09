@@ -1942,6 +1942,13 @@ fn native_clap_auxiliary_return_accepts_mono_layouts() {
         *state.engine.lock().expect("engine") = Some(engine);
         let ports = crate::commands::plugins::read_clap_aux_outputs(INSTANCE, &state)
             .expect("active stereo witness");
+        assert_eq!(ports.len(), 2);
+        assert!(ports
+            .iter()
+            .any(|port| port.port_id == CLAP_MONO_AUX_PORT_ID && port.channel_count == 1));
+        assert!(ports
+            .iter()
+            .any(|port| port.port_id == CLAP_AUX_B_PORT_ID && port.channel_count == 2));
         let witness = &ports
             .iter()
             .find(|port| port.port_id == CLAP_AUX_B_PORT_ID)

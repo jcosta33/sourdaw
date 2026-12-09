@@ -4673,6 +4673,7 @@ pub struct ClapAuxOutputOption {
     pub port_id: u32,
     pub name: String,
     pub layout_witness: String,
+    pub channel_count: usize,
 }
 
 /// Read cached port declarations from the exact loaded instance. The same
@@ -4705,10 +4706,15 @@ pub fn read_clap_aux_outputs(
                 return None;
             }
             let binding = plugin.resolve_clap_aux_output(port_id)?;
+            let channel_count = match port.channels {
+                Some(count @ (1 | 2)) => count,
+                _ => return None,
+            };
             Some(ClapAuxOutputOption {
                 port_id,
                 name: port.name.clone()?,
                 layout_witness: binding.layout.to_string(),
+                channel_count,
             })
         }).collect();
         if outputs.is_empty() {
