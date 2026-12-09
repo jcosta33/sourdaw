@@ -396,7 +396,7 @@ describe('AppImage mount and package smoke evidence', () => {
     it.each(['dmg', 'zip', 'nsis', 'appimage'] as const)(
         'binds the captured runtime observation to the %s receipt',
         async (format) => {
-            const line = format === 'nsis' ? runtimeLine.replace('\n', '\r\n') : runtimeLine;
+            const line = format === 'nsis' ? runtimeLine.replaceAll('\n', '\r\n') : runtimeLine;
             const output = await launcherOutput(line, 'unrelated diagnostic\n');
             const receipt = packageReceipt(head, format, 'passed', artifact, provenance, output);
             expect(receipt).toMatchObject({
@@ -441,8 +441,8 @@ describe('AppImage mount and package smoke evidence', () => {
         ['malformed', runtimeLine.replace('24.23.0', '24.23'), ''],
         ['unterminated', runtimeLine.trimEnd(), ''],
         ['duplicate', runtimeLine + runtimeLine, ''],
-        ['valid plus malformed', runtimeLine + 'SOURDAW-PACKAGED-RUNTIME?\n', ''],
-        ['valid plus truncated', runtimeLine + 'SOURDAW-PACKAGED-RUNTIME', ''],
+        ['valid plus malformed', `${runtimeLine}SOURDAW-PACKAGED-RUNTIME?\n`, ''],
+        ['valid plus truncated', `${runtimeLine}SOURDAW-PACKAGED-RUNTIME`, ''],
         ['stderr only', '', runtimeLine],
         ['stderr decoy', runtimeLine, runtimeLine],
     ])(

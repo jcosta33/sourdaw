@@ -24,7 +24,6 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep, toNamespac
 import { type Page } from 'playwright';
 
 import { type SourdawBridge } from '../electron/channels.ts';
-import { PACKAGED_RUNTIME_MARKER, PACKAGED_RUNTIME_VERSION_FIELD } from '../electron/packagedRuntimeVersion.ts';
 
 import { type Diagnostics, emptyDiagnostics, printDiagnostics } from './desktopLatencyDiagnostics.ts';
 import { waitForVisibleLaunchScreen } from './desktopLatencyLaunch.ts';
@@ -38,6 +37,7 @@ import {
 import { ELECTRON_LEGAL_FILES } from './flipElectronFuses.ts';
 import { harnessPluginDestination } from './installHarnessPlugin.ts';
 import { launchPackagedApp, step, type PackagedAppOutput } from './packagedAppSession.ts';
+import { bindRuntimeObservation } from './packagedRuntimeObservation.ts';
 
 const FORMATS = {
     dmg: { extension: '.dmg', platform: 'darwin', arch: 'arm64', method: 'mount read-only and launch Sourdaw.app' },
@@ -80,16 +80,6 @@ type AppImageMount = {
 };
 type DirectAppImageMountEvidence = { filesystem: string; runtimeProvenance: PackagedRuntimeProvenance };
 type DirectAppImageEvidence = DirectAppImageMountEvidence & { output?: PackagedAppOutput };
-type RuntimeObservation = {
-    node: string;
-    electron: string;
-    channel: 'stdout';
-    artifactSha256: string;
-    head: string;
-    platform: string;
-    arch: string;
-    launchMethod: string;
-};
 
 const STARTUP_TIMEOUT_MS = 45_000;
 const SCAN_TIMEOUT_MS = 60_000;
@@ -457,51 +447,6 @@ async function verifyDirectAppImage(
     return { ...mount, output };
 }
 
-const RUNTIME_LINE = new RegExp(
-    `^${PACKAGED_RUNTIME_MARKER} node=(${PACKAGED_RUNTIME_VERSION_FIELD}) electron=(${PACKAGED_RUNTIME_VERSION_FIELD})\r?$`,
-    'u'
-);
-
-function bindRuntimeObservation(
-    output: PackagedAppOutput | undefined,
-    artifact: PackageArtifact | undefined,
-    binding: Pick<RuntimeObservation, 'head' | 'platform' | 'arch' | 'launchMethod'>
-): { runtimeObservation?: RuntimeObservation } {
-    if (output === undefined || artifact === undefined) {
-        return {};
-    }
-    const lines = output.stdout.split('\n');
-    const incompleteLine = lines.pop();
-    const records = lines.filter((line) => line.includes(PACKAGED_RUNTIME_MARKER));
-    const record = records[0];
-    const match = records.length === 1 && record !== undefined ? RUNTIME_LINE.exec(record) : null;
-    const node = match?.[1];
-    const electron = match?.[2];
-    if (
-        node === undefined ||
-        electron === undefined ||
-        incompleteLine?.includes(PACKAGED_RUNTIME_MARKER) ||
-        output.stderr.includes(PACKAGED_RUNTIME_MARKER)
-    ) {
-        console.warn('Expected one complete packaged runtime version line on stdout and no marker on stderr.');
-        return {};
-    }
-
-    const { head, platform, arch, launchMethod } = binding;
-    return {
-        runtimeObservation: {
-            node,
-            electron,
-            channel: 'stdout',
-            artifactSha256: artifact.sha256,
-            head,
-            platform,
-            arch,
-            launchMethod,
-        },
-    };
-}
-
 function observedLaunchEvidence(runtimeProvenance: PackagedRuntimeProvenance) {
     // Only locally defined outcomes reach the receipt. Raw diagnostics stay in the CI log.
     return {
@@ -538,7 +483,7 @@ export function packageReceipt(
     assert(runtimeProvenance !== undefined, 'successful smoke must observe the installed runtime files');
     const launchEvidence = {
         ...observedLaunchEvidence(runtimeProvenance),
-        ...bindRuntimeObservation(output, artifact, receipt),
+        ...bindRuntimeObservation(output, artifact?.sha256, receipt),
     };
     if (FORMATS[format].platform === 'darwin') {
         return { ...receipt, minimumSystemVersion: MACOS_MINIMUM_SYSTEM_VERSION, ...launchEvidence };
@@ -571,7 +516,7 @@ export function directAppImageReceipt(
         status: 'passed',
         filesystem: evidence.filesystem,
         ...observedLaunchEvidence(evidence.runtimeProvenance),
-        ...bindRuntimeObservation(evidence.output, artifact, receipt),
+        ...bindRuntimeObservation(evidence.output, artifact.sha256, receipt),
     } as const;
 }
 
