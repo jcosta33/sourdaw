@@ -75,7 +75,9 @@ async function observe(page: Page): Promise<void> {
             const write = writable.write.bind(writable);
             writable.write = async (chunk) => {
                 const payload =
-                    typeof chunk === 'object' && 'type' in chunk && chunk.type === 'write' ? chunk.data : chunk;
+                    typeof chunk === 'object' && 'type' in chunk && chunk.type === 'write' && 'data' in chunk
+                        ? chunk.data
+                        : chunk;
                 let size: number | undefined;
                 if (payload instanceof Blob) {
                     size = payload.size;
@@ -119,8 +121,15 @@ async function grantFolder(page: Page, folder: string): Promise<void> {
         target.ondrop = (event) => {
             event.preventDefault();
             void (async () => {
+                const canGetFileSystemHandle = (
+                    candidate: DataTransferItem
+                ): candidate is DataTransferItem & { getAsFileSystemHandle(): Promise<FileSystemHandle | null> } =>
+                    'getAsFileSystemHandle' in candidate && typeof candidate.getAsFileSystemHandle === 'function';
                 const item = Array.from(event.dataTransfer?.items ?? []).find((candidate) => candidate.kind === 'file');
-                const handle = await item?.getAsFileSystemHandle();
+                if (!item || !canGetFileSystemHandle(item)) {
+                    throw new Error('Dropped folder handle is unavailable');
+                }
+                const handle = await item.getAsFileSystemHandle();
                 if (!handle || handle.kind !== 'directory') {
                     throw new Error('Missing folder handle');
                 }
@@ -164,7 +173,7 @@ async function capture(page: Page, trackId: string, install = false) {
             const clip = trackStore.value?.tracks
                 .find((track) => track.id === id)
                 ?.clips.find((item) => item.type === 'audio' && item.audioBufferId);
-            if (!clip) {
+            if (!clip || typeof clip.audioBufferId !== 'string') {
                 return null;
             }
             const buffer = audioBufferCache.get(clip.audioBufferId);
@@ -174,9 +183,13 @@ async function capture(page: Page, trackId: string, install = false) {
             if (install) {
                 Reflect.set(window, '__recordingFolderBuffer', buffer);
             }
+            const projectId = projectStore.value?.projectId;
+            if (typeof projectId !== 'string') {
+                throw new Error('Active project identity is unavailable');
+            }
             const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer.getChannelData(0)));
             return {
-                projectId: projectStore.value.projectId,
+                projectId,
                 clipId: clip.id,
                 bufferId: clip.audioBufferId,
                 startBeat: clip.startBeat,
@@ -445,6 +458,9 @@ test('records through external folder reopen and plays the located source frames
             const { timelineViewStore } = await import('/src/modules/Arrangement/stores/timelineViewStore.ts');
             const { transportStore } = await import('/src/modules/Transport/stores/transportStore.ts');
             const { tempoMapStore } = await import('/src/modules/Transport/stores/tempoMapStore.ts');
+            if (!transportStore.value) {
+                throw new Error('Transport is unavailable');
+            }
             return {
                 ...timelineViewStore.value,
                 tempo: transportStore.value.tempo,
@@ -464,6 +480,9 @@ test('records through external folder reopen and plays the located source frames
         await ruler.click({ position: { x, y: Math.round(bounds.height / 2) } });
         const seek = await page.evaluate(async () => {
             const { transportStore } = await import('/src/modules/Transport/stores/transportStore.ts');
+            if (!transportStore.value) {
+                throw new Error('Transport is unavailable');
+            }
             return transportStore.value.playheadPosition;
         });
         expect(Math.abs(seek - (savedClip.startBeat + 8))).toBeLessThan(0.3);
