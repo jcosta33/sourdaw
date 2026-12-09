@@ -1,5 +1,5 @@
 import { handleAddTimeSignatureChange } from '../handlers/transport/handleAddTimeSignatureChange';
-import { handleEditTempoMap } from '../handlers/transport/handleEditTempoMap';
+import { createEditTempoMapHandler, handleEditTempoMap } from '../handlers/transport/handleEditTempoMap';
 import { handleNavigateSection } from '../handlers/transport/handleNavigateSection';
 import { handleRehearseSection } from '../handlers/transport/handleRehearseSection';
 import { handleRemoveTimeSignatureChange } from '../handlers/transport/handleRemoveTimeSignatureChange';
@@ -7,7 +7,10 @@ import { handleRestoreLoopRegion } from '../handlers/transport/handleRestoreLoop
 import { handleRestoreMasterGain } from '../handlers/transport/handleRestoreMasterGain';
 import { handleRestorePunchRegion } from '../handlers/transport/handleRestorePunchRegion';
 import { handleRestoreTempoEdit } from '../handlers/transport/handleRestoreTempoEdit';
-import { handleRestoreTempoMapEdit } from '../handlers/transport/handleRestoreTempoMapEdit';
+import {
+    createRestoreTempoMapEditHandler,
+    handleRestoreTempoMapEdit,
+} from '../handlers/transport/handleRestoreTempoMapEdit';
 import { handleSeekPlayhead } from '../handlers/transport/handleSeekPlayhead';
 import { handleSetCountInBars } from '../handlers/transport/handleSetCountInBars';
 import { handleSetLoopEnabled } from '../handlers/transport/handleSetLoopEnabled';
@@ -73,8 +76,10 @@ export function getTransportHandlers(isCaptureActive?: () => boolean): Transport
     return {
         setTempo: isCaptureActive ? createSetTempoHandler(isCaptureActive) : handleSetTempo,
         restoreTempoEdit: handleRestoreTempoEdit,
-        editTempoMap: handleEditTempoMap,
-        restoreTempoMapEdit: handleRestoreTempoMapEdit,
+        editTempoMap: isCaptureActive ? createEditTempoMapHandler(isCaptureActive) : handleEditTempoMap,
+        restoreTempoMapEdit: isCaptureActive
+            ? createRestoreTempoMapEditHandler(isCaptureActive)
+            : handleRestoreTempoMapEdit,
         togglePlayback: handleTogglePlayback,
         stopPlayback: handleStopPlayback,
         toggleRecording: handleToggleRecording,

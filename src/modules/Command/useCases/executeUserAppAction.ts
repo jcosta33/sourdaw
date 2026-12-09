@@ -22,7 +22,11 @@ export async function executeUserAppAction(action: AppAction, options?: ExecuteA
         if (!(error instanceof AppActionConflictError)) {
             throw error;
         }
-        if (action.type === 'setTempo' && error instanceof AppActionBlockedError && error.reason) {
+        if (
+            (action.type === 'setTempo' || action.type === 'editTempoMap') &&
+            error instanceof AppActionBlockedError &&
+            error.reason
+        ) {
             notifyUser(error.reason, 'warning');
             return;
         }
