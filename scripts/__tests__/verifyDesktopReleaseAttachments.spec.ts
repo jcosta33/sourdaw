@@ -30,7 +30,8 @@ function fixture() {
     return { root, stage, plan, writePlan };
 }
 function run(stage: string, plan: string, preload?: string) {
-    return spawnSync(process.execPath, [...(preload ? ['--import', preload] : []), cli, stage, plan], {
+    const nodeArgs = preload === undefined ? [] : ['--import', preload];
+    return spawnSync(process.execPath, [...nodeArgs, cli, stage, plan], {
         encoding: 'utf8',
     });
 }
