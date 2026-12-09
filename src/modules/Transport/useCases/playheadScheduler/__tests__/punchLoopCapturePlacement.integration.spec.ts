@@ -175,13 +175,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
             baseLatency: hardware.latencySeconds,
             outputLatency: hardware.outputLatency,
             state: 'running',
-            getOutputTimestamp: () =>
-                hardware.outputTimestampUnavailable
-                    ? {}
-                    : {
-                          contextTime: hardware.now + hardware.outputContextOffset,
-                          performanceTime: hardware.now * 1000,
-                      },
+            getOutputTimestamp: () => {
+                if (hardware.outputTimestampUnavailable) {
+                    return {};
+                }
+                return {
+                    contextTime: hardware.now + hardware.outputContextOffset,
+                    performanceTime: hardware.now * 1000,
+                };
+            },
             get currentTime() {
                 return hardware.now;
             },
@@ -2041,10 +2043,11 @@ describe('punch audio capture loop placement', () => {
             .mocked(notifyUser)
             .mock.calls.filter(([message]) => message.includes('kept as a muted recording'));
         expect(recoveryNotices).toHaveLength(muted ? 1 : 0);
-        if (muted) {
-            expect(ensureDurable).toHaveBeenCalledWith([clip.audioBufferId], undefined);
-            await expect(ensureDurable.mock.results[0]?.value).resolves.toMatchObject({ status: 'durable' });
-        }
+        const expectedDurabilityCalls = muted ? [[[clip.audioBufferId], undefined]] : [];
+        expect(ensureDurable.mock.calls).toEqual(expectedDurabilityCalls);
+        const durableReceipt = expect.objectContaining({ status: 'durable' });
+        const expectedDurabilityResults = muted ? [{ type: 'fulfilled', value: durableReceipt }] : [];
+        expect(ensureDurable.mock.settledResults).toEqual(expectedDurabilityResults);
         expectProjectProjection();
     });
 
