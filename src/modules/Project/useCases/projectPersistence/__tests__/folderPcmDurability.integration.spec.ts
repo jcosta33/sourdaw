@@ -37,7 +37,8 @@ const BrowserBlob = globalThis.Blob;
 function readRequest<T>(request: IDBRequest<T>): Promise<T> {
     return new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
+        request.onerror = () =>
+            reject(new Error('Folder PCM fixture IndexedDB request failed', { cause: request.error }));
     });
 }
 
@@ -81,7 +82,7 @@ function readBlob(blob: Blob): Promise<ArrayBuffer> {
                 reject(new TypeError('Expected file bytes'));
             }
         };
-        reader.onerror = () => reject(reader.error);
+        reader.onerror = () => reject(new Error('Could not read folder PCM fixture bytes', { cause: reader.error }));
         reader.readAsArrayBuffer(blob);
     });
 }

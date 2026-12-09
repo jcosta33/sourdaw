@@ -7,6 +7,7 @@ let storedBlobReadTail = Promise.resolve();
 export async function decodeStoredAudioPcm(
     data: Pick<SerializedAudioBuffer, 'sampleRate' | 'numberOfChannels' | 'channelData'> | BlobAudioPcm,
     createBuffer: (channels: number, frames: number, sampleRate: number) => AudioBuffer,
+    readRange: (blob: Blob, start: number, end: number) => Promise<ArrayBuffer>,
     shouldContinue?: () => boolean
 ): Promise<AudioBuffer | null> {
     if (shouldContinue?.() === false) {
@@ -32,7 +33,7 @@ export async function decodeStoredAudioPcm(
         for (const [channel, blob] of data.channelBlobs.entries()) {
             for (let start = 0; start < blob.size; start += STORED_PCM_RANGE_BYTES) {
                 const end = Math.min(start + STORED_PCM_RANGE_BYTES, blob.size);
-                const bytes = await blob.slice(start, end).arrayBuffer();
+                const bytes = await readRange(blob, start, end);
                 if (shouldContinue?.() === false) {
                     return null;
                 }

@@ -5,6 +5,7 @@ import {
     withProjectAudioStorageLock,
 } from '#/infra/storage/withProjectAudioStorageLock';
 
+import { decodeStoredAudioPcm } from '../engine/decodeStoredAudioPcm';
 import {
     AUDIO_BUFFER_DATABASE_NAME as DB_NAME,
     AUDIO_BUFFER_DATABASE_VERSION as DB_VERSION,
@@ -30,7 +31,6 @@ import {
     type PreparedAudioBufferMetadata,
     type PreparedSerializedAudioBuffer,
 } from '../transformers/audioBufferPersistenceIdentity';
-import { decodeStoredAudioPcm } from '../transformers/decodeStoredAudioPcm';
 
 import { isAudioBufferHeld } from './audioBufferResidencyHolds';
 import {
@@ -75,13 +75,17 @@ async function float32ToBase64(arr: Float32Array): Promise<string> {
     return btoa(binary);
 }
 
+function readStoredPcmRange(blob: Blob, start: number, end: number): Promise<ArrayBuffer> {
+    return blob.slice(start, end).arrayBuffer();
+}
+
 /** Base64 pieces join without intermediate padding when non-final ranges end on 3-byte boundaries. */
 async function blobPcmToBase64(blob: Blob): Promise<string> {
     const rangeBytes = STORED_PCM_RANGE_BYTES - (STORED_PCM_RANGE_BYTES % 3);
     const encoded: string[] = [];
     for (let start = 0; start < blob.size; start += rangeBytes) {
         const end = Math.min(start + rangeBytes, blob.size);
-        const bytes = new Uint8Array(await blob.slice(start, end).arrayBuffer());
+        const bytes = new Uint8Array(await readStoredPcmRange(blob, start, end));
         if (bytes.length !== end - start) {
             throw new Error('Stored PCM range has an unexpected length');
         }
@@ -913,7 +917,7 @@ async function commitImportedPcmRows({
     const settlement = awaitTransaction(transaction);
     const store = transaction.objectStore(STORE_NAME);
     const metadata = transaction.objectStore(META_STORE_NAME);
-    const hasFolderPcm = stageKeys.length !== 0;
+    const hasFolderPcm = stageKeys.length > 0;
     const revoke = () => abortAudioWrite(transaction);
     const check = () => {
         if (!isCurrent()) {
@@ -1036,7 +1040,7 @@ function persistImportedAudioSources(
         } catch {
             return false;
         } finally {
-            if (!committed && database && stageKeys.length !== 0) {
+            if (!committed && database && stageKeys.length > 0) {
                 try {
                     await discardFolderPcmStaging(database, stageKeys);
                 } catch (error) {
@@ -1454,7 +1458,8 @@ function createRuntimeBuffer(data: SerializedBuffer): AudioBuffer {
 function constructStoredRuntimeBuffer(data: StoredAudioPcm): Promise<AudioBuffer | null> {
     return decodeStoredAudioPcm(
         data,
-        (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate })
+        (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }),
+        readStoredPcmRange
     );
 }
 
@@ -2008,7 +2013,12 @@ async function prepareBuffersFromIdb({
                 continue;
             }
             const { data, ...state } = item;
-            const buffer = await decodeStoredAudioPcm(data, context.createBuffer.bind(context), shouldContinue);
+            const buffer = await decodeStoredAudioPcm(
+                data,
+                context.createBuffer.bind(context),
+                readStoredPcmRange,
+                shouldContinue
+            );
             if (buffer === null) {
                 return cancelAsNull();
             }

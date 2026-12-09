@@ -101,7 +101,8 @@ describe('checkpoint audio retention repository', () => {
         );
         await new Promise<void>((resolve, reject) => {
             transaction.oncomplete = () => resolve();
-            transaction.onabort = () => reject(transaction.error);
+            transaction.onabort = () =>
+                reject(new Error('Checkpoint PCM fixture transaction aborted', { cause: transaction.error }));
         });
         controls.committedMeta.set('shared', {
             lastAccessed: 1,

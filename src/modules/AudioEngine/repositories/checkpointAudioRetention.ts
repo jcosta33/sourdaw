@@ -1,3 +1,4 @@
+import { decodeStoredAudioPcm } from '../engine/decodeStoredAudioPcm';
 import {
     canonicalAudioBufferIds,
     checkpointAudioVersionKey,
@@ -19,7 +20,6 @@ import {
     requiresPromotionReconciliation,
     type PreparedAudioBufferMetadata,
 } from '../transformers/audioBufferPersistenceIdentity';
-import { decodeStoredAudioPcm } from '../transformers/decodeStoredAudioPcm';
 
 import type { StoredAudioPcm } from '../models/SerializedAudioBuffer';
 
@@ -451,7 +451,11 @@ async function read(
     await transactionSettlement;
     const decodedEntries: Array<[string, AudioBuffer]> = [];
     for (const { data, metadata } of versions) {
-        const buffer = await decodeStoredAudioPcm(data, (...args) => audioContext.createBuffer(...args));
+        const buffer = await decodeStoredAudioPcm(
+            data,
+            (...args) => audioContext.createBuffer(...args),
+            (blob, start, end) => blob.slice(start, end).arrayBuffer()
+        );
         if (buffer === null) {
             throw new Error(`Checkpoint audio version could not be decoded for ${metadata.versionKey}.`);
         }
