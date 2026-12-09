@@ -22,11 +22,10 @@ export async function executeUserAppAction(action: AppAction, options?: ExecuteA
         if (!(error instanceof AppActionConflictError)) {
             throw error;
         }
-        notifyUser(
-            action.type === 'setTempo' && error instanceof AppActionBlockedError && error.reason
-                ? error.reason
-                : describeAppActionRefusal(action.type),
-            'warning'
-        );
+        if (action.type === 'setTempo' && error instanceof AppActionBlockedError && error.reason) {
+            notifyUser(error.reason, 'warning');
+            return;
+        }
+        notifyUser(describeAppActionRefusal(action.type), 'warning');
     }
 }
