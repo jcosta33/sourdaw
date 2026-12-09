@@ -1,6 +1,7 @@
 import { createStore } from '#/infra/store/createStore';
+import { AutomergeStorageWriteConflictError } from '#/infra/store/storage/automergeStorageErrors';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
-import { isRecord } from '#/utils/structuralEquality';
+import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClapAuxReturn } from '../events/routingAppActions';
 
@@ -127,6 +128,14 @@ export const clapAuxReturnStore = createStore<ClapAuxReturnState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'clapAuxReturn', {
         hydrateMissing: () => empty,
         fromCrdt: sanitize,
+        mutateCrdt: ({ doc, key, baseValue, value }) => {
+            const current = sanitize(doc[key]);
+            if (!valuesEqual(current.routesByBusId, baseValue?.routesByBusId ?? empty.routesByBusId)) {
+                throw new AutomergeStorageWriteConflictError('CLAP auxiliary returns changed before the write');
+            }
+            // Independent row updates can merge into a selection that neither peer could make.
+            doc[key] = value;
+        },
     }),
     initialData: empty,
     sanitize,

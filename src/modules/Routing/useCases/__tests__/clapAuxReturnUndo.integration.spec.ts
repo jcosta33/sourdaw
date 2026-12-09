@@ -1,3 +1,4 @@
+import { clone, merge } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -21,6 +22,7 @@ import {
     mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
+    replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { applyImportedProjectData, runProjectLoadTransaction } from '#/modules/Project/useCases';
@@ -142,6 +144,47 @@ describe('CLAP auxiliary return history', () => {
         expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(both);
         await redo();
         expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(remaining);
+    });
+
+    it('projects one complete valid selection when peers assign the same port to different Buses', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        await undo();
+        const shared = getCrdtDoc('root');
+        if (!shared) {
+            throw new Error('Test fixture requires a shared CLAP route document');
+        }
+        expect(shared.clapAuxReturn).toEqual(noReturns);
+
+        const fork = () => clone(shared);
+        const competing = { ...second, portId: route.portId };
+        async function selectInPeer(selection: typeof competing) {
+            replaceCrdtDocInLineage({ id: 'root', doc: fork() });
+            clapAuxReturnStore.hydrate();
+            await executeAppAction({ type: 'setClapAuxReturn', payload: { route: selection, expectedRoute: null } });
+            const peer = getCrdtDoc('root');
+            if (!peer) {
+                throw new Error('Test fixture requires its committed peer document');
+            }
+            expect(peer.clapAuxReturn).toEqual({ routesByBusId: { [selection.busId]: selection } });
+            return peer;
+        }
+
+        const firstPeer = await selectInPeer(route);
+        const secondPeer = await selectInPeer(competing);
+        function projectMergedSelection(merged: typeof firstPeer) {
+            replaceCrdtDocInLineage({ id: 'root', doc: merged });
+            clapAuxReturnStore.hydrate();
+            const saved = readPersistedClapAuxReturn();
+            expect([firstOnly, { routesByBusId: { [competing.busId]: competing } }]).toContainEqual(
+                merged.clapAuxReturn
+            );
+            return saved;
+        }
+
+        const firstOrder = projectMergedSelection(merge(clone(firstPeer), secondPeer));
+        const secondOrder = projectMergedSelection(merge(clone(secondPeer), firstPeer));
+        expect([route, competing]).toContainEqual(firstOrder);
+        expect(secondOrder).toEqual(firstOrder);
     });
 
     it('decodes the old Automerge slot and migrates it on a subsequent paired save', async () => {
