@@ -345,7 +345,9 @@ for (const scale of [100, 125]) {
         expect([shortSolo.width, shortSolo.height, shortSolo.hitTest]).toEqual([20, 20, true]);
         const box = await solo.boundingBox();
         expect(box).not.toBeNull();
-        if (!box) throw new Error('Solo has no bounds');
+        if (!box) {
+            throw new Error('Solo has no bounds');
+        }
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         await expect(solo).toHaveAccessibleName(`Unsolo ${AUDIO_NAME}`);
         await expect(midiSolo).toHaveAccessibleName(`Solo ${MIDI_NAME}`);
