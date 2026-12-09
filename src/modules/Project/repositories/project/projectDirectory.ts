@@ -499,8 +499,10 @@ async function readProjectDirectoryForReopen(
                         entry,
                         pcmChannelLength(entry),
                         checkCurrent,
-                        createBuffer,
-                        (channel, current) => openStoredFile(directory, channel, current)
+                        {
+                            createBuffer,
+                            openChannel: (channel, current) => openStoredFile(directory, channel, current),
+                        }
                     );
                     decoded.set(entry.bufferId, buffer);
                     durabilitySources.set(entry.bufferId, durabilitySource);

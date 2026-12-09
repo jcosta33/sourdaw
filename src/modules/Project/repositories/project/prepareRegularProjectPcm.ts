@@ -17,25 +17,30 @@ export async function prepareRegularProjectPcm(
     entry: RegularPcmEntry,
     byteLength: number,
     checkCurrent: () => void,
-    createBuffer: (channels: number, length: number, sampleRate: number) => AudioBuffer,
-    openChannel: OpenChannel
+    dependencies: {
+        createBuffer: (channels: number, length: number, sampleRate: number) => AudioBuffer;
+        openChannel: OpenChannel;
+    }
 ): Promise<{ buffer: AudioBuffer; durabilitySource: ProjectPcmDurabilitySource }> {
+    const { createBuffer, openChannel } = dependencies;
     let buffer: AudioBuffer | undefined;
     for (const [index, channel] of entry.channels.entries()) {
         const file = await openChannel(channel, checkCurrent);
-        await readProjectPcmChannel(file, channel, checkCurrent, (frames, startFrame) => {
-            try {
-                buffer ??= createBuffer(
-                    entry.channels.length,
-                    byteLength / Float32Array.BYTES_PER_ELEMENT,
-                    entry.sampleRate
-                );
-                buffer.copyToChannel(frames, index, startFrame);
-            } catch (error) {
-                throw new ProjectPcmDestinationError('Could not prepare a resident project PCM buffer', {
-                    cause: error,
-                });
-            }
+        await readProjectPcmChannel(file, channel, checkCurrent, {
+            copy: (frames, startFrame) => {
+                try {
+                    buffer ??= createBuffer(
+                        entry.channels.length,
+                        byteLength / Float32Array.BYTES_PER_ELEMENT,
+                        entry.sampleRate
+                    );
+                    buffer.copyToChannel(frames, index, startFrame);
+                } catch (error) {
+                    throw new ProjectPcmDestinationError('Could not prepare a resident project PCM buffer', {
+                        cause: error,
+                    });
+                }
+            },
         });
     }
     if (!buffer) {
@@ -61,7 +66,7 @@ function createPcmDurabilitySource(entry: RegularPcmEntry, openChannel: OpenChan
             checkCurrent();
             // The sink must stage these bytes provisionally until this full-channel
             // digest succeeds. The reader holds its shared window turn across writes.
-            await readProjectPcmChannel(file, channel, checkCurrent, undefined, write);
+            await readProjectPcmChannel(file, channel, checkCurrent, { boundedWrite: write });
             checkCurrent();
         },
     };

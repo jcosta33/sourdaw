@@ -138,17 +138,19 @@ function isValidFreezeProjectId(value: unknown): boolean {
     return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
 }
 
+function hasMatchingDurableAudioMetadata(data: StoredAudioPcm, metadata: unknown): metadata is Record<string, unknown> {
+    return (
+        isRecord(metadata) &&
+        typeof metadata.lastAccessed === 'number' &&
+        Number.isFinite(metadata.lastAccessed) &&
+        metadata.sizeInBytes === data.sizeInBytes &&
+        isValidFreezeProjectId(metadata.freezeProjectId)
+    );
+}
+
 /** Return the revision only for an intact, durably owned PCM and metadata pair. */
 export function readDurableAudioBufferRevision(data: unknown, metadata: unknown): string | null {
-    if (!isValidStoredAudioPcm(data) || !isRecord(metadata)) {
-        return null;
-    }
-    if (
-        typeof metadata.lastAccessed !== 'number' ||
-        !Number.isFinite(metadata.lastAccessed) ||
-        metadata.sizeInBytes !== data.sizeInBytes ||
-        !isValidFreezeProjectId(metadata.freezeProjectId)
-    ) {
+    if (!isValidStoredAudioPcm(data) || !hasMatchingDurableAudioMetadata(data, metadata)) {
         return null;
     }
     const owner = readPreparedOwner(metadata);

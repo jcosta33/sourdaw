@@ -98,6 +98,17 @@ async function blobPcmToBase64(blob: Blob): Promise<string> {
     return encoded.join('');
 }
 
+async function encodeStoredPcmChannels(data: OrdinaryStoredBuffer): Promise<string[]> {
+    if ('channelData' in data) {
+        return Promise.all(data.channelData.map(float32ToBase64));
+    }
+    const channels: string[] = [];
+    for (const blob of data.channelBlobs) {
+        channels.push(await blobPcmToBase64(blob));
+    }
+    return channels;
+}
+
 function base64ToFloat32(b64: string): Float32Array {
     const binary = atob(b64);
     const bytes = new Uint8Array(binary.length);
@@ -525,6 +536,16 @@ type OrdinaryStoredBuffer =
     | (Omit<SerializedBuffer, 'lastAccessed' | 'sizeInBytes'> & { lastAccessed?: number; sizeInBytes?: number })
     | (BlobAudioPcm & { lastAccessed: number });
 
+type ImportedAudioBufferEntry = {
+    folderPcm?: FolderPcmSource;
+    id: string;
+    sampleRate: number;
+    numberOfChannels: number;
+    freezeProjectId?: number;
+    resident: AudioBuffer | null;
+    readChannels?: () => Float32Array[];
+};
+
 type CachedAudioDurabilitySource = {
     folderPcm?: FolderPcmSource;
     attempt: Promise<boolean> | undefined;
@@ -733,8 +754,12 @@ function abortFolderPcmCommit(id: string): void {
 function abortAudioWrite(transaction: IDBTransaction): void {
     try {
         transaction.abort();
-    } catch {
-        // IndexedDB already settled the transaction.
+    } catch (error) {
+        // Revocation can arrive after IndexedDB has settled the transaction.
+        if (error instanceof DOMException && error.name === 'InvalidStateError') {
+            return;
+        }
+        logger.warn('[audioBufferCache] Could not abort audio storage write', { error });
     }
 }
 
@@ -803,17 +828,22 @@ async function writeFolderPcmRange(database: IDBDatabase, key: FolderPcmStageKey
         transaction.objectStore(STORE_NAME).put(new Blob([bytes]), key);
     } catch (error) {
         abortAudioWrite(transaction);
-        await settlement.catch(() => undefined);
+        await Promise.allSettled([settlement]);
         throw error;
     }
     await settlement;
+}
+
+function requireCurrentImport(isCurrent: () => boolean): void {
+    if (!isCurrent()) {
+        throw new Error('Project audio persistence was superseded');
+    }
 }
 
 async function stageFolderPcm(
     database: IDBDatabase,
     folderPcm: FolderPcmSource,
     stageKeys: FolderPcmStageKey[],
-    requireCurrent: () => void,
     isCurrent: () => boolean
 ): Promise<BlobAudioPcm> {
     const attemptId = crypto.randomUUID();
@@ -822,10 +852,10 @@ async function stageFolderPcm(
         let writtenBytes = 0;
         let inFlight: Promise<void> | undefined;
         const keys: FolderPcmStageKey[] = [];
-        requireCurrent();
+        requireCurrentImport(isCurrent);
         try {
             await folderPcm.data.readChannel(channel, isCurrent, async (bytes) => {
-                requireCurrent();
+                requireCurrentImport(isCurrent);
                 if (
                     inFlight ||
                     bytes.byteLength === 0 ||
@@ -841,7 +871,7 @@ async function stageFolderPcm(
                 inFlight = writeFolderPcmRange(database, key, bytes);
                 try {
                     await inFlight;
-                    requireCurrent();
+                    requireCurrentImport(isCurrent);
                     writtenBytes += bytes.byteLength;
                 } finally {
                     inFlight = undefined;
@@ -850,9 +880,9 @@ async function stageFolderPcm(
         } finally {
             // A reader that fails during its sink must let the exact staged write settle
             // before this attempt removes its keys.
-            await inFlight?.catch(() => undefined);
+            await (inFlight && Promise.allSettled([inFlight]));
         }
-        requireCurrent();
+        requireCurrentImport(isCurrent);
         if (writtenBytes !== folderPcm.channelBytes) {
             throw new Error('Authenticated project PCM length changed');
         }
@@ -862,7 +892,7 @@ async function stageFolderPcm(
         const settlement = awaitTransaction(transaction);
         const read = Promise.all(keys.map((key) => awaitRequest(store.get(key) as IDBRequest<unknown>)));
         const [parts] = await Promise.all([read, settlement]);
-        requireCurrent();
+        requireCurrentImport(isCurrent);
         if (!parts.every((part) => part instanceof Blob)) {
             throw new Error('Staged project PCM range is unavailable');
         }
@@ -892,10 +922,38 @@ async function discardFolderPcmStaging(database: IDBDatabase, keys: readonly Fol
         }
     } catch (error) {
         abortAudioWrite(transaction);
-        await settlement.catch(() => undefined);
+        await Promise.allSettled([settlement]);
         throw error;
     }
     await settlement;
+}
+
+function registerFolderPcmCommit(
+    entries: readonly ImportedDurabilityEntry[],
+    transaction: IDBTransaction,
+    revoke: () => void
+): () => void {
+    const signals = new Set<AbortSignal>();
+    for (const { id, source } of entries) {
+        folderPcmCommitById.set(id, transaction);
+        const signal = source.folderPcm?.signal;
+        if (signal) {
+            signals.add(signal);
+        }
+    }
+    for (const signal of signals) {
+        signal.addEventListener('abort', revoke, { once: true });
+    }
+    return () => {
+        for (const signal of signals) {
+            signal.removeEventListener('abort', revoke);
+        }
+        for (const { id } of entries) {
+            if (folderPcmCommitById.get(id) === transaction) {
+                folderPcmCommitById.delete(id);
+            }
+        }
+    };
 }
 
 async function commitImportedPcmRows({
@@ -924,27 +982,17 @@ async function commitImportedPcmRows({
             revoke();
         }
     };
-    const signals = new Set<AbortSignal>();
     if (candidateId !== undefined) {
         importPersistenceTransactions.set(candidateId, transaction);
     }
+    let unregisterFolderPcmCommit: (() => void) | undefined;
     if (hasFolderPcm) {
-        for (const { id, source } of entries) {
-            folderPcmCommitById.set(id, transaction);
-            if (source.folderPcm?.signal) {
-                signals.add(source.folderPcm.signal);
-            }
-        }
-        for (const signal of signals) {
-            signal.addEventListener('abort', revoke, { once: true });
-        }
+        unregisterFolderPcmCommit = registerFolderPcmCommit(entries, transaction, revoke);
     }
 
     try {
         try {
-            if (!isCurrent()) {
-                throw new Error('Project audio persistence was superseded');
-            }
+            requireCurrentImport(isCurrent);
             for (const row of rows) {
                 const pcmPut = store.put(row.data, row.id);
                 const metadataPut = metadata.put(row.metadata, row.id);
@@ -958,23 +1006,35 @@ async function commitImportedPcmRows({
             }
         } catch (error) {
             revoke();
-            await settlement.catch(() => undefined);
+            await Promise.allSettled([settlement]);
             throw error;
         }
         await settlement;
     } finally {
-        for (const signal of signals) {
-            signal.removeEventListener('abort', revoke);
-        }
-        for (const { id } of entries) {
-            if (folderPcmCommitById.get(id) === transaction) {
-                folderPcmCommitById.delete(id);
-            }
-        }
+        unregisterFolderPcmCommit?.();
         if (candidateId !== undefined && importPersistenceTransactions.get(candidateId) === transaction) {
             importPersistenceTransactions.delete(candidateId);
         }
     }
+}
+
+function importedPcmRow(
+    id: string,
+    source: CachedAudioDurabilitySource,
+    data: ImportedPcmRow['data'] | undefined
+): ImportedPcmRow {
+    if (!data || source.identity.status !== 'candidate') {
+        throw new Error('Imported audio source is unavailable');
+    }
+    const metadata: BufferMeta = {
+        lastAccessed: data.lastAccessed,
+        persistenceRevision: source.identity.revision,
+        sizeInBytes: data.sizeInBytes,
+    };
+    if (source.freezeProjectId !== undefined) {
+        metadata.freezeProjectId = source.freezeProjectId;
+    }
+    return { id, data, metadata };
 }
 
 function persistImportedAudioSources(
@@ -1003,38 +1063,23 @@ function persistImportedAudioSources(
         const isCurrent = (): boolean =>
             isOwnerCurrent() &&
             [...generations].every(([id, generation]) => persistenceGenerationById.get(id) === generation);
-        const requireCurrent = (): void => {
-            if (!isCurrent()) {
-                throw new Error('Project audio persistence was superseded');
-            }
-        };
         const stageKeys: FolderPcmStageKey[] = [];
         let database: IDBDatabase | undefined;
         let committed = false;
         try {
             database = await openDb();
-            requireCurrent();
+            requireCurrentImport(isCurrent);
             const rows: ImportedPcmRow[] = [];
             for (const { id, source } of entries) {
-                const data = source.folderPcm
-                    ? {
-                          ...(await stageFolderPcm(database, source.folderPcm, stageKeys, requireCurrent, isCurrent)),
-                          lastAccessed: Date.now(),
-                      }
-                    : materializeCachedAudioDurabilitySource(source);
-                requireCurrent();
-                if (!data || source.identity.status !== 'candidate') {
-                    throw new Error('Imported audio source is unavailable');
+                let data: ImportedPcmRow['data'] | undefined;
+                if (source.folderPcm) {
+                    const pcm = await stageFolderPcm(database, source.folderPcm, stageKeys, isCurrent);
+                    data = { ...pcm, lastAccessed: Date.now() };
+                } else {
+                    data = materializeCachedAudioDurabilitySource(source);
                 }
-                const metadata: BufferMeta = {
-                    lastAccessed: data.lastAccessed,
-                    persistenceRevision: source.identity.revision,
-                    sizeInBytes: data.sizeInBytes,
-                };
-                if (source.freezeProjectId !== undefined) {
-                    metadata.freezeProjectId = source.freezeProjectId;
-                }
-                rows.push({ id, data, metadata });
+                requireCurrentImport(isCurrent);
+                rows.push(importedPcmRow(id, source, data));
             }
             await commitImportedPcmRows({ database, entries, rows, stageKeys, isCurrent, candidateId });
             committed = true;
@@ -1061,9 +1106,12 @@ function persistImportedAudioSources(
     // reading another range. At most one 256 KiB range and its Blob copy are
     // held in user-space transfer. Previously staged ranges are IndexedDB Blob
     // handles, and browser-internal storage and cloning are outside this bound.
-    return runAudioStorageWrite(scope, () => (hasFolderPcm ? withFolderPcmPersistenceTurn(persist) : persist())).catch(
-        () => false
-    );
+    return runAudioStorageWrite(scope, () => {
+        if (hasFolderPcm) {
+            return withFolderPcmPersistenceTurn(persist);
+        }
+        return persist();
+    }).catch(() => false);
 }
 
 function serializeBuffer(buffer: AudioBuffer): SerializedBuffer {
@@ -1104,19 +1152,37 @@ function recordCachedAudioDurabilitySource(
     return source;
 }
 
+function createImportedPcmDataFactory({
+    readChannels,
+    sampleRate,
+    numberOfChannels,
+}: ImportedAudioBufferEntry): (() => SerializedBuffer) | undefined {
+    if (!readChannels) {
+        return undefined;
+    }
+    return () => {
+        const channelData = readChannels();
+        return {
+            sampleRate,
+            numberOfChannels,
+            channelData,
+            lastAccessed: Date.now(),
+            sizeInBytes: channelData.reduce((total, channel) => total + channel.byteLength, 0),
+        };
+    };
+}
+
 function recordLazyCachedAudioDurabilitySource(
-    id: string,
-    dataFactory: (() => SerializedBuffer) | undefined,
-    freezeProjectId: number | undefined,
-    isAuthoritative: () => boolean,
-    folderPcm?: FolderPcmSource
+    entry: ImportedAudioBufferEntry,
+    isAuthoritative: () => boolean
 ): CachedAudioDurabilitySource {
+    const { id, folderPcm, freezeProjectId } = entry;
     recordAudioStorageIntent([id]);
     const source: CachedAudioDurabilitySource = {
         attempt: undefined,
         data: undefined,
-        dataFactory,
-        ...(folderPcm === undefined ? {} : { folderPcm }),
+        dataFactory: createImportedPcmDataFactory(entry),
+        folderPcm,
         freezeProjectId,
         identity: { status: 'candidate', revision: crypto.randomUUID() },
         isAuthoritative,
@@ -1154,7 +1220,7 @@ function rebindCachedAudioDurabilitySourceForRemoval(id: string): CachedAudioDur
               attempt: undefined,
               data: existing.data,
               dataFactory: existing.dataFactory,
-              ...(existing.folderPcm === undefined ? {} : { folderPcm: existing.folderPcm }),
+              folderPcm: existing.folderPcm,
               freezeProjectId: existing.freezeProjectId,
               identity: existing.identity,
               isAuthoritative: existing.isAuthoritative,
@@ -1406,7 +1472,7 @@ function captureRetainedCachedAudioDurabilitySources(
         retainedSources.set(id, {
             data: source.data,
             dataFactory: source.dataFactory,
-            ...(source.folderPcm === undefined ? {} : { folderPcm: source.folderPcm }),
+            folderPcm: source.folderPcm,
             freezeProjectId: source.freezeProjectId,
             identity: source.identity,
             persistence: source.persistence,
@@ -1424,7 +1490,7 @@ function restoreRetainedCachedAudioDurabilitySources(
             attempt: undefined,
             data: retained.data,
             dataFactory: retained.dataFactory,
-            ...(retained.folderPcm === undefined ? {} : { folderPcm: retained.folderPcm }),
+            folderPcm: retained.folderPcm,
             freezeProjectId: retained.freezeProjectId,
             identity: retained.identity,
             isAuthoritative: () => true,
@@ -1483,7 +1549,11 @@ function readOrdinaryStoredBuffer(data: unknown): OrdinaryStoredBuffer | null {
     if ('format' in data || 'channelBlobs' in data) {
         return null;
     }
-    const { sampleRate, numberOfChannels, channelData, lastAccessed, sizeInBytes } = data as Record<string, unknown>;
+    return readLegacyOrdinaryStoredBuffer(data as Record<string, unknown>);
+}
+
+function readLegacyOrdinaryStoredBuffer(data: Record<string, unknown>): OrdinaryStoredBuffer | null {
+    const { sampleRate, numberOfChannels, channelData, lastAccessed, sizeInBytes } = data;
     if (!Array.isArray(channelData)) {
         return null;
     }
@@ -1581,12 +1651,13 @@ async function updateAccessTimeInIdb(id: string): Promise<void> {
  * the field would otherwise seed a metadata row claiming zero bytes, and the
  * size collector would then evict everything else before touching it. */
 function recordSizeInBytes(record: OrdinaryStoredBuffer): number {
+    if ('channelBlobs' in record) {
+        return record.sizeInBytes;
+    }
     if (typeof record.sizeInBytes === 'number' && Number.isFinite(record.sizeInBytes)) {
         return record.sizeInBytes;
     }
-    return 'channelData' in record
-        ? record.channelData.reduce((total, channel) => total + channel.byteLength, 0)
-        : record.sizeInBytes;
+    return record.channelData.reduce((total, channel) => total + channel.byteLength, 0);
 }
 
 /** How much PCM one `garbageCollectByAge` pass may read to migrate records that
@@ -2229,9 +2300,10 @@ async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<Un
         return { status: 'refused', id };
     }
     const buffer = await constructStoredRuntimeBuffer(data);
-    return buffer
-        ? { status: 'staged', buffer, id, metadata: meta, persistenceRevision, source }
-        : { status: 'refused', id };
+    if (buffer === null) {
+        return { status: 'refused', id };
+    }
+    return { status: 'staged', buffer, id, metadata: meta, persistenceRevision, source };
 }
 
 /**
@@ -3103,18 +3175,10 @@ export const audioBufferCache = {
                         continue;
                     }
                     refreshAccessTime(id);
-                    const channelData: string[] = [];
-                    if ('channelBlobs' in data) {
-                        for (const blob of data.channelBlobs) {
-                            channelData.push(await blobPcmToBase64(blob));
-                        }
-                    } else {
-                        channelData.push(...(await Promise.all(data.channelData.map(float32ToBase64))));
-                    }
                     const exported: ExportedAudioBuffer = {
                         sampleRate: data.sampleRate,
                         numberOfChannels: data.numberOfChannels,
-                        channelData,
+                        channelData: await encodeStoredPcmChannels(data),
                     };
                     const freezeProjectId = metadata?.freezeProjectId ?? metadataById.get(id)?.freezeProjectId;
                     if (freezeProjectId !== undefined) {
@@ -3173,16 +3237,7 @@ export const audioBufferCache = {
         // One entry list over both sources. `readChannels` stays lazy so a
         // buffer the active arrangement does not reference is never decoded
         // before the persistence transaction needs it.
-        type ImportEntry = {
-            folderPcm?: FolderPcmSource;
-            id: string;
-            sampleRate: number;
-            numberOfChannels: number;
-            freezeProjectId?: number;
-            resident: AudioBuffer | null;
-            readChannels?: () => Float32Array[];
-        };
-        const entries: ImportEntry[] = [];
+        const entries: ImportedAudioBufferEntry[] = [];
 
         for (const [id, data] of Object.entries(buffers)) {
             if (shouldContinue?.() === false) {
@@ -3213,7 +3268,7 @@ export const audioBufferCache = {
                 decodedDurabilitySources && Object.hasOwn(decodedDurabilitySources, id)
                     ? decodedDurabilitySources[id]
                     : undefined;
-            const entry: ImportEntry = {
+            const entry: ImportedAudioBufferEntry = {
                 id,
                 sampleRate: buffer.sampleRate,
                 numberOfChannels: buffer.numberOfChannels,
@@ -3250,7 +3305,10 @@ export const audioBufferCache = {
                 staged.push({ id: entry.id, buffer: entry.resident });
                 continue;
             }
-            const channels = entry.readChannels!();
+            if (!entry.readChannels) {
+                return null;
+            }
+            const channels = entry.readChannels();
             const buffer = context.createBuffer(entry.numberOfChannels, channels[0]!.length, entry.sampleRate);
             for (let channel = 0; channel < entry.numberOfChannels; channel++) {
                 buffer.getChannelData(channel).set(channels[channel]!);
@@ -3337,30 +3395,12 @@ export const audioBufferCache = {
                 published = true;
                 committedImportCandidateId = candidateId;
                 abortImportPersistenceExcept(candidateId);
-                for (const { id, sampleRate, numberOfChannels, freezeProjectId, readChannels, folderPcm } of entries) {
+                for (const entry of entries) {
                     const source = recordLazyCachedAudioDurabilitySource(
-                        id,
-                        readChannels
-                            ? () => {
-                                  const channelData = readChannels();
-                                  const sizeInBytes = channelData.reduce(
-                                      (total, channel) => total + channel.byteLength,
-                                      0
-                                  );
-                                  return {
-                                      sampleRate,
-                                      numberOfChannels,
-                                      channelData,
-                                      lastAccessed: Date.now(),
-                                      sizeInBytes,
-                                  };
-                              }
-                            : undefined,
-                        freezeProjectId,
-                        () => candidateId === committedImportCandidateId,
-                        folderPcm
+                        entry,
+                        () => candidateId === committedImportCandidateId
                     );
-                    publishedSourceById.set(id, source);
+                    publishedSourceById.set(entry.id, source);
                 }
                 entries.length = 0;
                 if (cacheIds) {

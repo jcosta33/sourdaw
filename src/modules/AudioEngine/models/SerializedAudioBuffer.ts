@@ -45,6 +45,21 @@ export type BlobAudioPcm = {
 
 export type StoredAudioPcm = SerializedAudioBuffer | BlobAudioPcm;
 
+function hasValidBlobChannels(channelBlobs: unknown, numberOfChannels: number, sizeInBytes: unknown): boolean {
+    if (!Array.isArray(channelBlobs) || channelBlobs.length !== numberOfChannels) {
+        return false;
+    }
+    const channelBytes = channelBlobs[0] instanceof Blob ? channelBlobs[0].size : 0;
+    return (
+        Number.isSafeInteger(channelBytes) &&
+        channelBytes > 0 &&
+        channelBytes % Float32Array.BYTES_PER_ELEMENT === 0 &&
+        Number.isSafeInteger(sizeInBytes) &&
+        sizeInBytes === channelBytes * numberOfChannels &&
+        Array.from(channelBlobs).every((blob) => blob instanceof Blob && blob.size === channelBytes)
+    );
+}
+
 export function isValidBlobAudioPcm(value: unknown): value is BlobAudioPcm {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         return false;
@@ -58,19 +73,9 @@ export function isValidBlobAudioPcm(value: unknown): value is BlobAudioPcm {
         sampleRate <= 0 ||
         typeof numberOfChannels !== 'number' ||
         !Number.isSafeInteger(numberOfChannels) ||
-        !Array.isArray(channelBlobs) ||
-        numberOfChannels <= 0 ||
-        numberOfChannels !== channelBlobs.length
+        numberOfChannels <= 0
     ) {
         return false;
     }
-    const channelBytes = channelBlobs[0] instanceof Blob ? channelBlobs[0].size : 0;
-    return (
-        Number.isSafeInteger(channelBytes) &&
-        channelBytes > 0 &&
-        channelBytes % Float32Array.BYTES_PER_ELEMENT === 0 &&
-        Number.isSafeInteger(sizeInBytes) &&
-        sizeInBytes === channelBytes * numberOfChannels &&
-        Array.from(channelBlobs).every((blob) => blob instanceof Blob && blob.size === channelBytes)
-    );
+    return hasValidBlobChannels(channelBlobs, numberOfChannels, sizeInBytes);
 }
