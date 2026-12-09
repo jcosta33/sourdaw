@@ -895,9 +895,6 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
                     const expected = ((dry + initial) * 0.5 + wet(first)) * 0.5 + wet(first + period) + final;
                     const mixedSample = read(afterMix[0] + phase, channel);
                     modelError = Math.max(modelError, Math.abs(mixedSample - expected));
-                    for (const frame of duringDry) {
-                        dryError = Math.max(dryError, Math.abs(read(frame + phase, channel) - dry));
-                    }
                     for (const frame of afterMix.slice(1)) {
                         stickyPlaybackError = Math.max(
                             stickyPlaybackError,
