@@ -9432,11 +9432,6 @@
             "count": 2
         }
     },
-    "src/modules/AudioEngine/useCases/offlineRender/__tests__/buildOfflineWebAudioGraph.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 2
-        }
-    },
     "src/modules/AudioEngine/useCases/offlineRender/__tests__/collectDeviceRuntimeFailures.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 3
@@ -9543,9 +9538,6 @@
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
