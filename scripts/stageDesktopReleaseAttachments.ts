@@ -345,28 +345,31 @@ async function claims(
     identity: ReleaseIdentity
 ): Promise<Claimed[]> {
     const packages = selected.find(({ kind }) => kind === 'package');
-    const packageClaims =
-        packages === undefined
-            ? undefined
-            : readPackageClaims(await readJson(packages.root, PACKAGE_MANIFEST), identity);
-    const corresponding = selected.find(({ kind }) => kind === 'corresponding-source');
-    const correspondingProof =
-        corresponding === undefined
-            ? undefined
-            : await readJson(corresponding.root, CORRESPONDING_PROOF, PROOF_JSON_BYTES);
-    const needsProof = selected.some(({ kind }) => kind === 'source' || kind === 'legal' || kind === 'evidence');
-    const root = needsProof ? inputRoot(selection, 'proofRoot', directory) : undefined;
-    const proof = root === undefined ? undefined : await readJson(root, RELEASE_PROOF);
-    if (proof !== undefined) {
-        assertIdentity(proof, 2, identity.revision, RELEASE_PROOF);
+    let packageClaims: ReadonlyMap<string, PackageClaim> | undefined;
+    if (packages !== undefined) {
+        packageClaims = readPackageClaims(await readJson(packages.root, PACKAGE_MANIFEST), identity);
     }
-    const needsContents = selected.some(
-        ({ kind, path }) => kind === 'legal' || (kind === 'evidence' && path === CONTENTS_MANIFEST)
-    );
-    const desktop =
-        needsContents && root !== undefined && proof !== undefined
-            ? await contentsProof(root, proof, identity)
-            : undefined;
+
+    const corresponding = selected.find(({ kind }) => kind === 'corresponding-source');
+    let correspondingProof: Json | undefined;
+    if (corresponding !== undefined) {
+        correspondingProof = await readJson(corresponding.root, CORRESPONDING_PROOF, PROOF_JSON_BYTES);
+    }
+
+    const needsProof = selected.some(({ kind }) => kind === 'source' || kind === 'legal' || kind === 'evidence');
+    let proof: Json | undefined;
+    let desktop: Awaited<ReturnType<typeof contentsProof>> | undefined;
+    if (needsProof) {
+        const root = inputRoot(selection, 'proofRoot', directory);
+        proof = await readJson(root, RELEASE_PROOF);
+        assertIdentity(proof, 2, identity.revision, RELEASE_PROOF);
+        const needsContents = selected.some(
+            ({ kind, path }) => kind === 'legal' || (kind === 'evidence' && path === CONTENTS_MANIFEST)
+        );
+        if (needsContents) {
+            desktop = await contentsProof(root, proof, identity);
+        }
+    }
 
     function claim(item: Selected): string | Promise<string> {
         const { kind, path } = item;
