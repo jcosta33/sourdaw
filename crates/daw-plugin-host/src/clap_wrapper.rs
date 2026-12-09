@@ -63,10 +63,11 @@ use crate::scanner::{category_from_clap_features, owned_feature_list, ScanError}
 use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
     AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortLayoutUnavailable,
-    AudioPortRole, AudioPortUnavailable, EditorClosed, EditorVisibility, EditorWindowAsks,
-    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime,
-    PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding,
-    ServiceChange, SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
+    AudioPortRole, AudioPortUnavailable, ClapAuxOutput, ClapAuxOutputBinding, ClapDetectorBinding,
+    EditorClosed, EditorVisibility, EditorWindowAsks, EditorWindowResizer, HostMidiEvent,
+    HostParameterUpdate, HostTransport, HostedPluginRuntime, PluginError,
+    PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
+    SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::entry::clap_plugin_entry;
@@ -110,6 +111,7 @@ use std::ffi::{c_void, CStr, CString};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 #[cfg(feature = "engine-owned-command-fixture")]
 use std::sync::Mutex;
@@ -352,6 +354,12 @@ unsafe impl Sync for ClapWrapper {}
 /// descriptors the plugin is handed.
 type PortBuffers = (Box<[f32]>, Vec<*mut f32>, Vec<clap_audio_buffer>);
 
+#[derive(Default)]
+struct ClapProcessPorts<'a> {
+    detector: Option<(ClapDetectorBinding, &'a [f32])>,
+    auxiliary: Option<ClapAuxOutput<'a>>,
+}
+
 /// The plugin's declared audio port layout and the preallocated buffers that
 /// honour it.
 ///
@@ -367,6 +375,9 @@ type PortBuffers = (Box<[f32]>, Vec<*mut f32>, Vec<clap_audio_buffer>);
 /// ports" — the spec's own words — so it is handed zero buffers and its slot
 /// passes audio through, which is the truthful treatment of a note effect.
 struct AudioBusLayout {
+    generation: u64,
+    previous_detector_channel: Option<usize>,
+    aux_return_allowed: bool,
     ports: Vec<AudioPort>,
     programme_input: Option<ClapProgramme>,
     programme_output: Option<ClapProgramme>,
@@ -419,10 +430,15 @@ impl ClapProgramme {
     }
 }
 
+static NEXT_AUDIO_LAYOUT: AtomicU64 = AtomicU64::new(1);
+
 impl AudioBusLayout {
     /// The layout of a plugin that declares no audio ports.
     fn portless() -> Self {
         Self {
+            generation: 0,
+            previous_detector_channel: None,
+            aux_return_allowed: false,
             ports: Vec::new(),
             programme_input: None,
             programme_output: None,
@@ -505,6 +521,9 @@ impl AudioBusLayout {
         );
         input_descriptions.extend(output_descriptions);
         Ok(Self {
+            generation: NEXT_AUDIO_LAYOUT.fetch_add(1, Ordering::Relaxed),
+            previous_detector_channel: None,
+            aux_return_allowed: false,
             ports: input_descriptions,
             programme_input,
             programme_output,
@@ -939,6 +958,12 @@ unsafe fn read_output_event(header: &clap_event_header) -> Option<PluginParamete
             // `clap_event_param_value` (checked above), which begins with this header.
             let event =
                 unsafe { &*(header as *const clap_event_header as *const clap_event_param_value) };
+            // A non-finite value is refused, as VST3's `performEdit` and
+            // `record_processor_output` refuse one: the renderer rejects a whole
+            // batch that carries one, gesture ends with it.
+            if !event.value.is_finite() {
+                return None;
+            }
             Some(PluginParameterEvent::value(event.param_id, event.value))
         }
         CLAP_EVENT_PARAM_GESTURE_BEGIN | CLAP_EVENT_PARAM_GESTURE_END => {
@@ -1536,7 +1561,7 @@ impl ClapWrapper {
             unsafe { Self::query_extension::<clap_plugin_tail>(plugin_ref, CLAP_EXT_TAIL) };
         // SAFETY: the instance is live, initialised and not yet activated (activation
         // is step 9 below), and this is the loading (main) thread.
-        let audio = match unsafe { Self::read_audio_bus_layout(plugin_ref) } {
+        let mut audio = match unsafe { Self::read_audio_bus_layout(plugin_ref) } {
             Ok(audio) => audio,
             Err(error) => {
                 // SAFETY: the live, initialised, never-activated instance created
@@ -1590,6 +1615,9 @@ impl ClapWrapper {
         let processing = Arc::new(ProcessingGate::default());
         if activated {
             processing.request_start();
+            // SAFETY: the load thread still holds the newly activated instance exclusively.
+            audio.aux_return_allowed =
+                is_instrument && unsafe { read_latency_ext(latency_ext, plugin) } == 0;
         }
 
         eprintln!("[CLAP] Loaded plugin: {} (activated={})", name, activated);
@@ -2901,6 +2929,79 @@ impl ClapWrapper {
         self.process_with_midi_and_parameters(inputs, outputs, num_samples, &[], parameter_updates);
     }
 
+    /// Resolve an independent mono input on the currently activated layout.
+    /// This is a control-side lookup. The callback receives only its address.
+    pub(crate) fn resolve_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
+        if !self.activated
+            || !self
+                .audio
+                .programme_input
+                .as_ref()
+                .is_some_and(|port| port.channels == 2)
+            || !self
+                .audio
+                .programme_output
+                .as_ref()
+                .is_some_and(|port| port.channels == 2)
+        {
+            return None;
+        }
+        let binding = ProgrammeBinding::resolve(
+            AudioPortDirection::Input,
+            &self.audio.ports,
+            &AudioPortIdentity::Clap(port_id),
+        )?;
+        let port = &self.audio.ports[binding.row];
+        if port.role != Some(AudioPortRole::Auxiliary)
+            || port.connection != AudioPortConnection::Disconnected
+            || binding.channels != 1
+            || self.audio.input_buffers.get(binding.row)?.channel_count != 1
+        {
+            return None;
+        }
+        let channel = self.audio.input_buffers[..binding.row]
+            .iter()
+            .map(|input| input.channel_count as usize)
+            .sum();
+        Some(ClapDetectorBinding {
+            layout: self.audio.generation,
+            channel,
+        })
+    }
+
+    /// Resolve a declared mono or stereo output while holding the instance's control claim.
+    pub(crate) fn resolve_aux_output(&self, port_id: u32) -> Option<ClapAuxOutputBinding> {
+        if !self.activated || !self.audio.aux_return_allowed || self.has_pending_latency_change() {
+            return None;
+        }
+        let identity = AudioPortIdentity::Clap(port_id);
+        let (row, port) = self
+            .audio
+            .ports
+            .iter()
+            .filter(|port| port.direction == AudioPortDirection::Output)
+            .enumerate()
+            .find(|(_, port)| {
+                port.availability.as_ref() == Ok(&identity)
+                    && port.role == Some(AudioPortRole::Auxiliary)
+                    && port.connection == AudioPortConnection::Disconnected
+                    && matches!(port.channels, Some(1 | 2))
+            })?;
+        let declared = port.channels?;
+        let width = self.audio.output_buffers.get(row)?.channel_count as usize;
+        if width != declared {
+            return None;
+        }
+        let channel: usize = self.audio.output_buffers[..row]
+            .iter()
+            .map(|output| output.channel_count as usize)
+            .sum();
+        Some(ClapAuxOutputBinding {
+            layout: self.audio.generation,
+            channels: [channel, channel + usize::from(width == 2)],
+        })
+    }
+
     /// Process audio with MIDI and CLAP parameter events.
     ///
     /// RT-safe: reuses preallocated MIDI and parameter scratch vectors. Values beyond
@@ -2929,6 +3030,80 @@ impl ClapWrapper {
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
     ) {
+        self.process_with_detector(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+            None,
+        );
+    }
+
+    pub(crate) fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        detector: Option<(ClapDetectorBinding, &[f32])>,
+    ) {
+        self.process_with_ports(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+            ClapProcessPorts {
+                detector,
+                auxiliary: None,
+            },
+        );
+    }
+
+    pub(crate) fn process_with_aux_output(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        auxiliary: ClapAuxOutput<'_>,
+    ) {
+        let binding = auxiliary.binding;
+        let current = self.audio.aux_return_allowed
+            && binding.layout == self.audio.generation
+            && binding
+                .channels
+                .iter()
+                .all(|channel| *channel < self.audio.output_channel_ptrs.len());
+        if !current {
+            *auxiliary.activation_invalidated = true;
+        }
+        let auxiliary = (current && auxiliary.mix_enabled).then_some(auxiliary);
+        self.process_with_ports(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+            ClapProcessPorts {
+                detector: None,
+                auxiliary,
+            },
+        );
+    }
+
+    fn process_with_ports(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        ports: ClapProcessPorts<'_>,
+    ) {
         if !self.activated
             || self.plugin.is_null()
             || (midi_events.is_empty()
@@ -2941,6 +3116,7 @@ impl ClapWrapper {
                 num_samples,
                 &EMPTY_INPUT_EVENTS,
                 BlockHostWrites::NONE,
+                ports,
             );
             return;
         }
@@ -3059,7 +3235,14 @@ impl ClapWrapper {
             events: parameter_events_ptr,
             count: parameter_events_count as usize,
         };
-        self.process_audio_internal(inputs, outputs, num_samples, &input_events, host_writes);
+        self.process_audio_internal(
+            inputs,
+            outputs,
+            num_samples,
+            &input_events,
+            host_writes,
+            ports,
+        );
     }
 
     /// The processing gate shared with this plugin's runtime owner. Clone it to
@@ -3180,6 +3363,7 @@ impl ClapWrapper {
         num_samples: usize,
         in_events: &clap_input_events,
         host_writes: BlockHostWrites,
+        ports: ClapProcessPorts<'_>,
     ) {
         if !self.activated || self.plugin.is_null() {
             copy_inputs_to_outputs(inputs, outputs, num_samples);
@@ -3271,6 +3455,7 @@ impl ClapWrapper {
         // rest as the silence they were zeroed to at load, and one declaring
         // fewer reads the leading channels. No allocation on the RT path.
         fill_input_scratch(&mut self.audio, inputs, n_samp);
+        fill_detector_scratch(&mut self.audio, ports.detector, n_samp);
         // Zero the whole output scratch: the plugin is not obliged to write
         // every channel it was handed, and the previous block's audio must not
         // leak into this one.
@@ -3359,6 +3544,13 @@ impl ClapWrapper {
         }
 
         self.observe_tail_status(status);
+
+        if let Some(auxiliary) = ports
+            .auxiliary
+            .filter(|_| !self.has_pending_latency_change())
+        {
+            sum_aux_output(&self.audio, auxiliary, n_samp);
+        }
 
         if self.audio.output_buffers.is_empty() {
             // A successful process with no declared output bus is an
@@ -3492,15 +3684,8 @@ fn silence_outputs(outputs: &mut [&mut [f32]], num_samples: usize) {
 
 /// Copy the engine's stereo channels into the declared input scratch.
 ///
-/// Only the first declared port is connected to the engine's bus — the DAW
-/// convention for sidechain and auxiliary input ports is that an unconnected
-/// port gets silence, and this host has nothing to feed one with. Engine
-/// channel *i* therefore lands in the first port's channel *i*; every channel
-/// past the first port's count belongs to a later port and keeps its load-time
-/// zeros, which is sound because the plugin may not write input buffers. A
-/// former bug wired the engine's right channel into a `[1, 1]` bundle's second
-/// port — the sidechain detector of a compressor tracking the very signal it
-/// was meant to duck against.
+/// Programme is confined to its own confirmed or legacy input row. The
+/// other rows hold silence unless addressed by a separate detector binding.
 fn fill_input_scratch(audio: &mut AudioBusLayout, inputs: &[&[f32]], n_samp: usize) {
     let Some(programme) = &audio.programme_input else {
         return;
@@ -3515,13 +3700,53 @@ fn fill_input_scratch(audio: &mut AudioBusLayout, inputs: &[&[f32]], n_samp: usi
     }
 }
 
+fn fill_detector_scratch(
+    audio: &mut AudioBusLayout,
+    detector: Option<(ClapDetectorBinding, &[f32])>,
+    frames: usize,
+) {
+    let detector = detector.filter(|(binding, _)| {
+        binding.layout == audio.generation
+            && binding.channel < audio.input_scratch.len() / MAX_BUFFER
+    });
+    let channel = detector.map(|(binding, _)| binding.channel);
+    if let Some(previous) = audio
+        .previous_detector_channel
+        .filter(|previous| Some(*previous) != channel)
+    {
+        let offset = previous * MAX_BUFFER;
+        audio.input_scratch[offset..][..MAX_BUFFER].fill(0.0);
+    }
+    audio.previous_detector_channel = channel;
+    if let Some((binding, samples)) = detector {
+        let offset = binding.channel * MAX_BUFFER;
+        let destination = &mut audio.input_scratch[offset..][..frames];
+        let count = samples.len().min(frames);
+        destination[..count].copy_from_slice(&samples[..count]);
+        destination[count..].fill(0.0);
+    }
+}
+
+fn sum_aux_output(audio: &AudioBusLayout, auxiliary: ClapAuxOutput<'_>, frames: usize) {
+    let binding = auxiliary.binding;
+    for (channel, target) in [auxiliary.left, auxiliary.right].into_iter().enumerate() {
+        let offset = binding.channels[channel] * MAX_BUFFER;
+        for (dst, src) in target
+            .iter_mut()
+            .zip(&audio.output_scratch[offset..][..frames])
+        {
+            *dst += *src;
+        }
+    }
+}
+
 /// Copy the declared output scratch back onto the engine's stereo bus.
 ///
 /// Only the *main* output port — the first declared one — is the engine's
 /// stereo return. Its own channel count decides how many scratch channels are
 /// copied, and every later port is auxiliary: its buses go to their own
-/// scratch, which nothing reads, because an unconnected auxiliary signal that
-/// leaked into the return would sit directly in the mix. Declared channel 0 is
+/// scratch. Only an explicitly routed auxiliary is read, separately from
+/// programme, into its receiving Bus. Declared channel 0 is
 /// the engine's left and channel 1 its right. A main port declaring a single
 /// channel is mono, and a mono plugin on a stereo bus sounds from the middle —
 /// every DAW duplicates it to both channels, where a literal copy would leave
@@ -3856,6 +4081,9 @@ impl ClapWrapper {
     /// this cycle needs, and why the off-audio-thread fallback is used and
     /// counted here. Restarting is left to the first block after the cycle.
     pub fn reactivate_for_latency(&mut self) -> Result<u32, ClapError> {
+        // This restart keeps the old port table. It supplies no witness for
+        // routing that table's auxiliary outputs in the new activation.
+        self.audio.aux_return_allowed = false;
         if self.plugin.is_null() {
             return Ok(self.latency_samples());
         }
@@ -4042,6 +4270,10 @@ impl AudioPlugin for ClapWrapper {
     }
 
     fn set_parameter(&mut self, param_id: u32, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
             observe_vendor_call(fixture);
@@ -9035,6 +9267,144 @@ mod tests {
         assert!(unsafe { output_events_try_push(&list, &gesture.header) });
 
         assert!(!queue.has_pending());
+    }
+
+    /// Non-finite parameter values cannot be represented over JSON IPC, and the
+    /// renderer's batch validator rejects an entire `plugin-parameter-events`
+    /// batch if any element carries one — dropping valid edits and `gesture_end`
+    /// boundaries with it.
+    #[test]
+    fn read_output_event_rejects_non_finite_parameter_values() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let event = param_value_event(4, value);
+            // SAFETY: `event.header` heads a correctly sized stack `clap_event_param_value`.
+            let parsed = unsafe { read_output_event(&event.header) };
+            assert!(
+                parsed.is_none(),
+                "non-finite value {value:?} must not be admitted as a parameter event"
+            );
+        }
+
+        for value in [0.0, 0.25, -1.0] {
+            let event = param_value_event(4, value);
+            // SAFETY: `event.header` heads a correctly sized stack `clap_event_param_value`.
+            let parsed = unsafe { read_output_event(&event.header) };
+            assert_eq!(
+                parsed,
+                Some(PluginParameterEvent::value(4, value)),
+                "finite value {value} must still be admitted"
+            );
+        }
+    }
+
+    /// A plugin emitting a non-finite parameter value inside a gesture during
+    /// `process` must have only the bad readings absorbed so valid edits and the
+    /// closing `gesture_end` survive intact, without counting a queue overflow or
+    /// signalling `false` (which would cause the plugin to stop pushing or retry).
+    #[test]
+    fn a_mixed_process_batch_drops_non_finite_values_and_keeps_valid_edits_and_gestures() {
+        let _guard = EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        stage_emitted_events(vec![
+            PluginParameterEvent::gesture_begin(4),
+            PluginParameterEvent::value(4, 0.2),
+            PluginParameterEvent::value(4, f64::NAN),
+            PluginParameterEvent::value(4, f64::INFINITY),
+            PluginParameterEvent::value(4, f64::NEG_INFINITY),
+            PluginParameterEvent::value(4, 0.6),
+            PluginParameterEvent::gesture_end(4),
+        ]);
+        let mut wrapper = stub_wrapper(emitting_plugin_ptr());
+
+        process_one_block(&mut wrapper);
+
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![
+                PluginParameterEvent::gesture_begin(4),
+                PluginParameterEvent::value(4, 0.2),
+                PluginParameterEvent::value(4, 0.6),
+                PluginParameterEvent::gesture_end(4),
+            ]
+        );
+        assert_eq!(
+            emit_answers(),
+            vec![true; 7],
+            "non-finite events are absorbed so the plugin finishes pushing the rest of the block"
+        );
+        assert_eq!(
+            wrapper.parameter_event_queue().take_dropped(),
+            0,
+            "absorbing non-finite events must not count as a queue overflow drop"
+        );
+    }
+
+    /// The off-audio-thread flush path uses `capture_output_events` rather than
+    /// `capture_host_write_events` and must enforce the same non-finite refusal.
+    #[test]
+    fn an_off_audio_thread_flush_drops_non_finite_values_and_keeps_valid_edits_and_gestures() {
+        let _guard = EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        stage_emitted_events(vec![
+            PluginParameterEvent::gesture_begin(8),
+            PluginParameterEvent::value(8, 0.25),
+            PluginParameterEvent::value(8, f64::NAN),
+            PluginParameterEvent::value(8, f64::INFINITY),
+            PluginParameterEvent::value(8, f64::NEG_INFINITY),
+            PluginParameterEvent::value(8, 0.75),
+            PluginParameterEvent::gesture_end(8),
+        ]);
+        FLUSH_CALLS.store(0, Ordering::Relaxed);
+        let mut wrapper = stub_wrapper(emitting_plugin_ptr());
+        wrapper.params_ext = &raw const EMITTING_PARAMS;
+        wrapper.processing.request_stop();
+        wrapper.host_state.request_parameters_flush();
+
+        assert!(wrapper.flush_parameters_off_audio_thread());
+
+        assert_eq!(FLUSH_CALLS.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![
+                PluginParameterEvent::gesture_begin(8),
+                PluginParameterEvent::value(8, 0.25),
+                PluginParameterEvent::value(8, 0.75),
+                PluginParameterEvent::gesture_end(8),
+            ]
+        );
+        assert_eq!(emit_answers(), vec![true; 7]);
+        assert_eq!(wrapper.parameter_event_queue().take_dropped(), 0);
+    }
+
+    /// Mirroring `Vst3Wrapper::set_parameter`: a non-finite host write must
+    /// never be flushed into a CLAP plugin.
+    #[test]
+    fn set_parameter_refuses_non_finite_values_without_flushing_the_plugin() {
+        let _guard = EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        stage_emitted_events(Vec::new());
+        FLUSH_CALLS.store(0, Ordering::Relaxed);
+        let mut wrapper = stub_wrapper(emitting_plugin_ptr());
+        wrapper.params_ext = &raw const EMITTING_PARAMS;
+
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            AudioPlugin::set_parameter(&mut wrapper, 8, value);
+        }
+        assert_eq!(
+            FLUSH_CALLS.load(Ordering::Relaxed),
+            0,
+            "non-finite host writes must not invoke params.flush"
+        );
+
+        AudioPlugin::set_parameter(&mut wrapper, 8, 0.5);
+        assert_eq!(
+            FLUSH_CALLS.load(Ordering::Relaxed),
+            1,
+            "finite host writes must still invoke params.flush"
+        );
     }
 
     /// CLAP defines `false` from `try_push`, and it is the truthful answer to a

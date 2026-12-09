@@ -99,7 +99,8 @@ export async function installPunchRecordingBackingObserver(page: Page): Promise<
 export async function assertPunchRecordingBackingReads(
     page: Page,
     name: string,
-    frames: number
+    frames: number,
+    channels: 1 | 2 = 1
 ): Promise<BackingReads> {
     const backing = await page.evaluate(() => {
         const reads = (window as BackingWindow).__punchRecordingBacking;
@@ -108,7 +109,7 @@ export async function assertPunchRecordingBackingReads(
         }
         return reads;
     });
-    const endOfPcm = WAV_HEADER_BYTES + frames * Float32Array.BYTES_PER_ELEMENT;
+    const endOfPcm = WAV_HEADER_BYTES + frames * channels * Float32Array.BYTES_PER_ELEMENT;
     expect(backing.snapshots).toEqual([{ name, bytes: endOfPcm }]);
     expect(backing.maxInFlight).toBe(1);
     const expected: BackingReads['reads'] = [];

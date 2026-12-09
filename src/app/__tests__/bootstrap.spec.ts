@@ -633,6 +633,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     agentProjectInspectionPort: { setProvider: agentProjectInspectionSetProviderMock },
     captureProjectIdentity: captureProjectIdentityMock,
     captureProjectRootIdentity: captureProjectRootIdentityMock,
+    subscribeToActiveRootInstallations: loopStationWiring.subscribeToActiveRootInstallations,
     captureProjectRevision: captureProjectRevisionMock,
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: settledProjectRevisionMatchesLiveIgnoringSaveWritesMock,
     createCommandPreviewWorkspace: noop,
@@ -816,15 +817,24 @@ vi.mock('#/modules/PunchRecording/useCases', () => ({
 }));
 
 vi.mock('#/modules/Routing/useCases', () => ({
-    getNodeViewHandlers: sentinelHandlers('NodeView'),
+    getRoutingHandlers: sentinelHandlers('NodeView'),
 }));
 
 vi.mock('#/modules/SampleLibrary/useCases', () => ({
     getSampleLibraryHandlers: sentinelHandlers('SampleLibrary'),
 }));
 
+const loopStationWiring = vi.hoisted(() => ({
+    stopLoopsForRemovedTrack: vi.fn(),
+    resetLoopStationForProject: vi.fn(),
+    subscribeToActiveRootInstallations:
+        vi.fn<typeof import('#/modules/CrdtDocument/useCases').subscribeToActiveRootInstallations>(),
+}));
+
 vi.mock('#/modules/SessionLauncher/useCases', () => ({
     getSessionLauncherHandlers: sentinelHandlers('SessionLauncher'),
+    stopLoopsForRemovedTrack: loopStationWiring.stopLoopsForRemovedTrack,
+    resetLoopStationForProject: loopStationWiring.resetLoopStationForProject,
 }));
 
 vi.mock('#/modules/Setlist/useCases', () => ({
@@ -1001,13 +1011,30 @@ describe('bootstrap', () => {
         expect(setProjectIdentityTransitionDependenciesMock).toHaveBeenCalledOnce();
     });
 
+    it('retires Loop Station audio on a new root epoch while ignoring duplicate installations', () => {
+        const [onInstallation] = loopStationWiring.subscribeToActiveRootInstallations.mock.calls[0] ?? [];
+        if (!onInstallation) {
+            throw new Error('Loop Station did not observe active root installations');
+        }
+
+        try {
+            onInstallation({ kind: 'installed', document: undefined });
+            expect(loopStationWiring.resetLoopStationForProject).not.toHaveBeenCalled();
+            captureProjectRootIdentityMock.mockReturnValue('branch-root');
+            onInstallation({ kind: 'installed', document: undefined });
+            onInstallation({ kind: 'installed', document: undefined });
+            expect(loopStationWiring.resetLoopStationForProject).toHaveBeenCalledTimes(1);
+        } finally {
+            captureProjectRootIdentityMock.mockReturnValue('root-identity');
+        }
+    });
+
     it('delegates the live root reader installation for sensitivity and Worker lifetimes before consumers', () => {
         // The wiring itself lives in registerSupportingServicePorts; bootstrap must
         // delegate to it before any command handler can consume transient detection.
         expect(registerSupportingServicePortsMock).toHaveBeenCalledExactlyOnceWith();
         expect(elasticRootMocks.install).not.toHaveBeenCalled();
         expect(setElasticSensitivityRootIdentityCaptureMock).not.toHaveBeenCalled();
-        expect(captureProjectRootIdentityMock).not.toHaveBeenCalled();
         expect(registerSupportingServicePortsMock.mock.invocationCallOrder[0]!).toBeLessThan(
             registerProductionCommandHandlersMock.mock.invocationCallOrder[0]!
         );
@@ -1302,6 +1329,7 @@ describe('bootstrap', () => {
             captureAgentProjectInspectionState
         );
         expect(setArrangementEventBusMock).toHaveBeenCalledExactlyOnceWith(eventBusMock);
+        expect(eventBusMock.on).toHaveBeenCalledWith('track.removed', loopStationWiring.stopLoopsForRemovedTrack);
 
         expect(configureRuntimeGraphProjectRevisionValidatorMock).toHaveBeenCalledTimes(1);
         const projectRevisionValidatorCall = configureRuntimeGraphProjectRevisionValidatorMock.mock.calls.at(0);

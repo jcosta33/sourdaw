@@ -66,6 +66,7 @@ const expectedByFlag = {
         'setTrackOutput',
         'addSidechainRoute',
         'removeSidechainRoute',
+        'setClapAuxReturn',
     ],
     tempo: ['setTempo', 'setTimeSignature'],
     master: ['setMasterGain'],

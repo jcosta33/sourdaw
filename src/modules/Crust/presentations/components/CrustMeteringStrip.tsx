@@ -1,5 +1,5 @@
 /**
- * CrustMeteringStrip — right panel: L/R output meters, GR meter, LUFS readouts, TP LED.
+ * CrustMeteringStrip — L/R output meters, GR meter, LUFS readouts, TP LED.
  */
 import { type ReactElement } from 'react';
 
@@ -7,7 +7,7 @@ import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
-import { Row, Stack } from '#/components/layout';
+import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
 import { grColor, grTextColor } from './crustMeterColors';
@@ -55,7 +55,7 @@ const MeterBar = ({ value, id }: { value: number; id: string }): ReactElement =>
     return (
         <div
             id={id}
-            className="relative flex-1 bg-surface-raised rounded-[2px] overflow-hidden min-h-[60px]"
+            className="relative min-h-[60px] overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
             role="meter"
             aria-valuenow={Math.round(value * 100)}
             aria-valuemin={0}
@@ -122,22 +122,16 @@ export const CrustMeteringStrip = ({
     }
 
     return (
-        <Stack
-            gap={2}
-            className="p-2 h-full"
-            style={{
-                width: 160,
-                minWidth: 160,
-                background: 'var(--surface-default)',
-                borderLeft: '1px solid var(--color-border-soft)',
-            }}
-        >
-            <MeterSection title="Output">
-                <Row align="stretch" gap={1} className="h-16">
+        <Grid gap={1.5} className="crust-window min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] p-2">
+            <MeterSection title="Output" className="row-span-2 flex min-w-0 flex-col">
+                <Grid
+                    gapX={1}
+                    gapY={0.5}
+                    className="grow grid-cols-[minmax(0,1fr)_0.75rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] text-center"
+                >
                     <MeterBar value={outNorm} id="crust-meter-l" />
-                    <MeterBar value={outNorm * 0.97} id="crust-meter-r" />
                     <div
-                        className="relative w-3 bg-surface-raised rounded-[2px] overflow-hidden"
+                        className="relative overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
                         title={`GR: ${grDb.toFixed(1)} dB`}
                     >
                         <div
@@ -145,8 +139,7 @@ export const CrustMeteringStrip = ({
                             style={{ height: `${grNorm * 100}%`, background: grc, borderRadius: 2 }}
                         />
                     </div>
-                </Row>
-                <Row align="stretch" justify="between" className="mt-0.5">
+                    <MeterBar value={outNorm * 0.97} id="crust-meter-r" />
                     <span className="text-nano font-mono text-muted-foreground">L</span>
                     <span
                         className="text-nano font-mono"
@@ -156,58 +149,62 @@ export const CrustMeteringStrip = ({
                         GR
                     </span>
                     <span className="text-nano font-mono text-muted-foreground">R</span>
-                </Row>
+                </Grid>
             </MeterSection>
 
-            <MeterSection title="Loudness" className="flex-1">
-                <div className="mb-1 flex flex-wrap items-baseline gap-x-1">
-                    <span
-                        className="font-mono font-bold tabular-nums"
-                        style={{ fontSize: 20, color: intColor, letterSpacing: '-0.02em' }}
-                        aria-label={`Integrated LUFS: ${lufsIntegrated.toFixed(1)}`}
-                    >
-                        {lufsIntegrated > -99 ? lufsIntegrated.toFixed(1) : '—'}
-                    </span>
-                    <span className="text-micro text-muted-foreground">LUFS</span>
-                    {targetDiff !== null ? (
+            <MeterSection title="Loudness">
+                <Grid gap={1} className="@5xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                    <div className="mb-1 flex min-h-10 flex-wrap content-start items-baseline gap-x-1">
                         <span
-                            className="text-micro font-mono"
-                            style={{
-                                color: targetDiffColor,
-                            }}
+                            className="font-mono font-bold tabular-nums"
+                            style={{ fontSize: 20, color: intColor, letterSpacing: '-0.02em' }}
+                            aria-label={`Integrated LUFS: ${lufsIntegrated.toFixed(1)}`}
                         >
-                            ({targetDiff > 0 ? '+' : ''}
-                            {targetDiff.toFixed(1)})
+                            {lufsIntegrated > -99 ? lufsIntegrated.toFixed(1) : '—'}
                         </span>
-                    ) : null}
-                </div>
+                        <span className="text-micro text-muted-foreground">LUFS</span>
+                        {targetDiff !== null ? (
+                            <span
+                                className="w-full text-micro font-mono tabular-nums"
+                                style={{
+                                    color: targetDiffColor,
+                                }}
+                            >
+                                ({targetDiff > 0 ? '+' : ''}
+                                {targetDiff.toFixed(1)})
+                            </span>
+                        ) : null}
+                    </div>
 
-                <DawPluginReadoutList density="tight">
-                    <DawReadoutRow
-                        label="ST"
-                        value={lufsShortTerm > -99 ? lufsShortTerm.toFixed(1) : '—'}
-                        aria-label={`Short-term LUFS: ${lufsShortTerm.toFixed(1)}`}
-                        labelClassName="text-nano text-muted-foreground/80"
-                        valueClassName="text-[12px] tabular-nums text-foreground/80"
-                    />
-                    <DawReadoutRow
-                        label="MOM"
-                        value={lufsMomentary > -99 ? lufsMomentary.toFixed(1) : '—'}
-                        aria-label={`Momentary LUFS: ${lufsMomentary.toFixed(1)}`}
-                        labelClassName="text-nano text-muted-foreground/80"
-                        valueClassName="text-[12px] tabular-nums text-foreground/80"
-                    />
-                </DawPluginReadoutList>
+                    <Stack gap={0.5} className="min-w-0">
+                        <DawPluginReadoutList density="tight">
+                            <DawReadoutRow
+                                label="ST"
+                                value={lufsShortTerm > -99 ? lufsShortTerm.toFixed(1) : '—'}
+                                aria-label={`Short-term LUFS: ${lufsShortTerm.toFixed(1)}`}
+                                labelClassName="text-nano text-muted-foreground/80"
+                                valueClassName="text-[12px] tabular-nums text-foreground/80"
+                            />
+                            <DawReadoutRow
+                                label="MOM"
+                                value={lufsMomentary > -99 ? lufsMomentary.toFixed(1) : '—'}
+                                aria-label={`Momentary LUFS: ${lufsMomentary.toFixed(1)}`}
+                                labelClassName="text-nano text-muted-foreground/80"
+                                valueClassName="text-[12px] tabular-nums text-foreground/80"
+                            />
+                        </DawPluginReadoutList>
 
-                <div className="mt-1 pt-1 border-t border-border/10">
-                    <DawReadoutRow
-                        label="LRA"
-                        value={`${lra.toFixed(1)} LU`}
-                        aria-label={`Loudness range: ${lra.toFixed(1)} LU`}
-                        labelClassName="text-nano text-muted-foreground/80"
-                        valueClassName="text-dense text-foreground/80"
-                    />
-                </div>
+                        <div className="mt-1 pt-1 border-t border-border/10">
+                            <DawReadoutRow
+                                label="LRA"
+                                value={`${lra.toFixed(1)} LU`}
+                                aria-label={`Loudness range: ${lra.toFixed(1)} LU`}
+                                labelClassName="text-nano text-muted-foreground/80"
+                                valueClassName="text-dense text-foreground/80"
+                            />
+                        </div>
+                    </Stack>
+                </Grid>
             </MeterSection>
 
             <MeterSection
@@ -236,19 +233,19 @@ export const CrustMeteringStrip = ({
                 <Row justify="between">
                     <Row gap={1}>
                         <span
-                            className="text-caption font-mono"
+                            className="w-10 text-caption font-mono tabular-nums"
                             style={{
                                 color: truepeakExceeded ? 'var(--color-state-clip)' : 'var(--color-text-primary)',
                             }}
                         >
                             {truepeakMax > -99 ? truepeakMax.toFixed(1) : '—'}
                         </span>
-                        <DawPluginLed tone={truepeakExceeded ? 'danger' : 'neutral'}>
+                        <DawPluginLed tone={truepeakExceeded ? 'danger' : 'neutral'} className="w-14 justify-center">
                             {truepeakExceeded ? 'Clip' : 'Clear'}
                         </DawPluginLed>
                     </Row>
                 </Row>
             </MeterSection>
-        </Stack>
+        </Grid>
     );
 };

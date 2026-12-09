@@ -1,20 +1,32 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as renderTestingLibrary, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 
+import { toBpm } from '../../../models/LibraryTypes';
 import { embeddingStore, setEmbedding } from '../../../stores/embeddingStore';
 import { libraryStore, setSearchQuery, type LibraryState } from '../../../stores/libraryStore';
 import { LibraryBrowser } from '../LibraryBrowser';
+import { LibrarySourceBpmDraftsProvider } from '../LibrarySourceBpmDrafts';
+
+const render = (ui: React.ReactElement) => renderTestingLibrary(ui, { wrapper: LibrarySourceBpmDraftsProvider });
+
+type Preview = React.ComponentProps<typeof LibraryBrowser>['preview'];
 
 type LibraryBrowserMocks = {
     libraryState: LibraryState | undefined;
+    cueAvailability: 'available' | 'stereo' | 'native' | 'unavailable';
+    executeUserAppAction: ReturnType<typeof vi.fn>;
     isNativeSampleLibraryRuntimeAvailable: ReturnType<typeof vi.fn>;
     notifyUser: ReturnType<typeof vi.fn>;
     preview: {
         playingId: string | null;
-        play: Mock<(id: string, buffer: AudioBuffer) => void>;
-        playFile: Mock<(id: string, file: File) => Promise<void>>;
+        gain: number;
+        setGain: Mock<(gain: number) => void>;
+        prepareSync: Mock<Preview['prepareSync']>;
+        begin: Mock<Preview['begin']>;
+        play: Mock<NonNullable<ReturnType<Preview['begin']>>['play']>;
+        playFile: Mock<NonNullable<ReturnType<Preview['begin']>>['playFile']>;
         stop: Mock<() => void>;
     };
     projectSpatialMap: ReturnType<typeof vi.fn>;
@@ -31,12 +43,18 @@ type LibraryBrowserMocks = {
 
 const mocks = vi.hoisted((): LibraryBrowserMocks => ({
     libraryState: undefined,
+    cueAvailability: 'stereo',
+    executeUserAppAction: vi.fn().mockResolvedValue(undefined),
     isNativeSampleLibraryRuntimeAvailable: vi.fn(),
     notifyUser: vi.fn(),
     preview: {
         playingId: null,
-        play: vi.fn<(id: string, buffer: AudioBuffer) => void>(),
-        playFile: vi.fn<(id: string, file: File) => Promise<void>>(),
+        gain: 0.7,
+        setGain: vi.fn(),
+        prepareSync: vi.fn<Preview['prepareSync']>(),
+        begin: vi.fn<Preview['begin']>(),
+        play: vi.fn<NonNullable<ReturnType<Preview['begin']>>['play']>(),
+        playFile: vi.fn<NonNullable<ReturnType<Preview['begin']>>['playFile']>(),
         stop: vi.fn<() => void>(),
     },
     projectSpatialMap: vi.fn(),
@@ -46,14 +64,22 @@ const mocks = vi.hoisted((): LibraryBrowserMocks => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    audioEngine: { subscribeCueAvailability: () => () => {}, getCueAvailability: () => mocks.cueAvailability },
     cacheAudioBuffer: vi.fn(),
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
     restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
 }));
 
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: mocks.executeUserAppAction,
+}));
+
 vi.mock('#/infra/store/useStore', () => ({
-    useStore: vi.fn((_store, defaultValue) => mocks.libraryState ?? defaultValue),
+    useStore: vi.fn((_store, defaultValue) =>
+        typeof defaultValue === 'string' ? defaultValue : (mocks.libraryState ?? defaultValue)
+    ),
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
@@ -140,12 +166,27 @@ describe('LibraryBrowser', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.libraryState = undefined;
+        mocks.cueAvailability = 'stereo';
         mocks.isNativeSampleLibraryRuntimeAvailable.mockReturnValue(false);
         mocks.preview.playingId = null;
         mocks.getCachedAudioBuffer.mockReset();
         mocks.ensureFactorySampleBuffer.mockReset();
         mocks.ensureFactorySampleBuffer.mockResolvedValue({ status: 'unavailable' });
+        let controller: AbortController | null = null;
+        mocks.preview.stop.mockImplementation(() => controller?.abort());
+        mocks.preview.begin.mockImplementation(() => {
+            controller = new AbortController();
+            const request = controller;
+            return {
+                signal: request.signal,
+                isCurrent: () => !request.signal.aborted,
+                play: mocks.preview.play,
+                playFile: mocks.preview.playFile,
+                stop: () => request.abort(),
+            };
+        });
         mocks.preview.play.mockReset();
+        mocks.preview.prepareSync.mockReset();
         embeddingStore.set({ embeddings: new Map(), modelStatus: 'idle' });
         setSearchQuery('');
     });
@@ -169,6 +210,260 @@ describe('LibraryBrowser', () => {
         render(<LibraryBrowser preview={mocks.preview} />);
         const buttons = screen.queryAllByRole('button');
         expect(buttons.length).toBeGreaterThanOrEqual(0);
+    });
+
+    it('offers an audition level control for the selected Library candidate', () => {
+        mocks.libraryState = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'First.wav',
+            displayName: 'First',
+        });
+        render(<LibraryBrowser preview={mocks.preview} />);
+        const output = screen.getByRole('combobox', { name: 'Audition output' });
+        expect(output).toHaveValue('main');
+        expect(screen.getByRole('option', { name: 'Cue 3/4' })).toBeDisabled();
+        expect(output).toHaveAccessibleDescription('Cue needs an output with at least four channels.');
+        const level = screen.getByRole('slider', { name: 'Audition level' });
+        expect(level).toHaveValue('70');
+        fireEvent.change(level, { target: { value: '0' } });
+        expect(mocks.preview.setGain).toHaveBeenCalledWith(0);
+        expect(level).toHaveAttribute('aria-valuetext', '70%');
+    });
+
+    it('dispatches the available Cue choice through the Library view', () => {
+        mocks.libraryState = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'First.wav',
+            displayName: 'First',
+        });
+        mocks.cueAvailability = 'available';
+        render(<LibraryBrowser preview={mocks.preview} />);
+        fireEvent.change(screen.getByRole('combobox', { name: 'Audition output' }), { target: { value: 'cue' } });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setAuditionOutput',
+            payload: { destination: 'cue' },
+        });
+    });
+
+    it('sends a source BPM only for the candidate it was entered for, while Raw stays the default', () => {
+        const state = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'First.wav',
+            displayName: 'First',
+        });
+        const first = state.samples[0]!;
+        state.samples.push({ ...first, id: 'sample2', relativePath: 'Second.wav', displayName: 'Second' });
+        mocks.libraryState = state;
+        const buffer = { duration: 1 } as AudioBuffer;
+        const schedule = () => null;
+        mocks.preview.prepareSync.mockReturnValue(schedule);
+        mocks.getCachedAudioBuffer.mockReturnValue(buffer);
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Play First' }));
+        expect(mocks.preview.play).toHaveBeenLastCalledWith('sample1', buffer);
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
+        fireEvent.change(screen.getByRole('spinbutton', { name: 'Source BPM' }), { target: { value: '120' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Play First' }));
+        expect(mocks.preview.prepareSync).toHaveBeenLastCalledWith(120);
+        expect(mocks.preview.play).toHaveBeenLastCalledWith('sample1', buffer, schedule);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Play Second' }));
+        expect(mocks.preview.play).toHaveBeenCalledTimes(2);
+        expect(screen.getByRole('spinbutton', { name: 'Source BPM' })).toHaveValue(null);
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Play Second' }));
+        expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
+    });
+
+    it('keeps explicit drafts for the same record and discards them after replacement', () => {
+        const state = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'Kick.wav',
+            displayName: 'Kick',
+        });
+        const sample = state.samples[0]!;
+        sample.analysis = { bpm: toBpm(120) };
+        sample.sync = { ...sample.sync, mtimeMs: 1 };
+        mocks.libraryState = state;
+        const { rerender } = render(<LibraryBrowser preview={mocks.preview} />);
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
+        const bpm = screen.getByRole('spinbutton', { name: 'Source BPM' });
+        expect(bpm).toHaveValue(120);
+        fireEvent.change(bpm, { target: { value: '' } });
+        state.samples[0] = { ...sample, favorite: true };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(null);
+        fireEvent.change(bpm, { target: { value: '401' } });
+        state.samples[0] = { ...sample, favorite: true };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(401);
+        expect(bpm).toHaveAccessibleDescription(/Source BPM is invalid/);
+        state.samples[0] = { ...sample, sync: { ...sample.sync, mtimeMs: 2 } };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(120);
+        state.samples[0] = { ...sample, sync: { ...sample.sync, mtimeMs: 1 } };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(120);
+    });
+
+    it('describes each focused candidate before Sync playback and keeps BPM specific to it', () => {
+        const state = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'A.wav',
+            displayName: 'A known',
+        });
+        const first = state.samples[0]!;
+        first.analysis = { bpm: toBpm(120) };
+        state.samples.push(
+            { ...first, id: 'sample2', displayName: 'B one shot', analysis: undefined },
+            { ...first, id: 'sample3', displayName: 'C rhythm', analysis: undefined }
+        );
+        mocks.libraryState = state;
+        const buffer = { duration: 1 } as AudioBuffer;
+        const schedule = () => null;
+        mocks.preview.prepareSync.mockReturnValue(schedule);
+        mocks.getCachedAudioBuffer.mockReturnValue(buffer);
+        render(<LibraryBrowser preview={mocks.preview} />);
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
+        const known = screen.getByRole('option', { name: 'Sample A known' });
+        act(() => known.focus());
+        fireEvent.keyDown(known, { key: 'Enter' });
+        expect(mocks.preview.prepareSync).toHaveBeenLastCalledWith(120);
+        expect(mocks.preview.play).toHaveBeenLastCalledWith('sample1', buffer, schedule);
+        fireEvent.keyDown(known, { key: 'ArrowDown' });
+        const oneShot = screen.getByRole('option', { name: 'Sample B one shot' });
+        expect(oneShot).toHaveFocus();
+        expect(oneShot).toHaveAccessibleDescription(/source BPM.*unknown/i);
+        expect(screen.getByRole('spinbutton', { name: 'Source BPM' })).toHaveValue(null);
+        expect(screen.getByText(/B one shot.*source BPM.*unknown/i)).toBeInTheDocument();
+        fireEvent.keyDown(oneShot, { key: 'Enter' });
+        fireEvent.keyDown(oneShot, { key: ' ' });
+        fireEvent.keyDown(oneShot, { key: 'ArrowDown' });
+        const rhythm = screen.getByRole('option', { name: 'Sample C rhythm' });
+        expect(rhythm).toHaveFocus();
+        for (const button of within(oneShot).getAllByRole('button')) {
+            expect(button).toHaveAttribute('tabindex', '-1');
+        }
+        expect(screen.getByRole('button', { name: 'Play C rhythm' })).not.toHaveAttribute('tabindex', '-1');
+        expect(rhythm).toHaveAccessibleDescription(/source BPM.*unknown/i);
+        expect(screen.getByRole('button', { name: 'Play C rhythm' })).toHaveAccessibleDescription(
+            /source BPM.*unknown/i
+        );
+        fireEvent.keyDown(rhythm, { key: 'Enter' });
+        fireEvent.keyDown(rhythm, { key: ' ' });
+        expect(mocks.preview.prepareSync).toHaveBeenCalledTimes(1);
+        expect(mocks.preview.play).toHaveBeenCalledTimes(1);
+        expect(mocks.preview.playFile).not.toHaveBeenCalled();
+        fireEvent.change(screen.getByRole('spinbutton', { name: 'Source BPM' }), { target: { value: '401' } });
+        expect(rhythm).toHaveAccessibleDescription(/source BPM.*invalid/i);
+        fireEvent.keyDown(rhythm, { key: 'Enter' });
+        expect(mocks.preview.prepareSync).toHaveBeenCalledTimes(1);
+        fireEvent.change(screen.getByRole('spinbutton', { name: 'Source BPM' }), { target: { value: '90' } });
+        fireEvent.keyDown(rhythm, { key: 'Enter' });
+        expect(mocks.preview.prepareSync).toHaveBeenLastCalledWith(90);
+        expect(mocks.preview.play).toHaveBeenLastCalledWith('sample3', buffer, schedule);
+        act(() => screen.getByRole('button', { name: 'Play B one shot' }).focus());
+        expect(screen.getByRole('spinbutton', { name: 'Source BPM' })).toHaveValue(null);
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
+        expect(screen.getByRole('button', { name: 'Play C rhythm' })).not.toHaveAttribute('tabindex', '-1');
+        fireEvent.keyDown(oneShot, { key: ' ' });
+        expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
+        expect(mocks.preview.prepareSync).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the selected Raw candidate when an earlier row action receives focus', () => {
+        const state = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'A.wav',
+            displayName: 'A',
+        });
+        const first = state.samples[0]!;
+        state.samples.push(
+            { ...first, id: 'sample2', displayName: 'B' },
+            { ...first, id: 'sample3', displayName: 'C' }
+        );
+        mocks.libraryState = state;
+        render(<LibraryBrowser preview={mocks.preview} />);
+        const firstRow = screen.getByRole('option', { name: 'Sample A' });
+        act(() => firstRow.focus());
+        fireEvent.keyDown(firstRow, { key: 'End' });
+        const lastRow = screen.getByRole('option', { name: 'Sample C' });
+        expect(lastRow).toHaveFocus();
+        const earlierAction = screen.getByRole('button', { name: 'Play B' });
+        expect(earlierAction).not.toHaveAttribute('tabindex', '-1');
+        act(() => earlierAction.focus());
+        expect(lastRow).toHaveAttribute('tabindex', '0');
+        expect(lastRow).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('drags only the row’s own Sync tempo and preserves a deliberate Raw drag', () => {
+        const state = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'First.wav',
+            displayName: 'First',
+        });
+        const first = state.samples[0]!;
+        state.samples.push({ ...first, id: 'sample2', relativePath: 'Second.wav', displayName: 'Second' });
+        mocks.libraryState = state;
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        const sync = screen.getByRole('checkbox', { name: 'Sync to project tempo' });
+        fireEvent.click(sync);
+        fireEvent.change(screen.getByRole('spinbutton', { name: 'Source BPM' }), { target: { value: '120' } });
+        const firstRow = screen.getByRole('option', { name: 'Sample First' });
+        const secondRow = screen.getByRole('option', { name: 'Sample Second' });
+        const dataTransfer = { setData: vi.fn<(type: string, data: string) => void>(), effectAllowed: '' };
+
+        fireEvent.dragStart(firstRow, { dataTransfer });
+        expect(dataTransfer.setData).toHaveBeenCalledWith(
+            'application/x-sourdaw-sample',
+            JSON.stringify({
+                name: 'First',
+                id: 'sample1',
+                path: 'First.wav',
+                libraryRootId: 'root1',
+                timing: { mode: 'sync', sourceBpm: 120 },
+            })
+        );
+        expect(dataTransfer.effectAllowed).toBe('copy');
+
+        dataTransfer.setData.mockClear();
+        expect(fireEvent.dragStart(secondRow, { dataTransfer })).toBe(false);
+        expect(dataTransfer.setData).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Enter a source BPM from 20 to 400, or turn off Sync to place the original audio.',
+            'warning'
+        );
+
+        fireEvent.click(sync);
+        fireEvent.dragStart(secondRow, { dataTransfer });
+        expect(dataTransfer.setData).toHaveBeenCalledWith(
+            'application/x-sourdaw-sample',
+            JSON.stringify({
+                name: 'Second',
+                id: 'sample2',
+                path: 'Second.wav',
+                libraryRootId: 'root1',
+                timing: { mode: 'raw' },
+            })
+        );
     });
 
     it('should preview a native-root sample through the SampleLibrary use case', async () => {

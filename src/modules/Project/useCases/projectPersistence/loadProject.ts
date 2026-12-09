@@ -92,9 +92,15 @@ async function resolveBootDirectory(
 async function prepareDirectoryAudio(
     directory: PreparedProjectDirectoryRead,
     canProceedBeforeSwitch: () => boolean,
-    isTransactionCurrent: () => boolean
+    isTransactionCurrent: () => boolean,
+    signal: AbortSignal
 ): Promise<PreparedDirectoryAudio | null> {
-    await projectOriginalMediaPort.restore(directory.projectId, directory.media, canProceedBeforeSwitch);
+    await projectOriginalMediaPort.restore(
+        directory.projectId,
+        directory.media,
+        canProceedBeforeSwitch,
+        'committed-folder'
+    );
     if (!canProceedBeforeSwitch()) {
         return null;
     }
@@ -102,6 +108,8 @@ async function prepareDirectoryAudio(
         audioContext: getAudioContext(),
         buffers: directory.frozenAudioBuffers,
         decodedBuffers: directory.decodedAudioBuffers,
+        decodedDurabilitySources: directory.decodedDurabilitySources,
+        signal,
         cacheIds: [...Object.keys(directory.decodedAudioBuffers), ...Object.keys(directory.frozenAudioBuffers)],
         // Retained past the authority switch by `prepared.publish()`; must track
         // transaction ownership rather than pre-switch `shouldProceed` (e.g.
@@ -321,7 +329,8 @@ export async function loadProject({
             preparedDirectoryAudio = await prepareDirectoryAudio(
                 directory,
                 canProceedBeforeSwitch,
-                isTransactionCurrent
+                isTransactionCurrent,
+                transaction.signal
             );
             if (!preparedDirectoryAudio) {
                 return false;

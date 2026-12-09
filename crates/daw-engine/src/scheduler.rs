@@ -17,19 +17,23 @@ use crate::midi_fx::{
 };
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
 use crate::plugin_slot::{
-    CaptureInputBlock, MidiChannelMessage, MidiControlEvent, MidiNoteEvent, NativePlugin,
-    TransportState,
+    CaptureInputBlock, ClapAuxOutput, DetectorInput, MidiChannelMessage, MidiControlEvent,
+    MidiNoteEvent, NativePlugin, PluginAudioPorts, TransportState,
 };
+pub use crate::stock_bitcrusher::StockBitcrusherBody;
+pub use crate::stock_delay::StockDelayBody;
 pub use crate::stock_eq::StockEqBody;
 pub use crate::stock_filter::StockFilterBody;
+pub use crate::stock_modulation::{StockModulationBody, StockModulationKind};
 #[cfg(test)]
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
-    AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipPlacement, ClipPlayback,
-    CompensationDevices, DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue,
-    DeviceParamTarget, LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap,
-    TimelineBus, TimelineClip, TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack,
-    MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
+    AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClapAuxReturnReadiness,
+    ClapAuxReturnRoute, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
+    DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix,
+    LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
+    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
+    MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
 use daw_dsp::bacteria::engine::BacteriaEngine;
@@ -148,6 +152,7 @@ pub struct TransportPositionSnapshot {
     /// publish is the only thing that makes the pairing true, whatever order a
     /// reader takes its reads in.
     pub batches_applied: u64,
+    pub clap_aux_return_readiness: Option<ClapAuxReturnReadiness>,
     /// The tempo in force at the playhead — the tempo map's answer while a map
     /// is installed, the flat scalar otherwise.
     pub tempo: f64,
@@ -322,6 +327,9 @@ pub enum BuiltinEffectType {
     StockEq,
     StockFilter,
     StockGain,
+    StockDelay,
+    StockBitcrusher,
+    StockModulation(StockModulationKind),
 }
 
 impl BuiltinEffectType {
@@ -346,6 +354,10 @@ impl BuiltinEffectType {
             Self::StockEq => "builtin-eq",
             Self::StockFilter => "builtin-filter",
             Self::StockGain => "builtin-gain",
+            Self::StockDelay => "builtin-delay",
+            Self::StockBitcrusher => "builtin-bitcrusher",
+            Self::StockModulation(StockModulationKind::Tremolo) => "builtin-tremolo",
+            Self::StockModulation(StockModulationKind::AutoPan) => "builtin-autopan",
         }
     }
 
@@ -370,6 +382,10 @@ impl BuiltinEffectType {
             "builtin-eq" => Some(Self::StockEq),
             "builtin-filter" => Some(Self::StockFilter),
             "builtin-gain" => Some(Self::StockGain),
+            "builtin-delay" => Some(Self::StockDelay),
+            "builtin-bitcrusher" => Some(Self::StockBitcrusher),
+            "builtin-tremolo" => Some(Self::StockModulation(StockModulationKind::Tremolo)),
+            "builtin-autopan" => Some(Self::StockModulation(StockModulationKind::AutoPan)),
             _ => None,
         }
     }
@@ -412,6 +428,8 @@ impl BuiltinEffectType {
             Self::StockEq => false,
             Self::StockFilter => false,
             Self::StockGain => false,
+            Self::StockDelay | Self::StockBitcrusher => false,
+            Self::StockModulation(_) => false,
         }
     }
 
@@ -444,7 +462,10 @@ impl BuiltinEffectType {
             | Self::TransientShaper
             | Self::StockEq
             | Self::StockFilter
-            | Self::StockGain => &[],
+            | Self::StockGain
+            | Self::StockDelay
+            | Self::StockBitcrusher
+            | Self::StockModulation(_) => &[],
         }
     }
 }
@@ -788,6 +809,8 @@ pub enum GraphCommand {
     /// placed again or removed, rather than falling back onto the master mix.
     RemoveTrack(usize),
     SetTrackOutput(usize, RouteTarget),
+    SetDetectorRoute(Option<DetectorRoute>),
+    SetClapAuxReturn(Option<ClapAuxReturnRoute>),
     /// Include the native capture feed at this track's input.
     SetTrackInputMonitoring(usize, bool),
     ReleaseTrackInputCarrier(usize),
@@ -1074,6 +1097,8 @@ impl GraphCommand {
             | Self::AddTrack(..)
             | Self::RemoveTrack(..)
             | Self::SetTrackOutput(..)
+            | Self::SetDetectorRoute(..)
+            | Self::SetClapAuxReturn(..)
             | Self::SetTrackInputMonitoring(..)
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
@@ -1145,7 +1170,8 @@ impl GraphCommand {
             | Self::RemoveBusSend { .. }
             | Self::AddBus(..)
             | Self::RemoveBus(..)
-            | Self::SetBusOutput(..) => true,
+            | Self::SetBusOutput(..)
+            | Self::SetClapAuxReturn(..) => true,
             // An effect leaving the table stops contributing its latency to
             // whatever chain still lists it, so its departure moves arrivals
             // exactly as taking it out of the chain would.
@@ -1177,6 +1203,7 @@ impl GraphCommand {
             | Self::SetMonitorShadow(..)
             | Self::BeginBatch { .. }
             | Self::SwapCommandChannel { .. }
+            | Self::SetDetectorRoute(..)
             | Self::SetTrackInputMonitoring(..)
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
@@ -1226,6 +1253,9 @@ pub enum PluginCore {
     StockEq(Box<StockEqBody>),
     StockFilter(Box<StockFilterBody>),
     StockGain(StockGainBody),
+    StockDelay(Box<StockDelayBody>),
+    StockBitcrusher(StockBitcrusherBody),
+    StockModulation(StockModulationBody),
     Native(Box<dyn NativePlugin>),
 }
 
@@ -1275,6 +1305,11 @@ impl PluginCore {
             BuiltinEffectType::StockEq => Self::stock_eq_with_patch(sample_rate, &[]),
             BuiltinEffectType::StockFilter => Self::stock_filter_with_patch(sample_rate, &[]),
             BuiltinEffectType::StockGain => Self::stock_gain_with_patch(&[]),
+            BuiltinEffectType::StockDelay => Self::stock_delay_with_patch(sample_rate, &[]),
+            BuiltinEffectType::StockBitcrusher => Self::stock_bitcrusher_with_patch(&[]),
+            BuiltinEffectType::StockModulation(kind) => {
+                Self::stock_modulation_with_patch(kind, sample_rate, &[])
+            }
         })
     }
 
@@ -1536,6 +1571,40 @@ impl PluginCore {
         Self::StockGain(body)
     }
 
+    pub fn stock_delay_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockDelayBody::new(sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockDelay(Box::new(body))
+    }
+
+    pub fn stock_bitcrusher_with_patch(patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockBitcrusherBody::new();
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockBitcrusher(body)
+    }
+
+    pub fn stock_modulation_with_patch(
+        kind: StockModulationKind,
+        sample_rate: f32,
+        patch: &[(BuiltinParamName, f32)],
+    ) -> Self {
+        let mut body = StockModulationBody::new(kind, sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockModulation(body)
+    }
+
     /// The detection channel of the Tuner this core is, or `None` for every
     /// other core.
     ///
@@ -1553,6 +1622,9 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1588,6 +1660,9 @@ impl PluginCore {
             Self::StockEq(_) => Some(BuiltinEffectType::StockEq),
             Self::StockFilter(_) => Some(BuiltinEffectType::StockFilter),
             Self::StockGain(_) => Some(BuiltinEffectType::StockGain),
+            Self::StockDelay(_) => Some(BuiltinEffectType::StockDelay),
+            Self::StockBitcrusher(_) => Some(BuiltinEffectType::StockBitcrusher),
+            Self::StockModulation(body) => Some(BuiltinEffectType::StockModulation(body.kind)),
             Self::Native(_) => None,
         }
     }
@@ -1622,6 +1697,9 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1663,6 +1741,9 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1692,6 +1773,9 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1748,6 +1832,9 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Toaster(_)
@@ -4930,6 +5017,9 @@ fn apply_builtin_named_param(instance: &mut PluginCore, name: &str, value: f32) 
         PluginCore::StockEq(body) => body.set_param(name, value),
         PluginCore::StockFilter(body) => body.set_param(name, value),
         PluginCore::StockGain(body) => body.set_param(name, value),
+        PluginCore::StockDelay(body) => body.set_param(name, value),
+        PluginCore::StockBitcrusher(body) => body.set_param(name, value),
+        PluginCore::StockModulation(body) => body.set_param(name, value),
         PluginCore::Scoring(body) => {
             body.set_param(name, value);
             true
@@ -6725,6 +6815,7 @@ impl AudioScheduler {
             playhead_frame: self.playhead_frames,
             loop_wraps: self.loop_wraps,
             batches_applied: self.batches_applied,
+            clap_aux_return_readiness: self.timeline.clap_aux_return_readiness(),
             tempo: self.transport.tempo,
             time_sig_num: self.transport.time_sig_num,
             time_sig_denom: self.transport.time_sig_denom,
@@ -6988,6 +7079,8 @@ impl AudioScheduler {
                     self.add_builtin_effect(id, instance, notes, EffectPlacement::Detached)
                 }
                 GraphCommand::RemovePlugin(id) => {
+                    self.timeline.clear_detector_for_effect(id);
+                    self.timeline.clear_clap_aux_return_for_effect(id);
                     self.remove_effect(id).map(RetiredGraphObjects::effect)
                 }
                 GraphCommand::SetGrinderModel {
@@ -7331,6 +7424,7 @@ impl AudioScheduler {
                     // re-sends it) keeps the pass it is in.
                     if region != self.loop_region {
                         self.loop_pass = LoopPass::Entry;
+                        self.timeline.advance_window_playback_epoch();
                     }
                     self.loop_region = region;
                     None
@@ -7362,6 +7456,14 @@ impl AudioScheduler {
                             _track: track,
                         })
                     })
+                }
+                GraphCommand::SetClapAuxReturn(route) => {
+                    self.timeline.set_clap_aux_return(route);
+                    None
+                }
+                GraphCommand::SetDetectorRoute(route) => {
+                    self.timeline.set_detector_route(route);
+                    None
                 }
                 GraphCommand::SetTrackOutput(id, target) => {
                     self.timeline.set_track_output(id, target);
@@ -7414,6 +7516,7 @@ impl AudioScheduler {
                     effect_id,
                 } => {
                     if self.timeline.remove_track_device(track_id, effect_id) {
+                        self.timeline.clear_clap_aux_return_for_effect(effect_id);
                         // Return it to its home only when its placement is
                         // the one this track owns, for the reason given on
                         // `RemoveTrack`.
@@ -7429,6 +7532,7 @@ impl AudioScheduler {
                     // refused removal could final-drop an effect another chain
                     // is running.
                     if self.timeline.remove_track_device(track_id, effect_id) {
+                        self.timeline.clear_clap_aux_return_for_effect(effect_id);
                         self.remove_effect(effect_id)
                             .map(RetiredGraphObjects::effect)
                     } else {
@@ -7583,6 +7687,7 @@ impl AudioScheduler {
                         // its block.
                         self.owe_all_releases();
                     }
+                    self.timeline.advance_window_playback_epoch();
                     self.timeline.seek(frame);
                     self.playhead_frames = frame;
                     self.loop_pass = LoopPass::Entry;
@@ -8323,11 +8428,13 @@ impl AudioScheduler {
     fn begin_entry_pass_on_start(&mut self, is_playing: bool) {
         if is_playing && !self.transport.is_playing {
             self.loop_pass = LoopPass::Entry;
+            self.timeline.advance_window_playback_epoch();
         }
     }
 
     fn stop_playback(&mut self) {
         if self.transport.is_playing {
+            self.timeline.advance_window_playback_epoch();
             // A stopped playhead never reaches a ramp's target or a
             // scheduled release. Hold the automation and settle the ordinary
             // notes after the drain, when placement and bypass are final.
@@ -8783,6 +8890,7 @@ impl AudioScheduler {
                 self.loop_wraps = self.loop_wraps.wrapping_add(1);
                 self.last_wrap_frame = next;
                 self.loop_pass = LoopPass::AfterWrap;
+                self.timeline.advance_window_playback_epoch();
                 // The wrap takes the playhead back over the loop, so a
                 // stored note whose note-off lies past the seam never gets
                 // one. Releasing on the seam is where a musician hears the
@@ -8859,7 +8967,14 @@ impl AudioScheduler {
             // so it lands on the buffer's final sample instead — the nearest
             // frame that exists, and the only one a plugin may be handed.
             let seam_offset = offset.min(frames - 1);
+            let wraps = self.loop_wraps;
             self.advance_playhead(block_start, span_frames, seam_offset);
+            if offset == frames && self.loop_wraps != wraps {
+                let next_span =
+                    self.frames_until_loop_end(self.playhead_frames, MAX_CALLBACK_FRAMES);
+                self.timeline
+                    .prime_windowed_clips(self.playhead_frames, next_span, self.loop_pass);
+            }
         }
 
         (spans, count)
@@ -8945,9 +9060,13 @@ impl AudioScheduler {
                 &self.transport,
                 self.sample_rate,
                 &mut self.midi_rt_diagnostics,
-                left,
-                right,
-                frames,
+                DeviceAudioSpan {
+                    left,
+                    right,
+                    frames,
+                    detector: None,
+                    auxiliary: None,
+                },
             );
         }
 
@@ -8992,9 +9111,13 @@ impl AudioScheduler {
                 &self.transport,
                 self.sample_rate,
                 &mut self.midi_rt_diagnostics,
-                discard_left,
-                discard_right,
-                frames,
+                DeviceAudioSpan {
+                    left: discard_left,
+                    right: discard_right,
+                    frames,
+                    detector: None,
+                    auxiliary: None,
+                },
             );
         }
 
@@ -9133,6 +9256,14 @@ struct TrackDeviceChain<'a> {
     sample_rate: f32,
 }
 
+struct DeviceAudioSpan<'a> {
+    left: &'a mut [f32],
+    right: &'a mut [f32],
+    frames: usize,
+    detector: Option<DetectorInput<'a>>,
+    auxiliary: Option<ClapAuxOutput<'a>>,
+}
+
 /// Run a device's own pass: the MIDI it is holding, then its audio.
 ///
 /// The dry line is not touched here. What a device's line holds is decided by
@@ -9145,9 +9276,13 @@ fn process_device(
     transport: &TransportState,
     sample_rate: f32,
     midi_rt_diagnostics: &mut ActiveMidiRtDiagnostics,
-    left: &mut [f32],
-    right: &mut [f32],
-    frames: usize,
+    DeviceAudioSpan {
+        left,
+        right,
+        frames,
+        detector,
+        auxiliary,
+    }: DeviceAudioSpan<'_>,
 ) {
     effect.probability_evaluator.process_midi_with_diagnostics(
         &mut effect.pending_midi,
@@ -9177,6 +9312,15 @@ fn process_device(
             body.process(left, right, frames);
         }
         PluginCore::StockGain(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockDelay(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockBitcrusher(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockModulation(body) => {
             body.process(left, right, frames);
         }
         PluginCore::Knead(engine) => {
@@ -9251,12 +9395,16 @@ fn process_device(
             // playhead moves. The event slice is the block's honest set —
             // empty most blocks for an effect — so transport delivery never
             // rides a dummy note.
-            plugin.process_with_events(
+            plugin.process_with_ports(
                 left,
                 right,
                 frames,
                 effect.pending_midi.as_slice(),
                 transport,
+                PluginAudioPorts {
+                    detector,
+                    auxiliary,
+                },
             );
             effect.pending_midi.clear();
         }
@@ -9280,7 +9428,14 @@ fn resolve_effect<'a>(
 }
 
 impl DeviceChain for TrackDeviceChain<'_> {
-    fn run_device(&mut self, effect_id: usize, left: &mut [f32], right: &mut [f32], frames: usize) {
+    fn run_device(
+        &mut self,
+        effect_id: usize,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        detector: Option<DetectorInput<'_>>,
+    ) {
         let Some(effect) = resolve_effect(self.effects, self.effect_index, effect_id) else {
             return;
         };
@@ -9310,20 +9465,27 @@ impl DeviceChain for TrackDeviceChain<'_> {
             &self.transport,
             self.sample_rate,
             self.midi_rt_diagnostics,
-            left,
-            right,
-            frames,
+            DeviceAudioSpan {
+                left,
+                right,
+                frames,
+                detector,
+                auxiliary: None,
+            },
         );
     }
 
     fn run_generator(
         &mut self,
         effect_id: usize,
-        scratch_left: &mut [f32],
-        scratch_right: &mut [f32],
-        left: &mut [f32],
-        right: &mut [f32],
+        GeneratorMix {
+            scratch_left,
+            scratch_right,
+            left,
+            right,
+        }: GeneratorMix<'_>,
         frames: usize,
+        auxiliary: Option<ClapAuxOutput<'_>>,
     ) {
         let Some(effect) = resolve_effect(self.effects, self.effect_index, effect_id) else {
             return;
@@ -9354,9 +9516,13 @@ impl DeviceChain for TrackDeviceChain<'_> {
                 &self.transport,
                 self.sample_rate,
                 self.midi_rt_diagnostics,
-                scratch_left,
-                scratch_right,
-                frames,
+                DeviceAudioSpan {
+                    left: scratch_left,
+                    right: scratch_right,
+                    frames,
+                    detector: None,
+                    auxiliary,
+                },
             );
         }
 
@@ -10309,6 +10475,10 @@ mod tests {
             BuiltinEffectType::StockEq,
             BuiltinEffectType::StockFilter,
             BuiltinEffectType::StockGain,
+            BuiltinEffectType::StockDelay,
+            BuiltinEffectType::StockBitcrusher,
+            BuiltinEffectType::StockModulation(StockModulationKind::Tremolo),
+            BuiltinEffectType::StockModulation(StockModulationKind::AutoPan),
         ] {
             // No wildcard: a variant added to the registry and forgotten in
             // the list above fails to compile here rather than going unpinned.
@@ -10328,7 +10498,11 @@ mod tests {
                 | BuiltinEffectType::TransientShaper
                 | BuiltinEffectType::StockEq
                 | BuiltinEffectType::StockFilter
-                | BuiltinEffectType::StockGain => {}
+                | BuiltinEffectType::StockGain
+                | BuiltinEffectType::StockDelay
+                | BuiltinEffectType::StockBitcrusher
+                | BuiltinEffectType::StockModulation(StockModulationKind::Tremolo)
+                | BuiltinEffectType::StockModulation(StockModulationKind::AutoPan) => {}
             }
             assert_eq!(
                 BuiltinEffectType::from_name(builtin.name()),

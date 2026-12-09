@@ -82,6 +82,21 @@ function createOwnerEntryReplayContract(
     };
 }
 
+function createReversibleReplayContract(
+    actionType: 'relinkClipAudioSources' | 'setClapAuxReturn'
+): SessionActionContract {
+    return {
+        actionType,
+        operationVersion: 1,
+        role: 'forward',
+        validateArguments: (payload: unknown) => validateVersionedCommandArguments(actionType, payload),
+        validateEntry: (entry) =>
+            [entry.action, entry.inverseAction, entry.redoAction].every(
+                (action) => action?.type === actionType && validateVersionedCommandArguments(actionType, action.payload)
+            ) && getHandlerByType(actionType)?.validateSessionEntry?.(entry) === true,
+    };
+}
+
 function createTransportBarsReplayContract(actionType: 'setCountInBars' | 'setPreRollBars'): SessionActionContract {
     return {
         actionType,
@@ -149,19 +164,8 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('discardRecording'),
         createInternalReplayContract('restoreRecording'),
         createOwnerEntryReplayContract('editTempoMap'),
-        {
-            actionType: 'relinkClipAudioSources',
-            operationVersion: 1,
-            role: 'forward',
-            validateArguments: (payload: unknown) =>
-                validateVersionedCommandArguments('relinkClipAudioSources', payload),
-            validateEntry: (entry) =>
-                [entry.action, entry.inverseAction, entry.redoAction].every(
-                    (action) =>
-                        action?.type === 'relinkClipAudioSources' &&
-                        validateVersionedCommandArguments('relinkClipAudioSources', action.payload)
-                ) && getHandlerByType('relinkClipAudioSources')?.validateSessionEntry?.(entry) === true,
-        },
+        createReversibleReplayContract('relinkClipAudioSources'),
+        createReversibleReplayContract('setClapAuxReturn'),
         ...createVerticalZoomReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),

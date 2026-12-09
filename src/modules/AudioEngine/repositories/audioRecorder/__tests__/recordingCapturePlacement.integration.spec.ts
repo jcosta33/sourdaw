@@ -393,6 +393,7 @@ describe('real recorder first-frame capture placement', () => {
                         this.onmessage?.({
                             data: {
                                 type: 'finalized',
+                                channelCount: 1,
                                 frameCount: captured.sampleCount,
                                 sampleZeroContextFrame: captured.sampleZeroContextFrame,
                                 sampleRate: context.sampleRate,

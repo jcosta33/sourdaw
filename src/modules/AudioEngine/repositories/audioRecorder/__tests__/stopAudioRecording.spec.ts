@@ -137,7 +137,7 @@ function mock_recording_storage(pcm = Float32Array.of(0.25, -0.5)) {
 }
 
 function finalized(frameCount: number, sampleZeroContextFrame: number | null = 23) {
-    return { type: 'finalized', frameCount, sampleZeroContextFrame, sampleRate: 48000 };
+    return { type: 'finalized', channelCount: 1, frameCount, sampleZeroContextFrame, sampleRate: 48000 };
 }
 
 describe('stopAudioRecording', () => {
@@ -458,6 +458,7 @@ describe('stopAudioRecording', () => {
 
     it.each([
         ['missing frame', { sampleRate: 48000 }],
+        ['mismatched channel count', { channelCount: 2, sampleZeroContextFrame: 23, sampleRate: 48000 }],
         ['negative frame', { sampleZeroContextFrame: -1, sampleRate: 48000 }],
         ['mismatched sample rate', { sampleZeroContextFrame: 23, sampleRate: 44100 }],
         ['non-numeric sample rate', { sampleZeroContextFrame: 23, sampleRate: '48000' }],
@@ -471,7 +472,7 @@ describe('stopAudioRecording', () => {
 
         const stopping = stopAudioRecording();
         worklet.emit({ type: 'stopped', publishedSampleCount: 2 });
-        worker.emit({ type: 'finalized', frameCount: 2, ...metadata });
+        worker.emit({ type: 'finalized', channelCount: 1, frameCount: 2, ...metadata });
         await stopping;
         await Promise.resolve();
         await Promise.resolve();

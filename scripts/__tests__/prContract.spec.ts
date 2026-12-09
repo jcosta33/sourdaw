@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { composeDeliveryReceipt, parseDeliveryReceipt } from '../deliveryReceipt.ts';
 import {
     LANE_CHANGE_TYPES,
     PULL_REQUEST_BODY_BYTE_LIMIT,
@@ -17,7 +18,6 @@ import {
     assertPullRequestBody,
     canonicalIssueReferenceFromBody,
     canonicalPath,
-    composeDeliveryReceipt,
     composePublishBody,
     composeReviewCommentBody,
     containsPath,
@@ -27,7 +27,6 @@ import {
     issueRelationshipFromBody,
     laneBranchName,
     parseLaneBranch,
-    parseDeliveryReceipt,
     supersessionCommentBody,
     supersessionReplacement,
     GUARD_FAILURES_DIR,
@@ -345,7 +344,7 @@ describe('pull-request contract', () => {
 
     it.each([
         [
-            'unsupported hidden v3 receipt',
+            'unsupported hidden v4 receipt',
             [
                 'Delivery receipt for PR #2495.',
                 '',
@@ -353,7 +352,7 @@ describe('pull-request contract', () => {
                 `- Pull request body SHA-256: \`${'a'.repeat(64)}\``,
                 '- Closing issue: #2406',
                 '',
-                '<!-- sourdaw-delivery-receipt:v3',
+                '<!-- sourdaw-delivery-receipt:v4',
                 'pull-request: 2495',
                 'head: 3fc61d12acb110faba1a15e251268a1a7d09be9d',
                 `body-sha256: ${'a'.repeat(64)}`,

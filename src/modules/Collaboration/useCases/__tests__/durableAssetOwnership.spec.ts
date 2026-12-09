@@ -210,6 +210,107 @@ describe('durable asset ownership lifecycle', () => {
         freshTransfer.dispose();
     });
 
+    it('verifies a recreated owner’s original in sequential bounded windows', async () => {
+        const bytes = Uint8Array.from({ length: 524_346 }, (_, index) => (index * 37 + Math.floor(index / 251)) % 256);
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        const expectedHash = `sha256:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+        const staged = await transfer.stageDurableAsset(new Blob([bytes]), 'bounded.wav', 'lease:bounded-original');
+        expect(staged).toMatchObject({ hash: expectedHash, leaseId: 'lease:bounded-original' });
+        await expect(transfer.promoteDurableStagedAsset(staged.leaseId, staged.hash)).resolves.toMatchObject({
+            status: 'promoted',
+        });
+        transfer.dispose();
+
+        durableAssetIndexedDb.overwriteAssetBlob(staged.hash, new Blob([bytes]));
+        const reads: [number, number][] = [];
+        let active = 0;
+        let peak = 0;
+        const started = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const windows = new WeakMap<Blob, [number, number]>();
+        const originalSlice = Blob.prototype.slice;
+        const originalRead = Blob.prototype.arrayBuffer;
+        const sliceSpy = vi.spyOn(Blob.prototype, 'slice').mockImplementation(function (
+            this: Blob,
+            start = 0,
+            end = this.size,
+            contentType
+        ) {
+            const part = originalSlice.call(this, start, end, contentType);
+            if (this.size === bytes.length) {
+                windows.set(part, [start, end]);
+            }
+            return part;
+        });
+        const readSpy = vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(async function (this: Blob) {
+            const window: [number, number] | undefined =
+                windows.get(this) ?? (this.size === bytes.length ? [0, this.size] : undefined);
+            if (!window) {
+                return originalRead.call(this);
+            }
+            reads.push(window);
+            active += 1;
+            peak = Math.max(peak, active);
+            started.resolve();
+            await release.promise;
+            try {
+                return await originalRead.call(this);
+            } finally {
+                active -= 1;
+            }
+        });
+        const fresh = createDurableAssetRepository(TEST_OWNER);
+        const opening = fresh.reopenDurableAsset(staged.hash);
+        let opened: Awaited<typeof opening>;
+        try {
+            await Promise.race([
+                started.promise,
+                opening.then(() => {
+                    throw new Error('Original was not read');
+                }),
+            ]);
+            release.resolve();
+            opened = await opening;
+        } finally {
+            release.resolve();
+            sliceSpy.mockRestore();
+            readSpy.mockRestore();
+        }
+        expect(reads).toEqual([
+            [0, 262_144],
+            [262_144, 524_288],
+            [524_288, 524_346],
+        ]);
+        expect(peak).toBe(1);
+        expect(opened).toMatchObject({ status: 'opened', hash: expectedHash, name: 'bounded.wav' });
+        if (opened.status !== 'opened') {
+            throw new Error('Expected opened original');
+        }
+        expect(new Uint8Array(await Blob.prototype.arrayBuffer.call(opened.blob))).toEqual(bytes);
+        await expect(fresh.reopenStagedAsset(staged.leaseId, staged.hash)).resolves.toMatchObject({
+            status: 'opened',
+            leaseState: 'promoted',
+        });
+        await expect(createDurableAssetRepository('project:other').reopenDurableAsset(staged.hash)).resolves.toEqual({
+            status: 'failed',
+            reason: 'asset-not-owned',
+        });
+        await expect(fresh.reopenDurableAsset('sha256:absent')).resolves.toEqual({
+            status: 'failed',
+            reason: 'missing-asset',
+        });
+        const corrupted = bytes.slice();
+        corrupted.set(
+            bytes.slice(-1).map((byte) => byte ^ 1),
+            corrupted.length - 1
+        );
+        durableAssetIndexedDb.overwriteAssetBlob(staged.hash, new Blob([corrupted]));
+        await expect(fresh.reopenDurableAsset(staged.hash)).resolves.toEqual({
+            status: 'failed',
+            reason: 'stored-hash-mismatch',
+        });
+    });
+
     it('serves a project-owned original after recreation without manual cache priming', async () => {
         const blob = new Blob(['restart-serve-original'], { type: 'audio/wav' });
         const staged = await transfer.stageDurableAsset(blob, 'restart-serve.wav', 'lease-restart-serve');
@@ -351,10 +452,18 @@ describe('durable asset ownership lifecycle', () => {
             releaseHashing = resolve;
         });
         class DeferredBlob extends Blob {
-            override async arrayBuffer(): Promise<ArrayBuffer> {
-                signalHashingStarted();
-                await hashingMayFinish;
-                return new TextEncoder().encode('late-pre-join-original').buffer;
+            override slice(start?: number, end?: number, contentType?: string): Blob {
+                const part = super.slice(start, end, contentType);
+                if (contentType !== undefined) {
+                    return part;
+                }
+                const read = part.arrayBuffer.bind(part);
+                part.arrayBuffer = async () => {
+                    signalHashingStarted();
+                    await hashingMayFinish;
+                    return read();
+                };
+                return part;
             }
         }
         const lateBlob = new DeferredBlob(['late-pre-join-original'], { type: 'audio/wav' });
@@ -430,10 +539,18 @@ describe('durable asset ownership lifecycle', () => {
         const hashing = Promise.withResolvers<void>();
         const hashingStarted = Promise.withResolvers<void>();
         class DeferredBlob extends Blob {
-            override async arrayBuffer(): Promise<ArrayBuffer> {
-                hashingStarted.resolve();
-                await hashing.promise;
-                return new TextEncoder().encode('prepared-source-stage-late').buffer;
+            override slice(start?: number, end?: number, contentType?: string): Blob {
+                const part = super.slice(start, end, contentType);
+                if (contentType !== undefined) {
+                    return part;
+                }
+                const read = part.arrayBuffer.bind(part);
+                part.arrayBuffer = async () => {
+                    hashingStarted.resolve();
+                    await hashing.promise;
+                    return read();
+                };
+                return part;
             }
         }
 
@@ -1104,6 +1221,60 @@ describe('durable asset ownership lifecycle', () => {
         ).resolves.toMatchObject({ status: 'missing' });
         expect(durableAssetIndexedDb.countRecords('promotionRecoveries')).toBe(0);
         recreated.dispose();
+    });
+
+    it('reopens committed audio by hash after its staging receipt expires during recovery', async () => {
+        const originalBytes = new Uint8Array([0, 17, 68, 129, 200, 255]);
+        const staged = await transfer.stageDurableAsset(
+            new Blob([originalBytes], { type: 'audio/wav' }),
+            'receipt-expiry-original.wav',
+            'asset-stage-receipt-expiry-original'
+        );
+        const recoveryId = 'stem-promotion:receipt-expiry-original';
+        await expect(
+            transfer.prepareDurablePromotionRecovery(recoveryId, [
+                { leaseId: staged.leaseId, expectedHash: staged.hash },
+            ])
+        ).resolves.toMatchObject({ status: 'prepared' });
+        await expect(transfer.commitDurablePromotionRecovery(recoveryId)).resolves.toMatchObject({
+            status: 'committed',
+        });
+
+        const repository = createDurableAssetRepository(TEST_OWNER);
+        await expect(repository.promoteStagedAsset(staged.leaseId, staged.hash)).resolves.toMatchObject({
+            status: 'promoted',
+        });
+        expect(durableAssetIndexedDb.countRecords('promotionRecoveries')).toBe(1);
+        durableAssetIndexedDb.overwriteLeaseTerminalAt(staged.leaseId, Date.now() - 31 * 24 * 60 * 60 * 1000);
+
+        const trigger = await repository.stageAsset(
+            'lease:receipt-expiry-trigger',
+            new Blob(['distinct-trigger-payload'], { type: 'audio/wav' }),
+            'receipt-expiry-trigger.wav'
+        );
+        expect(trigger.hash).not.toBe(staged.hash);
+        await repository.promoteStagedAsset(trigger.leaseId, trigger.hash);
+
+        await expect(repository.reopenStagedAsset(staged.leaseId, staged.hash)).resolves.toEqual({
+            status: 'failed',
+            reason: 'unknown-lease',
+        });
+        expect(durableAssetIndexedDb.countRecords('promotionRecoveries')).toBe(1);
+        transfer.dispose();
+
+        const recreated = new AssetTransfer(peer, { onAssetAvailable, onProgress, onTransferFailed }, TEST_OWNER);
+        try {
+            await recreated.resumeDurableOwnerRebindsAfterProjectLoad(makeCurrentRecoveryAuthority(TEST_OWNER));
+            const reopened = await recreated.reopenDurableAsset(staged.hash);
+            expect(reopened).toMatchObject({ status: 'opened', hash: staged.hash });
+            if (reopened.status !== 'opened') {
+                throw new Error('Expected the committed audio asset to reopen');
+            }
+            expect(new Uint8Array(await reopened.blob.arrayBuffer())).toEqual(originalBytes);
+            expect(durableAssetIndexedDb.countRecords('promotionRecoveries')).toBe(0);
+        } finally {
+            recreated.dispose();
+        }
     });
 
     it('recovers a prepared promotion from exact durable project commit proof after process death', async () => {

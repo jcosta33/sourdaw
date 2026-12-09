@@ -31,10 +31,14 @@ pub mod midi;
 pub mod midi_fx;
 pub mod offline;
 pub mod pdc;
+pub mod playback_windows;
 pub mod plugin_slot;
 pub mod scheduler;
+mod stock_bitcrusher;
+mod stock_delay;
 mod stock_eq;
 mod stock_filter;
+mod stock_modulation;
 pub mod timeline;
 pub mod transport_map;
 

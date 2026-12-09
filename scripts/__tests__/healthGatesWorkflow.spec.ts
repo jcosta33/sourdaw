@@ -5520,7 +5520,7 @@ describe('health gates workflow contract', () => {
         const shrunkMatrix = cloneWorkflows('shrunk unit shard matrix');
         recordAt(recordAt(jobAt(shrunkMatrix.validation, 'unit'), 'strategy'), 'matrix').shard = [1, 2, 3];
         expect(() => assertShardMatrices(shrunkMatrix)).toThrow(
-            'validation.yml job unit must shard across exactly 1, 2, 3, 4'
+            'validation.yml job unit must shard across exactly 1, 2, 3, 4, 5, 6'
         );
 
         // Mutation-kill: a job-level permissions block widens one leg's token
@@ -6086,7 +6086,7 @@ describe('health gates workflow contract', () => {
         const phase = file === 'validation.yml' ? 'coverage-shard' : 'shard';
         expect(stringAt(shard, 'run')).toBe(
             `node scripts/runIsolatedUnitShard.ts ${phase} ` +
-                '--context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/4'
+                '--context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6'
         );
         for (const step of [prepare, install, shard]) {
             expect(step.if).toBeUndefined();

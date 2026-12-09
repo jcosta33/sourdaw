@@ -9,7 +9,13 @@ import { audioEngine } from '../../repositories/createWebAudioEngine';
  */
 export const setNativeCarriedTracks = inject({ audioEngine })(
     ({ audioEngine }) =>
-        function setNativeCarriedTracks(trackIds: ReadonlySet<string>): void {
+        function setNativeCarriedTracks(trackIds: ReadonlySet<string>, readNativeOutputOwned?: () => boolean): void {
+            if (readNativeOutputOwned && trackIds.size > 0) {
+                audioEngine.setCueNativeOwned(true);
+            }
             audioEngine.setNativeCarriedTracks(trackIds);
+            if (readNativeOutputOwned) {
+                queueMicrotask(() => audioEngine.setCueNativeOwned(readNativeOutputOwned()));
+            }
         }
 );

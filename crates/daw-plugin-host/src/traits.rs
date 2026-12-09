@@ -16,7 +16,7 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::vst3_wrapper::Vst3Error;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -690,22 +690,20 @@ pub enum AudioPortRole {
 
 /// An identity that can only be compared within the live VST3 layout that
 /// issued it. VST3 provides no persistent bus identifier.
-#[derive(Clone, Debug)]
-pub struct Vst3LiveAudioPortId(Arc<()>);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct Vst3LiveAudioPortId(u64);
 
 impl Vst3LiveAudioPortId {
     pub(crate) fn new() -> Self {
-        Self(Arc::new(()))
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT_ID.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// The opaque token carried through the engine callback.
+    pub fn token(self) -> u64 {
+        self.0
     }
 }
-
-impl PartialEq for Vst3LiveAudioPortId {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl Eq for Vst3LiveAudioPortId {}
 
 /// Identity within one plugin instance and direction, independent of its API
 /// array position. Retain the direction along with the identity.
@@ -725,6 +723,9 @@ pub enum AudioPortConnection {
     Programme,
     /// The existing programme path still carries audio without a verified endpoint.
     LegacyProgramme,
+    /// The host activated this auxiliary input and reserved a detector buffer.
+    /// The graph may feed the buffer from a scheduled strip or leave it silent.
+    Detector,
     /// The host gives this input no signal or takes no signal from this output.
     Disconnected,
 }
@@ -818,7 +819,7 @@ impl ProgrammeBinding {
         Some(resolved)
     }
 
-    fn resolve(
+    pub(crate) fn resolve(
         direction: AudioPortDirection,
         ports: &[AudioPort],
         identity: &AudioPortIdentity,
@@ -835,6 +836,35 @@ impl ProgrammeBinding {
             channels: port.channels?,
         })
     }
+}
+
+/// Scratch address valid only for the layout that issued it.
+#[derive(Clone, Copy)]
+pub struct ClapDetectorBinding {
+    pub layout: u64,
+    pub channel: usize,
+}
+
+/// A scratch address in the activated CLAP output layout.
+#[derive(Clone, Copy)]
+pub struct ClapAuxOutputBinding {
+    pub layout: u64,
+    pub channels: [usize; 2],
+}
+
+/// One receiving Bus input, with any earlier ordinary contributions intact.
+pub struct ClapAuxOutput<'a> {
+    pub binding: ClapAuxOutputBinding,
+    pub mix_enabled: bool,
+    pub activation_invalidated: &'a mut bool,
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
+#[derive(Clone, Copy)]
+pub enum HostedDetectorBinding {
+    Clap(ClapDetectorBinding),
+    Vst3(u64),
 }
 
 /// What the shared runtime owner requires of a hosted plugin backend.
@@ -893,6 +923,44 @@ pub trait HostedPluginRuntime: AudioPlugin {
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
     );
+
+    /// Process a block with an optional, control-resolved detector.
+    fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        _detector: Option<(HostedDetectorBinding, &[f32])>,
+    ) {
+        self.process_with_midi_and_parameters(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+        );
+    }
+
+    /// Process programme and optionally add a selected stereo CLAP output.
+    fn process_with_clap_aux_output(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        _auxiliary: ClapAuxOutput<'_>,
+    ) {
+        self.process_with_midi_and_parameters(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+        );
+    }
 
     /// Tell the plugin's editor about a parameter the host wrote. Control path
     /// only, and never the audio thread.

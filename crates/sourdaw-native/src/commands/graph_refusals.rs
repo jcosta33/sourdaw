@@ -214,6 +214,26 @@ pub(crate) enum GraphRefusal {
     TimelineOwnedElsewhere,
     TimelineLeaseRequired,
 
+    ClapAuxEndpoint,
+    ClapAuxUnavailable,
+    ClapAuxRequiresStopped,
+    ClapAuxStandalone,
+    ClapAuxOffline,
+
+    DetectorEndpoint,
+    DetectorStale,
+    DetectorPort,
+    DetectorUnavailable,
+    DetectorDuplicate,
+    DetectorRequiresStopped,
+    DetectorArrival,
+    DetectorScheduledOnly,
+    DetectorOfflinePort,
+    DetectorOfflineVst3,
+    DetectorVst3Standalone,
+    DetectorVst3Busy,
+    DetectorVst3Setup(String),
+
     PreviewTargetOffStrip,
     PreviewTargetNotGrandBoule,
     PreviewIncarnationUnavailable,
@@ -427,9 +447,20 @@ pub(crate) enum GraphRefusal {
         device_id: String,
         key: String,
     },
+    NoStockModulationParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockScalarParameter {
+        device_id: String,
+        key: String,
+    },
     KneadUnmapped {
         device_id: String,
         key: String,
+    },
+    HostedInstanceAlreadyInChain {
+        instance_id: String,
     },
     HostedInstanceNotAttached {
         device_id: String,
@@ -634,6 +665,27 @@ impl fmt::Display for GraphRefusal {
             Self::TimelineLeaseRequired => {
                 f.write_str("Graph batch requires a timeline material lease")
             }
+
+            Self::ClapAuxEndpoint => f.write_str("The CLAP instrument or receiving Bus is absent from the native graph"),
+            Self::ClapAuxUnavailable => f.write_str("The selected CLAP auxiliary output is stale or unavailable. Select a current mono or stereo output"),
+            Self::ClapAuxRequiresStopped => f.write_str("CLAP auxiliary returns require a settled stopped transport"),
+            Self::ClapAuxStandalone => f.write_str("A CLAP auxiliary return must be changed after the native topology has settled"),
+            Self::ClapAuxOffline => f.write_str("Offline rendering does not support CLAP auxiliary returns"),
+            Self::DetectorEndpoint => f.write_str("Hosted detector source, strip or live effect is absent"),
+            Self::DetectorStale => f.write_str("Hosted detector endpoint generation or identity is stale"),
+            Self::DetectorPort => f.write_str("Hosted detector needs a unique mono auxiliary input on a stereo effect"),
+            Self::DetectorUnavailable => f.write_str("Hosted detector target could not be inspected on the control path"),
+            Self::DetectorDuplicate => f.write_str("A hosted detector route is already connected"),
+            Self::DetectorRequiresStopped => f.write_str("Hosted detector edits require a settled stopped transport"),
+            Self::DetectorArrival => f.write_str("Hosted detector route cannot align this arrival path"),
+            Self::DetectorScheduledOnly => {
+                f.write_str("Hosted detector routing requires scheduled inputs without capture monitoring")
+            }
+            Self::DetectorOfflineVst3 => f.write_str("Offline rendering does not support VST3 detector routes"),
+            Self::DetectorVst3Standalone => f.write_str("VST3 detector setup requires a standalone graph batch"),
+            Self::DetectorVst3Busy => f.write_str("VST3 detector setup and graph publication require exclusive admission"),
+            Self::DetectorVst3Setup(reason) => write!(f, "VST3 detector setup failed: {reason}"),
+            Self::DetectorOfflinePort => f.write_str("Offline CLAP instance could not resolve the detector input"),
 
             Self::PreviewTargetOffStrip => {
                 f.write_str("Grand Boule preview target is not on the requested strip")
@@ -910,10 +962,19 @@ impl fmt::Display for GraphRefusal {
             Self::NoStockGainParameter { device_id, key } => {
                 write!(f, "device '{device_id}' has no stock Gain parameter '{key}'")
             }
+            Self::NoStockModulationParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no modulation parameter '{key}'")
+            }
+            Self::NoStockScalarParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock parameter '{key}'")
+            }
             Self::KneadUnmapped { device_id, key } => write!(
                 f,
                 "device '{device_id}' carries parameter '{key}', which knead does not map"
             ),
+            Self::HostedInstanceAlreadyInChain { instance_id } => {
+                write!(f, "Hosted instance '{instance_id}' is already placed on a strip")
+            }
             Self::HostedInstanceNotAttached {
                 device_id,
                 instance_id,

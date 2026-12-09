@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import { liveLoopRecordingTempFiles } from './loopRecordingTempFiles';
 import { activeSessions, recordingTempFilesBeingRead } from './recordingSession';
 
 /** Every take's OPFS temp file: `rec-tmp-<uuid>.pcm`, minted by
@@ -35,7 +36,7 @@ let sweepStarted = false;
  * owns a name a pre-iteration snapshot would have missed.
  */
 function isHeldRecordingName(name: string): boolean {
-    if (recordingTempFilesBeingRead.has(name)) {
+    if (recordingTempFilesBeingRead.has(name) || liveLoopRecordingTempFiles.has(name)) {
         return true;
     }
     for (const session of activeSessions.values()) {

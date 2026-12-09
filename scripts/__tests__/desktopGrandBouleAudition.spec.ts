@@ -1652,13 +1652,47 @@ describe('packaged audition capture admission', () => {
         vi.resetAllMocks();
     });
 
+    const comparisonContextArguments = [{ latencyHint: 0.04, sinkId: { type: 'none' } }];
+
     it.each([
-        { route: 'general', contextArguments: [] },
-        { route: 'audition', contextArguments: [{ latencyHint: 0.04 }] },
-        { route: 'comparison', contextArguments: [{ latencyHint: 0.04 }] },
+        {
+            name: 'general',
+            route: 'general',
+            contextArguments: [],
+            reportedSink: {},
+            failure: 'capture-worklet-failed',
+        },
+        {
+            name: 'audition',
+            route: 'audition',
+            contextArguments: [{ latencyHint: 0.04 }],
+            reportedSink: {},
+            failure: 'capture-worklet-failed',
+        },
+        {
+            name: 'comparison',
+            route: 'comparison',
+            contextArguments: comparisonContextArguments,
+            reportedSink: { sinkId: { type: 'none' } },
+            failure: 'capture-worklet-failed',
+        },
+        {
+            name: 'comparison without sink reporting',
+            route: 'comparison',
+            contextArguments: comparisonContextArguments,
+            reportedSink: {},
+            failure: 'capture-context-creation-failed',
+        },
+        {
+            name: 'comparison reporting the default output',
+            route: 'comparison',
+            contextArguments: comparisonContextArguments,
+            reportedSink: { sinkId: '' },
+            failure: 'capture-context-creation-failed',
+        },
     ] as const)(
-        'constructs the $route receiver with its own latency through the page evaluation',
-        async ({ route, contextArguments }) => {
+        'constructs the $name receiver through the page evaluation',
+        async ({ route, contextArguments, reportedSink, failure }) => {
             vi.stubEnv('RUNNER_ENVIRONMENT', undefined);
             execFileSync.mockReturnValue(`${device}\n`);
             const stop = vi.fn();
@@ -1682,6 +1716,7 @@ describe('packaged audition capture admission', () => {
                     close = contextClosed;
                     constructor(...options: [AudioContextOptions?]) {
                         contextOpened(...options);
+                        Object.assign(this, reportedSink);
                     }
                 }
             );
@@ -1690,7 +1725,9 @@ describe('packaged audition capture admission', () => {
                 getByRole: vi.fn(),
                 evaluateHandle: vi.fn(
                     async (evaluate: typeof openBlackHoleMedia, options: Parameters<typeof openBlackHoleMedia>[0]) => {
-                        const opened = await evaluate(options);
+                        const opened = await evaluate(options).catch((error: unknown) => {
+                            throw new Error(`page.evaluateHandle: ${String(error)}`, { cause: error });
+                        });
                         return {
                             evaluate: (read: (media: typeof opened, source?: string) => unknown, source?: string) =>
                                 read(opened, source),
@@ -1715,7 +1752,7 @@ describe('packaged audition capture admission', () => {
                 },
             };
 
-            expect(await drivers[route]()).toBe('capture-worklet-failed');
+            expect(await drivers[route]()).toBe(failure);
             expect(contextOpened).toHaveBeenCalledExactlyOnceWith(...contextArguments);
             const expectedAudio = {
                 deviceId: { exact: 'virtual-id' },
@@ -1726,7 +1763,8 @@ describe('packaged audition capture admission', () => {
             const audio =
                 route === 'comparison' ? { ...expectedAudio, latency: { ideal: 512 / 48000 } } : expectedAudio;
             expect(getUserMedia.mock.calls).toStrictEqual([[{ audio, video: false }]]);
-            expect(addModule).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('blob:'));
+            const workletCalls = [[expect.stringContaining('blob:')]];
+            expect(addModule.mock.calls).toEqual(failure === 'capture-worklet-failed' ? workletCalls : []);
             expect(stop).toHaveBeenCalledExactlyOnceWith();
             expect(contextClosed).toHaveBeenCalledExactlyOnceWith();
         }

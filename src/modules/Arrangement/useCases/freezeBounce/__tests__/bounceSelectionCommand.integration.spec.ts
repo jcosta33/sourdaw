@@ -53,6 +53,7 @@ import { trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { BOUNCE_SOURCE_CHANGED_MESSAGE } from '../bounceAuthorityConstants';
 import { renderTrackOffline } from '../renderOffline';
 
 beforeEach(() => {
@@ -267,9 +268,7 @@ describe('selection render admission through typed commands', () => {
             await pending;
             flushAutomergeStorageWrites();
 
-            expect(notifications).toEqual([
-                { message: 'Bounce cancelled because its source changed during rendering.', level: 'warning' },
-            ]);
+            expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
             expect({
                 tracks: rawTracks(),
                 projection: trackStore.value?.tracks,
@@ -383,11 +382,7 @@ describe('selection render admission through typed commands', () => {
         expect(rawTracks()).toEqual(expected);
         expect(undoStore.value?.past).toHaveLength(undoCount!);
         expect(cache).not.toHaveBeenCalled();
-        expect(
-            notifications.some(
-                (notice) => notice.message === 'Bounce cancelled because its source changed during rendering.'
-            )
-        ).toBe(true);
+        expect(notifications.some((notice) => notice.message === BOUNCE_SOURCE_CHANGED_MESSAGE)).toBe(true);
     });
 
     it('admits an ordinary save timestamp during the held render', async () => {

@@ -7,10 +7,10 @@
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
-        "digest": "152bc075189425360b2f14694a6c45364a5964d60645df979c9ef6f37c645381"
+        "digest": "0b0f6c7bb354057bf7967620b847d2d1d79372f470248c99eb8f787cddbbb6c5"
     },
     "census": {
-        "digest": "10870ade4343172f08080842497e41c7a9c7eb90c85a3e58db429bed144b2a3f"
+        "digest": "8f488eda5580cd75929bcc06b7ff100a3288afd6acc64ef0b80f2c24d84f080e"
     },
     "environment": ["package.json", "pnpm-lock.yaml", "Cargo.lock", "tsconfig.json", "vite.config.ts"],
     "tasks": [
@@ -614,7 +614,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/agentGraphBoundary.spec.ts",
-                    "digest": "0b84252f3f202201cc201fd325f8a9d558cbbccc628f12bce0c3fc9c90aea86b"
+                    "digest": "df4ebaa49a225de72b8589d4c46b8056895bb9486192e0385da8755e99caba5b"
                 },
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/singleAudioContextInvariant.spec.ts",
@@ -842,7 +842,7 @@
             "fixtures": [
                 {
                     "path": "electron/__tests__/commands.spec.ts",
-                    "digest": "a58addce6274171b210298a24b731195ed07a2473ae11853627b56cc27ec0e38"
+                    "digest": "30941b3618034a0386ab5dc92cee48a86df6d6782ff883646d89a0fa03a327c7"
                 },
                 {
                     "path": "electron/__tests__/webviewSecurity.spec.ts",
