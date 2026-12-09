@@ -43,21 +43,23 @@ function captured({
 }
 
 describe('paired hosted Grand Boule reference', () => {
-    it('places a 128-frame omission seen by both witnesses before output', () => {
+    it('reports matching breaks in two independently generated streams', () => {
         const result = compareGrandBouleReferencePair(
             captured({ omit: true }),
             captured({ omit: true, delayFrames: 256 })
         );
-        expect(result.status).toBe('loss-before-output');
+        expect(result.status).toBe('matching-phase-breaks');
+        expect(result.source?.excursions).toHaveLength(1);
+        expect(result.input?.excursions).toHaveLength(1);
         expect(result.source?.excursions[0]?.radians).toBeCloseTo(-2.597, 2);
         expect(result.alignment?.inputDelayNs).toBeCloseTo((256 * 1e9) / rate, 0);
         expect(result.input?.blocks).toEqual([{ frames: 128, callbacks: 1125 }]);
     });
 
-    it('places the same omission after the output witness when the source stays continuous', () => {
+    it('reports an input-only break when the source stays continuous', () => {
         const result = compareGrandBouleReferencePair(captured(), captured({ omit: true, delayFrames: 256 }));
         expect(result).toMatchObject({
-            status: 'loss-after-output-witness',
+            status: 'input-only-phase-break',
             source: { excursions: [] },
         });
     });
@@ -71,7 +73,10 @@ describe('paired hosted Grand Boule reference', () => {
     });
 
     it('reports an intact shared span and declines to classify missing tone or a broken clock', () => {
-        expect(compareGrandBouleReferencePair(captured(), captured()).status).toBe('reference-continuous');
+        const continuous = compareGrandBouleReferencePair(captured(), captured());
+        expect(continuous.status).toBe('reference-continuous');
+        expect(continuous.scoredWindow?.durationFrames).toBe(98304);
+        expect(continuous.scoredWindow?.sourceStartNs).toBeGreaterThan(continuous.alignment?.sourceOnsetNs ?? 0);
         expect(compareGrandBouleReferencePair(captured({ silence: true }), captured()).reason).toBe(
             'onset-unavailable'
         );

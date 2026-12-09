@@ -36,7 +36,7 @@ type Alignment = {
     onsetCorrelation: number;
 };
 type PairReading = {
-    status: 'inconclusive' | 'reference-continuous' | 'loss-before-output' | 'loss-after-output-witness';
+    status: 'inconclusive' | 'reference-continuous' | 'matching-phase-breaks' | 'input-only-phase-break';
     reason:
         | 'records-incomplete'
         | 'clock-or-window-invalid'
@@ -45,6 +45,7 @@ type PairReading = {
         | 'events-disagree'
         | null;
     alignment: Alignment | null;
+    scoredWindow: { sourceStartNs: number; durationFrames: number } | null;
     source: StreamSummary | null;
     input: StreamSummary | null;
 };
@@ -218,6 +219,7 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
         status: 'inconclusive',
         reason: 'records-incomplete',
         alignment: null,
+        scoredWindow: null,
         source: null,
         input: null,
     };
@@ -254,6 +256,7 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
     }
     const measured = {
         alignment,
+        scoredWindow: { sourceStartNs: start, durationFrames: SCORE_FRAMES },
         source: { ...sourceSummary, excursions: sourceEvents },
         input: { ...inputSummary, excursions: inputEvents },
     };
@@ -268,7 +271,7 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
             event.hostNs - inputDelayNs >= start + EVENT_EDGE_NS &&
             event.hostNs - inputDelayNs <= end - EVENT_EDGE_NS
         ) {
-            return { ...measured, status: 'loss-after-output-witness', reason: null };
+            return { ...measured, status: 'input-only-phase-break', reason: null };
         }
     }
     const [sourceEvent] = sourceEvents;
@@ -284,7 +287,7 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
         matchesCallback(sourceEvent, source) &&
         Math.abs(wrappedPhase(inputEvent.radians - sourceEvent.radians)) <= SIGNATURE_TOLERANCE
     ) {
-        return { ...measured, status: 'loss-before-output', reason: null };
+        return { ...measured, status: 'matching-phase-breaks', reason: null };
     }
     return { ...measured, status: 'inconclusive', reason: 'events-disagree' };
 }
