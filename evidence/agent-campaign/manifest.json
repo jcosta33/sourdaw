@@ -3,7 +3,7 @@
     "campaign": "sourdaw-agent-production-system",
     "thresholds": {
         "path": "docs/architecture/agent-release-gates.md",
-        "digest": "f8cb5e444c1a79fcb117db24b5906943d3f156c5da8b7c9e8fd38ce4178b6e36"
+        "digest": "3cfd0b905c72cb70984adfc67c62d6c82b665484793cfa565726222fff49c9d0"
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
