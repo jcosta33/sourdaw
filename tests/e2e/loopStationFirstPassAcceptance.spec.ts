@@ -21,8 +21,10 @@ type CaptureProbe = {
     stoppedSamples: number | null;
 };
 type SharedTap = { pcm: Float32Array; stamps: Int32Array };
+type ThreeBeatWitness = ReturnType<typeof import('./loopStationThreeBeatWitness').createThreeBeatWitness>;
 type LoopWitness = {
     shared: SharedTap | null;
+    snapshotThreeBeatTap?: (frame: number) => ReturnType<ThreeBeatWitness['snapshot']>;
     blocks: Map<number, RenderBlock>;
     captures: CaptureProbe[];
     launches: Launch[];
@@ -36,7 +38,11 @@ type LoopWitness = {
 
 type WitnessWindow = Window & { __firstPassWitness?: LoopWitness };
 
-async function attachAudioWitness(page: Page, trackId: string, useSharedTap = false): Promise<void> {
+async function attachAudioWitness(
+    page: Page,
+    trackId: string,
+    useSharedTap: boolean | 'three-beat-evidence' = false
+): Promise<void> {
     await page.evaluate(
         async ({ id, inputLatency, useSharedTap }) => {
             const { getAudioContext, getCompensationDelay }: typeof import('../../src/modules/AudioEngine/useCases') =
@@ -46,9 +52,17 @@ async function attachAudioWitness(page: Page, trackId: string, useSharedTap = fa
             const clock: typeof import('../../src/modules/AudioEngine/models/RecordingRingProtocol') =
                 await import('/src/modules/AudioEngine/models/RecordingRingProtocol.ts');
             const context = getAudioContext();
+            const capacity = 2 ** 20;
+            let threeBeat: ThreeBeatWitness | null = null;
+            if (useSharedTap === 'three-beat-evidence') {
+                const modulePath = '/tests/e2e/loopStationThreeBeatWitness.ts';
+                const { createThreeBeatWitness }: typeof import('./loopStationThreeBeatWitness') = await import(
+                    modulePath
+                );
+                threeBeat = createThreeBeatWitness(capacity);
+            }
             let shared: SharedTap | null = null;
             if (useSharedTap) {
-                const capacity = 2 ** 20;
                 shared = {
                     pcm: new Float32Array(new SharedArrayBuffer(capacity * 6 * Float32Array.BYTES_PER_ELEMENT)),
                     stamps: new Int32Array(new SharedArrayBuffer((capacity + 1) * Int32Array.BYTES_PER_ELEMENT)),
@@ -62,6 +76,9 @@ async function attachAudioWitness(page: Page, trackId: string, useSharedTap = fa
                 constructor({ processorOptions }) {
                     super();
                     this.shared = processorOptions.shared;
+                    this.callbacks = processorOptions.callbacks
+                        ? new LoopStationTapCallbacks(processorOptions.callbacks)
+                        : null;
                 }
                 process(inputs, [[silence]]) {
                     if (!this.shared) {
@@ -71,6 +88,9 @@ async function attachAudioWitness(page: Page, trackId: string, useSharedTap = fa
                     }
                     const { pcm, stamps } = this.shared;
                     const capacity = stamps.length - 1;
+                    if (this.callbacks) {
+                        this.callbacks.begin(inputs, silence.length, Atomics.load(stamps, 0));
+                    }
                     for (let i = 0; i < silence.length; i++) {
                         const frame = currentFrame + i;
                         const slot = frame % capacity;
@@ -80,12 +100,15 @@ async function attachAudioWitness(page: Page, trackId: string, useSharedTap = fa
                         }
                         stamps[slot + 1] = frame + 1;
                     }
-                    Atomics.store(stamps, 0, currentFrame + silence.length);
+                    const frontier = currentFrame + silence.length;
+                    Atomics.store(stamps, 0, frontier);
+                    this.callbacks?.complete(frontier);
                     return true;
                 }
             }
             registerProcessor('loop-station-test-tap', LoopStationTestTap);
         `,
+                        threeBeat?.workletSource ?? '',
                     ],
                     { type: 'text/javascript' }
                 )
@@ -101,13 +124,14 @@ async function attachAudioWitness(page: Page, trackId: string, useSharedTap = fa
                 outputChannelCount: [1],
                 channelCount: 2,
                 channelCountMode: 'explicit',
-                processorOptions: { shared },
+                processorOptions: { shared, callbacks: threeBeat?.primaryCallbacks },
             });
             const silentPull = context.createGain();
             silentPull.gain.value = 0;
             tap.connect(silentPull).connect(context.destination);
             audioEngineInternals.monitorDimNode.connect(tap, 0, 0);
             (window as MarkerInputWindow).__loopStationMarkerInput?.signal.connect(tap, 0, 2);
+            threeBeat?.connectMirror(context, audioEngineInternals.monitorDimNode);
             const rate = context.sampleRate;
             const latencySeconds = {
                 input: inputLatency,
@@ -118,6 +142,7 @@ async function attachAudioWitness(page: Page, trackId: string, useSharedTap = fa
             let frontier = 0;
             const witness: LoopWitness = {
                 shared,
+                snapshotThreeBeatTap: shared && threeBeat ? threeBeat.snapshot.bind(null, shared) : undefined,
                 blocks: new Map(),
                 captures: [],
                 launches: [],
@@ -458,7 +483,7 @@ test('captures stereo input and repeats the compensated first pass at measured o
 
 test('queues a three-beat first pass, then plays its exact compensated stereo interval', async ({ page }, testInfo) => {
     const trackId = await openLoopStationWithStereoInput(page, { markers: true });
-    await attachAudioWitness(page, trackId, true);
+    await attachAudioWitness(page, trackId, 'three-beat-evidence');
     await page.evaluate(async () => {
         const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
             await import('/src/modules/Command/useCases/index.ts');
@@ -529,17 +554,30 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         )
         .toBe(true);
 
-    const measured = await page.evaluate(({ start, end, period, rate }) => {
+    const observation = await page.evaluate(({ start, end, period, rate }) => {
         const witness = (window as WitnessWindow).__firstPassWitness;
         const launch = witness?.launches[0];
         const capture = witness?.captures[0];
         const tap = witness?.shared;
-        if (!witness || !launch || !capture || !witness.finalized || !tap) {
+        const snapshot = witness?.snapshotThreeBeatTap;
+        if (!witness || !launch || !capture || !witness.finalized || !tap || !snapshot) {
             throw new Error('Missing production recording or playback observations');
         }
         const { pcm, stamps } = tap;
         const frontier = Atomics.load(stamps, 0);
         const capacity = stamps.length - 1;
+
+        class MissingStamp extends Error {
+            constructor(
+                readonly frame: number,
+                readonly stamp: number | undefined,
+                readonly channel: 0 | 2 | 4,
+                readonly from: number,
+                readonly until: number
+            ) {
+                super(`The output witness did not observe frame ${frame}`);
+            }
+        }
 
         function scan(channel: 0 | 2 | 4, from: number, until: number) {
             if (until > frontier || from < frontier - capacity) {
@@ -549,8 +587,9 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             let span: (typeof spans)[number] | undefined;
             for (let frame = from; frame < until; frame++) {
                 const slot = frame % capacity;
-                if (stamps[slot + 1] !== frame + 1) {
-                    throw new Error(`The output witness did not observe frame ${frame}`);
+                const stamp = stamps[slot + 1];
+                if (stamp !== frame + 1) {
+                    throw new MissingStamp(frame, stamp, channel, from, until);
                 }
                 const offset = slot * 6 + channel;
                 const left = pcm.at(offset);
@@ -571,18 +610,61 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             return spans;
         }
 
-        return {
-            launch,
-            finalized: witness.finalized,
-            actual: capture.readFrames(),
-            stoppedSamples: capture.stoppedSamples,
-            offset: witness.offsetFrames,
-            reference: scan(4, start - rate, end + rate),
-            input: scan(2, start - rate, end),
-            output: scan(0, launch.frame, launch.frame + 2 * period),
-        };
+        try {
+            return {
+                measured: {
+                    launch,
+                    finalized: witness.finalized,
+                    actual: capture.readFrames(),
+                    stoppedSamples: capture.stoppedSamples,
+                    offset: witness.offsetFrames,
+                    reference: scan(4, start - rate, end + rate),
+                    input: scan(2, start - rate, end),
+                    output: scan(0, launch.frame, launch.frame + 2 * period),
+                },
+            };
+        } catch (error) {
+            if (!(error instanceof MissingStamp)) {
+                throw error;
+            }
+            const { frame, stamp, channel, from, until, message } = error;
+            const taps = snapshot(frame);
+            const actual = capture.readFrames();
+            const { tempFile: _, ...finalized } = witness.finalized;
+            const path = { 0: 'monitor', 2: 'recorder-inlet', 4: 'stimulus-reference' };
+            return {
+                gap: {
+                    message,
+                    scan: { path: path[channel], channelOffset: channel, from, until, frontier, capacity },
+                    frame,
+                    expectedStamp: frame + 1,
+                    actualStamp: stamp ?? null,
+                    expected: { start, end, period, rate },
+                    actual,
+                    actualEnd: actual && actual.frame + actual.count / finalized.channels,
+                    stoppedSamples: capture.stoppedSamples,
+                    finalized,
+                    launch,
+                    offset: witness.offsetFrames,
+                    ...taps,
+                },
+            };
+        }
     }, expected);
 
+    if (observation.gap) {
+        const { gap } = observation;
+        try {
+            await testInfo.attach('three-beat-stamp-gap', {
+                body: JSON.stringify(gap, null, 2),
+                contentType: 'application/json',
+            });
+        } catch (cause) {
+            throw new Error(gap.message, { cause });
+        }
+        throw new Error(gap.message);
+    }
+    const { measured } = observation;
     await testInfo.attach('measured-quantized-loop-frames', {
         body: JSON.stringify({ expected, measured }, null, 2),
         contentType: 'application/json',
