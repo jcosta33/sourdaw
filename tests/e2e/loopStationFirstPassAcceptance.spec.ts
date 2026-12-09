@@ -741,6 +741,7 @@ async function archiveTerminalBase(page: Page, base: Launch): Promise<void> {
         if (!witness || !capture || !tap) {
             throw new Error('Missing first-pass input or output provenance');
         }
+        const inputOrigin = capture.frame + witness.offsetFrames;
         const { pcm, stamps } = tap;
         const capacity = stamps.length - 1;
 
@@ -764,7 +765,7 @@ async function archiveTerminalBase(page: Page, base: Launch): Promise<void> {
                 if (Math.abs(original) <= dryPeak) {
                     continue;
                 }
-                const inputFrame = capture.frame + witness.offsetFrames + phase;
+                const inputFrame = inputOrigin + phase;
                 const raw = read(inputFrame, inputLane);
                 if (Math.abs(raw) > 0.1) {
                     gain = original / raw;
