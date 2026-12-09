@@ -194,13 +194,14 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     </DawPluginLed>
                 </Row>
             </Row>
-            <div
-                role="region"
+            <Stack
+                as="section"
                 aria-label="Sampler controls and sample details"
                 tabIndex={0}
-                className="min-h-0 flex-1 scroll-py-2 overflow-y-auto overscroll-y-contain rounded-b-[26px] px-2.5 pt-0.5 pb-2.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus @2xl:px-3 @2xl:pb-3"
+                grow
+                className="scroll-py-2 overflow-y-auto overscroll-y-contain rounded-b-[26px] px-2.5 pt-0.5 pb-2.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus @2xl:px-3 @2xl:pb-3"
             >
-                <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2 @2xl:gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
+                <div className="grid shrink-0 grid-cols-1 gap-2 @2xl:grid-cols-2 @2xl:gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
                     <section aria-label="Controls" className="crumbs-window min-w-0 shrink-0 p-2 @2xl:p-3">
                         <CrumbsControls
                             envelope={envelope}
@@ -383,7 +384,7 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                         </SectionCard>
                     ) : null}
                 </div>
-            </div>
+            </Stack>
         </div>
     );
 
