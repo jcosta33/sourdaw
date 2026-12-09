@@ -2110,13 +2110,14 @@ fn native_clap_auxiliary_returns_keep_distinct_buses_in_both_orders() {
     const STEREO: [f32; 2] = [-0.09375, 0.03125];
     const SILENCE: [f32; 2] = [0.0; 2];
     const OTHER_INSTANCE: &str = "fx-other";
+    const OTHER_DEVICE: &str = "other-fx";
     for descriptor_id in [CLAP_MONO_AUX_PLUGIN_ID, CLAP_MONO_AUX_LAST_PLUGIN_ID] {
         for bus_order in [["return-a", "return-b"], ["return-b", "return-a"]] {
             let fx = InstalledFx::create("clap-paired-returns");
             let mut device = fx_device();
             device["externalPluginId"] = json!(descriptor_id);
             let mut other_device = device.clone();
-            other_device["id"] = json!("other-fx");
+            other_device["id"] = json!(OTHER_DEVICE);
             other_device["externalInstanceId"] = json!(OTHER_INSTANCE);
             let (mut engine, mut output) =
                 daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
@@ -2265,6 +2266,26 @@ fn native_clap_auxiliary_returns_keep_distinct_buses_in_both_orders() {
                 witness,
             )]));
             output.render(1).expect("settle Bus A");
+
+            let other_stereo =
+                crate::commands::plugins::read_clap_aux_outputs(OTHER_INSTANCE, &state)
+                    .expect("read the second instrument's active outputs")
+                    .into_iter()
+                    .find(|port| port.port_id == CLAP_AUX_B_PORT_ID && port.channel_count == 2)
+                    .expect("declared stereo port on the second instrument");
+            let other_result = apply(vec![json!({
+                "kind": "connect-clap-aux-return", "sourceTrackId": "other", "busId": "return-b",
+                "source": {
+                    "deviceId": OTHER_DEVICE, "instanceId": OTHER_INSTANCE,
+                    "layoutWitness": other_stereo.layout_witness, "portId": other_stereo.port_id
+                }
+            })]);
+            assert_eq!(other_result["application"], "not-applied", "{other_result}");
+            assert_eq!(
+                other_result["reason"],
+                "commands[0]: Connect both auxiliary returns to outputs on the same activated CLAP instrument"
+            );
+
             applied(apply(vec![connect(
                 "return-b",
                 CLAP_AUX_B_PORT_ID,
