@@ -143,14 +143,13 @@ function publishFinish(context: AudioContext, branch: PreviewBranch | undefined,
 }
 
 function describePreviewFailure(reply: Exclude<OverdubPreviewReply, { type: 'ready' }>): string {
-    switch (reply.type) {
-        case 'unavailable':
-            return `This loop has ${reply.frameBudget} frames for live overdub processing and needs ${reply.reserve}.`;
-        case 'missed':
-            return `Live overdub missed frame ${reply.frame}; PCM was prepared through frame ${reply.publishedThrough}.`;
-        case 'error':
-            return reply.reason;
+    if (reply.type === 'unavailable') {
+        return `This loop has ${reply.frameBudget} frames for live overdub processing and needs ${reply.reserve}.`;
     }
+    if (reply.type === 'missed') {
+        return `Live overdub missed frame ${reply.frame}; PCM was prepared through frame ${reply.publishedThrough}.`;
+    }
+    return reply.reason;
 }
 
 function openPreviewBranch(
