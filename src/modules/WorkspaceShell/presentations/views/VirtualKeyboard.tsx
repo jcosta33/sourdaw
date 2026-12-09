@@ -219,6 +219,8 @@ const CONTROL_NATIVE_KEYS = new Set([
 ]);
 const INTERACTIVE_CONTROL_SELECTOR =
     'button, a[href], [role="slider"], [role="spinbutton"], [role="tab"], [role="radio"], [role="checkbox"], [role="switch"], [role="button"]';
+const RESIZE_CONTROL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+const RESIZE_CONTROL_SELECTOR = '[role="separator"][tabindex]';
 
 /**
  * Keys a focused canvas editor (the piano roll) handles itself: delete, note nudges, and the
@@ -283,6 +285,9 @@ const isNativeKeyOfFocusedControl = (event: KeyboardEvent): boolean => {
         return false;
     }
     if (CONTROL_NATIVE_KEYS.has(event.key) && target.closest(INTERACTIVE_CONTROL_SELECTOR) !== null) {
+        return true;
+    }
+    if (RESIZE_CONTROL_KEYS.has(event.key) && target.closest(RESIZE_CONTROL_SELECTOR) !== null) {
         return true;
     }
     return CANVAS_EDITOR_KEYS.has(event.key) && target.closest(CANVAS_EDITOR_SELECTOR) !== null;

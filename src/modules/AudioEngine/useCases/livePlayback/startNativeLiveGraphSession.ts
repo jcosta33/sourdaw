@@ -97,6 +97,7 @@ import { type NativeGraphTransport } from '../../repositories/nativeGraph/native
 import { nativeTimelineMaterialLeases } from '../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 
+import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
 import { clipProgrammeSource } from './clipProgrammeSource';
@@ -969,6 +970,7 @@ async function settleInputMonitorStart(input: {
             rebound = fallback;
         }
     }
+    await admitNativeClapAuxReturn(prepared.backend, rebound.result);
     reconcileStartedCarriers(prepared, rebound.commands, installed);
     const abandonedReason = await installRolledSession({
         session,

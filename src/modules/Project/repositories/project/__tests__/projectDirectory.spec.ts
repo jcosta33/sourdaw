@@ -450,6 +450,173 @@ describe('project directory manifest commit', () => {
     });
 });
 
+describe('project directory reopen originals', () => {
+    const projectId = '00000000-0000-4000-8000-000000000001';
+
+    it('reads each original in sequential bounded windows and restores exact bytes', async () => {
+        const directory = new MemoryDirectory();
+        const first = Uint8Array.from(
+            { length: WINDOW_BYTES * 2 + 13 },
+            (_, index) => (index * 31 + (index >>> 8)) % 251
+        );
+        const second = Uint8Array.from({ length: WINDOW_BYTES + 7 }, (_, index) => (index * 17 + (index >>> 9)) % 253);
+        const firstHash = await hash(first);
+        const secondHash = await hash(second);
+        await write(
+            directory,
+            projectId,
+            'saved',
+            new Map([
+                [firstHash, new Blob([first])],
+                [secondHash, new Blob([second])],
+            ])
+        );
+        const media = await directory.getDirectoryHandle('media');
+        const ranges: [string, number, number][] = [];
+        let inFlight = 0;
+        let peak = 0;
+        media.backingRead = async (name, start, end) => {
+            ranges.push([name, start, end]);
+            inFlight++;
+            peak = Math.max(peak, inFlight);
+            await Promise.resolve();
+            inFlight--;
+        };
+        const reopened = await projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
+        expect(reopened.media.get(firstHash)).toEqual(first);
+        expect(reopened.media.get(secondHash)).toEqual(second);
+        expect(peak).toBe(1);
+        expect(ranges).toEqual([
+            [`asset.${firstHash.slice(7)}.bin`, 0, WINDOW_BYTES],
+            [`asset.${firstHash.slice(7)}.bin`, WINDOW_BYTES, WINDOW_BYTES * 2],
+            [`asset.${firstHash.slice(7)}.bin`, WINDOW_BYTES * 2, first.length],
+            [`asset.${secondHash.slice(7)}.bin`, 0, WINDOW_BYTES],
+            [`asset.${secondHash.slice(7)}.bin`, WINDOW_BYTES, second.length],
+        ]);
+    });
+    it.each(['tail corruption', 'truncated file', 'short window'] as const)(
+        'falls back to the previous original after %s',
+        async (failure) => {
+            const directory = new MemoryDirectory();
+            const previousBytes = Uint8Array.from({ length: WINDOW_BYTES + 9 }, (_, index) => (index * 13) % 251);
+            const currentBytes = Uint8Array.from({ length: WINDOW_BYTES * 2 + 13 }, (_, index) => (index * 29) % 253);
+            const previousHash = await hash(previousBytes);
+            const currentHash = await hash(currentBytes);
+            const previous = await write(
+                directory,
+                projectId,
+                'previous',
+                new Map([[previousHash, new Blob([previousBytes])]])
+            );
+            await write(directory, projectId, 'current', new Map([[currentHash, new Blob([currentBytes])]]));
+            const media = await directory.getDirectoryHandle('media');
+            const name = `asset.${currentHash.slice(7)}.bin`;
+            const bytes = media.files.get(name)!;
+            if (failure === 'tail corruption') {
+                bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 1;
+            } else if (failure === 'truncated file') {
+                media.files.set(name, bytes.subarray(0, -1));
+            }
+            const ranges: [number, number][] = [];
+            media.backingRead = async (file, start, end) => {
+                if (file === name) {
+                    ranges.push([start, end]);
+                    if (failure === 'short window' && start === WINDOW_BYTES * 2) {
+                        return end - 1;
+                    }
+                }
+                return end;
+            };
+            const reopened = await projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
+            expect(reopened.manifest.generation).toBe(previous.generation);
+            expect([...reopened.media.keys()]).toEqual([previousHash]);
+            expect(reopened.media.get(previousHash)).toEqual(previousBytes);
+            let expectedRanges: [number, number][] = [];
+            if (failure !== 'truncated file') {
+                expectedRanges = [
+                    [0, WINDOW_BYTES],
+                    [WINDOW_BYTES, WINDOW_BYTES * 2],
+                    [WINDOW_BYTES * 2, currentBytes.length],
+                ];
+            }
+            expect(ranges).toEqual(expectedRanges);
+        }
+    );
+
+    it('lets a successor finish while a superseded original read remains pending', async () => {
+        const directory = new MemoryDirectory();
+        const bytes = Uint8Array.from({ length: WINDOW_BYTES + 13 }, (_, index) => (index * 31) % 251);
+        const assetHash = await hash(bytes);
+        await write(directory, projectId, 'saved', new Map([[assetHash, new Blob([bytes])]]));
+        const media = await directory.getDirectoryHandle('media');
+        const started = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const ranges: [number, number][] = [];
+        let active = 0;
+        let peak = 0;
+        media.backingRead = async (_name, start, end) => {
+            ranges.push([start, end]);
+            active++;
+            peak = Math.max(peak, active);
+            if (ranges.length === 1) {
+                started.resolve();
+                await release.promise;
+            }
+            active--;
+        };
+        let current = true;
+        const old = projectDirectory
+            .readForReopen(directory, projectId, () => current, createPcm)
+            .then(
+                () => undefined,
+                (error: unknown) => error
+            );
+        await started.promise;
+        current = false;
+        try {
+            const successor = await projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
+            expect(successor.media.get(assetHash)).toEqual(bytes);
+            expect(peak).toBe(2);
+        } finally {
+            release.resolve();
+        }
+        expect(await old).toMatchObject({ message: 'Project directory read was superseded' });
+        expect(ranges).toEqual([
+            [0, WINDOW_BYTES],
+            [0, WINDOW_BYTES],
+            [WINDOW_BYTES, bytes.length],
+        ]);
+    });
+
+    it('stops a superseded open after its pending original read settles', async () => {
+        const directory = new MemoryDirectory();
+        const bytes = Uint8Array.from({ length: WINDOW_BYTES * 2 + 13 }, (_, index) => (index * 31) % 251);
+        const assetHash = await hash(bytes);
+        await write(directory, projectId, 'saved', new Map([[assetHash, new Blob([bytes])]]));
+        const media = await directory.getDirectoryHandle('media');
+        const started = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const ranges: [number, number][] = [];
+        media.backingRead = async (_name, start, end) => {
+            ranges.push([start, end]);
+            started.resolve();
+            await release.promise;
+        };
+        let current = true;
+        const outcome = projectDirectory
+            .readForReopen(directory, projectId, () => current, createPcm)
+            .then(
+                () => undefined,
+                (error: unknown) => error
+            );
+        await started.promise;
+        current = false;
+        release.resolve();
+        expect(await outcome).toMatchObject({ message: 'Project directory read was superseded' });
+        expect(ranges).toEqual([[0, WINDOW_BYTES]]);
+    });
+});
+
 describe('project directory reopen PCM', () => {
     const projectId = '00000000-0000-4000-8000-000000000001';
 
@@ -508,6 +675,22 @@ describe('project directory reopen PCM', () => {
             expect([...reopened.pcm.decoded.keys()]).toEqual(['take']);
             const samples = reopened.pcm.decoded.get('take')!.getChannelData(0);
             expect(await hash(new Uint8Array(samples.buffer))).toBe(first.pcm[0]!.channels[0]!.sha256);
+            const durableBytes = new Uint8Array(previousSamples.byteLength);
+            const partLengths: number[] = [];
+            let offset = 0;
+            await reopened.pcm.durabilitySources.get('take')!.readChannel(
+                0,
+                () => true,
+                async (part) => {
+                    partLengths.push(part.byteLength);
+                    durableBytes.set(part, offset);
+                    offset += part.byteLength;
+                }
+            );
+            expect(partLengths).toEqual([WINDOW_BYTES, WINDOW_BYTES, previousSamples.byteLength - WINDOW_BYTES * 2]);
+            expect(offset).toBe(previousSamples.byteLength);
+            expect(durableBytes).toEqual(new Uint8Array(previousSamples.buffer));
+            expect(await hash(durableBytes)).toBe(first.pcm[0]!.channels[0]!.sha256);
             const expectedReads: [number, number][] = [];
             if (failure !== 'short file') {
                 expectedReads.push(
@@ -562,6 +745,13 @@ describe('project directory reopen PCM', () => {
         const frames = reopened.pcm.decoded.get('take')!.getChannelData(0);
         expect(snapshots).toBe(1);
         expect(await hash(new Uint8Array(frames.buffer))).toBe(channel.sha256);
+        await expect(
+            reopened.pcm.durabilitySources.get('take')!.readChannel(
+                0,
+                () => true,
+                async () => {}
+            )
+        ).rejects.toThrow('Project file failed integrity verification');
         await expect(projectDirectory.readForReopen(directory, projectId, () => true, createPcm)).rejects.toThrow(
             'No valid project manifest generation is available'
         );

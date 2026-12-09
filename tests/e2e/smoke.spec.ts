@@ -256,8 +256,8 @@ async function createPlayableMidiClip(page: Page): Promise<Locator> {
     return pianoRoll;
 }
 
-async function renameProject(page: Page, name: string): Promise<void> {
-    await page.getByRole('button', { name: 'Untitled Project' }).click();
+async function renameProject(page: Page, name: string, previousName = 'Untitled Project'): Promise<void> {
+    await page.getByRole('button', { name: previousName, exact: true }).click();
     const projectNameInput = page.locator('input:focus');
     await projectNameInput.fill(name);
     await projectNameInput.press('Enter');
@@ -747,19 +747,230 @@ test.describe('Offline project smoke', () => {
             expect(savedFolder).toBe(existingFolder);
             const originalHash = createHash('sha256').update(original).digest('hex');
             expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
+            await page.evaluate((hash) => {
+                const evidence = { lookups: 0, reads: [] as number[][], active: 0, peak: 0 };
+                Reflect.set(window, '__durableOriginalEvidence', evidence);
+                const get = IDBObjectStore.prototype.get;
+                IDBObjectStore.prototype.get = function (key) {
+                    const request = get.call(this, key);
+                    if (
+                        this.transaction.db.name === 'sourdaw-collaboration-original-assets' &&
+                        this.name === 'assets' &&
+                        key === `sha256:${hash}`
+                    ) {
+                        request.addEventListener('success', () => {
+                            const blob: Blob = request.result.blob;
+                            evidence.lookups += 1;
+                            const readBlob = blob.arrayBuffer.bind(blob);
+                            blob.arrayBuffer = async () => {
+                                evidence.reads.push([0, blob.size]);
+                                evidence.active += 1;
+                                evidence.peak = Math.max(evidence.peak, evidence.active);
+                                try {
+                                    return await readBlob();
+                                } finally {
+                                    evidence.active -= 1;
+                                }
+                            };
+                            const slice = blob.slice.bind(blob);
+                            blob.slice = (start = 0, end = blob.size, type) => {
+                                const part = slice(start, end, type);
+                                const read = part.arrayBuffer.bind(part);
+                                part.arrayBuffer = async () => {
+                                    evidence.reads.push([start, end]);
+                                    evidence.active += 1;
+                                    evidence.peak = Math.max(evidence.peak, evidence.active);
+                                    try {
+                                        return await read();
+                                    } finally {
+                                        evidence.active -= 1;
+                                    }
+                                };
+                                return part;
+                            };
+                        });
+                    }
+                    return request;
+                };
+            }, originalHash);
+            const resavedName = 'Smoke saved PCM verified';
+            await renameProject(page, resavedName, name);
+            await page.keyboard.press(`${MODIFIER}+s`);
+            await expect(dirtyIndicator(page)).toHaveCount(0);
+            const durableEvidence = await page.evaluate(
+                () =>
+                    Reflect.get(window, '__durableOriginalEvidence') as {
+                        lookups: number;
+                        reads: number[][];
+                        peak: number;
+                    }
+            );
+            expect(durableEvidence.lookups).toBeGreaterThan(0);
+            const expectedOriginalRanges = Array.from(
+                { length: Math.ceil(original.length / windowBytes) },
+                (_, index) => [index * windowBytes, Math.min((index + 1) * windowBytes, original.length)]
+            );
+            expect(durableEvidence.reads.length).toBeGreaterThan(0);
+            expect(durableEvidence.reads.length % expectedOriginalRanges.length).toBe(0);
+            for (let index = 0; index < durableEvidence.reads.length; index += expectedOriginalRanges.length) {
+                expect(durableEvidence.reads.slice(index, index + expectedOriginalRanges.length)).toEqual(
+                    expectedOriginalRanges
+                );
+            }
+            expect(durableEvidence.peak).toBe(1);
+            expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
+            await testInfo.attach('durable-original-save', {
+                contentType: 'application/json',
+                body: JSON.stringify(durableEvidence),
+            });
             const pcmFolder = join(savedFolder, 'pcm');
             const channels = await readdir(pcmFolder);
             expect(channels).toHaveLength(1);
             const pcm = await readFile(join(pcmFolder, channels[0]));
             expect(pcm.byteLength).toBeGreaterThan(windowBytes * 3);
             expect(pcm.byteLength % windowBytes).toBeGreaterThan(0);
-            await startBlankProject(page);
+            const manifestBefore = await readFile(join(savedFolder, 'manifest.json'));
+            const previousBefore = await readFile(join(savedFolder, 'manifest.previous.json'));
+            await page.evaluate(
+                async ({ hash, tail }) => {
+                    await new Promise<void>((resolve, reject) => {
+                        const open = indexedDB.open('sourdaw-collaboration-original-assets');
+                        open.onerror = () => reject(open.error ?? new Error('Could not open durable asset database'));
+                        open.onsuccess = () => {
+                            const database = open.result;
+                            const transaction = database.transaction('assets', 'readwrite');
+                            const store = transaction.objectStore('assets');
+                            const request = store.get(`sha256:${hash}`);
+                            request.onsuccess = () => {
+                                const asset = request.result;
+                                store.put({
+                                    ...asset,
+                                    blob: new Blob([asset.blob.slice(0, -1), Uint8Array.of(tail)], {
+                                        type: asset.blob.type,
+                                    }),
+                                });
+                            };
+                            transaction.oncomplete = () => {
+                                database.close();
+                                resolve();
+                            };
+                            transaction.onerror = () =>
+                                reject(transaction.error ?? new Error('Durable asset transaction failed'));
+                            transaction.onabort = () =>
+                                reject(transaction.error ?? new Error('Durable asset transaction failed'));
+                        };
+                    });
+                },
+                { hash: originalHash, tail: (original.at(-1) ?? 0) ^ 1 }
+            );
+            await renameProject(page, 'Corrupted original must not save', resavedName);
+            await page.keyboard.press(`${MODIFIER}+s`);
+            await expect(
+                page
+                    .getByTestId('notification-toast')
+                    .getByText('Save failed — your latest changes could not be persisted.')
+            ).toBeVisible();
+            expect(await readFile(join(savedFolder, 'manifest.json'))).toEqual(manifestBefore);
+            expect(await readFile(join(savedFolder, 'manifest.previous.json'))).toEqual(previousBefore);
+            expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
             await assertOffline();
 
-            const reopened = await openSavedProjectInFreshPage(page, name, {
-                observe: (nextPage) => observeFolderPcm(nextPage, windowBytes),
+            const reopened = await openSavedProjectInFreshPage(page, resavedName, {
+                observe: async (nextPage) => {
+                    await observeFolderPcm(nextPage, windowBytes);
+                    await nextPage.addInitScript((hash) => {
+                        const evidence = { gets: 0, reads: 0, taskTurns: 0, puts: 0, completed: 0 };
+                        Reflect.set(window, '__folderRepairTransaction', evidence);
+                        const transactions = new WeakSet<IDBTransaction>();
+                        const get = IDBObjectStore.prototype.get;
+                        const put = IDBObjectStore.prototype.put;
+                        IDBObjectStore.prototype.get = function (key) {
+                            const request = get.call(this, key);
+                            if (
+                                this.transaction.mode === 'readwrite' &&
+                                this.transaction.db.name === 'sourdaw-collaboration-original-assets' &&
+                                this.name === 'assets' &&
+                                this.transaction.objectStoreNames.contains('ownerAuthorities') &&
+                                key === `sha256:${hash}`
+                            ) {
+                                const transaction = this.transaction;
+                                transactions.add(transaction);
+                                transaction.addEventListener('complete', () => {
+                                    evidence.completed += 1;
+                                });
+                                request.addEventListener('success', () => {
+                                    evidence.gets += 1;
+                                    const blob: Blob = request.result.blob;
+                                    const slice = blob.slice.bind(blob);
+                                    blob.slice = (start, end, type) => {
+                                        const part = slice(start, end, type);
+                                        const read = part.arrayBuffer.bind(part);
+                                        part.arrayBuffer = async () => {
+                                            evidence.reads += 1;
+                                            await new Promise<void>((resolve) => {
+                                                const channel = new MessageChannel();
+                                                channel.port1.onmessage = () => {
+                                                    channel.port1.close();
+                                                    channel.port2.close();
+                                                    resolve();
+                                                };
+                                                channel.port2.postMessage(null);
+                                            });
+                                            evidence.taskTurns += 1;
+                                            return read();
+                                        };
+                                        return part;
+                                    };
+                                });
+                            }
+                            return request;
+                        };
+                        IDBObjectStore.prototype.put = function (value, key) {
+                            if (this.name === 'assets' && transactions.has(this.transaction)) {
+                                evidence.puts += 1;
+                            }
+                            return key === undefined ? put.call(this, value) : put.call(this, value, key);
+                        };
+                    }, originalHash);
+                },
             });
             try {
+                const recovered = await reopened.page.evaluate(async (hash) => {
+                    const blob = await new Promise<Blob>((resolve, reject) => {
+                        const request = indexedDB.open('sourdaw-collaboration-original-assets');
+                        request.onerror = () =>
+                            reject(request.error ?? new Error('Could not open durable asset database'));
+                        request.onsuccess = () => {
+                            const database = request.result;
+                            const transaction = database.transaction('assets', 'readonly');
+                            const read = transaction.objectStore('assets').get(`sha256:${hash}`);
+                            read.onsuccess = () => resolve(read.result.blob);
+                            read.onerror = () => reject(read.error ?? new Error('Could not read durable asset'));
+                            transaction.oncomplete = () => database.close();
+                        };
+                    });
+                    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+                }, originalHash);
+                expect(Buffer.from(recovered)).toEqual(original);
+                const repairEvidence = await reopened.page.evaluate(
+                    () =>
+                        Reflect.get(window, '__folderRepairTransaction') as {
+                            gets: number;
+                            reads: number;
+                            taskTurns: number;
+                            puts: number;
+                            completed: number;
+                        }
+                );
+                expect(repairEvidence.gets).toBe(1);
+                expect(repairEvidence.reads).toBeGreaterThan(0);
+                expect(repairEvidence.taskTurns).toBe(repairEvidence.reads);
+                expect(repairEvidence.puts).toBe(1);
+                expect(repairEvidence.completed).toBe(1);
+                await testInfo.attach('folder-repair-transaction', {
+                    contentType: 'application/json',
+                    body: JSON.stringify(repairEvidence),
+                });
                 const beatRuler = reopened.page.getByLabel('Beat ruler');
                 await beatRuler.click({ position: { x: 48, y: 8 } });
                 await reopened.page.evaluate(() => {
@@ -775,7 +986,8 @@ test.describe('Offline project smoke', () => {
                     index * windowBytes,
                     Math.min((index + 1) * windowBytes, pcm.byteLength),
                 ]);
-                expect(evidence.ranges).toEqual(expectedRanges);
+                // Playback decoding and cache persistence each verify the complete PCM file.
+                expect(evidence.ranges).toEqual([...expectedRanges, ...expectedRanges]);
                 if (!evidence.played) {
                     throw new Error('The reopened PCM source did not start');
                 }

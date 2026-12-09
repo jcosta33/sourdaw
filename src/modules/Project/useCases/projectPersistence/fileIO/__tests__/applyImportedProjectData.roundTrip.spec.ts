@@ -218,6 +218,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     waitForCrdtDocumentTransition: vi.fn(),
 }));
 vi.mock('#/modules/Routing/useCases', () => ({
+    resetClapAuxReturnWitnesses: vi.fn(),
+    restoreClapAuxReturnFromProject: vi.fn(),
     addSidechainRoute: vi.fn(),
     addSidechainRouteSnapshot: vi.fn(),
     ensureBusStrip: vi.fn(),

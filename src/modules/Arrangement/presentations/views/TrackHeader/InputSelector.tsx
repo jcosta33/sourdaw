@@ -3,6 +3,7 @@ import { type ReactElement, useState, useEffect } from 'react';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip';
 import { getAudioDevices } from '#/modules/AudioEngine/useCases';
+import { cn } from '#/utils/Styles/cn';
 
 import { setTrackInput } from '../../../useCases/setTrackInput';
 
@@ -11,9 +12,10 @@ type AudioDeviceInfo = { id: string; label: string; kind: 'audioinput' | 'audioo
 type InputSelectorProps = {
     trackId: string;
     inputId: string | null;
+    className?: string;
 };
 
-export const InputSelector = ({ trackId, inputId }: InputSelectorProps): ReactElement => {
+export const InputSelector = ({ trackId, inputId, className }: InputSelectorProps): ReactElement => {
     const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
 
     useEffect(() => {
@@ -29,9 +31,10 @@ export const InputSelector = ({ trackId, inputId }: InputSelectorProps): ReactEl
             <TooltipTrigger asChild>
                 <DawCompactSelect
                     size="micro"
-                    className="h-4 max-w-16 truncate px-0.5 text-muted-foreground"
+                    className={cn('h-4 max-w-16 truncate px-0.5 text-muted-foreground', className)}
                     value={inputId ?? ''}
                     onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
                     onChange={(event) => {
                         event.stopPropagation();
                         setTrackInput(trackId, event.target.value || null);

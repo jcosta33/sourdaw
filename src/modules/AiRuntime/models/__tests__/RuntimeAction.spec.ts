@@ -340,6 +340,10 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
 ] as const;
 
 describe('RuntimeAction', () => {
+    it('does not expose the session audition destination to AI', () => {
+        expect(isRuntimeActionType('setAuditionOutput')).toBe(false);
+    });
+
     it('preserves the order of the remaining previous vocabulary', () => {
         const retired: ReadonlySet<string> = new Set(RETIRED_RUNTIME_ACTION_TYPES);
 

@@ -3,6 +3,7 @@ import { boundStretchRatio } from '#/utils/stretchRatioBound';
 import {
     beatAtSecondsFromAnchor,
     getConstantTempoInRange,
+    getFlatTempoSpans,
     secondsBetweenBeats,
     type TempoChange,
 } from '../../models/TempoMap';
@@ -43,32 +44,75 @@ function validCycleInput(input: LoopPlan): boolean {
     );
 }
 
-function readCycleTempo(input: LoopPlan): number | null {
+type Span = { fromBeat: number; toBeat: number; tempo: number };
+type Cycle = { tempo: number; firstBar: number; spans: Span[] };
+
+function validCycleMeter(input: LoopPlan, constantTempo: boolean): boolean {
+    const { meterChanges, loopStart, loopEnd, numerator, denominator } = input;
+    const markers = meterChanges
+        .filter((change) => change.beat > loopStart && change.beat < loopEnd)
+        .sort((a, b) => a.beat - b.beat);
+    const initial = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
+    let outgoing = { startBeat: initial.startBeat, numerator: initial.numerator, denominator: initial.denominator };
+    for (const [index, marker] of markers.entries()) {
+        if (markers[index + 1]?.beat === marker.beat) {
+            continue;
+        }
+        const opensOutgoingBar = getBarAtBeat(
+            [],
+            marker.beat - outgoing.startBeat,
+            outgoing.numerator,
+            outgoing.denominator
+        ).opensBar;
+        const changesMeter = marker.numerator !== outgoing.numerator || marker.denominator !== outgoing.denominator;
+        if (!opensOutgoingBar && !(constantTempo && changesMeter)) {
+            return false;
+        }
+        outgoing = {
+            startBeat: marker.beat,
+            numerator: marker.numerator,
+            denominator: marker.denominator,
+        };
+    }
+    return true;
+}
+
+function readCycle(input: LoopPlan): Cycle | null {
     const { changes, meterChanges, tempo, numerator, denominator, loopStart, loopEnd } = input;
     if (!validCycleInput(input)) {
         return null;
     }
-    const meter = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
-    const startsOnBar =
-        meter.startBeat === loopStart || getBarAtBeat(meterChanges, loopStart, numerator, denominator).opensBar;
+    const firstBar = readNextPhysicalBarBoundary({ beat: loopStart, includeCurrent: true });
     const endsOnBar = getBarAtBeat(
         meterChanges.filter((change) => change.beat < loopEnd),
         loopEnd,
         numerator,
         denominator
     ).opensBar;
-    const compatibleMarkers = meterChanges
-        .filter((change) => change.beat > loopStart && change.beat < loopEnd)
-        .every(
-            (change) =>
-                change.numerator === meter.numerator &&
-                change.denominator === meter.denominator &&
-                getBarAtBeat([], change.beat - meter.startBeat, meter.numerator, meter.denominator).opensBar
-        );
-    if (!startsOnBar || !endsOnBar || !compatibleMarkers) {
+    const cutsAtEnd = meterChanges.some((change) => change.beat === loopEnd) && !endsOnBar;
+    if (firstBar === null || firstBar >= loopEnd || cutsAtEnd) {
         return null;
     }
-    return getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
+    const constantTempo = getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
+    if (!validCycleMeter(input, constantTempo !== null)) {
+        return null;
+    }
+    if (constantTempo !== null) {
+        return {
+            tempo: constantTempo,
+            firstBar,
+            spans: [{ fromBeat: loopStart, toBeat: loopEnd, tempo: constantTempo }],
+        };
+    }
+    const spans = getFlatTempoSpans(changes, loopStart, loopEnd, {
+        defaultTempo: tempo,
+        maxSpans: MAX_PREVIEW_SEGMENTS,
+    });
+    if (!spans) {
+        return null;
+    }
+    const first = spans[0];
+    return first ? { tempo: first.tempo, firstBar, spans } : null;
 }
 
 function compatibleRunUp(input: LoopPlan, boundary: number, cycleTempo: number): boolean {
@@ -86,7 +130,10 @@ function compatibleRunUp(input: LoopPlan, boundary: number, cycleTempo: number):
     );
 }
 
-function findLoopStart(input: LoopPlan): { startFrame: number; boundary: number } | null {
+function findLoopStart(
+    input: LoopPlan,
+    firstBar: number
+): { startFrame: number; startTime: number; boundary: number } | null {
     const { changes, tempo, loopStart, loopEnd, sampleRate, currentTime, lead } = input;
     const anchorBeat = playheadClockRef.beat;
     const anchorTime = playheadClockRef.audioTimeSeconds;
@@ -96,7 +143,8 @@ function findLoopStart(input: LoopPlan): { startFrame: number; boundary: number 
         seam && seam.loopStart === loopStart && seam.loopEnd === loopEnd ? seam.audioTimeSeconds : naturalSeam;
     const cycleSeconds = secondsBetweenBeats(changes, loopStart, loopEnd, tempo);
     const earliestFrame = Math.round(currentTime * sampleRate) + Math.ceil(lead * sampleRate);
-    const earliest = earliestFrame / sampleRate;
+    // A boundary in the lower half of this frame still rounds to the admissible frame.
+    const earliest = (earliestFrame - 0.5) / sampleRate;
     let position: number;
     let positionTime: number;
     if (earliest < seamTime) {
@@ -113,42 +161,45 @@ function findLoopStart(input: LoopPlan): { startFrame: number; boundary: number 
         return null;
     }
     let startTime = positionTime + secondsBetweenBeats(changes, position, boundary, tempo);
-    if (boundary >= loopEnd) {
-        startTime =
-            earliest < seamTime ? seamTime : positionTime + secondsBetweenBeats(changes, position, loopEnd, tempo);
-        boundary = loopStart;
-    }
-    let startFrame = Math.round(startTime * sampleRate);
-    if (startFrame < earliestFrame) {
+    if (boundary < loopEnd && Math.round(startTime * sampleRate) < earliestFrame) {
         const next = readNextPhysicalBarBoundary({ beat: boundary, includeCurrent: false });
         if (next === null) {
             return null;
         }
-        startTime += secondsBetweenBeats(changes, boundary, Math.min(next, loopEnd), tempo);
-        startFrame = Math.round(startTime * sampleRate);
-        boundary = next >= loopEnd ? loopStart : next;
+        startTime += secondsBetweenBeats(changes, boundary, next, tempo);
+        boundary = next;
     }
-    return { startFrame, boundary };
+    if (boundary >= loopEnd) {
+        const nextSeam =
+            earliest < seamTime ? seamTime : positionTime + secondsBetweenBeats(changes, position, loopEnd, tempo);
+        boundary = firstBar;
+        startTime = nextSeam + secondsBetweenBeats(changes, loopStart, boundary, tempo);
+    }
+    const startFrame = Math.round(startTime * sampleRate);
+    return { startFrame, startTime, boundary };
 }
 
 /** Plan one continuous source against the scheduler's committed cycle. */
 export function planLoopPreview(input: LoopPlan) {
     const { sourceBpm, bufferDuration, sampleRate } = input;
-    const cycleTempo = readCycleTempo(input);
-    if (cycleTempo === null) {
+    const cycle = readCycle(input);
+    if (cycle === null) {
         return 'looping' as const;
     }
-    const rate = cycleTempo / sourceBpm;
+    const rate = cycle.tempo / sourceBpm;
     if (!Number.isFinite(rate) || rate !== boundStretchRatio(rate)) {
         return 'source-tempo' as const;
     }
-    const start = findLoopStart(input);
+    const start = findLoopStart(input, cycle.firstBar);
     if (!start) {
         return 'clock' as const;
     }
-    const { startFrame, boundary } = start;
-    if (!compatibleRunUp(input, boundary, cycleTempo)) {
+    const { startFrame, startTime, boundary } = start;
+    if (!compatibleRunUp(input, boundary, cycle.tempo)) {
         return 'looping' as const;
+    }
+    if (cycle.spans.length > 1) {
+        return planSteppedCycle(input, { boundary, startTime, spans: cycle.spans });
     }
     const endFrame = Math.round((startFrame / sampleRate + bufferDuration / rate) * sampleRate);
     if (endFrame <= startFrame) {
@@ -157,4 +208,85 @@ export function planLoopPreview(input: LoopPlan) {
     return [
         { startTime: startFrame / sampleRate, endTime: endFrame / sampleRate, sourceOffset: 0, playbackRate: rate },
     ] as const;
+}
+
+// Each run allocates a Web Audio source. Bound eager preview expansion to the
+// existing project loop projection's 4096-iteration ceiling.
+const MAX_PREVIEW_SEGMENTS = 4096;
+
+type Segment = { startTime: number; endTime: number; sourceOffset: number; playbackRate: number };
+type LaunchGeometry = { boundary: number; startTime: number; spans: Span[] };
+
+type Pass = { start: number; end: number; consumed: number; elapsed: number; ends: number[] };
+type SpanPlan = { input: LoopPlan; geometry: LaunchGeometry; segments: Segment[] };
+
+function appendPass(plan: SpanPlan, pass: Pass): 'source-tempo' | null {
+    const { input, geometry, segments } = plan;
+    const { changes, tempo, sourceBpm, sampleRate } = input;
+    const { boundary, startTime, spans } = geometry;
+    for (const [index, span] of spans.entries()) {
+        const fromBeat = Math.max(pass.start, index === 0 ? Math.min(boundary, span.fromBeat) : span.fromBeat);
+        const toBeat = Math.min(pass.end, span.toBeat);
+        if (toBeat <= fromBeat) {
+            continue;
+        }
+        const playbackRate = span.tempo / sourceBpm;
+        if (!Number.isFinite(playbackRate) || playbackRate !== boundStretchRatio(playbackRate)) {
+            return 'source-tempo';
+        }
+        const previous = segments.at(-1);
+        let startFrame = Math.round(startTime * sampleRate);
+        if (previous) {
+            startFrame = Math.round(previous.endTime * sampleRate);
+        }
+        let endSeconds = pass.ends[index];
+        if (toBeat !== span.toBeat || endSeconds === undefined) {
+            endSeconds = secondsBetweenBeats(changes, pass.start, toBeat, tempo);
+        }
+        const endFrame = Math.round((startTime + pass.elapsed + endSeconds) * sampleRate);
+        if (endFrame > startFrame) {
+            segments.push({
+                startTime: startFrame / sampleRate,
+                endTime: endFrame / sampleRate,
+                sourceOffset: secondsBetweenBeats([], 0, pass.consumed + (fromBeat - pass.start), sourceBpm),
+                playbackRate,
+            });
+        }
+    }
+    return null;
+}
+
+function planSteppedCycle(input: LoopPlan, geometry: LaunchGeometry) {
+    const { boundary, spans } = geometry;
+    const { changes, loopStart, loopEnd, tempo, sourceBpm, bufferDuration } = input;
+    const sourceBeats = beatAtSecondsFromAnchor([], 0, bufferDuration, sourceBpm);
+    const firstLength = loopEnd - boundary;
+    const cycleLength = loopEnd - loopStart;
+    const passCount = 1 + Math.ceil(Math.max(0, sourceBeats - firstLength) / cycleLength);
+    if (!Number.isFinite(passCount) || passCount * spans.length > MAX_PREVIEW_SEGMENTS) {
+        return 'looping' as const;
+    }
+    const firstSeconds = secondsBetweenBeats(changes, boundary, loopEnd, tempo);
+    const cycleSeconds = secondsBetweenBeats(changes, loopStart, loopEnd, tempo);
+    const firstEnds = spans.map(({ toBeat }) => secondsBetweenBeats(changes, boundary, toBeat, tempo));
+    const cycleEnds = spans.map(({ toBeat }) => secondsBetweenBeats(changes, loopStart, toBeat, tempo));
+    const plan: SpanPlan = { input, geometry, segments: [] };
+    for (let index = 0; index < passCount; index++) {
+        const first = index === 0;
+        const start = first ? boundary : loopStart;
+        const consumed = first ? 0 : firstLength + (index - 1) * cycleLength;
+        const pass: Pass = {
+            start,
+            consumed,
+            end: Math.min(loopEnd, start + (sourceBeats - consumed)),
+            elapsed: first ? 0 : firstSeconds + (index - 1) * cycleSeconds,
+            ends: first ? firstEnds : cycleEnds,
+        };
+        const refusal = appendPass(plan, pass);
+        if (refusal) {
+            return refusal;
+        }
+    }
+    const [first, ...rest] = plan.segments;
+    return first ? ([first, ...rest] as const) : ('clock' as const);
 }

@@ -7,6 +7,7 @@
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { setNativeCarriedTracks } from '../trackAudioControls/setNativeCarriedTracks';
 
+import { isNativeProgrammeOutputOwned } from './isNativeProgrammeOutputOwned';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
 function indexStripRoutes(topology: readonly AudioGraphCommand[]): ReadonlyMap<string, readonly string[]> {
@@ -59,5 +60,8 @@ export function claimCarriedStrips(stripIds: ReadonlySet<string>, topology?: rea
     }
     nativeLiveGraphSession.carriedStripIds = stripIds;
     nativeLiveGraphSession.downstreamStripIds = downstreamStripIds(stripIds, nativeLiveGraphSession.stripRoutes);
-    setNativeCarriedTracks(stripIds);
+    setNativeCarriedTracks(
+        stripIds,
+        () => nativeLiveGraphSession.carriedStripIds.size > 0 || isNativeProgrammeOutputOwned()
+    );
 }
