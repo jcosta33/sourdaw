@@ -2055,6 +2055,13 @@ pub(crate) struct EngineReleaseResult {
 }
 
 impl GraphRegistry {
+    #[cfg(test)]
+    pub(crate) fn bus_native_id(&self, id: &str) -> Option<usize> {
+        self.strips
+            .get(id)
+            .and_then(|strip| (strip.kind == StripKind::Bus).then_some(strip.native_id))
+    }
+
     /// Control-side only. Clones and topology replacements keep this namespace;
     /// retirement advances the epoch, and a new NativeHost gets a new namespace.
     pub(crate) fn engine_incarnation(&self) -> Option<String> {
@@ -5022,7 +5029,7 @@ fn connect_clap_aux_return(
         source_effect_id: device.native_effect_id,
         bus_id: bus.native_id,
         layout: binding.layout,
-        channel: binding.channel,
+        channels: binding.channels,
     })
 }
 

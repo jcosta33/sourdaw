@@ -1730,6 +1730,11 @@ pub struct TimelineBus {
 }
 
 impl TimelineBus {
+    #[cfg(feature = "command-capture-fixture")]
+    pub(crate) fn fixture_input(&self, frames: usize) -> (&[f32], &[f32]) {
+        (&self.input_left[..frames], &self.input_right[..frames])
+    }
+
     /// Build a bus on the control thread, for the reason given on
     /// [`TimelineTrack::new`].
     pub fn new(id: usize) -> Box<Self> {
@@ -1806,7 +1811,7 @@ pub struct ClapAuxReturnRoute {
     pub source_effect_id: usize,
     pub bus_id: usize,
     pub layout: u64,
-    pub channel: usize,
+    pub channels: [usize; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3434,7 +3439,7 @@ impl TimelineGraph {
                                 route.source_effect_id,
                                 ClapAuxOutput {
                                     layout: route.layout,
-                                    channel: route.channel,
+                                    channels: route.channels,
                                     mix_enabled: *clap_aux_return_latency_supported,
                                     activation_invalidated:
                                         &mut *clap_aux_return_activation_invalidated,

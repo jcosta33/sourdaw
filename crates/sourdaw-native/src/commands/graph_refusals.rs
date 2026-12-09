@@ -667,7 +667,7 @@ impl fmt::Display for GraphRefusal {
             }
 
             Self::ClapAuxEndpoint => f.write_str("The CLAP instrument or receiving Bus is absent from the native graph"),
-            Self::ClapAuxUnavailable => f.write_str("The selected CLAP auxiliary output is stale or unavailable. Select a current stereo output"),
+            Self::ClapAuxUnavailable => f.write_str("The selected CLAP auxiliary output is stale or unavailable. Select a current mono or stereo output"),
             Self::ClapAuxRequiresStopped => f.write_str("CLAP auxiliary returns require a settled stopped transport"),
             Self::ClapAuxStandalone => f.write_str("A CLAP auxiliary return must be changed after the native topology has settled"),
             Self::ClapAuxOffline => f.write_str("Offline rendering does not support CLAP auxiliary returns"),

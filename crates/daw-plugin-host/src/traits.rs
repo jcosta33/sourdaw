@@ -849,7 +849,7 @@ pub struct ClapDetectorBinding {
 #[derive(Clone, Copy)]
 pub struct ClapAuxOutputBinding {
     pub layout: u64,
-    pub channel: usize,
+    pub channels: [usize; 2],
 }
 
 /// One receiving Bus input, with any earlier ordinary contributions intact.

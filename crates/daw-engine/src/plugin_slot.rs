@@ -194,7 +194,7 @@ pub struct DetectorInput<'a> {
 /// has silenced mixing into the Bus.
 pub struct ClapAuxOutput<'a> {
     pub layout: u64,
-    pub channel: usize,
+    pub channels: [usize; 2],
     pub mix_enabled: bool,
     pub activation_invalidated: &'a mut bool,
     pub left: &'a mut [f32],
