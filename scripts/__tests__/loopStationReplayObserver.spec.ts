@@ -26,19 +26,24 @@ describe('Loop Station replay observation', () => {
 
     it('accepts the exact second-launch frontier when the browser reply arrives after five seconds', async () => {
         installWitness(290_464);
+        const evaluationRequested = Promise.withResolvers<void>();
+        const allowReply = Promise.withResolvers<void>();
         const page = {
-            evaluate(read: (index: number) => boolean, index: number): Promise<boolean> {
+            async evaluate(read: (index: number) => boolean, index: number): Promise<boolean> {
                 const result = read(index);
-                return new Promise((resolve) => setTimeout(() => resolve(result), 5_400));
+                evaluationRequested.resolve();
+                await allowReply.promise;
+                return result;
             },
         };
         const onObserved = vi.fn(() => 'observed');
         const outcome = waitForLoopReplay(page, 1).then(onObserved, (error: unknown) => error);
 
-        await vi.advanceTimersByTimeAsync(5_399);
+        await evaluationRequested.promise;
+        await vi.advanceTimersByTimeAsync(5_400);
         expect(onObserved).not.toHaveBeenCalled();
 
-        await vi.advanceTimersByTimeAsync(1);
+        allowReply.resolve();
         await expect(outcome).resolves.toBe('observed');
     });
 
