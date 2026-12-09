@@ -9,6 +9,7 @@ type GrMeterProps = {
     grDb: number;
     width?: number;
     height?: number;
+    fillHeight?: boolean;
     accentColor?: string;
     /** Accessible name for this meter instance — disambiguates multiple open panels. */
     label?: string;
@@ -18,6 +19,7 @@ export const GrMeter = ({
     grDb,
     width = 60,
     height = 160,
+    fillHeight = false,
     accentColor,
     label = 'Gain reduction meter',
 }: GrMeterProps): ReactElement => {
@@ -132,6 +134,7 @@ export const GrMeter = ({
 
     return (
         <div
+            className={fillHeight ? 'relative min-h-0' : undefined}
             role="meter"
             aria-label={label}
             aria-valuemin={-30}
@@ -141,8 +144,12 @@ export const GrMeter = ({
         >
             <canvas
                 ref={canvasRef}
-                style={{ width, height }}
-                className="rounded border border-border/20"
+                style={fillHeight ? undefined : { width, height }}
+                className={
+                    fillHeight
+                        ? 'absolute inset-0 size-full rounded border border-border/20'
+                        : 'rounded border border-border/20'
+                }
                 aria-hidden="true"
             />
         </div>

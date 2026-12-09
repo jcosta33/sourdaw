@@ -342,7 +342,7 @@ function createNativeRollBatch(transport: NativeRollTransport): AudioGraphComman
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
     const { transport, acquireNativeSampleBank } = deps;
     let disposed = false;
-    const material = nativeTimelineMaterialLeases.createConsumer(transport, deps.materialOwner);
+    const material = nativeTimelineMaterialLeases.createConsumer(transport, deps.materialOwner, 'live');
     /**
      * This instance's own name in {@link claimedNativeSampleBankKeysByBackend},
      * suffixed with a per-instance token rather than reused as the public
@@ -402,6 +402,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                             finalizeTransport = undefined;
                             admittedBatch = createNativeRollBatch(finalize());
                         }
+                        material.assertCurrent(claim);
                         raw = await transport.applyGraphCommands({
                             batch: serializeAudioGraphCommandBatch(admittedBatch, claim),
                         });

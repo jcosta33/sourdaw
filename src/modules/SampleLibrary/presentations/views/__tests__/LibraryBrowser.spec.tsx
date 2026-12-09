@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render as renderTestingLibrary, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
@@ -7,11 +7,16 @@ import { toBpm } from '../../../models/LibraryTypes';
 import { embeddingStore, setEmbedding } from '../../../stores/embeddingStore';
 import { libraryStore, setSearchQuery, type LibraryState } from '../../../stores/libraryStore';
 import { LibraryBrowser } from '../LibraryBrowser';
+import { LibrarySourceBpmDraftsProvider } from '../LibrarySourceBpmDrafts';
+
+const render = (ui: React.ReactElement) => renderTestingLibrary(ui, { wrapper: LibrarySourceBpmDraftsProvider });
 
 type Preview = React.ComponentProps<typeof LibraryBrowser>['preview'];
 
 type LibraryBrowserMocks = {
     libraryState: LibraryState | undefined;
+    cueAvailability: 'available' | 'stereo' | 'native' | 'unavailable';
+    executeUserAppAction: ReturnType<typeof vi.fn>;
     isNativeSampleLibraryRuntimeAvailable: ReturnType<typeof vi.fn>;
     notifyUser: ReturnType<typeof vi.fn>;
     preview: {
@@ -19,8 +24,9 @@ type LibraryBrowserMocks = {
         gain: number;
         setGain: Mock<(gain: number) => void>;
         prepareSync: Mock<Preview['prepareSync']>;
-        play: Mock<Preview['play']>;
-        playFile: Mock<Preview['playFile']>;
+        begin: Mock<Preview['begin']>;
+        play: Mock<NonNullable<ReturnType<Preview['begin']>>['play']>;
+        playFile: Mock<NonNullable<ReturnType<Preview['begin']>>['playFile']>;
         stop: Mock<() => void>;
     };
     projectSpatialMap: ReturnType<typeof vi.fn>;
@@ -37,6 +43,8 @@ type LibraryBrowserMocks = {
 
 const mocks = vi.hoisted((): LibraryBrowserMocks => ({
     libraryState: undefined,
+    cueAvailability: 'stereo',
+    executeUserAppAction: vi.fn().mockResolvedValue(undefined),
     isNativeSampleLibraryRuntimeAvailable: vi.fn(),
     notifyUser: vi.fn(),
     preview: {
@@ -44,8 +52,9 @@ const mocks = vi.hoisted((): LibraryBrowserMocks => ({
         gain: 0.7,
         setGain: vi.fn(),
         prepareSync: vi.fn<Preview['prepareSync']>(),
-        play: vi.fn<Preview['play']>(),
-        playFile: vi.fn<Preview['playFile']>(),
+        begin: vi.fn<Preview['begin']>(),
+        play: vi.fn<NonNullable<ReturnType<Preview['begin']>>['play']>(),
+        playFile: vi.fn<NonNullable<ReturnType<Preview['begin']>>['playFile']>(),
         stop: vi.fn<() => void>(),
     },
     projectSpatialMap: vi.fn(),
@@ -55,14 +64,22 @@ const mocks = vi.hoisted((): LibraryBrowserMocks => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    audioEngine: { subscribeCueAvailability: () => () => {}, getCueAvailability: () => mocks.cueAvailability },
     cacheAudioBuffer: vi.fn(),
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
     restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
 }));
 
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: mocks.executeUserAppAction,
+}));
+
 vi.mock('#/infra/store/useStore', () => ({
-    useStore: vi.fn((_store, defaultValue) => mocks.libraryState ?? defaultValue),
+    useStore: vi.fn((_store, defaultValue) =>
+        typeof defaultValue === 'string' ? defaultValue : (mocks.libraryState ?? defaultValue)
+    ),
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
@@ -149,11 +166,25 @@ describe('LibraryBrowser', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.libraryState = undefined;
+        mocks.cueAvailability = 'stereo';
         mocks.isNativeSampleLibraryRuntimeAvailable.mockReturnValue(false);
         mocks.preview.playingId = null;
         mocks.getCachedAudioBuffer.mockReset();
         mocks.ensureFactorySampleBuffer.mockReset();
         mocks.ensureFactorySampleBuffer.mockResolvedValue({ status: 'unavailable' });
+        let controller: AbortController | null = null;
+        mocks.preview.stop.mockImplementation(() => controller?.abort());
+        mocks.preview.begin.mockImplementation(() => {
+            controller = new AbortController();
+            const request = controller;
+            return {
+                signal: request.signal,
+                isCurrent: () => !request.signal.aborted,
+                play: mocks.preview.play,
+                playFile: mocks.preview.playFile,
+                stop: () => request.abort(),
+            };
+        });
         mocks.preview.play.mockReset();
         mocks.preview.prepareSync.mockReset();
         embeddingStore.set({ embeddings: new Map(), modelStatus: 'idle' });
@@ -190,11 +221,32 @@ describe('LibraryBrowser', () => {
             displayName: 'First',
         });
         render(<LibraryBrowser preview={mocks.preview} />);
+        const output = screen.getByRole('combobox', { name: 'Audition output' });
+        expect(output).toHaveValue('main');
+        expect(screen.getByRole('option', { name: 'Cue 3/4' })).toBeDisabled();
+        expect(output).toHaveAccessibleDescription('Cue needs an output with at least four channels.');
         const level = screen.getByRole('slider', { name: 'Audition level' });
         expect(level).toHaveValue('70');
         fireEvent.change(level, { target: { value: '0' } });
         expect(mocks.preview.setGain).toHaveBeenCalledWith(0);
         expect(level).toHaveAttribute('aria-valuetext', '70%');
+    });
+
+    it('dispatches the available Cue choice through the Library view', () => {
+        mocks.libraryState = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'First.wav',
+            displayName: 'First',
+        });
+        mocks.cueAvailability = 'available';
+        render(<LibraryBrowser preview={mocks.preview} />);
+        fireEvent.change(screen.getByRole('combobox', { name: 'Audition output' }), { target: { value: 'cue' } });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setAuditionOutput',
+            payload: { destination: 'cue' },
+        });
     });
 
     it('sends a source BPM only for the candidate it was entered for, while Raw stays the default', () => {
@@ -230,6 +282,39 @@ describe('LibraryBrowser', () => {
         fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
         fireEvent.click(screen.getByRole('button', { name: 'Play Second' }));
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
+    });
+
+    it('keeps explicit drafts for the same record and discards them after replacement', () => {
+        const state = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'Kick.wav',
+            displayName: 'Kick',
+        });
+        const sample = state.samples[0]!;
+        sample.analysis = { bpm: toBpm(120) };
+        sample.sync = { ...sample.sync, mtimeMs: 1 };
+        mocks.libraryState = state;
+        const { rerender } = render(<LibraryBrowser preview={mocks.preview} />);
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
+        const bpm = screen.getByRole('spinbutton', { name: 'Source BPM' });
+        expect(bpm).toHaveValue(120);
+        fireEvent.change(bpm, { target: { value: '' } });
+        state.samples[0] = { ...sample, favorite: true };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(null);
+        fireEvent.change(bpm, { target: { value: '401' } });
+        state.samples[0] = { ...sample, favorite: true };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(401);
+        expect(bpm).toHaveAccessibleDescription(/Source BPM is invalid/);
+        state.samples[0] = { ...sample, sync: { ...sample.sync, mtimeMs: 2 } };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(120);
+        state.samples[0] = { ...sample, sync: { ...sample.sync, mtimeMs: 1 } };
+        rerender(<LibraryBrowser preview={mocks.preview} />);
+        expect(bpm).toHaveValue(120);
     });
 
     it('describes each focused candidate before Sync playback and keeps BPM specific to it', () => {

@@ -531,6 +531,17 @@ export type AudioEngine = {
     /** Main-thread cancellation ownership; currentness alone does not certify listening isolation. */
     beginAudioPreviewIntent(): AudioPreviewIntent;
     beginExclusiveAudioPreviewIntent(): AudioPreviewIntent;
+    readonly auditionMainOutput: AudioNode;
+    getCueAvailability(): 'available' | 'stereo' | 'native' | 'unavailable';
+    subscribeCueAvailability(listener: () => void): () => void;
+    admitCuePreview(intent: AudioPreviewIntent): boolean;
+    resolveCuePreview(intent: AudioPreviewIntent): AudioNode | null;
+    isCuePreviewCurrent(intent: AudioPreviewIntent): boolean;
+    invalidateCueOutput(): void;
+    refreshCueOutput(): void;
+    beginCueOutputSwitch(): boolean;
+    endCueOutputSwitch(): void;
+    setCueNativeOwned(owned: boolean): void;
     /** Retained audition enters the same mono/dim listening insert as programme. */
     readonly audioPreviewOutput: AudioNode;
     setAudioPreviewProgrammeSuppressed(suppressed: boolean): void;

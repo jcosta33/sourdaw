@@ -79,6 +79,8 @@ const storagePath = resolve('scripts/resourceGuardStorage.ts');
 const atomicJsonMarkerPath = resolve('scripts/__tests__/fixtures/atomicJsonMarker.cjs');
 const { publishJson: publishFixtureJson } = createRequire(import.meta.url)(atomicJsonMarkerPath);
 const guardReadinessMarkersPath = resolve('scripts/__tests__/fixtures/guardReadinessMarkers.cjs');
+const fixtureTracePath = resolve('scripts/__tests__/fixtures/guardFixtureTrace.cjs');
+const { mark: markFixtureTrace } = createRequire(import.meta.url)(fixtureTracePath);
 const { publishDescendantReady, publishRootPid } = createRequire(import.meta.url)(guardReadinessMarkersPath);
 
 function fixture(): string {
@@ -135,8 +137,14 @@ function isAlive(pid: number): boolean {
     }
 }
 
-async function waitUntil(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
+async function waitUntil(
+    predicate: () => boolean,
+    timeoutMs = 10_000,
+    onStart?: (startedAt: number) => void
+): Promise<void> {
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutMs;
+    onStart?.(startedAt);
     while (!predicate()) {
         if (Date.now() >= deadline) {
             throw new Error('storage fixture condition timed out');
@@ -1306,6 +1314,11 @@ setInterval(() => {}, 1000);
             const marker = join(root, 'escaped.json');
             const rootMarker = join(root, 'root.pid');
             const resultPath = join(root, 'result.json');
+            const trace = join(root, 'trace');
+            const lifetime = join(root, 'lifetime');
+            mkdirSync(trace);
+            writeFileSync(lifetime, 'alive');
+            const observationStartedAt = Date.now();
             // Every variable part reaches both programs by argv, never by program-text construction:
             // the descendant runs from its own file, so the spec builds no code from values.
             const descendantPath = join(root, 'descendant.cjs');
@@ -1313,9 +1326,12 @@ setInterval(() => {}, 1000);
                 descendantPath,
                 [
                     "const fs = require('node:fs');",
-                    'const [marker, , markerWriter] = process.argv.slice(2);',
-                    "require(markerWriter).publishJson(marker, { pid: process.pid, tmp: require('node:os').tmpdir() });",
-                    'setInterval(() => {}, 1000);',
+                    'const [marker, , markerWriter, trace, lifetime, traceWriter] = process.argv.slice(2);',
+                    'const mark = (stage) => require(traceWriter).mark(trace, stage);',
+                    'mark("descendant-entry");',
+                    'if (!fs.existsSync(lifetime)) process.exit(0);',
+                    'try { require(markerWriter).publishJson(marker, { pid: process.pid, tmp: require("node:os").tmpdir() }); mark("marker-published"); } catch { mark("marker-error"); process.exit(1); }',
+                    'setInterval(() => { if (!fs.existsSync(lifetime)) process.exit(0); }, 1000);',
                 ].join(program === 'multiline program' ? '\n' : ' ')
             );
             // The descendant must be born only after the guard's synchronous startup settles: its
@@ -1328,10 +1344,22 @@ setInterval(() => {}, 1000);
             // run while the descendant lives under a still-alive parent.
             const parent = [
                 "const fs = require('node:fs');",
-                'const [descendantPath, marker, rootMarker, programExtra, exitWhenMarker, markerWriter] = process.argv.slice(1);',
+                'const [descendantPath, marker, rootMarker, programExtra, exitWhenMarker, markerWriter, trace, lifetime, traceWriter] = process.argv.slice(1);',
+                'const mark = (stage) => require(traceWriter).mark(trace, stage);',
+                'mark("parent-entry");',
+                'if (!fs.existsSync(lifetime)) process.exit(0);',
                 'fs.writeFileSync(rootMarker, String(process.pid));',
-                'setTimeout(() => { const child = require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter], { detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } }); child.unref(); }, 2_000);',
-                'const timer = setInterval(() => { if (fs.existsSync(marker) && exitWhenMarker === "true") { clearInterval(timer); process.exit(0); } }, 5);',
+                'setTimeout(() => {',
+                'if (!fs.existsSync(lifetime)) return;',
+                'try {',
+                'const child = require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter],',
+                '{ detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } });',
+                'child.on("spawn", () => mark("descendant-spawned"));',
+                'child.on("error", () => mark("descendant-spawn-error"));',
+                'child.unref();',
+                '} catch { mark("descendant-spawn-error"); }',
+                '}, 2_000);',
+                'const timer = setInterval(() => { if (!fs.existsSync(lifetime) || (fs.existsSync(marker) && exitWhenMarker === "true")) { clearInterval(timer); process.exit(0); } }, 5);',
             ].join(' ');
             // The multiline variant rides a newline-containing argument on the descendant's command
             // line, so the census still samples a multiline command row in that variant.
@@ -1348,6 +1376,9 @@ setInterval(() => {}, 1000);
                     programExtra,
                     String(scenario === 'parent exit'),
                     atomicJsonMarkerPath,
+                    trace,
+                    lifetime,
+                    fixtureTracePath,
                 ],
                 profile: 'focused',
                 availableMemoryBytes: abundantMemoryBytes,
@@ -1362,17 +1393,119 @@ setInterval(() => {}, 1000);
                 [
                     '--input-type=module',
                     '-e',
-                    `const { writeFileSync } = await import('node:fs'); const { runGuardedCommand } = await import(${JSON.stringify(guardPath)}); const result = await runGuardedCommand(${JSON.stringify(options)}); writeFileSync(${JSON.stringify(resultPath)}, JSON.stringify(result));`,
+                    [
+                        'const [trace, traceWriter, guardPath, resultPath] = process.argv.slice(1);',
+                        "const { createRequire } = await import('node:module');",
+                        'const mark = (stage) => createRequire(import.meta.url)(traceWriter).mark(trace, stage);',
+                        "mark('supervisor-entry');",
+                        'try {',
+                        "const { writeFileSync } = await import('node:fs');",
+                        'const { runGuardedCommand } = await import(guardPath);',
+                        "mark('guard-imported');",
+                        `const result = await runGuardedCommand(${JSON.stringify(options)});`,
+                        "mark('guard-result-' + (result.reason ?? 'completed'));",
+                        'writeFileSync(resultPath, JSON.stringify(result));',
+                        "} catch { mark('supervisor-error'); process.exitCode = 1; }",
+                    ].join(' '),
+                    trace,
+                    fixtureTracePath,
+                    guardPath,
+                    resultPath,
                 ],
                 { stdio: 'ignore' }
             );
+            supervisor.on('spawn', () => markFixtureTrace(trace, 'supervisor-spawned'));
+            supervisor.on('error', () => markFixtureTrace(trace, 'supervisor-spawn-error'));
             const supervisorPid = supervisor.pid;
-            expect(supervisorPid).toBeDefined();
             if (supervisorPid === undefined) {
+                rmSync(lifetime, { force: true });
+                console.log(
+                    JSON.stringify({ fixtureReadiness: { scenario, program, outcome: 'supervisor-spawn-failed' } })
+                );
                 throw new Error('storage fixture supervisor did not start');
             }
+            expect(supervisorPid).toBeDefined();
             childPids.add(supervisorPid);
-            await waitUntil(() => existsSync(marker));
+            const stages = [
+                'supervisor-spawned',
+                'supervisor-spawn-error',
+                'supervisor-entry',
+                'guard-imported',
+                'guard-result-completed',
+                'guard-result-leak',
+                'guard-result-memory',
+                'guard-result-monitor',
+                'guard-result-pressure',
+                'guard-result-signal',
+                'guard-result-timeout',
+                'supervisor-error',
+                'parent-entry',
+                'descendant-spawned',
+                'descendant-spawn-error',
+                'descendant-entry',
+                'marker-published',
+                'marker-error',
+                'trace-write-error',
+            ];
+            const readinessTimeoutMs = 10_000;
+            let waitStartedAt = observationStartedAt;
+            let lastPollAt = observationStartedAt;
+            let observationEndedAt = observationStartedAt;
+            let lastMarkerPresent = false;
+            let outcome = 'ready';
+            try {
+                await waitUntil(
+                    () => {
+                        lastMarkerPresent = existsSync(marker);
+                        lastPollAt = Date.now();
+                        return lastMarkerPresent;
+                    },
+                    readinessTimeoutMs,
+                    (startedAt) => {
+                        waitStartedAt = startedAt;
+                    }
+                );
+                observationEndedAt = Date.now();
+            } catch (error) {
+                observationEndedAt = Date.now();
+                outcome = 'timeout';
+                rmSync(lifetime, { force: true });
+                throw new Error('detached fixture readiness timed out', { cause: error });
+            } finally {
+                const traceReadErrors: string[] = [];
+                const observations = stages.flatMap((stage) => {
+                    const path = join(trace, stage);
+                    try {
+                        const timestamp = Number(readFileSync(path, 'utf8'));
+                        if (Number.isSafeInteger(timestamp)) {
+                            return [{ stage, elapsedMs: timestamp - observationStartedAt }];
+                        }
+                        traceReadErrors.push(stage);
+                        return [];
+                    } catch (error) {
+                        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+                            traceReadErrors.push(stage);
+                        }
+                        return [];
+                    }
+                });
+                console.log(
+                    JSON.stringify({
+                        fixtureReadiness: {
+                            scenario,
+                            program,
+                            outcome,
+                            deadlineMs: readinessTimeoutMs,
+                            waitStartedMs: waitStartedAt - observationStartedAt,
+                            lastPollMs: lastPollAt - observationStartedAt,
+                            observationEndedMs: observationEndedAt - observationStartedAt,
+                            lastMarkerPresent,
+                            observations,
+                            traceReadErrors,
+                        },
+                    })
+                );
+            }
             const started: { pid: number; tmp: string } = JSON.parse(readFileSync(marker, 'utf8'));
             const rootPid = Number(readFileSync(rootMarker, 'utf8'));
             const originalToken = readOwner(started.tmp).token;
