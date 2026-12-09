@@ -237,10 +237,16 @@ function resolveTrackCompositionsForRender(
     const { allRenderableTracks, frameCount, renderContext } = plan;
     const { tracks, defaultTempo, changes, beatAtSecondsFromAnchor } = renderContext;
     const projectTrackIds = (tracks?.tracks ?? allRenderableTracks).map((track) => track.id);
-    const spanEndBeat =
-        layers.length === 0
-            ? 0
-            : projectMixdownRenderEndBeat({ frameCount, sampleRate, defaultTempo, changes, beatAtSecondsFromAnchor });
+    let spanEndBeat = 0;
+    if (layers.length > 0) {
+        spanEndBeat = projectMixdownRenderEndBeat({
+            frameCount,
+            sampleRate,
+            defaultTempo,
+            changes,
+            beatAtSecondsFromAnchor,
+        });
+    }
     return {
         layers,
         allTrackIds: projectTrackIds,

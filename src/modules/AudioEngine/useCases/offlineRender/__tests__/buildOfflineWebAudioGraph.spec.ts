@@ -13,6 +13,9 @@ import { createWebAudioOfflineBackend } from '../createWebAudioOfflineBackend';
 import { type OfflineRenderProjectSource } from '../OfflineRenderSource';
 import { resolveOfflineMixPlan } from '../resolveOfflineMixPlan';
 
+const MOVING_DSP_WARNING =
+    'A DSP adjustment layer that fades across this export is skipped; only steady layers render offline.';
+
 function param(value = 0) {
     return { value, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() };
 }
@@ -174,13 +177,8 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             const secondWet = filters[5]!.connect.mock.calls[0]![0] as ReturnType<typeof node>;
             const secondOutput = secondWet.connect.mock.calls[0]![0] as ReturnType<typeof node>;
             expect(secondOutput.connect).toHaveBeenCalledWith(master);
-            if (movingDsp) {
-                expect(onWarning).toHaveBeenCalledExactlyOnceWith(
-                    'A DSP adjustment layer that fades across this export is skipped; only steady layers render offline.'
-                );
-            } else {
-                expect(onWarning).not.toHaveBeenCalled();
-            }
+            const expectedWarnings = movingDsp ? [[MOVING_DSP_WARNING]] : [];
+            expect(onWarning.mock.calls).toEqual(expectedWarnings);
         } finally {
             backend.dispose();
         }
@@ -249,19 +247,14 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
                 regions: [{ id: 'fade', startBeat: fadeStart, endBeat, blend: 1, fadeInBeats: 2, fadeOutBeats: 0 }],
             };
             adjustmentLayerStore.set({ layers: [steadyEq, filter] });
+            const changes: NonNullable<OfflineRenderProjectSource['tempoMap']>['changes'] = [];
+            if (changeBeat > 0) {
+                changes.push({ id: 'start', beat: 0, tempo: 120, curve });
+            }
+            changes.push({ id: 'change', beat: changeBeat, tempo, curve: 'instant' });
             const input = captureOfflineRenderInput(
                 { durationBeats, tailSeconds, sampleRate: 48_000 },
-                {
-                    project: {
-                        ...project,
-                        tempoMap: {
-                            changes: [
-                                ...(changeBeat === 0 ? [] : [{ id: 'start', beat: 0, tempo: 120, curve }]),
-                                { id: 'change', beat: changeBeat, tempo, curve: 'instant' },
-                            ],
-                        },
-                    },
-                }
+                { project: { ...project, tempoMap: { changes } } }
             );
             const plan = resolveOfflineMixPlan(input);
             expect(plan.frameCount).toBe(frames);
@@ -288,13 +281,8 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
                 const output = graph.trackStripsById.get(track.id)!.outputNode;
                 const busInput = vi.mocked(output.connect).mock.calls.at(-1)?.[0] as unknown as ReturnType<typeof node>;
                 expect(busInput.connect).toHaveBeenCalledWith(filters[0]);
-                if (moving) {
-                    expect(onWarning).toHaveBeenCalledExactlyOnceWith(
-                        'A DSP adjustment layer that fades across this export is skipped; only steady layers render offline.'
-                    );
-                } else {
-                    expect(onWarning).not.toHaveBeenCalled();
-                }
+                const expectedWarnings = moving ? [[MOVING_DSP_WARNING]] : [];
+                expect(onWarning.mock.calls).toEqual(expectedWarnings);
             } finally {
                 backend.dispose();
             }
