@@ -2852,8 +2852,8 @@ describe('ExportDialog', () => {
         expect(bar.closest('.h-10')).not.toBeNull();
     });
 
-    it('stops before rendering and surfaces an error when native destination selection fails', async () => {
-        mocks.selectNativeAudioExportFile.mockRejectedValue(new Error('Permission denied'));
+    it('surfaces a native destination error without rendering and allows retry', async () => {
+        mocks.selectNativeAudioExportFile.mockRejectedValueOnce(new Error('Permission denied'));
 
         render(<ExportDialog open={true} onClose={vi.fn()} />);
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
@@ -2865,6 +2865,10 @@ describe('ExportDialog', () => {
         expect(mocks.notifyUser).toHaveBeenCalledWith('Permission denied', 'error');
         expect(mocks.notifyUser).not.toHaveBeenCalledWith(expect.anything(), 'success');
         expect(screen.queryByText(/Export complete/)).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('export-start'));
+        expect(mocks.selectNativeAudioExportFile).toHaveBeenCalledTimes(2);
+        await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(1));
     });
 
     it.each([
@@ -2963,6 +2967,8 @@ describe('ExportDialog', () => {
         expect(audioBufferToMp3).not.toHaveBeenCalled();
         expect(mocks.writeNativeAudioMixdownFile).not.toHaveBeenCalled();
         expect(mocks.notifyUser).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByTestId('export-start'));
+        expect(mocks.selectNativeAudioExportFile).toHaveBeenCalledTimes(2);
         await act(async () => currentDestination.resolve('/tmp/current-podcast.mp3'));
         await waitFor(() => expect(mocks.writeNativeAudioMixdownFile).toHaveBeenCalledTimes(1));
         expect(mocks.writeNativeAudioMixdownFile).toHaveBeenCalledWith(
