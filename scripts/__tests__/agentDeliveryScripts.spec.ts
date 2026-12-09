@@ -502,6 +502,14 @@ const PR_CONTRACT_TRUSTED_ENV_STUB = [
     .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};\n`)
     .join('');
 
+/**
+ * The 30 s budget of every row that calls `runPackageRoute`. Vitest cannot interrupt a
+ * synchronous spawn, so the spawn's own timeout is what turns a hang into a named failure.
+ * Bounding one spawn by its row's budget lets a loaded machine slow a row (a package-route spawn
+ * takes about half a second idle) without failing a single spawn early (#7708).
+ */
+const PACKAGE_ROUTE_SPAWN_TIMEOUT_MS = 30_000;
+
 function runPackageRoute(repository: string, args: string[]): string {
     const pnpmCli = process.env.npm_execpath;
     if (!pnpmCli) {
@@ -514,7 +522,7 @@ function runPackageRoute(repository: string, args: string[]): string {
         cwd: repository,
         env: process.env,
         encoding: 'utf8',
-        timeout: 5_000,
+        timeout: PACKAGE_ROUTE_SPAWN_TIMEOUT_MS,
     });
 }
 
