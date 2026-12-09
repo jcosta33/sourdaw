@@ -12,4 +12,4 @@ export * as yeast from '../../src/modules/Yeast/stores';
 export * as toaster from '../../src/modules/Toaster/stores';
 export * as collaboration from '../../src/modules/Collaboration/useCases';
 export * as transport from '../../src/modules/Transport/stores';
-export { collaborationStore } from '../../src/modules/Collaboration/stores';
+export * as collaborationStores from '../../src/modules/Collaboration/stores';

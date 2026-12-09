@@ -179,7 +179,7 @@ test('dragging a Sync Library row places the source beat span in one undoable ed
 async function readPeerState(page: Page, assetHash: string, bufferId?: string, digest = false) {
     return page.evaluate(
         async ({ entry, name, assetHash, bufferId, digest, wav }) => {
-            const { arrangement, audio, collaboration, collaborationStore, crdt, project, transport }: HydrationEntry =
+            const { arrangement, audio, collaboration, collaborationStores, crdt, project, transport }: HydrationEntry =
                 await import(entry);
             const doc = crdt.getCrdtDoc<{
                 tracks?: { tracks: Track[] };
@@ -188,7 +188,9 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
             }>('root');
             const raw = doc?.tracks?.tracks;
             const projected = arrangement.trackStore.value?.tracks;
-            if (!raw || !projected) throw new Error('Missing live project authorities');
+            if (!raw || !projected) {
+                throw new Error('Missing live project authorities');
+            }
             const clips = (tracks: Track[]) =>
                 tracks.flatMap((track) => track.clips.filter((clip) => clip.name === name));
             const projectedClips = clips(projected);
@@ -196,7 +198,9 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
             const buffer = id ? audio.getCachedAudioBuffer({ bufferId: id }) : undefined;
             const asset = collaboration.getAssetTransfer()?.getAsset(assetHash);
             const maxPcmError = () => {
-                if (!buffer || !wav) return null;
+                if (!buffer || !wav) {
+                    return null;
+                }
                 const bytes = Uint8Array.from(atob(wav), (character) => character.charCodeAt(0));
                 const source = new DataView(bytes.buffer);
                 const samples = buffer.getChannelData(0);
@@ -216,13 +220,14 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
             return {
                 rawClips: clips(raw),
                 projectedClips,
-                connectionStatus: collaborationStore.value?.connectionStatus,
-                peerCount: collaborationStore.value?.peers.filter((peer) => peer.isConnected).length ?? 0,
+                connectionStatus: collaborationStores.collaborationStore.value?.connectionStatus,
+                peerCount:
+                    collaborationStores.collaborationStore.value?.peers.filter((peer) => peer.isConnected).length ?? 0,
                 workingProjectId: project.projectStore.value?.projectId,
-                rawProjectId: doc?.projectMeta?.projectId,
+                rawProjectId: doc.projectMeta?.projectId,
                 rawIds: raw.map((track) => track.id),
                 projectedIds: projected.map((track) => track.id),
-                rawTempo: doc?.tempoMap?.changes?.find((change) => change.beat === 0)?.tempo ?? null,
+                rawTempo: doc.tempoMap?.changes.find((change) => change.beat === 0)?.tempo ?? null,
                 tempo: transport.readTempoAtBeat({ beat: 4 }),
                 beat: transport.playheadPositionRef.current,
                 bytes: asset?.size ?? null,
@@ -288,11 +293,15 @@ test.describe('connected peer Sync placement', () => {
             const peerPanel = await openCollaboration(peer);
             await hostPanel.getByRole('button', { name: 'Copy Invite', exact: true }).click();
             const invite = await hostPanel.locator('code[aria-label]').getAttribute('aria-label');
-            if (!invite) throw new Error('Host invite was absent');
+            if (!invite) {
+                throw new Error('Host invite was absent');
+            }
             await peerPanel.getByPlaceholder('Paste invite', { exact: true }).fill(invite);
             await peerPanel.getByRole('button', { name: 'Join Session', exact: true }).click();
             const answer = await peerPanel.locator('code[aria-label]').getAttribute('aria-label');
-            if (!answer) throw new Error('Peer answer was absent');
+            if (!answer) {
+                throw new Error('Peer answer was absent');
+            }
             await hostPanel.getByPlaceholder('Paste answer here', { exact: true }).fill(answer);
             await hostPanel.getByRole('button', { name: 'Accept Answer', exact: true }).click();
             for (const page of [host, peer]) {
