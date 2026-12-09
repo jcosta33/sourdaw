@@ -105,9 +105,10 @@ function sanitize(value: unknown): ClapAuxReturnState {
         return empty;
     }
     if (isRecord(value.routesByBusId)) {
-        const rows = Object.entries(value.routesByBusId).filter(
-            ([id, route]) => isClapAuxReturn(route) && route.busId === id
-        );
+        const rows = Object.entries(value.routesByBusId).filter((entry): entry is [string, ClapAuxReturn] => {
+            const [id, route] = entry;
+            return isClapAuxReturn(route) && route.busId === id;
+        });
         const routesByBusId = Object.fromEntries(rows);
         const route = value.route;
         if (route === null || isClapAuxReturn(route)) {
