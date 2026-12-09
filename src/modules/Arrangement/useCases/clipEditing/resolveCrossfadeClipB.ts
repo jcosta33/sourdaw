@@ -156,10 +156,35 @@ export function resolveCrossfadeClipB(
     halfLen: number,
     timeline: TempoTimeline
 ): { startBeat: number; audioSource?: ClipAudioSourceFields } | null {
-    const bound = crossfadeClipBEarliestStart(clipB, consumedStretchFactor(clipB), timeline);
+    const stretchFactor = consumedStretchFactor(clipB);
+    let clockClip = clipB;
+    if (
+        clipB.audioOffsetSeconds === undefined &&
+        clipB.type === 'audio' &&
+        clipB.loopEnabled &&
+        stretchFactor !== 1 &&
+        (clipB.audioOffsetBeats ?? 0) > 0 &&
+        halfLen > 0
+    ) {
+        const loop = projectClipLoopExpansion({
+            clipDurationBeats: clipB.endBeat - clipB.startBeat,
+            configuredLoopLengthBeats: clipB.loopLength,
+            loopEnabled: true,
+        });
+        const source = captureAudioSourceState(clipB, loop.loopLengthBeats, timeline.tempoAtBeat(clipB.startBeat));
+        if (!source) {
+            return null;
+        }
+        clockClip = { ...clipB, ...source };
+    }
+    const bound = crossfadeClipBEarliestStart(clockClip, stretchFactor, timeline);
     const requestedStartBeat = Math.max(clipB.startBeat - halfLen, bound);
-    if (clipB.audioOffsetSeconds === undefined) {
+    if (clockClip.audioOffsetSeconds === undefined) {
         return { startBeat: requestedStartBeat };
     }
-    return planCanonicalClipBStart(clipB, requestedStartBeat, timeline);
+    const plan = planCanonicalClipBStart(clockClip, requestedStartBeat, timeline);
+    if (clipB.audioOffsetSeconds === undefined && plan?.startBeat === clipB.startBeat) {
+        return { startBeat: clipB.startBeat };
+    }
+    return plan;
 }

@@ -96,8 +96,8 @@ function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: numb
         previous.clipBLoopOriginBeat = clipB.loopOriginBeat;
     }
     const previousAudioSource = captureClipAudioSource(clipB);
-    if (previousAudioSource) {
-        previous.clipBAudioSource = previousAudioSource;
+    if (previousAudioSource || newClipBAudioSource) {
+        previous.clipBAudioSource = previousAudioSource ?? {};
     }
 
     const next: {
@@ -125,11 +125,12 @@ function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: numb
         next.clipBAudioSource = newClipBAudioSource;
     }
     if (clipB.loopOriginBeat !== undefined) {
-        // The forward leg shifts a beat-only audio clip B's anchor by
-        // `clipBDelta - contentDelta` and leaves a canonical clip B's
-        // untouched; the redo snapshot records the same result so both legs
-        // restore the anchor their side of the crossfade held (#5198).
-        const shifted = crossfadeClipBLoopOriginEntry(clipB, clipBDelta, contentDelta);
+        const shifted = crossfadeClipBLoopOriginEntry(
+            clipB,
+            clipBDelta,
+            contentDelta,
+            newClipBAudioSource !== undefined
+        );
         next.clipBLoopOriginBeat = 'loopOriginBeat' in shifted ? shifted.loopOriginBeat : clipB.loopOriginBeat;
     }
 
