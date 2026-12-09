@@ -34,6 +34,43 @@ const CHANNEL_BYTES = FRAMES * Float32Array.BYTES_PER_ELEMENT;
 const SAMPLE_RATE = 48_000;
 const BrowserBlob = globalThis.Blob;
 
+function observeFullSizePcmAllocations() {
+    const allocations = { count: 0, bytes: 0 };
+    const { ArrayBuffer, Float32Array, Uint8Array } = globalThis;
+    const record = (bytes: number) => {
+        if (bytes >= CHANNEL_BYTES) {
+            allocations.count++;
+            allocations.bytes += bytes;
+        }
+    };
+    const typedArrayObserver: ProxyHandler<Float32ArrayConstructor | Uint8ArrayConstructor> = {
+        construct(target, args, newTarget) {
+            const result: Float32Array | Uint8Array = Reflect.construct(target, args, newTarget);
+            if (result.buffer !== args[0]) {
+                record(result.byteLength);
+            }
+            return result;
+        },
+    };
+    globalThis.Float32Array = new Proxy(Float32Array, typedArrayObserver);
+    globalThis.Uint8Array = new Proxy(Uint8Array, typedArrayObserver);
+    globalThis.ArrayBuffer = new Proxy(ArrayBuffer, {
+        construct(target, args, newTarget) {
+            const result: ArrayBuffer = Reflect.construct(target, args, newTarget);
+            record(result.byteLength);
+            return result;
+        },
+    });
+    return {
+        allocations,
+        restore() {
+            globalThis.Float32Array = Float32Array;
+            globalThis.Uint8Array = Uint8Array;
+            globalThis.ArrayBuffer = ArrayBuffer;
+        },
+    };
+}
+
 function readRequest<T>(request: IDBRequest<T>): Promise<T> {
     return new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
@@ -103,6 +140,13 @@ function readableFile(name: string, parts: BlobPart[], onRead?: (size: number) =
             });
         },
     });
+}
+
+async function createTamperedPcmFile(file: File): Promise<File> {
+    const tampered = new Uint8Array(await file.arrayBuffer());
+    const lastByte = tampered.length - 1;
+    tampered[lastByte] = tampered[lastByte]! ^ 1;
+    return readableFile(file.name, [tampered]);
 }
 
 class MemoryProjectDirectory implements FileSystemDirectoryHandle {
@@ -402,19 +446,16 @@ describe('regular PCM durability on folder reopen', () => {
             return request;
         });
 
-        const allocations = { count: 0, bytes: 0 };
-        const originalFloat32Array = globalThis.Float32Array;
-        // Count explicit full-size allocations through publication, write, and retry without retaining their operands.
-        globalThis.Float32Array = new Proxy(originalFloat32Array, {
-            construct(target, args, newTarget) {
-                const result: Float32Array = Reflect.construct(target, args, newTarget);
-                if (result.byteLength >= CHANNEL_BYTES && result.buffer !== args[0]) {
-                    allocations.count++;
-                    allocations.bytes += result.byteLength;
-                }
-                return result;
-            },
-        });
+        const channel = manifest.pcm[0]?.channels[0];
+        if (!channel) {
+            throw new Error('Expected a saved stereo manifest');
+        }
+        const channelName = channel.path.slice('pcm/'.length);
+        const originalFile = await (await pcm.getFileHandle(channelName)).getFile();
+        const tamperedFile = await createTamperedPcmFile(originalFile);
+
+        // Count only fresh sample storage from publication through retry.
+        const { allocations, restore } = observeFullSizePcmAllocations();
         try {
             const candidate = await importCachedAudioBuffers({
                 audioContext,
@@ -449,18 +490,12 @@ describe('regular PCM durability on folder reopen', () => {
             }
             expect(await readStoredPcmState()).toEqual(oldRows);
 
-            const channel = manifest.pcm[0]?.channels[0];
-            if (!channel) {
-                throw new Error('Expected a saved stereo manifest');
-            }
-            const channelName = channel.path.slice('pcm/'.length);
-            const originalFile = await (await pcm.getFileHandle(channelName)).getFile();
-            const tampered = new Uint8Array(await originalFile.arrayBuffer());
-            const lastByte = tampered.length - 1;
-            tampered[lastByte] = tampered[lastByte]! ^ 1;
-            pcm.replaceFile(channelName, readableFile(channelName, [tampered]));
+            expect(allocations).toEqual({ count: 0, bytes: 0 });
+
+            pcm.replaceFile(channelName, tamperedFile);
             await expect(candidate.persist()).resolves.toBe(false);
             expect(await readStoredPcmState()).toEqual(oldRows);
+            expect(allocations).toEqual({ count: 0, bytes: 0 });
             pcm.replaceFile(channelName, originalFile);
 
             rangeReads.length = 0;
@@ -487,6 +522,7 @@ describe('regular PCM durability on folder reopen', () => {
                 channelBlobs: [expect.any(NodeBlob), expect.any(NodeBlob)],
             });
 
+            restore();
             const secondDirectory = await prepareProjectDirectoryRead(binding, () => true);
             const revocation = new AbortController();
             const stale = await importCachedAudioBuffers({
@@ -525,7 +561,7 @@ describe('regular PCM durability on folder reopen', () => {
             expect(await readStoredPcmState()).toEqual(settled);
         } finally {
             releaseRejectedWrite.resolve();
-            globalThis.Float32Array = originalFloat32Array;
+            restore();
         }
 
         for (const channel of manifest.pcm[0]!.channels) {
