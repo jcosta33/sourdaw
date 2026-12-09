@@ -222,7 +222,10 @@ describe('shipped Faust PCM against immutable pre-upgrade sound', () => {
         async (profile) => {
             const source = sourceOf(profile);
             const device = await deviceFor(source.module);
-            const declared = capture ? [] : POST_CAPTURE_CONTROLS.filter((control) => control.file === profile.file);
+            const declared = POST_CAPTURE_CONTROLS.filter((control) => control.file === profile.file);
+            if (capture && declared.length > 0) {
+                throw new Error(`${profile.id}: capture cannot run while post-capture controls are declared`);
+            }
             const actual = await renderSoundProfile(device, profile, declared);
             firstRender ??= actual;
             const bytes = encodeSoundStreams(actual);
@@ -302,26 +305,44 @@ describe('shipped Faust PCM against immutable pre-upgrade sound', () => {
         if (!control) {
             throw new Error('The stereo widener post-capture control must be declared');
         }
-        const leaf = (address: string, init: number) => ({ type: 'hslider', address, init, min: 0, max: 1, step: 1 });
-        const frozen = [{ type: 'vgroup', items: [leaf('/Stereo_Widener/width', 1)] }];
-        const current = [
-            { type: 'vgroup', items: [leaf('/Stereo_Widener/width', 1), leaf(control.address, control.init)] },
-        ];
+        const leaf = (address: string, changes: Partial<SoundUi> = {}): SoundUi => ({
+            type: 'hslider',
+            address,
+            init: 1,
+            min: 0,
+            max: 1,
+            step: 1,
+            ...changes,
+        });
+        const width = leaf('/Stereo_Widener/width');
+        const declaredLeaf = (changes: Partial<SoundUi> = {}) =>
+            leaf(control.address, { type: control.type, init: control.init, ...changes });
+        const frozen = [{ type: 'vgroup', items: [width] }];
+        const current = [{ type: 'vgroup', items: [width, declaredLeaf()] }];
         expect(withoutPostCaptureControls(current, declared)).toEqual(frozen);
-        expect(() => withoutPostCaptureControls(frozen, declared)).toThrow('absent');
-        const redefaulted = [{ type: 'vgroup', items: [leaf('/Stereo_Widener/width', 1), leaf(control.address, 0)] }];
-        expect(() => withoutPostCaptureControls(redefaulted, declared)).toThrow('differs from its declaration');
-        const undeclared = [
-            {
-                type: 'vgroup',
-                items: [
-                    leaf('/Stereo_Widener/width', 1),
-                    leaf(control.address, control.init),
-                    leaf('/Stereo_Widener/x', 0),
-                ],
-            },
-        ];
-        expect(() => expect(withoutPostCaptureControls(undeclared, declared)).toEqual(frozen)).toThrow();
+        expect(() => withoutPostCaptureControls(frozen, declared)).toThrow(
+            `Declared post-capture control is absent: ${control.address}`
+        );
+        const differs = `Post-capture control differs from its declaration: ${control.address}`;
+        for (const change of [
+            { init: control.init === 0 ? 1 : 0 },
+            { min: control.min - 1 },
+            { max: control.max + 1 },
+            { step: control.step + 1 },
+            { type: 'vslider' },
+        ]) {
+            const changed = [{ type: 'vgroup', items: [width, declaredLeaf(change)] }];
+            expect(() => withoutPostCaptureControls(changed, declared)).toThrow(differs);
+        }
+        const duplicated = [{ type: 'vgroup', items: [width, declaredLeaf(), declaredLeaf()] }];
+        expect(() => withoutPostCaptureControls(duplicated, declared)).toThrow(
+            `Declared post-capture control is duplicated: ${control.address}`
+        );
+        const extra = leaf('/Stereo_Widener/x', { init: 0 });
+        const undeclared = [{ type: 'vgroup', items: [width, declaredLeaf(), extra] }];
+        const result = withoutPostCaptureControls(undeclared, declared);
+        expect(result).toEqual([{ type: 'vgroup', items: [width, extra] }]);
+        expect(result).not.toEqual(frozen);
     });
 
     it('rejects an output-sample perturbation without changing the frozen fixture', () => {

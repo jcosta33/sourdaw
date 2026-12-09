@@ -10,6 +10,8 @@ export type SoundEvent =
 export type PostCaptureControl = {
     file: string;
     address: string;
+    /** The control type as the compiled UI names it, for example `hslider`. */
+    type: string;
     init: number;
     min: number;
     max: number;
@@ -23,12 +25,13 @@ export const POST_CAPTURE_CONTROLS: readonly PostCaptureControl[] = [
     {
         file: 'stereo-widener.dsp',
         address: '/Stereo_Widener/mono_bass_steep',
+        type: 'hslider',
         init: 1,
         min: 0,
         max: 1,
         step: 1,
         legacyValue: 0,
-        reason: 'Steep Mono Bass switch: new devices start on, stored ones read off (ADR 0067, issue 7693).',
+        reason: 'Steep Mono Bass switch: new devices start on, stored ones read off (ADR 0068, issue 7693).',
     },
 ];
 

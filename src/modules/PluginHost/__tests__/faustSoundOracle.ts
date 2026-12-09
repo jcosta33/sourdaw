@@ -77,10 +77,14 @@ export function withoutPostCaptureControls(ui: SoundUi[], declared: readonly Pos
     for (const control of declared) {
         const { items, removed } = removeLeafAt(remaining, control.address);
         const [leaf] = removed;
-        if (removed.length !== 1 || !leaf) {
-            throw new Error(`Declared post-capture control is absent or ambiguous: ${control.address}`);
+        if (!leaf) {
+            throw new Error(`Declared post-capture control is absent: ${control.address}`);
+        }
+        if (removed.length > 1) {
+            throw new Error(`Declared post-capture control is duplicated: ${control.address}`);
         }
         if (
+            leaf.type !== control.type ||
             leaf.init !== control.init ||
             leaf.min !== control.min ||
             leaf.max !== control.max ||
@@ -282,6 +286,9 @@ export async function renderSoundProfile(
             const name = added.address.split('/').pop();
             if (!name || controls.get(name)?.address !== added.address || !paths.has(added.address)) {
                 throw new Error(`${profile.id}: declared post-capture control is absent: ${added.address}`);
+            }
+            if (name in profile.controls) {
+                throw new Error(`${profile.id}: frozen profile already sets post-capture control: ${added.address}`);
             }
             controls.delete(name);
             processor.setParamValue(added.address, added.legacyValue);
