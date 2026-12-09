@@ -196,6 +196,8 @@ const measuredScriptBudgets = new Map<string, number>([
     ['add', 3072 * 1024 ** 2],
     // Directory lints peaked at 4528, 5787 and 6010 MiB under the guard; one was killed at 6184 MiB still climbing.
     ['lint', 7168 * 1024 ** 2],
+    // lint:fix runs the same lint pipeline with --fix, so it carries the same budget.
+    ['lint:fix', 7168 * 1024 ** 2],
     // A full lint (node scripts/runLint.ts --full) peaked at 6201 MiB under the guard.
     ['lint:full', 6500 * 1024 ** 2],
     // The agent campaign harness and acceptance corpora specs run together peaked at 6794 MiB.
