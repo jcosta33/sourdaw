@@ -1650,7 +1650,9 @@ async function updateAccessTimeInIdb(id: string): Promise<void> {
  * channels when the field is missing. A record written by a build older than
  * the field would otherwise seed a metadata row claiming zero bytes, and the
  * size collector would then evict everything else before touching it. */
-function recordSizeInBytes(record: OrdinaryStoredBuffer): number {
+function recordSizeInBytes(
+    record: Pick<BlobAudioPcm, 'channelBlobs' | 'sizeInBytes'> | { channelData: Float32Array[]; sizeInBytes?: unknown }
+): number {
     if ('channelBlobs' in record) {
         return record.sizeInBytes;
     }
@@ -1658,6 +1660,34 @@ function recordSizeInBytes(record: OrdinaryStoredBuffer): number {
         return record.sizeInBytes;
     }
     return record.channelData.reduce((total, channel) => total + channel.byteLength, 0);
+}
+
+function readLegacyCollectionMetadata(
+    value: unknown
+): { lastAccessed: number | undefined; sizeInBytes: number } | null {
+    if (
+        value === null ||
+        typeof value !== 'object' ||
+        Array.isArray(value) ||
+        'format' in value ||
+        'channelBlobs' in value
+    ) {
+        return null;
+    }
+    const { channelData, lastAccessed, sizeInBytes } = value as Record<string, unknown>;
+    if (
+        !Array.isArray(channelData) ||
+        channelData.length === 0 ||
+        !channelData.every(
+            (channel: unknown): channel is Float32Array =>
+                ArrayBuffer.isView(channel) && Object.prototype.toString.call(channel) === '[object Float32Array]'
+        ) ||
+        (lastAccessed !== undefined && (typeof lastAccessed !== 'number' || !Number.isFinite(lastAccessed)))
+    ) {
+        return null;
+    }
+    // Older rows may carry a size estimate that differs from the PCM byte length.
+    return { lastAccessed, sizeInBytes: recordSizeInBytes({ channelData, sizeInBytes }) };
 }
 
 /** How much PCM one `garbageCollectByAge` pass may read to migrate records that
@@ -3611,13 +3641,13 @@ export const audioBufferCache = {
                     }
                     const value = await awaitRequest(store.get(key) as IDBRequest<unknown>);
                     requireCurrentAudioOwnership(durableOwnedIds, tx);
-                    const record = readOrdinaryStoredBuffer(value);
-                    if (!record || 'channelBlobs' in record) {
+                    const metadata = readLegacyCollectionMetadata(value);
+                    if (!metadata) {
                         continue;
                     }
-                    const sizeInBytes = recordSizeInBytes(record);
+                    const { lastAccessed, sizeInBytes } = metadata;
                     migrationBytes += sizeInBytes;
-                    if (typeof record.lastAccessed !== 'number') {
+                    if (lastAccessed === undefined) {
                         // Neither the row nor the record carries a stamp. Records
                         // written before `lastAccessed` existed are real — the
                         // original `SerializedBuffer` was `{sampleRate,
@@ -3644,14 +3674,14 @@ export const audioBufferCache = {
                     if (
                         !persistenceGenerationById.has(key) &&
                         !preparedAudioBufferLifecycle.hasProjectCollectionReservation(key) &&
-                        record.lastAccessed < threshold
+                        lastAccessed < threshold
                     ) {
                         collectedSources.set(key, durabilitySourceById.get(key));
                         store.delete(key);
                         pendingDeletedCount++;
                         continue;
                     }
-                    metaStore.put({ lastAccessed: record.lastAccessed, sizeInBytes } satisfies BufferMeta, key);
+                    metaStore.put({ lastAccessed, sizeInBytes } satisfies BufferMeta, key);
                 }
 
                 // The count is reported only for deletes that committed.
