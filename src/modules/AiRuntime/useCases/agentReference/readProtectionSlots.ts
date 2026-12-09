@@ -1,4 +1,5 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
+import { hasNumericTrackPositionSyntax } from './hasNumericTrackPositionSyntax';
 import { protectionObjectForms, SKIP_VERBS, STATE_TOGGLE_VERBS } from './protectionObjectForms';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
@@ -253,15 +254,20 @@ function insideOpenProtection(masked: string, event: Event, lead: Piece['lead'])
     return lead?.kind === 'verb' || lead?.kind === 'prohibition';
 }
 
-/** Whether the protection names a project object between its opening words and the index. */
+/**
+ * Whether the protection names a project object between its opening words and the index, a numeric track position
+ * ("track 2") among them.
+ */
 function namesOwnerBefore(
     masked: string,
     lead: NonNullable<Piece['lead']>,
     index: number,
     names: readonly Range[]
 ): boolean {
+    const stated = masked.slice(lead.end, index);
     return (
-        masked.slice(lead.end, index).includes(PROJECT_REFERENCE_MASK_GLYPH) ||
+        stated.includes(PROJECT_REFERENCE_MASK_GLYPH) ||
+        hasNumericTrackPositionSyntax(stated) ||
         names.some((name) => name.start >= lead.end && name.end <= index)
     );
 }

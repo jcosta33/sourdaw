@@ -5054,6 +5054,9 @@ describe('a negated state verb protects only the state it names', () => {
         ["Don't mute Keys or solo Drums, mute Drums", 'the Drums mute', true, mute(mixDrums)],
         ["Don't mute Keys or solo Drums, mute Drums", 'the Drums solo', false, solo(mixDrums)],
         ["Don't mute Keys or solo Drums, mute Drums", 'the Keys mute', false, mute(mixKeys)],
+        ["Don't mute Drums or track 2, mute Vocals", 'the Vocals mute', true, mute(mixVocals)],
+        ["Don't mute Drums or track 2, mute Vocals", 'the track 2 (Keys) mute', false, mute(mixKeys)],
+        ["Don't mute Drums or track 2, mute Vocals", 'the Drums mute', false, mute(mixDrums)],
         [
             "don't mute Keys, change the Bass volume to -6 dB",
             'the Bass gain',
