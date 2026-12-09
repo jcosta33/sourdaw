@@ -429,21 +429,21 @@ export function activateExternalPlugin({
             attachment = publishLoadedInstance(pluginId, instanceId, instance, onLatencyMs);
         } catch (error) {
             const reason = String(error);
-            if (isCurrentActivation()) {
-                // Drop the guard so a later rebuild can retry, and the sink
-                // with it since the instance never went live.
+            const holdsInstance = activationHoldsInstance();
+            if (holdsInstance) {
+                // An overtaken load whose task still holds the id never loaded natively, so dropping
+                // its unpublished entry lets a queued removal or rebuild see it unloaded; a let-go load
+                // whose task was cleared or replaced leaves a successor's entries and slot alone.
                 dropUnpublishedLoad(instanceId);
-            }
-            if (activationHoldsInstance()) {
                 // A load a rebuild overtook writes the slot too: the rebuild's clear erases it, and a rebuild
                 // whose unload rejects never clears, which would leave the slot loading with no message.
                 setActivationStatus(instanceId, 'error', reason);
             }
             logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`);
-            // A load a rebuild overtook still holds its task and leaves its instance loaded, so it answers
-            // like an overtaken success and keeps the task for the rebuild's read. A load whose task a
-            // teardown or successor took over reports its own failure.
-            if (activationHoldsInstance() && activationEpoch !== externalPluginActivationEpoch.current) {
+            // A load a rebuild overtook still holds its task, so it answers superseded and keeps
+            // the task for reads and the next activation (if the rebuild's unload rejects); a load
+            // whose task a teardown or successor took over reports its own failure.
+            if (holdsInstance && activationEpoch !== externalPluginActivationEpoch.current) {
                 leftOnInstance = { left: 'unpublished-load', instance: null };
                 return SUPERSEDED_LOAD;
             }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -24,6 +25,10 @@ import {
 import { midiStore } from '#/modules/MIDI/stores';
 
 import { duplicateSelectedClipsForward } from '../duplicateSelectedClipsForward';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 

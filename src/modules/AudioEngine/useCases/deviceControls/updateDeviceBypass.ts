@@ -36,7 +36,9 @@ import { nativeBuiltinWriteTarget } from './nativeBuiltinWriteTarget';
  */
 function carriesNativeCrumbs(trackId: string, deviceId: string): boolean {
     const type = deviceTypeOnStrip(trackId, deviceId);
-    return type !== null && isCrumbsChainDevice(type) && isDeviceCarriedByNativeSession(trackId, deviceId);
+    return (
+        type !== null && isCrumbsChainDevice(type) && isDeviceCarriedByNativeSession(trackId, deviceId, 'signal-path')
+    );
 }
 
 export const updateDeviceBypass = inject({ audioEngine: AudioEngineToken })(

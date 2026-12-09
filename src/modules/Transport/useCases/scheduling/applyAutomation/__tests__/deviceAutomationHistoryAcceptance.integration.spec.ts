@@ -1,6 +1,8 @@
 import { change, clone } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
@@ -55,6 +57,7 @@ import { setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
+import { fillTransportRegisteredPorts } from '../../../../__tests__/fillRegisteredPorts';
 import { tempoMapStore } from '../../../../stores/tempoMapStore';
 import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
 import { disposePlayheadScheduler } from '../../../playheadScheduler/disposePlayheadScheduler';
@@ -64,6 +67,15 @@ import { executePlayheadSeek } from '../../../transportControls/executePlayheadS
 import { pausePlayback } from '../../../transportControls/pausePlayback';
 import { stopPlayback } from '../../../transportControls/stopPlayback';
 import { applyAutomation } from '../applyAutomation';
+
+beforeEach(() => {
+    fillTransportRegisteredPorts();
+});
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 registerProjectSlotProjections();

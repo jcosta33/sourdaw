@@ -2,6 +2,7 @@ import { clone as cloneAutomergeDoc, getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -36,6 +37,10 @@ import { recordingLifecycle } from '../recordingLifecycle';
 import { toggleRecording } from '../toggleRecording';
 
 import type { NativeCaptureBoundary } from '../nativeRecordingCaptureHistory';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const TRACK_ID = 'track-recording';
 

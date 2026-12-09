@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
@@ -78,6 +79,7 @@ describe('initCrumbsDeviceStatePersistence on a refused project', () => {
     let stopPersistence: () => void;
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         clearHandlerRegistry();

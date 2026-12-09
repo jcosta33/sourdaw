@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
@@ -58,7 +60,13 @@ import { defaultTransportState, setGestureClockSource, transportStore } from '#/
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { resolveDeviceLayout } from '../../deviceLayoutRegistry';
+
 import '../DistortionLayout';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 let recordingContext: AudioContext;
 
@@ -343,7 +351,6 @@ describe('actual registered Distortion curve through real project and history', 
             markReverted: () => ({ status: 'unavailable' as const }),
             clear: () => undefined,
         });
-        sessionUndoWitnessStampPort.setProvider(null);
         audioEngine.setUseCaseDeviceCollaborators(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });

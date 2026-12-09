@@ -5,6 +5,7 @@ import { toJS } from '@automerge/automerge';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
@@ -56,6 +57,10 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { placeLibrarySample } from '../placeLibrarySample';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const filesystem = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({

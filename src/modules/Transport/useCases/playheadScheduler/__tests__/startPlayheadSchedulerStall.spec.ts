@@ -145,6 +145,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Automation/useCases')>();
     return {
         buildOfflineModulatorPlans: actual.buildOfflineModulatorPlans,
+        clearAppliedModulationValues: actual.clearAppliedModulationValues,
         getAutomationLaneCeiling: actual.getAutomationLaneCeiling,
         startAutomationRecording: vi.fn(),
         applyModulation: vi.fn(),
@@ -225,7 +226,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         unwireSidechainRoute: vi.fn(),
         wireSidechainRoute: vi.fn(),
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         getAudioContext: () => audioContextStub,
         getCurrentTime: () => ctxTime.now,

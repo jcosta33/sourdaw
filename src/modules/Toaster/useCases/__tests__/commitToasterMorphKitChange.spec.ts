@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { AutomergeStorageWriteConflictError } from '#/infra/store/storage/createAutomergeStorage';
@@ -20,6 +21,10 @@ import { initToasterKitPersistence } from '../initToasterKitPersistence';
 import { setMorphPosition } from '../setMorphPosition/setMorphPosition';
 import { toggleMorph } from '../setMorphPosition/toggleMorph';
 import { toasterRefusalEpisodes } from '../toasterRefusalEpisodes';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: vi.fn(),

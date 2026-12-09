@@ -2,6 +2,9 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
@@ -60,7 +63,14 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { useDeviceParameterGesture } from '../../../../hooks/useDeviceParameterGesture';
 import { type DeviceLayoutProps, resolveDeviceLayout } from '../../deviceLayoutRegistry';
+
 import '../BuiltinSynthLayout';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
 
 let recordingContext: AudioContext;
 
@@ -504,7 +514,6 @@ describe('actual registered Synth envelope through real project and history', ()
             markReverted: () => ({ status: 'unavailable' as const }),
             clear: () => undefined,
         });
-        sessionUndoWitnessStampPort.setProvider(null);
         audioEngine.setUseCaseDeviceCollaborators(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });

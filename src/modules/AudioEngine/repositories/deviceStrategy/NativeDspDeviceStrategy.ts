@@ -1,7 +1,6 @@
-import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
-
 import { type NoteExpressionControls } from '../../engine/noteExpression';
 import { createOfflineGrinderSetupError } from '../../errors/OfflineGrinderSetupError';
+import { listOfflineReplayedParameters } from '../../models/OfflineParamReplay';
 import { isRuntimeDeviceControlId, type RuntimeDeviceControlTarget } from '../../models/RuntimeDeviceControl';
 import { type Device } from '../../models/TrackViewTypes';
 import { type OfflineDeviceNode } from '../devices/types';
@@ -57,7 +56,10 @@ export class NativeDspDeviceStrategy implements AudioDeviceStrategy {
     /** Assigned only when the factory built a node that honours stored controllers, for the same reason. */
     public readonly controlChange?: (request: DeviceControllerRequest) => void;
 
-    constructor(private readonly dspNode: NativeDspNode) {
+    constructor(
+        private readonly dspNode: NativeDspNode,
+        public readonly offlineLatencySamples?: number
+    ) {
         this.runtimeFailure = dspNode.runtimeFailure;
         this.runtimeHealthCheck = dspNode.runtimeHealthCheck;
         this.acceptsNotes = dspNode.noteOn !== undefined;
@@ -125,6 +127,14 @@ export class NativeDspDeviceStrategy implements AudioDeviceStrategy {
     }
 }
 
+function destroyQuietly(node: NativeDspNode): void {
+    try {
+        node.destroy?.();
+    } catch {
+        // Teardown must not replace the startup failure that refused this render.
+    }
+}
+
 export async function createNativeDspStrategy(ctx: BaseAudioContext, device: Device): Promise<NativeDspDeviceStrategy> {
     const factory = findReleasedNativeDspDeviceFactory(device.type);
     // Offline controls are local to this port and generation, as in Bacteria's
@@ -150,26 +160,27 @@ export async function createNativeDspStrategy(ctx: BaseAudioContext, device: Dev
 
     await result.ready;
 
-    const strategy = new NativeDspDeviceStrategy(result);
-    for (const [key, val] of orderDeviceParametersForReplay(device.type, device.parameterValues)) {
-        // A/B is a runtime comparison, so a saved Proof record always starts wet.
-        if (factory?.type === 'proof' && key === 'ab_bypass') {
-            continue;
-        }
-        strategy.setParam(key, val);
+    for (const [key, val] of listOfflineReplayedParameters(device.type, device.parameterValues)) {
+        result.setParam?.(key, val);
     }
     if (result.completeOfflineSetup) {
         try {
             await result.completeOfflineSetup();
         } catch (error) {
-            try {
-                strategy.destroy();
-            } catch {
-                // Teardown must not replace the startup failure that refused this render.
-            }
+            destroyQuietly(result);
             throw createOfflineGrinderSetupError(error);
         }
     }
+    // Asked after the last replayed parameter: the port delivers in order, so
+    // the processor answers from an engine that already holds every one.
+    let offlineLatencySamples: number | undefined;
+    try {
+        offlineLatencySamples = await result.requestLatencySamples?.();
+    } catch (error) {
+        destroyQuietly(result);
+        throw error;
+    }
+    const strategy = new NativeDspDeviceStrategy(result, offlineLatencySamples);
 
     // `parameterValues` is only the numeric half of a device's state: the setup an
     // instrument needs beyond plain params — Levain's instrument identity and

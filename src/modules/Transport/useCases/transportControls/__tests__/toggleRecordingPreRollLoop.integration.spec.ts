@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -31,6 +32,10 @@ import { transportStore } from '../../../stores/transportStore';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { resolveRollStartBeat } from '../resolveRollStartBeat';
 import { toggleRecording } from '../toggleRecording';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type TestRecordingResult =
     | { kind: 'completed'; buffer: { duration: number }; sampleZeroContextFrame: number; sampleRate: number }

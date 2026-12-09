@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -197,6 +199,8 @@ describe('Toaster factory kit history through production Command and document st
     beforeEach(async () => {
         fillAudioEngineToken();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         clearUndoHistory();
         sessionStorage.removeItem(SESSION_KEY);
         await activateProject();

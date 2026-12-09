@@ -2,6 +2,8 @@ import { getObjectId } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFailed, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
@@ -242,6 +244,8 @@ describe('Gluten cumulative disclosure through the real project action', () => {
 
     beforeEach(async () => {
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         updateDeviceParam.mockClear();
         notify.mockClear();
         clearUndoHistory();

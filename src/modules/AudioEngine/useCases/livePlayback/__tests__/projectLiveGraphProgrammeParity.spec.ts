@@ -674,6 +674,7 @@ function projectLiveTopologyBatch(extraTracks: readonly Track[] = []): readonly 
             resolveTempoAtBeat,
             readBuffer: (bufferId) => mocks.audioBuffers.get(bufferId),
             compensationDelaySeconds: () => 0,
+            loopRegion: null,
         }),
     });
 }

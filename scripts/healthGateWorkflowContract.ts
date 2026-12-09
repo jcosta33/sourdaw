@@ -31,6 +31,8 @@ import { join } from 'node:path';
 
 import { parseDocument } from 'yaml';
 
+import { LEDGER_MEASUREMENT_STEPS } from './ledgerMeasurementWorkflowContract.ts';
+
 export const HEALTH_GATE_WORKFLOW_FILES = [
     'health-gates.yml',
     'heavy-gates.yml',
@@ -41,6 +43,7 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
     'desktop-package-smoke.yml',
+    'ledger-measurement.yml',
 ] as const;
 
 export const WORKFLOW_SNAPSHOT_PATH = 'scripts/__tests__/fixtures/health-gate-workflows.snapshot.json';
@@ -107,6 +110,16 @@ const NATIVE_LINUX_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+// The seed and the required Windows native-crate leg run the same ordered
+// steps, for the reason the Linux pair above records.
+const NATIVE_WINDOWS_CRATE_STEPS = [
+    'Checkout',
+    'Install the pinned Rust toolchain',
+    'Cache cargo build',
+    'Cache Cargo dependencies',
+    'Lint the native crate',
+    'Test the native crate',
+] as const;
 const STATIC_SUITE_STEPS = [
     'Artifact freshness',
     'App types',
@@ -130,6 +143,7 @@ const VALIDATION_STATIC_SUITE_STEPS = [
     'Campaign fixture freshness',
     'Size baseline only shrinks',
     ...STATIC_SUITE_STEPS.slice(1),
+    'List surviving processes',
 ] as const;
 const NIGHTLY_STATIC_SUITE_STEPS = STATIC_SUITE_STEPS;
 
@@ -154,6 +168,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Upload package smoke receipts',
         ],
     },
+    'ledger-measurement.yml': { measure: LEDGER_MEASUREMENT_STEPS },
     'nightly-evidence-report.yml': {
         validate: [
             'Checkout trusted default-branch reporter',
@@ -174,6 +189,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
         'native-macos': NATIVE_MACOS_STEPS,
         'native-linux': NATIVE_LINUX_STEPS,
+        'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
     },
     'quantum-measurements.yml': {
         measure: [
@@ -253,7 +269,13 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Test the audio crates',
             'Test scanning canonical Windows paths',
         ],
-        'native-linux': NATIVE_LINUX_STEPS,
+        'native-linux': [
+            ...NATIVE_LINUX_STEPS,
+            'Fetch a generic kernel with the ALSA sequencer',
+            'Enable KVM for the sequencer guest',
+            'Test the ALSA sequencer paths under the generic kernel',
+        ],
+        'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
         'native-parity': [
             'Checkout',
             'Install the pinned Rust toolchain',
@@ -444,6 +466,7 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         "${{ !cancelled() && steps.build-packages.outcome == 'success' }}"
     ),
     pin('validation.yml', 'native-macos', 'Upload native transport mutation evidence', ALWAYS_EXPRESSION),
+    pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
     pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', ALWAYS_EXPRESSION),
     pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', ALWAYS_EXPRESSION),

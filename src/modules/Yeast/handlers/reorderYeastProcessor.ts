@@ -4,6 +4,7 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { reorderYeastProcessor } from '../useCases/reorderYeastProcessor';
 
+import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import { findLiveProcessor, moveProcessorId, processorOrder, readYeastRackState } from './rackState';
 
 function isSameOrder(left: readonly string[], right: readonly string[]): boolean {
@@ -35,7 +36,15 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         if (!state) {
             return false;
         }
-        return isSameOrder(plannedOrder(processorOrder(state), context), action.payload.expectedOrder);
+        const planned = plannedOrder(processorOrder(state), context);
+        // The move runs against the rack the plan reads, so a processor it lacks or a slot past the end is refused unwritten.
+        return (
+            admitsBatchYeastEdit(action, context) &&
+            isSameOrder(planned, action.payload.expectedOrder) &&
+            planned.includes(action.payload.processorId) &&
+            action.payload.toIndex >= 0 &&
+            action.payload.toIndex < planned.length
+        );
     },
     execute: (action) => {
         const state = readYeastRackState();
@@ -77,9 +86,11 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
             action.payload.toIndex
         );
     },
-    describe: (action) => {
+    canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedOrder'),
+    describe: (action, context) => {
         const state = readYeastRackState();
-        const currentOrder = state ? processorOrder(state) : [];
+        const liveOrder = state ? processorOrder(state) : [];
+        const currentOrder = context ? plannedOrder(liveOrder, context) : liveOrder;
         const fromIndex = currentOrder.indexOf(action.payload.processorId);
         const movedOrder = moveProcessorId(currentOrder, action.payload.processorId, action.payload.toIndex);
         return {

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -42,6 +43,10 @@ import {
 } from '../../../stores/crustStore';
 import { paramBatcher } from '../../../useCases/crustParamBridge/helpers';
 import { CrustPanel } from '../CrustPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const audioEngine = vi.hoisted(() => ({ updateDeviceParam: vi.fn() }));
 

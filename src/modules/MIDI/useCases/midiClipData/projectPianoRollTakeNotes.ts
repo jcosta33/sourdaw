@@ -222,7 +222,12 @@ function projectBaseGapNotes(
             notes: baseRows,
             controlChanges: [],
             pitchBends: [],
-            window: { beatOffset: 0, visibleStartBeat: sourceStart, visibleEndBeat: sourceEnd },
+            window: {
+                beatOffset: 0,
+                timelineStartBeat: sourceStart,
+                visibleStartBeat: sourceStart,
+                visibleEndBeat: sourceEnd,
+            },
         });
         for (const note of projected.notes) {
             const original = baseRows.find((row) => row.id === note.id);

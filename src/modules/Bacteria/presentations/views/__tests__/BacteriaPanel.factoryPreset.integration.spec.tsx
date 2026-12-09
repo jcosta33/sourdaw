@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -46,6 +47,10 @@ import { setBacteriaBandParamWithAudio } from '../../../useCases/bacteriaParamBr
 import { getBacteriaHandlers } from '../../../useCases/getBacteriaHandlers';
 import { initBacteriaModAssignmentsPersistence } from '../../../useCases/initBacteriaModAssignmentsPersistence';
 import { BacteriaPanel } from '../BacteriaPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const TRACK = 'guitar';
 const DEVICE = 'bacteria-guitar';

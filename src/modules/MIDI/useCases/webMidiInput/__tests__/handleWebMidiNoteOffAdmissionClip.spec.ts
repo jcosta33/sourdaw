@@ -36,6 +36,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     const engine_double = { context: audio_clock, getTrackStrip: get_track_strip };
     return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
         isMidiTransformDevice: actual.isMidiTransformDevice,
@@ -52,7 +53,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
-        soundsNativeNotes: () => false,
+        takesCarriedNativeNotes: () => false,
     };
 });
 
@@ -101,7 +102,7 @@ function make_dependencies(
         eventBus: { emit: () => Promise.resolve(), on: () => () => {} },
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiNote: async () => true,
-        soundsNativeNotes: () => false,
+        takesCarriedNativeNotes: () => false,
         ...overrides,
     };
 }

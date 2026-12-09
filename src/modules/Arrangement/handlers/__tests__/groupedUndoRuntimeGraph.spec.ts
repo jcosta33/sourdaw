@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import {
     configureRuntimeGraphProjectRevisionValidator,
@@ -27,6 +28,10 @@ import { trackStore } from '../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../useCases/getArrangementHandlers';
 import { runtimeGraphTopology } from '../../useCases/runtimeGraphTopology';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const runtimeMocks = vi.hoisted(() => ({
     addDeviceToStrip: vi.fn(),

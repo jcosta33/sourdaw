@@ -52,15 +52,14 @@ const MAX_LATENCY_REQUERY_PASSES: u32 = 4;
 
 use crate::clap_host::{create_host_descriptor, HostCallbackState, LatencyChangeNotifier};
 use crate::clap_midi_events::{fill_midi_scratch, ClapInputMidiEvent};
+use crate::clap_module::{ClapModule, ClapModuleError};
 #[cfg(unix)]
 use crate::editor_run_loop::{register_editor_run_loop, EditorRunLoopRegistration};
 use crate::parameter_events::{
     PluginParameterEvent, PluginParameterEventKind, PluginParameterEventQueue,
 };
 use crate::params::PluginParameter;
-use crate::scanner::{
-    category_from_clap_features, clap_library_path, owned_feature_list, ScanError,
-};
+use crate::scanner::{category_from_clap_features, owned_feature_list, ScanError};
 use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, EditorClosed,
     EditorVisibility, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
@@ -104,24 +103,23 @@ use clap_sys::host::clap_host;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{clap_process, clap_process_status, CLAP_PROCESS_ERROR, CLAP_PROCESS_TAIL};
 use clap_sys::stream::{clap_istream, clap_ostream};
-use libloading::Library;
 use std::ffi::{c_void, CStr, CString};
 use std::mem;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::Arc;
 #[cfg(feature = "engine-owned-command-fixture")]
 use std::sync::Mutex;
 
 /// Holds a loaded CLAP plugin instance and its associated resources.
+///
+/// **Field order is drop order and it is load bearing.** `Drop::drop` tears
+/// down the editor, stops processing, deactivates, and calls `plugin.destroy()`
+/// before any field drops. Fields then drop top-to-bottom, ending with
+/// `_module` last — so the shared DSO (`clap_entry.deinit()` + `Library`
+/// unload) can only release after `plugin.destroy()`, `_host`, and `host_state`
+/// have all finished tearing down.
 pub struct ClapWrapper {
-    /// The dynamically loaded shared library — must outlive the plugin instance.
-    _library: Option<Library>,
-    /// The bundle's `clap_entry`. Its `init` ran before this wrapper existed;
-    /// its `deinit` runs in `Drop`, after the plugin instance is destroyed and
-    /// — because a `Drop` body runs before any field drops — while `_library`
-    /// still has the DSO mapped. Null for fixture wrappers that loaded no bundle.
-    entry: *const clap_plugin_entry,
     /// Pointer to the clap_plugin struct.
     plugin: *const clap_plugin,
     /// Host descriptor — the plugin holds a pointer to it, so it must outlive
@@ -200,6 +198,12 @@ pub struct ClapWrapper {
     /// still passed through: only a caller that needs every block processed
     /// (an offline print) refuses on it.
     processing_start_refused: bool,
+    /// Whether the refusal standing now has already raised the service hint.
+    /// Cleared when the start succeeds, or when the host stops wanting processing
+    /// (which raises the hint so the control path retracts the refusal), so each
+    /// refusal episode raises it once; `processing_start_refused` is the
+    /// sticky record that one ever happened. Audio thread plain write.
+    start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that fails every
     /// block would otherwise print once per control visit for the rest of the
     /// session.
@@ -241,6 +245,11 @@ pub struct ClapWrapper {
     parameter_events: Arc<PluginParameterEventQueue>,
     #[cfg(feature = "engine-owned-command-fixture")]
     command_fixture: Option<EngineOwnedCommandFixture>,
+    /// Shared, ref-counted CLAP module owning `clap_entry.init`/`deinit` and
+    /// the mapped DSO. Declared **last** so `Drop::drop` (which calls
+    /// `plugin.destroy()`) and every per-instance host field finish dropping
+    /// before this `Arc` is released. `None` only for in-memory fixtures.
+    _module: Option<Arc<ClapModule>>,
 }
 
 #[cfg(feature = "engine-owned-command-fixture")]
@@ -321,9 +330,9 @@ fn record_gui_lifecycle_thread(fixture: &EngineOwnedCommandFixture) {
 
 // SAFETY: the only non-`Send` fields are raw pointers: into this struct's own
 // boxed scratch and host descriptor (heap addresses that move with it), and to
-// the entry, instance and extension structs the plugin owns, which are not tied
-// to the creating thread. CLAP binds each *call* to a thread, not the objects;
-// this type does not enforce that — the embedding host does, by constructing and
+// the instance and extension structs the plugin owns, which are not tied to the
+// creating thread. CLAP binds each *call* to a thread, not the objects; this
+// type does not enforce that — the embedding host does, by constructing and
 // dropping on its UI thread and reaching the wrapper only through its exclusive
 // access seam (`SharedHostedPlugin` in `sourdaw-native`).
 unsafe impl Send for ClapWrapper {}
@@ -1040,6 +1049,13 @@ pub enum ClapError {
     NoEditorToRescale { name: String },
     /// `gui.get_size` states no size at the new display scale.
     NoSizeAtScale { name: String },
+    /// The module file's metadata could not be read for its fingerprint.
+    ModuleUnreadable {
+        module: PathBuf,
+        cause: std::io::Error,
+    },
+    /// A live instance still holds an older build of the CLAP bundle.
+    SharedBuildOutdated { key: PathBuf },
     /// `plugin.activate` returned false after a latency change.
     LatencyReactivationFailed { name: String },
 }
@@ -1141,6 +1157,15 @@ impl std::fmt::Display for ClapError {
                 f,
                 "Plugin '{name}' states no editor size at the new display scale"
             ),
+            Self::ModuleUnreadable { module, cause } => {
+                write!(f, "Cannot read CLAP module {}: {cause}", module.display())
+            }
+            Self::SharedBuildOutdated { key } => write!(
+                f,
+                "An older build of {} is still loaded by another instance; remove those \
+                 instances or restart Sourdaw to load the updated plugin",
+                key.display()
+            ),
             Self::LatencyReactivationFailed { name } => write!(
                 f,
                 "[CLAP] reactivation for latency change failed for {name}"
@@ -1154,6 +1179,29 @@ impl std::error::Error for ClapError {}
 impl From<ScanError> for ClapError {
     fn from(error: ScanError) -> Self {
         Self::LibraryPath(error)
+    }
+}
+
+impl From<ClapModuleError> for ClapError {
+    fn from(error: ClapModuleError) -> Self {
+        match error {
+            ClapModuleError::LibraryPath(error) => Self::LibraryPath(error),
+            ClapModuleError::Unreadable { module, cause } => {
+                Self::ModuleUnreadable { module, cause }
+            }
+            ClapModuleError::CannotLoad { bundle, cause } => Self::LibraryNotLoaded {
+                plugin_path: bundle.to_string_lossy().into_owned(),
+                cause,
+            },
+            ClapModuleError::NoEntrySymbol { bundle, cause } => Self::NoEntrySymbol {
+                plugin_path: bundle.to_string_lossy().into_owned(),
+                cause,
+            },
+            ClapModuleError::NullEntry { .. } => Self::NullEntry,
+            ClapModuleError::InvalidPath { .. } => Self::InvalidPluginPath,
+            ClapModuleError::InitRefused { .. } => Self::EntryInitFailed,
+            ClapModuleError::SharedBuildOutdated { key } => Self::SharedBuildOutdated { key },
+        }
     }
 }
 
@@ -1228,108 +1276,63 @@ impl ClapWrapper {
         sample_rate: f64,
         mode: ProcessMode,
     ) -> Result<Self, ClapError> {
-        let path = Path::new(plugin_path);
-        let library_path = clap_library_path(path)?;
-        // 1. Load the shared library
-        // SAFETY: loading runs the bundle's initialisers, which is what hosting a
-        // CLAP bundle means; this path is the user's chosen, already-resolved bundle,
-        // loaded on the host's UI thread as the crate's lifecycle rule requires.
-        let library = unsafe { Library::new(&library_path) }.map_err(|cause| {
-            ClapError::LibraryNotLoaded {
-                plugin_path: plugin_path.to_string(),
-                cause,
-            }
-        })?;
+        let module = ClapModule::open(Path::new(plugin_path))?;
+        // SAFETY: `module` is an opened, initialized `ClapModule` whose entry
+        // stays valid for as long as `module` is held; `load_from_module`
+        // attaches `module` to the returned wrapper on success and drops it
+        // (decrementing the shared refcount) on failure.
+        unsafe { Self::load_from_module(module, plugin_id, sample_rate, mode) }
+    }
 
-        // 2. Get the clap_entry symbol
-        // SAFETY: CLAP defines `clap_entry` as an exported `clap_plugin_entry`
-        // struct, so the symbol's address read as `*const clap_plugin_entry` is
-        // correctly typed; `library` outlives the `Symbol` borrow.
-        let entry: libloading::Symbol<*const clap_plugin_entry> =
-            unsafe { library.get(b"clap_entry\0") }.map_err(|cause| ClapError::NoEntrySymbol {
-                plugin_path: plugin_path.to_string(),
-                cause,
-            })?;
-
-        let entry_ptr = *entry;
-        if entry_ptr.is_null() {
-            return Err(ClapError::NullEntry);
-        }
-
-        // SAFETY: `entry_ptr` is non-null (checked above) and points into `library`,
-        // which stays loaded for the whole of this function.
-        let entry_ref = unsafe { &*entry_ptr };
-
-        // 3. Call init. A false return leaves the entry not initialised, so
-        //    the spec's init/deinit pairing never starts — same rule as the
-        //    scan-time loader in `scanner.rs`.
-        if let Some(init_fn) = entry_ref.init {
-            let path_c = CString::new(plugin_path).map_err(|_| ClapError::InvalidPluginPath)?;
-            // SAFETY: `init_fn` is the entry's own `init`, matched as `Some`; it gets
-            // the NUL-terminated bundle path, which `path_c` keeps alive for the call.
-            let ok = unsafe { init_fn(path_c.as_ptr()) };
-            if !ok {
-                return Err(ClapError::EntryInitFailed);
-            }
-        }
-
-        // 4-9. `load_initialized_entry` owns the back half of the entry's
-        // init/deinit pairing on every path out — including its own
-        // failures, which is why the `?` below cannot leak an init.
-        // SAFETY: the entry's `init` returned true above (or it declares none), and
-        // `library` is attached to the returned wrapper below, so it stays loaded for
-        // the wrapper's life; on failure it is dropped only after the deinit.
+    /// Load one plugin instance from an opened, shared [`ClapModule`].
+    ///
+    /// `ClapModule` owns the bundle's `clap_entry.init`/`deinit` pairing across
+    /// all sibling instances. On failure, any half-built `clap_plugin` is
+    /// destroyed inside `create_instance_from_entry` before `module` drops: if
+    /// this call held the final `Arc<ClapModule>`, `ClapModule::drop` runs
+    /// `deinit` after `plugin.destroy`; if sibling instances remain alive,
+    /// `module` stays initialized for them.
+    ///
+    /// # Safety
+    /// `module.entry()` must point to a live, initialized `clap_plugin_entry`.
+    unsafe fn load_from_module(
+        module: Arc<ClapModule>,
+        plugin_id: &str,
+        sample_rate: f64,
+        mode: ProcessMode,
+    ) -> Result<Self, ClapError> {
+        let entry_ptr = module.entry();
+        // SAFETY: `module` stays alive across `create_instance_from_entry`, so
+        // `entry_ptr` points to a live, initialized `clap_plugin_entry`.
         let mut wrapper =
-            unsafe { Self::load_initialized_entry(entry_ptr, plugin_id, sample_rate, mode) }?;
-
-        // The entry and plugin pointers the wrapper holds are only sound
-        // while this library stays loaded, so it is attached before the
-        // wrapper escapes this function.
-        wrapper._library = Some(library);
+            unsafe { Self::create_instance_from_entry(entry_ptr, plugin_id, sample_rate, mode) }?;
+        // Attach the shared module before the wrapper escapes: declared last
+        // in `ClapWrapper` so it drops strictly after `plugin.destroy()`.
+        wrapper._module = Some(module);
         Ok(wrapper)
     }
 
-    /// Load one plugin instance from an entry whose `init` has already run.
-    ///
-    /// The CLAP spec pairs `clap_entry.init`/`deinit` per entry, with `deinit`
-    /// after every plugin instance is destroyed and before the library is
-    /// unloaded. A bundle may register global resources in `init` and release
-    /// them only in `deinit`, so a load path that skips it leaks per
-    /// load/unload cycle and can fault when the library unloads code a
-    /// registration still points at. This function keeps that pairing whole on
-    /// every path: on failure it deinits before returning, and on success the
-    /// returned wrapper's `Drop` deinits after destroying the plugin. `new`
-    /// attaches the owning `Library` to the wrapper afterwards.
+    /// Test helper for loading a static fake `clap_plugin_entry` wrapped in an
+    /// unshared [`ClapModule`].
     ///
     /// # Safety
-    /// `entry_ptr` must point to a `clap_plugin_entry` whose `init` succeeded,
-    /// and whose library stays loaded for as long as the returned wrapper lives.
+    /// `entry_ptr` must point to a live, initialized `clap_plugin_entry` that
+    /// outlives the returned wrapper.
+    #[cfg(test)]
     unsafe fn load_initialized_entry(
         entry_ptr: *const clap_plugin_entry,
         plugin_id: &str,
         sample_rate: f64,
         mode: ProcessMode,
     ) -> Result<Self, ClapError> {
-        // SAFETY: this fn's own contract: `entry_ptr` is a live entry whose `init`
-        // succeeded, which is `create_instance_from_entry`'s precondition.
-        let loaded =
-            unsafe { Self::create_instance_from_entry(entry_ptr, plugin_id, sample_rate, mode) };
-        match loaded {
-            Ok(wrapper) => Ok(wrapper),
-            Err(error) => {
-                // No wrapper exists to carry the deinit, so it runs here —
-                // the capture-then-deinit shape the scan-time loader uses.
-                // SAFETY: the entry is initialised (this fn's contract), still loaded,
-                // and no instance survives the failed load, so `deinit` may run once.
-                unsafe { deinit_entry(entry_ptr) };
-                Err(error)
-            }
-        }
+        // SAFETY: caller's contract matches `from_initialized_entry_for_test`.
+        let module = unsafe { ClapModule::from_initialized_entry_for_test(entry_ptr) };
+        // SAFETY: `module` wraps the initialized `entry_ptr`.
+        unsafe { Self::load_from_module(module, plugin_id, sample_rate, mode) }
     }
 
     /// Factory query through activation, producing a wrapper that does not yet
-    /// own the library the entry lives in (`new` attaches it) but records the
-    /// entry so its `Drop` can deinit.
+    /// hold its `Arc<ClapModule>` (`load_from_module` attaches it before returning).
     ///
     /// # Safety
     /// `entry_ptr` must point to a live, initialised `clap_plugin_entry`.
@@ -1502,8 +1505,6 @@ impl ClapWrapper {
         let run_loop_registration = Some(unsafe { join_editor_pump(&host_state, plugin) });
 
         Ok(Self {
-            _library: None,
-            entry: entry_ptr,
             plugin,
             _host: host,
             activated,
@@ -1527,6 +1528,7 @@ impl ClapWrapper {
             tail_mode_reported: false,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
             published_out_of_service: None,
             audio,
@@ -1540,6 +1542,7 @@ impl ClapWrapper {
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             #[cfg(feature = "engine-owned-command-fixture")]
             command_fixture: None,
+            _module: None,
         })
     }
 
@@ -1556,8 +1559,6 @@ impl ClapWrapper {
     #[doc(hidden)]
     pub fn new_engine_owned_command_fixture(name: &str, state: Vec<u8>, has_gui: bool) -> Self {
         Self {
-            _library: None,
-            entry: ptr::null(),
             plugin: ptr::null(),
             _host: Box::new(create_host_descriptor()),
             activated: true,
@@ -1581,6 +1582,7 @@ impl ClapWrapper {
             tail_mode_reported: false,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
             published_out_of_service: None,
             audio: AudioBusLayout::portless(),
@@ -1604,6 +1606,7 @@ impl ClapWrapper {
                 notifier_install_observer: None,
                 vendor_call_observer: None,
             }),
+            _module: None,
         }
     }
 
@@ -1797,7 +1800,8 @@ impl ClapWrapper {
         // in it, so the gate is left in exactly that state.
         self.processing.request_start();
         self.processing.mark_stopped();
-        if !self.processing_start_refused {
+        if !self.start_refusal_signalled {
+            self.start_refusal_signalled = true;
             self.processing_start_refused = true;
             signal_pending_service_change();
         }
@@ -2995,9 +2999,10 @@ impl ClapWrapper {
             };
             if started {
                 self.processing.mark_started();
-                if self.processing_start_refused {
+                if self.start_refusal_signalled {
                     // A refused start has now succeeded: the slot is served
                     // again, and the control path publishes it.
+                    self.start_refusal_signalled = false;
                     signal_pending_service_change();
                 }
             }
@@ -3086,7 +3091,15 @@ impl ClapWrapper {
         if !self.processing.is_processing() {
             // Either the plugin refused to start, or a stop has been requested
             // and performed. Either way it must not be handed a block.
-            if self.processing.wants_processing() && !self.processing_start_refused {
+            if !self.processing.wants_processing() {
+                if self.start_refusal_signalled {
+                    // The host stopped what the plugin refused to start: the
+                    // control path retracts the out-of-service line.
+                    self.start_refusal_signalled = false;
+                    signal_pending_service_change();
+                }
+            } else if !self.start_refusal_signalled {
+                self.start_refusal_signalled = true;
                 self.processing_start_refused = true;
                 signal_pending_service_change();
             }
@@ -3451,22 +3464,6 @@ fn copy_inputs_to_outputs(inputs: &[&[f32]], outputs: &mut [&mut [f32]], num_sam
             let len = num_samples.min(inputs[ch].len()).min(out.len());
             out[..len].copy_from_slice(&inputs[ch][..len]);
         }
-    }
-}
-
-/// Run the entry's `deinit` — the half of the CLAP init/deinit pairing that
-/// releases whatever the bundle registered globally during `init`.
-///
-/// # Safety
-/// `entry_ptr` must point to a live, initialised `clap_plugin_entry` whose
-/// library is still loaded; after every plugin instance created through it has
-/// been destroyed, as the spec requires.
-unsafe fn deinit_entry(entry_ptr: *const clap_plugin_entry) {
-    // SAFETY: `entry_ptr` is a live entry in a still-loaded library (this fn's contract).
-    if let Some(deinit) = unsafe { (*entry_ptr).deinit } {
-        // SAFETY: the entry's own `deinit`, matched as `Some`, run once after every
-        // instance is destroyed and before the library unloads (this fn's contract).
-        unsafe { deinit() };
     }
 }
 
@@ -4371,7 +4368,7 @@ impl HostedPluginRuntime for ClapWrapper {
     }
 
     fn take_service_change(&mut self) -> Option<ServiceChange> {
-        // The latch never resets, so "out of service now" is the refusal still
+        // The latch is sticky, so "out of service now" is the refusal still
         // standing: the host wants processing and the plugin is not in it. A
         // requested stop is not a refusal.
         let refused_now = self.processing_start_refused
@@ -4380,10 +4377,7 @@ impl HostedPluginRuntime for ClapWrapper {
         let current = refused_now.then(|| {
             // The refused-start path always hands the engine's input back
             // (`copy_inputs_to_outputs`), instrument or not.
-            format!(
-                "'{}' refused to start processing; its blocks pass through unprocessed",
-                self.name
-            )
+            "it refused to start processing; its blocks pass through unprocessed".to_string()
         });
         let change = ServiceChange::between(&self.published_out_of_service, &current)?;
         self.published_out_of_service = current;
@@ -4444,20 +4438,11 @@ impl Drop for ClapWrapper {
             eprintln!("[CLAP] Unloaded plugin: {}", self.name);
         }
 
-        // The CLAP spec pairs `clap_entry.init`/`deinit` per entry, and places
-        // `deinit` after every plugin instance is destroyed. A bundle may
-        // register global resources in `init` and release them only in
-        // `deinit`, so a dropped wrapper that skips this leaks them per
-        // load/unload cycle — and one whose library unloads while still
-        // registered faults when the registration is next touched. This Drop
-        // body runs before any field drops, so `_library` still has the DSO
-        // mapped and `deinit`'s code is callable. Null for fixture wrappers.
-        if !self.entry.is_null() {
-            // SAFETY: a non-null `entry` is the initialised entry `new` loaded; the one
-            // instance it made was handed to `destroy` above, and `_library` (a field,
-            // dropped after this body) still has the DSO mapped.
-            unsafe { deinit_entry(self.entry) };
-        }
+        // `self._module` is declared last among `ClapWrapper`'s fields, so Rust
+        // drops it strictly after this `Drop` body (and `plugin.destroy()` above)
+        // and after `_host` / `host_state` drop. `ClapModule::drop` runs
+        // `clap_entry.deinit()` and unloads the DSO only when the final
+        // `Arc<ClapModule>` across all sibling instances is released.
     }
 }
 
@@ -4962,8 +4947,6 @@ mod tests {
         let processing = Arc::new(ProcessingGate::default());
         processing.request_start();
         ClapWrapper {
-            _library: None,
-            entry: ptr::null(),
             plugin,
             _host: Box::new(create_host_descriptor()),
             activated: true,
@@ -4987,6 +4970,7 @@ mod tests {
             tail_mode_reported: false,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
             published_out_of_service: None,
             audio,
@@ -5005,6 +4989,7 @@ mod tests {
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             #[cfg(feature = "engine-owned-command-fixture")]
             command_fixture: None,
+            _module: None,
         }
     }
 
@@ -5325,10 +5310,11 @@ mod tests {
 
     // ── Entry init/deinit pairing on unload ─────────────────────────────
     //
-    // CLAP pairs `clap_entry.init`/`deinit` per entry: a bundle may register
-    // global resources in init and release them only in deinit. The wrapper
-    // loads one library per instance, so each instance's init owes exactly one
-    // deinit — from its own Drop, after its plugin is destroyed.
+    // CLAP pairs `clap_entry.init`/`deinit` per entry, with `deinit` strictly
+    // after every plugin instance from that bundle is destroyed. `ClapModule`
+    // owns the shared DSO handle and runs `deinit` once when its final `Arc`
+    // drops — after `ClapWrapper::drop` has deactivated and destroyed its
+    // instance.
 
     use clap_sys::version::CLAP_VERSION;
 
@@ -5713,30 +5699,34 @@ mod tests {
     }
 
     #[test]
-    fn each_instance_of_an_entry_deinits_once_from_its_own_drop() {
+    fn sibling_instances_sharing_a_module_defer_entry_deinit_until_the_last_drops() {
         let _guard = ENTRY_LIFECYCLE_LOCK.lock().unwrap();
         clear_entry_lifecycle();
 
         // SAFETY: a static fake entry with no `init` to have run, live for the process.
+        let shared_module =
+            unsafe { ClapModule::from_initialized_entry_for_test(&raw const RECORDING_ENTRY) };
+
+        // SAFETY: `shared_module` wraps the static initialized fake entry.
         let first = unsafe {
-            ClapWrapper::load_initialized_entry(
-                &raw const RECORDING_ENTRY,
+            ClapWrapper::load_from_module(
+                Arc::clone(&shared_module),
                 LIFECYCLE_PLUGIN_ID,
                 48_000.0,
                 ProcessMode::Realtime,
             )
         }
-        .expect("the recording fake loads");
-        // SAFETY: as above — the static fake entry.
+        .expect("the first sibling loads");
+        // SAFETY: as above — both siblings share the same `Arc<ClapModule>`.
         let second = unsafe {
-            ClapWrapper::load_initialized_entry(
-                &raw const RECORDING_ENTRY,
+            ClapWrapper::load_from_module(
+                shared_module,
                 LIFECYCLE_PLUGIN_ID,
                 48_000.0,
                 ProcessMode::Realtime,
             )
         }
-        .expect("the recording fake loads");
+        .expect("the second sibling loads");
 
         drop(first);
         assert_eq!(
@@ -5748,9 +5738,9 @@ mod tests {
                 "plugin_activate",
                 "plugin_deactivate",
                 "plugin_destroy",
-                "entry_deinit",
             ],
-            "one instance down: one destroy/deinit pair, and only for the dropped one"
+            "dropping one sibling must deactivate and destroy only that instance — \
+             clap_entry.deinit must NOT run while another sibling still holds the module"
         );
 
         drop(second);
@@ -5763,13 +5753,72 @@ mod tests {
                 "plugin_activate",
                 "plugin_deactivate",
                 "plugin_destroy",
-                "entry_deinit",
                 "plugin_deactivate",
                 "plugin_destroy",
                 "entry_deinit",
             ],
-            "the sibling instance stays paired to its own init until its own drop — \
-             the host loads one entry per instance, so no shared owner defers deinit"
+            "dropping the final sibling destroys it first, then runs clap_entry.deinit once"
+        );
+    }
+
+    #[test]
+    fn a_failed_sibling_load_destroys_only_its_half_built_instance_and_keeps_the_module_alive() {
+        let _guard = ENTRY_LIFECYCLE_LOCK.lock().unwrap();
+        clear_entry_lifecycle();
+
+        // SAFETY: a static fake entry live for the process.
+        let shared_module =
+            unsafe { ClapModule::from_initialized_entry_for_test(&raw const RENDER_ENTRY) };
+
+        // SAFETY: `shared_module` wraps the initialized fake entry.
+        let live = unsafe {
+            ClapWrapper::load_from_module(
+                Arc::clone(&shared_module),
+                RENDER_ACCEPTING_PLUGIN_ID,
+                48_000.0,
+                ProcessMode::Realtime,
+            )
+        }
+        .expect("the live sibling loads");
+
+        // SAFETY: as above — sibling load fails in `clap.render.set`.
+        let refused = unsafe {
+            ClapWrapper::load_from_module(
+                shared_module,
+                RENDER_REFUSING_PLUGIN_ID,
+                48_000.0,
+                ProcessMode::Offline,
+            )
+        }
+        .err()
+        .expect("offline refusal must fail the second sibling load");
+        assert!(matches!(refused, ClapError::OfflineRefused { .. }));
+
+        assert_eq!(
+            entry_lifecycle(),
+            [
+                "plugin_init",
+                "plugin_activate",
+                "plugin_init",
+                "render_set_refused",
+                "plugin_destroy",
+            ],
+            "the failed sibling is destroyed without calling entry_deinit while a live sibling remains"
+        );
+
+        drop(live);
+        assert_eq!(
+            entry_lifecycle(),
+            [
+                "plugin_init",
+                "plugin_activate",
+                "plugin_init",
+                "render_set_refused",
+                "plugin_destroy",
+                "plugin_deactivate",
+                "plugin_destroy",
+                "entry_deinit",
+            ]
         );
     }
 
@@ -6551,6 +6600,108 @@ mod tests {
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
     }
 
+    /// Each refusal episode is published once: a refusal, its recovery, a stop
+    /// and a second refused start raise the hint and publish out of service
+    /// again, and the blocks inside either episode add nothing.
+    #[test]
+    fn a_second_refusal_after_a_recovery_is_published_once_more() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        assert!(crate::traits::take_pending_service_change_signal());
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+
+        STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+        crate::traits::take_pending_service_change_signal();
+
+        wrapper.processing_gate().request_stop();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        wrapper.processing_gate().request_start();
+        process_one_block(&mut wrapper);
+        process_one_block(&mut wrapper);
+
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "a refusal after a recovery raises the service hint again"
+        );
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+        assert_eq!(wrapper.take_service_change(), None);
+        assert!(
+            !crate::traits::take_pending_service_change_signal(),
+            "the blocks inside one episode raise the hint once"
+        );
+    }
+
+    /// A stop the host requests after a refusal retracts the out-of-service
+    /// line: the stop raises the hint, so the later start the plugin accepts has
+    /// nothing left to publish.
+    #[test]
+    fn a_stop_after_a_refusal_publishes_the_recovery() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        let refused_hint = crate::traits::take_pending_service_change_signal();
+        let refused_change = wrapper.take_service_change();
+
+        wrapper.processing_gate().request_stop();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
+        wrapper.processing_gate().request_start();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+
+        assert!(refused_hint);
+        assert!(matches!(
+            refused_change,
+            Some(ServiceChange::OutOfService { .. })
+        ));
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the stop after a refusal raises the service hint"
+        );
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+        assert_eq!(wrapper.take_service_change(), None);
+    }
+
     /// A stop requested after a refusal leaves the plugin unprocessed, which is
     /// not the host taking it out of service.
     #[test]
@@ -6615,9 +6766,9 @@ mod tests {
         let Some(ServiceChange::OutOfService { reason }) = wrapper.take_service_change() else {
             panic!("a refused start is published as out of service");
         };
-        assert!(
-            reason.ends_with("refused to start processing; its blocks pass through unprocessed"),
-            "{reason}"
+        assert_eq!(
+            reason,
+            "it refused to start processing; its blocks pass through unprocessed"
         );
         assert_eq!(wrapper.take_service_change(), None);
     }
@@ -9570,9 +9721,9 @@ mod tests {
         let Some(ServiceChange::OutOfService { reason }) = wrapper.take_service_change() else {
             panic!("a refused start is published as out of service");
         };
-        assert!(
-            reason.ends_with("refused to start processing; its blocks pass through unprocessed"),
-            "{reason}"
+        assert_eq!(
+            reason,
+            "it refused to start processing; its blocks pass through unprocessed"
         );
         assert_eq!(wrapper.take_service_change(), None);
     }

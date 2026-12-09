@@ -4,6 +4,7 @@ import { clone, getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
@@ -60,6 +61,10 @@ import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { renderTrackOffline } from '../renderOffline';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const cache = vi.hoisted(() =>
     vi.fn((input: { buffer: AudioBuffer; bufferId?: string }) => input.bufferId ?? 'rendered-buffer')
@@ -695,7 +700,7 @@ describe('selection render admission through typed commands', () => {
                     {
                         id: 'latency',
                         name: 'Detector',
-                        type: 'builtin-sidechain-compressor',
+                        type: 'builtin-compressor',
                         bypassed: false,
                         parameterValues: {},
                     },

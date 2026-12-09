@@ -17,6 +17,7 @@ const liveMidi = vi.hoisted(() => {
 });
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -85,11 +86,14 @@ import { stopRecording } from '../../../useCases/recording/stopRecording';
 import { takeOwnsRecordingRoot } from '../../../useCases/recording/takeOwnsRecordingRoot';
 import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 registerSupportingServicePorts();
 builtinSynthVoice.configure(synthVoices);
 
 const TRACK_ID = 'track-midi';
-let disposeRecordingAdmission = (): void => {};
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -127,7 +131,7 @@ describe('recorded controller take commit', () => {
         });
         takeLaneStore.set({ lanes: [] });
         midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
-        disposeRecordingAdmission = setRecordingMidiAdmissionPort({
+        setRecordingMidiAdmissionPort({
             admitRecordingMidiNoteOn,
             admitRecordingMidiNoteOff,
             admitRecordingMidiExpression,
@@ -151,7 +155,6 @@ describe('recorded controller take commit', () => {
     afterEach(() => {
         transportStore.set({ ...transportStore.value!, isRecording: false, overdubEnabled: false });
         destroyWebMidi();
-        disposeRecordingAdmission();
         clearHandlerRegistry();
         clearUndoHistory();
         resetActionReplayAuthority();
@@ -903,6 +906,7 @@ describe('recorded controller take commit', () => {
                     setTrackPanArrangement,
                     setDeviceParameter: vi.fn(),
                     setFermenterMappedParam: vi.fn(),
+                    findFermenterDevice: () => undefined,
                     recordAutomationValue: vi.fn(),
                     getTransportIsPlaying: () => false,
                     getTransportPlayheadPosition: () => 0,

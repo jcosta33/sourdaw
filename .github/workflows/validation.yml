@@ -402,6 +402,17 @@ jobs:
       - name: Health gate infrastructure
         run: pnpm test:health-gates
 
+      # The runner's post-job orphan-process cleanup has stalled this job after
+      # every step passed (#7656). Listing what is still alive names the
+      # survivor in the log. It prints ids, elapsed seconds and the command
+      # name only, never arguments or environments, and is softened so it can
+      # never change the job's result.
+      - name: List surviving processes
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        run: ps -A -o pid,ppid,pgid,etimes,comm --sort=pgid,pid
+
   lint:
     name: Lint
     needs: decide
@@ -975,8 +986,8 @@ jobs:
           restore-keys: |
             cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
 
-      # This job checks the Windows audio crates. The desktop package smoke independently
-      # builds sourdaw-native for the configured installer and exercises the installed app.
+      # This job checks the Windows audio crates. `native-windows-crate` below lints and
+      # tests sourdaw-native; the desktop package smoke builds it for the installer.
       - name: Lint the Windows audio crates
         env:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
@@ -1018,7 +1029,7 @@ jobs:
       # aws-lc-sys with cmake and a C compiler, all on the hosted image;
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
       # only when pkg-config finds it. The desktop package smoke builds this
-      # crate on Ubuntu with libasound2-dev alone.
+      # crate on ubuntu-22.04 with libasound2-dev as its only build package.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30
@@ -1062,15 +1073,151 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
 
-      # Both skipped tests open an ALSA sequencer virtual port. The hosted
-      # runner's Azure kernel has no snd-seq module and no installable
-      # modules-extra package for it. The native-macos leg runs both tests.
+      # Both skipped tests open an ALSA sequencer virtual port, which the
+      # hosted runner's kernel cannot provide: Ubuntu builds its Azure flavour
+      # with CONFIG_SOUND=n, so no module package for it carries snd-seq. The
+      # steps after this one run both tests under a generic Ubuntu kernel.
       # --exact keeps each skip matching only that one test.
       - name: Test the native crate
         env:
           CARGO_HTTP_MULTIPLEXING: 'false'
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
+
+      # The guest is a virtme-ng VM that boots the archive's current generic
+      # kernel over the runner's own filesystem, so the test binary built
+      # above runs unchanged against a kernel that has the ALSA sequencer.
+      # The kernel is unpacked, never installed: the host keeps its own.
+      # linux-modules carries every module of the 7.0 generic kernel, snd-seq
+      # included; the archive publishes no linux-modules-extra for it.
+      - name: Fetch a generic kernel with the ALSA sequencer
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static
+          kernel_version=$(apt-cache depends linux-image-virtual | sed -n 's/^ *Depends: linux-image-\([0-9][^ ]*-generic\)$/\1/p')
+          if [ -z "$kernel_version" ] || [ "$(printf '%s\n' "$kernel_version" | wc -l)" -ne 1 ]; then
+            echo "::error::linux-image-virtual must depend on exactly one generic kernel image, got: ${kernel_version:-none}"
+            exit 1
+          fi
+          guest_root="$RUNNER_TEMP/guest-kernel"
+          mkdir -p "$guest_root/debs"
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir="$guest_root/debs" apt-get download "linux-image-$kernel_version" "linux-modules-$kernel_version"
+          for package in "$guest_root"/debs/*.deb; do
+            dpkg-deb -x "$package" "$guest_root"
+          done
+          # vng reads a kernel's modules from <root>/lib/modules beside its image
+          # and boots without any when that is absent; the packages ship them
+          # under usr/lib, and the guest's 9p and virtiofs drivers are modules.
+          ln -s usr/lib "$guest_root/lib"
+          depmod -b "$guest_root" "$kernel_version"
+          test -r "$guest_root/boot/vmlinuz-$kernel_version"
+          if [ -z "$(find "$guest_root" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)" ]; then
+            echo "::error::the generic kernel $kernel_version ships no snd-seq module"
+            exit 1
+          fi
+          echo "GUEST_KERNEL=$guest_root/boot/vmlinuz-$kernel_version" >> "$GITHUB_ENV"
+
+      # The rule GitHub documents for hosted Linux runners. Without it QEMU
+      # falls back to emulation, which is slower but runs the same tests.
+      - name: Enable KVM for the sequencer guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The guest writes its log and exit status to a shared directory, and
+      # the host requires both tests by exact name to have passed: a missing
+      # /dev/snd/seq, a renamed test or a guest that never ran fails the step.
+      - name: Test the ALSA sequencer paths under the generic kernel
+        shell: bash
+        timeout-minutes: 15
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          test_binary=$(cargo test --package sourdaw-native --features napi-addon --lib --no-run --message-format=json | jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          if [ -z "$test_binary" ] || [ "$(printf '%s\n' "$test_binary" | wc -l)" -ne 1 ]; then
+            echo "::error::expected exactly one sourdaw-native library test binary, got: ${test_binary:-none}"
+            exit 1
+          fi
+          guest_out="$RUNNER_TEMP/sequencer-guest"
+          mkdir -p "$guest_out"
+          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
+          cat "$guest_out/tests.log"
+          test "$(cat "$guest_out/status")" = 0
+          grep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
+          grep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' "$guest_out/tests.log"
+
+  native-windows-crate:
+    name: Native crate (Windows)
+    needs: decide
+    # The Windows half of the native crate's platform evidence. The `rust` leg
+    # excludes sourdaw-native and `native-windows` names only the audio
+    # crates, so without this leg its `cfg(windows)` code (the scan helper's
+    # job object and parent watch, the known-folder scan roots, the registry
+    # file identity, the DXGI memory budget among it) is linted and tested
+    # nowhere, while the Windows installer links it. Debug profile for the
+    # reason `native-macos` records above.
+    #
+    # A job of its own rather than steps in `native-windows`: that job's
+    # dependency layers (rust-cache and an index keyed on Cargo.lock alone)
+    # archive only the audio crates' graph, so the same key would read as an
+    # exact hit while missing whisper-rs, napi, reqwest and rusb and fail the
+    # offline build. This job keys its dependency layer per job, as
+    # `native-linux` does, and the seed workflow's job of the same ID archives
+    # that graph on main. It also keeps the whisper.cpp and aws-lc C++ builds
+    # off the audio crates' 60-minute budget and runs beside them.
+    if: (needs.decide.outputs.rust == 'true')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # Third-party build scripts run in this job; none needs the job token.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No package install: whisper-rs-sys builds whisper.cpp with cmake, MSVC
+      # and libclang for bindgen, aws-lc-sys with cmake and MSVC, and
+      # libusb1-sys (rusb `vendored`) compiles libusb itself, all on the hosted
+      # image. The Windows desktop package smoke builds this crate on the same
+      # image with nothing added.
+      - name: Install the pinned Rust toolchain
+        run: rustup show
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Cache Cargo dependencies
+        id: cargo-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
+
+      # No `-D warnings`, for the reason `native-linux` records above.
+      - name: Lint the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
+
+      # No skips: the two ALSA-sequencer tests `native-linux` runs in its
+      # guest are `cfg(unix)` and do not compile here, and every device lookup
+      # the remaining tests reach falls back when the runner has no audio or
+      # MIDI device.
+      - name: Test the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo test --package sourdaw-native --features napi-addon
 
   native-parity:
     name: Native parity (macOS)
@@ -1353,6 +1500,7 @@ jobs:
       - native-macos
       - native-windows
       - native-linux
+      - native-windows-crate
       - native-parity
       - dependency-review
       - pr-secrets
@@ -1371,7 +1519,7 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "smoke", "build", "rust", "native-macos", "native-windows", "native-linux", "native-parity", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "smoke", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "native-parity", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
             (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
@@ -1384,6 +1532,7 @@ jobs:
             .["native-macos"].result == selected(.decide.outputs.rust) and
             .["native-windows"].result == selected(.decide.outputs.rust) and
             .["native-linux"].result == selected(.decide.outputs.rust) and
+            .["native-windows-crate"].result == selected(.decide.outputs.rust) and
             .["native-parity"].result == selected(if .decide.outputs.rust == "true" or .decide.outputs.web == "true" then "true" else "false" end) and
             .smoke.result == (if $pr == "true" then selected(.decide.outputs.e2e) elif $pr == "false" then "skipped" else error("missing PR verdict") end) and
             .["dependency-review"].result == selected($pr) and

@@ -1,5 +1,8 @@
 import { BACTERIA_BAND_PARAMETER_IDS, BACTERIA_MAX_BANDS } from '#/utils/bacteriaParameterReplay';
 
+import { BACTERIA_DSP_PARAM_NAMES } from './BacteriaDspParamNames';
+import { type ParamEngine } from './ParamEngine';
+
 /**
  * Bacteria's numeric port-wire namespace. This is a runtime safety schema, not
  * project truth: it admits the finite keys the Bacteria bridge can emit without
@@ -62,6 +65,17 @@ const BACTERIA_RUNTIME_PARAMETER_IDS = new Set<string>([
  */
 export function createBacteriaRuntimeParameterIds(): readonly string[] {
     return Object.freeze([...BACTERIA_RUNTIME_PARAMETER_IDS]);
+}
+
+/**
+ * Write one wire parameter into a Bacteria engine: the worklet's write and the
+ * offline latency capture's, so both hand the engine one name and value.
+ */
+export function applyBacteriaParam(engine: ParamEngine, parameterId: string, value: number): void {
+    if (!BACTERIA_RUNTIME_PARAMETER_IDS.has(parameterId) || !Number.isFinite(value)) {
+        return;
+    }
+    engine.set_param(BACTERIA_DSP_PARAM_NAMES[parameterId] ?? parameterId, value);
 }
 
 /** Admit only identifiers inside the fixed worklet namespace, including its capacity. */

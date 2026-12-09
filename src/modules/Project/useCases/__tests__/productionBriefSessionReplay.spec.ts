@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -136,6 +137,7 @@ async function changeGainThenRole(): Promise<void> {
 describe('production brief undo across a session restore', () => {
     beforeEach(() => {
         fillAudioEngineToken();
+        fillActionDispatchRegisteredPorts();
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         clearHandlerRegistry();
         registerHandlers();

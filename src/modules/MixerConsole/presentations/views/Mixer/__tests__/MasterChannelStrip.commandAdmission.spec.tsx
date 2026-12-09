@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { logger } from '#/infra/logger/appLogger';
 import {
@@ -33,6 +34,10 @@ import { dbToGain, formatGainDb } from '#/utils/audioLevelLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { MasterChannelStrip } from '../MasterChannelStrip';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const external = vi.hoisted(() => ({
     promptUser: vi.fn<() => Promise<string | null>>(),

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliation';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
@@ -41,6 +42,10 @@ import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersi
 import { activeNoteRepeatSessions } from '../../../useCases/noteRepeatState';
 import { stopSequencer } from '../../../useCases/stopSequencer';
 import { ToasterPanel } from '../ToasterPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const engine = vi.hoisted(() => ({
     getAudioTime: vi.fn(() => 0),

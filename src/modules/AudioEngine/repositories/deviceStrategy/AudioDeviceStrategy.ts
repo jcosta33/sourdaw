@@ -9,6 +9,15 @@ export type OfflineAutomationSegment = {
     endFrame: number;
     startValue: number;
     endValue: number;
+    /**
+     * Set on the segment a compensated stream opens with once its delay has
+     * passed, after the hold that stands in for the delay: it restates the
+     * lane's opening value where the delayed material begins (#7610). A
+     * consumer that plays the whole stream from its first frame hears the
+     * hold carry that value already and ignores the mark; the live writer,
+     * whose loop span drops the hold on every pass after a wrap, writes it.
+     */
+    restatesSeed?: true;
 };
 
 /**
@@ -157,6 +166,12 @@ export type AudioDeviceStrategy = {
      * affected, which is why a bounce could disagree with the session.
      */
     readonly acceptsNotes: boolean;
+    /**
+     * A latent built-in device's latency in frames, answered by its own offline
+     * instance once every replayed parameter and its setup landed. Absent on
+     * every other device.
+     */
+    readonly offlineLatencySamples?: number;
     setParam(name: string, value: number): void;
     /**
      * Resolve how offline automation of `parameterId` reaches this device, or

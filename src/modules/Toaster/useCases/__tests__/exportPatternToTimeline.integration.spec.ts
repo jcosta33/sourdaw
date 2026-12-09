@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { Container } from '#/infra/di/Container';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -40,6 +41,10 @@ import { exportPatternToTimeline } from '../exportPatternToTimeline';
 import { initToasterKitPersistence } from '../initToasterKitPersistence';
 import { setMorphPosition } from '../setMorphPosition/setMorphPosition';
 import { toggleMorph } from '../setMorphPosition/toggleMorph';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const DEVICE_ID = 'toaster-bake-integration';
 

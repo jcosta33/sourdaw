@@ -33,10 +33,11 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     const engine_double = { context: audio_clock };
     return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         builtinSynthVoice: { read: () => synthVoices },
         writeNativeBuiltinParameters: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         audioEngine: engine_double,
         readAudioEngine: () => engine_double,
         applyNoteExpression: apply_note_expression,

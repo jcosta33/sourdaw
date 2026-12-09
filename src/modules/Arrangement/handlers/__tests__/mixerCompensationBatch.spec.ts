@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import {
     configureRuntimeGraphProjectRevisionValidator,
@@ -31,6 +32,10 @@ import { ArrangementEventBus, setArrangementEventBus } from '../../useCases/arra
 import { getArrangementHandlers } from '../../useCases/getArrangementHandlers';
 import { runtimeGraphTopology } from '../../useCases/runtimeGraphTopology';
 import { soloTrackExclusive } from '../../useCases/toggleTrackState/soloTrackExclusive';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const notifyUserMock = vi.hoisted(() => vi.fn());
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: notifyUserMock }));

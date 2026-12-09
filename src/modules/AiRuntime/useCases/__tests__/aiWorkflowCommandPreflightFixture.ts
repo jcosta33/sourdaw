@@ -101,7 +101,6 @@ export function resetAiWorkflowCommandPreflightFixture(): void {
     fillAudioEngineToken();
     resetAiWorkflowCommandCheckpointRuntime();
     fixtureProjectId = undefined;
-    agentProjectInspectionPort.setProvider(null);
     configureRuntimeGraphProjectRevisionValidator(null);
     configureRuntimeGraphTopologyValidator(null);
 }

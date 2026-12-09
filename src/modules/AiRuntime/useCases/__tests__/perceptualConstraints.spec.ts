@@ -514,6 +514,20 @@ describe('excluded dimensions', () => {
             reason: 'command 1 (setDeviceParameter rev-lowcut) edits the low end of “Verb Bus”',
         },
         {
+            label: 'a stereo widener steep mono-bass write under the low-end constraint',
+            prompt: "Open up the Verb Bus but don't touch the low end",
+            action: {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'bus-widener',
+                    paramId: 'width-mono-bass-steep',
+                    value: 0,
+                    expectedTrackId: 'verb-bus',
+                },
+            },
+            reason: 'command 1 (setDeviceParameter width-mono-bass-steep) edits the low end of “Verb Bus”',
+        },
+        {
             label: 'removing the low-end EQ',
             prompt: "Simplify the Bass chain but don't touch the low end",
             action: { type: 'removeDevice', payload: { deviceId: 'bass-eq' } },
@@ -4524,6 +4538,23 @@ describe('the card a constraint criterion is shown on', () => {
         ]);
     });
 
+    it('lists one master loudness criterion when mix and master clauses state the same bound', () => {
+        const prompt = "Lower the trim but don't make it louder and don't make the master louder";
+        expect(compilePerceptualConstraints(prompt, getProjectContext())).toEqual({
+            constraints: [measured('loudness-not-raised-v1', "don't make it louder", MIX)],
+            unsupported: [],
+        });
+        const recordedConstraints: PerceptualConstraintReading = {
+            constraints: [measured('loudness-not-raised-v1', "don't make the master louder", onTracks('master'))],
+            unsupported: [],
+        };
+        expect(criterionTexts(prompt, { recordedConstraints })).toEqual([
+            expect.stringMatching(
+                /^Constraint “don't make the master louder”: integrated loudness on “Master output”, beats 0–4, must not rise by more than 0\.5 LUFS\. /u
+            ),
+        ]);
+    });
+
     it.each([
         [
             'Lower the trim and keep the stereo width',
@@ -4574,6 +4605,19 @@ describe('the card a constraint criterion is shown on', () => {
     it('quotes a clause nothing measures and says so, with no empty subject', () => {
         expect(criterionTexts('Lower the Vocal Trim and keep it warm')).toEqual([
             'Constraint “keep it warm”: nothing the application measures shows that it holds, so this batch cannot be approved as verified.',
+        ]);
+    });
+
+    it('keeps distinct unsupported clauses from a recorded reading and the refinement', () => {
+        const recorded = compilePerceptualConstraints('Lower the Vocal Trim and keep it warm', getProjectContext());
+        expect(recorded.unsupported).toEqual([expect.objectContaining({ clause: 'keep it warm' })]);
+        expect(
+            criterionTexts('Lower the Vocal Trim and keep it punchy', {
+                recordedConstraints: recorded,
+            })
+        ).toEqual([
+            'Constraint “keep it warm”: nothing the application measures shows that it holds, so this batch cannot be approved as verified.',
+            'Constraint “keep it punchy”: nothing the application measures shows that it holds, so this batch cannot be approved as verified.',
         ]);
     });
 });

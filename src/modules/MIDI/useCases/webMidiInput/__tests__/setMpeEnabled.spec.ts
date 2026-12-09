@@ -28,7 +28,9 @@ const engine_double = vi.hoisted(() => ({
     context: { currentTime: 2, sampleRate: 48_000, baseLatency: 0, outputLatency: 0 },
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    resolveStoredControllerHosting: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>())
+        .resolveStoredControllerHosting,
     builtinSynthVoice: { read: vi.fn() },
     audioEngine: engine_double,
     readAudioEngine: () => engine_double,
@@ -37,7 +39,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     isDeviceCarriedByNativeSession: () => false,
     sendNativeLiveMidiControl: async () => true,
     sendNativeLiveMidiNote: async () => true,
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
 }));
 
 const { setMpeEnabled } = await import('../setMpeEnabled');

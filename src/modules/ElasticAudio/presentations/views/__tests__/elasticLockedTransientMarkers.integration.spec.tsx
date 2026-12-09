@@ -14,6 +14,7 @@ import {
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { NativePreparationWorker, settleNativePreparationWorkers } from '#/helpers/__tests__/nativePreparationWorker';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -30,7 +31,7 @@ import {
     trackStore,
     warpStateStore,
 } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers, updateWarpMarkerBeat } from '#/modules/Arrangement/useCases';
+import { commitWarpMarkerBeatDrag, createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
@@ -83,6 +84,10 @@ import { setElasticRootIdentityProvider } from '../../../useCases/elasticAudio/s
 import { setElasticSensitivity } from '../../../useCases/elasticAudio/setElasticSensitivity';
 import { toggleMarkerLock } from '../../../useCases/elasticAudio/toggleMarkerLock';
 import { ElasticEditorPanel } from '../ElasticEditorPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const worker = vi.hoisted(() =>
     vi.fn<(input: TransientOnsetWorkerRequest & { signal?: AbortSignal }) => Promise<TransientOnsetWorkerResult>>()
@@ -1562,13 +1567,12 @@ describe('locked transient markers through the real Elastic editor', () => {
             if (!first) {
                 throw new Error('The deterministic burst must produce its real automatic marker');
             }
-            updateWarpMarkerBeat({
+            await commitWarpMarkerBeatDrag({
                 clipId: CLIP_ID,
                 markerId: first.id,
-                field: 'originalBeat',
-                beat: first.originalBeat + offset,
+                originalBeat: first.originalBeat + offset,
+                warpedBeat: 1.1,
             });
-            updateWarpMarkerBeat({ clipId: CLIP_ID, markerId: first.id, field: 'warpedBeat', beat: 1.1 });
             toggleMarkerLock(CLIP_ID, first.id);
             const retained = structuredClone(getWarpState(CLIP_ID).markers[0]);
             expect(retained).toEqual({
@@ -1618,7 +1622,14 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(undoHistoryStore.value?.past).toHaveLength(0);
         addManualMarker(CLIP_ID, 1.5);
         toggleMarkerLock(CLIP_ID, lockedMarker.id);
-        updateWarpMarkerBeat({ clipId: CLIP_ID, markerId: lockedMarker.id, field: 'warpedBeat', beat: 1.3 });
+        // A direct write on purpose: an action would queue behind the Detect that is holding its frame.
+        const lockedState = getWarpState(CLIP_ID);
+        setWarpState(CLIP_ID, {
+            ...lockedState,
+            markers: lockedState.markers.map((marker) =>
+                marker.id === lockedMarker.id ? { ...marker, warpedBeat: 1.3 } : marker
+            ),
+        });
         toggleMarkerLock(CLIP_ID, lockedMarker.id);
         flushAutomergeStorageWrites();
         const before = structuredClone(rawWarpState());

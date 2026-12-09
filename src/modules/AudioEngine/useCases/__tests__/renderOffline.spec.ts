@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
-import { defaultSoloModeState, soloModeStore } from '#/modules/Arrangement/stores';
+import { defaultSoloModeState, soloModeStore, type Device } from '#/modules/Arrangement/stores';
 
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { renderOffline } from '../renderOffline';
@@ -124,6 +124,13 @@ vi.mock('../offlineRender/renderWithTimeout', () => ({
     renderWithTimeout: offlineRenderMocks.renderWithTimeout,
 }));
 
+// The rendered buffer here is a stand-in object, which no head can be cropped
+// from; the printed compensation head has its own spec
+// (`renderOfflineCompensationHead.spec.ts`).
+vi.mock('../offlineRender/webCompensationHeadFrames', () => ({
+    webCompensationHeadFrames: () => 0,
+}));
+
 vi.mock('../offlineRender/scheduleTrackClips', () => ({
     scheduleTrackClips: offlineRenderMocks.scheduleTrackClips,
 }));
@@ -157,6 +164,7 @@ describe('renderOffline', () => {
                         muted: false,
                         freezeState: { status: 'unfrozen' },
                         clips: [],
+                        sends: [],
                         devices: [{ id: 'd1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
                     },
                 ],
@@ -1161,9 +1169,15 @@ describe('renderOffline residual branches', () => {
                         freezeState: { status: 'unfrozen' },
                         clips: [],
                         devices: [
-                            { id: 'bypassed-dev', type: 'builtin-sidechain-compressor', bypassed: true },
-                            { id: 'eq-dev', type: 'builtin-eq', bypassed: false },
-                        ],
+                            {
+                                id: 'bypassed-dev',
+                                name: 'Sidechain Compressor',
+                                type: 'builtin-sidechain-compressor',
+                                bypassed: true,
+                                parameterValues: {},
+                            },
+                            { id: 'eq-dev', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+                        ] satisfies Device[],
                         sends: [],
                     },
                 ],

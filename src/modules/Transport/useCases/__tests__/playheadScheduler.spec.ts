@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { scheduleAdjustmentLayers, stopAllScheduled } from '#/modules/AudioEngine/useCases';
 import {
     applyModulationToEngine,
@@ -288,6 +289,7 @@ vi.mock('../scheduling/applyAutomation/applyAutomation', () => ({
 vi.mock('#/modules/Automation/useCases', () => ({
     startAutomationRecording: vi.fn(),
     stopAutomationRecording: vi.fn(),
+    clearAppliedModulationValues: vi.fn(),
     applyModulation: vi.fn(),
     applyModulationToEngine: vi.fn(),
 }));
@@ -300,6 +302,7 @@ vi.mock('../scheduling/scheduleMidiNotes', () => ({
 const OriginalWorker = globalThis.Worker;
 let schedulerTickSequence = 0;
 beforeEach(() => {
+    fillTransportRegisteredPorts();
     harness.clock = 0;
     activeRecordingRefState.current = [];
     harness.workers = [];
@@ -626,7 +629,7 @@ describe('playhead scheduler tick', () => {
         harness.clock = 0.05;
         await fireTick();
 
-        expect(vi.mocked(applyModulationToEngine).mock.calls.at(-1)?.[3]).toBe(deviceReadBeatByTrack);
+        expect(vi.mocked(applyModulationToEngine).mock.calls.at(-1)?.[3]?.deviceReadBeats).toBe(deviceReadBeatByTrack);
     });
 
     it('advances a semantic discontinuity epoch on a real scheduler loop wrap', async () => {

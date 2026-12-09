@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import {
     configureAutomergeStoragePort,
@@ -256,6 +257,7 @@ describe('semantic project queries', () => {
 
     beforeEach(async () => {
         fillAudioEngineToken();
+        fillActionDispatchRegisteredPorts();
         // jsdom ships no Web Locks API, and the durable reset the project
         // bootstrap performs sequences on it.
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });

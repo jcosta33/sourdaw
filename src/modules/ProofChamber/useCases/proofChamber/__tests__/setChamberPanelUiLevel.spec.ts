@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
@@ -135,6 +136,7 @@ async function requestDuringSnapshotEdit(
 describe('setChamberPanelUiLevel project path', () => {
     beforeEach(() => {
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Dutch Oven disclosure integration');
         removeCrdtDoc('root');

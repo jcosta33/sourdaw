@@ -98,6 +98,7 @@ vi.mock('../../../repositories/cloudLlm/getCloudProviderInfo', () => ({
 vi.mock('../../../repositories/webLlm/getActiveModelId', () => ({ getActiveModelId: mocks.getActiveModelId }));
 
 vi.mock('../../../stores/chatStore', () => ({
+    chatStore: { value: { messages: [] } },
     appendChatMessage: mocks.appendChatMessage,
     removeChatMessage: mocks.removeChatMessage,
     setActiveAborter: mocks.setActiveAborter,

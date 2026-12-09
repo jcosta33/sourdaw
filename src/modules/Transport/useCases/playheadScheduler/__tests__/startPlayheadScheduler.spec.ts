@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
@@ -624,6 +625,7 @@ async function runSchedulerTick(worker: SchedulerWorkerHarness): Promise<void> {
 describe('startPlayheadScheduler', () => {
     beforeEach(() => {
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        fillActionDispatchRegisteredPorts();
         // Clear the relative-path mocks (resolved to shared spies) and reset
         // every holder spy individually — vi.clearAllMocks() does not reach the
         // holder-held fns behind the forwarder wrappers.

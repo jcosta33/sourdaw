@@ -27,6 +27,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { getLatencyReport } from '../getLatencyReport';
+import { DYNAMICS_COMPRESSOR_LOOKAHEAD_MS } from '../helpers';
 
 type MutableTrackStore = { value: { tracks: unknown[] } | null };
 const mockTrackStore = trackStore as unknown as MutableTrackStore;
@@ -43,8 +44,8 @@ function makeTrack(id: string, devices: Array<{ id: string; type: string }> = []
     };
 }
 
-// 128 / 48000 * 1000 — sidechain-compressor device latency at the mocked rate.
-const SIDECHAIN_COMP_MS = (128 / 48000) * 1000;
+// The built-in compressor's documented lookahead, a real nonzero device latency.
+const COMPRESSOR_MS = DYNAMICS_COMPRESSOR_LOOKAHEAD_MS;
 
 describe('getLatencyReport', () => {
     beforeEach(() => {
@@ -64,16 +65,16 @@ describe('getLatencyReport', () => {
         ctx.baseLatency = 0.01; // 10 ms
         ctx.outputLatency = 0.005; // 5 ms
         mockTrackStore.value = {
-            tracks: [makeTrack('t1', [{ id: 'sc', type: 'builtin-sidechain-compressor' }]), makeTrack('t2')],
+            tracks: [makeTrack('t1', [{ id: 'comp', type: 'builtin-compressor' }]), makeTrack('t2')],
         };
 
         const report = getLatencyReport();
 
         expect(report.tracks).toHaveLength(2);
         expect(report.tracks[0]).toMatchObject({ trackId: 't1' });
-        expect(report.tracks[0]!.totalLatencyMs).toBeCloseTo(SIDECHAIN_COMP_MS, 6);
+        expect(report.tracks[0]!.totalLatencyMs).toBeCloseTo(COMPRESSOR_MS, 6);
         expect(report.tracks[1]!.totalLatencyMs).toBe(0);
-        expect(report.maxLatencyMs).toBeCloseTo(SIDECHAIN_COMP_MS, 6);
+        expect(report.maxLatencyMs).toBeCloseTo(COMPRESSOR_MS, 6);
         expect(report.contextBaseLatencyMs).toBeCloseTo(10, 6);
         // outputLatency is present on this context → reported in ms.
         expect(report.contextOutputLatencyMs).toBeCloseTo(5, 6);

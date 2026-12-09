@@ -1,4 +1,3 @@
-import { logger } from '#/infra/logger/appLogger';
 import {
     deriveEffectiveAudibility,
     deriveVcaMultiplier,
@@ -15,6 +14,7 @@ import { type NativeGraphTransport } from '../../repositories/nativeGraph/native
 import { type nativeTimelineMaterialLeases } from '../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { effectiveMasterGain } from '../engineAccess/masterGainState';
 
+import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
 import {
@@ -87,22 +87,6 @@ function readSessionTopology(): Readonly<{
         attachedInstanceIds: readAttachedEngineInstanceIds(),
         inputMonitoredTrackIds: new Set(stripTracks.filter(receivesLiveInput).map((track) => track.id)),
     };
-}
-
-/**
- * Say out loud what the programme could not carry.
- *
- * The producer drops such material so that one clip cannot refuse the whole
- * batch, but a drop nobody states is a track that plays a bar short with no
- * account of why.
- */
-function logProgrammeExclusions(programme: LiveGraphProgramme): void {
-    for (const exclusion of programme.exclusions) {
-        logger.warn(
-            `[AudioEngine] live programme excluded ${exclusion.subjectId} on strip ` +
-                `${exclusion.stripId}: ${exclusion.reason}`
-        );
-    }
 }
 
 /**
@@ -202,7 +186,7 @@ export function prepareNativeSessionStart(
     const monitor = input.session.monitor ?? input.defaultMonitor;
     const programme = readSessionProgramme({ ...topology, sampleRate: input.session.sampleRate });
     // Here, because this is where the programme is applied.
-    logProgrammeExclusions(programme);
+    logProgrammeExclusions(programme.exclusions);
     // Material before the batch that names it, always: the native side
     // refuses a `schedule-clip` whose sample the pool does not hold, and it
     // refuses the whole batch with it. That ordering lives in

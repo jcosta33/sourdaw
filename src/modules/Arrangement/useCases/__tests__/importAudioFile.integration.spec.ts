@@ -2,6 +2,8 @@ import { change, clone, merge, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -46,6 +48,11 @@ import { ArrangementEventBus, setArrangementEventBus } from '../arrangementEvent
 import { collaborationAssetTransfer } from '../collaborationAssetTransfer';
 import { getArrangementHandlers } from '../getArrangementHandlers';
 import { importAudioFile } from '../importAudioFile';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 const mocks = vi.hoisted(() => ({
     decodeAudioFile: vi.fn(),

@@ -37,6 +37,7 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { macroStore } from '../../stores/macroStore';
 import { undoStore } from '../../stores/undoStore';
@@ -47,6 +48,10 @@ import { executeAppActionBatch } from '../executeAppActionBatch';
 import { redo } from '../redo';
 import { resetActionReplayAuthority } from '../resetActionReplayAuthority';
 import { undo } from '../undo';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const engineMocks = vi.hoisted(() => ({
     engineRemoveSend: vi.fn(),
