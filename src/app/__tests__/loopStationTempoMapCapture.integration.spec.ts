@@ -168,7 +168,32 @@ describe('tempo map admission during Loop Station capture', () => {
         const past = structuredClone(undoHistoryStore.value?.past);
         setSlotState('recording');
         vi.mocked(notifyUser).mockClear();
+        const entry = undoHistoryStore.value?.past.at(-1);
+        if (entry?.kind !== 'action' || entry.inverseAction?.type !== 'restoreTempoMapEdit') {
+            throw new Error('Expected a tempo map inverse');
+        }
+        const inverse = entry.inverseAction;
+        const handler = getHandlerMap().restoreTempoMapEdit;
+        if (handler?.previewExecution !== 'isolated-project') {
+            throw new Error('Expected isolated replay handler');
+        }
+        flushAutomergeStorageWrites();
+        const workspace = createCommandPreviewWorkspace(captureProjectRevision());
+        try {
+            workspace.scope(() => {
+                const result = handler.execute(inverse, {
+                    actions: [inverse],
+                    actionIndex: 0,
+                    executionMode: 'isolated-preview',
+                });
+                expect(result).toMatchObject({ status: 'conflict', blocked: true });
+            });
+            expect(notifyUser).not.toHaveBeenCalled();
+        } finally {
+            workspace.release();
+        }
         await undo();
+        expect(notifyUser).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledWith('Stop Loop Station capture before changing tempo.', 'warning');
         expect(tempoMapStore.value).toEqual(written);
         expect(undoHistoryStore.value?.past).toEqual(past);
@@ -179,6 +204,7 @@ describe('tempo map admission during Loop Station capture', () => {
         setSlotState('overdubbing');
         vi.mocked(notifyUser).mockClear();
         await redo();
+        expect(notifyUser).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledWith('Stop Loop Station capture before changing tempo.', 'warning');
         expect(tempoMapStore.value).toEqual(undone);
         expect(undoHistoryStore.value?.future).toEqual(future);
