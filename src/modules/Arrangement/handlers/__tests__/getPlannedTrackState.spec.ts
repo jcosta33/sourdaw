@@ -129,6 +129,36 @@ describe('getPlannedTrackState', () => {
         expect(planned?.devices[1]?.externalInstanceId).toBeUndefined();
     });
 
+    it('plans a duplicate with its source MIDI FX chain under fresh ids, independent of the source', () => {
+        const base = createTrack({ id: 'source', name: 'Source', kind: 'midi', gain: 0.5 });
+        const midiFx = [
+            {
+                id: 'fx-arp',
+                name: 'Arpeggiator',
+                type: 'arp' as const,
+                bypassed: false,
+                parameterValues: { rate: 0.25 },
+            },
+            {
+                id: 'fx-vel',
+                name: 'Velocity',
+                type: 'velocity' as const,
+                bypassed: true,
+                parameterValues: { scale: 0.5 },
+            },
+        ];
+        trackStore.set({ ...defaultTrackState, tracks: [{ ...base, midiFx }] });
+
+        const planned = plan(
+            [{ type: 'duplicateTrack', payload: { trackId: 'source', targetTrackId: 'copy' } }],
+            'copy'
+        );
+
+        expect(planned?.midiFx.map(({ id: _id, ...fx }) => fx)).toEqual(midiFx.map(({ id: _id, ...fx }) => fx));
+        expect(planned?.midiFx.map((fx) => fx.id)).toEqual(['planned-dup-midifx-copy-0', 'planned-dup-midifx-copy-1']);
+        expect(planned?.midiFx[0]?.parameterValues).not.toBe(midiFx[0]?.parameterValues);
+    });
+
     it('plans no copy of a source that does not exist', () => {
         expect(
             plan([{ type: 'duplicateTrack', payload: { trackId: 'nope', targetTrackId: 'copy' } }], 'copy')
