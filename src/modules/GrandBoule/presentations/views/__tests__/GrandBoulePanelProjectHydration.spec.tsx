@@ -240,7 +240,7 @@ const PRESET_NAMES = ['Warm Crumb', 'Bright Crust', 'Classic Miche'] as const;
 type PresetName = (typeof PRESET_NAMES)[number];
 
 function presetButton(preset: PresetName): HTMLElement {
-    return screen.getByRole('button', { name: preset, exact: true });
+    return screen.getByRole('button', { name: preset });
 }
 
 function readPresetShelf() {
