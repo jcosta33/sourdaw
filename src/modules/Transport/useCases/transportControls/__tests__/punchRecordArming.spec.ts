@@ -152,12 +152,10 @@ describe('pressing Record with punch enabled', () => {
         toggleRecording();
         await vi.waitFor(() => expect(mocks.transport.value?.isRecording).toBe(true));
 
-        expect(mocks.startAudioRecording).toHaveBeenCalledWith(
-            'track-audio',
-            expect.any(Function),
-            'dev-3773',
-            expect.any(Function)
-        );
+        expect(mocks.startAudioRecording).toHaveBeenCalledWith('track-audio', expect.any(Function), 'dev-3773', {
+            observe: expect.any(Function),
+            hasBrowserStopClock: expect.any(Function),
+        });
     });
 
     beforeEach(() => {

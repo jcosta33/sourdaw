@@ -545,10 +545,16 @@ async function beginActualRecording(
                 });
             },
             track.inputId,
-            (readStart) => {
-                if (recordingLifecycle.ownsPendingRecordingStart(startToken)) {
-                    captureClock.setReader(readStart);
-                }
+            {
+                observe: (readStart) => {
+                    if (recordingLifecycle.ownsPendingRecordingStart(startToken)) {
+                        captureClock.setReader(readStart);
+                    }
+                },
+                hasBrowserStopClock: () =>
+                    stillOwnsCaptureRoot() &&
+                    !captureClock.nativeOwned &&
+                    captureClocks.nativeClock.read(ctx).carrier === 'browser',
             }
         );
     });

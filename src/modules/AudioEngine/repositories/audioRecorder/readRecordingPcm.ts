@@ -37,7 +37,7 @@ async function readBacking(
     context: AudioContext,
     ownsSession: () => boolean
 ): Promise<AudioBuffer | null> {
-    if (!Number.isSafeInteger(prefixFrames) || prefixFrames <= 0 || prefixFrames > frameCount) {
+    if (!Number.isSafeInteger(prefixFrames) || prefixFrames < 0 || prefixFrames > frameCount) {
         throw new Error('Requested PCM is outside the finalized recording');
     }
     const root = await navigator.storage.getDirectory();
@@ -57,6 +57,9 @@ async function readBacking(
         throw new Error('Finalized recording backing has an unexpected byte length');
     }
 
+    if (prefixFrames === 0) {
+        return null;
+    }
     const buffer = context.createBuffer(channelCount, prefixFrames, sampleRate);
     const windowFrames = STOP_PCM_READ_BYTES / frameBytes;
     for (let frame = 0; frame < prefixFrames; frame += windowFrames) {

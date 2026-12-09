@@ -64,10 +64,11 @@ const mocks = vi.hoisted(() => {
             onRoll?.(audioClock.currentTime, 4);
             return Promise.resolve();
         }),
-        startAudioRecording: vi.fn<StartAudioRecordingFn>((_trackId, terminal, _inputId, onCaptureClock) => {
+        startAudioRecording: vi.fn<StartAudioRecordingFn>((_trackId, terminal, _inputId, captureClock) => {
             capturedAudioTerminal = terminal;
             const sampleZeroContextSeconds = audioClock.currentTime;
-            onCaptureClock?.(() => ({
+            const observe = typeof captureClock === 'function' ? captureClock : captureClock?.observe;
+            observe?.(() => ({
                 status: 'captured',
                 contextSeconds: sampleZeroContextSeconds,
                 capturedThroughContextSeconds: audioClock.currentTime,

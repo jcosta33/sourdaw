@@ -1,3 +1,4 @@
+import { getAudioContext } from '#/modules/AudioEngine/useCases';
 import { captureEventPositionAt } from '#/modules/MIDI/useCases';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
@@ -6,7 +7,8 @@ import { schedulerSession } from '../playheadScheduler/schedulerSession';
 
 import { captureRecordingEnd } from './captureRecordingEnd';
 
-export type ManualRecordingEnd = ReturnType<typeof captureManualRecordingEnd>;
+export type ManualRecordingGesture = ReturnType<typeof captureManualRecordingEnd>;
+export type ManualRecordingEnd = NonNullable<ManualRecordingGesture>['ending'] | undefined;
 
 /** The punch-out the scheduler has yet to fire, read from the state its own punch-out check reads. */
 function readPendingPunchOutBeat(): number | null {
@@ -23,8 +25,12 @@ function readPendingPunchOutBeat(): number | null {
  * parks, so the pending punch-out is read with the receipt, not after it.
  */
 export function captureManualRecordingEnd() {
+    if (!getTransportState()) {
+        return undefined;
+    }
+    const context = getAudioContext();
+    const now = captureRecordingEnd(undefined, context);
     const bound = schedulerSession.automaticPunch?.read();
-    const now = captureRecordingEnd();
     let ending = now;
     if (now && bound && bound.status !== 'retired' && bound.status !== 'pending') {
         const position = captureEventPositionAt({ audioTime: now.contextSeconds });
@@ -38,5 +44,11 @@ export function captureManualRecordingEnd() {
             ending = captureRecordingEnd(bound.ending);
         }
     }
-    return ending && { ...ending, punchOutBeat: readPendingPunchOutBeat() };
+    return (
+        now &&
+        ending && {
+            ending: { ...ending, punchOutBeat: readPendingPunchOutBeat() },
+            audioStop: { context, contextSeconds: now.contextSeconds },
+        }
+    );
 }

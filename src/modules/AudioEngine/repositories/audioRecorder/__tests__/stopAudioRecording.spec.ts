@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vite
 
 import { logger } from '#/infra/logger/appLogger';
 
+import {
+    RECORDING_RING_CONTROL_INTS,
+    storeRecordingSampleCount,
+    storeRecordingSampleZeroContextFrame,
+} from '../../../models/RecordingRingProtocol';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { audioEngine } from '../../createWebAudioEngine';
 import { cleanupNodesForRecordingSession } from '../cleanupNodesForRecordingSession';
@@ -186,12 +191,14 @@ describe('stopAudioRecording', () => {
 
     async function startAndArm(
         trackId: string,
-        onTerminal: Parameters<typeof startAudioRecording>[1] = vi.fn()
+        onTerminal: Parameters<typeof startAudioRecording>[1] = vi.fn(),
+        hasBrowserStopClock?: () => boolean
     ): Promise<{
         worker: FakeWorker;
         worklet: FakeAudioWorkletNode;
     }> {
-        await expect(startAudioRecording(trackId, onTerminal)).resolves.toBe(true);
+        const captureClock = hasBrowserStopClock ? { hasBrowserStopClock } : undefined;
+        await expect(startAudioRecording(trackId, onTerminal, undefined, captureClock)).resolves.toBe(true);
         await Promise.resolve();
         await Promise.resolve();
         const worker = FakeWorker.last;
@@ -202,6 +209,40 @@ describe('stopAudioRecording', () => {
         worker.emit({ type: 'ready' });
         return { worker, worklet };
     }
+
+    it.each([
+        { mismatch: 'request frame', producer: { prefixEndFrame: 25 }, workerZero: 23 },
+        { mismatch: 'missing gap history', producer: { prefixFrameCount: null }, workerZero: 23 },
+        { mismatch: 'impossible prefix length', producer: { prefixFrameCount: 2 }, workerZero: 23 },
+        { mismatch: 'producer sample zero', producer: { sampleZeroContextFrame: 22 }, workerZero: 23 },
+        { mismatch: 'worker sample zero', producer: {}, workerZero: 22 },
+    ])('refuses a manual Stop receipt with $mismatch', async ({ producer, workerZero }) => {
+        const onTerminal = vi.fn();
+        const { worker, worklet } = await startAndArm('manual-stop', onTerminal, () => true);
+        const init = worklet.port.postMessage.mock.calls[0]?.[0] as { sab: SharedArrayBuffer };
+        const control = new Int32Array(init.sab, 0, RECORDING_RING_CONTROL_INTS);
+        storeRecordingSampleZeroContextFrame(control, 23);
+        storeRecordingSampleCount(control, 2);
+        const stopped = stopAudioRecording({ context: audioEngine.context, contextSeconds: 24 / 48000 });
+        expect(worklet.port.postMessage).toHaveBeenLastCalledWith({ type: 'stop', prefixEndFrame: 24 });
+        worklet.emit({
+            type: 'stopped',
+            prefixEndFrame: 24,
+            publishedSampleCount: 2,
+            prefixFrameCount: 1,
+            sampleZeroContextFrame: 23,
+            ...producer,
+        });
+        if (workerZero !== 23) {
+            expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'stop', expectedFinalSampleCount: 2 });
+            worker.emit(finalized(2, workerZero));
+        } else {
+            expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'start' });
+        }
+        await stopped;
+        expect(onTerminal).toHaveBeenCalledExactlyOnceWith({ kind: 'failed', reason: 'invalid-capture-metadata' });
+        expect(audioEngine.context.createBuffer).not.toHaveBeenCalled();
+    });
 
     it('rejects without a terminal callback when setup fails after session registration', async () => {
         class InitFailWorker extends FakeWorker {

@@ -1,12 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { activeRecordingRef, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     getArrangementHandlers,
@@ -20,16 +24,22 @@ import {
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
+    stampSessionUndoWitness,
     undo,
 } from '#/modules/Command/useCases';
 import {
     captureProjectRootIdentity,
     createCrdtDoc,
     getCrdtDoc,
+    loadCrdtProject,
+    persistCrdtProject,
+    projectCrdtToStores,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
+    sessionUndoWitnessStampPort,
 } from '#/modules/CrdtDocument/useCases';
+import { defaultMidiStoreState } from '#/modules/MIDI/stores';
 import {
     playheadClockRef,
     playheadPositionRef,
@@ -41,6 +51,8 @@ import {
     defaultTransportState,
     getTransportHandlers,
     getSchedulerTimingDiagnostics,
+    projectPpqEndpoints,
+    resolveTempoAtBeat,
     seekPlayhead,
     setPlayback,
     stopPlayback,
@@ -53,11 +65,12 @@ import {
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
 } from '../../../models/RecordingRingProtocol';
-import { audioBufferCache } from '../../../stores/audioBufferCache';
+import { audioBufferCache, clearRuntimeAudioBufferCache } from '../../../stores/audioBufferCache';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
 import { nativeLiveGraphSession } from '../../../useCases/livePlayback/nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from '../../../useCases/livePlayback/nativeRecordingCaptureClock';
+import { scheduleTrackClips } from '../../../useCases/offlineRender/scheduleTrackClips';
 import { startAudioRecording } from '../recording';
 import { activeSessions } from '../recordingSession';
 import { stopAudioRecording } from '../stopAudioRecording';
@@ -71,6 +84,13 @@ registerDeviceEnginePorts();
 type Processor = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: (message: unknown) => void };
     process(inputs: Float32Array[][]): boolean;
+};
+type FinalizedRecordingWorkerMessage = {
+    type: 'finalized';
+    channelCount: 1;
+    frameCount: number;
+    sampleZeroContextFrame: number | null;
+    sampleRate: number;
 };
 type MockMediaStream = { getTracks: () => { stop: () => void }[] };
 type MockGetUserMedia = (constraints: MediaStreamConstraints) => Promise<MockMediaStream>;
@@ -204,11 +224,13 @@ vi.mock('#/modules/Automation/useCases', async (original) => ({
 
 const TRACK_ID = 'delayed-processor';
 let processor: Processor;
+let deferWorkletStop: ((deliver: () => void) => void) | undefined;
 let processorConstructor: (new () => Processor) | undefined;
 let worker: {
     onmessage: ((event: { data: unknown }) => void) | null;
     sab: SharedArrayBuffer | null;
     messages: string[];
+    finalized: FinalizedRecordingWorkerMessage | null;
 };
 const pendingAnimationFrames = new Map<number, FrameRequestCallback>();
 let nextAnimationFrame = 0;
@@ -249,8 +271,115 @@ async function schedulerTick(seconds: number): Promise<void> {
     await vi.waitFor(() => expect(getSchedulerTimingDiagnostics().ticksSettled).toBe(settled + 1), { interval: 1 });
 }
 
+type Clip = Project['tracks']['tracks'][number]['clips'][number];
+
+async function expectReopenedOfflineRecording(clip: Clip, validPcm: Float32Array): Promise<void> {
+    const bufferId = clip.audioBufferId!;
+    // Use the production main-thread serialization fallback in this fixture.
+    vi.stubGlobal('Worker', undefined);
+    fillCrdtDocumentRegisteredPorts();
+    sessionUndoWitnessStampPort.setProvider(stampSessionUndoWitness);
+    const durability = await audioBufferCache.ensureDurable([bufferId]);
+    if (durability.status !== 'durable') {
+        throw new Error(`The recording PCM did not persist (${durability.status})`);
+    }
+    try {
+        flushAutomergeStorageWrites();
+        await persistCrdtProject();
+    } finally {
+        durability.release();
+    }
+
+    await stopPlayback();
+    clearRuntimeAudioBufferCache();
+    removeCrdtDoc('root');
+    expect(audioBufferCache.get(bufferId)).toBeUndefined();
+    expect(getCrdtDoc('root')).toBeUndefined();
+    expect(await loadCrdtProject()).toBe(true);
+    registerProjectSlotProjections();
+    projectCrdtToStores({ resetProjections: true });
+    const track = trackStore.value?.tracks.find(({ id }) => id === TRACK_ID);
+    const reopenedClip = track?.clips[0];
+    expect(reopenedClip).toEqual(clip);
+    if (!track || !reopenedClip) {
+        throw new Error('Reopening did not restore the recorded track');
+    }
+    expect(reopenedClip.endBeat - reopenedClip.startBeat).toBeCloseTo(1, 10);
+    expect(await audioBufferCache.restoreFromIdb({ context, ids: [bufferId] })).toBe(1);
+    expect(audioBufferCache.get(bufferId)?.getChannelData(0)).toEqual(validPcm);
+
+    const carrier = new Float32Array(context.sampleRate / 2);
+    const starts: { when: number; offset: number; frames: number }[] = [];
+    const offlineCtx = {
+        sampleRate: context.sampleRate,
+        currentTime: 0,
+        createGain: context.createGain,
+        createBufferSource: () => {
+            const source = {
+                buffer: null as AudioBuffer | null,
+                connect: vi.fn(),
+                playbackRate: { value: 1 },
+                start: (when: number, offset: number, duration: number) => {
+                    const destinationFrame = Math.round(when * context.sampleRate);
+                    const sourceFrame = Math.round(offset * context.sampleRate);
+                    const frames = Math.round(duration * context.sampleRate);
+                    starts.push({ when: destinationFrame, offset: sourceFrame, frames });
+                    if (!source.buffer) {
+                        throw new Error('Offline source started without its reopened PCM');
+                    }
+                    const pcm = source.buffer.getChannelData(0);
+                    carrier.set(pcm.subarray(sourceFrame, sourceFrame + frames), destinationFrame);
+                },
+            };
+            return source;
+        },
+    } as unknown as OfflineAudioContext;
+    await scheduleTrackClips({
+        offlineCtx,
+        track,
+        midi: defaultMidiStoreState,
+        trackInputNode: offlineCtx.createGain(),
+        trackGainNode: offlineCtx.createGain(),
+        trackPanNode: {} as StereoPannerNode,
+        destination: offlineCtx.createGain(),
+        durationSeconds: carrier.length / context.sampleRate,
+        defaultTempo: 120,
+        changes: [],
+        regionStartBeat: reopenedClip.startBeat,
+        deviceEntriesByTrack: new Map([[track.id, []]]),
+        includeAutomation: false,
+        projections: {
+            projectPpqEndpoints,
+            resolveTempoAtBeat,
+            projectMidiEvents: () => [],
+            processYeastMidi: null,
+            selectMidiEventProbability: () => true,
+            projectChordPitch: ({ pitch }) => pitch,
+            evaluateAutomationValue: null,
+        },
+    });
+    expect(starts).toEqual([{ when: 0, offset: 0, frames: validPcm.length }]);
+    const expectedCarrier = new Float32Array(carrier.length);
+    expectedCarrier.set(validPcm);
+    expect(carrier).toEqual(expectedCarrier);
+}
+
 describe('real recorder first-frame capture placement', () => {
+    let storage: ReturnType<typeof installTransactionalIndexedDb> | undefined;
+    const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+
+    afterAll(async () => {
+        if (storage) {
+            await storage.dispose();
+            if (originalLocks) {
+                Object.defineProperty(navigator, 'locks', originalLocks);
+            } else {
+                Reflect.deleteProperty(navigator, 'locks');
+            }
+        }
+    });
     beforeEach(async () => {
+        deferWorkletStop = undefined;
         pendingAnimationFrames.clear();
         nextAnimationFrame = 0;
         vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -351,7 +480,14 @@ describe('real recorder first-frame capture placement', () => {
                 private readonly ownedProcessor = new processorConstructor!();
                 port = {
                     onmessage: null as ((event: { data: unknown }) => void) | null,
-                    postMessage: (data: unknown) => this.ownedProcessor.port.onmessage?.({ data }),
+                    postMessage: (data: { type: string }) => {
+                        const deliver = () => this.ownedProcessor.port.onmessage?.({ data });
+                        if (data.type === 'stop' && deferWorkletStop) {
+                            deferWorkletStop(deliver);
+                            return;
+                        }
+                        deliver();
+                    },
                 };
                 connect = vi.fn();
                 disconnect = vi.fn();
@@ -368,6 +504,7 @@ describe('real recorder first-frame capture placement', () => {
                 sab: SharedArrayBuffer | null = null;
                 tempFile: string | null = null;
                 messages: string[] = [];
+                finalized: FinalizedRecordingWorkerMessage | null = null;
                 generation = 0;
                 sequence = 0;
                 terminate = vi.fn();
@@ -382,7 +519,7 @@ describe('real recorder first-frame capture placement', () => {
                     if (data.type === 'init' && data.sab) {
                         this.sab = data.sab;
                         this.tempFile = data.tempFile ?? null;
-                        worker = { onmessage: this.onmessage, sab: this.sab, messages: this.messages };
+                        worker = this;
                     }
                     if (data.type === 'stop' && this.sab && this.tempFile) {
                         const captured = publication(this.sab);
@@ -390,15 +527,14 @@ describe('real recorder first-frame capture placement', () => {
                         const wav = new ArrayBuffer(44 + pcm.byteLength);
                         new Float32Array(wav, 44).set(pcm);
                         hardware.recordingBackings.set(this.tempFile, wav);
-                        this.onmessage?.({
-                            data: {
-                                type: 'finalized',
-                                channelCount: 1,
-                                frameCount: captured.sampleCount,
-                                sampleZeroContextFrame: captured.sampleZeroContextFrame,
-                                sampleRate: context.sampleRate,
-                            },
-                        });
+                        this.finalized = {
+                            type: 'finalized',
+                            channelCount: 1,
+                            frameCount: captured.sampleCount,
+                            sampleZeroContextFrame: captured.sampleZeroContextFrame,
+                            sampleRate: context.sampleRate,
+                        };
+                        this.onmessage?.({ data: this.finalized });
                     }
                 }
             }
@@ -781,6 +917,143 @@ describe('real recorder first-frame capture placement', () => {
                     expect(takes[0]!.id).not.toBe(provisionalTakeId);
                 }
             }
+        }
+    );
+
+    it.each([
+        { input: 'continuous input', missingFrames: 0, expectedRetainedFrames: 6000 },
+        { input: 'one empty input quantum', missingFrames: 128, expectedRetainedFrames: 5872 },
+    ])(
+        'keeps delayed post-Stop PCM out of a short arrangement recording with $input through reopen and export',
+        async ({ missingFrames, expectedRetainedFrames }) => {
+            if (!storage) {
+                storage = installTransactionalIndexedDb();
+                Object.defineProperty(navigator, 'locks', {
+                    configurable: true,
+                    value: createControlledLockManager().locks,
+                });
+            }
+            const sampleZero = 2400000;
+            const stopFrames = 6000;
+            const finalizedFrames = 54000;
+            const beforeStop = 0.25;
+            const afterStop = -0.5;
+            hardware.rollGate = Promise.resolve();
+            toggleRecording();
+            await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(1), { interval: 1 });
+            await vi.waitFor(() => expect(transportStore.value?.isPlaying).toBe(true), { interval: 1 });
+            expect(nativeLiveGraphSession.audibleCarrier).toBe(false);
+            const session = activeSessions.get(TRACK_ID);
+            if (!session?.tempFile) {
+                throw new Error('The arrangement recorder did not open an owned PCM backing');
+            }
+            const { tempFile } = session;
+            worker.onmessage?.({ data: { type: 'ready' } });
+            expect(worker.messages).toEqual(['init', 'start']);
+
+            let renderedFrames = 0;
+            const renderThrough = (endFrame: number): void => {
+                while (renderedFrames < endFrame) {
+                    const blockLength = Math.min(128, endFrame - renderedFrames);
+                    const frame = sampleZero + renderedFrames;
+                    vi.stubGlobal('currentFrame', frame);
+                    if (missingFrames && renderedFrames === 128) {
+                        processor.process([[]]);
+                    } else {
+                        processor.process([
+                            [
+                                Float32Array.from({ length: blockLength }, (_, index) =>
+                                    renderedFrames + index < stopFrames ? beforeStop : afterStop
+                                ),
+                            ],
+                        ]);
+                    }
+                    renderedFrames += blockLength;
+                }
+            };
+            renderThrough(5888);
+            expect(publication()).toMatchObject({
+                sampleCount: 5888 - missingFrames,
+                sampleZeroContextFrame: sampleZero,
+            });
+
+            const hold = vi.fn<(deliver: () => void) => void>();
+            deferWorkletStop = hold;
+            hardware.now = 50.125;
+            const stopped = stopPlayback();
+            try {
+                expect(transportStore.value?.isPlaying).toBe(false);
+                expect(hold).toHaveBeenCalledOnce();
+                // The Stop gesture falls inside the next render quantum.
+                renderThrough(finalizedFrames + missingFrames);
+                expect(publication()).toMatchObject({
+                    sampleCount: finalizedFrames,
+                    sampleZeroContextFrame: sampleZero,
+                });
+                expect(worker.messages).toEqual(['init', 'start']);
+                expect(worker.finalized).toBeNull();
+                expect(hardware.recordingBackings.has(tempFile)).toBe(false);
+            } finally {
+                hold.mock.calls[0]?.[0]();
+            }
+            expect(worker.messages).toEqual(['init', 'start', 'stop']);
+            expect(session.producerStopFrameCount).toBe(finalizedFrames);
+            expect(worker.finalized).toEqual({
+                type: 'finalized',
+                channelCount: 1,
+                frameCount: finalizedFrames,
+                sampleZeroContextFrame: sampleZero,
+                sampleRate: context.sampleRate,
+            });
+            const backing = hardware.recordingBackings.get(tempFile);
+            if (!backing) {
+                throw new Error('The recording worker stand-in did not finalize the processor PCM');
+            }
+            const rawPcm = new Float32Array(backing, 44);
+            expect(rawPcm.length).toBe(finalizedFrames);
+            expect(rawPcm[expectedRetainedFrames - 1]).toBe(beforeStop);
+            expect(rawPcm[expectedRetainedFrames]).toBe(afterStop);
+            const lateFramesInNaivePrefix = rawPcm
+                .subarray(0, stopFrames)
+                .filter((value) => value === afterStop).length;
+            expect(lateFramesInNaivePrefix).toBe(missingFrames);
+            expect(rawPcm.at(-1)).toBe(afterStop);
+            await stopped;
+
+            const clips = trackStore.value!.tracks[0]!.clips;
+            expect(clips).toHaveLength(1);
+            const clip = clips[0]!;
+            expect(clip.endBeat - clip.startBeat).toBeCloseTo(1, 10);
+            const retained = audioBufferCache.get(clip.audioBufferId!);
+            if (!retained) {
+                throw new Error('The committed recording did not retain a source buffer');
+            }
+
+            hardware.now = (sampleZero + finalizedFrames + missingFrames) / context.sampleRate;
+            await seekPlayhead(clip.startBeat);
+            await vi.waitFor(() => expect(transportStore.value?.playheadPosition).toBe(clip.startBeat));
+            setPlayback(true);
+            await vi.waitFor(() => expect(playheadClockRef.beat).toBe(clip.startBeat));
+            await schedulerTick(hardware.now);
+
+            const scheduledRanges = hardware.sourceStarts.map(({ sourceSeconds, durationSeconds }) => [
+                Math.round(sourceSeconds * context.sampleRate),
+                Math.round((sourceSeconds + durationSeconds) * context.sampleRate),
+            ]);
+            expect({
+                scheduledRanges,
+                retainedFrames: retained.length,
+                finalizedFrames: rawPcm.length,
+                lateFramesInNaivePrefix,
+            }).toEqual({
+                scheduledRanges: [[0, expectedRetainedFrames]],
+                retainedFrames: expectedRetainedFrames,
+                finalizedFrames,
+                lateFramesInNaivePrefix: missingFrames,
+            });
+            const validPcm = new Float32Array(expectedRetainedFrames).fill(beforeStop);
+            expect(retained.getChannelData(0)).toEqual(validPcm);
+            await expectReopenedOfflineRecording(clip, validPcm);
         }
     );
 

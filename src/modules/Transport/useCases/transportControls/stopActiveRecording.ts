@@ -6,20 +6,20 @@ import { waitForOverdubLanding } from '#/modules/MIDI/useCases';
 import { updateTransportState } from '../../repositories/transport/updateTransportState';
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 
-import { captureManualRecordingEnd, type ManualRecordingEnd } from './captureManualRecordingEnd';
+import { captureManualRecordingEnd, type ManualRecordingGesture } from './captureManualRecordingEnd';
 import { manualClosingBeat } from './manualClosingBeat';
 import { recordingLifecycle } from './recordingLifecycle';
 
 /** A failed Record start may close only its own capture; flush and clip closure can admit a successor reentrantly. */
-async function closeActiveRecording(stillOwns?: () => boolean, gestureEnding?: ManualRecordingEnd): Promise<void> {
+async function closeActiveRecording(stillOwns?: () => boolean, gesture?: ManualRecordingGesture): Promise<void> {
     if (stillOwns?.() === false) {
         return;
     }
+    const { ending, audioStop } = gesture ?? captureManualRecordingEnd() ?? {};
     recordingLifecycle.noteRecordingStop();
     recordingLifecycle.cancelPendingRecordingStart();
-    const ending = gestureEnding ?? captureManualRecordingEnd();
     recordingLifecycle.endRecording();
-    const recordingFlush = stopAudioRecording();
+    const recordingFlush = stillOwns ? stopAudioRecording() : stopAudioRecording(audioStop);
     if (stillOwns?.() === false) {
         await recordingFlush;
         return;
@@ -82,11 +82,8 @@ async function closeActiveRecording(stillOwns?: () => boolean, gestureEnding?: M
  * clock answers the stored position, which no longer pairs with the audio
  * clock read beside it.
  */
-export async function stopActiveRecording(
-    stillOwns?: () => boolean,
-    gestureEnding?: ManualRecordingEnd
-): Promise<void> {
-    const closing = closeActiveRecording(stillOwns, gestureEnding);
+export async function stopActiveRecording(stillOwns?: () => boolean, gesture?: ManualRecordingGesture): Promise<void> {
+    const closing = closeActiveRecording(stillOwns, gesture);
     recordingLifecycle.trackClosing(closing);
     try {
         await closing;

@@ -195,6 +195,57 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'stopped', publishedSampleCount: 12 });
     });
 
+    it.each([
+        { cutoff: 90, retained: 0 },
+        { cutoff: 112, retained: 4 },
+        { cutoff: 118, retained: 6 },
+        { cutoff: 130, retained: 8 },
+        { cutoff: 116.5, retained: null },
+    ])('immediately settles the mono Stop prefix at frame $cutoff', ({ cutoff, retained }) => {
+        const { sab, control } = makeSab(16);
+        send(proc, { type: 'init', sab, trackStopPrefix: true });
+        send(proc, { type: 'start' });
+        vi.stubGlobal('currentFrame', 100);
+        proc.process([[Float32Array.of(1, 2, 3, 4)]]);
+        vi.stubGlobal('currentFrame', 116);
+        proc.process([[Float32Array.of(5, 6, 7, 8)]]);
+
+        send(proc, { type: 'stop', prefixEndFrame: cutoff });
+        vi.stubGlobal('currentFrame', 132);
+        proc.process([[Float32Array.of(9, 10)]]);
+        expect(publishedCount(control)).toBe(8);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'stopped',
+            publishedSampleCount: 8,
+            prefixEndFrame: cutoff,
+            prefixFrameCount: retained,
+            sampleZeroContextFrame: 100,
+        });
+    });
+
+    it.each([
+        { cutoff: 101, retained: null },
+        { cutoff: 335, retained: 59 },
+    ])('only dates frame $cutoff if the bounded gap history covers it', ({ cutoff, retained }) => {
+        const { sab, control } = makeSab(128);
+        send(proc, { type: 'init', sab, trackStopPrefix: true });
+        send(proc, { type: 'start' });
+        for (let index = 0; index < 80; index++) {
+            vi.stubGlobal('currentFrame', 100 + index * 4);
+            proc.process([[Float32Array.of(0.25)]]);
+        }
+
+        send(proc, { type: 'stop', prefixEndFrame: cutoff });
+        expect(publishedCount(control)).toBe(80);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'stopped',
+            publishedSampleCount: 80,
+            prefixEndFrame: cutoff,
+            prefixFrameCount: retained,
+            sampleZeroContextFrame: 100,
+        });
+    });
+
     it('rejects a timed mono window if the first input arrived after its start frame', () => {
         const { sab, control } = makeSab(8);
         send(proc, { type: 'init', sab });
