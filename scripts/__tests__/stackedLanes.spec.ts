@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -210,8 +210,86 @@ describe('stack lineage admission', () => {
     });
 });
 
+type Recorder = {
+    run: <T>(name: string, operation: () => T) => T;
+    phase: (name: string) => void;
+};
+
+function timingRecorder(): Recorder {
+    const origin = process.hrtime.bigint();
+    let ordinal = 0;
+    let descriptor: 1 | 2 | undefined = 2;
+    const tryWrite = (fd: 1 | 2, message: string): boolean => {
+        try {
+            writeSync(fd, message);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    const emit = (message: string) => {
+        if (descriptor === undefined) {
+            return;
+        }
+        const record = `[stack-fixture] ${message}\n`;
+        if (tryWrite(descriptor, record)) {
+            return;
+        }
+        if (descriptor === 2) {
+            descriptor = 1;
+            if (tryWrite(1, '[stack-fixture-recorder] stderr unavailable, using stdout\n') && tryWrite(1, record)) {
+                return;
+            }
+        }
+        descriptor = undefined;
+    };
+    const offset = (time: bigint) => Number(time - origin) / 1e6;
+    return {
+        run: (name, operation) => {
+            const id = ++ordinal;
+            const start = process.hrtime.bigint();
+            emit(`${id} ${name} start ${offset(start).toFixed(3)}ms`);
+            try {
+                const result = operation();
+                const end = process.hrtime.bigint();
+                emit(
+                    `${id} ${name} return ${offset(end).toFixed(3)}ms duration ${(Number(end - start) / 1e6).toFixed(
+                        3
+                    )}ms`
+                );
+                return result;
+            } catch (error) {
+                const end = process.hrtime.bigint();
+                emit(
+                    `${id} ${name} throw ${offset(end).toFixed(3)}ms duration ${(Number(end - start) / 1e6).toFixed(
+                        3
+                    )}ms`
+                );
+                throw error;
+            }
+        },
+        phase: (name) => emit(`phase ${name} ${offset(process.hrtime.bigint()).toFixed(3)}ms`),
+    };
+}
+
 function git(root: string, ...args: string[]): string {
-    return execFileSync('git', args, {
+    return gitWithRecorder(undefined, root, ...args);
+}
+
+const gitOperationNames = new Map([
+    ['init', 'git-init'],
+    ['add', 'git-add'],
+    ['commit', 'git-commit'],
+    ['checkout', 'git-checkout'],
+    ['rev-parse', 'git-rev-parse'],
+    ['status', 'git-status'],
+    ['merge', 'git-merge'],
+    ['diff', 'git-diff'],
+    ['rm', 'git-rm'],
+]);
+
+function gitWithRecorder(recorder: Recorder | undefined, root: string, ...args: string[]): string {
+    const options = {
         cwd: root,
         encoding: 'utf8',
         env: {
@@ -223,23 +301,29 @@ function git(root: string, ...args: string[]): string {
             GIT_COMMITTER_NAME: 'Stack test',
             GIT_COMMITTER_EMAIL: 'stack@example.test',
         },
-    }).trim();
+    } as const;
+    const run = () => execFileSync('git', args, options);
+    const output = recorder ? recorder.run(gitOperationNames.get(args[0] ?? '') ?? 'git-other', run) : run();
+    return output.trim();
 }
 
-function fixture(pinned = true) {
-    const root = mkdtempSync(join(tmpdir(), 'sourdaw-stack-git-'));
+function fixture(pinned = true, recorder?: Recorder) {
+    const run = <T>(name: string, operation: () => T) => (recorder ? recorder.run(name, operation) : operation());
+    recorder?.phase('fixture-start');
+    const root = run('fixture-mkdtemp', () => mkdtempSync(join(tmpdir(), 'sourdaw-stack-git-')));
     roots.push(root);
+    const git = (root: string, ...args: string[]) => gitWithRecorder(recorder, root, ...args);
     git(root, 'init', '-b', 'main');
-    writeFileSync(join(root, 'base'), 'base\n');
+    run('write-base', () => writeFileSync(join(root, 'base'), 'base\n'));
     git(root, 'add', '.');
     git(root, 'commit', '-m', 'chore: base');
     git(root, 'checkout', '-b', 'agent/parent');
-    writeFileSync(join(root, 'parent'), 'parent\n');
+    run('write-parent', () => writeFileSync(join(root, 'parent'), 'parent\n'));
     git(root, 'add', '.');
     git(root, 'commit', '-m', 'feat: parent');
     const forkHead = git(root, 'rev-parse', 'HEAD');
     git(root, 'checkout', '-b', 'agent/child');
-    writeFileSync(join(root, 'child'), 'child\n');
+    run('write-child', () => writeFileSync(join(root, 'child'), 'child\n'));
     git(root, 'add', '.');
     git(root, 'commit', '-m', 'feat: child');
     const childHead = git(root, 'rev-parse', 'HEAD');
@@ -255,7 +339,9 @@ function fixture(pinned = true) {
         main: () => git(root, 'rev-parse', 'main'),
         parents: () => [remote],
         isAncestor: (a, d) => {
-            const result = spawnSync('git', ['merge-base', '--is-ancestor', a, d], { cwd: root });
+            const result = run('git-is-ancestor', () =>
+                spawnSync('git', ['merge-base', '--is-ancestor', a, d], { cwd: root })
+            );
             if (result.status !== 0 && result.status !== 1) {
                 throw new Error('ancestor query failed');
             }
@@ -270,8 +356,10 @@ function fixture(pinned = true) {
             saved = next;
         },
     };
+    recorder?.phase('fixture-ready');
     return {
         root,
+        git: (...args: string[]) => git(root, ...args),
         stack,
         childHead,
         port,
@@ -360,25 +448,33 @@ describe('ordinary merge stack synchronization', () => {
     });
 
     it('rejects publication and approval after manually merging only landed main without final parent history', () => {
-        const f = fixture();
-        git(f.root, 'checkout', 'agent/parent');
-        git(f.root, 'rm', 'parent');
-        writeFileSync(join(f.root, 'retained'), 'retained\n');
-        git(f.root, 'add', '.');
-        git(f.root, 'commit', '-m', 'fix: remove obsolete parent');
-        const finalParent = git(f.root, 'rev-parse', 'HEAD');
-        git(f.root, 'checkout', 'main');
-        git(f.root, 'merge', '--squash', 'agent/parent');
-        git(f.root, 'commit', '-m', 'feat: landed parent');
-        const landedParent = git(f.root, 'rev-parse', 'HEAD');
+        const recorder = timingRecorder();
+        const f = fixture(true, recorder);
+        recorder.phase('final-parent-start');
+        f.git('checkout', 'agent/parent');
+        f.git('rm', 'parent');
+        recorder.run('write-retained', () => writeFileSync(join(f.root, 'retained'), 'retained\n'));
+        f.git('add', '.');
+        f.git('commit', '-m', 'fix: remove obsolete parent');
+        const finalParent = f.git('rev-parse', 'HEAD');
+        recorder.phase('landed-main-start');
+        f.git('checkout', 'main');
+        f.git('merge', '--squash', 'agent/parent');
+        f.git('commit', '-m', 'feat: landed parent');
+        const landedParent = f.git('rev-parse', 'HEAD');
         f.setParent({ ...parent, headSha: finalParent, state: 'MERGED', mergeCommit: landedParent });
-        git(f.root, 'checkout', 'agent/child');
-        git(f.root, 'merge', '--no-ff', '--no-edit', landedParent);
+        recorder.phase('child-merge-start');
+        f.git('checkout', 'agent/child');
+        f.git('merge', '--no-ff', '--no-edit', landedParent);
         const childHead = f.port.head();
+        recorder.phase('ancestry-start');
         expect(f.port.isAncestor(landedParent, childHead)).toBe(true);
         expect(f.port.isAncestor(finalParent, childHead)).toBe(false);
+        recorder.phase('publication-refusal');
         expect(() => stackPublicationBase(f.stack, childHead, landedParent, f.port)).toThrow(/reconciliation/);
+        recorder.phase('approval-refusal');
         expect(() => assertLandedStackParent(f.stack, childHead, landedParent, f.port)).toThrow(/reconciliation/);
+        recorder.phase('case-complete');
     });
 
     it.each(['parent', 'landed', 'main'])(

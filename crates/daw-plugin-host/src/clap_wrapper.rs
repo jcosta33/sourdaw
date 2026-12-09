@@ -2969,33 +2969,36 @@ impl ClapWrapper {
         })
     }
 
-    /// Resolve a declared stereo output while holding the instance's control claim.
+    /// Resolve a declared mono or stereo output while holding the instance's control claim.
     pub(crate) fn resolve_aux_output(&self, port_id: u32) -> Option<ClapAuxOutputBinding> {
         if !self.activated || !self.audio.aux_return_allowed || self.has_pending_latency_change() {
             return None;
         }
         let identity = AudioPortIdentity::Clap(port_id);
-        let mut outputs = self
+        let (row, port) = self
             .audio
             .ports
             .iter()
-            .filter(|port| port.direction == AudioPortDirection::Output);
-        let row = outputs.position(|port| {
-            port.availability.as_ref() == Ok(&identity)
-                && port.role == Some(AudioPortRole::Auxiliary)
-                && port.connection == AudioPortConnection::Disconnected
-                && port.channels == Some(2)
-        })?;
-        if self.audio.output_buffers.get(row)?.channel_count != 2 {
+            .filter(|port| port.direction == AudioPortDirection::Output)
+            .enumerate()
+            .find(|(_, port)| {
+                port.availability.as_ref() == Ok(&identity)
+                    && port.role == Some(AudioPortRole::Auxiliary)
+                    && port.connection == AudioPortConnection::Disconnected
+                    && matches!(port.channels, Some(1 | 2))
+            })?;
+        let declared = port.channels?;
+        let width = self.audio.output_buffers.get(row)?.channel_count as usize;
+        if width != declared {
             return None;
         }
-        let channel = self.audio.output_buffers[..row]
+        let channel: usize = self.audio.output_buffers[..row]
             .iter()
             .map(|output| output.channel_count as usize)
             .sum();
         Some(ClapAuxOutputBinding {
             layout: self.audio.generation,
-            channel,
+            channels: [channel, channel + usize::from(width == 2)],
         })
     }
 
@@ -3071,7 +3074,10 @@ impl ClapWrapper {
         let binding = auxiliary.binding;
         let current = self.audio.aux_return_allowed
             && binding.layout == self.audio.generation
-            && binding.channel < self.audio.output_channel_ptrs.len().saturating_sub(1);
+            && binding
+                .channels
+                .iter()
+                .all(|channel| *channel < self.audio.output_channel_ptrs.len());
         if !current {
             *auxiliary.activation_invalidated = true;
         }
@@ -3724,7 +3730,7 @@ fn fill_detector_scratch(
 fn sum_aux_output(audio: &AudioBusLayout, auxiliary: ClapAuxOutput<'_>, frames: usize) {
     let binding = auxiliary.binding;
     for (channel, target) in [auxiliary.left, auxiliary.right].into_iter().enumerate() {
-        let offset = (binding.channel + channel) * MAX_BUFFER;
+        let offset = binding.channels[channel] * MAX_BUFFER;
         for (dst, src) in target
             .iter_mut()
             .zip(&audio.output_scratch[offset..][..frames])

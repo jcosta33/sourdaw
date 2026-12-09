@@ -39,6 +39,10 @@ shared Git publication in `trusted-script-delivery.md`.
    grouping (#5593), pin a preview whose frame-rounded render end crosses an adjustment threshold while
    the live end lands on it. Compare the grouped measurement decisions with the renderer's captured
    tempo map and frame count. A future point must never extend the rendered span.
+   Freeze staleness (#7341/#7711): route X and Y into frozen T, place one implicit-reach layer at
+   index 1, and reorder X,T,Y to Y,T,X with the identical layer row. The real observer must mark T
+   stale. An unchanged-reach reorder stays current. Removing source-track association from adjustment
+   refs must fail `initStalenessDetectionAdjustmentReach.spec.ts`.
 4. **Population and producer sweep.** When a detector, sanitizer, adapter or narrowed store rule
    asserts an invariant over a registered population or every writer of a record, enumerate every member
    and producer at head and drive each through the new clause; the population, not the incident, bounds

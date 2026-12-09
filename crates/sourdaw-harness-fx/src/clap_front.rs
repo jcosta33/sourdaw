@@ -1,4 +1,4 @@
-//! The CLAP front end: `clap_entry`, a factory with nine classes, and the
+//! The CLAP front end: `clap_entry`, a fixture factory, and the
 //! extensions the host's process-mode path reads.
 //!
 //! The second class differs only in its `clap.render` answer: it declares a
@@ -86,6 +86,9 @@ pub const CLAP_DETECTOR_PORT_ID: u32 = 47;
 pub const CLAP_ALTERNATE_DETECTOR_PORT_ID: u32 = 93;
 pub const CLAP_AUX_INSTRUMENT_PLUGIN_ID: &str = "com.sourdaw.harness-fx.aux-instrument";
 pub const CLAP_AUX_REORDERED_PLUGIN_ID: &str = "com.sourdaw.harness-fx.aux-reordered";
+pub const CLAP_MONO_AUX_PLUGIN_ID: &str = "com.sourdaw.harness-fx.mono-aux";
+pub const CLAP_MONO_AUX_LAST_PLUGIN_ID: &str = "com.sourdaw.harness-fx.mono-aux-last";
+pub const CLAP_MONO_AUX_PORT_ID: u32 = 42;
 pub const CLAP_AUX_A_PORT_ID: u32 = 12;
 pub const CLAP_AUX_B_PORT_ID: u32 = 81;
 /// The `Gain` parameter's id, in both formats.
@@ -100,6 +103,10 @@ static INSTRUMENT_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.instrument\0";
 static DETECTOR_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.detector\0";
 static AUX_INSTRUMENT_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.aux-instrument\0";
 static AUX_REORDERED_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.aux-reordered\0";
+static MONO_AUX_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.mono-aux\0";
+static MONO_AUX_LAST_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.mono-aux-last\0";
+static MONO_AUX_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Mono Aux\0";
+static MONO_AUX_LAST_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Mono Aux Last\0";
 static AUX_REORDERED_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Aux Reordered\0";
 static AUX_INSTRUMENT_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Aux Instrument\0";
 static DETECTOR_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Detector\0";
@@ -193,10 +200,23 @@ static AUX_REORDERED_DESCRIPTOR: clap_plugin_descriptor = descriptor(
     &INSTRUMENT_FEATURES,
 );
 
+static MONO_AUX_DESCRIPTOR: clap_plugin_descriptor = descriptor(
+    MONO_AUX_PLUGIN_ID,
+    MONO_AUX_PLUGIN_NAME,
+    &INSTRUMENT_FEATURES,
+);
+static MONO_AUX_LAST_DESCRIPTOR: clap_plugin_descriptor = descriptor(
+    MONO_AUX_LAST_PLUGIN_ID,
+    MONO_AUX_LAST_PLUGIN_NAME,
+    &INSTRUMENT_FEATURES,
+);
+
 #[derive(Clone, Copy)]
 enum AuxOutputOrder {
     ReturnBFirst,
     ReturnAFirst,
+    MonoFirst,
+    MonoLast,
 }
 
 impl AuxOutputOrder {
@@ -204,6 +224,8 @@ impl AuxOutputOrder {
         match self {
             Self::ReturnBFirst => &RETURN_B_FIRST_OUTPUTS,
             Self::ReturnAFirst => &RETURN_A_FIRST_OUTPUTS,
+            Self::MonoFirst => &MONO_FIRST_OUTPUTS,
+            Self::MonoLast => &MONO_LAST_OUTPUTS,
         }
     }
 }
@@ -337,7 +359,7 @@ static FACTORY: clap_plugin_factory = clap_plugin_factory {
 };
 
 unsafe extern "C" fn plugin_count(_factory: *const clap_plugin_factory) -> u32 {
-    9
+    11
 }
 
 unsafe extern "C" fn plugin_descriptor(
@@ -354,6 +376,8 @@ unsafe extern "C" fn plugin_descriptor(
         6 => &raw const DETECTOR_DESCRIPTOR,
         7 => &raw const AUX_INSTRUMENT_DESCRIPTOR,
         8 => &raw const AUX_REORDERED_DESCRIPTOR,
+        9 => &raw const MONO_AUX_DESCRIPTOR,
+        10 => &raw const MONO_AUX_LAST_DESCRIPTOR,
         _ => ptr::null(),
     }
 }
@@ -414,6 +438,21 @@ unsafe extern "C" fn create_plugin(
             ..Departures::default()
         };
         (&raw const AUX_REORDERED_DESCRIPTOR, departures)
+    } else if requested == MONO_AUX_PLUGIN_ID || requested == MONO_AUX_LAST_PLUGIN_ID {
+        let (desc, order) = if requested == MONO_AUX_PLUGIN_ID {
+            (&raw const MONO_AUX_DESCRIPTOR, AuxOutputOrder::MonoFirst)
+        } else {
+            (
+                &raw const MONO_AUX_LAST_DESCRIPTOR,
+                AuxOutputOrder::MonoLast,
+            )
+        };
+        let departures = Departures {
+            instrument: true,
+            auxiliary_outputs: Some(order),
+            ..Departures::default()
+        };
+        (desc, departures)
     } else if requested == DETECTOR_PLUGIN_ID {
         let departures = Departures {
             detector: true,
@@ -849,11 +888,11 @@ unsafe fn render_notes(
             }
         }
         for (output, (_, _, tag)) in outputs.iter().zip(tags) {
-            if output.data32.is_null() || (output.channel_count as usize) < CHANNELS {
+            if output.data32.is_null() || (output.channel_count as usize) < tag.len() {
                 continue;
             }
             for (channel, factor) in tag.iter().enumerate() {
-                // SAFETY: the checked output has both declared stereo channel pointers.
+                // SAFETY: the checked output has all declared channel pointers.
                 let channel_ptr = unsafe { output.data32.add(channel) };
                 // SAFETY: the live CLAP output table owns this channel pointer.
                 let samples = unsafe { *channel_ptr };
@@ -906,11 +945,14 @@ static AUDIO_PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports {
     get: Some(audio_port_get),
 };
 
-type InstrumentOutput = (u32, &'static [u8], [f32; 2]);
-const ORIGINAL_INSTRUMENT_OUTPUT: [InstrumentOutput; 1] = [(0, b"Output\0", [1.0, 1.0])];
-const PROGRAMME_OUTPUT: InstrumentOutput = (0, b"Programme\0", [0.5, -0.25]);
-const RETURN_A: InstrumentOutput = (CLAP_AUX_A_PORT_ID, b"Return A\0", [0.25, 0.5]);
-const RETURN_B: InstrumentOutput = (CLAP_AUX_B_PORT_ID, b"Return B\0", [-0.375, 0.125]);
+type InstrumentOutput = (u32, &'static [u8], &'static [f32]);
+const ORIGINAL_INSTRUMENT_OUTPUT: [InstrumentOutput; 1] = [(0, b"Output\0", &[1.0, 1.0])];
+const PROGRAMME_OUTPUT: InstrumentOutput = (0, b"Programme\0", &[0.5, -0.25]);
+const RETURN_A: InstrumentOutput = (CLAP_AUX_A_PORT_ID, b"Return A\0", &[0.25, 0.5]);
+const RETURN_B: InstrumentOutput = (CLAP_AUX_B_PORT_ID, b"Return B\0", &[-0.375, 0.125]);
+const MONO_RETURN: InstrumentOutput = (CLAP_MONO_AUX_PORT_ID, b"Mono Return\0", &[0.375]);
+const MONO_FIRST_OUTPUTS: [InstrumentOutput; 3] = [PROGRAMME_OUTPUT, MONO_RETURN, RETURN_B];
+const MONO_LAST_OUTPUTS: [InstrumentOutput; 3] = [PROGRAMME_OUTPUT, RETURN_B, MONO_RETURN];
 const RETURN_B_FIRST_OUTPUTS: [InstrumentOutput; 3] = [PROGRAMME_OUTPUT, RETURN_B, RETURN_A];
 const RETURN_A_FIRST_OUTPUTS: [InstrumentOutput; 3] = [PROGRAMME_OUTPUT, RETURN_A, RETURN_B];
 
@@ -941,13 +983,23 @@ unsafe extern "C" fn audio_port_get(
     let auxiliary = unsafe { instance_of(plugin) }.and_then(|i| i.auxiliary_outputs);
     let (id, label, flags, channels, port_type) = match (index, is_input, auxiliary) {
         (index, false, Some(order)) => {
-            let (id, label, _) = order.outputs()[index as usize];
+            let (id, label, samples) = order.outputs()[index as usize];
             let flags = if index == 0 {
                 CLAP_AUDIO_PORT_IS_MAIN
             } else {
                 0
             };
-            (id, label, flags, 2, CLAP_PORT_STEREO)
+            (
+                id,
+                label,
+                flags,
+                samples.len() as u32,
+                if samples.len() == 1 {
+                    CLAP_PORT_MONO
+                } else {
+                    CLAP_PORT_STEREO
+                },
+            )
         }
         (0, true, _) => (
             0,

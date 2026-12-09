@@ -4712,7 +4712,7 @@ pub fn read_clap_aux_outputs(
             })
         }).collect();
         if outputs.is_empty() {
-            return Err("No stereo auxiliary output is available on the loaded zero-latency CLAP instrument");
+            return Err("No mono or stereo auxiliary output is available on the loaded zero-latency CLAP instrument");
         }
         Ok(outputs)
     }).map_err(|error| error.to_string())
