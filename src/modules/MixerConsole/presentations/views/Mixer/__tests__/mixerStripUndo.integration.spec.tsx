@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -35,6 +36,10 @@ import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { useTracks } from '../../../hooks/useTracks';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * The mixer strip's own writes must reach the project the same way every other
@@ -326,7 +331,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // and this suite never runs a repair.
         engineAttachmentTracking: { configure: vi.fn(), read: vi.fn() },
         openCachedAudioBufferHold: vi.fn(() => ({ retain: vi.fn(), release: vi.fn() })),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         updateDeviceParam: vi.fn(),
         holdWebFallbackDeviceParam: vi.fn(),
         getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
@@ -402,6 +407,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         nativeLiveGraphSessionSplice: vi.fn(),
         prepareCachedAudioBuffersFromIdb: vi.fn(),
         readNativeEnginePlayheadSeconds: vi.fn(),
+        readNativeEngineStatus: vi.fn(() => ({ audibleCarrier: false, diagnostics: null })),
         refreshSidechainAlignment: vi.fn(),
         registerScheduledSource: vi.fn(),
         removeBusStrip: vi.fn(),
@@ -433,6 +439,10 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Routing/useCases', () => ({
+    captureClapAuxReturnProject: vi.fn(() => () => true),
+    describeClapAuxReturnEndpointRefusal: vi.fn(() => 'The CLAP instrument is unavailable on its source track.'),
+    getClapAuxReturn: vi.fn(() => null),
+    rememberClapAuxReturnWitness: vi.fn(),
     addSidechainRoute: vi.fn(),
     addSidechainRouteSnapshot: vi.fn(),
     ensureBusStrip: vi.fn(),
@@ -451,6 +461,7 @@ vi.mock('#/modules/Routing/useCases', () => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        listClapAuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
         compileFaustDSP: actual.compileFaustDSP,

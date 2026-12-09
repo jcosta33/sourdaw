@@ -58,6 +58,9 @@ describe('duplicateClipAutomation', () => {
         expect(copy.clipId).toBe('clip-c');
         expect(copy.visible).toBe(false);
         expect(copy.points).toEqual([sourcePoint]);
+        expect(Object.hasOwn(copy, 'trimPoints')).toBe(false);
+        expect(Object.hasOwn(copy, 'ghostPoints')).toBe(false);
+        expect(Object.hasOwn(copy.points[0]!, 'cp2')).toBe(false);
 
         copy.points[0]!.cp1!.x = 0.99;
         expect(sourcePoint.cp1!.x).toBe(0.2);
@@ -72,7 +75,7 @@ describe('duplicateClipAutomation', () => {
             enabled: false,
             collapsed: true,
             linkedLaneId: 'lane-leader',
-            linkScale: -1,
+            linkScale: 0,
             viewMinValue: -0.5,
             viewMaxValue: 1.5,
             color: '#ff8800',
@@ -86,6 +89,7 @@ describe('duplicateClipAutomation', () => {
                     startBeat: 0,
                     endBeat: 4,
                     points: [{ beat: 0, value: 0.5, curve: 'bezier', tension: 0, cp2: { x: 0.7, y: 0.8 } }],
+                    overrides: { enabled: false },
                     name: 'Container',
                 },
             ],
@@ -106,7 +110,7 @@ describe('duplicateClipAutomation', () => {
         expect(copy.enabled).toBe(false);
         expect(copy.collapsed).toBe(true);
         expect(copy.linkedLaneId).toBe('lane-leader');
-        expect(copy.linkScale).toBe(-1);
+        expect(copy.linkScale).toBe(0);
         expect(copy.viewMinValue).toBe(-0.5);
         expect(copy.viewMaxValue).toBe(1.5);
         expect(copy.color).toBe('#ff8800');
@@ -116,6 +120,8 @@ describe('duplicateClipAutomation', () => {
         expect(copy.objects[0]!.laneId).toBe(copy.id);
         expect(copy.objects[0]!.laneId).not.toBe('source');
         expect(copy.objects[0]!.points).toEqual(sourceLane.objects[0]!.points);
+        expect(copy.objects[0]!.overrides).toEqual({ enabled: false });
+        expect(copy.objects[0]!.overrides).not.toBe(sourceLane.objects[0]!.overrides);
 
         copy.trimPoints![0]!.cp1!.x = 0.99;
         expect(sourceLane.trimPoints![0]!.cp1!.x).toBe(0.1);

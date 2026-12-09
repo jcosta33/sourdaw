@@ -1,6 +1,7 @@
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { type TrackStoreState } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
@@ -72,6 +73,7 @@ vi.mock('../../../engine/yeastRuntime', async (importOriginal) => ({
  */
 describe('YeastPanel arp stroke undo coalescing (#2111)', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         undoHistoryStore.set({ past: [], future: [] });
         storeMock.yeastState = {
             processors: [{ id: 'arp-1', type: 'arpeggiator', name: 'Lead arp lane', bypassed: false, params: {} }],

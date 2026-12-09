@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { batchStoreUpdates } from '#/infra/store/createStore';
@@ -43,6 +44,10 @@ import {
 
 import * as duplicateIntents from '../../clipShortcuts/enqueueClipDuplicate';
 import { handleKeydown } from '../handleKeydown';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type NotificationEvents = {
     'ui.notify': NotifyPayload;

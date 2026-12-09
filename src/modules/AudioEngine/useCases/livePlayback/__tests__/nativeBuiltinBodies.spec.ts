@@ -199,8 +199,38 @@ describe('nativeBuiltinBody', () => {
         expect(nativeBuiltinBody('toaster')).not.toBeNull();
         expect(nativeBuiltinBody('levain')).not.toBeNull();
         expect(nativeBuiltinBody('native-scoring')).not.toBeNull();
-        expect(nativeBuiltinBody('builtin-eq')).toBeNull();
+        expect(nativeBuiltinBody('builtin-eq')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-filter')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-autopan')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-tremolo')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-flanger')).toBeNull();
         expect(nativeBuiltinBody('external-plugin')).toBeNull();
+    });
+
+    it.each([
+        ['builtin-tremolo', 'trem'],
+        ['builtin-autopan', 'autopan'],
+    ])('projects every %s parameter and addresses its live write', (deviceType, prefix) => {
+        const body = bodyOf(deviceType);
+        const parameters = new Map([
+            [`${prefix}-rate`, 'rate_hz'],
+            [`${prefix}-depth`, 'depth'],
+            [`${prefix}-shape`, 'shape'],
+        ]);
+        expect(getPluginById(deviceType)?.parameters.map((parameter) => parameter.id)).toEqual([...parameters.keys()]);
+        for (const [parameterId, wireName] of parameters) {
+            expect(body.addressesParameter(parameterId)).toBe(true);
+            expect(body.parameterName(parameterId)).toBe(wireName);
+        }
+        expect(
+            body.projectPatch({
+                [`${prefix}-rate`]: 3.5,
+                [`${prefix}-depth`]: 0.25,
+                [`${prefix}-shape`]: 1,
+                unrelated: 17,
+            })
+        ).toEqual({ rate_hz: 3.5, depth: 0.25, shape: 1 });
+        expect(body.addressesParameter('unrelated')).toBe(false);
     });
 
     // The mapper case-folds a device type before resolving it, because the same
@@ -209,6 +239,41 @@ describe('nativeBuiltinBody', () => {
         expect(nativeBuiltinBody('Fermenter')).toBe(nativeBuiltinBody('fermenter'));
         expect(nativeBuiltinBody('Bacteria')).toBe(nativeBuiltinBody('bacteria'));
         expect(nativeBuiltinBody('Dutch-Oven')).toBe(nativeBuiltinBody('dutch-oven'));
+    });
+
+    it.each([
+        {
+            deviceType: 'builtin-delay',
+            controls: [
+                { key: 'delay-time', wire: 'time_ms', value: 100.5 },
+                { key: 'delay-feedback', wire: 'feedback', value: 0.3 },
+                { key: 'delay-lowcut', wire: 'lowcut_hz', value: 124 },
+                { key: 'delay-highcut', wire: 'highcut_hz', value: 11_000 },
+                { key: 'delay-mix', wire: 'mix', value: 0.75 },
+            ],
+        },
+        {
+            deviceType: 'builtin-bitcrusher',
+            controls: [
+                { key: 'crush-bits', wire: 'bits', value: 7 },
+                { key: 'crush-rate', wire: 'rate', value: 2.5 },
+                { key: 'crush-mix', wire: 'mix', value: 0.6 },
+            ],
+        },
+    ])('projects and addresses every $deviceType control', ({ deviceType, controls }) => {
+        const body = bodyOf(deviceType);
+        const descriptorKeys = getPluginById(deviceType)?.parameters.map((parameter) => parameter.id);
+        expect(descriptorKeys).toEqual(controls.map(({ key }) => key));
+        for (const { key, wire } of controls) {
+            expect(body.addressesParameter(key)).toBe(true);
+            expect(body.parameterName(key)).toBe(wire);
+        }
+        const patch = Object.fromEntries(controls.map(({ key, value }) => [key, value]));
+        expect(body.projectPatch({ ...patch, unrelated: 17 })).toEqual(
+            Object.fromEntries(controls.map(({ wire, value }) => [wire, value]))
+        );
+        expect(body.addressesParameter('unrelated')).toBe(false);
+        expect(body.latencyCompensatedByEngine).toBe(false);
     });
 
     // Mirrors `BuiltinEffectType::sounds_notes`, which is what decides whether

@@ -19,7 +19,11 @@ input, state or mutation to run, and the check that must go red. Report the conc
    occurrence after an accepted 120 to 60 BPM adoption: the browser uses the effective adoption instant; native
    compares old and new durations from the same epoch beat to the original out, only at a newly authorized
    sounded epoch. Loop or locate geometry and cancelled, planned or future epochs cannot retarget it. Ignoring
-   adoption must fail the connected out/producer case.
+   adoption must fail the connected out/producer case. For full-mix adjustment classification (#5593), walk
+   the actual context frames from timeline zero over the captured map. Include a beat-zero acceleration,
+   a ramp, a fade first entered in the rendered tail and a tempo change beyond the render. Assert the source
+   is admitted by the real graph and observe the moving DSP warning, the missing moving Filter and the
+   connected steady DSP control. Check rendered PCM separately.
 2. **Musical law against DAW convention (#4788).** State the law an established DAW applies and evaluate at two
    grids (1/16 and 1/4); quantize the output again and require it unchanged; a result no reference DAW
    reproduces is a finding unless a decision record names the difference. Mapped ruler paint follows the
@@ -74,6 +78,14 @@ input, state or mutation to run, and the check that must go red. Report the conc
    as its own task on the rendering thread with no promise that it runs before that quantum. From the fixed
    commit, check that such state does not travel over the port; the browser case holds every port message to
    the processor until the resumed quantum is captured.
+   The same gap affected offline Faust notes (#6446). Commit `226a0c4868` added suspend, untimed post and
+   immediate resume, and #886 used the path for exports. The review of #4492 covered suspend key calculation
+   and coalescing. Its fixtures could prove callback time but never saw the receiving worklet. Runs: CI; the
+   reviewer reads the Affected end-to-end job running `tests/e2e/offlineFaustNoteTiming.spec.ts` on the head.
+   In real Chromium require the effect-free Rhodes processor to acknowledge the plan before processing, then
+   apply both channel-addressed strikes together and both releases at their intended quanta. Compare every
+   unshifted stereo sample, including the final release and tail, against fresh direct DSP replay. Omitting
+   the last release must change the PCM even if a worklet logging call still reports a release.
 7. **A resume-frame gate is an edge, not a write at `currentTime` (#5914, #6277).** A gain gate written at raw
    `currentTime` while suspended closes one sample late on a resume frame above its integer frame, so the first
    resumed frame can read a nonzero programme sample; a browser case asserting the gate's event time equal to

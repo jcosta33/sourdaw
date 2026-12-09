@@ -1,6 +1,8 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -16,6 +18,11 @@ import {
 
 import { type TrackRemovedPayload } from '../../../events/TrackRemovedEvent';
 import { type TrackSelectionChangedPayload } from '../../../events/TrackSelectionChangedEvent';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 let handlerMaps: typeof import('#/app/getProductionCommandHandlerMaps');
 let arrangement: typeof import('../../../useCases/arrangementEventBus');

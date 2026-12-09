@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
@@ -26,6 +27,10 @@ import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { hydrateBacteriaPatchFromProject } from '../../hydrateBacteriaPatchFromProject';
 import { chooseBacteriaBodyWithAudio } from '../chooseBacteriaBodyWithAudio';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 /**
  * Choosing a Bacteria body, stated as the musician meets it: pick a body, hear
  * it, press undo and hear the band as it was, reopen the project and find the
@@ -46,6 +51,7 @@ let afterEngineWrite: (() => void) | null = null;
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -80,7 +86,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         rearmCommittedTrackInputMonitoring: vi.fn(),
 
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
         projectsToDifferentNativeBank: vi.fn(() => false),

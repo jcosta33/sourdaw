@@ -5,6 +5,7 @@ import { createDeviceReadinessDiagnostics } from '../engine/deviceReadinessDiagn
 
 import { stopInputMonitoring } from './audioRecorder/stopInputMonitoring';
 import { createAudioPreview } from './webAudioEngine/createAudioPreview';
+import { createAuditionOutput } from './webAudioEngine/createAuditionOutput';
 import { createEngineDeviceCollaborators } from './webAudioEngine/createEngineDeviceCollaborators';
 import { createEngineDiagnostics } from './webAudioEngine/createEngineDiagnostics';
 import { createEngineLifecycle } from './webAudioEngine/createEngineLifecycle';
@@ -93,12 +94,35 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         readDisposalEffects: () => [
             () => lifecycle.postShutdownToWorklets(),
             () => resetGraph(),
+            () => globalThis.navigator?.mediaDevices?.removeEventListener('devicechange', onDeviceChange),
+            () => outputContext.removeEventListener?.('sinkchange', onDeviceChange),
+            () => outputContext.removeEventListener?.('statechange', onContextStateChange),
+            () => output?.dispose(),
             ...lifecycle.master().disposeEffects(),
             () => transportClock.release(),
         ],
     });
     const readContext = lifecycle.context;
     const isFallback = lifecycle.isFallback;
+    const outputContext = readContext();
+    const output = isFallback() ? null : createAuditionOutput(outputContext);
+    if (output) {
+        lifecycle.master().monitorDimNode.disconnect();
+        lifecycle.master().monitorDimNode.connect(output.main);
+    }
+    const onDeviceChange = () => {
+        if (readContext() === outputContext) {
+            output?.refresh();
+        }
+    };
+    globalThis.navigator?.mediaDevices?.addEventListener('devicechange', onDeviceChange);
+    readContext().addEventListener?.('sinkchange', onDeviceChange);
+    const onContextStateChange = () => {
+        if (outputContext.state === 'closed') {
+            onDeviceChange();
+        }
+    };
+    readContext().addEventListener?.('statechange', onContextStateChange);
 
     const scheduledSources = createScheduledSources({
         readContext,
@@ -110,6 +134,8 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         readContext,
         readProgrammeGate: () => lifecycle.master().previewProgrammeGate,
         readMonitorMono: () => lifecycle.master().monitorMonoNode,
+        readMainOutput: () =>
+            readContext() === outputContext ? (output?.main ?? readContext().destination) : readContext().destination,
         isDisposed: lifecycle.isDisposed,
         isFallback,
     });
@@ -271,6 +297,7 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
             return lifecycle.context();
         },
         set context(context: AudioContext) {
+            output?.invalidate();
             lifecycle.replaceContext(context);
         },
         get masterGainNode() {
@@ -285,6 +312,29 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         get masterAnalyserRight() {
             return lifecycle.master().analyserRight;
         },
+        get auditionMainOutput() {
+            if (readContext() !== outputContext) {
+                return readContext().destination;
+            }
+            return output?.main ?? readContext().destination;
+        },
+        getCueAvailability: () =>
+            readContext() === outputContext ? (output?.availability() ?? 'unavailable') : 'unavailable',
+        subscribeCueAvailability: (listener) => output?.subscribe(listener) ?? (() => {}),
+        admitCuePreview: (intent) => readContext() === outputContext && (output?.admitCue(intent) ?? false),
+        resolveCuePreview: (intent) => (readContext() === outputContext ? (output?.resolveCue(intent) ?? null) : null),
+        isCuePreviewCurrent: (intent) => readContext() === outputContext && (output?.isCueCurrent(intent) ?? false),
+        invalidateCueOutput: () => {
+            output?.invalidate();
+        },
+        refreshCueOutput: onDeviceChange,
+        beginCueOutputSwitch: () => output?.beginSwitch() ?? true,
+        endCueOutputSwitch: () => {
+            if (readContext() === outputContext) {
+                output?.endSwitch();
+            }
+        },
+        setCueNativeOwned: (owned) => output?.setNativeOwned(owned),
         get audioPreviewOutput() {
             return lifecycle.master().monitorMonoNode;
         },
@@ -357,6 +407,7 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         findDeviceOutputNode: devices.findDeviceOutputNode,
         updateDeviceParam: devices.updateDeviceParam,
         updateDevicePatch: devices.updateDevicePatch,
+        applyGrinderPreset: devices.applyGrinderPreset,
         scheduleDeviceParam: (trackId, deviceId, paramId, value, time) =>
             devices.scheduleDeviceParam({ trackId, deviceId, paramId, value, time }),
         scheduleDeviceKeyOn: (trackId, deviceId, pitch, velocity, time) =>

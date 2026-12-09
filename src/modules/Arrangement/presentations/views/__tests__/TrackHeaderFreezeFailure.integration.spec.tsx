@@ -3,6 +3,7 @@ import { type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { logger } from '#/infra/logger/appLogger';
@@ -49,6 +50,10 @@ import { type renderTrackOffline } from '../../../useCases/freezeBounce/renderOf
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { useTracks } from '../../hooks/useTracks';
 import { TrackHeader } from '../TrackHeader';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const offlineRender = vi.hoisted(() => vi.fn<typeof renderTrackOffline>());
 vi.mock('../../../useCases/freezeBounce/renderOffline', () => ({ renderTrackOffline: offlineRender }));

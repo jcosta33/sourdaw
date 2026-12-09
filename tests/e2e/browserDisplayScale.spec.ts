@@ -674,11 +674,9 @@ test('failed initial App graph recovers in the same child document and preserves
         .getByRole('grid', { name: 'Track list', exact: true })
         .locator('[role="row"][draggable="true"]')
         .filter({ has: frame.getByText(owner.name, { exact: true }) });
-    const header = requireBox(
-        await row.getByRole('button', { name: `Mute ${owner.name}`, exact: true }).boundingBox(),
-        'MIDI header'
-    );
-    const canvas = requireBox(await frame.getByLabel('Timeline editor surface').boundingBox(), 'Timeline');
+    const lane = requireBox(await row.getByRole('row').boundingBox(), 'MIDI content lane');
+    const timeline = frame.getByLabel('Timeline editor surface');
+    const canvas = requireBox(await timeline.boundingBox(), 'Timeline');
     const view = await frame.evaluate(async () => {
         const path = '/src/modules/Arrangement/stores/index.ts';
         const { timelineViewStore }: typeof import('../../src/modules/Arrangement/stores') = await import(path);
@@ -688,11 +686,29 @@ test('failed initial App graph recovers in the same child document and preserves
         throw new Error('Actual timeline view is absent');
     }
     const x = canvas.x + (clip.startBeat + (clip.endBeat - clip.startBeat) / 2) * view.pixelsPerBeat - view.scrollX;
-    const y = header.y + header.height / 2;
+    const laneTop = Math.max(lane.y, canvas.y);
+    const laneBottom = Math.min(lane.y + lane.height, canvas.y + canvas.height);
+    expect(laneBottom, 'visible MIDI content lane').toBeGreaterThan(laneTop);
+    // Selecting the clip can open its editor below the timeline. Start toward
+    // the top of the visible content lane so the drag stays above that dock.
+    const y = laneTop + (laneBottom - laneTop) / 4;
+    const hitCanvas = await timeline.evaluate(
+        (element, point) => {
+            const bounds = element.getBoundingClientRect();
+            const target = document.elementFromPoint(
+                bounds.left + point.x * bounds.width,
+                bounds.top + point.y * bounds.height
+            );
+            return target === element;
+        },
+        { x: (x - canvas.x) / canvas.width, y: (y - canvas.y) / canvas.height }
+    );
+    expect(hitCanvas, 'unobscured MIDI clip drag start').toBe(true);
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 96, y, { steps: 8 });
     await page.mouse.up();
+    const canvasAfterDrag = requireBox(await timeline.boundingBox(), 'Timeline after drag');
     await expect
         .poll(
             async () =>
@@ -843,6 +859,7 @@ test('failed initial App graph recovers in the same child document and preserves
             body: JSON.stringify(
                 {
                     beforeEdit,
+                    dragGeometry: { lane, canvas, canvasAfterDrag, x, y },
                     saved,
                     recovered,
                     undone,

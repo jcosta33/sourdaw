@@ -12,6 +12,7 @@
 mod allocation_counter;
 pub mod clap_host;
 mod clap_midi_events;
+pub mod clap_module;
 /// The run loop a CLAP editor's `clap.timer-support` and `clap.posix-fd-support`
 /// registrations land in. Compiled and tested on every unix, offered to a plugin
 /// only on Linux (see `clap_host::host_get_extension`).
@@ -62,8 +63,9 @@ pub use traits::{
     signal_pending_process_refusal, signal_pending_service_change,
     take_pending_process_refusal_signal, take_pending_service_change_signal, AudioPlugin,
     EditorClosed, EditorVisibility, EditorWindowAsks, EditorWindowHost, EditorWindowResizer,
-    HostMidiEvent, HostMidiMessage, HostParameterUpdate, HostTransport, HostedPluginRuntime,
-    LatencyChangeNotifier, PluginError, PluginHostRequest, PluginHostRequestNotifier, ProcessMode,
-    ProcessingGate, ServiceChange, SharedEditorWindow, DEFAULT_EDITOR_CONTENT_SCALE,
+    HostMidiEvent, HostMidiMessage, HostParameterUpdate, HostTransport, HostedDetectorBinding,
+    HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequest,
+    PluginHostRequestNotifier, ProcessMode, ProcessingGate, ServiceChange, SharedEditorWindow,
+    DEFAULT_EDITOR_CONTENT_SCALE,
 };
 pub use vst3_wrapper::Vst3Wrapper;

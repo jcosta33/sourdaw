@@ -39,6 +39,18 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
 - `.github/workflows/nightly.yml` owns the schedule and dispatch events: the full train and the
   nightly failure report. It is the only production web deploy — `vercel.json` disables the Git
   integration, so reaching `main` deploys nothing by itself.
+- `.github/workflows/ledger-measurement.yml` answers to `workflow_dispatch` alone and only
+  `pnpm deliver` dispatches it, on the pair branch `ledger-measurement/<head>/<main>` that points at
+  the measured `main` commit. Its first step refuses every ref but exactly that pair branch, so it
+  never runs on `refs/heads/main` and never writes the default branch's caches; its next step
+  refuses a commit that `main` does not contain. It is not a required check: no gate workflow calls,
+  waits on or reads it. Its merged tree is pull-request code, so it holds `contents: read`, reads no
+  secret, checks out without persisted credentials and writes no cache; only
+  `actions/cache/restore` may touch one, and the `setup-pnpm` composite keeps setup-node's
+  package-manager cache off. `scripts/ledgerMeasurementWorkflowContract.ts` pins the whole `run:` body
+  and `env` of every command step (the guards, the merge, the install and every enforcer), equal
+  after trailing whitespace only, and refuses workflow- or job-level `env` or `defaults`, so no
+  heredoc, function, conditional, `eval` or shell override can stop a guard from running.
 
 No job outside `health-gates.yml` may be named `Gate`.
 
@@ -115,6 +127,41 @@ files it replaced, which keeps the chain short; it never deletes objects, packs 
 `commit-graph-chain.lock` serializes concurrent writers, and the loser is reported on one line. A
 failure or timeout of that refresh is reported on one line and never fails a completed delivery.
 
+### Manual test report
+
+Supply the report after final approval. Use the full commit SHA from the build or checkout you
+exercised. Before submitting, check the report against each user-visible behavior changed by the PR.
+Under `tested`, record the action and observed result of each passing check. Under
+`untested`, name each behavior you could not exercise and give its concrete reason. Use an
+empty array for the category with no entries. When every check is unavailable, explain each
+limitation. A failed check returns the change to repair and fresh review.
+
+For example, the following report describes a routing setting whose persistence was checked in
+the app while physical output remained unavailable. Replace the placeholder with the tested SHA.
+
+```json
+{
+    "head": "<full approved commit SHA>",
+    "tested": [
+        {
+            "action": "Selected outputs 3–4 for cue, saved the project and reopened it.",
+            "observed": "The mixer still showed outputs 3–4 for cue.",
+            "outcome": "passed"
+        }
+    ],
+    "untested": [
+        {
+            "behavior": "Listen to the cue mix on outputs 3–4.",
+            "reason": "The available interface exposes only outputs 1–2."
+        }
+    ]
+}
+```
+
+The report becomes public in the PR conversation. Keep its observations concise and suitable for
+the tracker. Retry an interrupted open delivery with the same report for that head. A new head
+requires new observations. Recovery of an already merged PR uses its historical receipt.
+
 ## CI admission
 
 Snapshot-backed CI admission is advisory: successful, failed, pending, absent, cancelled, malformed,
@@ -133,16 +180,80 @@ rules from the launcher's pinned `origin/main` workflow copy; lanes cannot selec
 GitHub structural mergeability independently gates base compatibility: delivery retries one
 transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`.
 
-Delivery refuses a pull request when `main` touched since their merge base a file the pull request
-also touched and a lint ledger (`LINT_LEDGER_FILES` in `scripts/lintLedgerCrossing.ts`) binds that
-file. The ledgers include the six dependency-boundary baselines
-(`.dependency-cruiser-known-violations*.json`), which bind the `from` file of each row. A side touches a file by editing it or by changing what a ledger records for it, so a
-ledger-only edit counts. A ledger that does not parse as JSON, or a boundary baseline that is not an array of rows with a `from` path, refuses delivery. The non-strict
-ruleset's `Gate` never measured the two edits together. The initial check
-refuses with no remote write. A crossing first seen at the final read refuses after the delivery
-receipt is posted and leaves the delivery lock held; recover it with
-`pnpm deliver --recover-lock <pr> --owner <oid>`. Merge current `main` into the lane and publish;
-the fresh `Gate` decides.
+A lint-ledger crossing is a file that `main` and the pull request both touched since their merge
+base and that a lint ledger (`LINT_LEDGER_FILES` in `scripts/lintLedgerCrossing.ts`) binds. The
+ledgers include the six dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
+which bind the `from` file of each row. A side touches a file by editing it or by changing what a
+ledger records for it, so a ledger-only edit counts; when `main` changed the reachability baseline,
+every pull-request file the reachability gate cruises crosses. A ledger that does not parse as JSON,
+or a boundary baseline that is not an array of rows with a `from` path, refuses delivery.
+
+The non-strict ruleset's `Gate` measured the head merged into an older `main`, so two green
+measurements can squash into a red `main`. Delivery therefore admits a crossing only on a
+`ledger-measurement.yml` run that merged this exact head into a `main` commit and ran every ledger
+enforcer on the merged tree. `LEDGER_READERS` in `scripts/ledgerMeasurementWorkflowContract.ts`
+classifies every file under `scripts/` or at the repository root that names a ledger, or imports a
+file that reads one: a spec the measurement runs, a script a measurement step runs, a test helper
+reached only through those specs, or an exclusion stating why it opens no ledger of the merged tree.
+The health-gate spec derives that set and fails on a file the classification leaves out. A run
+measures a pair (head, main) only when all of these hold:
+
+- its workflow path is exactly `.github/workflows/ledger-measurement.yml`, its event
+  `workflow_dispatch`, and its branch exactly `ledger-measurement/<head>/<head_sha>`: a run on
+  `main`, or on a branch naming another head or another main, measured nothing;
+- its run-name parses to exactly the pull request's head SHA; a display name alone identifies
+  nothing.
+
+A pair's runs reach a verdict or reach none:
+
+- A first attempt that concluded `failure` is final for its pair, and so is any rerun (attempt above
+  one): deliver never reruns, so a rerun can only retire an earlier verdict. A later run of the pair
+  never retires either. For the exact (head, current main) pair delivery refuses, names that run, and
+  never dispatches the pair again: merge current `main` into the lane and publish.
+- A first attempt that concluded `success`, whose check suite belongs to GitHub Actions' immutable
+  app and whose one `Measure the lint ledgers` job succeeded, is a success verdict.
+- Every other outcome — `cancelled`, `timed_out`, `startup_failure`, `skipped`, `neutral`, `stale`,
+  `action_required`, or a success without that job's success — measured nothing. It neither admits
+  nor blocks, and the pair may be dispatched again on the same pair branch.
+
+Delivery admits a success of the exact pair, or a success of a pair on an older `main` with no final
+refusal, when that `main` is an ancestor of the current one, `main` has crossed nothing the pull
+request touched since, and the reachability baseline is unchanged since. A head's runs that share a
+run number, or a listing that repeats a run id, refuse. While any run of the head is not yet
+completed, delivery refuses and names it. Otherwise it dispatches the exact pair once and refuses
+with the run's URL; rerun deliver after the run completes. A run the listing has not shown yet costs
+at most one extra dispatch per invocation, and the next invocation sees it pending. An empty
+crossing reads no measurement.
+
+Every verdict is read without a time bound: a pair's runs from a listing filtered to its own branch,
+and live runs from one listing per not-yet-completed status, read in lifecycle order. Only the search
+for older mains reads a fourteen-day window, and each older main it finds is judged from its own
+pair listing, so a run outside the window can withhold an admission but never grant one or let a
+settled pair be dispatched again. Every listing is read in full or refused: a listing whose pages
+fall short of GitHub's reported total, as at its 1,000-result cap, refuses delivery.
+
+The dispatch writes two things, both under a token minted for it alone with `actions: write` and
+`contents: write`; an ordinary delivery's token never carries actions write. It creates the pair
+branch with a plain `POST` to `git/refs` at the measured `main`, after checking that the fetched
+`origin/main` is that commit or a descendant of it. It reuses a pair branch that already points
+there and refuses one that points anywhere else; it never forces or moves a ref. It deletes the
+head's other pair branches whose runs completed. It dispatches only after the branch stands, so a
+failed creation dispatches nothing. Only names of exactly
+`refs/heads/ledger-measurement/<40 hex>/<40 hex>` are ever created or deleted.
+
+After a merge, delivery deletes every `ledger-measurement/<head>/*` branch of the delivered head
+whose run is not queued or in progress; a failed sweep is reported and leaves the branches to
+`branch:prune`. Pair branches of a pull request closed unmerged, or of a head the pull request moved
+past, outlive their delivery: `branch:prune` deletes a pair branch once no run of it is queued or in
+progress and either its head is no open pull request's head or its `main` is no longer current main.
+A live-run listing that falls short of its reported total, or holds a run that names no branch,
+keeps every pair branch. Lane cleanup never touches remote branches.
+
+Delivery judges the crossing after the review checks, because a dispatch runs the approved head's
+code. The initial check refuses before any remote write except the dispatch. The final in-lock check
+repeats the admission against the final `origin/main`; a refusal there comes after the delivery
+receipt is posted and leaves the delivery lock held, so recover it with
+`pnpm deliver --recover-lock <pr> --owner <oid>`.
 
 For a crashed delivery, repair, confirmation, closure, or review publication, follow the
 operation-specific [lock recovery](repair-and-lock-recovery.md); recovery itself does not

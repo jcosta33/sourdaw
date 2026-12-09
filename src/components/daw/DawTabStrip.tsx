@@ -1,9 +1,11 @@
 import {
     type ComponentType,
+    type FocusEvent,
     type KeyboardEvent,
     type ReactElement,
     type RefObject,
     useEffect,
+    useLayoutEffect,
     useRef,
     useState,
 } from 'react';
@@ -134,6 +136,59 @@ const useRevealSelectedTab = (scrollRef: RefObject<HTMLDivElement | null>, activ
     }, [scrollRef, activeId, itemKey]);
 };
 
+type TabFocusHandlers = {
+    handleTabFocus: (event: FocusEvent<HTMLButtonElement>) => void;
+    handleTabBlur: (event: FocusEvent<HTMLButtonElement>) => void;
+};
+
+const useTabFocusRecovery = (scrollRef: RefObject<HTMLDivElement | null>, itemKey: string): TabFocusHandlers => {
+    const focusedTabRef = useRef<HTMLButtonElement>(null);
+
+    useLayoutEffect(() => {
+        const focusedTab = focusedTabRef.current;
+        const activeElement = document.activeElement;
+        if (!focusedTab || focusedTab.isConnected) {
+            return;
+        }
+        focusedTabRef.current = null;
+        if (activeElement !== document.body && activeElement !== document.documentElement) {
+            return;
+        }
+        scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus();
+    }, [scrollRef, itemKey]);
+
+    const handleTabFocus = (event: FocusEvent<HTMLButtonElement>): void => {
+        focusedTabRef.current = event.currentTarget;
+    };
+
+    const handleTabBlur = (event: FocusEvent<HTMLButtonElement>): void => {
+        const blurredTab = event.currentTarget;
+        if (focusedTabRef.current !== blurredTab) {
+            return;
+        }
+        if (event.relatedTarget !== null) {
+            focusedTabRef.current = null;
+            return;
+        }
+        // Chromium fires blur (relatedTarget null) on a focused element as it is
+        // removed from the DOM, before React's layout effect runs. Defer clearing
+        // to a microtask so an unmounted tab is disconnected by then while
+        // useRecoverTabFocus has already used the ref, whereas an intentional blur
+        // to the page leaves the tab connected and clears the ref.
+        queueMicrotask(() => {
+            if (
+                focusedTabRef.current === blurredTab &&
+                blurredTab.isConnected &&
+                document.activeElement !== blurredTab
+            ) {
+                focusedTabRef.current = null;
+            }
+        });
+    };
+
+    return { handleTabFocus, handleTabBlur };
+};
+
 type ScrollEdgeButtonProps = {
     direction: 'left' | 'right';
     visible: boolean;
@@ -191,6 +246,7 @@ export const DawTabStrip = <TId extends string>({
     const itemKey = items.map((item) => item.id).join('\n');
     const { canScrollLeft, canScrollRight } = useScrollEdges(scrollRef, itemKey);
     useRevealSelectedTab(scrollRef, activeId, itemKey);
+    const { handleTabFocus, handleTabBlur } = useTabFocusRecovery(scrollRef, itemKey);
 
     const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
         const scroller = scrollRef.current;
@@ -236,6 +292,8 @@ export const DawTabStrip = <TId extends string>({
                             size="xs"
                             className={cn(tabClassName, item.className, selected ? item.activeClassName : undefined)}
                             onClick={() => onChange(item.id)}
+                            onFocus={handleTabFocus}
+                            onBlur={handleTabBlur}
                             onKeyDown={handleTabKeyDown}
                             {...item.attributes}
                         >

@@ -1,4 +1,6 @@
 export { applyFermenterRuntimeParam } from './applyFermenterRuntimeParam';
+// Published because MIDI learn finds the Fermenter its mapping targets, and ControlSurface may not know the device's type string.
+export { findFermenterDevice } from './findFermenterDevice';
 export { setFermenterDependencies } from './fermenterDependencies';
 export { getFermenterFactoryPresets } from './getFermenterFactoryPresets';
 export { getFermenterHandlers } from './getFermenterHandlers';

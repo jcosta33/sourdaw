@@ -386,7 +386,43 @@ export type AudioGraphClipPlayback = Readonly<{
     envelope?: readonly AudioGraphClipEnvelopeAnchor[];
     /** Per-clip fades, and the anti-click floor both of them are held to. */
     fade: AudioGraphClipFade;
+    /**
+     * The loop passes this playback sounds on. Absent means every pass, which
+     * is what an offline render and every playback that never meets a loop
+     * seam ask for. The live producer scopes the parts of a compensated clip
+     * that its delay carries across a seam (`splitPlaybackAtLoopSeam`).
+     */
+    passScope?: AudioGraphClipPassScope;
+    /**
+     * The stretch of this playback that sounds, and where. Absent means the
+     * whole playback, which is what every producer but the loop seam split
+     * sends. A windowed playback states the parent's own fields unchanged, so
+     * the engine reads its fades, source and gain at the window's position
+     * inside the parent. Only the native engine plays one; the Web Audio
+     * carrier refuses it.
+     */
+    window?: AudioGraphClipWindow;
 }>;
+
+/**
+ * A window onto a clip playback, in whole frames at `sampleRate`: the
+ * parent's frames `[fromFrame, toFrame)`, counted from its first frame, sound
+ * from the absolute timeline frame `atFrame`. Mirrors native `ClipWindowPayload`.
+ */
+export type AudioGraphClipWindow = Readonly<{
+    fromFrame: number;
+    toFrame: number;
+    atFrame: number;
+    /** The engine rate the frames are counted at; the engine refuses any other. */
+    sampleRate: number;
+}>;
+
+/**
+ * Which passes round an active loop a playback sounds on: every pass, only
+ * the pass the transport entered on (no wrap since play start or a locate),
+ * or only the passes a wrap began. Mirrors native `ClipPassScope`.
+ */
+export type AudioGraphClipPassScope = 'every-pass' | 'entry-pass' | 'after-wrap';
 
 /**
  * One anchor of a clip's gain-envelope curve: when the curve reaches this
@@ -478,6 +514,26 @@ export type AudioGraphSetTrackOutputCommand = Readonly<{
     kind: 'set-track-output';
     trackId: AudioGraphStripId;
     target: AudioGraphRouteTarget;
+}>;
+
+export type AudioGraphSetTrackInputMonitoringCommand = Readonly<{
+    kind: 'set-track-input-monitoring';
+    trackId: AudioGraphStripId;
+    enabled: boolean;
+}>;
+
+export type AudioGraphClapAuxReturnCommand =
+    | Readonly<{
+          kind: 'connect-clap-aux-return';
+          sourceTrackId: string;
+          busId: string;
+          source: Readonly<{ deviceId: string; instanceId: string; portId: number; layoutWitness: string }>;
+      }>
+    | Readonly<{ kind: 'disconnect-clap-aux-return' }>;
+
+export type AudioGraphReleaseTrackInputCarrierCommand = Readonly<{
+    kind: 'release-track-input-carrier';
+    trackId: AudioGraphStripId;
 }>;
 
 export type AudioGraphAddSendCommand = Readonly<{
@@ -574,6 +630,7 @@ export type AudioGraphSetGrinderModelCommand = Readonly<{
     requestId: string;
     modelJson: string | null;
     values: Readonly<Record<string, number>>;
+    resetParameterIds?: readonly string[];
 }>;
 
 export type AudioGraphSetDeviceParametersCommand = Readonly<{
@@ -641,6 +698,20 @@ export type AudioGraphSetDeviceModAssignmentsCommand = Readonly<{
 export type AudioGraphScheduleClipCommand = Readonly<{
     kind: 'schedule-clip';
     playback: AudioGraphClipPlayback;
+}>;
+
+/**
+ * Take every clip earlier batches scheduled off a track strip.
+ *
+ * With `schedule-clip` after it in the same batch, this re-places a strip's
+ * programme under a running play without rebuilding the strip: a batch is one
+ * visibility, so no block renders the strip with its clips half replaced. The
+ * live session sends the pair when the loop region moves, because the seam
+ * law cuts a compensated clip where the loop is.
+ */
+export type AudioGraphClearClipsCommand = Readonly<{
+    kind: 'clear-clips';
+    trackId: AudioGraphStripId;
 }>;
 
 /**
@@ -920,6 +991,9 @@ export type AudioGraphCommand =
     | AudioGraphCreateTrackStripCommand
     | AudioGraphCreateBusStripCommand
     | AudioGraphSetTrackOutputCommand
+    | AudioGraphClapAuxReturnCommand
+    | AudioGraphSetTrackInputMonitoringCommand
+    | AudioGraphReleaseTrackInputCarrierCommand
     | AudioGraphAddSendCommand
     | AudioGraphRemoveSendCommand
     | AudioGraphInsertDeviceCommand
@@ -932,6 +1006,7 @@ export type AudioGraphCommand =
     | AudioGraphSetDeviceBypassCommand
     | AudioGraphSetDeviceModAssignmentsCommand
     | AudioGraphScheduleClipCommand
+    | AudioGraphClearClipsCommand
     | AudioGraphScheduleMidiCommand
     | AudioGraphSendMidiNoteCommand
     | AudioGraphStartGrandBoulePreviewCommand

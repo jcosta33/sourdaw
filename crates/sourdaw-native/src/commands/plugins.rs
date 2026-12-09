@@ -4157,6 +4157,10 @@ fn release_then_retire_engine_plugin(
     engine
         .remove_plugin(engine_plugin_id)
         .map_err(PluginCommandError::Engine)?;
+    // Scheduler retirement purges its detector edge even if the preceding
+    // fenced chain release was refused.
+    registry.clear_detector_for_effect(engine_plugin_id);
+    registry.clear_clap_aux_return_for_effect(engine_plugin_id);
     Ok(reports)
 }
 
@@ -4696,6 +4700,63 @@ pub struct PluginTailReading {
     /// the `plugin-tail-changed` events included; see
     /// `host::tail_watcher::next_tail_sequence`.
     pub sequence: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClapAuxOutputOption {
+    pub port_id: u32,
+    pub name: String,
+    pub layout_witness: String,
+    pub channel_count: usize,
+}
+
+/// Read cached port declarations from the exact loaded instance. The same
+/// activation witness follows an already-active dormant plugin into the engine.
+pub fn read_clap_aux_outputs(
+    instance_id: &str,
+    state: &AppState,
+) -> Result<Vec<ClapAuxOutputOption>, String> {
+    use daw_plugin_host::traits::AudioPortIdentity;
+
+    let runtime = state
+        .engine_plugins
+        .lock()
+        .map_err(|_| "The native plugin registry is unavailable")?
+        .get(instance_id)
+        .map(|instance| RuntimeClone::engine_owned(&instance.runtime));
+    let runtime = match runtime {
+        Some(runtime) => runtime,
+        None => dormant_plugin_runtime(state, instance_id)
+            .map_err(|error| error.to_string())?
+            .ok_or("The CLAP instrument is not loaded")?,
+    };
+    runtime.try_with_control(Duration::from_millis(20), |plugin| {
+        let ports = plugin.audio_ports().map_err(|_| "The loaded plugin audio ports are unavailable")?;
+        let outputs: Vec<_> = ports.iter().filter_map(|port| {
+            let Ok(AudioPortIdentity::Clap(port_id)) = port.availability else {
+                return None;
+            };
+            if port.direction != daw_plugin_host::traits::AudioPortDirection::Output {
+                return None;
+            }
+            let binding = plugin.resolve_clap_aux_output(port_id)?;
+            let channel_count = match port.channels {
+                Some(count @ (1 | 2)) => count,
+                _ => return None,
+            };
+            Some(ClapAuxOutputOption {
+                port_id,
+                name: port.name.clone()?,
+                layout_witness: binding.layout.to_string(),
+                channel_count,
+            })
+        }).collect();
+        if outputs.is_empty() {
+            return Err("No mono or stereo auxiliary output is available on the loaded zero-latency CLAP instrument");
+        }
+        Ok(outputs)
+    }).map_err(|error| error.to_string())
 }
 
 /// Re-read the tail of each named instance from the plugin itself.
@@ -8764,8 +8825,9 @@ mod tests {
         let plugins = LoadFixtureRoot::create("vetting-pre-open-other-spelling");
         let canonical = plugins.plugin_file("/plugins/Reverb.clap");
         std::fs::create_dir_all(plugins.root.join("sub")).expect("the detour is created");
-        let spelled = plugins
-            .root
+        // Joined onto the canonical root's verbatim spelling on Windows, the
+        // `..` would be dropped and the detour would name the file itself.
+        let spelled = crate::host::runtime_scope::RuntimeScope::comparable_path(&plugins.root)
             .join("sub")
             .join("..")
             .join("Reverb.clap")
@@ -11698,9 +11760,14 @@ mod tests {
         let allowed = created_temp_scan_root("mixed-authorized");
         let policy = PluginScanPolicy::with_allowed_roots(vec![allowed.clone()]);
 
+        // Absolute on every host, unlike `/definitely/not/granted`, which has no
+        // drive and is relative on Windows; never created.
         let (ordered, errors) = authorize_scan_roots(
             &policy,
-            vec![PathBuf::from("/definitely/not/granted"), allowed.clone()],
+            vec![
+                unique_temp_scan_root("definitely-not-granted"),
+                allowed.clone(),
+            ],
         );
 
         let _ = std::fs::remove_dir_all(&allowed);

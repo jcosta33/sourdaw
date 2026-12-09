@@ -247,6 +247,46 @@ describe('mirrorDeviceChainDelta', () => {
         expect(nativeLiveGraphSession.nativeChainByStripId.get('audio-1')).toEqual(['eq', 'comp', 'knead']);
     });
 
+    it('rebuilds reordered stock EQ and hosted plugin together during playback', async () => {
+        const plugin = device('plugin', {
+            type: 'external-plugin',
+            externalPluginId: 'clap:com.example.clip',
+            externalInstanceId: 'instance-1',
+        });
+        const eq = device('eq', {
+            type: 'builtin-eq',
+            parameterValues: { 'eq-high-gain': 12 },
+        });
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['plugin', 'eq']]]);
+        apply.mockResolvedValue({
+            ...APPLIED,
+            admittedBatch: 12,
+            reports: [{ kind: 'track', id: 'audio-1', deviceIds: ['eq', 'plugin'] }],
+        });
+
+        const result = await mirrorDeviceChainDelta({
+            before: track([plugin, eq]),
+            after: track([eq, plugin]),
+        });
+
+        expect(result).toEqual({ outcome: 'mirrored' });
+        expect(sentCommands()).toEqual([
+            { kind: 'remove-device', trackId: 'audio-1', deviceId: 'plugin' },
+            { kind: 'remove-device', trackId: 'audio-1', deviceId: 'eq' },
+            {
+                kind: 'insert-device',
+                trackId: 'audio-1',
+                device: { ...eq, parameterValues: { high_gain: 12 } },
+                index: 0,
+            },
+            { kind: 'insert-device', trackId: 'audio-1', device: plugin, index: 1 },
+        ]);
+        expect(nativeLiveGraphSession.nativeChainByStripId.get('audio-1')).toEqual(['eq', 'plugin']);
+        expect(rearmNativeLiveAutomationWriterInPlace).toHaveBeenCalledWith(
+            expect.objectContaining({ provenAfterBatch: 12 })
+        );
+    });
+
     it('discharges an insertion an earlier grouped step already placed in the reported native chain', async () => {
         const result = await mirrorDeviceChainDelta({
             before: track([device('eq')]),
@@ -594,7 +634,7 @@ describe('mirrorDeviceChainDelta', () => {
     it('leaves the pass in flight alone when the device that joined has no native body', async () => {
         await mirrorDeviceChainDelta({
             before: track([device('eq'), device('comp')]),
-            after: track([device('eq'), device('comp'), device('filt', { type: 'builtin-filter' })]),
+            after: track([device('eq'), device('comp'), device('flanger', { type: 'builtin-flanger' })]),
         });
 
         expect(vi.mocked(rearmNativeLiveAutomationWriterInPlace)).not.toHaveBeenCalled();

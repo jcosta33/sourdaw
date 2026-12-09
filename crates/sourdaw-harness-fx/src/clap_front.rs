@@ -1,4 +1,4 @@
-//! The CLAP front end: `clap_entry`, a factory with six classes, and the
+//! The CLAP front end: `clap_entry`, a fixture factory, and the
 //! extensions the host's process-mode path reads.
 //!
 //! The second class differs only in its `clap.render` answer: it declares a
@@ -10,6 +10,7 @@
 //! parameter that drives it (see [`crate::clap_gui`]). The sixth is an
 //! instrument: no audio input, a note input port, and the note-driven voice of
 //! [`crate::note_voice`] in place of the echo, with no latency and no tail.
+//! The multi-output instrument tags its programme and two stereo returns.
 //!
 //! Every class records the smallest block `activate` promised and the smallest
 //! block `process` was then handed, so a host test can hold one to the other.
@@ -28,7 +29,7 @@ use clap_sys::events::{
 };
 use clap_sys::ext::audio_ports::{
     clap_audio_port_info, clap_plugin_audio_ports, CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS,
-    CLAP_PORT_STEREO,
+    CLAP_PORT_MONO, CLAP_PORT_STEREO,
 };
 use clap_sys::ext::gui::CLAP_EXT_GUI;
 use clap_sys::ext::latency::{clap_plugin_latency, CLAP_EXT_LATENCY};
@@ -57,9 +58,15 @@ use clap_sys::process::{
 use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::string_sizes::{CLAP_NAME_SIZE, CLAP_PATH_SIZE};
 use clap_sys::version::CLAP_VERSION;
+use std::cell::Cell;
 use std::ffi::{c_char, c_void, CStr};
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::mem::size_of;
+use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Mutex;
 
 /// The class that renders offline when asked.
 pub const CLAP_PLUGIN_ID: &str = "com.sourdaw.harness-fx";
@@ -73,6 +80,17 @@ pub const CLAP_START_REFUSED_PLUGIN_ID: &str = "com.sourdaw.harness-fx.start-ref
 pub const CLAP_EDITOR_PLUGIN_ID: &str = "com.sourdaw.harness-fx.editor";
 /// The instrument class: it sounds the notes it is sent.
 pub const CLAP_INSTRUMENT_PLUGIN_ID: &str = "com.sourdaw.harness-fx.instrument";
+/// A zero-latency effect whose stereo output exposes two distinct detector rows.
+pub const CLAP_DETECTOR_PLUGIN_ID: &str = "com.sourdaw.harness-fx.detector";
+pub const CLAP_DETECTOR_PORT_ID: u32 = 47;
+pub const CLAP_ALTERNATE_DETECTOR_PORT_ID: u32 = 93;
+pub const CLAP_AUX_INSTRUMENT_PLUGIN_ID: &str = "com.sourdaw.harness-fx.aux-instrument";
+pub const CLAP_AUX_REORDERED_PLUGIN_ID: &str = "com.sourdaw.harness-fx.aux-reordered";
+pub const CLAP_MONO_AUX_PLUGIN_ID: &str = "com.sourdaw.harness-fx.mono-aux";
+pub const CLAP_MONO_AUX_LAST_PLUGIN_ID: &str = "com.sourdaw.harness-fx.mono-aux-last";
+pub const CLAP_MONO_AUX_PORT_ID: u32 = 42;
+pub const CLAP_AUX_A_PORT_ID: u32 = 12;
+pub const CLAP_AUX_B_PORT_ID: u32 = 81;
 /// The `Gain` parameter's id, in both formats.
 pub const GAIN_PARAM_ID: u32 = 0;
 
@@ -82,6 +100,16 @@ static PROCESS_ERROR_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.process-error\0
 static START_REFUSED_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.start-refused\0";
 static EDITOR_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.editor\0";
 static INSTRUMENT_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.instrument\0";
+static DETECTOR_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.detector\0";
+static AUX_INSTRUMENT_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.aux-instrument\0";
+static AUX_REORDERED_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.aux-reordered\0";
+static MONO_AUX_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.mono-aux\0";
+static MONO_AUX_LAST_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.mono-aux-last\0";
+static MONO_AUX_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Mono Aux\0";
+static MONO_AUX_LAST_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Mono Aux Last\0";
+static AUX_REORDERED_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Aux Reordered\0";
+static AUX_INSTRUMENT_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Aux Instrument\0";
+static DETECTOR_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Detector\0";
 static PLUGIN_NAME: &[u8] = b"Sourdaw Harness Fx\0";
 static HARD_REALTIME_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Fx Hard Realtime\0";
 static PROCESS_ERROR_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Fx Process Error\0";
@@ -157,6 +185,51 @@ static INSTRUMENT_DESCRIPTOR: clap_plugin_descriptor = descriptor(
     &INSTRUMENT_FEATURES,
 );
 
+static DETECTOR_DESCRIPTOR: clap_plugin_descriptor =
+    descriptor(DETECTOR_PLUGIN_ID, DETECTOR_PLUGIN_NAME, &FEATURES);
+
+static AUX_INSTRUMENT_DESCRIPTOR: clap_plugin_descriptor = descriptor(
+    AUX_INSTRUMENT_PLUGIN_ID,
+    AUX_INSTRUMENT_PLUGIN_NAME,
+    &INSTRUMENT_FEATURES,
+);
+
+static AUX_REORDERED_DESCRIPTOR: clap_plugin_descriptor = descriptor(
+    AUX_REORDERED_PLUGIN_ID,
+    AUX_REORDERED_PLUGIN_NAME,
+    &INSTRUMENT_FEATURES,
+);
+
+static MONO_AUX_DESCRIPTOR: clap_plugin_descriptor = descriptor(
+    MONO_AUX_PLUGIN_ID,
+    MONO_AUX_PLUGIN_NAME,
+    &INSTRUMENT_FEATURES,
+);
+static MONO_AUX_LAST_DESCRIPTOR: clap_plugin_descriptor = descriptor(
+    MONO_AUX_LAST_PLUGIN_ID,
+    MONO_AUX_LAST_PLUGIN_NAME,
+    &INSTRUMENT_FEATURES,
+);
+
+#[derive(Clone, Copy)]
+enum AuxOutputOrder {
+    ReturnBFirst,
+    ReturnAFirst,
+    MonoFirst,
+    MonoLast,
+}
+
+impl AuxOutputOrder {
+    fn outputs(self) -> &'static [InstrumentOutput] {
+        match self {
+            Self::ReturnBFirst => &RETURN_B_FIRST_OUTPUTS,
+            Self::ReturnAFirst => &RETURN_A_FIRST_OUTPUTS,
+            Self::MonoFirst => &MONO_FIRST_OUTPUTS,
+            Self::MonoLast => &MONO_LAST_OUTPUTS,
+        }
+    }
+}
+
 /// One instance, boxed behind `clap_plugin.plugin_data`.
 struct ClapInstance {
     echo: Echo,
@@ -167,6 +240,9 @@ struct ClapInstance {
     /// Whether this is the instrument class, which sounds notes in place of
     /// echoing its input.
     instrument: bool,
+    auxiliary_outputs: Option<AuxOutputOrder>,
+    aux_phase: Cell<u8>,
+    detector: bool,
     voice: NoteVoice,
 }
 
@@ -178,15 +254,82 @@ struct Departures {
     refuses_to_start_processing: bool,
     has_editor: bool,
     instrument: bool,
+    auxiliary_outputs: Option<AuxOutputOrder>,
+    detector: bool,
 }
 
 // ── Entry and factory ───────────────────────────────────────────────────
 
-unsafe extern "C" fn entry_init(_plugin_path: *const c_char) -> bool {
+/// Whether `clap_entry.init` is currently paired with no subsequent `deinit`.
+/// Checked on the audio thread in `process` using a single atomic load.
+static ENTRY_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Detects overlapping `entry_init` / `entry_deinit` calls across threads.
+static ENTRY_TRANSITION_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+/// Number of currently live `clap_plugin` instances created from this DSO.
+static LIVE_INSTANCES: AtomicU32 = AtomicU32::new(0);
+/// Number of `process` calls observed while `ENTRY_ACTIVE` was false.
+static PROCESS_WHILE_DEINITED: AtomicU32 = AtomicU32::new(0);
+/// Optional per-test lifecycle log file (`<plugin_path>.lifecycle`), enabled
+/// only when a test pre-creates that file inside its own temp directory.
+static LIFECYCLE_LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn record_lifecycle_event(event: &str) {
+    let slot = LIFECYCLE_LOG_PATH
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(path) = slot.as_ref() {
+        if let Ok(mut file) = OpenOptions::new().append(true).open(path) {
+            let line = format!("{event}\n");
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+}
+
+unsafe extern "C" fn entry_init(plugin_path: *const c_char) -> bool {
+    let overlapped = ENTRY_TRANSITION_IN_FLIGHT.swap(true, Ordering::SeqCst);
+    let mut fail_init = false;
+    if !plugin_path.is_null() {
+        // SAFETY: CLAP passes a NUL-terminated UTF-8 path to `clap_entry.init`.
+        if let Ok(path_str) = unsafe { CStr::from_ptr(plugin_path) }.to_str() {
+            let log_path = PathBuf::from(format!("{path_str}.lifecycle"));
+            let mut slot = LIFECYCLE_LOG_PATH
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if log_path.is_file() {
+                *slot = Some(log_path);
+            } else {
+                *slot = None;
+            }
+            drop(slot);
+            fail_init = Path::new(&format!("{path_str}.fail-init")).is_file();
+        }
+    }
+    if overlapped {
+        record_lifecycle_event("concurrent_entry_transition");
+    }
+    if fail_init {
+        record_lifecycle_event("entry_init_refused");
+        ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
+        return false;
+    }
+    ENTRY_ACTIVE.store(true, Ordering::SeqCst);
+    record_lifecycle_event("entry_init");
+    ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
     true
 }
 
-unsafe extern "C" fn entry_deinit() {}
+unsafe extern "C" fn entry_deinit() {
+    let overlapped = ENTRY_TRANSITION_IN_FLIGHT.swap(true, Ordering::SeqCst);
+    if overlapped {
+        record_lifecycle_event("concurrent_entry_transition");
+    }
+    if LIVE_INSTANCES.load(Ordering::SeqCst) > 0 {
+        record_lifecycle_event("deinit_while_live");
+    }
+    ENTRY_ACTIVE.store(false, Ordering::SeqCst);
+    record_lifecycle_event("entry_deinit");
+    ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
+}
 
 unsafe extern "C" fn entry_get_factory(factory_id: *const c_char) -> *const c_void {
     if factory_id.is_null() {
@@ -216,7 +359,7 @@ static FACTORY: clap_plugin_factory = clap_plugin_factory {
 };
 
 unsafe extern "C" fn plugin_count(_factory: *const clap_plugin_factory) -> u32 {
-    6
+    11
 }
 
 unsafe extern "C" fn plugin_descriptor(
@@ -230,6 +373,11 @@ unsafe extern "C" fn plugin_descriptor(
         3 => &raw const START_REFUSED_DESCRIPTOR,
         4 => &raw const EDITOR_DESCRIPTOR,
         5 => &raw const INSTRUMENT_DESCRIPTOR,
+        6 => &raw const DETECTOR_DESCRIPTOR,
+        7 => &raw const AUX_INSTRUMENT_DESCRIPTOR,
+        8 => &raw const AUX_REORDERED_DESCRIPTOR,
+        9 => &raw const MONO_AUX_DESCRIPTOR,
+        10 => &raw const MONO_AUX_LAST_DESCRIPTOR,
         _ => ptr::null(),
     }
 }
@@ -276,6 +424,41 @@ unsafe extern "C" fn create_plugin(
             ..Departures::default()
         };
         (&raw const INSTRUMENT_DESCRIPTOR, departures)
+    } else if requested == AUX_INSTRUMENT_PLUGIN_ID {
+        let departures = Departures {
+            instrument: true,
+            auxiliary_outputs: Some(AuxOutputOrder::ReturnBFirst),
+            ..Departures::default()
+        };
+        (&raw const AUX_INSTRUMENT_DESCRIPTOR, departures)
+    } else if requested == AUX_REORDERED_PLUGIN_ID {
+        let departures = Departures {
+            instrument: true,
+            auxiliary_outputs: Some(AuxOutputOrder::ReturnAFirst),
+            ..Departures::default()
+        };
+        (&raw const AUX_REORDERED_DESCRIPTOR, departures)
+    } else if requested == MONO_AUX_PLUGIN_ID || requested == MONO_AUX_LAST_PLUGIN_ID {
+        let (desc, order) = if requested == MONO_AUX_PLUGIN_ID {
+            (&raw const MONO_AUX_DESCRIPTOR, AuxOutputOrder::MonoFirst)
+        } else {
+            (
+                &raw const MONO_AUX_LAST_DESCRIPTOR,
+                AuxOutputOrder::MonoLast,
+            )
+        };
+        let departures = Departures {
+            instrument: true,
+            auxiliary_outputs: Some(order),
+            ..Departures::default()
+        };
+        (desc, departures)
+    } else if requested == DETECTOR_PLUGIN_ID {
+        let departures = Departures {
+            detector: true,
+            ..Departures::default()
+        };
+        (&raw const DETECTOR_DESCRIPTOR, departures)
     } else {
         return ptr::null();
     };
@@ -287,8 +470,13 @@ unsafe extern "C" fn create_plugin(
         process_calls: ProcessCalls::new(departures.fails_a_process_call),
         gui: departures.has_editor.then(|| GuiFixture::new(host)),
         instrument: departures.instrument,
+        auxiliary_outputs: departures.auxiliary_outputs,
+        aux_phase: Cell::new(0),
+        detector: departures.detector,
         voice: NoteVoice::new(),
     }));
+    LIVE_INSTANCES.fetch_add(1, Ordering::SeqCst);
+    record_lifecycle_event("plugin_create");
     Box::into_raw(Box::new(clap_plugin {
         desc,
         plugin_data: instance as *mut c_void,
@@ -345,6 +533,11 @@ unsafe extern "C" fn init(plugin: *const clap_plugin) -> bool {
 unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
     if plugin.is_null() {
         return;
+    }
+    record_lifecycle_event("plugin_destroy");
+    LIVE_INSTANCES.fetch_sub(1, Ordering::SeqCst);
+    if PROCESS_WHILE_DEINITED.swap(0, Ordering::SeqCst) > 0 {
+        record_lifecycle_event("process_while_deinited");
     }
     // SAFETY: `plugin` is non-null and live until `destroy` returns.
     let data = unsafe { (*plugin).plugin_data };
@@ -459,9 +652,16 @@ unsafe extern "C" fn process(
     };
     // SAFETY: `process` is valid for the duration of this call.
     let process = unsafe { &*process };
+    if !ENTRY_ACTIVE.load(Ordering::Relaxed) {
+        PROCESS_WHILE_DEINITED.fetch_add(1, Ordering::Relaxed);
+    }
     instance.echo.record_block_frames(process.frames_count);
     if instance.process_calls.this_call_fails() {
         return CLAP_PROCESS_ERROR;
+    }
+    if instance.detector {
+        // SAFETY: the host gives this class the bus tables it declared.
+        return unsafe { render_detector(process) };
     }
     // SAFETY: `in_events` is valid for the duration of this call.
     let mut gain_points = unsafe { read_parameter_events(instance, process.in_events) };
@@ -574,6 +774,43 @@ unsafe fn render_block(echo: &Echo, gain_points: &mut GainPoints, process: &clap
     }
 }
 
+/// Return the main channels at unity plus the independently weighted
+/// alternate (left) and selected (right) detector inputs.
+///
+/// # Safety
+/// The process bus tables and their frames are live for this call.
+unsafe fn render_detector(process: &clap_process) -> clap_process_status {
+    if process.audio_inputs_count != 3 || process.audio_outputs_count != 1 {
+        return CLAP_PROCESS_ERROR;
+    }
+    // SAFETY: this class declares three inputs and one output.
+    let inputs = unsafe { std::slice::from_raw_parts(process.audio_inputs, 3) };
+    // SAFETY: the host supplies the one output bus this class declares.
+    let output = unsafe { &*process.audio_outputs };
+    let frames = process.frames_count as usize;
+    // SAFETY: the declared main input has two channels.
+    let programme_channels = unsafe { std::slice::from_raw_parts(inputs[0].data32, 2) };
+    // SAFETY: the declared main output has two channel pointers.
+    let output_channels = unsafe { std::slice::from_raw_parts(output.data32, 2) };
+    for (channel, (detector, gain)) in [(&inputs[1], 2.0), (&inputs[2], 4.0)]
+        .into_iter()
+        .enumerate()
+    {
+        // SAFETY: each detector bus declares one channel.
+        let detector_channel = unsafe { *detector.data32 };
+        // SAFETY: the host supplies `frames` in each programme channel.
+        let programme = unsafe { std::slice::from_raw_parts(programme_channels[channel], frames) };
+        // SAFETY: the detector bus is mono and its one channel holds `frames`.
+        let detector = unsafe { std::slice::from_raw_parts(detector_channel, frames) };
+        // SAFETY: the host supplies a distinct output scratch for these frames.
+        let result = unsafe { std::slice::from_raw_parts_mut(output_channels[channel], frames) };
+        for ((result, programme), detector) in result.iter_mut().zip(programme).zip(detector) {
+            *result = *programme + gain * detector;
+        }
+    }
+    CLAP_PROCESS_CONTINUE
+}
+
 /// Render the block of the instrument class: the voice's level in both
 /// channels, each note applied on the sample its event names.
 ///
@@ -589,10 +826,13 @@ unsafe fn render_notes(
         return;
     }
     // SAFETY: the caller guarantees the output table is valid.
-    let output = unsafe { &*process.audio_outputs };
-    if output.data32.is_null() || (output.channel_count as usize) < CHANNELS {
-        return;
-    }
+    let outputs = unsafe {
+        std::slice::from_raw_parts(process.audio_outputs, process.audio_outputs_count as usize)
+    };
+    let tags = instance.auxiliary_outputs.map_or(
+        ORIGINAL_INSTRUMENT_OUTPUT.as_slice(),
+        AuxOutputOrder::outputs,
+    );
     let events = if process.in_events.is_null() {
         None
     } else {
@@ -628,21 +868,39 @@ unsafe fn render_notes(
             // `clap_event_note`.
             let note = unsafe { &*(header as *const clap_event_note) };
             match header_ref.type_ {
-                CLAP_EVENT_NOTE_ON => instance.voice.note_on(note.key, note.velocity as f32),
+                CLAP_EVENT_NOTE_ON => {
+                    instance.voice.note_on(note.key, note.velocity as f32);
+                    instance.aux_phase.set(0);
+                }
                 CLAP_EVENT_NOTE_OFF => instance.voice.note_off(note.key),
                 _ => {}
             }
         }
-        let level = instance.voice.level(instance.echo.gain() as f32);
-        for channel in 0..CHANNELS {
-            // SAFETY: `channel < CHANNELS <= channel_count`, inside the channel table.
-            let entry = unsafe { output.data32.add(channel) };
-            // SAFETY: `entry` is a table slot, as above.
-            let channel_buffer = unsafe { *entry };
-            // SAFETY: `frame < frames_count`.
-            let target = unsafe { channel_buffer.add(frame as usize) };
-            // SAFETY: `target` is inside the output channel buffer.
-            unsafe { *target = level };
+        let mut level = instance.voice.level(instance.echo.gain() as f32);
+        if instance.auxiliary_outputs.is_some() {
+            // A period co-prime to the callback block makes a repeated block audible.
+            let phase = instance.aux_phase.get();
+            instance
+                .aux_phase
+                .set(if phase == 112 { 0 } else { phase + 1 });
+            if phase >= 56 {
+                level = -level;
+            }
+        }
+        for (output, (_, _, tag)) in outputs.iter().zip(tags) {
+            if output.data32.is_null() || (output.channel_count as usize) < tag.len() {
+                continue;
+            }
+            for (channel, factor) in tag.iter().enumerate() {
+                // SAFETY: the checked output has all declared channel pointers.
+                let channel_ptr = unsafe { output.data32.add(channel) };
+                // SAFETY: the live CLAP output table owns this channel pointer.
+                let samples = unsafe { *channel_ptr };
+                // SAFETY: frame is below the frame count the output buffer holds.
+                let sample = unsafe { samples.add(frame as usize) };
+                // SAFETY: the host granted this output channel for the process block.
+                unsafe { *sample = level * factor };
+            }
         }
     }
 }
@@ -687,11 +945,28 @@ static AUDIO_PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports {
     get: Some(audio_port_get),
 };
 
+type InstrumentOutput = (u32, &'static [u8], &'static [f32]);
+const ORIGINAL_INSTRUMENT_OUTPUT: [InstrumentOutput; 1] = [(0, b"Output\0", &[1.0, 1.0])];
+const PROGRAMME_OUTPUT: InstrumentOutput = (0, b"Programme\0", &[0.5, -0.25]);
+const RETURN_A: InstrumentOutput = (CLAP_AUX_A_PORT_ID, b"Return A\0", &[0.25, 0.5]);
+const RETURN_B: InstrumentOutput = (CLAP_AUX_B_PORT_ID, b"Return B\0", &[-0.375, 0.125]);
+const MONO_RETURN: InstrumentOutput = (CLAP_MONO_AUX_PORT_ID, b"Mono Return\0", &[0.375]);
+const MONO_FIRST_OUTPUTS: [InstrumentOutput; 3] = [PROGRAMME_OUTPUT, MONO_RETURN, RETURN_B];
+const MONO_LAST_OUTPUTS: [InstrumentOutput; 3] = [PROGRAMME_OUTPUT, RETURN_B, MONO_RETURN];
+const RETURN_B_FIRST_OUTPUTS: [InstrumentOutput; 3] = [PROGRAMME_OUTPUT, RETURN_B, RETURN_A];
+const RETURN_A_FIRST_OUTPUTS: [InstrumentOutput; 3] = [PROGRAMME_OUTPUT, RETURN_A, RETURN_B];
+
 /// One stereo output; an effect has a stereo input as well, an instrument none.
 unsafe extern "C" fn audio_port_count(plugin: *const clap_plugin, is_input: bool) -> u32 {
     // SAFETY: the host passes the plugin it created.
-    let instrument = unsafe { instance_of(plugin) }.is_some_and(|instance| instance.instrument);
-    u32::from(!(is_input && instrument))
+    match unsafe { instance_of(plugin) } {
+        Some(instance) if is_input && instance.instrument => 0,
+        Some(instance) if is_input && instance.detector => 3,
+        Some(instance) if !is_input => instance
+            .auxiliary_outputs
+            .map_or(1, |order| order.outputs().len() as u32),
+        _ => 1,
+    }
 }
 
 unsafe extern "C" fn audio_port_get(
@@ -701,18 +976,69 @@ unsafe extern "C" fn audio_port_get(
     info: *mut clap_audio_port_info,
 ) -> bool {
     // SAFETY: the host passes the plugin it created.
-    if info.is_null() || index != 0 || unsafe { audio_port_count(plugin, is_input) } == 0 {
+    if info.is_null() || index >= unsafe { audio_port_count(plugin, is_input) } {
         return false;
     }
-    let label: &[u8] = if is_input { b"Input\0" } else { b"Output\0" };
+    // SAFETY: the host passes the plugin it created.
+    let auxiliary = unsafe { instance_of(plugin) }.and_then(|i| i.auxiliary_outputs);
+    let (id, label, flags, channels, port_type) = match (index, is_input, auxiliary) {
+        (index, false, Some(order)) => {
+            let (id, label, samples) = order.outputs()[index as usize];
+            let flags = if index == 0 {
+                CLAP_AUDIO_PORT_IS_MAIN
+            } else {
+                0
+            };
+            (
+                id,
+                label,
+                flags,
+                samples.len() as u32,
+                if samples.len() == 1 {
+                    CLAP_PORT_MONO
+                } else {
+                    CLAP_PORT_STEREO
+                },
+            )
+        }
+        (0, true, _) => (
+            0,
+            b"Input\0".as_slice(),
+            CLAP_AUDIO_PORT_IS_MAIN,
+            2,
+            CLAP_PORT_STEREO,
+        ),
+        (0, false, _) => (
+            0,
+            b"Output\0".as_slice(),
+            CLAP_AUDIO_PORT_IS_MAIN,
+            2,
+            CLAP_PORT_STEREO,
+        ),
+        (1, true, _) => (
+            CLAP_ALTERNATE_DETECTOR_PORT_ID,
+            b"Alternate detector\0".as_slice(),
+            0,
+            1,
+            CLAP_PORT_MONO,
+        ),
+        (2, true, _) => (
+            CLAP_DETECTOR_PORT_ID,
+            b"Detector\0".as_slice(),
+            0,
+            1,
+            CLAP_PORT_MONO,
+        ),
+        _ => return false,
+    };
     // SAFETY: `info` is a valid out parameter.
     unsafe {
         *info = clap_audio_port_info {
-            id: 0,
+            id,
             name: c_name(label),
-            flags: CLAP_AUDIO_PORT_IS_MAIN,
-            channel_count: CHANNELS as u32,
-            port_type: CLAP_PORT_STEREO.as_ptr(),
+            flags,
+            channel_count: channels,
+            port_type: port_type.as_ptr(),
             in_place_pair: CLAP_INVALID_ID,
         }
     };
@@ -928,7 +1254,7 @@ static LATENCY: clap_plugin_latency = clap_plugin_latency {
 unsafe extern "C" fn latency_get(plugin: *const clap_plugin) -> u32 {
     // SAFETY: the host passes the plugin it created.
     match unsafe { instance_of(plugin) } {
-        Some(instance) if instance.instrument => 0,
+        Some(instance) if instance.instrument || instance.detector => 0,
         _ => LATENCY_FRAMES as u32,
     }
 }
@@ -940,7 +1266,7 @@ static TAIL: clap_plugin_tail = clap_plugin_tail {
 unsafe extern "C" fn tail_get(plugin: *const clap_plugin) -> u32 {
     // SAFETY: the host passes the plugin it created.
     match unsafe { instance_of(plugin) } {
-        Some(instance) if instance.instrument => 0,
+        Some(instance) if instance.instrument || instance.detector => 0,
         _ => ECHO_FRAMES as u32,
     }
 }

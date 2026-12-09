@@ -119,7 +119,7 @@ export const WEBLLM_TOOL_BUDGET = 36;
  * closing them, with any evidence category the message itself carries beyond the text every
  * request declares.
  */
-type HostedTurnRequest = {
+export type HostedTurnRequest = {
     firstUserMessage: string;
     history: HostedTurnHistory;
     budgetNote: string;

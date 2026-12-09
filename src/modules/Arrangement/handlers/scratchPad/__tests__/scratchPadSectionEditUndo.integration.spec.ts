@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -39,6 +40,10 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { type ScratchPadSection } from '../../../models/ScratchPadSection';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // The four per-section scratch pad edits (remove, rename, reorder, recolour) must each
 // record an undo entry whose inverse restores the exact prior pad. Real handlers, stores,

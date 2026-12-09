@@ -76,16 +76,20 @@ import {
     ELECTRON_FFMPEG_BUILD_INPUTS,
     RELEASE_PROOF_ARCHIVE_LIMITS,
     RELEASE_PROOF_TYPE_LIMITS,
+    assembleCorrespondingSourceProof,
     assembleReleaseProof,
     prepareAtomicDirectoryPublisher,
+    runReleaseProofCli,
     webLlmRequiredLegalFiles,
     type ReleaseBuildRunner,
     type ReleaseProofFileReader,
     type ReleaseProofPublisherPreparer,
     type ReleaseProofValidator,
+    validateCorrespondingSourceProof,
     validateReleaseProof,
     validateTrustedSystemInterpreter,
 } from '../releaseProof';
+import { parseJsonWithUniqueKeys } from '../strictJson';
 
 const workspaceRoot = join(import.meta.dirname, '..', '..');
 const WEBLLM_REQUIRED_LEGAL_FILES = webLlmRequiredLegalFiles(workspaceRoot);
@@ -304,7 +308,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
         '<plist><dict><key>CFBundleExecutable</key><string>Sourdaw</string></dict></plist>'
     );
     const executable = join(appRoot, 'Contents/MacOS/Sourdaw');
-    const framework = join(appRoot, 'Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Sourdaw Framework');
+    const framework = join(appRoot, 'Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework');
     write(executable, arm64MachO(options.arch ?? 'arm64', 2, { invalidLoadCommands: options.invalidLoadCommands }));
     write(
         framework,
@@ -346,7 +350,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
     }
     const packagedFfmpeg = join(
         appRoot,
-        'Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Libraries/libffmpeg.dylib'
+        'Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib'
     );
     const packagedFfmpegBytes = arm64MachO(options.packagedFfmpegArch ?? options.arch ?? 'arm64', 6);
     if (options.packagedFfmpeg !== 'missing') {
@@ -370,7 +374,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
         );
     }
     if (options.symlink !== 'none') {
-        const current = join(appRoot, 'Contents/Frameworks/Sourdaw Framework.framework/Versions/Current');
+        const current = join(appRoot, 'Contents/Frameworks/Electron Framework.framework/Versions/Current');
         mkdirSync(dirname(current), { recursive: true });
         symlinkSync(options.symlink === 'escaping' ? '../../../../../../outside' : 'A', current);
     }
@@ -525,8 +529,8 @@ function assemble(
     validator?: ReleaseProofValidator,
     snapshotFileReader?: ReleaseProofFileReader,
     publisherPreparer?: ReleaseProofPublisherPreparer
-): void {
-    assembleReleaseProof(
+): Promise<void> {
+    return assembleReleaseProof(
         fixture.root,
         fixture.candidate,
         fixture.electronSource,
@@ -543,22 +547,21 @@ function assemble(
 
 let defaultAssembledFixture: Fixture | undefined;
 
-function ensureDefaultAssembledFixture(): Fixture {
-    if (defaultAssembledFixture !== undefined) {
-        return defaultAssembledFixture;
-    }
+beforeAll(async () => {
     const assembled = createFixture();
-    assemble(assembled);
+    await assemble(assembled);
     const index = fixtureRoots.lastIndexOf(assembled.base);
     if (index !== -1) {
         fixtureRoots.splice(index, 1);
     }
     defaultAssembledFixture = assembled;
-    return assembled;
-}
+});
 
 function cloneDefaultAssembledFixture(): Fixture {
-    return cloneAssembledFixture(ensureDefaultAssembledFixture());
+    if (defaultAssembledFixture === undefined) {
+        throw new Error('release proof fixture has not been assembled');
+    }
+    return cloneAssembledFixture(defaultAssembledFixture);
 }
 
 function proof(fixture: Fixture): Record<string, unknown> {
@@ -621,16 +624,16 @@ function patchZipMetadata(
     writeFileSync(archive, bytes);
 }
 
-function expectZipMetadataRejectionBeforePayloadExpansion(
+async function expectZipMetadataRejectionBeforePayloadExpansion(
     fixture: Fixture,
     archive: string,
     expectedError: string
-): void {
+): Promise<void> {
     zipPayloadExpansionProbe.archive = readFileSync(archive);
     zipPayloadExpansionProbe.attempts = 0;
     zipPayloadExpansionProbe.matchedBytes = 0;
     try {
-        expect(validate(fixture)).toContain(expectedError);
+        expect(await validate(fixture)).toContain(expectedError);
         expect(zipPayloadExpansionProbe.attempts).toBe(0);
     } finally {
         zipPayloadExpansionProbe.archive = undefined;
@@ -708,19 +711,16 @@ function oversizedTarHeader(size: number): Buffer {
     return gzipSync(header);
 }
 
-function validate(fixture: Fixture, fileReader?: ReleaseProofFileReader): string {
-    return validateReleaseProof({
+async function validate(fixture: Fixture, fileReader?: ReleaseProofFileReader): Promise<string> {
+    const errors = await validateReleaseProof({
         root: fixture.root,
         candidate: fixture.candidate,
         expectedRevision: fixture.revision,
         runtimeContract: fixture.contract,
         fileReader,
-    }).join('\n');
+    });
+    return errors.join('\n');
 }
-
-beforeAll(() => {
-    ensureDefaultAssembledFixture();
-});
 
 afterAll(() => {
     if (defaultAssembledFixture !== undefined) {
@@ -740,12 +740,241 @@ afterEach(() => {
     }
 });
 
+const SOURCE_PROOF_MANIFEST = 'corresponding-source-proof.json';
+const SOURCE_PROOF_PATCHES = [
+    'patches/ffmpeg/link_with_loader_path.patch',
+    'patches/ffmpeg/aaa-next.patch',
+    'patches/ffmpeg/zzz-final.patch',
+] as const;
+
+async function createCorrespondingSourceFixture() {
+    const base = mkdtempSync(join(tmpdir(), 'sourdaw-corresponding-source-spec-'));
+    fixtureRoots.push(base);
+    const ffmpegSource = createRepository(base, 'ffmpeg', ffmpegRepository, {
+        'BUILD.gn': 'shared_library("ffmpeg") {}\n',
+        'COPYING.LGPLv2.1': 'fixture LGPL source\n',
+        'libavcodec/codec.c': 'int codec(void) { return 1; }\n',
+    });
+    const electronFiles = Object.fromEntries(
+        [
+            '.github/actions/build-electron/action.yml',
+            '.github/workflows/pipeline-segment-electron-build.yml',
+            'BUILD.gn',
+            'DEPS',
+            'build/args/all.gn',
+            'build/args/release.gn',
+            'build/pgo_profiles/linux-x64.pgo.txt',
+            'build/pgo_profiles/v8-builtins.pgo.txt',
+            'build/pgo_profiles/win-x64.pgo.txt',
+            'patches/chromium/build_resolve_pgo_profiles_from_electron_state_files.patch',
+            'script/apply_all_patches.py',
+            'script/lib/git.py',
+            'script/lib/patches.py',
+            'script/pgo/download-profiles.py',
+            'script/sysroots.json',
+            'script/zip_manifests/dist_zip.linux.x64.manifest',
+            'script/zip_manifests/dist_zip.win.x64.manifest',
+            ...SOURCE_PROOF_PATCHES,
+        ].map((path) => [path, `fixture Electron input ${path}\n`])
+    );
+    electronFiles['patches/ffmpeg/.patches'] = `${SOURCE_PROOF_PATCHES.map((path) => basename(path)).join('\n')}\n`;
+    electronFiles['patches/config.json'] = JSON.stringify([
+        { patch_dir: 'src/electron/patches/chromium', repo: 'src' },
+        { patch_dir: 'src/electron/patches/ffmpeg', repo: 'src/third_party/ffmpeg' },
+    ]);
+    electronFiles['.gitattributes'] = '*.patch text eol=lf\n';
+    const electronSource = createRepository(base, 'electron', electronRepository, electronFiles);
+    const runtimeContract: ElectronRuntimeContract = {
+        ...ELECTRON_RUNTIME_CONTRACT,
+        repository: electronRepository,
+        revision: git(electronSource, ['rev-parse', 'HEAD']),
+        ffmpeg: {
+            ...ELECTRON_RUNTIME_CONTRACT.ffmpeg,
+            repository: ffmpegRepository,
+            revision: git(ffmpegSource, ['rev-parse', 'HEAD']),
+        },
+    };
+    const root = createRepository(base, 'sourdaw', 'https://example.test/sourdaw', {
+        'package.json': JSON.stringify({ devDependencies: { electron: runtimeContract.specifier } }),
+        'public/legal/ELECTRON-SOURCES.json': JSON.stringify(runtimeContract),
+        'path/member': 'directory sibling\n',
+        'path.txt': 'file sibling\n',
+        'script.sh': '#!/bin/sh\nexit 0\n',
+    });
+    chmodSync(join(root, 'script.sh'), 0o755);
+    symlinkSync('path/member', join(root, 'link-to-member'));
+    const revision = commit(root, 'Executable and relative link');
+    const candidate = join(base, 'candidate');
+    await assembleCorrespondingSourceProof(root, candidate, electronSource, ffmpegSource, runtimeContract);
+    return { base, root, candidate, electronSource, ffmpegSource, runtimeContract, expectedRevision: revision };
+}
+
+type SourceProofFixtureManifest = {
+    sourceRevision: string;
+    chromium: ElectronRuntimeContract['chromium'];
+    sources: Record<
+        'sourdaw' | 'electron' | 'ffmpeg',
+        { archivePath: string; archiveSha256: string; treeSha1: string }
+    >;
+    buildInputs: Record<string, string>;
+    ffmpegPatches: string[];
+    recipes: Record<'win32-x64' | 'linux-x64', unknown>;
+};
+
+function sourceProofFixtureManifest(candidate: string): SourceProofFixtureManifest {
+    return parseJsonWithUniqueKeys(readFileSync(join(candidate, SOURCE_PROOF_MANIFEST), 'utf8'), SOURCE_PROOF_MANIFEST);
+}
+
+describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, () => {
+    it('verifies real Git trees and publishes both platform recipes as private source-only evidence', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        expect(claim.sourceRevision).toBe(fixture.expectedRevision);
+        expect(claim.sources.sourdaw.treeSha1).toBe(git(fixture.root, ['rev-parse', 'HEAD^{tree}']));
+        expect(claim.chromium).toEqual(fixture.runtimeContract.chromium);
+        expect(claim.ffmpegPatches).toEqual(SOURCE_PROOF_PATCHES);
+        expect(claim.recipes).toMatchObject({
+            'win32-x64': {
+                beforeSync: ['$env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"'],
+                configure: 'e init -f --root=. --out=Default release --import release --target-cpu x64',
+                build: 'e build --target electron:release_build',
+                profiles: expect.stringContaining('--targets win-x64,v8-builtins'),
+                distribution: 'src/out/Default/dist.zip',
+                library: 'ffmpeg.dll',
+            },
+            'linux-x64': {
+                build: 'e build --target electron:release_build',
+                profiles: expect.stringContaining('--targets linux-x64,v8-builtins'),
+                sysroot: expect.stringContaining('script/sysroots.json'),
+                distribution: 'src/out/Default/dist.zip',
+                library: 'libffmpeg.so',
+            },
+        });
+        expect(await validateCorrespondingSourceProof(fixture)).toEqual([]);
+        expect(
+            await validateReleaseProof({ ...fixture, releaseInventory: readReleaseInventory(workspaceRoot) })
+        ).toContain('release-proof.json: file is missing or unsafe');
+    });
+
+    it('keeps partial evidence private on an upstream identity failure and preserves an existing output', async () => {
+        const { base, root, electronSource, ffmpegSource, runtimeContract } = await createCorrespondingSourceFixture();
+        write(join(ffmpegSource, 'libavcodec/codec.c'), 'int codec(void) { return 2; }\n');
+        commit(ffmpegSource, 'Advance FFmpeg checkout beyond the pinned revision');
+        const output = join(base, 'second-candidate');
+        const siblings = readdirSync(base).sort();
+        const assemble = () =>
+            assembleCorrespondingSourceProof(root, output, electronSource, ffmpegSource, runtimeContract);
+
+        await expect(assemble()).rejects.toThrow('FFmpeg source checkout HEAD does not match the pinned revision');
+        expect(existsSync(output)).toBe(false);
+        expect(readdirSync(base).sort()).toEqual(siblings);
+
+        const sentinel = join(output, 'sentinel.txt');
+        write(sentinel, 'existing candidate bytes\n');
+        await expect(assemble()).rejects.toThrow('assembly output must not already exist');
+        expect(readdirSync(output)).toEqual(['sentinel.txt']);
+        expect(readFileSync(sentinel, 'utf8')).toBe('existing candidate bytes\n');
+    });
+
+    it('admits the source-only candidate through check-source and refuses it through check', async () => {
+        const { candidate, root, runtimeContract, expectedRevision } = await createCorrespondingSourceFixture();
+
+        await expect(
+            runReleaseProofCli(['check-source', '--candidate', candidate], root, runtimeContract)
+        ).resolves.toBe(`corresponding source proof valid: ${expectedRevision}\n`);
+        await expect(runReleaseProofCli(['check', '--candidate', candidate], root, runtimeContract)).rejects.toThrow(
+            'release-proof.json: file is missing or unsafe'
+        );
+    });
+
+    it('rejects an Electron archive from another commit tree even when the candidate refreshes its digests', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        const changedPath = SOURCE_PROOF_PATCHES[1];
+        const changedBytes = 'foreign patch bytes\n';
+        write(join(fixture.electronSource, changedPath), changedBytes);
+        const changedRevision = commit(fixture.electronSource, 'Replace a pinned patch');
+        const archive = join(fixture.candidate, claim.sources.electron.archivePath);
+        execFileSync(
+            'git',
+            [
+                'archive',
+                '--format=tar.gz',
+                `--prefix=electron-${fixture.runtimeContract.revision}/`,
+                `--output=${archive}`,
+                changedRevision,
+            ],
+            { cwd: fixture.electronSource }
+        );
+        claim.sources.electron.archiveSha256 = hash(archive);
+        claim.sources.electron.treeSha1 = git(fixture.electronSource, ['rev-parse', 'HEAD^{tree}']);
+        write(join(fixture.candidate, 'build-inputs/electron', changedPath), changedBytes);
+        claim.buildInputs[changedPath] = hashValue(changedBytes);
+        writeJson(join(fixture.candidate, SOURCE_PROOF_MANIFEST), claim);
+        expect(await validateCorrespondingSourceProof(fixture)).toContain(
+            'Electron source archive contents do not match the pinned commit tree'
+        );
+    });
+
+    it.each(['omitted', 'reordered'] as const)(
+        'rejects a %s patch even after the adjacent series digest is refreshed',
+        async (change) => {
+            const fixture = await createCorrespondingSourceFixture();
+            const claim = sourceProofFixtureManifest(fixture.candidate);
+            if (change === 'omitted') {
+                const omitted = SOURCE_PROOF_PATCHES[2];
+                claim.ffmpegPatches = claim.ffmpegPatches.slice(0, -1);
+                rmSync(join(fixture.candidate, 'build-inputs/electron', omitted));
+                delete claim.buildInputs[omitted];
+            } else {
+                claim.ffmpegPatches.reverse();
+            }
+            const orderPath = 'patches/ffmpeg/.patches';
+            const changedOrder = `${claim.ffmpegPatches.map((path) => basename(path)).join('\n')}\n`;
+            write(join(fixture.candidate, 'build-inputs/electron', orderPath), changedOrder);
+            claim.buildInputs[orderPath] = hashValue(changedOrder);
+            writeJson(join(fixture.candidate, SOURCE_PROOF_MANIFEST), claim);
+            expect(await validateCorrespondingSourceProof(fixture)).toContain(
+                'corresponding source patch series does not match the pinned Electron patch order'
+            );
+        }
+    );
+
+    it('rejects complete platform recipes under the other platform keys', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        const recipes = claim.recipes;
+        claim.recipes = { 'win32-x64': recipes['linux-x64'], 'linux-x64': recipes['win32-x64'] };
+        writeJson(join(fixture.candidate, SOURCE_PROOF_MANIFEST), claim);
+        expect(await validateCorrespondingSourceProof(fixture)).toContain(
+            'corresponding source platform recipes do not match the Windows and Linux release builds'
+        );
+    });
+
+    it('rejects changed adjacent input bytes and an unreferenced file', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        const inputPath = 'build/pgo_profiles/win-x64.pgo.txt';
+        const changedBytes = 'replacement profile\n';
+        write(join(fixture.candidate, 'build-inputs/electron', inputPath), changedBytes);
+        claim.buildInputs[inputPath] = hashValue(changedBytes);
+        writeJson(join(fixture.candidate, SOURCE_PROOF_MANIFEST), claim);
+        write(join(fixture.candidate, 'unreferenced.txt'), 'extra evidence');
+        expect(await validateCorrespondingSourceProof(fixture)).toEqual(
+            expect.arrayContaining([
+                `Electron build input ${inputPath} does not match the pinned commit tree`,
+                'corresponding source candidate file census contains missing or unreferenced files',
+            ])
+        );
+    });
+});
+
 // Every case assembles a release candidate, and the two repository clones plus
 // the zip subprocess in each assembly cost up to 3.6 s on Apple silicon. Hosted
 // runners are roughly three times slower, so the file runs isolated in the
 // static lane rather than in the unit shards, under one declared budget.
 describe('release proof', { timeout: 30_000 }, () => {
-    it('passes one inventory object to staging validation, final validation, and the release gate', () => {
+    it('passes one inventory object to staging validation, final validation, and the release gate', async () => {
         const fixture = createFixture();
         const inventory = readReleaseInventory(fixture.root);
         let inventoryReads = 0;
@@ -762,7 +991,7 @@ describe('release proof', { timeout: 30_000 }, () => {
             },
         });
 
-        assemble(
+        await assemble(
             fixture,
             fixtureBuildRunner(fixture),
             (_root, releaseInventory) => {
@@ -785,7 +1014,7 @@ describe('release proof', { timeout: 30_000 }, () => {
         expect(publicationInventory).toBe(observedInventory);
     });
 
-    it('fails closed when the release inventory manifest is a symlink', () => {
+    it('fails closed when the release inventory manifest is a symlink', async () => {
         const fixture = createFixture();
         const inventoryPath = join(fixture.root, 'release/open-source-inventory.json');
         const outside = join(fixture.base, 'outside-open-source-inventory.json');
@@ -794,7 +1023,7 @@ describe('release proof', { timeout: 30_000 }, () => {
         symlinkSync(outside, inventoryPath);
         fixture.revision = commit(fixture.root, 'symlink release inventory');
 
-        expect(() => assemble(fixture)).toThrow('release inventory cannot be read safely');
+        await expect(assemble(fixture)).rejects.toThrow('release inventory cannot be read safely');
         expect(existsSync(fixture.candidate)).toBe(false);
     });
 
@@ -804,13 +1033,13 @@ describe('release proof', { timeout: 30_000 }, () => {
         );
     });
 
-    it('rejects a malformed proof manifest', () => {
+    it('rejects a malformed proof manifest', async () => {
         const fixture = cloneDefaultAssembledFixture();
         write(join(fixture.candidate, 'release-proof.json'), '{');
-        expect(validate(fixture)).toContain('release-proof.json: malformed JSON');
+        expect(await validate(fixture)).toContain('release-proof.json: malformed JSON');
     });
 
-    it('caps whole-buffer JSON and commit-object reads before parsing', () => {
+    it('caps whole-buffer JSON and commit-object reads before parsing', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const proofPath = join(fixture.candidate, 'release-proof.json');
         const originalProof = readFileSync(proofPath);
@@ -847,7 +1076,7 @@ describe('release proof', { timeout: 30_000 }, () => {
             },
         };
         truncateSync(proofPath, RELEASE_PROOF_TYPE_LIMITS.jsonBytes + 1);
-        expect(validate(fixture, fileReader)).toContain('JSON document exceeds');
+        expect(await validate(fixture, fileReader)).toContain('JSON document exceeds');
         expect(proofReads).toBe(0);
         writeFileSync(proofPath, originalProof);
 
@@ -862,14 +1091,14 @@ describe('release proof', { timeout: 30_000 }, () => {
         writeJson(manifestPath, manifest);
         source.manifestSha256 = hash(manifestPath);
         writeJson(proofPath, value);
-        expect(validate(fixture, fileReader)).toContain(
+        expect(await validate(fixture, fileReader)).toContain(
             'source commit object: file exceeds the candidate file-size limit'
         );
         expect(proofReads).toBeGreaterThan(0);
         expect(commitReads).toBe(0);
     });
 
-    it('stops reading a proof that grows beyond its JSON limit', () => {
+    it('stops reading a proof that grows beyond its JSON limit', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const proofPath = join(fixture.candidate, 'release-proof.json');
         let proofDescriptor: number | undefined;
@@ -894,11 +1123,11 @@ describe('release proof', { timeout: 30_000 }, () => {
             },
         };
 
-        expect(validate(fixture, fileReader)).toContain('JSON document exceeds');
+        expect(await validate(fixture, fileReader)).toContain('JSON document exceeds');
         expect(proofReads).toBe(1);
     });
 
-    it('charges a no-follow proof read to the cumulative candidate budget', () => {
+    it('charges a no-follow proof read to the cumulative candidate budget', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const proofPath = join(fixture.candidate, 'release-proof.json');
         const manifestPath = join(fixture.candidate, 'source/source-manifest.json');
@@ -932,7 +1161,7 @@ describe('release proof', { timeout: 30_000 }, () => {
             snapshotByteLimit: budget,
         };
 
-        expect(validate(fixture, fileReader)).toContain(
+        expect(await validate(fixture, fileReader)).toContain(
             `source manifest: cumulative candidate snapshot byte limit exceeded (${String(budget)} bytes)`
         );
         expect(proofReads).toBeGreaterThan(0);
@@ -940,7 +1169,7 @@ describe('release proof', { timeout: 30_000 }, () => {
         expect((proofFlags ?? 0) & constants.O_NOFOLLOW).not.toBe(0);
     });
 
-    it('rejects an already-oversize candidate manifest without reading descriptor bytes', () => {
+    it('rejects an already-oversize candidate manifest without reading descriptor bytes', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const manifestPath = join(fixture.candidate, 'source/source-manifest.json');
         truncateSync(manifestPath, RELEASE_PROOF_TYPE_LIMITS.jsonBytes + 1);
@@ -965,17 +1194,19 @@ describe('release proof', { timeout: 30_000 }, () => {
             },
         };
 
-        expect(validate(fixture, fileReader)).toContain('source manifest: file exceeds the candidate file-size limit');
+        expect(await validate(fixture, fileReader)).toContain(
+            'source manifest: file exceeds the candidate file-size limit'
+        );
         expect(manifestReads).toBe(0);
     });
 
-    it('uses default descriptor open and read operations when only no-follow support is supplied', () => {
+    it('uses default descriptor open and read operations when only no-follow support is supplied', async () => {
         const fixture = cloneDefaultAssembledFixture();
 
-        expect(validate(fixture, { noFollowFlag: () => constants.O_NOFOLLOW })).toEqual('');
+        expect(await validate(fixture, { noFollowFlag: () => constants.O_NOFOLLOW })).toEqual('');
     });
 
-    it('stops snapshotting when a candidate manifest grows beyond its consumer limit', () => {
+    it('stops snapshotting when a candidate manifest grows beyond its consumer limit', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const manifestPath = join(fixture.candidate, 'source/source-manifest.json');
         let manifestDescriptor: number | undefined;
@@ -1002,11 +1233,13 @@ describe('release proof', { timeout: 30_000 }, () => {
             },
         };
 
-        expect(validate(fixture, fileReader)).toContain('source manifest: file exceeds the candidate file-size limit');
+        expect(await validate(fixture, fileReader)).toContain(
+            'source manifest: file exceeds the candidate file-size limit'
+        );
         expect(manifestReads).toBe(1);
     });
 
-    it('rejects a candidate descriptor that reports EOF while unread growth remains', () => {
+    it('rejects a candidate descriptor that reports EOF while unread growth remains', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const path = join(fixture.candidate, 'web/contents/assets/app.js');
         let targetDescriptor: number | undefined;
@@ -1032,11 +1265,13 @@ describe('release proof', { timeout: 30_000 }, () => {
             },
         };
 
-        expect(validate(fixture, fileReader)).toContain('web contents: file exceeds the candidate file-size limit');
+        expect(await validate(fixture, fileReader)).toContain(
+            'web contents: file exceeds the candidate file-size limit'
+        );
         expect(earlyEofReports).toBe(1);
     });
 
-    it('stops before reading a candidate file that exhausts the cumulative snapshot budget', () => {
+    it('stops before reading a candidate file that exhausts the cumulative snapshot budget', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const manifestPath = join(fixture.candidate, 'source/source-manifest.json');
         const proofPath = join(fixture.candidate, 'release-proof.json');
@@ -1065,7 +1300,7 @@ describe('release proof', { timeout: 30_000 }, () => {
             snapshotByteLimit: budget,
         };
 
-        expect(validate(fixture, fileReader)).toContain(
+        expect(await validate(fixture, fileReader)).toContain(
             `source archive: cumulative candidate snapshot byte limit exceeded (${String(budget)} bytes)`
         );
         expect(archiveReads).toBe(0);
@@ -1074,7 +1309,7 @@ describe('release proof', { timeout: 30_000 }, () => {
     it.each([
         ['web contents', 'web/contents/assets/app.js'],
         ['Electron FFmpeg build inputs', 'desktop/build-inputs/electron/DEPS'],
-    ])('stops hashing a growing %s member at the running file limit', (label, candidatePath) => {
+    ])('stops hashing a growing %s member at the running file limit', async (label, candidatePath) => {
         const fixture = cloneDefaultAssembledFixture();
         const path = join(fixture.candidate, candidatePath);
         let targetDescriptor: number | undefined;
@@ -1102,11 +1337,11 @@ describe('release proof', { timeout: 30_000 }, () => {
             },
         };
 
-        expect(validate(fixture, fileReader)).toContain(`${label}: file exceeds the candidate file-size limit`);
+        expect(await validate(fixture, fileReader)).toContain(`${label}: file exceeds the candidate file-size limit`);
         expect(targetReads).toBe(1);
     });
 
-    it('stops before reading a web contents member that exhausts the cumulative validation budget', () => {
+    it('stops before reading a web contents member that exhausts the cumulative validation budget', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const value = proof(fixture);
         const source = value.source as Record<string, string>;
@@ -1156,13 +1391,13 @@ describe('release proof', { timeout: 30_000 }, () => {
             snapshotByteLimit: budget,
         };
 
-        expect(validate(fixture, fileReader)).toContain(
+        expect(await validate(fixture, fileReader)).toContain(
             `web contents: cumulative candidate snapshot byte limit exceeded (${String(budget)} bytes)`
         );
         expect(exhaustedReads).toBe(0);
     });
 
-    it('stops before reading a build-input member that exhausts the cumulative validation budget', () => {
+    it('stops before reading a build-input member that exhausts the cumulative validation budget', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const value = proof(fixture);
         const source = value.source as Record<string, string>;
@@ -1229,21 +1464,21 @@ describe('release proof', { timeout: 30_000 }, () => {
             snapshotByteLimit: budget,
         };
 
-        expect(validate(fixture, fileReader)).toContain(
+        expect(await validate(fixture, fileReader)).toContain(
             `Electron FFmpeg build inputs: cumulative candidate snapshot byte limit exceeded (${String(budget)} bytes)`
         );
         expect(exhaustedReads).toBe(0);
     });
 
-    it('rejects a stale candidate revision', () => {
+    it('rejects a stale candidate revision', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const value = proof(fixture);
         value.sourceRevision = '0'.repeat(40);
         writeJson(join(fixture.candidate, 'release-proof.json'), value);
-        expect(validate(fixture)).toContain('sourceRevision does not match');
+        expect(await validate(fixture)).toContain('sourceRevision does not match');
     });
 
-    it('rejects random bytes renamed as a desktop ZIP', () => {
+    it('rejects random bytes renamed as a desktop ZIP', async () => {
         const fixture = createFixture();
         const runner: ReleaseBuildRunner = (phase) => {
             if (phase === 'web') {
@@ -1253,10 +1488,10 @@ describe('release proof', { timeout: 30_000 }, () => {
             writeWebBuild(fixture, 'desktop');
             write(join(fixture.root, 'release/desktop/Sourdaw-1.0.0-arm64-mac.zip'), 'not a ZIP');
         };
-        expect(() => assemble(fixture, runner)).toThrow(/zip archive is unreadable|desktop archive/u);
+        await expect(assemble(fixture, runner)).rejects.toThrow(/zip archive is unreadable|desktop archive/u);
     });
 
-    it('rejects a desktop census not derived from the packaged archive', () => {
+    it('rejects a desktop census not derived from the packaged archive', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const manifestPath = join(fixture.candidate, 'desktop/desktop-contents-manifest.json');
         const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
@@ -1264,10 +1499,10 @@ describe('release proof', { timeout: 30_000 }, () => {
         files['legal/RELINKING.md'] = '0'.repeat(64);
         writeJson(manifestPath, manifest);
         refreshProofHash(fixture, 'contentsManifestSha256', 'desktop/desktop-contents-manifest.json');
-        expect(validate(fixture)).toContain('desktop archive resource census or digest does not match');
+        expect(await validate(fixture)).toContain('desktop archive resource census or digest does not match');
     });
 
-    it('rejects fabricated renderer and packaged libffmpeg receipt hashes', () => {
+    it('rejects fabricated renderer and packaged libffmpeg receipt hashes', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const manifestPath = join(fixture.candidate, 'desktop/desktop-contents-manifest.json');
         const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
@@ -1276,39 +1511,41 @@ describe('release proof', { timeout: 30_000 }, () => {
         manifest.packagedFfmpegSha256 = '0'.repeat(64);
         writeJson(manifestPath, manifest);
         refreshProofHash(fixture, 'contentsManifestSha256', 'desktop/desktop-contents-manifest.json');
-        expect(validate(fixture)).toMatch(
+        expect(await validate(fixture)).toMatch(
             /desktop build receipt does not match|desktop contents manifest is not bound/u
         );
     });
 
-    it('rejects candidate files reached through a containing-directory symlink escape', () => {
+    it('rejects candidate files reached through a containing-directory symlink escape', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const outside = join(fixture.base, 'outside-web-contents');
         cpSync(join(fixture.candidate, 'web/contents'), outside, { recursive: true });
         rmSync(join(fixture.candidate, 'web/contents'), { recursive: true });
         symlinkSync(outside, join(fixture.candidate, 'web/contents'));
-        expect(validate(fixture)).toMatch(/path escapes its containing directory|symbolic links are forbidden/u);
+        expect(await validate(fixture)).toMatch(/path escapes its containing directory|symbolic links are forbidden/u);
     });
 
-    it('rejects candidate-side file symlinks even when their target bytes match', () => {
+    it('rejects candidate-side file symlinks even when their target bytes match', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const material = join(fixture.candidate, 'desktop/ELECTRON-SOURCES.json');
         const outside = join(fixture.base, 'outside-electron-sources.json');
         cpSync(material, outside);
         rmSync(material);
         symlinkSync(outside, material);
-        expect(validate(fixture)).toMatch(/symbolic links are forbidden|file is missing/u);
+        expect(await validate(fixture)).toMatch(/symbolic links are forbidden|file is missing/u);
     });
 
-    it('rejects a candidate file that has another hard link', () => {
+    it('rejects a candidate file that has another hard link', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const proofPath = join(fixture.candidate, 'release-proof.json');
         linkSync(proofPath, join(fixture.base, 'release-proof.alias.json'));
 
-        expect(validate(fixture)).toContain('release-proof.json: malformed JSON (JSON document cannot be read safely');
+        expect(await validate(fixture)).toContain(
+            'release-proof.json: malformed JSON (JSON document cannot be read safely'
+        );
     });
 
-    it('rejects a candidate file hard-linked while its descriptor opens', () => {
+    it('rejects a candidate file hard-linked while its descriptor opens', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const proofPath = join(fixture.candidate, 'release-proof.json');
         const aliasPath = join(fixture.base, 'release-proof.raced.json');
@@ -1323,12 +1560,12 @@ describe('release proof', { timeout: 30_000 }, () => {
             noFollowFlag: () => constants.O_NOFOLLOW,
         };
 
-        expect(validate(fixture, fileReader)).toContain(
+        expect(await validate(fixture, fileReader)).toContain(
             'release-proof.json: malformed JSON (JSON document cannot be read safely'
         );
     });
 
-    it('rejects a candidate file hard-linked during its descriptor read', () => {
+    it('rejects a candidate file hard-linked during its descriptor read', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const manifestPath = join(fixture.candidate, 'web/contents/web-artifact-manifest.json');
         const aliasPath = join(fixture.base, 'web-manifest-read.alias.json');
@@ -1350,14 +1587,14 @@ describe('release proof', { timeout: 30_000 }, () => {
             },
         };
 
-        expect(validate(fixture, fileReader)).toContain('web manifest: file is missing or unsafe');
+        expect(await validate(fixture, fileReader)).toContain('web manifest: file is missing or unsafe');
         expect(linked).toBe(true);
     });
 
     it.each([
         ['web manifest', 'web/contents/web-artifact-manifest.json'],
         ['web archive', 'web/sourdaw-web.zip'],
-    ])('rejects a %s path swapped to a symlink before its descriptor opens', (_label, candidatePath) => {
+    ])('rejects a %s path swapped to a symlink before its descriptor opens', async (_label, candidatePath) => {
         const fixture = cloneDefaultAssembledFixture();
         const path = join(fixture.candidate, candidatePath);
         const outside = join(fixture.base, `${candidatePath.replaceAll('/', '-')}.outside`);
@@ -1380,7 +1617,7 @@ describe('release proof', { timeout: 30_000 }, () => {
             noFollowFlag: () => constants.O_NOFOLLOW,
         };
 
-        const errors = validate(fixture, fileReader);
+        const errors = await validate(fixture, fileReader);
 
         expect(errors).toContain(
             `${candidatePath.startsWith('web/contents') ? 'web manifest' : 'web archive'}: file is missing or unsafe`
@@ -1393,7 +1630,7 @@ describe('release proof', { timeout: 30_000 }, () => {
     it.each([
         ['web manifest', 'web/contents/web-artifact-manifest.json'],
         ['FFmpeg build material', 'desktop/ffmpeg-build-material.json'],
-    ])('rejects captured %s bytes when its candidate path is swapped during read', (label, candidatePath) => {
+    ])('rejects captured %s bytes when its candidate path is swapped during read', async (label, candidatePath) => {
         const fixture = cloneDefaultAssembledFixture();
         const path = join(fixture.candidate, candidatePath);
         let targetDescriptor: number | undefined;
@@ -1417,11 +1654,11 @@ describe('release proof', { timeout: 30_000 }, () => {
             },
         };
 
-        expect(validate(fixture, fileReader)).toContain(`${label}: file is missing or unsafe`);
+        expect(await validate(fixture, fileReader)).toContain(`${label}: file is missing or unsafe`);
         expect(swapped).toBe(true);
     });
 
-    it('rejects a same-inode same-size candidate rewrite after snapshot capture', () => {
+    it('rejects a same-inode same-size candidate rewrite after snapshot capture', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const path = join(fixture.candidate, 'web/contents/assets/app.js');
         const original = readFileSync(path);
@@ -1449,7 +1686,7 @@ describe('release proof', { timeout: 30_000 }, () => {
         };
 
         expect(replacement.length).toBe(original.length);
-        expect(validate(fixture, fileReader)).toContain('web contents: missing or unsafe assets/app.js');
+        expect(await validate(fixture, fileReader)).toContain('web contents: missing or unsafe assets/app.js');
         expect(rewritten).toBe(true);
         const after = lstatSync(path, { bigint: true });
         expect(after.dev).toBe(before.dev);
@@ -1460,11 +1697,11 @@ describe('release proof', { timeout: 30_000 }, () => {
     it.each([
         ['web manifest', 'web/contents/web-artifact-manifest.json'],
         ['FFmpeg build material', 'desktop/ffmpeg-build-material.json'],
-    ])('rejects a staged %s swapped during staging validation', (label, candidatePath) => {
+    ])('rejects a staged %s swapped during staging validation', async (label, candidatePath) => {
         const fixture = createFixture();
         let targetDescriptor: number | undefined;
         let swapped = false;
-        const validator: ReleaseProofValidator = (options) => {
+        const validator: ReleaseProofValidator = async (options) => {
             const path = join(options.candidate, candidatePath);
             const fileReader: ReleaseProofFileReader = {
                 open(openPath, flags) {
@@ -1484,14 +1721,14 @@ describe('release proof', { timeout: 30_000 }, () => {
                     return readSync(descriptor, buffer, offset, length, position);
                 },
             };
-            const errors = validateReleaseProof({ ...options, fileReader });
+            const errors = await validateReleaseProof({ ...options, fileReader });
             expect(errors.join('\n')).toContain(`${label}: file is missing or unsafe`);
             return errors;
         };
 
-        expect(() =>
+        await expect(
             assemble(fixture, fixtureBuildRunner(fixture), () => undefined, readReleaseInventory, validator)
-        ).toThrow('file is missing or unsafe');
+        ).rejects.toThrow('file is missing or unsafe');
         expect(swapped).toBe(true);
         expect(existsSync(fixture.candidate)).toBe(false);
     });
@@ -1499,22 +1736,25 @@ describe('release proof', { timeout: 30_000 }, () => {
     it.each([
         ['web contents', 'web/contents/assets/app.js'],
         ['FFmpeg build input', 'desktop/build-inputs/electron/DEPS'],
-    ])('rejects a staged %s directory member changed before the publication snapshot', (_label, candidatePath) => {
-        const fixture = createFixture();
-        const validator: ReleaseProofValidator = (options) => {
-            const errors = validateReleaseProof(options);
-            expect(errors).toEqual([]);
-            write(join(options.candidate, candidatePath), 'post-validation replacement');
-            return errors;
-        };
+    ])(
+        'rejects a staged %s directory member changed before the publication snapshot',
+        async (_label, candidatePath) => {
+            const fixture = createFixture();
+            const validator: ReleaseProofValidator = async (options) => {
+                const errors = await validateReleaseProof(options);
+                expect(errors).toEqual([]);
+                write(join(options.candidate, candidatePath), 'post-validation replacement');
+                return errors;
+            };
 
-        expect(() =>
-            assemble(fixture, fixtureBuildRunner(fixture), () => undefined, readReleaseInventory, validator)
-        ).toThrow('digest mismatch');
-        expect(existsSync(fixture.candidate)).toBe(false);
-    });
+            await expect(
+                assemble(fixture, fixtureBuildRunner(fixture), () => undefined, readReleaseInventory, validator)
+            ).rejects.toThrow('digest mismatch');
+            expect(existsSync(fixture.candidate)).toBe(false);
+        }
+    );
 
-    it('never opens, reads, or publishes a replacement swapped during snapshot capture', () => {
+    it('never opens, reads, or publishes a replacement swapped during snapshot capture', async () => {
         const fixture = createFixture();
         const candidateSuffix = 'web/contents/web-artifact-manifest.json';
         let capturedDescriptor: number | undefined;
@@ -1549,7 +1789,7 @@ describe('release proof', { timeout: 30_000 }, () => {
             },
         };
 
-        expect(() =>
+        await expect(
             assemble(
                 fixture,
                 fixtureBuildRunner(fixture),
@@ -1558,7 +1798,9 @@ describe('release proof', { timeout: 30_000 }, () => {
                 undefined,
                 snapshotFileReader
             )
-        ).toThrow('release proof candidate snapshot: missing or unsafe web/contents/web-artifact-manifest.json');
+        ).rejects.toThrow(
+            'release proof candidate snapshot: missing or unsafe web/contents/web-artifact-manifest.json'
+        );
 
         expect(capturedOpens).toBe(1);
         expect(capturedReads).toBe(1);
@@ -1568,7 +1810,7 @@ describe('release proof', { timeout: 30_000 }, () => {
         expect(existsSync(fixture.candidate)).toBe(false);
     });
 
-    it('rejects a web ZIP whose same-named entry bytes differ from web contents', () => {
+    it('rejects a web ZIP whose same-named entry bytes differ from web contents', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const archive = join(fixture.candidate, 'web/sourdaw-web.zip');
         const extracted = join(fixture.base, 'mutated-web-archive');
@@ -1584,22 +1826,22 @@ describe('release proof', { timeout: 30_000 }, () => {
         const value = proof(fixture);
         webProof(value).archiveSha256 = hash(archive);
         writeJson(join(fixture.candidate, 'release-proof.json'), value);
-        expect(validate(fixture)).toContain('web archive bytes do not match web contents for assets/app.js');
+        expect(await validate(fixture)).toContain('web archive bytes do not match web contents for assets/app.js');
     });
 
-    it('rejects candidates that omit the Qwen legal notice from both packaged surfaces', () => {
+    it('rejects candidates that omit the Qwen legal notice from both packaged surfaces', async () => {
         const fixture = cloneDefaultAssembledFixture();
         rmSync(join(fixture.candidate, 'web/contents/legal/Qwen-NOTICE.txt'));
         rewriteDesktopArchive(fixture, (root) => {
             rmSync(join(root, 'Sourdaw.app/Contents/Resources/legal/Qwen-NOTICE.txt'));
         });
 
-        expect(validate(fixture)).toMatch(
+        expect(await validate(fixture)).toMatch(
             /web WebLLM legal file legal\/Qwen-NOTICE\.txt is missing or drifted[\s\S]*desktop WebLLM legal file legal\/Qwen-NOTICE\.txt is missing or drifted/u
         );
     });
 
-    it('rejects candidates that omit a nested tvm-ffi legal file from both packaged surfaces', () => {
+    it('rejects candidates that omit a nested tvm-ffi legal file from both packaged surfaces', async () => {
         const fixture = cloneDefaultAssembledFixture();
         rmSync(join(fixture.candidate, 'web/contents/legal/Apache-TVM/3rdparty/tvm-ffi/licenses/LICENSE.dlpack.txt'));
         rewriteDesktopArchive(fixture, (root) => {
@@ -1611,88 +1853,90 @@ describe('release proof', { timeout: 30_000 }, () => {
             );
         });
 
-        expect(validate(fixture)).toMatch(
+        expect(await validate(fixture)).toMatch(
             /web WebLLM legal file legal\/Apache-TVM\/3rdparty\/tvm-ffi\/licenses\/LICENSE\.dlpack\.txt is missing or drifted[\s\S]*desktop WebLLM legal file legal\/Apache-TVM\/3rdparty\/tvm-ffi\/licenses\/LICENSE\.dlpack\.txt is missing or drifted/u
         );
     });
 
-    it('rejects an inventory-derived WebLLM legal file whose web contents bytes drift', () => {
+    it('rejects an inventory-derived WebLLM legal file whose web contents bytes drift', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const legalFile = WEBLLM_REQUIRED_LEGAL_FILES[0]!;
         write(join(fixture.candidate, 'web/contents', legalFile), 'drifted web legal bytes');
 
-        const errors = validate(fixture);
+        const errors = await validate(fixture);
         expect(errors).toContain(`web WebLLM legal file ${legalFile} is missing or drifted`);
         expect(errors).not.toContain(`desktop WebLLM legal file ${legalFile} is missing or drifted`);
     });
 
-    it('rejects an inventory-derived WebLLM legal file whose desktop archive bytes drift', () => {
+    it('rejects an inventory-derived WebLLM legal file whose desktop archive bytes drift', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const legalFile = WEBLLM_REQUIRED_LEGAL_FILES[0]!;
         rewriteDesktopArchive(fixture, (root) => {
             write(join(root, 'Sourdaw.app/Contents/Resources', legalFile), 'drifted desktop legal bytes');
         });
 
-        const errors = validate(fixture);
+        const errors = await validate(fixture);
         expect(errors).toContain(`desktop WebLLM legal file ${legalFile} is missing or drifted`);
         expect(errors).not.toContain(`web WebLLM legal file ${legalFile} is missing or drifted`);
     });
 
-    it('rejects FFmpeg source checked out at the wrong commit', () => {
+    it('rejects FFmpeg source checked out at the wrong commit', async () => {
         const fixture = createFixture();
         write(join(fixture.ffmpegSource, 'wrong.c'), 'int wrong(void) { return 1; }\n');
         commit(fixture.ffmpegSource, 'wrong revision');
-        expect(() => assemble(fixture)).toThrow('FFmpeg source checkout HEAD does not match the pinned revision');
+        await expect(assemble(fixture)).rejects.toThrow(
+            'FFmpeg source checkout HEAD does not match the pinned revision'
+        );
     });
 
-    it('rejects fabricated FFmpeg build material', () => {
+    it('rejects fabricated FFmpeg build material', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const path = join(fixture.candidate, 'desktop/ffmpeg-build-material.json');
         const material = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
         (material.commands as Record<string, unknown>).target = 'caller:invented';
         writeJson(path, material);
         refreshProofHash(fixture, 'ffmpegBuildSha256', 'desktop/ffmpeg-build-material.json');
-        expect(validate(fixture)).toContain('was not generated from the pinned Electron and FFmpeg sources');
+        expect(await validate(fixture)).toContain('was not generated from the pinned Electron and FFmpeg sources');
     });
 
     it.each([
         ['missing', (path: string) => rmSync(path)],
         ['mutated', (path: string) => write(path, 'caller-authored bytes')],
-    ])('rejects %s exact Electron build inputs', (_label, mutate) => {
+    ])('rejects %s exact Electron build inputs', async (_label, mutate) => {
         const fixture = cloneDefaultAssembledFixture();
         const input = join(fixture.candidate, 'desktop/build-inputs/electron/build/args/release.gn');
         mutate(input);
-        expect(validate(fixture)).toMatch(/Electron FFmpeg build inputs|does not match the source archive/u);
+        expect(await validate(fixture)).toMatch(/Electron FFmpeg build inputs|does not match the source archive/u);
     });
 
-    it('rejects missing corresponding FFmpeg source', () => {
+    it('rejects missing corresponding FFmpeg source', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const value = proof(fixture);
         const path = desktopProof(value).ffmpegSourcePath as string;
         rmSync(join(fixture.candidate, path));
-        expect(validate(fixture)).toContain('FFmpeg source archive: file is missing');
+        expect(await validate(fixture)).toContain('FFmpeg source archive: file is missing');
     });
 
     it.each([
         ['wrong architecture', { arch: 'x64' as const }, /not a valid thin arm64 Mach-O/u],
         ['wrong application layout', { appName: 'Other.app' }, /exactly one top-level Sourdaw.app/u],
-    ])('rejects a desktop ZIP with %s', (_label, options, message) => {
+    ])('rejects a desktop ZIP with %s', async (_label, options, message) => {
         const fixture = createFixture(options);
-        expect(() => assemble(fixture)).toThrow(message);
+        await expect(assemble(fixture)).rejects.toThrow(message);
     });
 
     it.each([
         ['malformed load commands', { invalidLoadCommands: true }, /load-command/u],
         ['wrong native addon file type', { nativeFileType: 6 }, /desktop native addon.*file type/u],
         ['wrong REQUIRED_FUSES', { fuses: 'invalid' as const }, /REQUIRED_FUSES mismatch/u],
-    ])('rejects a package with %s', (_label, options, message) => {
+    ])('rejects a package with %s', async (_label, options, message) => {
         const fixture = createFixture(options);
-        expect(() => assemble(fixture)).toThrow(message);
+        await expect(assemble(fixture)).rejects.toThrow(message);
     });
 
-    it('caps Mach-O load-command and ASAR metadata reads before allocation', () => {
+    it('caps Mach-O load-command and ASAR metadata reads before allocation', async () => {
         const fixture = createFixture({ oversizedLoadCommands: true, asarHeader: 'oversized' });
-        expect(() => assemble(fixture)).toThrow(
+        await expect(assemble(fixture)).rejects.toThrow(
             /load-command table exceeds the read limit[\s\S]*ASAR metadata header exceeds the read limit/u
         );
     });
@@ -1707,29 +1951,29 @@ describe('release proof', { timeout: 30_000 }, () => {
         ],
         ['missing installed libffmpeg', { runtimeFfmpeg: 'missing' as const }, /installed Electron runtime.*invalid/u],
         ['missing plugin scan helper', { scanHelper: 'missing' as const }, /desktop plugin scan helper.*missing/u],
-    ])('rejects %s', (_label, options, message) => {
+    ])('rejects %s', async (_label, options, message) => {
         const fixture = createFixture(options);
-        expect(() => assemble(fixture)).toThrow(message);
+        await expect(assemble(fixture)).rejects.toThrow(message);
     });
 
     it.each([
         ['mutated renderer bytes', { renderer: 'mutated' as const }],
         ['missing renderer bytes', { renderer: 'missing' as const }],
-    ])('rejects app.asar with %s relative to the desktop build dist', (_label, options) => {
+    ])('rejects app.asar with %s relative to the desktop build dist', async (_label, options) => {
         const fixture = createFixture(options);
-        expect(() => assemble(fixture)).toThrow(/app\.asar renderer (?:does not match|is missing)/u);
+        await expect(assemble(fixture)).rejects.toThrow(/app\.asar renderer (?:does not match|is missing)/u);
     });
 
-    it('preserves contained package symlinks and rejects package link escapes', () => {
+    it('preserves contained package symlinks and rejects package link escapes', async () => {
         const valid = createFixture({ symlink: 'contained' });
-        assemble(valid);
-        expect(validate(valid)).toBe('');
+        await assemble(valid);
+        expect(await validate(valid)).toBe('');
 
         const escaped = createFixture({ symlink: 'escaping' });
-        expect(() => assemble(escaped)).toThrow(/symbolic link.*escapes the package/u);
+        await expect(assemble(escaped)).rejects.toThrow(/symbolic link.*escapes the package/u);
     });
 
-    it('clears foreign ignored outputs and snapshots only the sequential builds', () => {
+    it('clears foreign ignored outputs and snapshots only the sequential builds', async () => {
         const fixture = createFixture();
         write(join(fixture.root, 'dist/index.html'), 'foreign web output');
         write(join(fixture.root, 'release/desktop/Sourdaw-foreign-arm64-mac.zip'), 'foreign desktop output');
@@ -1745,7 +1989,7 @@ describe('release proof', { timeout: 30_000 }, () => {
             expect(existsSync(join(fixture.root, 'release/desktop'))).toBe(false);
             createDesktopZip(fixture, join(fixture.root, 'release/desktop'));
         };
-        assemble(fixture, runner);
+        await assemble(fixture, runner);
         expect(phases).toEqual(['web', 'desktop']);
         expect(readFileSync(join(fixture.candidate, 'web/contents/index.html'), 'utf8')).toContain('fresh-web');
         expect(readFileSync(join(fixture.candidate, 'release-proof.json'), 'utf8')).not.toContain('foreign');
@@ -1755,7 +1999,7 @@ describe('release proof', { timeout: 30_000 }, () => {
         ['zero ZIPs', 'zero', /no release directory|exactly one new ZIP/u],
         ['multiple ZIPs', 'multiple', /exactly one new ZIP/u],
         ['a reversed mac-arm64 ZIP', 'wrong', /wrong macOS arm64 identity/u],
-    ])('rejects a desktop build producing %s', (_label, result, message) => {
+    ])('rejects a desktop build producing %s', async (_label, result, message) => {
         const fixture = createFixture();
         const runner: ReleaseBuildRunner = (phase) => {
             if (phase === 'web') {
@@ -1774,11 +2018,11 @@ describe('release proof', { timeout: 30_000 }, () => {
                 });
             }
         };
-        expect(() => assemble(fixture, runner)).toThrow(message);
+        await expect(assemble(fixture, runner)).rejects.toThrow(message);
         expect(existsSync(fixture.candidate)).toBe(false);
     });
 
-    it('rejects tracked source changes made by a build and leaves no partial candidate', () => {
+    it('rejects tracked source changes made by a build and leaves no partial candidate', async () => {
         const fixture = createFixture();
         const runner: ReleaseBuildRunner = (phase) => {
             if (phase === 'web') {
@@ -1786,12 +2030,12 @@ describe('release proof', { timeout: 30_000 }, () => {
                 write(join(fixture.root, 'package.json'), '{"changed":true}\n');
             }
         };
-        expect(() => assemble(fixture, runner)).toThrow('release build changed source files');
+        await expect(assemble(fixture, runner)).rejects.toThrow('release build changed source files');
         expect(existsSync(fixture.candidate)).toBe(false);
         expect(readdirSync(fixture.base).some((name) => name.startsWith('.candidate.tmp-'))).toBe(false);
     });
 
-    it('rejects untracked non-ignored source files created by a build', () => {
+    it('rejects untracked non-ignored source files created by a build', async () => {
         const fixture = createFixture();
         const runner: ReleaseBuildRunner = (phase) => {
             if (phase === 'web') {
@@ -1799,11 +2043,11 @@ describe('release proof', { timeout: 30_000 }, () => {
                 write(join(fixture.root, 'build-created-source.ts'), 'export const foreign = true;\n');
             }
         };
-        expect(() => assemble(fixture, runner)).toThrow('release build changed source files');
+        await expect(assemble(fixture, runner)).rejects.toThrow('release build changed source files');
         expect(existsSync(fixture.candidate)).toBe(false);
     });
 
-    it('runs the aggregate release gate before publication and removes the temporary candidate on failure', () => {
+    it('runs the aggregate release gate before publication and removes the temporary candidate on failure', async () => {
         const fixture = createFixture();
         let gated = false;
         const gate = (): never => {
@@ -1812,7 +2056,9 @@ describe('release proof', { timeout: 30_000 }, () => {
             expect(git(fixture.root, ['status', '--porcelain'])).toBe('');
             throw new Error('aggregate release gate failed');
         };
-        expect(() => assemble(fixture, fixtureBuildRunner(fixture), gate)).toThrow('aggregate release gate failed');
+        await expect(assemble(fixture, fixtureBuildRunner(fixture), gate)).rejects.toThrow(
+            'aggregate release gate failed'
+        );
         expect(gated).toBe(true);
         expect(existsSync(fixture.candidate)).toBe(false);
         expect(readdirSync(fixture.base).some((name) => name.startsWith('.candidate.tmp-'))).toBe(false);
@@ -1822,7 +2068,7 @@ describe('release proof', { timeout: 30_000 }, () => {
         ).toBe(false);
     });
 
-    it('removes an owned candidate but preserves a raced replacement at its original path', () => {
+    it('removes an owned candidate but preserves a raced replacement at its original path', async () => {
         const fixture = createFixture();
         let mutableCandidate: string | undefined;
         let capturedCandidate: string | undefined;
@@ -1843,9 +2089,9 @@ describe('release proof', { timeout: 30_000 }, () => {
         };
 
         try {
-            expect(() => assemble(fixture, fixtureBuildRunner(fixture), gate, readReleaseInventory, validator)).toThrow(
-                'candidate cleanup race'
-            );
+            await expect(
+                assemble(fixture, fixtureBuildRunner(fixture), gate, readReleaseInventory, validator)
+            ).rejects.toThrow('candidate cleanup race');
             expect(readFileSync(join(mutableCandidate ?? '', 'marker'), 'utf8')).toBe(marker);
             expect(readdirSync(fixture.base).some((name) => name.includes('.cleanup-'))).toBe(false);
         } finally {
@@ -1986,20 +2232,20 @@ ${seam}`
         expect(readdirSync(join(parent, privateReplacement ?? ''))).toEqual([]);
     });
 
-    it('deletes a normally owned failed candidate instead of leaking quarantine payloads', () => {
+    it('deletes a normally owned failed candidate instead of leaking quarantine payloads', async () => {
         const fixture = createFixture();
 
-        expect(() =>
+        await expect(
             assemble(fixture, fixtureBuildRunner(fixture), () => {
                 throw new Error('release gate failed');
             })
-        ).toThrow('release gate failed');
+        ).rejects.toThrow('release gate failed');
 
         expect(existsSync(fixture.candidate)).toBe(false);
         expect(readdirSync(fixture.base).some((name) => name.includes('.cleanup-'))).toBe(false);
     });
 
-    it('does not recursively delete a replacement swapped onto the validation snapshot path', () => {
+    it('does not recursively delete a replacement swapped onto the validation snapshot path', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const existingSnapshots = new Set(
             readdirSync(tmpdir()).filter((entry) => entry.startsWith('sourdaw-release-proof-snapshot-'))
@@ -2031,7 +2277,7 @@ ${seam}`
         };
 
         try {
-            expect(validate(fixture, fileReader)).not.toEqual('');
+            expect(await validate(fixture, fileReader)).not.toEqual('');
             expect(swapped).toBe(true);
             const preservedSnapshotRoot = snapshotRoot;
             expect(preservedSnapshotRoot).toBeDefined();
@@ -2046,7 +2292,7 @@ ${seam}`
         }
     });
 
-    it('runs default semantic validation before the release gate even when no custom validator is supplied', () => {
+    it('runs default semantic validation before the release gate even when no custom validator is supplied', async () => {
         const fixture = createFixture();
         let gated = false;
         const runner: ReleaseBuildRunner = (phase) => {
@@ -2058,16 +2304,16 @@ ${seam}`
             createDesktopZip(fixture, join(fixture.root, 'release/desktop'), fixture.desktopOptions);
         };
 
-        expect(() =>
+        await expect(
             assemble(fixture, runner, () => {
                 gated = true;
             })
-        ).toThrow('DEPENDENCY-LICENSES.txt');
+        ).rejects.toThrow('DEPENDENCY-LICENSES.txt');
         expect(gated).toBe(false);
         expect(existsSync(fixture.candidate)).toBe(false);
     });
 
-    it('rejects a self-consistent candidate rewrite after the gate but before immutable snapshot creation', () => {
+    it('rejects a self-consistent candidate rewrite after the gate but before immutable snapshot creation', async () => {
         const fixture = createFixture();
         let mutableCandidate: string | undefined;
         let rewriteFired = false;
@@ -2103,7 +2349,7 @@ ${seam}`
             return prepareAtomicDirectoryPublisher();
         };
 
-        expect(() =>
+        await expect(
             assemble(
                 fixture,
                 fixtureBuildRunner(fixture),
@@ -2113,12 +2359,12 @@ ${seam}`
                 undefined,
                 publisherPreparer
             )
-        ).toThrow('release proof candidate changed before creating the publication snapshot');
+        ).rejects.toThrow('release proof candidate changed before creating the publication snapshot');
         expect(rewriteFired).toBe(true);
         expect(existsSync(fixture.candidate)).toBe(false);
     });
 
-    it('rejects a whole-directory replacement of the immutable publication snapshot', () => {
+    it('rejects a whole-directory replacement of the immutable publication snapshot', async () => {
         const fixture = createFixture();
         let swapFired = false;
         let replacementRoot: string | undefined;
@@ -2143,9 +2389,9 @@ ${seam}`
                 readSync(descriptor, buffer, offset, length, position),
         };
 
-        expect(() =>
+        await expect(
             assemble(fixture, fixtureBuildRunner(fixture), () => undefined, readReleaseInventory, undefined, fileReader)
-        ).toThrow('release proof publication snapshot');
+        ).rejects.toThrow('release proof publication snapshot');
         expect(swapFired).toBe(true);
         expect(replacementRoot).toBeDefined();
         expect(existsSync(replacementRoot ?? '')).toBe(true);
@@ -2155,7 +2401,7 @@ ${seam}`
         }
     });
 
-    it('snapshots and rejects a candidate mutation made by the release gate', () => {
+    it('snapshots and rejects a candidate mutation made by the release gate', async () => {
         const fixture = createFixture();
         let mutableCandidate: string | undefined;
         const validator: ReleaseProofValidator = (options) => {
@@ -2169,13 +2415,13 @@ ${seam}`
             write(join(mutableCandidate, 'web/contents/assets/app.js'), 'release-gate mutation');
         };
 
-        expect(() => assemble(fixture, fixtureBuildRunner(fixture), gate, readReleaseInventory, validator)).toThrow(
-            'release proof candidate changed during release gate'
-        );
+        await expect(
+            assemble(fixture, fixtureBuildRunner(fixture), gate, readReleaseInventory, validator)
+        ).rejects.toThrow('release proof candidate changed during release gate');
         expect(existsSync(fixture.candidate)).toBe(false);
     });
 
-    it('rejects a self-consistent candidate rewrite made by the release gate', () => {
+    it('rejects a self-consistent candidate rewrite made by the release gate', async () => {
         const fixture = createFixture();
         let mutableCandidate: string | undefined;
         const validator: ReleaseProofValidator = (options) => {
@@ -2208,13 +2454,13 @@ ${seam}`
             writeJson(proofPath, value);
         };
 
-        expect(() => assemble(fixture, fixtureBuildRunner(fixture), gate, readReleaseInventory, validator)).toThrow(
-            'release proof candidate changed during release gate'
-        );
+        await expect(
+            assemble(fixture, fixtureBuildRunner(fixture), gate, readReleaseInventory, validator)
+        ).rejects.toThrow('release proof candidate changed during release gate');
         expect(existsSync(fixture.candidate)).toBe(false);
     });
 
-    it('never publishes a structurally valid tree swapped in after semantic validation', () => {
+    it('never publishes a structurally valid tree swapped in after semantic validation', async () => {
         const fixture = createFixture();
         let replacementVisible = false;
         let publicationProofPath: string | undefined;
@@ -2257,37 +2503,40 @@ ${seam}`
             },
         };
 
-        expect(() =>
+        await expect(
             assemble(fixture, fixtureBuildRunner(fixture), () => undefined, readReleaseInventory, undefined, fileReader)
-        ).toThrow('release proof publication candidate changed during semantic validation');
+        ).rejects.toThrow('release proof publication candidate changed during semantic validation');
         expect(publicationProofReadSeamFired).toBe(true);
         expect(replacementVisible).toBe(false);
         expect(existsSync(fixture.candidate)).toBe(false);
     });
 
-    it.each(['file', 'empty directory'] as const)('does not replace a concurrently introduced output %s', (kind) => {
-        const fixture = createFixture();
-        const marker = 'concurrent output';
-        const gate = (): void => {
+    it.each(['file', 'empty directory'] as const)(
+        'does not replace a concurrently introduced output %s',
+        async (kind) => {
+            const fixture = createFixture();
+            const marker = 'concurrent output';
+            const gate = (): void => {
+                if (kind === 'file') {
+                    write(fixture.candidate, marker);
+                } else {
+                    mkdirSync(fixture.candidate);
+                }
+            };
+
+            await expect(assemble(fixture, fixtureBuildRunner(fixture), gate)).rejects.toThrow(
+                'release proof output appeared before atomic publication'
+            );
             if (kind === 'file') {
-                write(fixture.candidate, marker);
+                expect(readFileSync(fixture.candidate, 'utf8')).toBe(marker);
             } else {
-                mkdirSync(fixture.candidate);
+                expect(readdirSync(fixture.candidate)).toEqual([]);
             }
-        };
-
-        expect(() => assemble(fixture, fixtureBuildRunner(fixture), gate)).toThrow(
-            'release proof output appeared before atomic publication'
-        );
-        if (kind === 'file') {
-            expect(readFileSync(fixture.candidate, 'utf8')).toBe(marker);
-        } else {
-            expect(readdirSync(fixture.candidate)).toEqual([]);
+            expect(readdirSync(fixture.base).some((name) => name.includes('.cleanup-'))).toBe(false);
         }
-        expect(readdirSync(fixture.base).some((name) => name.includes('.cleanup-'))).toBe(false);
-    });
+    );
 
-    it('preserves the first publisher winner when a second publisher receives EEXIST', () => {
+    it('preserves the first publisher winner when a second publisher receives EEXIST', async () => {
         const fixture = createFixture();
         const marker = 'first publisher winner';
         const gate = (): void => {
@@ -2319,7 +2568,7 @@ ${seam}`
             }
         };
 
-        expect(() => assemble(fixture, fixtureBuildRunner(fixture), gate)).toThrow(
+        await expect(assemble(fixture, fixtureBuildRunner(fixture), gate)).rejects.toThrow(
             'release proof output appeared before atomic publication'
         );
         expect(readFileSync(join(fixture.candidate, 'marker'), 'utf8')).toBe(marker);
@@ -2438,7 +2687,7 @@ ${seam}`
         }
     });
 
-    it('uses the fixed system publisher even when PATH contains helper shims', () => {
+    it('uses the fixed system publisher even when PATH contains helper shims', async () => {
         const fixture = createFixture();
         const marker = join(fixture.base, 'publisher-shim-ran');
         const bin = join(fixture.base, 'bin');
@@ -2450,13 +2699,13 @@ ${seam}`
         const originalPath = process.env.PATH;
         process.env.PATH = `${bin}:${originalPath ?? ''}`;
         try {
-            assemble(fixture);
+            await assemble(fixture);
         } finally {
             process.env.PATH = originalPath;
         }
 
         expect(existsSync(marker)).toBe(false);
-        expect(validate(fixture)).toBe('');
+        expect(await validate(fixture)).toBe('');
     });
 
     it('validates a trusted system interpreter reached through a symlink chain', () => {
@@ -2553,7 +2802,7 @@ ${seam}`
         );
     });
 
-    it('keeps a source replacement private when it is swapped in at the helper seam', () => {
+    it('keeps a source replacement private when it is swapped in at the helper seam', async () => {
         const fixture = createFixture();
         let replacementVisible = false;
         let capturedSource: string | undefined;
@@ -2570,7 +2819,7 @@ ${seam}`
             });
 
         try {
-            expect(() =>
+            await expect(
                 assemble(
                     fixture,
                     fixtureBuildRunner(fixture),
@@ -2580,7 +2829,7 @@ ${seam}`
                     undefined,
                     publisherPreparer
                 )
-            ).toThrow('release proof publication source changed before atomic publication');
+            ).rejects.toThrow('release proof publication source changed before atomic publication');
             expect(replacementVisible).toBe(false);
             expect(existsSync(fixture.candidate)).toBe(false);
         } finally {
@@ -2590,7 +2839,7 @@ ${seam}`
         }
     });
 
-    it('keeps an in-place source rewrite private when it occurs at the helper seam', () => {
+    it('keeps an in-place source rewrite private when it occurs at the helper seam', async () => {
         const fixture = createFixture();
         let replacementVisible = false;
         const publisherPreparer: ReleaseProofPublisherPreparer = () =>
@@ -2601,7 +2850,7 @@ ${seam}`
                 return result;
             });
 
-        expect(() =>
+        await expect(
             assemble(
                 fixture,
                 fixtureBuildRunner(fixture),
@@ -2611,7 +2860,7 @@ ${seam}`
                 undefined,
                 publisherPreparer
             )
-        ).toThrow('release proof publication source changed before atomic publication');
+        ).rejects.toThrow('release proof publication source changed before atomic publication');
         expect(replacementVisible).toBe(false);
         expect(existsSync(fixture.candidate)).toBe(false);
         expect(readdirSync(fixture.base).some((name) => name.includes('.publication-helper-'))).toBe(false);
@@ -2720,7 +2969,7 @@ with open(early, "r+b", buffering=0) as file:
             fixture = createFixture();
         });
 
-        it('rejects and invalidates a publisher that reports success without moving the validated directory', () => {
+        it('rejects and invalidates a publisher that reports success without moving the validated directory', async () => {
             let gated = false;
             let invalidated = false;
             const publisherPreparer: ReleaseProofPublisherPreparer = () => {
@@ -2734,7 +2983,7 @@ with open(early, "r+b", buffering=0) as file:
                 };
             };
 
-            expect(() =>
+            await expect(
                 assemble(
                     fixture,
                     fixtureBuildRunner(fixture),
@@ -2746,12 +2995,12 @@ with open(early, "r+b", buffering=0) as file:
                     undefined,
                     publisherPreparer
                 )
-            ).toThrow('reported success without moving the validated directory');
+            ).rejects.toThrow('reported success without moving the validated directory');
             expect(invalidated).toBe(true);
             expect(existsSync(fixture.candidate)).toBe(false);
         });
 
-        it('does not expose a mutable helper artifact to the publisher process seam', () => {
+        it('does not expose a mutable helper artifact to the publisher process seam', async () => {
             const existingHelperRoots = readdirSync(tmpdir())
                 .filter((entry) => entry.startsWith('sourdaw-exclusive-rename-'))
                 .sort();
@@ -2768,7 +3017,7 @@ with open(early, "r+b", buffering=0) as file:
                 return publisher;
             };
 
-            expect(() =>
+            await expect(
                 assemble(
                     fixture,
                     fixtureBuildRunner(fixture),
@@ -2778,13 +3027,13 @@ with open(early, "r+b", buffering=0) as file:
                     undefined,
                     publisherPreparer
                 )
-            ).toThrow('atomic release proof publication failed');
+            ).rejects.toThrow('atomic release proof publication failed');
             expect(executionArguments).toHaveLength(2);
             expect(helperRootsDuringPreparation).toEqual(existingHelperRoots);
             expect(existsSync(fixture.candidate)).toBe(false);
         });
 
-        it('bounds the aggregate bytes read while revalidating the published tree', () => {
+        it('bounds the aggregate bytes read while revalidating the published tree', async () => {
             let budgetRequests = 0;
             const fileReader: ReleaseProofFileReader = {
                 get snapshotByteLimit() {
@@ -2797,7 +3046,7 @@ with open(early, "r+b", buffering=0) as file:
                     readSync(descriptor, buffer, offset, length, position),
             };
 
-            expect(() =>
+            await expect(
                 assemble(
                     fixture,
                     fixtureBuildRunner(fixture),
@@ -2806,12 +3055,12 @@ with open(early, "r+b", buffering=0) as file:
                     undefined,
                     fileReader
                 )
-            ).toThrow('published release proof: cumulative byte limit exceeded');
+            ).rejects.toThrow('published release proof: cumulative byte limit exceeded');
             expect(budgetRequests).toBe(8);
             expect(existsSync(fixture.candidate)).toBe(false);
         });
 
-        it('rejects a published file that grows past its descriptor limit while hashing', () => {
+        it('rejects a published file that grows past its descriptor limit while hashing', async () => {
             const path = join(fixture.candidate, 'web/contents/assets/app.js');
             let targetDescriptor: number | undefined;
             let mutated = false;
@@ -2833,7 +3082,7 @@ with open(early, "r+b", buffering=0) as file:
                 },
             };
 
-            expect(() =>
+            await expect(
                 assemble(
                     fixture,
                     fixtureBuildRunner(fixture),
@@ -2842,12 +3091,12 @@ with open(early, "r+b", buffering=0) as file:
                     undefined,
                     fileReader
                 )
-            ).toThrow('published release proof: file exceeds the candidate file-size limit');
+            ).rejects.toThrow('published release proof: file exceeds the candidate file-size limit');
             expect(mutated).toBe(true);
             expect(existsSync(fixture.candidate)).toBe(false);
         });
 
-        it('rejects a published file mutated after its bytes were hashed', () => {
+        it('rejects a published file mutated after its bytes were hashed', async () => {
             const victim = join(fixture.candidate, 'desktop/ELECTRON-SOURCES.json');
             const trigger = join(fixture.candidate, 'web/contents/web-artifact-manifest.json');
             const descriptorPaths = new Map<number, string>();
@@ -2870,7 +3119,7 @@ with open(early, "r+b", buffering=0) as file:
                 },
             };
 
-            expect(() =>
+            await expect(
                 assemble(
                     fixture,
                     fixtureBuildRunner(fixture),
@@ -2879,12 +3128,12 @@ with open(early, "r+b", buffering=0) as file:
                     undefined,
                     fileReader
                 )
-            ).toThrow('published release proof tree changed while hashing');
+            ).rejects.toThrow('published release proof tree changed while hashing');
             expect(mutated).toBe(true);
             expect(existsSync(fixture.candidate)).toBe(false);
         });
 
-        it('rejects and identity-safely cleans a published directory whose child bytes changed', () => {
+        it('rejects and identity-safely cleans a published directory whose child bytes changed', async () => {
             let invalidated = false;
             const publisherPreparer: ReleaseProofPublisherPreparer = () => ({
                 publish(source, destination) {
@@ -2897,7 +3146,7 @@ with open(early, "r+b", buffering=0) as file:
                 dispose: () => undefined,
             });
 
-            expect(() =>
+            await expect(
                 assemble(
                     fixture,
                     fixtureBuildRunner(fixture),
@@ -2907,12 +3156,12 @@ with open(early, "r+b", buffering=0) as file:
                     undefined,
                     publisherPreparer
                 )
-            ).toThrow('published directory bytes changed during publication');
+            ).rejects.toThrow('published directory bytes changed during publication');
             expect(invalidated).toBe(true);
             expect(existsSync(fixture.candidate)).toBe(false);
         });
 
-        it('preserves a published quarantine when an independently added child is not in its owned manifest', () => {
+        it('preserves a published quarantine when an independently added child is not in its owned manifest', async () => {
             const marker = 'independent child';
             const publisherPreparer: ReleaseProofPublisherPreparer = () => ({
                 publish(source, destination) {
@@ -2925,7 +3174,7 @@ with open(early, "r+b", buffering=0) as file:
             let message = '';
 
             try {
-                assemble(
+                await assemble(
                     fixture,
                     fixtureBuildRunner(fixture),
                     () => undefined,
@@ -2945,7 +3194,7 @@ with open(early, "r+b", buffering=0) as file:
             expect(readFileSync(join(preserved, 'independent-child'), 'utf8')).toBe(marker);
         });
 
-        it('rejects a replaced publisher without deleting the unowned output it moved', () => {
+        it('rejects a replaced publisher without deleting the unowned output it moved', async () => {
             let invalidated = false;
             const publisherPreparer: ReleaseProofPublisherPreparer = () => ({
                 publish(source, destination) {
@@ -2959,7 +3208,7 @@ with open(early, "r+b", buffering=0) as file:
                 dispose: () => undefined,
             });
 
-            expect(() =>
+            await expect(
                 assemble(
                     fixture,
                     fixtureBuildRunner(fixture),
@@ -2969,20 +3218,22 @@ with open(early, "r+b", buffering=0) as file:
                     undefined,
                     publisherPreparer
                 )
-            ).toThrow('did not publish the validated directory identity');
+            ).rejects.toThrow('did not publish the validated directory identity');
             expect(invalidated).toBe(true);
             expect(readdirSync(fixture.candidate)).toEqual([]);
             expect(readdirSync(fixture.base).some((name) => name.includes('.cleanup-'))).toBe(false);
         });
     });
 
-    it('rejects unreferenced files outside the closed candidate census', () => {
+    it('rejects unreferenced files outside the closed candidate census', async () => {
         const fixture = cloneDefaultAssembledFixture();
         write(join(fixture.candidate, 'desktop/stale-output.zip'), 'stale');
-        expect(validate(fixture)).toContain('release candidate file census contains missing or unreferenced files');
+        expect(await validate(fixture)).toContain(
+            'release candidate file census contains missing or unreferenced files'
+        );
     });
 
-    it('bounds candidate traversal depth and aggregate bytes without recursion or large fixtures', () => {
+    it('bounds candidate traversal depth and aggregate bytes without recursion or large fixtures', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const sparseBytes = Math.floor(RELEASE_PROOF_ARCHIVE_LIMITS.expandedBytes / 2) + 1;
         const first = join(fixture.candidate, 'sparse-a');
@@ -2991,26 +3242,28 @@ with open(early, "r+b", buffering=0) as file:
         write(second, '');
         truncateSync(first, sparseBytes);
         truncateSync(second, sparseBytes);
-        expect(validate(fixture)).toContain('release candidate: traversal exceeds the aggregate byte limit');
+        expect(await validate(fixture)).toContain('release candidate: traversal exceeds the aggregate byte limit');
         rmSync(first);
         rmSync(second);
 
         const deep = `${Array.from({ length: RELEASE_PROOF_ARCHIVE_LIMITS.pathDepth + 1 }, () => 'deep').join('/')}/file`;
         write(join(fixture.candidate, deep), 'bounded');
-        expect(validate(fixture)).toContain('release candidate: traversal contains a path exceeding the depth limit');
+        expect(await validate(fixture)).toContain(
+            'release candidate: traversal contains a path exceeding the depth limit'
+        );
     });
 
-    it('rejects build tree claims not derived from pinned commit objects', () => {
+    it('rejects build tree claims not derived from pinned commit objects', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const path = join(fixture.candidate, 'desktop/ffmpeg-build-material.json');
         const material = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
         (material.electron as Record<string, unknown>).treeSha1 = '0'.repeat(40);
         writeJson(path, material);
         refreshProofHash(fixture, 'ffmpegBuildSha256', 'desktop/ffmpeg-build-material.json');
-        expect(validate(fixture)).toContain('was not generated from the pinned Electron and FFmpeg sources');
+        expect(await validate(fixture)).toContain('was not generated from the pinned Electron and FFmpeg sources');
     });
 
-    it('stops desktop verification after a non-canonical artifact path', () => {
+    it('stops desktop verification after a non-canonical artifact path', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const value = proof(fixture);
         const desktop = desktopProof(value);
@@ -3018,12 +3271,12 @@ with open(early, "r+b", buffering=0) as file:
         desktop.artifactPath = `desktop/relocated/${basename(canonicalPath)}`;
         writeJson(join(fixture.candidate, 'release-proof.json'), value);
 
-        const errors = validate(fixture);
+        const errors = await validate(fixture);
         expect(errors).toContain(`desktop material path must be ${canonicalPath}`);
         expect(errors).not.toContain('desktop artifact: file is missing');
     });
 
-    it('rejects relocation of every canonical desktop material path', () => {
+    it('rejects relocation of every canonical desktop material path', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const value = proof(fixture);
         const desktop = desktopProof(value);
@@ -3044,34 +3297,34 @@ with open(early, "r+b", buffering=0) as file:
             renameSync(join(fixture.candidate, originalPath), join(fixture.candidate, relocatedPath));
             desktop[field] = relocatedPath;
             writeJson(join(fixture.candidate, 'release-proof.json'), value);
-            expect(validate(fixture)).toContain(`desktop material path must be ${originalPath}`);
+            expect(await validate(fixture)).toContain(`desktop material path must be ${originalPath}`);
             renameSync(join(fixture.candidate, relocatedPath), join(fixture.candidate, originalPath));
             desktop[field] = originalPath;
         }
     });
 
-    it('fails validation closed when the repository is dirty or no longer at the expected revision', () => {
+    it('fails validation closed when the repository is dirty or no longer at the expected revision', async () => {
         const dirty = cloneDefaultAssembledFixture();
         write(join(dirty.root, 'untracked-release-input.txt'), 'dirty');
-        expect(validate(dirty)).toContain('release proof validation requires a clean worktree');
+        expect(await validate(dirty)).toContain('release proof validation requires a clean worktree');
 
         const moved = cloneDefaultAssembledFixture();
         write(join(moved.root, 'next-revision.txt'), 'next');
         commit(moved.root, 'advance fixture revision');
-        expect(validate(moved)).toContain(
+        expect(await validate(moved)).toContain(
             'release proof validation checkout HEAD does not match the expected revision'
         );
     });
 
-    it.each(['.git', '.GIT'])('rejects %s archive metadata before reconstructed Git execution', (directory) => {
+    it.each(['.git', '.GIT'])('rejects %s archive metadata before reconstructed Git execution', async (directory) => {
         const fixture = cloneDefaultAssembledFixture();
         const marker = join(fixture.base, 'git-filter-ran');
         replaceSourceArchiveWithGitMetadata(fixture, marker, directory);
-        expect(validate(fixture)).toContain('source archive contains repository metadata');
+        expect(await validate(fixture)).toContain('source archive contains repository metadata');
         expect(existsSync(marker)).toBe(false);
     });
 
-    it('rejects ZIP archive resource metadata without expanding hostile payloads', () => {
+    it('rejects ZIP archive resource metadata without expanding hostile payloads', async () => {
         const tar = cloneDefaultAssembledFixture();
         const file = cloneDefaultAssembledFixture();
         const entry = cloneDefaultAssembledFixture();
@@ -3082,7 +3335,7 @@ with open(early, "r+b", buffering=0) as file:
         const tarArchive = join(tar.candidate, tarSource.archivePath as string);
         writeFileSync(tarArchive, oversizedTarHeader(RELEASE_PROOF_ARCHIVE_LIMITS.entryBytes + 1));
         refreshSourceArchiveHash(tar);
-        expect(validate(tar)).toContain(
+        expect(await validate(tar)).toContain(
             'tar archive is unreadable: release archive limit exceeded: an entry exceeds the expanded-size limit'
         );
 
@@ -3091,14 +3344,14 @@ with open(early, "r+b", buffering=0) as file:
             join(file.candidate, fileSource.archivePath as string),
             RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes + 1
         );
-        expect(validate(file)).toContain('source archive: file exceeds the candidate file-size limit');
+        expect(await validate(file)).toContain('source archive: file exceeds the candidate file-size limit');
 
         const entryArchive = replaceWebArchive(entry, ['entry.txt']);
         patchZipMetadata(entryArchive, (bytes, centralOffset) => {
             bytes.writeUInt32LE(RELEASE_PROOF_ARCHIVE_LIMITS.entryBytes + 1, centralOffset + 24);
         });
         refreshWebArchiveHash(entry);
-        expectZipMetadataRejectionBeforePayloadExpansion(
+        await expectZipMetadataRejectionBeforePayloadExpansion(
             entry,
             entryArchive,
             'zip archive is unreadable: release archive limit exceeded: an entry exceeds the expanded-size limit'
@@ -3119,7 +3372,7 @@ with open(early, "r+b", buffering=0) as file:
             }
         });
         refreshWebArchiveHash(aggregate);
-        expectZipMetadataRejectionBeforePayloadExpansion(
+        await expectZipMetadataRejectionBeforePayloadExpansion(
             aggregate,
             aggregateArchive,
             'zip archive is unreadable: release archive limit exceeded: aggregate expanded bytes exceed the limit'
@@ -3132,7 +3385,7 @@ with open(early, "r+b", buffering=0) as file:
             bytes.writeUInt16LE(RELEASE_PROOF_ARCHIVE_LIMITS.entries + 1, end + 10);
         });
         refreshWebArchiveHash(count);
-        expectZipMetadataRejectionBeforePayloadExpansion(
+        await expectZipMetadataRejectionBeforePayloadExpansion(
             count,
             countArchive,
             'zip archive is unreadable: release archive limit exceeded: entry count exceeds the limit'
@@ -3140,10 +3393,10 @@ with open(early, "r+b", buffering=0) as file:
 
         const deepPath = `${Array.from({ length: RELEASE_PROOF_ARCHIVE_LIMITS.pathDepth + 1 }, () => 'deep').join('/')}/file.txt`;
         replaceWebArchive(depth, [deepPath]);
-        expect(validate(depth)).toContain('web archive contains a path exceeding the depth limit');
+        expect(await validate(depth)).toContain('web archive contains a path exceeding the depth limit');
     });
 
-    it('observes expansion for a valid ZIP with split input chunks', () => {
+    it('observes expansion for a valid ZIP with split input chunks', async () => {
         const fixture = createFixture();
         const buildRunner: ReleaseBuildRunner = (phase, root) => {
             if (phase === 'web') {
@@ -3161,7 +3414,7 @@ with open(early, "r+b", buffering=0) as file:
             }
             createDesktopZip(fixture, join(root, 'release/desktop'), fixture.desktopOptions);
         };
-        assemble(fixture, buildRunner);
+        await assemble(fixture, buildRunner);
         const archive = join(fixture.candidate, webProof(proof(fixture)).archivePath as string);
         const archiveBytes = readFileSync(archive);
         expect(archiveBytes.length).toBeGreaterThan(1_048_576);
@@ -3169,7 +3422,7 @@ with open(early, "r+b", buffering=0) as file:
         zipPayloadExpansionProbe.attempts = 0;
         zipPayloadExpansionProbe.matchedBytes = 0;
         try {
-            expect(validate(fixture)).toBe('');
+            expect(await validate(fixture)).toBe('');
             expect(zipPayloadExpansionProbe.attempts).toBeGreaterThanOrEqual(2);
             expect(zipPayloadExpansionProbe.matchedBytes).toBe(archiveBytes.length);
         } finally {
@@ -3179,17 +3432,17 @@ with open(early, "r+b", buffering=0) as file:
         }
     });
 
-    it('rejects ZIP entry bytes that exceed their declarations', () => {
+    it('rejects ZIP entry bytes that exceed their declarations', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const archive = replaceWebArchive(fixture, ['actual.txt']);
         patchZipMetadata(archive, (bytes, centralOffset) => {
             bytes.writeUInt32LE(0, centralOffset + 24);
         });
         refreshWebArchiveHash(fixture);
-        expect(validate(fixture)).toContain('ZIP entry expanded bytes do not match its declarations');
+        expect(await validate(fixture)).toContain('ZIP entry expanded bytes do not match its declarations');
     });
 
-    it('hashes ZIP entries without spawning one unzip process per file', () => {
+    it('hashes ZIP entries without spawning one unzip process per file', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const marker = join(fixture.base, 'unzip-invoked');
         const bin = join(fixture.base, 'bin');
@@ -3199,16 +3452,16 @@ with open(early, "r+b", buffering=0) as file:
         const originalPath = process.env.PATH;
         process.env.PATH = `${bin}:${originalPath ?? ''}`;
         try {
-            expect(validate(fixture)).toBe('');
+            expect(await validate(fixture)).toBe('');
         } finally {
             process.env.PATH = originalPath;
         }
         expect(existsSync(marker)).toBe(false);
     });
 
-    it('accepts a complete candidate assembled from the exact artifacts and Git commits', () => {
+    it('accepts a complete candidate assembled from the exact artifacts and Git commits', async () => {
         const fixture = cloneDefaultAssembledFixture();
-        expect(validate(fixture)).toBe('');
+        expect(await validate(fixture)).toBe('');
         const value = proof(fixture);
         expect(desktopProof(value).artifactPath).toBe('desktop/Sourdaw-1.0.0-arm64-mac.zip');
         expect(() => readFileSync(join(fixture.candidate, 'desktop/contents'))).toThrow();

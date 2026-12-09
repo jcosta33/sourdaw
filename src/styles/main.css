@@ -541,6 +541,35 @@
         var(--shadow-elevation-inset);
 }
 
+.levain-editor-size {
+    container: levain / size;
+}
+
+/* At the minimum height, keep a whole control reachable through the editor viewport. */
+@container levain (height < 13rem) or ((width < 28rem) and (height < 15rem)) {
+    .levain-editor-viewport {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scroll-padding-block: calc(var(--spacing) * 2);
+    }
+
+    .levain-editor-section {
+        flex: none;
+        overflow: visible;
+        scrollbar-gutter: auto;
+    }
+
+    .levain-instrument-browser {
+        height: auto;
+        min-height: 0;
+    }
+
+    .levain-instrument-results {
+        overflow: visible;
+        scrollbar-gutter: auto;
+    }
+}
+
 @utility proof-faceplate {
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.014)),

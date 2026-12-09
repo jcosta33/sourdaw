@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
@@ -23,9 +24,15 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
+import { fillTransportRegisteredPorts } from '../../../../__tests__/fillRegisteredPorts';
 import { tempoMapStore } from '../../../../stores/tempoMapStore';
 import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
 import { applyAutomation } from '../applyAutomation';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -41,7 +48,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     rearmCommittedTrackInputMonitoring: vi.fn(),
 
     startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
     mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
     projectsToDifferentNativeBank: vi.fn(() => false),

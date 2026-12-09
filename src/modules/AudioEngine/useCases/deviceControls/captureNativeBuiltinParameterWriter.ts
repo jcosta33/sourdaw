@@ -22,7 +22,7 @@ export function captureNativeBuiltinParameterWriter(trackId: string, deviceId: s
             nativeLiveGraphSession.backend === backend &&
             nativeLiveGraphSession.rearmEpoch === rearmEpoch &&
             readNativeChain(trackId) === chain &&
-            isDeviceCarriedByNativeSession(trackId, deviceId)
+            isDeviceCarriedByNativeSession(trackId, deviceId, 'signal-path')
         );
     }
 

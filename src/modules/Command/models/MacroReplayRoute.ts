@@ -34,6 +34,12 @@ const midiNoteEditRefusal: MacroReplayRoute = {
     precedence: 3,
 };
 
+const auditionOutputRefusal: MacroReplayRoute = {
+    kind: 'refuse',
+    reason: 'Audition output is a session listening choice.',
+    precedence: 4,
+};
+
 /** How a saved macro replays each action: dispatched as recorded, through the tempo map, or refused. */
 export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: MacroReplayRoute } = {
     importStemSet: replayRoute,
@@ -121,6 +127,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     setBacteriaFactoryPatch: replayRoute,
     setCrustFactoryPreset: replayRoute,
     setGlutenFactoryPreset: replayRoute,
+    setGrinderFactoryPreset: replayRoute,
     setProofPatchSelection: replayRoute,
     createBus: replayRoute,
     createFolder: replayRoute,
@@ -377,6 +384,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     compareToReference: replayRoute,
     toggleControlRoomMono: replayRoute,
     toggleControlRoomDim: replayRoute,
+    setAuditionOutput: auditionOutputRefusal,
     switchMonitor: replayRoute,
     getMentorTips: replayRoute,
     searchSamples: replayRoute,
@@ -408,6 +416,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     elasticToggleMarkerLock: replayRoute,
     elasticSetTool: replayRoute,
     toggleNodeView: replayRoute,
+    setClapAuxReturn: replayRoute,
     setControlSurface: replayRoute,
     addCvOutput: replayRoute,
     removeCvOutput: replayRoute,

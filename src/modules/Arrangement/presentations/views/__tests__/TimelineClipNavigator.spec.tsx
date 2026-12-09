@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
@@ -106,6 +107,7 @@ function activeOption(listbox: HTMLElement): HTMLElement {
 
 describe('TimelineClipNavigator', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         projectLoadFailureStore.set(null);
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         clearHandlerRegistry();

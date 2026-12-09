@@ -126,6 +126,31 @@ function makeAudioClip(overrides: Record<string, unknown> = {}): unknown {
     };
 }
 
+function makeRollingClip(): ReturnType<typeof resolveClipsWithComping>[number] {
+    return {
+        id: 'clip-1',
+        trackId: 'track-1',
+        name: 'Clip 1',
+        type: 'audio',
+        muted: false,
+        audioBufferId: 'buf-1',
+        regionStartBeat: 0,
+        regionEndBeat: 4,
+        sourceStartBeat: 0,
+        startBeat: 4,
+        endBeat: 8,
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '#fff',
+        locked: false,
+        stretchMode: 'off',
+        stretchRatio: 1,
+        loopEnabled: false,
+        audioOffsetBeats: 0,
+    };
+}
+
 type StartFn = (when: number, offset: number, duration: number) => void;
 
 /**
@@ -249,6 +274,61 @@ describe('scheduleAudioClips', () => {
         schedulerSession.pendingSeam = null;
         schedulerSession.lastLoopSeamAudioTime = null;
         disposeAudioClipScheduling();
+    });
+
+    it('places a future rolling clip on the tick frame after the render clock advances', () => {
+        const source = makeFakeSource();
+        mockCreateBufferSource.mockReturnValue(source as unknown as AudioBufferSourceNode);
+        mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+        mockResolveClips.mockReturnValue([makeRollingClip()]);
+        trackStoreState.value = { tracks: [makeAudioTrack([])] };
+        const tick = 480000 / 48000;
+        vi.mocked(getCurrentTime).mockReturnValue((480000 + 256) / 48000);
+        scheduleAudioClips(3.9, 4.1, 3.8, new Set(), new Set(), [], defaultTransportState, undefined, {
+            rollingSchedulingAnchor: tick,
+        });
+        expect(Math.round(source.start.mock.calls[0]![0] * 48000)).toBe(484800);
+    });
+
+    it('clamps a rolling source to the latest clock after its mapped start has passed', () => {
+        const source = makeFakeSource();
+        mockCreateBufferSource.mockReturnValue(source as unknown as AudioBufferSourceNode);
+        mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+        mockResolveClips.mockReturnValue([makeRollingClip()]);
+        trackStoreState.value = { tracks: [makeAudioTrack([])] };
+        const sampleRate = 48000;
+        const tickFrame = 480000;
+        const latestFrame = 489600;
+        vi.mocked(getCurrentTime).mockReturnValue(latestFrame / sampleRate);
+        scheduleAudioClips(3.9, 4.1, 3.8, new Set(), new Set(), [], defaultTransportState, undefined, {
+            rollingSchedulingAnchor: tickFrame / sampleRate,
+        });
+        expect(Math.round(source.start.mock.calls[0]![0] * sampleRate)).toBe(latestFrame);
+        expect(Math.round(source.start.mock.calls[0]![1] * sampleRate)).toBe(4800);
+    });
+
+    it('emits only the selected track during a media handoff', () => {
+        const source = makeFakeSource();
+        mockCreateBufferSource.mockReturnValue(source as unknown as AudioBufferSourceNode);
+        mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+        const target = { ...makeRollingClip(), id: 'target-clip', trackId: 'target' };
+        const peer = { ...makeRollingClip(), id: 'peer-clip', trackId: 'peer' };
+        mockResolveClips.mockImplementation((trackId) => (trackId === 'target' ? [target] : [peer]));
+        trackStoreState.value = {
+            tracks: ['peer', 'target'].map((id) => ({
+                id,
+                kind: 'audio',
+                muted: false,
+                clips: [],
+                freezeState: { status: 'active', frozenBufferId: null },
+            })),
+        };
+        const scheduled = new Set<string>();
+        scheduleAudioClips(3.9, 4.1, 3.8, scheduled, new Set(), [], defaultTransportState, undefined, {
+            onlyTrackId: 'target',
+        });
+        expect(source.start).toHaveBeenCalledTimes(1);
+        expect(scheduled).toEqual(new Set(['target-clip:0:4:buf-1:b0']));
     });
 
     it('does not notify when there are no tracks', () => {

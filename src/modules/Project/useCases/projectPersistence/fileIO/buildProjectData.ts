@@ -20,6 +20,7 @@ import {
     grooveTemplateStore,
     midiStore,
 } from '#/modules/MIDI/stores';
+import { clapAuxReturnStore } from '#/modules/Routing/stores';
 import { getAllSidechainRoutes } from '#/modules/Routing/useCases';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 
@@ -155,6 +156,13 @@ function snapshotUpdatedAt(preparedRevision: string | undefined, updatedAt: numb
         return Date.now();
     }
     return updatedAt;
+}
+
+function serializeProjectRouting(): Pick<ProjectData, 'sidechainRoutes' | 'clapAuxReturn'> {
+    return {
+        sidechainRoutes: getAllSidechainRoutes(),
+        clapAuxReturn: clapAuxReturnStore.value?.route ?? undefined,
+    };
 }
 
 /**
@@ -354,7 +362,7 @@ export async function buildProjectData({
         })),
         midiLearn,
         takeLanes: takeLaneStore.value ?? undefined,
-        sidechainRoutes: getAllSidechainRoutes(),
+        ...serializeProjectRouting(),
         arrangements: arrState.arrangements.map((snapshot) => {
             const snapshotMidi: Parameters<typeof serializeProjectMidi>[0] = {
                 notesByClipId: snapshot.midi.notesByClipId,

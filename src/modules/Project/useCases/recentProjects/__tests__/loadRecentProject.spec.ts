@@ -8,6 +8,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { compactProject, resetCrdtProject, startCrdtAutoSave } from '#/modules/CrdtDocument/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
@@ -18,6 +19,8 @@ import { hydrateModuleStoresFromProjectData } from '../../projectPersistence/hel
 import { resetModuleStoresToDefault } from '../../projectPersistence/helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction } from '../../projectPersistence/helpers/runProjectLoadTransaction';
 import { unsavedClosedTakes } from '../../projectPersistence/helpers/unsavedClosedTakes';
+import { loadProject } from '../../projectPersistence/loadProject';
+import { prepareProjectDirectoryRead } from '../../projectPersistence/projectDirectoryRead';
 import { setProjectIdentityTransitionDependencies } from '../../projectPersistence/projectIdentityTransitionDependencies';
 import { saveProject } from '../../projectPersistence/saveProject/saveProject';
 import { loadRecentProject } from '../loadRecentProject';
@@ -36,6 +39,30 @@ vi.mock('../../../repositories/project/writeProjectJson', () => ({
     writeProjectJson: vi.fn(),
 }));
 
+const directoryMocks = vi.hoisted(() => ({
+    bindProjectDirectoryRoot: vi.fn(() => Promise.resolve()),
+    clearLastProjectDirectoryBinding: vi.fn(() => Promise.resolve()),
+    loadProjectDirectoryBinding: vi.fn<
+        (key: string) => Promise<{ projectId: string; recentKey: string; root: FileSystemDirectoryHandle } | null>
+    >(() => Promise.resolve(null)),
+    prepareProjectDirectoryRead: vi.fn(),
+    loadProject: vi.fn(),
+}));
+
+vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
+    projectDirectoryBinding: {
+        bindProjectDirectoryRoot: directoryMocks.bindProjectDirectoryRoot,
+        clearLastProjectDirectoryBinding: directoryMocks.clearLastProjectDirectoryBinding,
+        loadProjectDirectoryBinding: directoryMocks.loadProjectDirectoryBinding,
+    },
+}));
+vi.mock('../../projectPersistence/projectDirectoryRead', () => ({
+    prepareProjectDirectoryRead: directoryMocks.prepareProjectDirectoryRead,
+}));
+vi.mock('../../projectPersistence/loadProject', () => ({
+    loadProject: directoryMocks.loadProject,
+}));
+
 // The reset helper saves the outgoing project when a take closed into it.
 vi.mock('../../projectPersistence/saveProject/saveProject', () => ({ saveProject: vi.fn() }));
 
@@ -52,6 +79,7 @@ vi.mock('#/modules/Transport/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -92,7 +120,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         reconcileAutoInputMonitoring: vi.fn(),
         forgetProjectLatchedPedals: vi.fn(),
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         cancelPendingAudioBufferImport: vi.fn(),
         resetAudioGraph: vi.fn(),
@@ -245,6 +273,9 @@ vi.mock('../../projectPersistence/helpers/verifyAudioBufferReferences', () => ({
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
 
 const validProjectData = {
     version: CURRENT_PROJECT_VERSION,
@@ -278,6 +309,11 @@ describe('loadRecentProject', () => {
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         vi.mocked(readNamedProjectJson).mockReset();
         vi.mocked(writeProjectJson).mockClear();
+        vi.mocked(notifyUser).mockClear();
+        directoryMocks.bindProjectDirectoryRoot.mockReset().mockResolvedValue(undefined);
+        directoryMocks.loadProjectDirectoryBinding.mockReset().mockResolvedValue(null);
+        directoryMocks.prepareProjectDirectoryRead.mockReset();
+        directoryMocks.loadProject.mockReset();
         vi.mocked(startCrdtAutoSave).mockClear();
         vi.mocked(ensureTrackStrips).mockClear();
         vi.mocked(resetAudioGraph).mockReset();
@@ -768,5 +804,244 @@ describe('loadRecentProject', () => {
 
         await expect(validLoad).resolves.toBe('committed');
         expect(hydrateModuleStoresFromProjectData).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns failed for a requireDurable recent directory load when identityPersistencePending remains set', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-non-durable',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockImplementationOnce(() => {
+            projectStore.set({
+                ...structuredClone(defaultProjectStoreState),
+                projectId: validProjectData.meta.projectId,
+                loading: false,
+                initialized: true,
+                identityPersistencePending: true,
+            });
+            return Promise.resolve(true);
+        });
+        try {
+            await expect(loadRecentProject('dir-non-durable', { requireDurable: true })).resolves.toBe('failed');
+            expect(prepareProjectDirectoryRead).toHaveBeenCalledOnce();
+            expect(loadProject).toHaveBeenCalledOnce();
+            expect(directoryMocks.bindProjectDirectoryRoot).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('reports failed (not aborted) when loadProject throws post-switch after shouldProceed flips false', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        let stillOwnsOutgoing = true;
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-discard-post-switch-fail',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockImplementationOnce(() => {
+            // Mirrors `discardProjectChanges`: `shouldProceed` flips false once authority moves, then a post-switch step throws.
+            stillOwnsOutgoing = false;
+            return Promise.reject(new Error('compactProject failed after authority switch'));
+        });
+        try {
+            await expect(
+                loadRecentProject('dir-discard-post-switch-fail', {
+                    outgoingProject: 'discard',
+                    shouldProceed: () => stillOwnsOutgoing,
+                })
+            ).resolves.toBe('failed');
+            expect(directoryMocks.bindProjectDirectoryRoot).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('captures directory durability synchronously before awaiting bookmark persistence', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-durable-race',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockImplementationOnce(() => {
+            projectStore.set({
+                ...structuredClone(defaultProjectStoreState),
+                projectId: validProjectData.meta.projectId,
+                loading: false,
+                initialized: true,
+                identityPersistencePending: false,
+            });
+            return Promise.resolve(true);
+        });
+        directoryMocks.bindProjectDirectoryRoot.mockImplementationOnce(() => {
+            // A concurrent state change during bookmark persistence must not rewrite this load's durability result.
+            projectStore.set({
+                ...structuredClone(defaultProjectStoreState),
+                projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb',
+                loading: false,
+                initialized: true,
+                identityPersistencePending: true,
+            });
+            return Promise.resolve();
+        });
+        try {
+            await expect(loadRecentProject('dir-durable-race', { requireDurable: true })).resolves.toBe('committed');
+            expect(directoryMocks.bindProjectDirectoryRoot).toHaveBeenCalledOnce();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('returns aborted without rebinding the folder when superseded before rememberRecentProjectDirectory runs', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-superseded',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockImplementationOnce(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+            return true;
+        });
+        try {
+            await expect(loadRecentProject('dir-superseded', { requireDurable: true })).resolves.toBe('aborted');
+            expect(directoryMocks.bindProjectDirectoryRoot).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('warns and still returns committed when remembering the opened recent directory bookmark rejects', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-bookmark-error',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockResolvedValueOnce(true);
+        directoryMocks.bindProjectDirectoryRoot.mockRejectedValueOnce(new Error('idb bookmark write failed'));
+        try {
+            await expect(loadRecentProject('dir-bookmark-error')).resolves.toBe('committed');
+            expect(notifyUser).toHaveBeenCalledWith(
+                'Project opened, but this browser could not remember its folder.',
+                'warning'
+            );
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
+    });
+
+    it('returns aborted when shouldProceed flips false during directory pre-read failure', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        let proceed = true;
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-preread-abort',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockImplementationOnce(() => {
+            proceed = false;
+            return Promise.reject(new Error('directory read cancelled'));
+        });
+        try {
+            await expect(loadRecentProject('dir-preread-abort', { shouldProceed: () => proceed })).resolves.toBe(
+                'aborted'
+            );
+            expect(loadProject).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
     });
 });

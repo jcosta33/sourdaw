@@ -44,7 +44,10 @@ import {
     publicationApprovalContext,
     readLiveApprovalContext,
     readLiveReviewComparison,
+    readLiveReviewMergeBase,
     readPublicationPullRequest,
+    readSameModelBlindSessionsPolicy,
+    prepareReviewerPolicyDossier,
     type LiveReviewComparison,
 } from './reviewApprovalContext.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
@@ -60,11 +63,11 @@ import {
 } from './reviewDocumentParser.ts';
 import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 import {
+    REVIEW_RISK_PLAN_NAME,
     assertAcceptanceAuthorization,
     assertAcceptanceDossierAccounting,
     assertReviewRoundPublicationAdmitted,
     bundleReplaysRecordedPublication,
-    prepareReviewDossierPublication,
     recordAcceptanceAuthorization,
     recordedPublicationReplay,
     recordPublicationBindings,
@@ -121,6 +124,8 @@ export type PublishReviewPort = {
      * plan-carrying publication binds its plan and `diff.patch` to them before any remote write.
      */
     liveReviewComparison?: (number: number, head: string) => LiveReviewComparison;
+    liveReviewMergeBase?: (number: number, head: string) => string;
+    sameModelBlindSessionsPolicy?: (base: string) => boolean;
     reviewState?: (number: number, expectedHead: string) => ReviewState;
     postReview: (input: {
         number: number;
@@ -217,6 +222,7 @@ export type PreparedReviewPublication = {
     document: ReviewDocument;
     payloadDigest: string;
     approvalContext?: ReviewBundleContext;
+    blindSessionBase?: string;
 };
 
 function prepareReviewPublication(
@@ -242,7 +248,9 @@ function prepareReviewPublication(
     // when the manifest cannot be read (#4754).
     const replaysRecordedPublication = bundleReplaysRecordedPublication(bundle, port);
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID && !replaysRecordedPublication) {
-        assertReviewerModelDiversity({ actorNodeId, authorLabels: pullRequest.labels ?? [], document });
+        if (!port.bundleFileExists(join(bundle, REVIEW_RISK_PLAN_NAME))) {
+            assertReviewerModelDiversity({ actorNodeId, authorLabels: pullRequest.labels ?? [], document });
+        }
         assertReviewRoundPublicationAdmitted({ number, head, bundle, port });
     }
     if (actorNodeId === ORCHESTRATOR_USER_NODE_ID || !replaysRecordedPublication) {
@@ -260,13 +268,23 @@ function prepareReviewPublication(
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID && !replaysRecordedPublication && document.event === 'APPROVE') {
         assertApprovalWithoutOpenThreads(number, head, port);
     }
-    if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID) {
-        prepareReviewDossierPublication({ number, head, createdAt: pullRequest.createdAt, bundle, document, port });
-    }
+    const blindSessionBase = prepareReviewerPolicyDossier({
+        number,
+        head,
+        createdAt: pullRequest.createdAt,
+        labels: pullRequest.labels ?? [],
+        bundle,
+        document,
+        port,
+        actorNodeId,
+        approvalContext,
+        replaysRecordedPublication,
+    });
     return {
         head,
         document,
         approvalContext,
+        blindSessionBase,
         payloadDigest: reviewPublicationPayloadDigest(
             reviewPublicationPayload({
                 commitId: head,
@@ -291,6 +309,14 @@ function publishPreparedReviewForActor(
     }
     if (pullRequest.head !== prepared.head) {
         fail('pull-request head moved; refusing to post a stale review');
+    }
+    if (prepared.blindSessionBase !== undefined) {
+        if (
+            port.liveReviewMergeBase === undefined ||
+            port.liveReviewMergeBase(number, prepared.head) !== prepared.blindSessionBase
+        ) {
+            fail('review governing merge base moved; refusing to post a stale review');
+        }
     }
     const document =
         actorNodeId === ORCHESTRATOR_USER_NODE_ID
@@ -444,6 +470,8 @@ export function shellPort(
             readLiveApprovalContext(primaryRoot, number, head, bundle, session, capture),
         liveReviewComparison: (number, head) =>
             readLiveReviewComparison(primaryRoot, number, head, session, capture, captureBytes),
+        liveReviewMergeBase: (number, head) => readLiveReviewMergeBase(primaryRoot, number, head, session, capture),
+        sameModelBlindSessionsPolicy: (base) => readSameModelBlindSessionsPolicy(primaryRoot, base, capture),
         postReview: ({ number, commitId, event, body, comments }) => {
             const input = reviewPublicationPayload({ commitId, event, body, comments });
             markRemoteMutationAttempt();

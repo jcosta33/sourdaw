@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -235,6 +236,7 @@ describe('AI preview undo ownership', () => {
     });
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         controls.committed.clear();
         controls.committedMeta.clear();

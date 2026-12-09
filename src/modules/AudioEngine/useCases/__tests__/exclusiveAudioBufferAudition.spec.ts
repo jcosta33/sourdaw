@@ -167,7 +167,7 @@ function contextFixture() {
     const sources: ControlNode[] = [];
     const analysers: ControlNode[] = [];
     const context = {
-        destination: new ControlNode(),
+        destination: Object.assign(new ControlNode(), { maxChannelCount: 2 }),
         sampleRate: 48_000,
         currentTime: 0,
         state: 'running',
@@ -180,6 +180,7 @@ function contextFixture() {
             return node;
         },
         createChannelSplitter: () => new ControlNode(),
+        createChannelMerger: () => new ControlNode(),
         createBufferSource: () => {
             const source = new ControlNode();
             sources.push(source);

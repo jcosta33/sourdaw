@@ -1,6 +1,8 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import {
     holdNextNativePreparation,
     installNativePreparationWorker,
@@ -21,6 +23,11 @@ import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 
 import type { ProjectDirectoryHandle } from '../../../../repositories/project/projectDirectory';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 function filePosition(value: number | null | undefined): number {
     if (value === null || value === undefined || !Number.isSafeInteger(value) || value < 0) {
@@ -56,7 +63,8 @@ async function fileBytes(data: Blob | BufferSource | string): Promise<Uint8Array
 
 function createMemoryWritable(
     initial: Uint8Array,
-    commit: (bytes: Uint8Array<ArrayBuffer>) => void
+    commit: (bytes: Uint8Array<ArrayBuffer>) => void,
+    beforeWrite: (start: number, end: number) => Promise<void> | undefined
 ): FileSystemWritableFileStream {
     let pending = Uint8Array.from(initial);
     let position = 0;
@@ -103,6 +111,7 @@ function createMemoryWritable(
                 throw new TypeError('Unsupported file write');
             }
             const bytes = await fileBytes(data);
+            await beforeWrite(position, position + bytes.byteLength);
             if (position + bytes.byteLength > pending.byteLength) {
                 resize(position + bytes.byteLength);
             }
@@ -133,6 +142,8 @@ class MemoryDirectory implements FileSystemDirectoryHandle, ProjectDirectoryHand
     private readonly fileHandles = new Map<string, FileSystemFileHandle>();
     private removed = false;
     beforeRead: ((name: string) => Promise<void>) | undefined;
+    readRange: ((name: string, start: number, end: number) => Promise<void>) | undefined;
+    writeRange: MemoryDirectory['readRange'];
 
     constructor(readonly name: string) {}
 
@@ -162,11 +173,22 @@ class MemoryDirectory implements FileSystemDirectoryHandle, ProjectDirectoryHand
                 if (this.fileHandles.get(name) !== handle) {
                     throw new DOMException('Missing file', 'NotFoundError');
                 }
-                const file = new File([Uint8Array.from(this.files.get(name) ?? [])], name);
-                Object.defineProperty(file, 'arrayBuffer', {
-                    value: async () => {
-                        await this.beforeRead?.(name);
-                        return Uint8Array.from(this.files.get(name) ?? []).buffer;
+                const bytes = Uint8Array.from(this.files.get(name) ?? []);
+                const file = new File([bytes], name);
+                const slice = file.slice.bind(file);
+                const readRange = async (start: number, end: number) => {
+                    await this.beforeRead?.(name);
+                    await this.readRange?.(name, start, end);
+                    return bytes.slice(start, end).buffer;
+                };
+                Object.defineProperties(file, {
+                    arrayBuffer: { value: () => readRange(0, bytes.byteLength) },
+                    slice: {
+                        value: (start: number, end: number) => {
+                            const blob = slice(start, end);
+                            Object.defineProperty(blob, 'arrayBuffer', { value: () => readRange(start, end) });
+                            return blob;
+                        },
                     },
                 });
                 return file;
@@ -174,7 +196,8 @@ class MemoryDirectory implements FileSystemDirectoryHandle, ProjectDirectoryHand
             createWritable: async (options) =>
                 createMemoryWritable(
                     options?.keepExistingData ? (this.files.get(name) ?? new Uint8Array()) : new Uint8Array(),
-                    (bytes) => this.files.set(name, bytes)
+                    (bytes) => this.files.set(name, bytes),
+                    (start, end) => this.writeRange?.(name, start, end)
                 ),
             createSyncAccessHandle: () =>
                 Promise.reject(new DOMException('This fixture runs outside a worker', 'NotSupportedError')),
@@ -347,20 +370,28 @@ vi.mock('../../../../repositories/project/projectDirectoryBinding', () => ({
     },
 }));
 
-function makePcm(samples: Float32Array<ArrayBuffer>): AudioBuffer {
+function makePcm(
+    samples: Float32Array<ArrayBuffer>,
+    extraChannels: Float32Array<ArrayBuffer>[] = [],
+    sampleRate = 48_000
+): AudioBuffer {
+    const channels = [samples, ...extraChannels];
     return {
-        duration: samples.length / 48_000,
+        duration: samples.length / sampleRate,
         length: samples.length,
-        numberOfChannels: 1,
-        sampleRate: 48_000,
-        getChannelData: () => samples,
-        copyFromChannel: (target) => target.set(samples),
-        copyToChannel: (source) => samples.set(source),
+        numberOfChannels: channels.length,
+        sampleRate,
+        getChannelData: (channel) => channels[channel]!,
+        copyFromChannel: (target, channel, start = 0) =>
+            target.set(channels[channel]!.subarray(start, start + target.length)),
+        copyToChannel: (source, channel, start = 0) => channels[channel]!.set(source, start),
     };
 }
 
-function makeWave(samples: Float32Array): File {
-    const bytes = new ArrayBuffer(44 + samples.length * 2);
+function makeWave(samples: Float32Array, extraChannels: Float32Array[] = [], sampleRate = 48_000): File {
+    const channels = [samples, ...extraChannels];
+    const frameBytes = channels.length * 2;
+    const bytes = new ArrayBuffer(44 + samples.length * frameBytes);
     const view = new DataView(bytes);
     const ascii = (offset: number, value: string) => {
         for (let index = 0; index < value.length; index++) {
@@ -373,22 +404,24 @@ function makeWave(samples: Float32Array): File {
     ascii(12, 'fmt ');
     view.setUint32(16, 16, true);
     view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
-    view.setUint32(24, 48_000, true);
-    view.setUint32(28, 96_000, true);
-    view.setUint16(32, 2, true);
+    view.setUint16(22, channels.length, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * frameBytes, true);
+    view.setUint16(32, frameBytes, true);
     view.setUint16(34, 16, true);
     ascii(36, 'data');
-    view.setUint32(40, samples.length * 2, true);
-    for (const [index, sample] of samples.entries()) {
-        view.setInt16(44 + index * 2, Math.round(sample * 0x7fff), true);
+    view.setUint32(40, samples.length * frameBytes, true);
+    for (const [channel, channelSamples] of channels.entries()) {
+        for (const [frame, sample] of channelSamples.entries()) {
+            view.setInt16(44 + frame * frameBytes + channel * 2, Math.round(sample * 0x7fff), true);
+        }
     }
     const file = new File([bytes], 'original.wav', { type: 'audio/wav' });
     Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.resolve(bytes.slice(0)) });
     return file;
 }
 
-async function createSavedDirectoryProject() {
+async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0, 0.5, -0.5, 0]))]) {
     const [
         audio,
         arrangement,
@@ -422,14 +455,24 @@ async function createSavedDirectoryProject() {
         activate: collaboration.activateProjectOriginalMedia,
     });
     Object.assign(audio.audioEngine.context, {
-        createBuffer: (_channels: number, length: number) => makePcm(new Float32Array(length)),
+        createBuffer: (channels: number, length: number, sampleRate: number) =>
+            makePcm(
+                new Float32Array(length),
+                Array.from({ length: channels - 1 }, () => new Float32Array(length)),
+                sampleRate
+            ),
         decodeAudioData: async (bytes: ArrayBuffer) => {
             const view = new DataView(bytes);
-            const samples = new Float32Array(view.getUint32(40, true) / 2);
-            for (const [index] of samples.entries()) {
-                samples[index] = view.getInt16(44 + index * 2, true) / 0x7fff;
-            }
-            return makePcm(samples);
+            const channelCount = view.getUint16(22, true);
+            const frameBytes = view.getUint16(32, true);
+            const frameCount = view.getUint32(40, true) / frameBytes;
+            const channels = Array.from({ length: channelCount }, (_, channel) =>
+                Float32Array.from(
+                    { length: frameCount },
+                    (_, frame) => view.getInt16(44 + frame * frameBytes + channel * 2, true) / 0x7fff
+                )
+            );
+            return makePcm(channels[0]!, channels.slice(1), view.getUint32(24, true));
         },
     });
     arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
@@ -466,7 +509,9 @@ async function createSavedDirectoryProject() {
         updatedAt: 1_700_000_000_000,
         dirty: true,
     });
-    await arrangement.importAudioFile(makeWave(new Float32Array([0, 0.5, -0.5, 0])), { shouldContinue: () => true });
+    for (const file of files) {
+        await arrangement.importAudioFile(file, { shouldContinue: () => true });
+    }
     const clip = arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips)[0];
     if (!clip?.audioBufferId || !folder.root) {
         throw new Error('Expected real saved-directory audio');
@@ -572,8 +617,18 @@ describe('project directory save and cold Recent open', () => {
         vi.stubGlobal('indexedDB', new IDBFactory());
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         installNativePreparationWorker();
+        const blobArrayBuffer = Object.getOwnPropertyDescriptor(Blob.prototype, 'arrayBuffer');
+        Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+            configurable: true,
+            value(this: Blob) {
+                return fileBytes(this).then((bytes) => bytes.buffer);
+            },
+        });
         const nativeClone = structuredClone;
         vi.stubGlobal('structuredClone', (value: unknown) => {
+            if (value instanceof Blob) {
+                return value.slice(0, value.size, value.type);
+            }
             const cloned: unknown = nativeClone(value);
             if (
                 typeof value === 'object' &&
@@ -584,6 +639,21 @@ describe('project directory save and cold Recent open', () => {
                 cloned !== null
             ) {
                 Reflect.set(cloned, 'blob', value.blob.slice(0, value.blob.size, value.blob.type));
+            }
+            if (
+                typeof value === 'object' &&
+                value !== null &&
+                'channelBlobs' in value &&
+                Array.isArray(value.channelBlobs) &&
+                value.channelBlobs.every((blob) => blob instanceof Blob) &&
+                typeof cloned === 'object' &&
+                cloned !== null
+            ) {
+                Reflect.set(
+                    cloned,
+                    'channelBlobs',
+                    value.channelBlobs.map((blob) => blob.slice(0, blob.size, blob.type))
+                );
             }
             return cloned;
         });
@@ -600,6 +670,13 @@ describe('project directory save and cold Recent open', () => {
         clearHandlerRegistry();
         localStorage.clear();
         sessionStorage.clear();
+        return () => {
+            if (blobArrayBuffer) {
+                Object.defineProperty(Blob.prototype, 'arrayBuffer', blobArrayBuffer);
+            } else {
+                Reflect.deleteProperty(Blob.prototype, 'arrayBuffer');
+            }
+        };
     });
 
     afterEach(async () => {
@@ -616,6 +693,284 @@ describe('project directory save and cold Recent open', () => {
         projectOriginalMediaPort.configure(null);
         vi.restoreAllMocks();
     });
+
+    it('writes and verifies mono and stereo PCM in bounded windows through Save to an existing folder', async () => {
+        const windowBytes = 256 * 1024;
+        const windowFrames = windowBytes / Float32Array.BYTES_PER_ELEMENT;
+        const sourceChannels = [
+            [Float32Array.from({ length: windowFrames * 2 + 19 }, (_, frame) => Math.sin(frame / 101))],
+            [
+                Float32Array.from({ length: windowFrames * 3 + 7 }, (_, frame) => Math.sin(frame / 73)),
+                Float32Array.from({ length: windowFrames * 3 + 7 }, (_, frame) => Math.cos(frame / 137)),
+            ],
+        ];
+        const runtime = await createSavedDirectoryProject();
+        const sampleRates = [48_000, 44_100];
+        for (const [index, [left, ...otherChannels]] of sourceChannels.entries()) {
+            await runtime.arrangement.importAudioFile(makeWave(left!, otherChannels, sampleRates[index]), {
+                shouldContinue: () => true,
+            });
+        }
+        const clips = runtime.arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips) ?? [];
+        const importedIds = clips.flatMap((clip) => {
+            if (!clip.audioBufferId || clip.audioBufferId === runtime.clip.audioBufferId) {
+                return [];
+            }
+            return [clip.audioBufferId];
+        });
+        expect(importedIds).toHaveLength(2);
+        const stageSpies = importedIds.map((bufferId) => {
+            const buffer = runtime.audio.getCachedAudioBuffer({ bufferId });
+            if (!buffer) {
+                throw new Error('Expected the imported audio to be resident for Save');
+            }
+            return vi.spyOn(buffer, 'copyFromChannel');
+        });
+        const pcm = await runtime.directory.getDirectoryHandle('pcm');
+        type Range = [start: number, end: number];
+        const reads = new Map<string, Range[]>();
+        const writes = new Map<string, Range[]>();
+        let active = 0;
+        let peak = 0;
+        const observe = (ranges: Map<string, Range[]>) => async (name: string, start: number, end: number) => {
+            const windows = ranges.get(name) ?? [];
+            windows.push([start, end]);
+            ranges.set(name, windows);
+            peak = Math.max(peak, ++active);
+            await Promise.resolve();
+            active--;
+        };
+        pcm.readRange = observe(reads);
+        pcm.writeRange = observe(writes);
+        const freshReads = new Map<string, Range[]>();
+        try {
+            expect(await runtime.project.saveProject()).toBe(true);
+            expect(Math.max(...Array.from(writes.values()).flatMap((ranges) => ranges.map(([a, b]) => b - a)))).toBe(
+                windowBytes
+            );
+            for (const [name, ranges] of reads) {
+                freshReads.set(name, ranges);
+            }
+            reads.clear();
+            pcm.writeRange = async () => {
+                throw new Error('An unchanged Save attempted to rewrite PCM');
+            };
+            expect(await runtime.project.saveProject()).toBe(true);
+            expect(peak).toBe(1);
+        } finally {
+            pcm.readRange = undefined;
+            pcm.writeRange = undefined;
+        }
+
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(saved.manifest.pcm).toHaveLength(3);
+        expect(writes.size).toBe(3);
+        for (const [index, source] of sourceChannels.entries()) {
+            const bufferId = importedIds[index]!;
+            const length = source[0]!.length;
+            const byteLength = length * Float32Array.BYTES_PER_ELEMENT;
+            const entry = saved.manifest.pcm.find((entry) => entry.bufferId === bufferId);
+            expect(entry?.sampleRate).toBe(sampleRates[index]);
+            expect(entry?.channels).toHaveLength(source.length);
+            const expectedRanges = Array.from({ length: Math.ceil(byteLength / windowBytes) }, (_, index) => {
+                const start = index * windowBytes;
+                return [start, Math.min(start + windowBytes, byteLength)] as const;
+            });
+            for (const [channel, sourceSamples] of source.entries()) {
+                const expected = new DataView(new ArrayBuffer(byteLength));
+                for (const [frame, sample] of sourceSamples.entries()) {
+                    const quantized = Math.round(sample * 0x7fff);
+                    expected.setFloat32(
+                        frame * Float32Array.BYTES_PER_ELEMENT,
+                        quantized === 0 ? 0 : quantized / 0x7fff,
+                        true
+                    );
+                }
+                const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', expected));
+                const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+                const name = `channel.${hex}.f32le`;
+                expect(entry?.channels[channel]).toEqual({ path: `pcm/${name}`, sha256: `sha256:${hex}`, byteLength });
+                const stored = pcm.files.get(name);
+                if (!stored) {
+                    throw new Error('Expected the saved PCM file at its source content hash');
+                }
+                expect(stored.byteLength).toBe(byteLength);
+                expect(new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(stored)))).toEqual(digest);
+                expect(writes.get(name)).toEqual(expectedRanges);
+                expect(freshReads.get(name)).toEqual(expectedRanges);
+                expect(reads.get(name)).toEqual([...expectedRanges, ...expectedRanges]);
+                const copies = stageSpies[index]!.mock.calls.filter(([, channelIndex]) => channelIndex === channel).map(
+                    ([frames, , start]) => [
+                        (start ?? 0) * Float32Array.BYTES_PER_ELEMENT,
+                        (start ?? 0) * Float32Array.BYTES_PER_ELEMENT + frames.byteLength,
+                    ]
+                );
+                expect(copies).toEqual([...expectedRanges, ...expectedRanges, ...expectedRanges]);
+            }
+        }
+    }, 70_000);
+
+    it('reads saved mono and stereo PCM sequentially in bounded windows on cold Recent open', async () => {
+        const windowBytes = 256 * 1024;
+        const windowFrames = windowBytes / Float32Array.BYTES_PER_ELEMENT;
+        const mono = Float32Array.from({ length: windowFrames * 2 + 19 }, (_, frame) => (frame % 113) / 128);
+        const stereoLeft = Float32Array.from({ length: windowFrames * 3 + 7 }, (_, frame) => (frame % 59) / 64);
+        const stereoRight = Float32Array.from(stereoLeft, (sample) => -sample / 2);
+        const runtime = await createSavedDirectoryProject([
+            makeWave(mono),
+            makeWave(stereoLeft, [stereoRight], 44_100),
+        ]);
+        const { readBeatAtSamples, readSecondsAtBeat, transportStore } = await import('#/modules/Transport/stores');
+        const { seekPlayhead } = await import('#/modules/Transport/useCases');
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const selectedFrame = windowFrames - 2;
+        const clips = runtime.arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips) ?? [];
+        expect(clips).toHaveLength(2);
+        const savedBuffers = new Map(
+            clips.map((clip) => {
+                const buffer = runtime.audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId! });
+                if (!clip.audioBufferId || !buffer) {
+                    throw new Error('Expected cached PCM for each saved clip');
+                }
+                return [clip.audioBufferId, buffer] as const;
+            })
+        );
+        const stereoClip = clips.find((clip) => savedBuffers.get(clip.audioBufferId!)?.numberOfChannels === 2);
+        if (!stereoClip?.audioBufferId) {
+            throw new Error('Expected a stereo clip identity');
+        }
+        const stereoBuffer = savedBuffers.get(stereoClip.audioBufferId)!;
+        expect(stereoBuffer.sampleRate).toBe(44_100);
+        const movedStartBeat = 8;
+        await runtime.command.executeAppAction({
+            type: 'moveClip',
+            payload: { clipId: stereoClip.id, trackId: stereoClip.trackId, startBeat: movedStartBeat },
+        });
+        expect(await runtime.project.saveProject()).toBe(true);
+        const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
+        const recentKey = runtime.project.getProjectSnapshotKey(runtime.projectStores.projectStore.value!.createdAt);
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        await createOutgoingDirectoryProject(runtime);
+
+        const pcm = await runtime.directory.getDirectoryHandle('pcm');
+        const ranges = new Map<string, [number, number][]>();
+        let active = 0;
+        let peak = 0;
+        let largestRead = 0;
+        pcm.readRange = async (name, start, end) => {
+            const windows = ranges.get(name) ?? [];
+            windows.push([start, end]);
+            ranges.set(name, windows);
+            largestRead = Math.max(largestRead, end - start);
+            peak = Math.max(peak, ++active);
+            await Promise.resolve();
+            active--;
+        };
+
+        try {
+            expect(await runtime.project.loadRecentProject(recentKey)).toBe('committed');
+        } finally {
+            pcm.readRange = undefined;
+        }
+        expect({ largestRead, peak }).toEqual({ largestRead: windowBytes, peak: 1 });
+        expect(Array.from(ranges.values(), (windows) => windows.length).sort()).toEqual([6, 8, 8]);
+        for (const [name, windows] of ranges) {
+            const byteLength = pcm.files.get(name)?.byteLength;
+            if (byteLength === undefined) {
+                throw new Error('Expected each read PCM file to exist');
+            }
+            const expectedRanges = Array.from({ length: Math.ceil(byteLength / windowBytes) }, (_, index) => {
+                const start = index * windowBytes;
+                return [start, Math.min(start + windowBytes, byteLength)];
+            });
+            expect(windows).toEqual([...expectedRanges, ...expectedRanges]);
+        }
+
+        const reopenedClips = runtime.arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips) ?? [];
+        expect(reopenedClips.map((clip) => clip.audioBufferId)).toEqual(clips.map((clip) => clip.audioBufferId));
+        for (const entry of saved.manifest.pcm) {
+            const before = savedBuffers.get(entry.bufferId);
+            const after = runtime.audio.getCachedAudioBuffer({ bufferId: entry.bufferId });
+            if (!before || !after) {
+                throw new Error('Expected the same buffer ID to resolve after the cold open');
+            }
+            expect(after).not.toBe(before);
+            expect(after.length).toBe(before.length);
+            expect(after.duration).toBe(before.duration);
+            expect(after.sampleRate).toBe(before.sampleRate);
+            expect(after.numberOfChannels).toBe(before.numberOfChannels);
+            for (const [channel, { sha256 }] of entry.channels.entries()) {
+                const samples = after.getChannelData(channel);
+                const bytes = Uint8Array.from(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength));
+                const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+                const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+                expect(sha256).toBe(`sha256:${hex}`);
+            }
+        }
+        const selected = reopenedClips.find((clip) => clip.id === stereoClip.id);
+        const reopenedStereo = runtime.audio.getCachedAudioBuffer({ bufferId: stereoClip.audioBufferId });
+        if (!selected || !reopenedStereo) {
+            throw new Error('Expected the placed stereo clip and its matching resident buffer');
+        }
+        expect(selected).toMatchObject({
+            trackId: stereoClip.trackId,
+            audioBufferId: stereoClip.audioBufferId,
+            startBeat: movedStartBeat,
+            endBeat: movedStartBeat + stereoClip.endBeat - stereoClip.startBeat,
+        });
+        const placedSeconds = readSecondsAtBeat({ beat: selected.startBeat });
+        const selectedBeat = readBeatAtSamples({
+            samples: placedSeconds * reopenedStereo.sampleRate + selectedFrame,
+            sampleRate: reopenedStereo.sampleRate,
+        });
+        expect(await seekPlayhead(selectedBeat)).toBe(true);
+        const locatedBeat = transportStore.value?.playheadPosition;
+        if (locatedBeat === undefined) {
+            throw new Error('Expected a located playhead in the reopened stereo clip');
+        }
+        const firstAudibleFrame = Math.round(
+            (readSecondsAtBeat({ beat: locatedBeat }) - placedSeconds) * reopenedStereo.sampleRate
+        );
+        expect(firstAudibleFrame).toBe(selectedFrame);
+        for (const [channel, samples] of [stereoLeft, stereoRight].entries()) {
+            const region = reopenedStereo.getChannelData(channel).subarray(firstAudibleFrame, firstAudibleFrame + 6);
+            const expected = Float32Array.from(
+                samples.subarray(selectedFrame, selectedFrame + 6),
+                (sample) => Math.round(sample * 0x7fff) / 0x7fff
+            );
+            expect(region).toEqual(expected);
+        }
+    }, 70_000);
+
+    it('abandons a held PCM read when a newer project opens without publishing any of its buffers', async () => {
+        const runtime = await createSavedDirectoryProject([makeWave(new Float32Array(131_077).fill(0.25))]);
+        const recentKey = runtime.project.getProjectSnapshotKey(runtime.projectStores.projectStore.value!.createdAt);
+        const outgoing = await createOutgoingDirectoryProject(runtime);
+        const pcm = await runtime.directory.getDirectoryHandle('pcm');
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        let reads = 0;
+        pcm.readRange = async () => {
+            reads++;
+            entered.resolve();
+            await release.promise;
+        };
+        const opening = runtime.project.loadRecentProject(recentKey);
+        try {
+            expect(await Promise.race([entered.promise.then(() => 'held'), opening])).toBe('held');
+            expect(runtime.audio.getCachedAudioBuffer({ bufferId: outgoing })).toBeTruthy();
+            expect(await runtime.project.newProject('Superseding project')).toBe(true);
+            expect(runtime.projectStores.projectStore.value?.name).toBe('Superseding project');
+        } finally {
+            release.resolve();
+        }
+        expect(await opening).toBe('aborted');
+        expect(reads).toBe(1);
+        expect(runtime.projectStores.projectStore.value?.name).toBe('Superseding project');
+        expect(runtime.arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips)).toEqual([]);
+        expect(runtime.audio.getCachedAudioBuffer({ bufferId: runtime.clip.audioBufferId! })).toBeFalsy();
+    }, 70_000);
 
     it('prepares a coherent paired directory Save and includes a later same-project edit', async () => {
         const runtime = await createSavedDirectoryProject();
@@ -1342,9 +1697,9 @@ describe('project directory save and cold Recent open', () => {
                     await hold();
                 });
             } else if (boundary === 'unload') {
-                const unload = runtime.plugins.unloadPlugin;
-                vi.spyOn(runtime.plugins, 'unloadPlugin').mockImplementationOnce(async (...args) => {
-                    await unload(...args);
+                const unload = runtime.plugins.unloadPluginsBeforeProjectSwitch;
+                vi.spyOn(runtime.plugins, 'unloadPluginsBeforeProjectSwitch').mockImplementationOnce(async () => {
+                    await unload();
                     await hold();
                 });
             } else {
@@ -1624,5 +1979,213 @@ describe('project directory save and cold Recent open', () => {
 
         expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(true);
         expect(folder.selectionCalls).toBe(0);
+    }, 70_000);
+
+    it('bounds source and stored original payload operations during directory Save', async () => {
+        const samples = Float32Array.from({ length: 262_151 }, (_, index) => ((index % 101) - 50) / 100);
+        const runtime = await createSavedDirectoryProject();
+        const original = makeWave(samples);
+        const expected = await fileBytes(original);
+        await runtime.arrangement.importAudioFile(original, { shouldContinue: () => true });
+        const capture = projectOriginalMediaPort.capture.bind(projectOriginalMediaPort);
+        const sourceReads: number[] = [];
+        let active = 0;
+        let maximumActive = 0;
+        const observe = async () => {
+            active++;
+            maximumActive = Math.max(maximumActive, active);
+            await Promise.resolve();
+            active--;
+        };
+        vi.spyOn(projectOriginalMediaPort, 'capture').mockImplementation(async (...args) => {
+            const captured = await capture(...args);
+            for (const [hash, source] of captured.media) {
+                if (source.size <= 256 * 1024) {
+                    continue;
+                }
+                const bytes = expected;
+                const blob = new Blob([bytes], { type: source.type });
+                Object.defineProperties(blob, {
+                    arrayBuffer: {
+                        value: async () => {
+                            sourceReads.push(bytes.byteLength);
+                            await observe();
+                            return bytes.slice().buffer;
+                        },
+                    },
+                    slice: {
+                        value: (start: number, end: number) => ({
+                            arrayBuffer: async () => {
+                                sourceReads.push(end - start);
+                                await observe();
+                                return bytes.slice(start, end).buffer;
+                            },
+                        }),
+                    },
+                });
+                captured.media.set(hash, blob);
+            }
+            return captured;
+        });
+        const media = await runtime.directory.getDirectoryHandle('media');
+        const storedReads: number[] = [];
+        const writes: number[] = [];
+        media.readRange = async (_name, start, end) => {
+            storedReads.push(end - start);
+            await observe();
+        };
+        media.writeRange = async (_name, start, end) => {
+            writes.push(end - start);
+            await observe();
+        };
+        expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(true);
+        const windows = [256 * 1024, 256 * 1024, expected.byteLength - 512 * 1024];
+        expect(sourceReads).toEqual([...windows, ...windows]);
+        expect(maximumActive).toBe(1);
+        expect(storedReads.length).toBeGreaterThan(0);
+        expect(Math.max(...storedReads)).toBeLessThanOrEqual(256 * 1024);
+        expect(writes).toEqual([256 * 1024, 256 * 1024, expected.byteLength - 512 * 1024]);
+        const saved = [...media.files.values()].find((bytes) => bytes.byteLength === expected.byteLength);
+        expect(saved).toEqual(expected);
+        sourceReads.length = 0;
+        storedReads.length = 0;
+        writes.length = 0;
+        expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(true);
+        expect(sourceReads).toEqual(windows);
+        expect(maximumActive).toBe(1);
+        expect(storedReads.length).toBeGreaterThan(0);
+        expect(Math.max(...storedReads)).toBeLessThanOrEqual(256 * 1024);
+        expect(writes).toEqual([]);
+        const corrupted = Uint8Array.from(saved!);
+        corrupted[corrupted.length - 1] = (corrupted.at(-1) ?? 0) ^ 1;
+        const name = [...media.files.entries()].find(([, bytes]) => bytes === saved)?.[0];
+        if (!name) {
+            throw new Error('Expected saved original name');
+        }
+        media.files.set(name, corrupted);
+        const manifest = Uint8Array.from(runtime.directory.files.get('manifest.json')!);
+        let manifestReads = 0;
+        runtime.directory.beforeRead = async (fileName) => {
+            if (fileName === 'manifest.json') {
+                manifestReads++;
+            }
+        };
+        expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(false);
+        expect(manifestReads).toBe(0);
+        expect(runtime.directory.files.get('manifest.json')).toEqual(manifest);
+        expect(media.files.get(name)).toEqual(corrupted);
+    }, 70_000);
+
+    it('bounds verification of a previous original no longer in the current Save', async () => {
+        const samples = Float32Array.from({ length: 262_151 }, (_, index) => ((index % 101) - 50) / 100);
+        const runtime = await createSavedDirectoryProject([makeWave(samples)]);
+        const capture = projectOriginalMediaPort.capture.bind(projectOriginalMediaPort);
+        vi.spyOn(projectOriginalMediaPort, 'capture').mockImplementation(async (...args) => {
+            const captured = await capture(...args);
+            return { media: new Map(), unavailable: [...captured.media.keys(), ...captured.unavailable] };
+        });
+        const media = await runtime.directory.getDirectoryHandle('media');
+        const storedReads: number[] = [];
+        media.readRange = async (_name, start, end) => {
+            storedReads.push(end - start);
+        };
+        expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(true);
+        expect(storedReads).toEqual([256 * 1024, 256 * 1024, 58]);
+    }, 70_000);
+
+    async function cancellationFixture(boundary: 'before-create' | 'after-write') {
+        const runtime = await createSavedDirectoryProject();
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const prior = await projectDirectory.read(runtime.directory, runtime.projectId);
+        const samples = Float32Array.from({ length: 262_151 }, (_, index) => ((index % 73) - 36) / 100);
+        const bytes = await fileBytes(makeWave(samples));
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+        const hash = `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+        const name = `asset.${hash.slice(7)}.bin`;
+        let current = true;
+        let sourceReads = 0;
+        let writeAttempts = 0;
+        const source = new Blob([bytes]);
+        Object.defineProperty(source, 'slice', {
+            configurable: true,
+            value: (start: number, end: number) => ({
+                arrayBuffer: async () => {
+                    sourceReads++;
+                    if (boundary === 'before-create' && current) {
+                        current = false;
+                    }
+                    return bytes.slice(start, end).buffer;
+                },
+            }),
+        });
+        const media = await runtime.directory.getDirectoryHandle('media');
+        media.writeRange = async (path) => {
+            if (boundary === 'after-write' && path === name) {
+                writeAttempts++;
+                current = false;
+            }
+        };
+        const manifest = Uint8Array.from(runtime.directory.files.get('manifest.json')!);
+        const save = () =>
+            projectDirectory.write({
+                directory: runtime.directory,
+                projectId: runtime.projectId,
+                document: prior.document,
+                snapshot: prior.snapshot,
+                media: new Map([[hash, source]]),
+                unavailableOriginals: [],
+                pcm: new Map(),
+                isCurrent: () => current,
+            });
+        return {
+            runtime,
+            projectDirectory,
+            prior,
+            bytes,
+            name,
+            source,
+            media,
+            manifest,
+            save,
+            sourceReads: () => sourceReads,
+            writeAttempts: () => writeAttempts,
+            resume: () => {
+                current = true;
+                media.writeRange = undefined;
+            },
+        };
+    }
+
+    it('retries safely after cancellation before original creation', async () => {
+        const fixture = await cancellationFixture('before-create');
+        await expect(fixture.save()).rejects.toThrow();
+        expect(fixture.runtime.directory.files.get('manifest.json')).toEqual(fixture.manifest);
+        expect(fixture.sourceReads()).toBe(1);
+        expect(fixture.media.files.has(fixture.name)).toBe(false);
+        fixture.resume();
+        Object.defineProperty(fixture.source, 'slice', {
+            value: (start: number, end: number) => ({
+                arrayBuffer: async () => fixture.bytes.slice(start, end).buffer,
+            }),
+        });
+        await expect(fixture.save()).resolves.toMatchObject({ projectId: fixture.runtime.projectId });
+        expect(fixture.media.files.get(fixture.name)).toEqual(fixture.bytes);
+    }, 70_000);
+
+    it('preserves an uncertain empty original after cancellation during writing', async () => {
+        const fixture = await cancellationFixture('after-write');
+        await expect(fixture.save()).rejects.toThrow();
+        expect(fixture.runtime.directory.files.get('manifest.json')).toEqual(fixture.manifest);
+        expect(fixture.writeAttempts()).toBe(1);
+        fixture.resume();
+        const handle = await fixture.media.getFileHandle(fixture.name);
+        expect((await handle.getFile()).size).toBe(0);
+        await expect(fixture.save()).rejects.toThrow();
+        expect((await handle.getFile()).size).toBe(0);
+        expect(fixture.runtime.directory.files.get('manifest.json')).toEqual(fixture.manifest);
+        expect(
+            (await fixture.projectDirectory.read(fixture.runtime.directory, fixture.runtime.projectId)).manifest
+                .generation
+        ).toBe(fixture.prior.manifest.generation);
     }, 70_000);
 });
