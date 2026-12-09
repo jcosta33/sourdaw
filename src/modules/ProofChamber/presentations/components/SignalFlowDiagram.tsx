@@ -4,7 +4,7 @@
  * Shows the current algorithm topology: input → processing stages → output.
  * Updates dynamically when the algorithm or routing changes.
  */
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import { DawDiagramFrame } from '#/components/daw/DawDiagramFrame';
 
@@ -139,11 +139,27 @@ export const SignalFlowDiagram = ({
     shimmerEnabled,
     freezeEnabled,
 }: SignalFlowDiagramProps): ReactElement => {
+    const diagramId = useId();
+    const arrowheadId = `${diagramId}-arrowhead`;
+    const descriptionId = `${diagramId}-description`;
     const { nodes, edges } = getFlowForAlgorithm(algorithm, shimmerEnabled, freezeEnabled);
 
     return (
-        <DawDiagramFrame title="Signal flow" compact className="bg-black/[0.16]" viewportClassName="p-2">
-            <svg viewBox="0 0 500 65" className="h-[65px] w-full" xmlns="http://www.w3.org/2000/svg">
+        <DawDiagramFrame
+            title="Signal flow"
+            compact
+            className="bg-black/[0.16]"
+            viewportClassName="overflow-visible p-2"
+        >
+            <svg
+                role="img"
+                aria-label="Signal flow diagram"
+                aria-describedby={descriptionId}
+                viewBox="0 0 535 65"
+                className="h-[65px] w-full"
+                xmlns="http://www.w3.org/2000/svg"
+            >
+                <desc id={descriptionId}>{nodes.map((node) => node.label).join(', ')}</desc>
                 {edges.map((edge, index) => {
                     const from = nodes.find((node) => node.id === edge.from);
                     const to = nodes.find((node) => node.id === edge.to);
@@ -163,7 +179,7 @@ export const SignalFlowDiagram = ({
                                 y2={y2}
                                 stroke="rgba(127,184,196,0.3)"
                                 strokeWidth="1"
-                                markerEnd="url(#arrowhead)"
+                                markerEnd={`url(#${arrowheadId})`}
                             />
                             {edge.label ? (
                                 <text
@@ -206,7 +222,7 @@ export const SignalFlowDiagram = ({
                 ))}
 
                 <defs>
-                    <marker id="arrowhead" markerWidth="6" markerHeight="4" refX="5" refY="2" orient="auto">
+                    <marker id={arrowheadId} markerWidth="6" markerHeight="4" refX="5" refY="2" orient="auto">
                         <polygon points="0 0, 6 2, 0 4" fill="rgba(127,184,196,0.3)" />
                     </marker>
                 </defs>

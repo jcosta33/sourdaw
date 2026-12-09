@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, within } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 
 import { type ProofChamberAlgorithm } from '../../../models/ProofChamberState';
@@ -12,11 +12,23 @@ function labelsFor(algorithm: ProofChamberAlgorithm, shimmer = false, freeze = f
 }
 
 describe('SignalFlowDiagram', () => {
-    it('should render', () => {
+    it('describes the selected signal paths and resolves arrows within each mounted diagram', () => {
         const { container } = render(
-            <SignalFlowDiagram algorithm="plate" shimmerEnabled={false} freezeEnabled={false} />
+            <>
+                <SignalFlowDiagram algorithm="plate" shimmerEnabled={false} freezeEnabled={false} />
+                <SignalFlowDiagram algorithm="reverse" shimmerEnabled={false} freezeEnabled={false} />
+            </>
         );
-        expect(container.querySelector('svg')).toBeTruthy();
+        const [plate, reverse] = within(container).getAllByRole('img', { name: 'Signal flow diagram' });
+        expect(plate).toHaveAccessibleDescription(/4× Diffuser.*Stereo Out/);
+        expect(reverse).toHaveAccessibleDescription(/Reverse Buf.*Stereo Out/);
+        const plateMarker = plate?.querySelector('marker');
+        const reverseMarker = reverse?.querySelector('marker');
+        expect(plateMarker?.id).toBeTruthy();
+        expect(reverseMarker?.id).toBeTruthy();
+        expect(plateMarker?.id).not.toBe(reverseMarker?.id);
+        expect(plate?.querySelector('line')).toHaveAttribute('marker-end', `url(#${plateMarker?.id})`);
+        expect(reverse?.querySelector('line')).toHaveAttribute('marker-end', `url(#${reverseMarker?.id})`);
     });
 
     it('draws the reverse buffer stages rather than falling through to an empty diagram', () => {

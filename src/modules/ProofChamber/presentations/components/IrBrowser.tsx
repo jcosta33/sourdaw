@@ -1,15 +1,16 @@
 /**
- * IrBrowser — impulse response file loader with drag-and-drop.
+ * IrBrowser — impulse response file chooser and drop target.
  *
  * Drop zone accepts WAV/AIFF files. The owning Plugin view supplies the
  * decoded interleaved samples and waveform preview, while this component
- * handles the drop interaction and presentation. Routing that data into the
+ * handles file selection and presentation. Routing that data into the
  * reverb engine is the caller's responsibility.
  */
 import { type ReactElement, useState, useRef, useEffect, type DragEvent } from 'react';
 
 import { Upload } from 'lucide-react';
 
+import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { Row, Stack } from '#/components/layout';
 import { logger } from '#/infra/logger/appLogger';
 
@@ -30,17 +31,13 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
     const [waveform, setWaveform] = useState<number[] | null>(null);
     const [isDragging, setIsDragging] = useState(false);
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const handleDrop = async (event: DragEvent<HTMLDivElement>): Promise<void> => {
-        event.preventDefault();
-        setIsDragging(false);
-
-        const file = event.dataTransfer.files[0];
+    const loadFile = async (file: File | undefined): Promise<void> => {
         if (!file) {
             return;
         }
 
-        // Accept WAV, AIFF, FLAC
         const validTypes = ['audio/wav', 'audio/wave', 'audio/x-wav', 'audio/aiff', 'audio/x-aiff', 'audio/flac'];
         if (!validTypes.includes(file.type) && !file.name.match(/\.(wav|aiff|aif|flac)$/i)) {
             return;
@@ -56,6 +53,12 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
             logger.warn('[ProofChamber] Failed to decode IR:', error);
         }
     };
+
+    function handleDrop(event: DragEvent<HTMLDivElement>): void {
+        event.preventDefault();
+        setIsDragging(false);
+        void loadFile(event.dataTransfer.files[0]);
+    }
 
     // Draw waveform
     useEffect(() => {
@@ -104,9 +107,25 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
     return (
         <Stack gap={1}>
             <span className="text-[8px] text-muted-foreground/50 uppercase tracking-wider">Impulse Response</span>
-            {/* Drop zone */}
+            <Row wrap gap={1}>
+                <DawPluginChip caps={false} onClick={() => fileInputRef.current?.click()}>
+                    Choose impulse response
+                </DawPluginChip>
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    hidden
+                    accept=".wav,.aiff,.aif,.flac,audio/wav,audio/wave,audio/x-wav,audio/aiff,audio/x-aiff,audio/flac"
+                    onChange={(event) => {
+                        const input = event.currentTarget;
+                        const file = input.files?.[0];
+                        input.value = '';
+                        void loadFile(file);
+                    }}
+                />
+            </Row>
             <div
-                className={`relative rounded border-2 border-dashed transition-colors cursor-pointer ${
+                className={`relative rounded border-2 border-dashed transition-colors ${
                     isDragging
                         ? 'border-[var(--color-accent-cyan)] bg-[var(--color-accent-cyan)]/10'
                         : 'border-border/30 hover:border-border/50'
@@ -117,21 +136,17 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
                     setIsDragging(true);
                 }}
                 onDragLeave={() => setIsDragging(false)}
-                onDrop={(event) => {
-                    void handleDrop(event);
-                }}
+                onDrop={handleDrop}
             >
                 {waveform ? (
-                    <div className="relative">
+                    <div className="min-w-0">
                         <canvas ref={canvasRef} width={300} height={50} className="w-full h-[50px] rounded" />
-                        <span className="absolute bottom-1 left-2 text-[7px] text-[var(--color-accent-cyan)]/60">
-                            {irName}
-                        </span>
+                        <span className="block break-all px-2 py-1 text-xs text-text-secondary">{irName}</span>
                     </div>
                 ) : (
                     <Row justify="center" gap={1} className="py-2 text-muted-foreground/40">
                         <Upload className="size-3" />
-                        <span className="text-[8px]">Drop WAV/AIFF here</span>
+                        <span className="text-[8px]">Drop WAV, AIFF or FLAC here</span>
                     </Row>
                 )}
             </div>
