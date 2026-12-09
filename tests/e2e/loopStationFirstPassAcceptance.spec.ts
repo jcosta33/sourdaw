@@ -20,8 +20,16 @@ type CaptureProbe = {
     stoppedSamples: number | null;
 };
 type SharedTap = { pcm: Float32Array; stamps: Int32Array };
+type TerminalBaseChannel = { pcm: Float32Array; dryPeak: number; gain: number; gainFrame: number | null };
+type TerminalBase = {
+    frame: number;
+    frames: number;
+    frontier: number;
+    channels: [TerminalBaseChannel, TerminalBaseChannel];
+};
 type LoopWitness = {
     shared: SharedTap | null;
+    terminalBase?: TerminalBase;
     blocks: Map<number, RenderBlock>;
     captures: CaptureProbe[];
     launches: Launch[];
@@ -725,6 +733,53 @@ async function readWitnessLaunch(page: Page, index: number): Promise<Launch> {
     return launch;
 }
 
+async function archiveTerminalBase(page: Page, base: Launch): Promise<void> {
+    await page.evaluate(({ frame, frames }) => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        const capture = witness?.captures[0]?.readFrames();
+        const tap = witness?.shared;
+        if (!witness || !capture || !tap) {
+            throw new Error('Missing first-pass input or output provenance');
+        }
+        const { pcm, stamps } = tap;
+        const capacity = stamps.length - 1;
+
+        function read(frame: number, lane: 0 | 1 | 2 | 3): number {
+            const index = frame % capacity;
+            if (stamps[index + 1] !== frame + 1) {
+                throw new Error(`Missing first-pass sample at frame ${frame}`);
+            }
+            return pcm[index * 6 + lane];
+        }
+
+        function measure(channel: 0 | 1): TerminalBaseChannel {
+            const samples = new Float32Array(frames);
+            const inputLane = channel === 0 ? 2 : 3;
+            let dryPeak = 0;
+            let gain = 0;
+            let gainFrame: number | null = null;
+            for (let phase = 0; phase < frames; phase++) {
+                const original = read(frame + phase, channel);
+                samples[phase] = original;
+                if (Math.abs(original) <= dryPeak) {
+                    continue;
+                }
+                const inputFrame = capture.frame + witness.offsetFrames + phase;
+                const raw = read(inputFrame, inputLane);
+                if (Math.abs(raw) > 0.1) {
+                    gain = original / raw;
+                    dryPeak = Math.abs(original);
+                    gainFrame = inputFrame;
+                }
+            }
+            return { pcm: samples, dryPeak, gain, gainFrame };
+        }
+
+        // Later overdub and replay observations can outlive the first pass in the sample ring.
+        witness.terminalBase = { frame, frames, frontier: witness.outputFrames(), channels: [measure(0), measure(1)] };
+    }, base);
+}
+
 test('commits two complete stereo overdubs with feedback and preserves the mix after a cancelled capture', async ({
     page,
 }, testInfo) => {
@@ -752,6 +807,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     const base = await readWitnessLaunch(page, 0);
     await waitForWitnessFrame(page, base.frame + base.frames);
     expect(base.channels).toBe(2);
+    await archiveTerminalBase(page, base);
 
     const feedback = region.getByRole('slider', { name: /Overdub feedback.*slot 1/ });
     await expect(feedback).toHaveAttribute('aria-valuetext', '100%');
@@ -845,6 +901,10 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
             if (!witness || !capture || typeof stopSamples !== 'number' || !tap || !witness.finalized) {
                 throw new Error('Missing completed overdub capture or sample-indexed output');
             }
+            const archived = witness.terminalBase;
+            if (!archived || archived.frame !== base.frame || archived.frames !== base.frames) {
+                throw new Error('Missing the archived first stereo cycle');
+            }
             const finalized = witness.finalized;
             const period = base.frames;
             const { pcm, stamps } = tap;
@@ -863,29 +923,12 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
             const afterMix = [mixed.frame, mixed.frame + period, replay.frame];
             const channels = ([0, 1] as const).map((channel) => {
                 const inputLane = channel === 0 ? 2 : 3;
-                const dryFrame = base.frame;
-                let dryPeak = 0;
+                const { pcm: dryCycle, dryPeak, gain } = archived.channels[channel];
                 let modelError = 0;
                 let stickyPlaybackError = 0;
-                let gain = 0;
-                const baseCapture = witness.captures[0]?.readFrames();
-                if (!baseCapture) {
-                    throw new Error('Missing first-pass input provenance');
-                }
-                for (let phase = 0; phase < period; phase++) {
-                    const original = read(dryFrame + phase, channel);
-                    if (Math.abs(original) <= dryPeak) {
-                        continue;
-                    }
-                    const raw = read(baseCapture.frame + witness.offsetFrames + phase, inputLane);
-                    if (Math.abs(raw) > 0.1) {
-                        gain = original / raw;
-                        dryPeak = Math.abs(original);
-                    }
-                }
                 const fade = Math.floor(0.003 * witness.rate);
                 for (let phase = 0; phase < period; phase++) {
-                    const dry = read(dryFrame + phase, channel);
+                    const dry = dryCycle[phase];
                     const fromSeam = Math.min(phase, period - phase - 1);
                     const taper = Math.min(1, fromSeam / fade);
                     const first = firstFull + phase;
@@ -928,7 +971,11 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
                     reference,
                 };
             });
-            return { inputEnd, fullEnd, rate: witness.rate, finalized, stopSamples, channels, inputs };
+            const baseArchive = {
+                frontier: archived.frontier,
+                gainFrames: archived.channels.map(({ gainFrame }) => gainFrame),
+            };
+            return { inputEnd, fullEnd, rate: witness.rate, finalized, stopSamples, channels, inputs, baseArchive };
         },
         { base, mixed, replay, program }
     );
