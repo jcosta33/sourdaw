@@ -35,29 +35,25 @@ function sameDevice(before: Device, after: Device | undefined): boolean {
     );
 }
 
-/**
- * Register additions before the mirror enters the session queue. A parameter
- * write can then take the next place in the same queue even if the graph has
- * yet to start the insert. Only the batch that owns this marker can admit it.
- */
-function begin(before: Track, after: Track) {
-    const { backend, rearmEpoch, rolling } = nativeLiveGraphSession;
-    if (!backend || !rolling) {
-        return;
-    }
-    const chain = readNativeChain(after.id);
-    if (!chain) {
-        return;
-    }
-    const byStrip = insertsByBackend.get(backend) ?? new Map<string, Map<string, PendingInsert>>();
-    const byDevice = byStrip.get(after.id) ?? new Map<string, PendingInsert>();
-    const afterById = new Map(after.devices.map((device) => [device.id, device]));
+function invalidateSupersededInserts(
+    byDevice: Map<string, PendingInsert>,
+    devices: readonly Device[],
+    rearmEpoch: number
+): void {
+    const afterById = new Map(devices.map((device) => [device.id, device]));
     for (const [id, insert] of byDevice) {
         if (insert.epoch !== rearmEpoch || !sameDevice(insert.device, afterById.get(id))) {
             insert.invalidated = true;
         }
     }
+}
 
+function registerAddedDevices(
+    { before, after }: { before: Track; after: Track },
+    chain: readonly string[],
+    byDevice: Map<string, PendingInsert>,
+    rearmEpoch: number
+): Map<string, PendingInsert> {
     const priorIds = new Set(before.devices.map((device) => device.id));
     const inserts = new Map<string, PendingInsert>();
     for (const device of after.devices) {
@@ -79,6 +75,27 @@ function begin(before: Track, after: Track) {
         byDevice.set(device.id, insert);
         inserts.set(device.id, insert);
     }
+    return inserts;
+}
+
+/**
+ * Register additions before the mirror enters the session queue. A parameter
+ * write can then take the next place in the same queue even if the graph has
+ * yet to start the insert. Only the batch that owns this marker can admit it.
+ */
+function begin(before: Track, after: Track) {
+    const { backend, rearmEpoch, rolling } = nativeLiveGraphSession;
+    if (!backend || !rolling) {
+        return;
+    }
+    const chain = readNativeChain(after.id);
+    if (!chain) {
+        return;
+    }
+    const byStrip = insertsByBackend.get(backend) ?? new Map<string, Map<string, PendingInsert>>();
+    const byDevice = byStrip.get(after.id) ?? new Map<string, PendingInsert>();
+    invalidateSupersededInserts(byDevice, after.devices, rearmEpoch);
+    const inserts = registerAddedDevices({ before, after }, chain, byDevice, rearmEpoch);
     if (inserts.size === 0) {
         return;
     }

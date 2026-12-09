@@ -366,6 +366,53 @@ describe('mirrorDeviceChainDelta', () => {
             }
         );
 
+        it('drops the restored Gain write when the applied batch inserts only its neighbor', async () => {
+            const { entered, reply, insert } = holdGainInsert();
+            try {
+                await entered;
+                setProjectTrack(before);
+                apply.mockResolvedValueOnce({
+                    acceptance: 'rejected',
+                    application: 'not-applied',
+                    reason: 'chain busy',
+                });
+                const remove = mirrorDeviceChainDelta({ before: after, after: before });
+
+                const eq = device('eq', { type: 'builtin-eq' });
+                const restored = track([tone, gain, eq]);
+                const reportedIds = [tone.id, gain.id, eq.id];
+                setProjectTrack(restored);
+                apply.mockResolvedValueOnce({
+                    ...APPLIED,
+                    reports: [{ kind: 'track', id: after.id, deviceIds: reportedIds }],
+                });
+                const addBack = mirrorDeviceChainDelta({ before, after: restored });
+                writeGain(-6);
+
+                reply.resolve(gainInserted);
+                expect(await insert).toEqual({ outcome: 'mirrored' });
+                expect(await remove).toEqual({ outcome: 'declined', reason: 'chain busy' });
+                expect(await addBack).toEqual({ outcome: 'mirrored' });
+                await nativeLiveGraphSession.pending;
+                expect(apply.mock.calls[1]?.[0].commands).toEqual([
+                    { kind: 'remove-device', trackId: after.id, deviceId: gain.id },
+                ]);
+                expect(apply.mock.calls[2]?.[0].commands).toEqual([
+                    expect.objectContaining({
+                        kind: 'insert-device',
+                        trackId: after.id,
+                        index: 2,
+                        device: expect.objectContaining({ id: eq.id, type: eq.type }),
+                    }),
+                ]);
+                expect(nativeLiveGraphSession.nativeChainByStripId.get(after.id)).toEqual(reportedIds);
+                expect(nativeParameterWrites()).toEqual([]);
+            } finally {
+                reply.resolve(gainInserted);
+                await insert;
+            }
+        });
+
         it.each([
             { name: 'the project removed the device', supersede: () => setProjectTrack(before) },
             {
