@@ -20,7 +20,7 @@ import { handleSetPreRollBars } from '../handlers/transport/handleSetPreRollBars
 import { handleSetPunchEnabled } from '../handlers/transport/handleSetPunchEnabled';
 import { handleSetPunchIn } from '../handlers/transport/handleSetPunchIn';
 import { handleSetPunchOut } from '../handlers/transport/handleSetPunchOut';
-import { handleSetTempo } from '../handlers/transport/handleSetTempo';
+import { createSetTempoHandler, handleSetTempo } from '../handlers/transport/handleSetTempo';
 import { handleSetTimeSignature } from '../handlers/transport/handleSetTimeSignature';
 import { handleStopPlayback } from '../handlers/transport/handleStopPlayback';
 import { handleToggleCountIn } from '../handlers/transport/handleToggleCountIn';
@@ -69,9 +69,9 @@ export type TransportHandlersMap = {
 /**
  * Merges Transport `ActionHandler` maps for Command. Does **not** call `createHandler` here.
  */
-export function getTransportHandlers(): TransportHandlersMap {
+export function getTransportHandlers(isCaptureActive?: () => boolean): TransportHandlersMap {
     return {
-        setTempo: handleSetTempo,
+        setTempo: isCaptureActive ? createSetTempoHandler(isCaptureActive) : handleSetTempo,
         restoreTempoEdit: handleRestoreTempoEdit,
         editTempoMap: handleEditTempoMap,
         restoreTempoMapEdit: handleRestoreTempoMapEdit,
