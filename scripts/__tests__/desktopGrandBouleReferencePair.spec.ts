@@ -7,10 +7,17 @@ import { type BuildReceipt } from '../proveDesktopFermenter.ts';
 const rate = 48000;
 const frames = 128 * 1125;
 const period = 128;
+const onset = 9600;
 const omission = 48000 + 7200;
 const epoch = 8_000_000_000n;
 
-function captured({ omit = false, delayFrames = 0, silence = false, badClock = false } = {}): Buffer {
+function captured({
+    omit = false,
+    omitAt = omission,
+    delayFrames = 0,
+    silence = false,
+    badClock = false,
+} = {}): Buffer {
     const blocks = frames / period;
     const pcmAt = 20 + blocks * 24;
     const bytes = Buffer.alloc(pcmAt + frames * 4);
@@ -26,8 +33,11 @@ function captured({ omit = false, delayFrames = 0, silence = false, badClock = f
         bytes.writeUInt32LE(period, offset + 16);
     }
     for (let frame = 0; frame < frames; frame++) {
-        const toneFrame = frame + (omit && frame >= omission ? period : 0);
-        bytes.writeFloatLE(silence ? 0 : 0.06 * Math.sin((2 * Math.PI * 220 * toneFrame) / rate), pcmAt + frame * 4);
+        const toneFrame = frame + (omit && frame >= omitAt ? period : 0);
+        bytes.writeFloatLE(
+            silence || frame < onset ? 0 : 0.06 * Math.sin((2 * Math.PI * 220 * (toneFrame - onset)) / rate),
+            pcmAt + frame * 4
+        );
     }
     return bytes;
 }
@@ -40,6 +50,7 @@ describe('paired hosted Grand Boule reference', () => {
         );
         expect(result.status).toBe('loss-before-output');
         expect(result.source?.excursions[0]?.radians).toBeCloseTo(-2.597, 2);
+        expect(result.alignment?.inputDelayNs).toBeCloseTo((256 * 1e9) / rate, 0);
         expect(result.input?.blocks).toEqual([{ frames: 128, callbacks: 1125 }]);
     });
 
@@ -51,9 +62,19 @@ describe('paired hosted Grand Boule reference', () => {
         });
     });
 
+    it('keeps independent callback-sized breaks 150 ms apart inconclusive', () => {
+        const result = compareGrandBouleReferencePair(
+            captured({ omit: true }),
+            captured({ omit: true, omitAt: omission + 7200 })
+        );
+        expect(result).toMatchObject({ status: 'inconclusive', reason: 'events-disagree' });
+    });
+
     it('reports an intact shared span and declines to classify missing tone or a broken clock', () => {
         expect(compareGrandBouleReferencePair(captured(), captured()).status).toBe('reference-continuous');
-        expect(compareGrandBouleReferencePair(captured({ silence: true }), captured()).reason).toBe('tone-unavailable');
+        expect(compareGrandBouleReferencePair(captured({ silence: true }), captured()).reason).toBe(
+            'onset-unavailable'
+        );
         expect(compareGrandBouleReferencePair(captured(), captured({ badClock: true })).reason).toBe(
             'clock-or-window-invalid'
         );

@@ -7,7 +7,11 @@ const MAX_FRAMES = SAMPLE_RATE * 16;
 const MAX_BLOCKS = 8192;
 const NANOS_PER_FRAME = 1e9 / SAMPLE_RATE;
 const PHASE_LIMIT = 0.25;
-const EVENT_BRACKET_NS = 150_000_000;
+const EVENT_EDGE_NS = 100_000_000;
+const ALIGNMENT_TOLERANCE_NS = 2_000_000;
+const MAX_ONSET_DELAY_NS = 150_000_000;
+const CALIBRATION_FRAMES = 2400;
+const REFERENCE_FLOOR = 0.01;
 const SIGNATURE_TOLERANCE = 0.25;
 const REFERENCE_HZ = 220;
 const HEADER_BYTES = 20;
@@ -25,9 +29,22 @@ type Capture = {
 };
 type Excursion = { hostNs: number; radians: number };
 type StreamSummary = Omit<Capture, 'pcm'> & { lastNs: number; excursions: Excursion[] };
+type Alignment = {
+    sourceOnsetNs: number;
+    inputOnsetNs: number;
+    inputDelayNs: number;
+    onsetCorrelation: number;
+};
 type PairReading = {
     status: 'inconclusive' | 'reference-continuous' | 'loss-before-output' | 'loss-after-output-witness';
-    reason: 'records-incomplete' | 'clock-or-window-invalid' | 'tone-unavailable' | 'events-disagree' | null;
+    reason:
+        | 'records-incomplete'
+        | 'clock-or-window-invalid'
+        | 'onset-unavailable'
+        | 'tone-unavailable'
+        | 'events-disagree'
+        | null;
+    alignment: Alignment | null;
     source: StreamSummary | null;
     input: StreamSummary | null;
 };
@@ -122,6 +139,49 @@ function matchesCallback(event: Excursion, stream: Capture): boolean {
     );
 }
 
+function toneOnset(stream: Capture): number | null {
+    for (let i = 0; i + CALIBRATION_FRAMES <= stream.sampleFrames; i++) {
+        const sample = stream.pcm.readFloatLE(i * 4);
+        if (!Number.isFinite(sample)) {
+            return null;
+        }
+        if (Math.abs(sample) > REFERENCE_FLOOR) {
+            return i >= CALIBRATION_FRAMES ? i : null;
+        }
+    }
+    return null;
+}
+
+function alignReference(source: Capture, input: Capture): Alignment | null {
+    const sourceOnset = toneOnset(source);
+    const inputOnset = toneOnset(input);
+    if (sourceOnset === null || inputOnset === null) {
+        return null;
+    }
+    const sourceOnsetNs = source.firstNs + sourceOnset * NANOS_PER_FRAME;
+    const inputOnsetNs = input.firstNs + inputOnset * NANOS_PER_FRAME;
+    const inputDelayNs = inputOnsetNs - sourceOnsetNs;
+    if (inputDelayNs < -ALIGNMENT_TOLERANCE_NS || inputDelayNs > MAX_ONSET_DELAY_NS) {
+        return null;
+    }
+
+    let product = 0;
+    let sourceEnergy = 0;
+    let inputEnergy = 0;
+    for (let i = 0; i < CALIBRATION_FRAMES; i++) {
+        const beforeOutput = source.pcm.readFloatLE((sourceOnset + i) * 4);
+        const atInput = input.pcm.readFloatLE((inputOnset + i) * 4);
+        product += beforeOutput * atInput;
+        sourceEnergy += beforeOutput * beforeOutput;
+        inputEnergy += atInput * atInput;
+    }
+    const onsetCorrelation = product / Math.sqrt(sourceEnergy * inputEnergy);
+    if (!Number.isFinite(onsetCorrelation) || onsetCorrelation < 0.99) {
+        return null;
+    }
+    return { sourceOnsetNs, inputOnsetNs, inputDelayNs, onsetCorrelation };
+}
+
 function referenceExcursions(stream: Capture, scoreStart: number): Excursion[] | null {
     const firstFrame = Math.ceil((scoreStart - stream.firstNs) / NANOS_PER_FRAME);
     if (firstFrame < 0 || firstFrame + SCORE_FRAMES > stream.sampleFrames) {
@@ -134,7 +194,7 @@ function referenceExcursions(stream: Capture, scoreStart: number): Excursion[] |
         sampleRate: SAMPLE_RATE,
         values,
     });
-    if (!observation || observation.windows.some((window) => window.amplitude < 0.01)) {
+    if (!observation || observation.windows.some((window) => window.amplitude < REFERENCE_FLOOR)) {
         return null;
     }
     let previous = observation.windows[0];
@@ -154,7 +214,13 @@ function referenceExcursions(stream: Capture, scoreStart: number): Excursion[] |
 }
 
 export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: Buffer): PairReading {
-    const incomplete: PairReading = { status: 'inconclusive', reason: 'records-incomplete', source: null, input: null };
+    const incomplete: PairReading = {
+        status: 'inconclusive',
+        reason: 'records-incomplete',
+        alignment: null,
+        source: null,
+        input: null,
+    };
     if (sourceBytes.length < HEADER_BYTES + BLOCK_BYTES || inputBytes.length < HEADER_BYTES + BLOCK_BYTES) {
         return incomplete;
     }
@@ -170,19 +236,26 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
     if (source.omitted || input.omitted || source.timestampGaps || input.timestampGaps) {
         return { ...result, reason: 'clock-or-window-invalid' };
     }
-    const end = Math.min(sourceSummary.lastNs, inputSummary.lastNs) - EDGE_FRAMES * NANOS_PER_FRAME;
+    const alignment = alignReference(source, input);
+    if (!alignment) {
+        return { ...result, reason: 'onset-unavailable' };
+    }
+    const { inputDelayNs } = alignment;
+    const end = Math.min(sourceSummary.lastNs, inputSummary.lastNs - inputDelayNs) - EDGE_FRAMES * NANOS_PER_FRAME;
     const start = end - SCORE_FRAMES * NANOS_PER_FRAME - NANOS_PER_FRAME;
-    if (start < Math.max(source.firstNs, input.firstNs)) {
-        return { ...result, reason: 'clock-or-window-invalid' };
+    const afterCalibration = alignment.sourceOnsetNs + CALIBRATION_FRAMES * NANOS_PER_FRAME;
+    if (start <= afterCalibration) {
+        return { ...result, alignment, reason: 'clock-or-window-invalid' };
     }
     const sourceEvents = referenceExcursions(source, start);
-    const inputEvents = referenceExcursions(input, start);
+    const inputEvents = referenceExcursions(input, start + inputDelayNs);
     if (!sourceEvents || !inputEvents) {
-        return { ...result, reason: 'tone-unavailable' };
+        return { ...result, alignment, reason: 'tone-unavailable' };
     }
     const measured = {
-        source: { ...summarize(source), excursions: sourceEvents },
-        input: { ...summarize(input), excursions: inputEvents },
+        alignment,
+        source: { ...sourceSummary, excursions: sourceEvents },
+        input: { ...inputSummary, excursions: inputEvents },
     };
     if (sourceEvents.length === 0 && inputEvents.length === 0) {
         return { ...measured, status: 'reference-continuous', reason: null };
@@ -192,8 +265,8 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
         if (
             event &&
             matchesCallback(event, input) &&
-            event.hostNs >= start + EVENT_BRACKET_NS &&
-            event.hostNs <= end - EVENT_BRACKET_NS
+            event.hostNs - inputDelayNs >= start + EVENT_EDGE_NS &&
+            event.hostNs - inputDelayNs <= end - EVENT_EDGE_NS
         ) {
             return { ...measured, status: 'loss-after-output-witness', reason: null };
         }
@@ -205,7 +278,9 @@ export function compareGrandBouleReferencePair(sourceBytes: Buffer, inputBytes: 
         inputEvents.length === 1 &&
         sourceEvent &&
         inputEvent &&
-        Math.abs(inputEvent.hostNs - sourceEvent.hostNs) <= EVENT_BRACKET_NS &&
+        sourceEvent.hostNs >= start + EVENT_EDGE_NS &&
+        sourceEvent.hostNs <= end - EVENT_EDGE_NS &&
+        Math.abs(inputEvent.hostNs - inputDelayNs - sourceEvent.hostNs) <= ALIGNMENT_TOLERANCE_NS &&
         matchesCallback(sourceEvent, source) &&
         Math.abs(wrappedPhase(inputEvent.radians - sourceEvent.radians)) <= SIGNATURE_TOLERANCE
     ) {
