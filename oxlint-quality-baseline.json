@@ -8438,7 +8438,7 @@
     },
     "src/modules/AudioEngine/repositories/checkpointAudioRetention.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -8450,7 +8450,7 @@
             "count": 3
         },
         "typescript/no-non-null-assertion": {
-            "count": 14
+            "count": 13
         }
     },
     "src/modules/AudioEngine/repositories/createWebAudioEngine.ts": {
@@ -8901,7 +8901,7 @@
     },
     "src/modules/AudioEngine/stores/audioBufferCache.ts": {
         "eslint/complexity": {
-            "count": 11
+            "count": 8
         },
         "eslint/max-depth": {
             "count": 3
@@ -8916,13 +8916,13 @@
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 6
+            "count": 5
         },
         "sourdaw-craft/no-long-array-chain": {
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 3
+            "count": 2
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 5

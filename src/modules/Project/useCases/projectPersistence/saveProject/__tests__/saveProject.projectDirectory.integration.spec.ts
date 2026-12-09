@@ -617,8 +617,18 @@ describe('project directory save and cold Recent open', () => {
         vi.stubGlobal('indexedDB', new IDBFactory());
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         installNativePreparationWorker();
+        const blobArrayBuffer = Object.getOwnPropertyDescriptor(Blob.prototype, 'arrayBuffer');
+        Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+            configurable: true,
+            value(this: Blob) {
+                return fileBytes(this).then((bytes) => bytes.buffer);
+            },
+        });
         const nativeClone = structuredClone;
         vi.stubGlobal('structuredClone', (value: unknown) => {
+            if (value instanceof Blob) {
+                return value.slice(0, value.size, value.type);
+            }
             const cloned: unknown = nativeClone(value);
             if (
                 typeof value === 'object' &&
@@ -629,6 +639,21 @@ describe('project directory save and cold Recent open', () => {
                 cloned !== null
             ) {
                 Reflect.set(cloned, 'blob', value.blob.slice(0, value.blob.size, value.blob.type));
+            }
+            if (
+                typeof value === 'object' &&
+                value !== null &&
+                'channelBlobs' in value &&
+                Array.isArray(value.channelBlobs) &&
+                value.channelBlobs.every((blob) => blob instanceof Blob) &&
+                typeof cloned === 'object' &&
+                cloned !== null
+            ) {
+                Reflect.set(
+                    cloned,
+                    'channelBlobs',
+                    value.channelBlobs.map((blob) => blob.slice(0, blob.size, blob.type))
+                );
             }
             return cloned;
         });
@@ -645,6 +670,13 @@ describe('project directory save and cold Recent open', () => {
         clearHandlerRegistry();
         localStorage.clear();
         sessionStorage.clear();
+        return () => {
+            if (blobArrayBuffer) {
+                Object.defineProperty(Blob.prototype, 'arrayBuffer', blobArrayBuffer);
+            } else {
+                Reflect.deleteProperty(Blob.prototype, 'arrayBuffer');
+            }
+        };
     });
 
     afterEach(async () => {
@@ -842,15 +874,17 @@ describe('project directory save and cold Recent open', () => {
             pcm.readRange = undefined;
         }
         expect({ largestRead, peak }).toEqual({ largestRead: windowBytes, peak: 1 });
-        expect(Array.from(ranges.values(), (windows) => windows.length).sort()).toEqual([3, 4, 4]);
+        expect(Array.from(ranges.values(), (windows) => windows.length).sort()).toEqual([6, 8, 8]);
         for (const [name, windows] of ranges) {
-            let offset = 0;
-            for (const [start, end] of windows) {
-                expect(start).toBe(offset);
-                expect(end % Float32Array.BYTES_PER_ELEMENT).toBe(0);
-                offset = end;
+            const byteLength = pcm.files.get(name)?.byteLength;
+            if (byteLength === undefined) {
+                throw new Error('Expected each read PCM file to exist');
             }
-            expect(offset).toBe(pcm.files.get(name)?.byteLength);
+            const expectedRanges = Array.from({ length: Math.ceil(byteLength / windowBytes) }, (_, index) => {
+                const start = index * windowBytes;
+                return [start, Math.min(start + windowBytes, byteLength)];
+            });
+            expect(windows).toEqual([...expectedRanges, ...expectedRanges]);
         }
 
         const reopenedClips = runtime.arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips) ?? [];
