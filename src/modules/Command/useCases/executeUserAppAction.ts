@@ -1,7 +1,7 @@
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { AppActionConflictError } from '../errors/AppActionExecutionError';
+import { AppActionBlockedError, AppActionConflictError } from '../errors/AppActionExecutionError';
 
 import { describeAppActionRefusal } from './describeAppActionRefusal';
 import { executeAppAction, type ExecuteAppActionOptions } from './executeAppAction';
@@ -22,6 +22,11 @@ export async function executeUserAppAction(action: AppAction, options?: ExecuteA
         if (!(error instanceof AppActionConflictError)) {
             throw error;
         }
-        notifyUser(describeAppActionRefusal(action.type), 'warning');
+        notifyUser(
+            action.type === 'setTempo' && error instanceof AppActionBlockedError && error.reason
+                ? error.reason
+                : describeAppActionRefusal(action.type),
+            'warning'
+        );
     }
 }
