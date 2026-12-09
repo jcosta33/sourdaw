@@ -28,6 +28,18 @@ const toasterMasterGainRefusal: MacroReplayRoute = {
     precedence: 2,
 };
 
+const midiNoteEditRefusal: MacroReplayRoute = {
+    kind: 'refuse',
+    reason: 'Selective MIDI note edits depend on the original note selection.',
+    precedence: 3,
+};
+
+const auditionOutputRefusal: MacroReplayRoute = {
+    kind: 'refuse',
+    reason: 'Audition output is a session listening choice.',
+    precedence: 4,
+};
+
 /** How a saved macro replays each action: dispatched as recorded, through the tempo map, or refused. */
 export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: MacroReplayRoute } = {
     importStemSet: replayRoute,
@@ -115,6 +127,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     setBacteriaFactoryPatch: replayRoute,
     setCrustFactoryPreset: replayRoute,
     setGlutenFactoryPreset: replayRoute,
+    setGrinderFactoryPreset: replayRoute,
     setProofPatchSelection: replayRoute,
     createBus: replayRoute,
     createFolder: replayRoute,
@@ -170,6 +183,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     addAutomationPoint: replayRoute,
     insertAutomationLanePoints: automationLaneInsertionRefusal,
     quantizeNotes: replayRoute,
+    editMidiNotes: midiNoteEditRefusal,
     removeShortMidiOverlaps: replayRoute,
     createDrumPreviewBranches: replayRoute,
     deleteDrumPreviewBranches: replayRoute,
@@ -370,6 +384,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     compareToReference: replayRoute,
     toggleControlRoomMono: replayRoute,
     toggleControlRoomDim: replayRoute,
+    setAuditionOutput: auditionOutputRefusal,
     switchMonitor: replayRoute,
     getMentorTips: replayRoute,
     searchSamples: replayRoute,
@@ -401,6 +416,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     elasticToggleMarkerLock: replayRoute,
     elasticSetTool: replayRoute,
     toggleNodeView: replayRoute,
+    setClapAuxReturn: replayRoute,
     setControlSurface: replayRoute,
     addCvOutput: replayRoute,
     removeCvOutput: replayRoute,
@@ -411,6 +427,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     loadRaveModel: replayRoute,
     setRaveBlend: replayRoute,
     enableWarping: replayRoute,
+    setClipWarpState: replayRoute,
     setWarpAlgorithm: replayRoute,
     setWarpPitchShift: replayRoute,
     setYeastProcessorParam: replayRoute,

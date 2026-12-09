@@ -19,7 +19,6 @@ function clipWriteOverlapsAudioClip(
         {
             type:
                 | 'trimClipStart'
-                | 'trimClipEnd'
                 | 'slipClipContent'
                 | 'moveClip'
                 | 'restoreClipPlacement'
@@ -121,7 +120,8 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     splitClip: noUnprojectedWrite,
     restoreClipSplitState: noUnprojectedWrite,
     trimClipStart: clipWriteOverlapsAudioClip,
-    trimClipEnd: clipWriteOverlapsAudioClip,
+    // The prefix projects an end trim through the writer's own law, which leaves the source window alone.
+    trimClipEnd: noUnprojectedWrite,
     restoreAudioClipStartTrim: noUnprojectedWrite,
     restoreAudioClipSlip: noUnprojectedWrite,
     slipClipContent: clipWriteOverlapsAudioClip,
@@ -147,6 +147,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     setBacteriaFactoryPatch: noUnprojectedWrite,
     setCrustFactoryPreset: noUnprojectedWrite,
     setGlutenFactoryPreset: noUnprojectedWrite,
+    setGrinderFactoryPreset: noUnprojectedWrite,
     setProofPatchSelection: noUnprojectedWrite,
     createBus: noUnprojectedWrite,
     createFolder: noUnprojectedWrite,
@@ -202,6 +203,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     addAutomationPoint: noUnprojectedWrite,
     insertAutomationLanePoints: noUnprojectedWrite,
     quantizeNotes: noUnprojectedWrite,
+    editMidiNotes: noUnprojectedWrite,
     removeShortMidiOverlaps: noUnprojectedWrite,
     createDrumPreviewBranches: noUnprojectedWrite,
     deleteDrumPreviewBranches: noUnprojectedWrite,
@@ -402,6 +404,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     compareToReference: noUnprojectedWrite,
     toggleControlRoomMono: noUnprojectedWrite,
     toggleControlRoomDim: noUnprojectedWrite,
+    setAuditionOutput: noUnprojectedWrite,
     switchMonitor: noUnprojectedWrite,
     getMentorTips: noUnprojectedWrite,
     searchSamples: noUnprojectedWrite,
@@ -433,6 +436,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     elasticToggleMarkerLock: noUnprojectedWrite,
     elasticSetTool: noUnprojectedWrite,
     toggleNodeView: noUnprojectedWrite,
+    setClapAuxReturn: noUnprojectedWrite,
     setControlSurface: noUnprojectedWrite,
     addCvOutput: noUnprojectedWrite,
     removeCvOutput: noUnprojectedWrite,
@@ -443,6 +447,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     loadRaveModel: noUnprojectedWrite,
     setRaveBlend: noUnprojectedWrite,
     enableWarping: noUnprojectedWrite,
+    setClipWarpState: noUnprojectedWrite,
     setWarpAlgorithm: noUnprojectedWrite,
     setWarpPitchShift: noUnprojectedWrite,
     setYeastProcessorParam: noUnprojectedWrite,

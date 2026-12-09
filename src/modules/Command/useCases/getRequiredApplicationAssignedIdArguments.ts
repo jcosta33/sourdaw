@@ -11,6 +11,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function midiNoteEditIdArguments(argumentsValue: CommandArguments): string[] {
+    const operations = argumentsValue.operations;
+    if (!Array.isArray(operations)) {
+        return [];
+    }
+    return operations.flatMap((operation, index) =>
+        isRecord(operation) && operation.type === 'insert' ? [`operations[${String(index)}].note.id`] : []
+    );
+}
+
 /**
  * The arguments whose ids a command's envelope must record as application-assigned, for the
  * actions that mint more than one or whose set depends on their arguments. `null` defers to the
@@ -123,6 +133,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     setBacteriaFactoryPatch: ruleDrivenArguments,
     setCrustFactoryPreset: ruleDrivenArguments,
     setGlutenFactoryPreset: ruleDrivenArguments,
+    setGrinderFactoryPreset: ruleDrivenArguments,
     setProofPatchSelection: ruleDrivenArguments,
     createBus: () => ['busId', 'initialAlternativeId'],
     createFolder: ruleDrivenArguments,
@@ -178,6 +189,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     addAutomationPoint: ruleDrivenArguments,
     insertAutomationLanePoints: ruleDrivenArguments,
     quantizeNotes: ruleDrivenArguments,
+    editMidiNotes: midiNoteEditIdArguments,
     removeShortMidiOverlaps: ruleDrivenArguments,
     createDrumPreviewBranches: ruleDrivenArguments,
     deleteDrumPreviewBranches: ruleDrivenArguments,
@@ -384,6 +396,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     compareToReference: ruleDrivenArguments,
     toggleControlRoomMono: ruleDrivenArguments,
     toggleControlRoomDim: ruleDrivenArguments,
+    setAuditionOutput: ruleDrivenArguments,
     switchMonitor: ruleDrivenArguments,
     getMentorTips: ruleDrivenArguments,
     searchSamples: ruleDrivenArguments,
@@ -415,6 +428,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     elasticToggleMarkerLock: ruleDrivenArguments,
     elasticSetTool: ruleDrivenArguments,
     toggleNodeView: ruleDrivenArguments,
+    setClapAuxReturn: ruleDrivenArguments,
     setControlSurface: ruleDrivenArguments,
     addCvOutput: ruleDrivenArguments,
     removeCvOutput: ruleDrivenArguments,
@@ -425,6 +439,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     loadRaveModel: ruleDrivenArguments,
     setRaveBlend: ruleDrivenArguments,
     enableWarping: ruleDrivenArguments,
+    setClipWarpState: ruleDrivenArguments,
     setWarpAlgorithm: ruleDrivenArguments,
     setWarpPitchShift: ruleDrivenArguments,
     setYeastProcessorParam: ruleDrivenArguments,

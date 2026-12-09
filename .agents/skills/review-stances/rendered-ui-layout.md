@@ -55,6 +55,11 @@ src/modules/WorkspaceShell/presentations/views/__tests__/StatusBar.spec.tsx`. Fo
    bounding rect is what layout allocated, and flex can shrink a panel below its request. Make a sibling push the
    panel below its request: a case asserting only `style.height` or the flex basis stays green and must go red,
    and a case asserting only the rect must go red when the request itself changes.
+   For the Mixer resize escape from #5965, start at 1600 × 560 and 125% UI scale with a saved height larger
+   than the allocated dock. Read the dock rectangle in app CSS pixels and require the separator's current and
+   maximum values to match the allocation and available space. Require Arrow Down and pointer reversal to
+   shrink immediately after saturation. Starting relative resize from the saved height before fitting it to
+   the window must fail the short scaled window case in `tests/e2e/mixerDockResize.spec.ts`.
 6. **Foreground contrast is measured against every declared background stop (#4627).** When a component selects
    foreground color through a token class and declares its own background gradient, render it in each active
    variant, read the class actually applied to its text, resolve it through the current design tokens, parse
@@ -159,3 +164,10 @@ src/modules/WorkspaceShell/presentations/views/__tests__/AgentWorkspace.spec.tsx
     accessible name or set the Remove mapping button's `tabIndex` to `-1` to fail the focused case. It checks
     initial focus on the name input and native child focus and tab stops. Chromium exercises actual Tab
     navigation followed by PageDown and measures scroll movement and reachability.
+15. **The piano-roll note selection summary needs a full rendered line (#3606).** Runs: orchestrator.
+    A focused listbox and a fully visible active option left the selection summary clipped. In Chromium, open
+    Note navigator on a clip with more notes than the mounted option window. Press Home, Space, End and Space.
+    Require the “2 notes selected” status to have its full computed line height inside the dialog at 1440 × 900
+    and after resizing to 980 × 580. Check focus, active option visibility and manual scrolling independently.
+    Removing `shrink-0` from the status in `PianoRollNoteNavigator.tsx` must fail the layout assertion in
+    `tests/e2e/pianoRollNoteViewportAcceptance.spec.ts`.

@@ -66,6 +66,10 @@ async function openProjectWithCachedStereoClip() {
         { notifyUser },
         { registerProjectLifecycle },
         { registerSupportingServicePorts },
+        { configureProjectOriginalMediaPort },
+        { fillCommandRegisteredPorts },
+        { fillCrdtDocumentRegisteredPorts },
+        { fillTransportRegisteredPorts },
     ] = await Promise.all([
         import('#/modules/AudioEngine/useCases'),
         import('#/modules/AudioEngine/stores'),
@@ -83,6 +87,10 @@ async function openProjectWithCachedStereoClip() {
         import('#/utils/Notification/notifyUser'),
         import('#/app/registerProjectLifecycle'),
         import('#/app/registerSupportingServicePorts'),
+        import('#/app/configureProjectOriginalMediaPort'),
+        import('#/app/__tests__/fillCommandRegisteredPorts'),
+        import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
+        import('#/app/__tests__/fillTransportRegisteredPorts'),
     ]);
     injectDependencies(notifyUser, { eventBus: { emit: vi.fn(() => Promise.resolve()) } });
     const context = audioEngine.context as AudioContext & { createBuffer: typeof createAudioBuffer };
@@ -99,6 +107,10 @@ async function openProjectWithCachedStereoClip() {
     resetCrdtProjectAuthority('Continuation');
     registerProjectLifecycle();
     registerSupportingServicePorts();
+    configureProjectOriginalMediaPort();
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+    fillTransportRegisteredPorts();
     resetModuleStoresToDefault();
     projectStore.set({
         ...createFreshProjectMetadata({ name: 'Continuation', loading: false, initialized: true }),
@@ -194,11 +206,14 @@ function rejectWhenAborted(signal: AbortSignal): Promise<never> {
 }
 
 /**
- * Scripts the Worker round trip of the first save preparation and records every attempt: how many
+ * Scripts the Worker round trip of the first `scriptedAttempts` save preparations and records every attempt: how many
  * preparations were planned, which Worker requests were made, and which attempts materialized.
  * Later attempts keep the fixture's own local materialization, so a retry can complete.
  */
-async function stubSlowMaterializationWorker(behaviour: (request: SlowWorkerRequest) => Promise<void>) {
+async function stubSlowMaterializationWorker(
+    behaviour: (request: SlowWorkerRequest & { attempt: number }) => Promise<void>,
+    scriptedAttempts = 1
+) {
     const arrangementStoreModule = await import('../../../../stores/arrangementStore');
     const prepare = arrangementStoreModule.prepareArrangementStoreState;
     const signals: AbortSignal[] = [];
@@ -215,7 +230,7 @@ async function stubSlowMaterializationWorker(behaviour: (request: SlowWorkerRequ
             materializedAttempts.push(attempt);
             plan.materialize();
         };
-        if (attempt > 1) {
+        if (attempt > scriptedAttempts) {
             // Observe the retry without copying the plan, which would evaluate its Worker request.
             const materializeRetry = plan.materialize.bind(plan);
             vi.spyOn(plan, 'materialize').mockImplementation(() => {
@@ -229,6 +244,7 @@ async function stubSlowMaterializationWorker(behaviour: (request: SlowWorkerRequ
             requestMaterialization: (signal: AbortSignal) => {
                 signals.push(signal);
                 return behaviour({
+                    attempt,
                     signal,
                     afterTask: (callback) => {
                         setTimeout(callback, 0);
@@ -349,18 +365,11 @@ describe('saveProject snapshot continuation', () => {
 
     afterEach(async () => {
         await settleNativePreparationWorkers();
-        const [
-            { configureDurableAudioBufferOwnership },
-            { stopActiveAutoSave },
-            { clearHandlerRegistry },
-            { Container },
-        ] = await Promise.all([
-            import('#/modules/AudioEngine/useCases'),
+        const [{ stopActiveAutoSave }, { clearHandlerRegistry }, { Container }] = await Promise.all([
             import('../../helpers/stopActiveAutoSave'),
             import('#/modules/Command/stores'),
             import('#/infra/di/Container'),
         ]);
-        configureDurableAudioBufferOwnership(null);
         stopActiveAutoSave();
         clearHandlerRegistry();
         Container.clear();
@@ -604,6 +613,26 @@ describe('saveProject snapshot continuation', () => {
             expect(worker.materializedAttempts()).toEqual([2]);
             expect(opened.persistenceFailures()).toEqual([]);
             expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited while the Worker materialized']);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'fails with a notice once an edit lands during every allowed preparation (#7566)',
+        async () => {
+            installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const worker = await stubSlowMaterializationWorker(async ({ signal, attempt, afterTask }) => {
+                afterTask(() => {
+                    opened.renameTrack(opened.track.id, `Edit during attempt ${attempt}`);
+                });
+                await rejectWhenAborted(signal);
+            }, 100);
+
+            expect(await opened.project.saveProject()).toBe(false);
+
+            expect(worker.materializedAttempts()).toEqual([]);
+            expect(opened.persistenceFailures()).toEqual(['Project kept changing during Save preparation']);
         },
         CASE_TIMEOUT_MS
     );

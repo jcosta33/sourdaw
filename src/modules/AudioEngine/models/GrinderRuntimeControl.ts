@@ -1,3 +1,8 @@
+import grinderAudioParamContract from '../services/grinderAudioParamContract.json';
+
+import { GRINDER_DSP_PARAM_NAMES } from './GrinderDspParamNames';
+import { type ParamEngine } from './ParamEngine';
+
 const GRINDER_SCALARS = [
     'gain',
     'bass',
@@ -105,4 +110,25 @@ const GRINDER_PARAMETER_IDS = new Set([...GRINDER_LIVE_PARAMETER_IDS, ...SOURCE_
 export const GRINDER_PARAMETER_COUNT = GRINDER_PARAMETER_IDS.size;
 export function isGrinderRuntimeParameter(id: string): boolean {
     return GRINDER_PARAMETER_IDS.has(id);
+}
+
+const GRINDER_AUDIO_PARAM_NAMES = new Set(grinderAudioParamContract.map(({ name }) => name));
+
+/**
+ * Write one port parameter into a Grinder engine: the worklet's write and the
+ * offline latency capture's, so both hand the engine one name and value.
+ *
+ * A name the AudioParam contract declares never reaches the engine by message:
+ * `GrinderNode.setParam` schedules it on the node's AudioParam, and the
+ * processor applies it inside `process()`, after any message it was posted
+ * beside. None of those names moves the engine's latency.
+ */
+export function applyGrinderParam(engine: ParamEngine, parameterId: string, value: number): void {
+    if (!isGrinderRuntimeParameter(parameterId) || GRINDER_AUDIO_PARAM_NAMES.has(parameterId)) {
+        return;
+    }
+    if (!Number.isFinite(value)) {
+        return;
+    }
+    engine.set_param(GRINDER_DSP_PARAM_NAMES[parameterId] ?? parameterId, value);
 }

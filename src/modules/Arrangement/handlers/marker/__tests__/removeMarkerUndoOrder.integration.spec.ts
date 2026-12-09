@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -29,6 +30,10 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // Undoing removeMarker re-adds the marker through `addMarker`. Marker array order is
 // project truth (MarkerLane renders and hit-tests in array order), so undo must put the

@@ -18,7 +18,11 @@ import {
     TRACK_FADER_LAW,
     VCA_LEVEL_LAW,
 } from '#/utils/audioLevelLaw';
-import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#/utils/midiNoteBatchLimits';
+import {
+    ADD_NOTES_MAX_NOTES_PER_COMMAND,
+    MIDI_NOTE_EDIT_MAX_OPERATIONS,
+    MIDI_NOTE_MIN_DURATION_BEATS,
+} from '#/utils/midiNoteBatchLimits';
 
 import { getAppActionExecutionPolicy } from '../getAppActionExecutionPolicy';
 import { getExecutableAppActionGroundingCatalog } from '../getExecutableAppActionGroundingCatalog';
@@ -38,6 +42,13 @@ function expectedCommand(...args: ExpectedCommandArgs) {
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+const NOTE_EDIT_FIELDS = {
+    pitch: { type: 'integer', minimum: 0, maximum: 127 },
+    startBeat: { type: 'number', minimum: 0 },
+    duration: { type: 'number', minimum: MIDI_NOTE_MIN_DURATION_BEATS },
+    velocity: { type: 'integer', minimum: 1, maximum: 127 },
+};
 
 const EXPECTED_COMMANDS = [
     expectedCommand(
@@ -585,6 +596,60 @@ const EXPECTED_COMMANDS = [
         false
     ),
     expectedCommand(
+        'editMidiNotes',
+        'Edit selected stored notes in one MIDI clip after reading the required musical-content pages. Submit one structured list item with clip-relative beats and the read notes’ stable IDs for patch or delete. Inserts carry only musical values.',
+        {
+            clipId: { type: 'string' },
+            operations: {
+                type: 'array',
+                minItems: 1,
+                maxItems: MIDI_NOTE_EDIT_MAX_OPERATIONS,
+                items: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: {
+                                type: { type: 'string', enum: ['patch'] },
+                                noteId: { type: 'string' },
+                                patch: {
+                                    type: 'object',
+                                    additionalProperties: false,
+                                    properties: NOTE_EDIT_FIELDS,
+                                    minProperties: 1,
+                                },
+                            },
+                            required: ['type', 'noteId', 'patch'],
+                        },
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: { type: { type: 'string', enum: ['delete'] }, noteId: { type: 'string' } },
+                            required: ['type', 'noteId'],
+                        },
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: {
+                                type: { type: 'string', enum: ['insert'] },
+                                note: {
+                                    type: 'object',
+                                    additionalProperties: false,
+                                    properties: NOTE_EDIT_FIELDS,
+                                    required: ['pitch', 'startBeat', 'duration'],
+                                },
+                            },
+                            required: ['type', 'note'],
+                        },
+                    ],
+                },
+            },
+        },
+        ['clipId', 'operations'],
+        'destructive-reversible',
+        true
+    ),
+    expectedCommand(
         'quantizeNotes',
         'Snap every note in one MIDI clip to an explicit beat grid.',
         {
@@ -685,7 +750,7 @@ const EXPECTED_COMMANDS = [
             grooveId: {
                 type: 'string',
                 description:
-                    "Groove template ID read from project.discover domain 'groove', or the ID an earlier extractGroove in this batch creates (groove-<clipId>-v1)",
+                    "Groove template ID read from project.discover domain 'groove', or the ID an earlier extractGroove in this batch creates (a clip's first extraction is groove-<clipId>-v1; a re-extraction takes the next free groove-<clipId>-vN)",
             },
             amount: {
                 type: 'number',
@@ -1677,6 +1742,28 @@ const EXPECTED_COMMANDS = [
         'bounded-reversible',
         false
     ),
+    expectedCommand(
+        'disableTrack',
+        'Disable a track so it is silent, or enable it again; a disabled track keeps its clips and devices.',
+        {
+            trackId: { type: 'string', description: 'Existing track ID' },
+            disabled: { type: 'boolean', description: 'true=disable, false=enable' },
+        },
+        ['trackId', 'disabled'],
+        'bounded-reversible',
+        false
+    ),
+    expectedCommand(
+        'setTrackNotes',
+        "Replace a track's notes text, up to 2000 characters.",
+        {
+            trackId: { type: 'string', description: 'Existing track ID' },
+            notes: { type: 'string', maxLength: 2000, description: 'The new notes text, at most 2000 characters' },
+        },
+        ['trackId', 'notes'],
+        'bounded-reversible',
+        false
+    ),
 ];
 
 const EXPECTED_GROUNDING = [
@@ -2155,6 +2242,12 @@ const EXPECTED_GROUNDING = [
         valueRules: [],
     },
     {
+        actionType: 'editMidiNotes',
+        intentPhrases: ['edit midi notes', 'rewrite midi phrase', 'reshape midi phrase'],
+        targetRules: [{ argument: 'clipId', capability: 'writable-midi-clip', allowBatchLocal: false }],
+        valueRules: [],
+    },
+    {
         actionType: 'quantizeNotes',
         intentPhrases: ['quantize notes', 'quantize midi', 'snap midi notes'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
@@ -2353,7 +2446,19 @@ const EXPECTED_GROUNDING = [
     {
         actionType: 'setTrackGain',
         intentPhrases: ['gain', 'volume', 'louder', 'quieter', 'raise', 'lower', 'turn up', 'turn down'],
-        levelIntentPhrases: ['put', 'bring up', 'bring down'],
+        levelIntentPhrases: [
+            'put',
+            'bring up',
+            'bring down',
+            'bump up',
+            'bump down',
+            'take up',
+            'take down',
+            'pull up',
+            'pull down',
+            'nudge up',
+            'nudge down',
+        ],
         targetRules: [{ argument: 'trackId', capability: 'track' }],
         valueRules: [
             { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
@@ -3089,6 +3194,34 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['track height', 'row height', 'resize track'],
         targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
         valueRules: [{ argument: 'height', kind: 'number-if-present', requiredInPrompt: true }],
+    },
+    {
+        actionType: 'disableTrack',
+        intentPhrases: [
+            'disable track',
+            'disable the track',
+            'enable track',
+            'enable the track',
+            'deactivate track',
+            'deactivate the track',
+            'activate track',
+            'activate the track',
+        ],
+        targetRules: [{ argument: 'trackId', capability: 'disableable-track', allowBatchLocal: false }],
+        valueRules: [
+            {
+                argument: 'disabled',
+                kind: 'boolean-intent',
+                truePhrases: ['disable track', 'disable the track', 'deactivate track', 'deactivate the track'],
+                falsePhrases: ['enable track', 'enable the track', 'activate track', 'activate the track'],
+            },
+        ],
+    },
+    {
+        actionType: 'setTrackNotes',
+        intentPhrases: ['set track notes', 'set the track notes', 'set notes', 'set the notes'],
+        targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
+        valueRules: [{ argument: 'notes', kind: 'text-after-connector', connector: 'to' }],
     },
 ] as const;
 

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -22,6 +24,10 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const notifyUserMock = vi.hoisted(() => vi.fn());
 // A refused undo reports through the notification seam, which needs the UI event bus.
@@ -180,6 +186,8 @@ const removalRoutes: ReadonlyArray<{ name: string; action: () => AppAction }> = 
 
 describe('removal undo after a redo carries the plugin state a save captured (issue #6841)', () => {
     beforeEach(() => {
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         pluginHostMocks.activateExternalPlugin.mockReset();
         pluginHostMocks.unloadPlugin.mockReset();
         pluginHostMocks.activateExternalPlugin.mockReturnValue(Promise.resolve({ status: 'active' }));

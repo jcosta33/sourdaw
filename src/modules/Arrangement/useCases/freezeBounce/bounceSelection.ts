@@ -19,6 +19,7 @@ import { trackStore } from '../../stores/trackStore';
 import { audioSourceAtBeat } from '../clipEditing/audioSourceAtBeat';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
+import { BOUNCE_SOURCE_CHANGED_MESSAGE } from './bounceAuthorityConstants';
 import { captureSelectionBounceSource } from './captureSelectionBounceSource';
 import { detectSilentBake } from './detectSilentBake';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
@@ -134,6 +135,7 @@ export async function bounceSelection(
             onScheduled: (tally) => {
                 scheduleTally = tally;
             },
+            cropPrintedLatency: true,
         });
     } catch (error) {
         notifyUser(error instanceof Error ? error.message : String(error), 'error');
@@ -145,7 +147,7 @@ export async function bounceSelection(
     }
 
     if (!source.matches()) {
-        notifyUser('Bounce cancelled because its source changed during rendering.', 'warning');
+        notifyUser(BOUNCE_SOURCE_CHANGED_MESSAGE, 'warning');
         return false;
     }
 

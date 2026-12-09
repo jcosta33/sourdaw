@@ -147,6 +147,9 @@ vi.mock('../../stores/audioBufferCache', () => ({
     },
 }));
 vi.mock('#/modules/Routing/stores', () => ({
+    clapAuxReturnStore: { value: { route: null } },
+    isClapAuxReturn: vi.fn(() => false),
+    readClapAuxReturnWitness: vi.fn(() => undefined),
     sidechainStore: mocks.sidechainStore,
 }));
 vi.mock('../offlineRender/createWebAudioOfflineBackend', async (importOriginal) => {
@@ -203,6 +206,12 @@ vi.mock('../offlineRender/schedulePendingSuspends', async (importOriginal) => {
 });
 vi.mock('../offlineRender/renderWithTimeout', () => ({
     renderWithTimeout: mocks.renderWithTimeout,
+}));
+// The rendered buffer here is a stand-in object, which no head can be cropped
+// from; the printed compensation head has its own spec
+// (`renderOfflineCompensationHead.spec.ts`).
+vi.mock('../offlineRender/webCompensationHeadFrames', () => ({
+    webCompensationHeadFrames: () => 0,
 }));
 
 function makeParam() {

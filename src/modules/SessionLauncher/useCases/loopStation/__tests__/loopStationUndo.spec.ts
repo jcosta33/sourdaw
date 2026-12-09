@@ -167,13 +167,13 @@ describe('loop station undo entries', () => {
 
         const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
 
-        loopStationStoreMock.value = emptyLoopState();
+        loopStationStoreMock.value = vi.mocked(loopStationStore.set).mock.lastCall?.[0] ?? null;
         (undoFn as () => void)();
         const restored = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
         expect(restored.slots[0]!.state).toBe('playing');
         expect(restored.slots[0]!.layers).toHaveLength(1);
 
-        loopStationStoreMock.value = emptyLoopState();
+        loopStationStoreMock.value = restored;
         (redoFn as () => void)();
         const cleared = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
         expect(cleared.slots[0]!.state).toBe('empty');

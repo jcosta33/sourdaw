@@ -89,6 +89,9 @@ const SLOT_READY: u8 = 2;
 struct GestureSlot {
     param_id: AtomicU32,
     value_bits: AtomicU64,
+    /// When the value was stored, from the queue's
+    /// [`next_sequence`](ParameterGestureQueue::next_sequence).
+    sequence: AtomicU64,
     state: AtomicU8,
 }
 
@@ -97,9 +100,19 @@ impl GestureSlot {
         Self {
             param_id: AtomicU32::new(0),
             value_bits: AtomicU64::new(0),
+            sequence: AtomicU64::new(0),
             state: AtomicU8::new(SLOT_EMPTY),
         }
     }
+}
+
+/// One slot's contents as a drain or a peek read them, before the values for
+/// one parameter are coalesced.
+#[derive(Clone, Copy, Default)]
+struct WaitingValue {
+    param_id: ParamID,
+    sequence: u64,
+    value: ParamValue,
 }
 
 /// The editor gestures a plugin has performed that the processor has not seen.
@@ -108,15 +121,34 @@ impl GestureSlot {
 /// a value the user moved in the editor reaches the DSP only if the host carries
 /// it — as a point on an `IParamValueQueue` inside the next block's
 /// `inputParameterChanges`. This is where it waits in between.
+///
+/// One parameter can hold two slots. Producers are concurrent — plugin
+/// threads, the control path and the audio thread all record — and a record
+/// matches only a ready slot, so one that runs while another producer or the
+/// drain holds the parameter's slot opens a second one. Preventing that would
+/// take a lock or a wait. Instead every stored value carries a queue-wide
+/// sequence number, and a drain or peek hands the processor only the newest
+/// value per parameter.
 struct ParameterGestureQueue {
     slots: [GestureSlot; MAX_PARAMETER_GESTURES],
+    next_sequence: AtomicU64,
 }
 
 impl ParameterGestureQueue {
     fn new() -> Self {
         Self {
             slots: std::array::from_fn(|_| GestureSlot::new()),
+            next_sequence: AtomicU64::new(0),
         }
+    }
+
+    /// Store a value into a slot this caller holds in `SLOT_WRITING`, stamped
+    /// newer than every value stored before it. The caller's `Release` store
+    /// of `SLOT_READY` publishes both.
+    fn store_value(&self, slot: &GestureSlot, value_bits: u64) {
+        slot.value_bits.store(value_bits, Ordering::Relaxed);
+        let sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
+        slot.sequence.store(sequence, Ordering::Relaxed);
     }
 
     /// Record one `performEdit`. A parameter already waiting is overwritten
@@ -143,7 +175,7 @@ impl ParameterGestureQueue {
                 continue;
             }
             slot.param_id.store(param_id, Ordering::Relaxed);
-            slot.value_bits.store(value_bits, Ordering::Relaxed);
+            self.store_value(slot, value_bits);
             slot.state.store(SLOT_READY, Ordering::Release);
             return;
         }
@@ -192,23 +224,26 @@ impl ParameterGestureQueue {
                 slot.state.store(SLOT_READY, Ordering::Release);
                 continue;
             }
-            slot.value_bits.store(value_bits, Ordering::Relaxed);
+            self.store_value(slot, value_bits);
             slot.state.store(SLOT_READY, Ordering::Release);
             return true;
         }
         false
     }
 
-    /// Move every waiting gesture into `out`, in ascending parameter id.
+    /// Move every waiting gesture into `out`, one per parameter carrying the
+    /// value stored last, in ascending parameter id.
     ///
     /// Ordered because `IParameterChanges` is read by index and a plugin is
     /// entitled to assume one queue per parameter: emitting the same id twice in
     /// one block, or in an order that varies between blocks, makes the automation
     /// a plugin sees depend on which slot happened to be free.
     fn drain(&self, out: &mut [HostParameterUpdate]) -> usize {
+        let mut taken = [WaitingValue::default(); MAX_PARAMETER_GESTURES];
+        let limit = out.len().min(MAX_PARAMETER_GESTURES);
         let mut count = 0;
         for slot in &self.slots {
-            if count >= out.len() {
+            if count >= limit {
                 break;
             }
             if slot
@@ -223,20 +258,15 @@ impl ParameterGestureQueue {
             {
                 continue;
             }
-            out[count] = HostParameterUpdate {
+            taken[count] = WaitingValue {
                 param_id: slot.param_id.load(Ordering::Relaxed),
+                sequence: slot.sequence.load(Ordering::Relaxed),
                 value: f64::from_bits(slot.value_bits.load(Ordering::Relaxed)),
-                sample_offset: 0,
             };
             count += 1;
             slot.state.store(SLOT_EMPTY, Ordering::Release);
         }
-        // Unstable because it is the only sort with no allocating path, and this
-        // runs on the audio thread. Nothing is lost by it: a slot coalesces per
-        // parameter, so no two drained updates share a `param_id` and there is
-        // no equal-key order for a stable sort to preserve.
-        out[..count].sort_unstable_by_key(|update| update.param_id);
-        count
+        coalesce_newest(&mut taken[..count], out)
     }
 
     /// Copy every waiting value into `out`, in ascending parameter id, and
@@ -250,57 +280,87 @@ impl ParameterGestureQueue {
     /// drains or re-labels a ready slot, so its id is stable while it is read,
     /// and its value is whichever one the last overwrite left.
     fn peek(&self, out: &mut [HostParameterUpdate]) -> usize {
+        let mut seen = [WaitingValue::default(); MAX_PARAMETER_GESTURES];
+        let limit = out.len().min(MAX_PARAMETER_GESTURES);
         let mut count = 0;
         for slot in &self.slots {
-            if count >= out.len() {
+            if count >= limit {
                 break;
             }
             if slot.state.load(Ordering::Acquire) != SLOT_READY {
                 continue;
             }
-            out[count] = HostParameterUpdate {
+            seen[count] = WaitingValue {
                 param_id: slot.param_id.load(Ordering::Relaxed),
+                sequence: slot.sequence.load(Ordering::Acquire),
                 value: f64::from_bits(slot.value_bits.load(Ordering::Acquire)),
-                sample_offset: 0,
             };
             count += 1;
         }
-        out[..count].sort_unstable_by_key(|update| update.param_id);
-        count
+        coalesce_newest(&mut seen[..count], out)
     }
 
-    /// Clear the value waiting for `param_id` if it is still `value`, the one
-    /// the processor was just handed. A newer value recorded since the peek
-    /// stays waiting, so it is never lost to an older delivery.
+    /// Clear what the processor was just handed for `param_id`: the slot
+    /// still holding `value`, and every slot for the parameter stored before
+    /// it, which that delivery superseded — left waiting, an older duplicate
+    /// would reach the next block and revert the parameter. A value stored
+    /// since the peek is newer and stays waiting, so it is never lost to an
+    /// older delivery.
     fn settle(&self, param_id: ParamID, value: ParamValue) {
-        let delivered = value.to_bits();
+        let Some(delivered) = self.delivered_sequence(param_id, value.to_bits()) else {
+            return;
+        };
         for slot in &self.slots {
-            if slot.state.load(Ordering::Acquire) != SLOT_READY
-                || slot.param_id.load(Ordering::Relaxed) != param_id
-            {
+            let Some(sequence) = self.claim_slot_for(slot, param_id) else {
                 continue;
-            }
-            if slot
-                .state
-                .compare_exchange(
-                    SLOT_READY,
-                    SLOT_WRITING,
-                    Ordering::Acquire,
-                    Ordering::Relaxed,
-                )
-                .is_err()
-            {
-                continue;
-            }
-            let still_waiting = slot.value_bits.load(Ordering::Relaxed) == delivered;
-            let next = if still_waiting {
+            };
+            let next = if sequence <= delivered {
                 SLOT_EMPTY
             } else {
                 SLOT_READY
             };
             slot.state.store(next, Ordering::Release);
-            return;
         }
+    }
+
+    /// The newest sequence among `param_id`'s waiting slots that still hold
+    /// `value_bits`, or `None` when a newer value has replaced every one.
+    fn delivered_sequence(&self, param_id: ParamID, value_bits: u64) -> Option<u64> {
+        let mut delivered = None;
+        for slot in &self.slots {
+            let Some(sequence) = self.claim_slot_for(slot, param_id) else {
+                continue;
+            };
+            if slot.value_bits.load(Ordering::Relaxed) == value_bits {
+                delivered = delivered.max(Some(sequence));
+            }
+            slot.state.store(SLOT_READY, Ordering::Release);
+        }
+        delivered
+    }
+
+    /// Claim `slot` if it is waiting with a value for `param_id`, and return
+    /// that value's sequence. The caller publishes the slot again. The id is
+    /// read again once the slot is held, as in [`overwrite`](Self::overwrite).
+    fn claim_slot_for(&self, slot: &GestureSlot, param_id: ParamID) -> Option<u64> {
+        if slot.state.load(Ordering::Acquire) != SLOT_READY
+            || slot.param_id.load(Ordering::Relaxed) != param_id
+        {
+            return None;
+        }
+        slot.state
+            .compare_exchange(
+                SLOT_READY,
+                SLOT_WRITING,
+                Ordering::Acquire,
+                Ordering::Relaxed,
+            )
+            .ok()?;
+        if slot.param_id.load(Ordering::Relaxed) != param_id {
+            slot.state.store(SLOT_READY, Ordering::Release);
+            return None;
+        }
+        Some(slot.sequence.load(Ordering::Relaxed))
     }
 
     /// Drop every value waiting, without delivering it. Lock-free and
@@ -319,6 +379,32 @@ impl ParameterGestureQueue {
             );
         }
     }
+}
+
+/// Write the newest of `waiting`'s values for each parameter into `out`, in
+/// ascending parameter id, and return how many were written.
+///
+/// Unstable because it is the only sort with no allocating path, and a drain
+/// runs on the audio thread. Nothing is lost by it: the key includes the
+/// sequence, which no two stored values share, so there are no equal keys.
+fn coalesce_newest(waiting: &mut [WaitingValue], out: &mut [HostParameterUpdate]) -> usize {
+    waiting.sort_unstable_by_key(|entry| (entry.param_id, entry.sequence));
+    let mut count = 0;
+    for (index, entry) in waiting.iter().enumerate() {
+        let superseded = waiting
+            .get(index + 1)
+            .is_some_and(|next| next.param_id == entry.param_id);
+        if superseded {
+            continue;
+        }
+        out[count] = HostParameterUpdate {
+            param_id: entry.param_id,
+            value: entry.value,
+            sample_offset: 0,
+        };
+        count += 1;
+    }
+    count
 }
 
 /// A test-only pause between [`ParameterGestureQueue::overwrite`]'s match and
@@ -528,6 +614,10 @@ impl Vst3HostState {
     }
 
     /// Read and clear the restart flags that need a reactivation cycle.
+    pub(crate) fn component_restart_pending(&self) -> bool {
+        self.component_restart.load(Ordering::Acquire) != 0
+    }
+
     pub fn take_component_restart(&self) -> int32 {
         self.component_restart.swap(0, Ordering::AcqRel)
     }
@@ -1403,6 +1493,67 @@ mod tests {
             [(RECLAIMING, 0.5), (EDITED, 0.75)],
             "the reclaimed parameter keeps its value and the edit lands in its own slot"
         );
+    }
+
+    /// Holds slot 0 — the first slot `record(EDITED, _)` takes — the way a
+    /// concurrent overwrite or a drain mid-claim does, so the next record for
+    /// the same parameter cannot match it and opens a second slot.
+    fn record_past_a_held_slot(queue: &ParameterGestureQueue, value: ParamValue) {
+        queue.slots[0].state.store(SLOT_WRITING, Ordering::Release);
+        queue.record(EDITED, value);
+        queue.slots[0].state.store(SLOT_READY, Ordering::Release);
+    }
+
+    fn drained_pairs(queue: &ParameterGestureQueue) -> Vec<(ParamID, ParamValue)> {
+        let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        let count = queue.drain(&mut out);
+        out[..count]
+            .iter()
+            .map(|update| (update.param_id, update.value))
+            .collect()
+    }
+
+    #[test]
+    fn a_drain_delivers_one_update_per_parameter_when_a_record_raced_past_a_held_slot() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.25);
+        record_past_a_held_slot(&queue, 0.75);
+
+        assert_eq!(drained_pairs(&queue), [(EDITED, 0.75)]);
+    }
+
+    #[test]
+    fn a_drain_delivers_the_newest_value_when_it_landed_in_the_earlier_slot() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.25);
+        record_past_a_held_slot(&queue, 0.5);
+        // Overwrites the first ready slot for the parameter: slot 0, ahead of
+        // the slot that holds the older 0.5.
+        queue.record(EDITED, 0.75);
+
+        assert_eq!(drained_pairs(&queue), [(EDITED, 0.75)]);
+    }
+
+    #[test]
+    fn a_settle_of_a_peeked_duplicate_leaves_nothing_waiting() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.25);
+        record_past_a_held_slot(&queue, 0.75);
+        queue.record(RECLAIMING, 0.5);
+
+        let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        let peeked = queue.peek(&mut out);
+        let delivered: Vec<_> = out[..peeked]
+            .iter()
+            .map(|update| (update.param_id, update.value))
+            .collect();
+        assert_eq!(delivered, [(RECLAIMING, 0.5), (EDITED, 0.75)]);
+
+        for update in &out[..peeked] {
+            queue.settle(update.param_id, update.value);
+        }
+
+        assert_eq!(waiting(&queue), [], "a superseded value is never delivered");
     }
 
     #[test]

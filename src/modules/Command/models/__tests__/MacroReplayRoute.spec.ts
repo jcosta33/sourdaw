@@ -15,6 +15,18 @@ describe('macroReplayRouteByActionType', () => {
             'setToasterMasterGain',
             { kind: 'refuse', reason: 'Toaster Master gain edits target their original kit.', precedence: 2 },
         ],
+        [
+            'editMidiNotes',
+            {
+                kind: 'refuse',
+                reason: 'Selective MIDI note edits depend on the original note selection.',
+                precedence: 3,
+            },
+        ],
+        [
+            'setAuditionOutput',
+            { kind: 'refuse', reason: 'Audition output is a session listening choice.', precedence: 4 },
+        ],
         ['togglePlayback', { kind: 'replay' }],
     ] as const)('routes %s', (type, expected) => {
         expect(macroReplayRouteByActionType[type]).toEqual(expected);
@@ -27,6 +39,8 @@ describe('macroReplayRouteByActionType', () => {
             'insertAutomationLanePoints',
             'setLevainIdentity',
             'setToasterMasterGain',
+            'editMidiNotes',
+            'setAuditionOutput',
         ]);
         const others = Object.entries(macroReplayRouteByActionType).filter(([type]) => !special.has(type));
         expect(others.length).toBeGreaterThan(300);

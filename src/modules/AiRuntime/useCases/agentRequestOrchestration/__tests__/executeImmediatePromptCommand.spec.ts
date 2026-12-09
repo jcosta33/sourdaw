@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandDeviceVersionsPort } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     compileVersionedCommandBatchEnvelope,
@@ -80,6 +81,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
     captureProjectIdentity: vi.fn<() => string>(() => 'document-identity'),
     readOwnedProjectPublications: vi.fn(() => []),
+    captureRootDocumentHeads: vi.fn(() => []),
+    readRootListItemWritesSince: vi.fn(() => ({ status: 'absent' as const })),
     captureProjectRevision: mocks.captureProjectRevision,
     createCrdtDoc: vi.fn(),
     DOC_BRANCHES: '__branches__',
@@ -177,6 +180,8 @@ async function createFixture() {
 describe('executeImmediatePromptCommand', () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        // The full dispatch fill reads CrdtDocument ports this file's use-case mock leaves out.
+        fillCommandDeviceVersionsPort();
         registerHandlerMap(getTransportHandlers());
         mocks.captureProjectRevision.mockReturnValue('revision-R2');
         mocks.claimLease.mockReturnValue({ status: 'claimed', lease: { leaseId: 'lease-immediate' } });

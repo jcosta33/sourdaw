@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { FuseState, FuseV1Options, FuseVersion, flipFuses, getCurrentFuseWire } from '@electron/fuses';
 import { parse } from 'smol-toml';
@@ -16,6 +16,12 @@ import {
     resolvePackagedResourcesPath,
     type AfterPackContext,
 } from '../flipElectronFuses';
+import {
+    directAppImageReceipt,
+    packageReceipt,
+    readPackagedRuntimeProvenance,
+    verifyAppImageMount,
+} from '../smokeDesktopPackage';
 
 vi.mock('@electron/fuses', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@electron/fuses')>()),
@@ -175,5 +181,218 @@ describe('portable desktop build inputs', () => {
         for (const target of Object.values(config.target ?? {})) {
             expect(target).not.toHaveProperty('ar');
         }
+    });
+});
+
+describe('installed desktop runtime provenance', () => {
+    const layouts = [
+        {
+            platform: 'darwin',
+            arch: 'arm64',
+            launch: 'Contents/MacOS/Sourdaw',
+            formats: ['dmg', 'zip'],
+            library: 'Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib',
+            legal: 'Contents/Resources/legal',
+        },
+        {
+            platform: 'win32',
+            arch: 'x64',
+            launch: 'Sourdaw.exe',
+            formats: ['nsis'],
+            library: 'ffmpeg.dll',
+            legal: 'resources/legal',
+        },
+        {
+            platform: 'linux',
+            arch: 'x64',
+            launch: 'AppRun',
+            formats: ['appimage'],
+            library: 'libffmpeg.so',
+            legal: 'resources/legal',
+        },
+    ] as const;
+
+    function installedFixture(layout: (typeof layouts)[number]) {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-installed-package-'));
+        roots.push(root);
+        const legal = join(root, layout.legal);
+        const library = join(root, layout.library);
+        mkdirSync(legal, { recursive: true });
+        mkdirSync(dirname(library), { recursive: true });
+        writeFileSync(library, `${layout.platform} library`);
+        const sourceLegal = join(root, 'source-legal');
+        const publicNotices = {
+            'Apache-TVM/3rdparty/tvm-ffi/NOTICE': 'nested model notice',
+            'Apache-2.0.txt': 'project license',
+            'DEPENDENCY-LICENSES.txt': 'dependency notices',
+            'ELECTRON-SOURCES.json': 'electron source manifest',
+            'RELINKING.md': 'relinking directions',
+            'SOURDAW-NOTICE.txt': 'project notices',
+            'THIRD-PARTY-NOTICES.md': 'third-party notices',
+        };
+        const notices = {
+            ...publicNotices,
+            'electron-LICENSE.txt': 'electron license',
+            'electron-LICENSES.chromium.html': 'chromium notices',
+        };
+        for (const [directory, assets] of [
+            [sourceLegal, publicNotices],
+            [legal, notices],
+        ] as const) {
+            for (const [name, contents] of Object.entries(assets)) {
+                const path = join(directory, name);
+                mkdirSync(dirname(path), { recursive: true });
+                writeFileSync(path, contents);
+            }
+        }
+        const noticeDigest = digest(notices['electron-LICENSES.chromium.html']);
+        const contract = {
+            ...ELECTRON_RUNTIME_CONTRACT,
+            licenseSha256: digest(notices['electron-LICENSE.txt']),
+            targets: ELECTRON_RUNTIME_CONTRACT.targets.map((target) => ({
+                ...target,
+                noticesSha256:
+                    target.platform === layout.platform && target.arch === layout.arch
+                        ? noticeDigest
+                        : target.noticesSha256,
+            })),
+        };
+        return { binary: join(root, layout.launch), contract, legal, library, notices, sourceLegal };
+    }
+
+    it.each(layouts)('records the FFmpeg and legal file digests from the $platform installation', async (layout) => {
+        const { binary, contract, notices, sourceLegal } = installedFixture(layout);
+        const result = await readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal);
+        expect(result).toEqual({
+            electronRevision: contract.revision,
+            ffmpegRevision: contract.ffmpeg.revision,
+            files: expect.arrayContaining([
+                { path: layout.library, sha256: digest(`${layout.platform} library`) },
+                ...Object.entries(notices).map(([name, contents]) => ({
+                    path: `${layout.legal}/${name}`,
+                    sha256: digest(contents),
+                })),
+            ]),
+        });
+        expect(result.files).toHaveLength(10);
+        for (const format of layout.formats) {
+            const head = 'a'.repeat(40);
+            const artifact = { name: format, sha256: digest(format) };
+            expect(packageReceipt(head, format, 'passed', artifact, result)).toMatchObject({
+                head,
+                format,
+                artifact,
+                status: 'passed',
+                runtimeProvenance: result,
+            });
+        }
+    });
+
+    it('refuses an installed Chromium notice that differs from the pinned target', async () => {
+        const layout = layouts[1];
+        const { binary, contract, legal, sourceLegal } = installedFixture(layout);
+        writeFileSync(join(legal, 'electron-LICENSES.chromium.html'), 'different notices');
+        await expect(readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal)).rejects.toThrow(
+            'electron-LICENSES.chromium.html does not match the pinned Electron runtime'
+        );
+    });
+
+    it('refuses a missing nested model notice', async () => {
+        const layout = layouts[2];
+        const { binary, contract, legal, sourceLegal } = installedFixture(layout);
+        unlinkSync(join(legal, 'Apache-TVM/3rdparty/tvm-ffi/NOTICE'));
+        await expect(readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal)).rejects.toThrow(
+            'packaged legal files must match the source legal tree and Electron notices'
+        );
+    });
+
+    it('refuses a modified nested model notice', async () => {
+        const layout = layouts[1];
+        const { binary, contract, legal, sourceLegal } = installedFixture(layout);
+        writeFileSync(join(legal, 'Apache-TVM/3rdparty/tvm-ffi/NOTICE'), 'different model notice');
+        await expect(readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal)).rejects.toThrow(
+            'Apache-TVM/3rdparty/tvm-ffi/NOTICE does not match the source legal file'
+        );
+    });
+
+    it('refuses an empty installed FFmpeg library', async () => {
+        const layout = layouts[2];
+        const { binary, contract, library, sourceLegal } = installedFixture(layout);
+        writeFileSync(library, '');
+        await expect(readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal)).rejects.toThrow(
+            'libffmpeg.so: expected a nonempty packaged file'
+        );
+    });
+});
+
+describe('direct AppImage smoke evidence', () => {
+    const mount = '/tmp/.mount_sourda123456';
+    const appImage = '/tmp/sourdaw-package-A/Sourdaw.AppImage';
+    const observed = {
+        executable: `${mount}/sourdaw`,
+        appDir: mount,
+        appImage,
+        filesystem: 'fuse.Sourdaw',
+    };
+    const head = 'a'.repeat(40);
+    const artifact = { name: 'Sourdaw.AppImage', sha256: digest(appImage) };
+    const runner = { os: 'Ubuntu 22.04.5 LTS', kernel: '6.8.0-1045-azure' };
+    const provenance = { electronRevision: 'electron', ffmpegRevision: 'ffmpeg', files: [] };
+
+    it('attributes the live FUSE mount to the selected AppImage', () => {
+        expect(verifyAppImageMount(appImage, observed)).toBe('fuse.Sourdaw');
+    });
+
+    it('rejects an extracted executable even when AppImage environment points at a FUSE mount', () => {
+        expect(() => verifyAppImageMount(appImage, { ...observed, executable: '/tmp/squashfs-root/sourdaw' })).toThrow(
+            'browser executable'
+        );
+    });
+
+    it('rejects a non-FUSE mount with the expected executable and artifact paths', () => {
+        expect(() => verifyAppImageMount(appImage, { ...observed, filesystem: 'ext4' })).toThrow('FUSE');
+    });
+
+    it('rejects a mounted executable that identifies a different AppImage with the same name', () => {
+        expect(() =>
+            verifyAppImageMount(appImage, { ...observed, appImage: '/tmp/sourdaw-package-B/Sourdaw.AppImage' })
+        ).toThrow('APPIMAGE');
+    });
+
+    it('records direct evidence separately from the release verifier’s extracted receipt', () => {
+        const extracted = packageReceipt(head, 'appimage', 'passed', artifact, provenance);
+        expect(extracted).toMatchObject({
+            artifact,
+            format: 'appimage',
+            launchMethod: 'AppImage --appimage-extract, then AppRun under Xvfb in CI',
+        });
+        expect(
+            directAppImageReceipt(head, artifact, runner, { filesystem: 'fuse.Sourdaw', runtimeProvenance: provenance })
+        ).toMatchObject({
+            artifact,
+            format: 'appimage',
+            launchMethod: 'execute AppImage via FUSE under Xvfb in CI',
+            requestedMode: 'direct-fuse',
+            runner,
+            status: 'passed',
+            filesystem: 'fuse.Sourdaw',
+            runtimeProvenance: provenance,
+            renderer: 'launch-screen',
+            rendererUrlPrefix: 'app://sourdaw/',
+            sample: 'app://sourdaw/samples/levain/bassoon/PSBassoon_A1_v1_1.wav',
+            nativeIpc: 'is_scan_path_authorized returned true',
+            plugin: { descriptorId: 'com.sourdaw.harness-tone', format: 'clap', matchesInstalledFixture: true },
+        });
+        expect(directAppImageReceipt(head, artifact, runner, undefined)).toEqual({
+            head,
+            platform: 'linux',
+            arch: 'x64',
+            format: 'appimage',
+            launchMethod: 'execute AppImage via FUSE under Xvfb in CI',
+            requestedMode: 'direct-fuse',
+            status: 'failed',
+            artifact,
+            runner,
+        });
     });
 });

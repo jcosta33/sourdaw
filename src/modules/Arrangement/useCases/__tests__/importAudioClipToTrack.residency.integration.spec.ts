@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import {
     configureAutomergeStoragePort,
@@ -14,6 +15,7 @@ import {
     cacheAudioBuffer,
     clearRuntimeCachedAudioBuffers,
     configureDurableAudioBufferOwnership,
+    configureHistoryAudioBufferReferences,
     configureLiveAudioBufferReferences,
     getAudioContext,
     getCachedAudioBuffer,
@@ -51,6 +53,10 @@ import { createTrack } from '../createTrack';
 import { getArrangementHandlers } from '../getArrangementHandlers';
 import { importAudioClipToTrack } from '../importAudioClipToTrack';
 import { importAudioFile } from '../importAudioFile';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const decoding = { decode: vi.fn<AudioContext['decodeAudioData']>() };
 
@@ -196,6 +202,7 @@ describe('manual imported audio residency through typed placement', () => {
                 track.clips.flatMap((clip) => (clip.audioBufferId ? [clip.audioBufferId] : []))
             )
         );
+        configureHistoryAudioBufferReferences(() => []);
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
         await clearRuntimeCachedAudioBuffers();
         cacheWrites = vi.spyOn(audioBufferCache, 'set');
@@ -203,11 +210,9 @@ describe('manual imported audio residency through typed placement', () => {
     });
     afterEach(async () => {
         vi.restoreAllMocks();
-        configureLiveAudioBufferReferences(null);
         await settleAudioPersistence();
         await clearRuntimeCachedAudioBuffers();
         await settleAudioPersistence();
-        configureDurableAudioBufferOwnership(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();

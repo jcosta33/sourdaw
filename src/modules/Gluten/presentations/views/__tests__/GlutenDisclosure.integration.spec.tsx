@@ -1,7 +1,9 @@
 import { getObjectId } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, onTestFailed, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -41,6 +43,7 @@ import {
 
 import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
 import { selectGlutenFactoryPreset } from '../../../useCases/selectGlutenFactoryPreset';
+import { setGlutenPanelUiLevel } from '../../../useCases/setGlutenPanelUiLevel';
 import { GlutenPanel } from '../GlutenPanel';
 
 const updateDeviceParam = vi.hoisted(() =>
@@ -134,102 +137,37 @@ function selectPresetRow(name: string): HTMLElement {
 }
 
 function expectPatchName(name: string): void {
-    const overview = screen.getByRole('region', { name: 'Gluten dynamics overview' });
-    expect(within(overview).getByText(name, { exact: true })).toBeVisible();
+    expect(screen.getByLabelText('Current preset')).toHaveTextContent(name);
 }
 
-async function selectTier(name: string): Promise<void> {
-    const selector = screen.getByRole('group', { name: 'Effect control detail' });
-    fireEvent.click(within(selector).getByRole('button', { name }));
-    await waitFor(() => expect(within(selector).getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true'));
+function openSection(name: string): void {
+    const sections = within(screen.getByRole('group', { name: 'Gluten editor sections' }));
+    const choice = sections.getByRole('button', { name });
+    fireEvent.click(choice);
+    expect(choice).toHaveAttribute('aria-pressed', 'true');
 }
 
-const KNOB_FLOORS = [
-    ['Threshold', 'Ratio', 'Makeup', 'Mix'],
-    ['Knee', 'Attack', 'Release', 'Amount', 'Range', 'Link'],
-    ['Stage 2'],
-    ['SC HPF', 'SC LPF', 'SC EQ', 'EQ Gain', 'EQ Q'],
-    ['Look', 'Color', 'VCA type'],
-];
+const SECTION_CONTROLS = [
+    {
+        name: 'Dynamics',
+        sliders: ['Amount', 'Range', 'Stage 2'],
+        buttons: ['Auto rel', 'Auto gain', 'VCA', 'Opto', 'FET', 'Diode'],
+    },
+    { name: 'Detector', sliders: [], buttons: ['RMS', 'PEAK', 'Thrust off', 'Thrust med', 'Thrust loud'] },
+    {
+        name: 'Sidechain',
+        sliders: ['SC HPF', 'SC LPF', 'SC EQ', 'EQ Gain', 'EQ Q'],
+        buttons: ['HPF', 'LPF', 'SC EQ', 'Ext SC'],
+    },
+    { name: 'Routing', sliders: ['Link'], buttons: ['stereo', 'mid', 'side', 'Dual mono'] },
+    {
+        name: 'Advanced',
+        sliders: ['Look', 'Color', 'VCA type'],
+        buttons: ['1×', '2×', '4×', 'Delta', 'Match', 'Feedback', 'Feed forward'],
+    },
+] as const;
 
-function controlsByName(role: 'slider' | 'button'): Map<string, HTMLElement[]> {
-    const names = new Map<Element, string>();
-    const controls = screen.queryAllByRole(role, {
-        name: (name, element) => {
-            names.set(element, name);
-            return true;
-        },
-    });
-    const byName = new Map<string, HTMLElement[]>();
-    for (const control of controls) {
-        const name = names.get(control);
-        if (name === undefined) {
-            throw new Error(`Missing accessible name for ${role}`);
-        }
-        const group = byName.get(name);
-        if (group) {
-            group.push(control);
-        } else {
-            byName.set(name, [control]);
-        }
-    }
-    return byName;
-}
-
-function expectKnobsThrough(level: number): void {
-    const controls = controlsByName('slider');
-    for (const [floor, names] of KNOB_FLOORS.entries()) {
-        for (const name of names) {
-            const matches = controls.get(name) ?? [];
-            if (floor <= level) {
-                expect(matches).toHaveLength(1);
-                expect(matches[0]).toBeVisible();
-            } else {
-                expect(matches).toHaveLength(0);
-            }
-        }
-    }
-}
-
-function expectButtonsThrough(level: number): void {
-    const controls = controlsByName('button');
-    const floors = [
-        [1, ['Auto rel', 'Auto gain']],
-        [2, ['VCA', 'Opto', 'FET', 'Diode']],
-        [
-            3,
-            [
-                'HPF',
-                'LPF',
-                'SC EQ',
-                'Ext SC',
-                'RMS',
-                'PEAK',
-                'stereo',
-                'mid',
-                'side',
-                'Dual mono',
-                'Thrust off',
-                'Thrust med',
-                'Thrust loud',
-            ],
-        ],
-        [4, ['1×', '2×', '4×', 'Delta', 'Match', 'Feedback', 'Feed forward']],
-    ] as const;
-    for (const [floor, names] of floors) {
-        for (const name of names) {
-            const matches = controls.get(name) ?? [];
-            if (floor <= level) {
-                expect(matches.length).toBeGreaterThan(0);
-                expect(matches[0]).toBeVisible();
-            } else {
-                expect(matches).toHaveLength(0);
-            }
-        }
-    }
-}
-
-describe('Gluten cumulative disclosure through the real project action', () => {
+describe('Gluten complete editor through the real project action', () => {
     const notify = vi.fn<(notification: NotifyPayload) => void>();
     const notificationBus = createEventBus<{
         'ui.notify': NotifyPayload;
@@ -239,6 +177,8 @@ describe('Gluten cumulative disclosure through the real project action', () => {
     let unsubscribeNotifications: () => void;
 
     beforeEach(async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         updateDeviceParam.mockClear();
         notify.mockClear();
         clearUndoHistory();
@@ -317,7 +257,7 @@ describe('Gluten cumulative disclosure through the real project action', () => {
         await act(() =>
             executeUserAppAction({ type: 'setDeviceState', payload: { deviceId: 'a', state: deviceState } })
         );
-        await selectTier('shape');
+        await act(() => setGlutenPanelUiLevel('a', 2));
         const deviceStateWithDisclosure = { version: 1, data: { ...deviceState.data, disclosureTier: 'shape' } };
         await act(() => executeUserAppAction({ type: 'renameTrack', payload: { trackId: 'track', name: 'Drums' } }));
         const before = structuredClone(rawTrack());
@@ -332,6 +272,7 @@ describe('Gluten cumulative disclosure through the real project action', () => {
         expect(ratio).toHaveAttribute('aria-valuenow', '3');
         expect(attack).toHaveAttribute('aria-valuenow', '10');
         expect(knee).toHaveAttribute('aria-valuenow', '6');
+        openSection('Presets');
         const preset = selectPresetRow('Gentle Glue');
 
         await waitFor(() => expectPatchName('Gentle Glue'));
@@ -344,6 +285,7 @@ describe('Gluten cumulative disclosure through the real project action', () => {
         expect(attack).toHaveAttribute('aria-valuenow', '30');
         expect(knee).toHaveAttribute('aria-valuenow', '10');
         expect(preset).toHaveFocus();
+        expect(preset).toHaveAttribute('aria-pressed', 'true');
         expectRuntimePreset(GENTLE_GLUE_PARAMETERS);
         expect(undoHistoryStore.value?.past).toMatchObject([
             { action: { type: 'renameTrack' } },
@@ -367,6 +309,7 @@ describe('Gluten cumulative disclosure through the real project action', () => {
         expect(knee).toHaveAttribute('aria-valuenow', '6');
         expectPatchName('Init');
         expect(preset).toHaveFocus();
+        expect(preset).toHaveAttribute('aria-pressed', 'false');
         expectRuntimePreset({ ...INIT_PARAMETERS, ...beforeParameters });
         flushAutomergeStorageWrites();
         stampSessionUndoWitness();
@@ -382,6 +325,7 @@ describe('Gluten cumulative disclosure through the real project action', () => {
         expect(knee).toHaveAttribute('aria-valuenow', '10');
         expectPatchName('Gentle Glue');
         expect(preset).toHaveFocus();
+        expect(preset).toHaveAttribute('aria-pressed', 'true');
         expectRuntimePreset(GENTLE_GLUE_PARAMETERS);
     });
 
@@ -394,6 +338,7 @@ describe('Gluten cumulative disclosure through the real project action', () => {
         const before = structuredClone(rawTrack());
         render(<GlutenPanel deviceId="a" />);
         expectPatchName('Init');
+        openSection('Presets');
         const preset = selectPresetRow('Bus Glue');
         await waitFor(() => expectPatchName('Bus Glue'));
         expect(rawTrack()).toEqual(before);
@@ -408,6 +353,7 @@ describe('Gluten cumulative disclosure through the real project action', () => {
         flushAutomergeStorageWrites();
         const before = structuredClone(rawTrack());
         render(<GlutenPanel deviceId="a" />);
+        openSection('Presets');
         await act(async () => {
             selectPresetRow('Gentle Glue');
         });
@@ -545,86 +491,119 @@ describe('Gluten cumulative disclosure through the real project action', () => {
         expect(updateDeviceParam).not.toHaveBeenCalled();
     });
 
-    it('admits five named levels and retains every lower-level control cumulatively', async () => {
-        let tier = 'initial';
-        let phase = 'render';
-        const completedTiers: string[] = [];
-        onTestFailed(() => console.error('Gluten disclosure progress:', { tier, phase, completedTiers }));
+    it('makes all control groups reachable while retaining the primary controls and values', () => {
         render(<GlutenPanel deviceId="a" />);
-        phase = 'selector';
-        const selector = screen.getByRole('group', { name: 'Effect control detail' });
-        expect(
-            within(selector)
-                .getAllByRole('button')
-                .map((button) => button.textContent)
-        ).toEqual(['play', 'shape', 'build', 'route', 'lab']);
-        for (const [level, nextTier] of ['play', 'shape', 'build', 'route', 'lab'].entries()) {
-            tier = nextTier;
-            phase = 'select';
-            await selectTier(tier);
-            phase = 'knobs';
-            expectKnobsThrough(level);
-            phase = 'buttons';
-            expectButtonsThrough(level);
-            phase = 'topology';
-            if (level >= 1) {
-                expect(screen.getByRole('button', { name: /VCA Bus duty/ })).toBeVisible();
-            } else {
-                expect(screen.queryByRole('button', { name: /VCA Bus duty/ })).toBeNull();
-            }
-            phase = 'preset';
-            expect(screen.getByLabelText('Search Gluten presets')).toBeVisible();
-            phase = 'threshold';
-            expect(screen.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-27');
-            completedTiers.push(tier);
+        const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
+        for (const name of ['VCA', 'Opto', 'FET', 'Diode', 'Glue', 'Punch', 'Smooth', 'Pump']) {
+            expect(primary.getByRole('button', { name })).toBeVisible();
         }
+        const threshold = primary.getByRole('slider', { name: 'Threshold' });
+
+        for (const { name, sliders, buttons } of SECTION_CONTROLS) {
+            openSection(name);
+            const task = within(screen.getByRole('region', { name }));
+            for (const slider of sliders) {
+                expect(task.getByRole('slider', { name: slider })).toBeVisible();
+            }
+            for (const button of buttons) {
+                expect(task.getByRole('button', { name: button })).toBeVisible();
+            }
+            for (const label of ['Ratio', 'Attack', 'Release', 'Knee', 'Makeup', 'Mix']) {
+                expect(primary.getByRole('slider', { name: label })).toBeVisible();
+            }
+            expect(primary.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
+            expect(threshold).toHaveAttribute('aria-valuenow', '-27');
+            expect(screen.getByRole('meter', { name: 'Init gain reduction meter' })).toBeVisible();
+            expectPatchName('Init');
+        }
+
+        openSection('Presets');
+        expect(screen.getByRole('searchbox', { name: 'Search Gluten presets' })).toBeVisible();
+        expect(screen.getByRole('button', { name: /Bus Glue/ })).toBeVisible();
+        expect(primary.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
     });
 
-    it('restores Play for a mounted legacy device after its session store is reset', async () => {
+    it('opens the complete editor with no saved disclosure and navigates without a project edit', () => {
+        render(
+            <>
+                <section aria-label="Gluten A">
+                    <GlutenPanel deviceId="a" />
+                </section>
+                <section aria-label="Gluten B">
+                    <GlutenPanel deviceId="b" />
+                </section>
+            </>
+        );
+        const editor = within(screen.getByLabelText('Gluten A'));
+        const peer = within(screen.getByLabelText('Gluten B'));
+        const before = structuredClone(rawTrack());
+        const witness = captureDurableDocumentWitness();
+        const history = structuredClone(undoHistoryStore.value);
+        const session = structuredClone(glutenStore.value);
+        expect(before.devices[0]?.deviceState).toBeUndefined();
+        expect(editor.getByRole('slider', { name: 'Attack' })).toBeVisible();
+
+        const sections = within(editor.getByRole('group', { name: 'Gluten editor sections' }));
+        fireEvent.click(sections.getByRole('button', { name: 'Sidechain' }));
+        expect(editor.getByRole('slider', { name: 'SC HPF' })).toBeVisible();
+        expect(editor.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-27');
+        fireEvent.click(sections.getByRole('button', { name: 'Presets' }));
+        fireEvent.change(editor.getByLabelText('Search Gluten presets'), { target: { value: 'Gentle' } });
+        expect(editor.getByRole('button', { name: /Gentle Glue/ })).toBeVisible();
+        expect(peer.getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
+        expect(peer.queryByLabelText('Search Gluten presets')).toBeNull();
+        expect(peer.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-43');
+        expect(captureDurableDocumentWitness()).toBe(witness);
+        expect(rawTrack()).toEqual(before);
+        expect(glutenStore.value).toEqual(session);
+        expect(undoHistoryStore.value).toEqual(history);
+        expect(updateDeviceParam).not.toHaveBeenCalled();
+    });
+
+    it('rehydrates a mounted legacy device without adding metadata when its session is reset', () => {
         const project = structuredClone(trackStore.value!);
         const parameters = structuredClone(project.tracks[0]!.devices[0]!.parameterValues);
         expect(project.tracks[0]!.devices[0]!.deviceState).toBeUndefined();
         render(<GlutenPanel deviceId="a" />);
-        await waitFor(() =>
-            expect(screen.getByRole('button', { name: 'play' })).toHaveAttribute('aria-pressed', 'true')
-        );
+        openSection('Advanced');
 
         act(() => {
             glutenStore.set({});
             projectCrdtToStores({ resetProjections: true });
         });
 
-        await waitFor(() =>
-            expect(screen.getByRole('button', { name: 'play' })).toHaveAttribute('aria-pressed', 'true')
-        );
-        expect(screen.queryByRole('slider', { name: 'Attack' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('slider', { name: 'Attack' })).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-27');
         expect(screen.getByRole('slider', { name: 'Makeup' })).toHaveAttribute('aria-valuenow', '5');
+        expect(glutenStore.value?.a?.uiLevel).toBe(1);
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(parameters);
         expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toBeUndefined();
     });
 
-    it('restores distinct device choices after session loss and retains hidden audio values', async () => {
-        const before = structuredClone(trackStore.value?.tracks[0]?.devices.map((device) => device.parameterValues));
-        const panel = render(<GlutenPanel deviceId="a" />);
-        await selectTier('lab');
-        panel.rerender(<GlutenPanel deviceId="b" />);
-        await selectTier('shape');
-        panel.unmount();
+    it('restores distinct saved tiers after session loss and admits the same controls', async () => {
+        const before = structuredClone(rawTrack().devices.map((device) => device.parameterValues));
+        await setGlutenPanelUiLevel('a', 5);
+        await setGlutenPanelUiLevel('b', 2);
+        expect(rawTrack().devices.map((device) => device.deviceState)).toEqual([
+            { version: 1, data: { disclosureTier: 'lab' } },
+            { version: 1, data: { disclosureTier: 'shape' } },
+        ]);
         act(() => glutenStore.set({}));
-        const restored = render(<GlutenPanel deviceId="a" />);
-        await waitFor(() =>
-            expect(screen.getByRole('button', { name: 'lab' })).toHaveAttribute('aria-pressed', 'true')
-        );
-        await selectTier('play');
-        expect(screen.queryByRole('slider', { name: 'Attack' })).toBeNull();
-        expect(screen.getByRole('slider', { name: 'Makeup' })).toHaveAttribute('aria-valuenow', '5');
-        await selectTier('shape');
-        expect(screen.getByRole('slider', { name: 'Attack' })).toBeVisible();
-        restored.rerender(<GlutenPanel deviceId="b" />);
-        await waitFor(() =>
-            expect(screen.getByRole('button', { name: 'shape' })).toHaveAttribute('aria-pressed', 'true')
-        );
-        expect(trackStore.value?.tracks[0]?.devices.map((device) => device.parameterValues)).toEqual(before);
+        for (const [deviceId, level, threshold] of [
+            ['a', 5, '-27'],
+            ['b', 2, '-43'],
+        ] as const) {
+            const panel = render(<GlutenPanel deviceId={deviceId} />);
+            expect(glutenStore.value?.[deviceId]?.uiLevel).toBe(level);
+            expect(screen.getByRole('slider', { name: 'Attack' })).toBeVisible();
+            expect(screen.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', threshold);
+            openSection('Advanced');
+            expect(screen.getByRole('button', { name: '4×' })).toBeVisible();
+            openSection('Sidechain');
+            expect(screen.getByRole('slider', { name: 'SC HPF' })).toBeVisible();
+            panel.unmount();
+        }
+        expect(rawTrack().devices.map((device) => device.parameterValues)).toEqual(before);
     });
 });

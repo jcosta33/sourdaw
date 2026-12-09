@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import {
     configureAutomergeStoragePort,
@@ -9,7 +10,6 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
     audioEngine,
-    configureInputMonitoringProjectAccess,
     startInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -95,6 +95,7 @@ describe('palette Delete Track commits capture ownership through the registered 
     }
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         actionHarness.opens.length = 0;
         configureAutomergeStoragePort(null);
         stopInputMonitoring();
@@ -162,7 +163,6 @@ describe('palette Delete Track commits capture ownership through the registered 
     afterEach(() => {
         refuseCommit = false;
         unsubscribe();
-        configureInputMonitoringProjectAccess(null);
         stopInputMonitoring();
         audioEngine.removeTrackStrip('a');
         audioEngine.removeTrackStrip('b');

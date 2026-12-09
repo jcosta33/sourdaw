@@ -15,13 +15,7 @@ import {
 } from '#/infra/testing/installTransactionalIndexedDb';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import {
-    cacheAudioBuffer,
-    getCachedAudioBuffer,
-    configureDurableAudioBufferOwnership,
-    configureHistoryAudioBufferReferences,
-    configureLiveAudioBufferReferences,
-} from '#/modules/AudioEngine/useCases';
+import { cacheAudioBuffer, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -29,7 +23,6 @@ import {
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
     resetActionReplayAuthority,
-    undoReplayPreparationPort,
 } from '#/modules/Command/useCases';
 import {
     captureProjectIdentity,
@@ -622,10 +615,6 @@ describe('stem import and starting mix workflow', () => {
             await cancelPendingChatActions({ confirmationId: entry.id });
         }
         await withProjectAudioStorageLock(() => Promise.resolve());
-        configureDurableAudioBufferOwnership(null);
-        configureLiveAudioBufferReferences(null);
-        configureHistoryAudioBufferReferences(null);
-        undoReplayPreparationPort.setProvider(null);
         resetAiWorkflowCommandPreflightFixture();
         clearPendingActionConfirmations();
         await cloudSession.clear();
@@ -636,14 +625,13 @@ describe('stem import and starting mix workflow', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         transportStore.set(defaultTransportState);
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         removeCrdtDoc('root');
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
     });
 
     it.each([
         ['short', 'Raise Guide Mix by 1 dB while keeping true peak below -1 dBTP'],
-        ['long', `Raise Guide Mix by 1 dB while keeping true peak below -1 dBTP ${'please '.repeat(1200)}end`],
+        ['long', `Raise Guide Mix by 1 dB while keeping true peak below -1 dBTP. ${'Thanks. '.repeat(1200)}`],
     ] as const)('plans a staged refinement of the %s predecessor', async (kind, originalPrompt) => {
         let predecessorId = '';
         const emittedIds = new Set<string>();

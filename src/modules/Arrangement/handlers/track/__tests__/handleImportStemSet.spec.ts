@@ -1,6 +1,7 @@
 import { getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -35,6 +36,10 @@ import { collaborationAssetTransfer } from '../../../useCases/collaborationAsset
 import { createImportedStemTracks } from '../../../useCases/stemImport/createImportedStemTracks';
 import { handleDiscardImportedStemSet, handleImportStemSet } from '../handleImportStemSet';
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 const mocks = vi.hoisted(() => ({
     activateExternalPlugin: vi.fn<() => void>(),
     initializeTrackStripFromSnapshot: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
@@ -60,14 +65,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
         isMidiTransformDevice: actual.isMidiTransformDevice,
+        hostsPadOutputs: actual.hostsPadOutputs,
         builtinSynthVoice: { read: vi.fn() },
+        clearReportedLatency: vi.fn(),
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         initializeTrackStripFromSnapshot: mocks.initializeTrackStripFromSnapshot,
         removeBusStrip: mocks.removeBusStrip,
@@ -118,6 +126,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         isFaustInstrumentModule: vi.fn(() => false),
         registerFaustDSP: vi.fn(),
         activateExternalPlugin: mocks.activateExternalPlugin,
+        unloadPluginCarryingLiveState: vi.fn(() => Promise.resolve()),
         isFaustModule: actual.isFaustModule,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,

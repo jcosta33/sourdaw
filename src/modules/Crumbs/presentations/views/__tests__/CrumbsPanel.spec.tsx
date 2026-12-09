@@ -229,6 +229,14 @@ describe('CrumbsPanel', () => {
         expect(screen.getByText('percussive')).toBeInTheDocument();
     });
 
+    it('displays the full loaded sample filename', () => {
+        const fileName = 'a-very-long-unbroken-sample-filename-that-must-remain-readable.wav';
+        setActiveSample(DEVICE, seedSample({ fileName }));
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        expect(screen.getByText(fileName)).not.toHaveClass('sr-only');
+    });
+
     it('shows an em dash for missing root and bpm', () => {
         setActiveSample(DEVICE, seedSample({ detectedRoot: null, detectedBpm: null }));
         render(<CrumbsPanel deviceId={DEVICE} />);
@@ -247,7 +255,7 @@ describe('CrumbsPanel', () => {
     // The panel no longer owns the instance's lifetime (#4204), so the readout
     // is read from the engine's own state rather than remembered from one
     // resolved promise at mount.
-    it('reads "Ready" from the engine attaching this instance while the create is still in flight', async () => {
+    it('keeps an attached sampler loading until native playback state is restored', async () => {
         nativeAvailableMock.mockReturnValue(true);
         act(() => {
             markCrumbsInstanceCreating(DEVICE);
@@ -258,6 +266,12 @@ describe('CrumbsPanel', () => {
 
         act(() => {
             markCrumbsInstanceAttached(DEVICE);
+        });
+
+        expect(screen.queryByText(hasOwnText('Ready'))).not.toBeInTheDocument();
+        expect(screen.getByText(hasOwnText('Loading...'))).toBeInTheDocument();
+        act(() => {
+            markCrumbsInstanceBound(DEVICE);
         });
 
         expect(await screen.findByText(hasOwnText('Ready'))).toBeInTheDocument();

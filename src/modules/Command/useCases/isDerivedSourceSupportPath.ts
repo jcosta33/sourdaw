@@ -18,6 +18,10 @@ function isCompRegionSupportPath(path: string): boolean {
     );
 }
 
+function isMidiNoteEditSupportPath(path: string): boolean {
+    return path.startsWith('guard.') && path !== 'guard.trackId';
+}
+
 /** The arguments paths an action derives from a source it promotes, which carry no intent of their own. */
 const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportPathPredicate | null } = {
     importStemSet: noSupportPath,
@@ -105,6 +109,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     setBacteriaFactoryPatch: noSupportPath,
     setCrustFactoryPreset: noSupportPath,
     setGlutenFactoryPreset: noSupportPath,
+    setGrinderFactoryPreset: noSupportPath,
     setProofPatchSelection: noSupportPath,
     createBus: noSupportPath,
     createFolder: noSupportPath,
@@ -160,6 +165,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     addAutomationPoint: noSupportPath,
     insertAutomationLanePoints: noSupportPath,
     quantizeNotes: noSupportPath,
+    editMidiNotes: isMidiNoteEditSupportPath,
     removeShortMidiOverlaps: noSupportPath,
     createDrumPreviewBranches: noSupportPath,
     deleteDrumPreviewBranches: noSupportPath,
@@ -360,6 +366,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     compareToReference: noSupportPath,
     toggleControlRoomMono: noSupportPath,
     toggleControlRoomDim: noSupportPath,
+    setAuditionOutput: noSupportPath,
     switchMonitor: noSupportPath,
     getMentorTips: noSupportPath,
     searchSamples: noSupportPath,
@@ -391,6 +398,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     elasticToggleMarkerLock: noSupportPath,
     elasticSetTool: noSupportPath,
     toggleNodeView: noSupportPath,
+    setClapAuxReturn: noSupportPath,
     setControlSurface: noSupportPath,
     addCvOutput: noSupportPath,
     removeCvOutput: noSupportPath,
@@ -401,6 +409,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     loadRaveModel: noSupportPath,
     setRaveBlend: noSupportPath,
     enableWarping: noSupportPath,
+    setClipWarpState: noSupportPath,
     setWarpAlgorithm: noSupportPath,
     setWarpPitchShift: noSupportPath,
     setYeastProcessorParam: noSupportPath,

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -30,6 +31,10 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
 import { type Clip } from '../../../models/Track';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 

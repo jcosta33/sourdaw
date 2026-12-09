@@ -30,7 +30,10 @@ const mocks = vi.hoisted(() => ({
     schedulePendingSuspends: vi.fn(),
 }));
 
-vi.mock('#/modules/Routing/stores', () => ({ sidechainStore: mocks.sidechainStore }));
+vi.mock('#/modules/Routing/stores', () => ({
+    sidechainStore: mocks.sidechainStore,
+    clapAuxReturnStore: { value: { route: null } },
+}));
 vi.mock('../offlineRender/resolveRenderContext', () => ({ resolveRenderContext: mocks.resolveRenderContext }));
 vi.mock('../offlineRender/createOfflineTrackStrip', () => ({
     createOfflineTrackStrip: mocks.createOfflineTrackStrip,

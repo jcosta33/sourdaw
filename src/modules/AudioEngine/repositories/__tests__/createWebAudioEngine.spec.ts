@@ -39,7 +39,7 @@ vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
 });
 
 // Mock TrackNode and BusNode to avoid deep dependencies. The strip exposes the
-// nodes that AudioEngineImpl reads directly (the two carrier gates for sends
+// nodes that the engine reads directly (the two carrier gates for sends
 // and the destination edge, analyserNode for the ungated sidechain key,
 // deviceNodes for note-off fan-out, meterNode for the dispose shutdown sweep)
 // so the engine's own routing logic is exercised.
@@ -543,6 +543,23 @@ function createTrackStripInitialization(
         parameters: [],
     };
 }
+
+describe('Cue output lifetime', () => {
+    it('retires an admitted Cue when the public context is replaced', async () => {
+        const original = createMockAudioContext();
+        Object.assign(original.destination, { maxChannelCount: 4 });
+        const engine = createAudioEngine(asAudioContext(original));
+        const intent = engine.beginAudioPreviewIntent();
+        expect(engine.admitCuePreview(intent)).toBe(true);
+        const replacement = createMockAudioContext();
+        expect(Reflect.set(engine, 'context', asAudioContext(replacement))).toBe(true);
+        expect(intent.signal.aborted).toBe(true);
+        expect(engine.getCueAvailability()).toBe('unavailable');
+        expect(engine.auditionMainOutput).toBe(replacement.destination);
+        expect(engine.resolveCuePreview(intent)).toBeNull();
+        await engine.dispose();
+    });
+});
 
 describe('AudioEngine', () => {
     let engine: AudioEngineTopologyTestHarness;
@@ -2392,7 +2409,7 @@ describe('AudioEngine', () => {
     });
 
     describe('dispose', () => {
-        it('awaits context.close, makes disposal terminal, and releases the transport SAB', async () => {
+        it('awaits context.close, makes disposal terminal, and accepts a late transport write', async () => {
             await engine.initialize();
             expect(engine.getHealth().workletReady).toBe(true);
             const masterMeterPort = (engine.internals.masterMeterNode as unknown as { port: { postMessage: Mock } })
@@ -2405,7 +2422,7 @@ describe('AudioEngine', () => {
             expect(masterMeterPort.postMessage).toHaveBeenCalledWith({ type: 'shutdown' });
             expect(engine.getHealth().workletReady).toBe(false);
 
-            // SAB released: a post-dispose transport write must not throw.
+            // A transport write racing disposal must not throw.
             expect(() => engine.setTransportInfo(1, 0.5, 120, true)).not.toThrow();
 
             const addModuleCallsBefore = mockCtx.audioWorklet.addModule.mock.calls.length;

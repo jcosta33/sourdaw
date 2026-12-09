@@ -10,6 +10,10 @@ const PENDING_COMPACTION_KEY = '__sourdawPendingCompaction';
 async function openRealm(context: BrowserContext): Promise<Page> {
     const page = await context.newPage();
     await page.goto(CRDT_MODULE_DOCUMENT);
+    await page.evaluate(async () => {
+        const { registerCommandPorts } = await import('/src/app/registerCommandPorts.ts');
+        registerCommandPorts();
+    });
     return page;
 }
 

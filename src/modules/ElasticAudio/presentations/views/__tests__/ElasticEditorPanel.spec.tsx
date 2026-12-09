@@ -8,6 +8,12 @@ type TrackStoreSubscribe = (typeof import('#/modules/Arrangement/stores'))['trac
 
 const mocks = vi.hoisted(() => {
     const waveformPeaks = new Map<string, Float32Array>();
+    // Source duration the cache reports for every buffer; 4 s is 8 beats at the default 120 BPM.
+    const source = { seconds: 4 };
+    const transport = { tempo: 120 };
+    const tempoMap: {
+        changes: Array<{ id: string; beat: number; tempo: number; curve: 'instant' | 'linear' }>;
+    } = { changes: [] };
     const trackStoreValue: {
         tracks: {
             id: string;
@@ -59,11 +65,11 @@ const mocks = vi.hoisted(() => {
         removeMarker: vi.fn(),
         toggleMarkerLock: vi.fn(),
         setStretchMode: vi.fn(),
-        updateWarpMarkerBeat: vi.fn(),
         commitWarpMarkerBeatDrag: vi.fn(),
         setDefaultAlgorithm: vi.fn(),
         background: '#151515',
         waveformPeaks,
+        source,
         getWaveformPeaks: vi.fn((...args: unknown[]) => {
             const key = `${String(args[0])}:${String(args[1])}`;
             let peaks = waveformPeaks.get(key);
@@ -73,6 +79,8 @@ const mocks = vi.hoisted(() => {
             }
             return peaks;
         }),
+        transport,
+        tempoMap,
         trackStoreValue,
         timelineEditingValue,
         clipSelectionValue,
@@ -135,8 +143,23 @@ vi.mock('#/infra/store/useStore', async (importOriginal) => {
             if (marker === 'warp') {
                 return { clipSettings: new Map(), defaultAlgorithm: 'repitch', globalPitchShift: 0 };
             }
+            if (marker === 'transport') {
+                return mocks.transport;
+            }
+            if (marker === 'tempo-map') {
+                return mocks.tempoMap;
+            }
             return fallback ?? null;
         },
+    };
+});
+
+vi.mock('#/modules/Transport/stores', async (importOriginal) => {
+    const actual = await importOriginal<Record<string, unknown>>();
+    return {
+        ...actual,
+        transportStore: { __kind: 'transport' },
+        tempoMapStore: { __kind: 'tempo-map' },
     };
 });
 
@@ -170,13 +193,22 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
         ...actual,
         setStretchMode: (...args: unknown[]) => {
             mocks.setStretchMode(...args);
+            return Promise.resolve();
         },
-        updateWarpMarkerBeat: (...args: unknown[]) => {
-            mocks.updateWarpMarkerBeat(...args);
+        addManualWarpMarker: (...args: unknown[]) => {
+            mocks.addManualMarker(...args);
+            return Promise.resolve();
         },
-        commitWarpMarkerBeatDrag: (...args: unknown[]) => {
-            mocks.commitWarpMarkerBeatDrag(...args);
+        removeWarpMarker: (...args: unknown[]) => {
+            mocks.removeMarker(...args);
+            return Promise.resolve();
         },
+        toggleWarpMarkerLock: (...args: unknown[]) => {
+            mocks.toggleMarkerLock(...args);
+            return Promise.resolve();
+        },
+        commitWarpMarkerBeatDrag: (...args: unknown[]): Promise<void> =>
+            (mocks.commitWarpMarkerBeatDrag(...args) as Promise<void> | undefined) ?? Promise.resolve(),
     };
 });
 
@@ -202,7 +234,9 @@ vi.mock('../../../stores/elasticAudio', () => ({
 
 vi.mock('#/modules/AudioEngine/stores', () => ({
     engineRtDiagnosticsStore: { value: null, subscribe: () => () => {} },
+    nativeEngineRearmStore: { value: null, subscribe: () => () => {} },
     audioBufferCache: {
+        get: () => ({ duration: mocks.source.seconds }),
         getWaveformPeaks: (...args: unknown[]) => mocks.getWaveformPeaks(...args),
     },
 }));
@@ -224,10 +258,6 @@ vi.mock('../../../useCases/audioWarping/setDefaultAlgorithm', () => ({
     setDefaultAlgorithm: (...args: unknown[]) => mocks.setDefaultAlgorithm(...args),
 }));
 
-vi.mock('../../../useCases/elasticAudio/addManualMarker', () => ({
-    addManualMarker: (...args: unknown[]) => mocks.addManualMarker(...args),
-}));
-
 vi.mock('../../../useCases/elasticAudio/detectElasticEditorTransients', () => ({
     detectElasticEditorTransients: mocks.detect,
 }));
@@ -235,10 +265,6 @@ vi.mock('../../../useCases/elasticAudio/cancelTransientDetection', () => ({ canc
 
 vi.mock('../../../useCases/quantizeTransients', () => ({
     quantizeTransients: (...args: unknown[]) => mocks.quantizeTransients(...args),
-}));
-
-vi.mock('../../../useCases/elasticAudio/removeMarker', () => ({
-    removeMarker: (...args: unknown[]) => mocks.removeMarker(...args),
 }));
 
 vi.mock('../../../useCases/elasticAudio/setElasticSensitivity', () => ({
@@ -253,16 +279,15 @@ vi.mock('../../../useCases/elasticAudio/selectElasticMarkers', () => ({
     selectElasticMarkers: (...args: unknown[]) => mocks.selectElasticMarkers(...args),
 }));
 
-vi.mock('../../../useCases/elasticAudio/toggleMarkerLock', () => ({
-    toggleMarkerLock: (...args: unknown[]) => mocks.toggleMarkerLock(...args),
-}));
-
 import { ElasticEditorPanel } from '../ElasticEditorPanel';
 
 describe('ElasticEditorPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.waveformPeaks.clear();
+        mocks.source.seconds = 4;
+        mocks.transport.tempo = 120;
+        mocks.tempoMap = { changes: [] };
         mocks.background = '#151515';
         preferencesStore.trySet(defaultPreferences);
         mocks.trackStoreValue = {
@@ -472,7 +497,7 @@ describe('ElasticEditorPanel', () => {
                 if (input === 'source') {
                     mocks.trackStoreValue.tracks[0]!.clips[0]!.audioBufferId = 'buf-2';
                 } else if (input === 'peaks') {
-                    mocks.waveformPeaks.set('buf-1:2560', new Float32Array(2560).fill(0.8));
+                    mocks.waveformPeaks.set('buf-1:320', new Float32Array(320).fill(0.8));
                 } else if (input === 'width' || input === 'height') {
                     Object.defineProperty(container, input === 'width' ? 'clientWidth' : 'clientHeight', {
                         configurable: true,
@@ -493,7 +518,7 @@ describe('ElasticEditorPanel', () => {
                 flushFrame();
                 expect(drawing.fill).toHaveBeenCalled();
                 if (input === 'source') {
-                    expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-2', 2560);
+                    expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-2', 320);
                 } else if (input === 'peaks') {
                     expect(drawing.line).toHaveBeenCalledWith(0, expect.closeTo(16.8, 4));
                 } else if (input === 'width' || input === 'height') {
@@ -609,6 +634,486 @@ describe('ElasticEditorPanel', () => {
             expect(canvas.width).toBe(widthBeforeDetect);
         });
 
+        describe('beat space', () => {
+            const TEMPO = 120;
+            const BEAT_WIDTH = 40;
+            const TRANSIENT_SECONDS = 100;
+            const TRANSIENT_BEAT = (TRANSIENT_SECONDS * TEMPO) / 60;
+            const PEAK_HEIGHT_Y = 120 / 2 - 1 * (120 / 2) * 0.9;
+
+            /** One loud peak at the bin that holds the transient, for a source of `seconds`. */
+            function publishImpulse(seconds: number): number {
+                const bins = Math.floor(((seconds * TEMPO) / 60) * BEAT_WIDTH);
+                const peaks = new Float32Array(bins);
+                const bin = Math.floor((TRANSIENT_SECONDS / seconds) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                return bin;
+            }
+
+            /** The x where the painted waveform peaks, and the x of each marker stroke. */
+            function observeBeatSpace() {
+                const drawing = observeDrawing();
+                const moves: number[] = [];
+                const peakXs: number[] = [];
+                const markerXs: number[] = [];
+                vi.spyOn(drawing.context, 'moveTo').mockImplementation((x) => {
+                    moves.push(x);
+                });
+                vi.spyOn(drawing.context, 'lineTo').mockImplementation((x, y) => {
+                    if (Math.abs(y - PEAK_HEIGHT_Y) < 1e-6 && !peakXs.includes(x)) {
+                        peakXs.push(x);
+                    }
+                });
+                vi.spyOn(drawing.context, 'stroke').mockImplementation(() => {
+                    if (drawing.context.strokeStyle === 'rgba(99, 160, 214, 0.90)' && moves.length > 0) {
+                        markerXs.push(moves[moves.length - 1]!);
+                    }
+                });
+                return { drawing, peakXs, markerXs };
+            }
+
+            function detectedMarker(): void {
+                const state = mocks.warpStates.get('c1');
+                if (!state) {
+                    throw new Error('Missing fixture warp state');
+                }
+                state.originalTempo = TEMPO;
+                state.markers = [
+                    {
+                        id: 'late',
+                        originalBeat: TRANSIENT_BEAT,
+                        warpedBeat: TRANSIENT_BEAT,
+                        origin: 'transient-auto',
+                        confidence: 1,
+                    },
+                ];
+            }
+
+            it('draws a marker at the x of the waveform peak it marks for an untrimmed clip', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                if (!clip) {
+                    throw new Error('Missing fixture clip');
+                }
+                // A 240-beat source on a clip as long as the source: the canvas is wider than the source.
+                mocks.source.seconds = 120;
+                clip.endBeat = 240;
+                const bin = publishImpulse(120);
+                detectedMarker();
+                const observed = observeBeatSpace();
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(observed.markerXs).toEqual([TRANSIENT_BEAT * BEAT_WIDTH]);
+                expect(observed.peakXs).toHaveLength(1);
+                expect(Math.abs(observed.peakXs[0]! - observed.markerXs[0]!)).toBeLessThanOrEqual(1);
+                expect(observed.peakXs[0]).toBe(bin);
+            });
+
+            it('keeps saved markers aligned with the same source bins after a live tempo change', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.source.seconds = 120;
+                clip.endBeat = 240;
+                const bin = publishImpulse(120);
+                detectedMarker();
+                const savedMarkers = structuredClone(state.markers);
+                const observed = observeBeatSpace();
+                const view = render(<ElasticEditorPanel />);
+                flushFrame();
+
+                mocks.transport.tempo = 60;
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(observed.markerXs.at(-1)).toBe(TRANSIENT_BEAT * BEAT_WIDTH);
+                expect(observed.peakXs.at(-1)).toBe(bin);
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 9600);
+                expect(state.markers).toEqual(savedMarkers);
+            });
+
+            it('draws a marker at the x of the waveform peak it marks for a clip with a trimmed head', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0] as
+                    { endBeat: number; audioOffsetSeconds?: number } | undefined;
+                if (!clip) {
+                    throw new Error('Missing fixture clip');
+                }
+                mocks.source.seconds = 120;
+                // The head is trimmed 60 s (120 beats): the audible window is file beats 120 to 240.
+                clip.audioOffsetSeconds = 60;
+                clip.endBeat = 120;
+                const bin = publishImpulse(120);
+                detectedMarker();
+                const observed = observeBeatSpace();
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(observed.markerXs).toEqual([TRANSIENT_BEAT * BEAT_WIDTH]);
+                expect(observed.peakXs).toHaveLength(1);
+                expect(Math.abs(observed.peakXs[0]! - observed.markerXs[0]!)).toBeLessThanOrEqual(1);
+                expect(observed.peakXs[0]).toBe(bin);
+                // The editor opens scrolled to the audible window and dims the trimmed head.
+                const container = screen.getByTestId('elastic-waveform-canvas').parentElement;
+                expect(container?.scrollLeft).toBe(120 * BEAT_WIDTH);
+                expect(observed.drawing.fill).toHaveBeenCalledWith(0, 0, 120 * BEAT_WIDTH, 120);
+            });
+
+            it('uses clip-start tempo for a legacy beat offset when scrolling and dimming', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0] as
+                    { audioOffsetBeats?: number; clipStartTempo?: number } | undefined;
+                if (!clip) {
+                    throw new Error('Missing fixture clip');
+                }
+                mocks.source.seconds = 120;
+                clip.audioOffsetBeats = 2;
+                clip.clipStartTempo = 60;
+                const drawing = observeDrawing();
+
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                const container = screen.getByTestId('elastic-waveform-canvas').parentElement;
+                expect(container?.scrollLeft).toBe(4 * BEAT_WIDTH);
+                expect(drawing.fill).toHaveBeenCalledWith(0, 0, 4 * BEAT_WIDTH, 120);
+                expect(drawing.fill).not.toHaveBeenCalledWith(0, 0, 2 * BEAT_WIDTH, 120);
+            });
+
+            type StretchedClip = { endBeat: number; stretchMode?: string; stretchRatio?: number };
+
+            function fixtureClip(): StretchedClip {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0] as StretchedClip | undefined;
+                if (!clip) {
+                    throw new Error('Missing fixture clip');
+                }
+                return clip;
+            }
+
+            it('ends the audible window at the source position a stretched clip reaches', () => {
+                const clip = fixtureClip();
+                // An 8-beat clip at ratio 2 plays 16 beats of the file.
+                mocks.source.seconds = 40;
+                clip.stretchMode = 'repitch';
+                clip.stretchRatio = 2;
+                const drawing = observeDrawing();
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                const width = screen.getByTestId('elastic-waveform-canvas').style.width;
+                expect(width).toBe(`${88 * BEAT_WIDTH}px`);
+                expect(drawing.fill).toHaveBeenCalledWith(16 * BEAT_WIDTH, 0, 88 * BEAT_WIDTH - 16 * BEAT_WIDTH, 120);
+            });
+
+            it('ignores the stored ratio for a clip whose stretch mode is off', () => {
+                const clip = fixtureClip();
+                mocks.source.seconds = 40;
+                clip.stretchMode = 'off';
+                clip.stretchRatio = 2;
+                const drawing = observeDrawing();
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(drawing.fill).toHaveBeenCalledWith(8 * BEAT_WIDTH, 0, 88 * BEAT_WIDTH - 8 * BEAT_WIDTH, 120);
+            });
+
+            it('leaves undimmed only the source a looped clip replays on every pass', () => {
+                const clip = fixtureClip() as StretchedClip & { loopEnabled?: boolean; loopLength?: number };
+                // A 16-beat clip looping 4 beats plays file beats 0 to 4 (2 s) on every pass.
+                mocks.source.seconds = 40;
+                clip.endBeat = 16;
+                clip.loopEnabled = true;
+                clip.loopLength = 4;
+                const drawing = observeDrawing();
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                const loopEndX = 4 * BEAT_WIDTH;
+                const width = 88 * BEAT_WIDTH;
+                expect(drawing.fill).toHaveBeenCalledWith(loopEndX, 0, width - loopEndX, 120);
+                expect(drawing.fill).not.toHaveBeenCalledWith(16 * BEAT_WIDTH, 0, width - 16 * BEAT_WIDTH, 120);
+            });
+
+            it('leaves undimmed the source a stretched looped clip consumes on every pass', () => {
+                const clip = fixtureClip() as StretchedClip & { loopEnabled?: boolean; loopLength?: number };
+                // Playback restarts each 4-beat pass at file beat 0 and reads source at twice the timeline
+                // rate (`offset + ratio * elapsed`), so a pass consumes 4 x 2 = 8 file beats.
+                mocks.source.seconds = 40;
+                clip.endBeat = 16;
+                clip.loopEnabled = true;
+                clip.loopLength = 4;
+                clip.stretchMode = 'repitch';
+                clip.stretchRatio = 2;
+                const drawing = observeDrawing();
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                const passEndX = 8 * BEAT_WIDTH;
+                const width = 88 * BEAT_WIDTH;
+                expect(drawing.fill).toHaveBeenCalledWith(passEndX, 0, width - passEndX, 120);
+                expect(drawing.fill).not.toHaveBeenCalledWith(4 * BEAT_WIDTH, 0, width - 4 * BEAT_WIDTH, 120);
+            });
+
+            it('sizes the canvas to the whole source when the source is far longer than the clip', () => {
+                const clip = fixtureClip();
+                // A 4-beat clip of a 120-beat source: only the source extent makes the canvas this wide.
+                mocks.source.seconds = 60;
+                clip.endBeat = 4;
+                observeDrawing();
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(screen.getByTestId('elastic-waveform-canvas').style.width).toBe(`${(120 + 8) * BEAT_WIDTH}px`);
+            });
+
+            it('strokes only the peak bins near the viewport of a long source', () => {
+                const clip = fixtureClip() as StretchedClip & { audioOffsetSeconds?: number };
+                // 120 beats is 4800 bins. The editor opens scrolled to beat 50 (x 2000) in a 200 px viewport.
+                mocks.source.seconds = 60;
+                clip.audioOffsetSeconds = 25;
+                mocks.waveformPeaks.set('buf-1:4800', new Float32Array(4800).fill(0.5));
+                const drawing = observeDrawing();
+                const upperEdgeY = 120 / 2 - 0.5 * (120 / 2) * 0.9;
+                const peakXs: number[] = [];
+                vi.spyOn(drawing.context, 'lineTo').mockImplementation((x, y) => {
+                    if (Math.abs(y - upperEdgeY) < 1e-6) {
+                        peakXs.push(x);
+                    }
+                });
+                render(<ElasticEditorPanel />);
+                const container = screen.getByTestId('elastic-waveform-canvas').parentElement;
+                if (!container) {
+                    throw new Error('Missing waveform container');
+                }
+                Object.defineProperty(container, 'clientWidth', { configurable: true, value: 200 });
+                flushFrame();
+
+                expect(container.scrollLeft).toBe(2000);
+                expect(peakXs[0]).toBe(2000 - 16);
+                expect(peakXs[peakXs.length - 1]).toBe(2200 + 16);
+                expect(peakXs).toHaveLength(200 + 2 * 16 + 1);
+            });
+
+            function stubScrolledCanvasRect(canvas: HTMLCanvasElement, container: HTMLElement): void {
+                canvas.getBoundingClientRect = () => ({
+                    left: -container.scrollLeft,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: 0,
+                    height: 0,
+                    x: -container.scrollLeft,
+                    y: 0,
+                    toJSON: () => ({}),
+                });
+            }
+
+            it('hit-tests and adds markers using scrolled canvas coordinates after automatic scroll', () => {
+                const clip = fixtureClip() as StretchedClip & { audioOffsetSeconds?: number };
+                const state = mocks.warpStates.get('c1');
+                if (!state) {
+                    throw new Error('Missing fixture warp state');
+                }
+                mocks.source.seconds = 60;
+                clip.audioOffsetSeconds = 25;
+                state.markers = [{ id: 'm-late', originalBeat: 52, warpedBeat: 52, origin: 'user' }];
+                observeDrawing();
+
+                const view = render(<ElasticEditorPanel />);
+                const canvas = screen.getByTestId<HTMLCanvasElement>('elastic-waveform-canvas');
+                const container = canvas.parentElement;
+                if (!container) {
+                    throw new Error('Missing waveform container');
+                }
+                Object.defineProperty(container, 'clientWidth', { configurable: true, value: 200 });
+                stubScrolledCanvasRect(canvas, container);
+                canvas.setPointerCapture = vi.fn();
+                flushFrame();
+                expect(container.scrollLeft).toBe(2000);
+
+                fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 1 });
+                expect(mocks.selectElasticMarkers).toHaveBeenCalledWith(['m-late']);
+
+                mocks.elasticStoreValue = { ...mocks.elasticStoreValue, tool: 'add-marker' as unknown as 'select' };
+                view.rerender(<ElasticEditorPanel />);
+                fireEvent.pointerDown(canvas, { clientX: 120, pointerId: 2 });
+                expect(mocks.addManualMarker).toHaveBeenCalledWith({ clipId: 'c1', beat: 53 });
+            });
+
+            it('redraws dimmed windows when the tempo map changes', () => {
+                mocks.source.seconds = 40;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 4, tempo: 60, curve: 'instant' },
+                    ],
+                };
+                const drawing = observeDrawing();
+                const view = render(<ElasticEditorPanel />);
+                flushFrame();
+
+                const width = 88 * BEAT_WIDTH;
+                expect(drawing.fill).toHaveBeenCalledWith(12 * BEAT_WIDTH, 0, width - 12 * BEAT_WIDTH, 120);
+
+                drawing.fill.mockClear();
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 4, tempo: 240, curve: 'instant' },
+                    ],
+                };
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(drawing.fill).toHaveBeenCalledWith(6 * BEAT_WIDTH, 0, width - 6 * BEAT_WIDTH, 120);
+            });
+
+            it('aligns peaks, markers, bin count, and audible window using warpState.originalTempo when it differs from transport tempo', () => {
+                const state = mocks.warpStates.get('c1');
+                if (!state) {
+                    throw new Error('Missing fixture warp state');
+                }
+                mocks.source.seconds = 60;
+                mocks.transport.tempo = 180;
+                state.originalTempo = 90;
+                const bins = 3600;
+                const peaks = new Float32Array(bins);
+                const bin = Math.floor((30 / 60) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.markers = [
+                    {
+                        id: 'm-90',
+                        originalBeat: 45,
+                        warpedBeat: 45,
+                        origin: 'transient-auto',
+                        confidence: 1,
+                    },
+                ];
+                const observed = observeBeatSpace();
+
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 3600);
+                expect(mocks.getWaveformPeaks).not.toHaveBeenCalledWith('buf-1', 7200);
+                expect(observed.markerXs).toEqual([45 * BEAT_WIDTH]);
+                expect(observed.peakXs).toEqual([bin]);
+                expect(observed.peakXs[0]).toBe(1800);
+                const width = (90 + 8) * BEAT_WIDTH;
+                expect(observed.drawing.fill).toHaveBeenCalledWith(4 * BEAT_WIDTH, 0, width - 4 * BEAT_WIDTH, 120);
+            });
+
+            it('uses base transport tempo instead of clip-start tempo when originalTempo is null and markers exist', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.transport.tempo = 120;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 4, tempo: 60, curve: 'instant' },
+                    ],
+                };
+                clip.startBeat = 4;
+                clip.endBeat = 8;
+                mocks.source.seconds = 10;
+                const bins = 800;
+                const peaks = new Float32Array(bins);
+                const bin = Math.floor((2 / 10) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.originalTempo = null;
+                state.markers = [{ id: 'u1', originalBeat: 4, warpedBeat: 4, origin: 'transient-auto', confidence: 1 }];
+                const observed = observeBeatSpace();
+
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 800);
+                expect(mocks.getWaveformPeaks).not.toHaveBeenCalledWith('buf-1', 400);
+                expect(observed.markerXs).toEqual([160]);
+                expect(observed.peakXs).toEqual([160]);
+            });
+
+            it('uses clip-start tempo from the tempo map when originalTempo is null and no markers exist', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.transport.tempo = 120;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 4, tempo: 60, curve: 'instant' },
+                    ],
+                };
+                clip.startBeat = 4;
+                clip.endBeat = 8;
+                mocks.source.seconds = 60;
+                state.originalTempo = null;
+                state.markers = [];
+                observeDrawing();
+
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 2400);
+                expect(mocks.getWaveformPeaks).not.toHaveBeenCalledWith('buf-1', 4800);
+            });
+
+            it('paints and hit-tests virtualized markers in the auto-scrolled viewport before any scroll event', () => {
+                const clip = fixtureClip() as StretchedClip & { audioOffsetSeconds?: number };
+                const state = mocks.warpStates.get('c1');
+                if (!state) {
+                    throw new Error('Missing fixture warp state');
+                }
+                clip.audioOffsetSeconds = 25;
+                mocks.source.seconds = 60;
+                state.markers = [
+                    ...Array.from({ length: 200 }, (_, i) => ({
+                        id: `m-${i}`,
+                        originalBeat: i * 0.05,
+                        warpedBeat: i * 0.05,
+                        origin: 'user' as const,
+                    })),
+                    { id: 'm-late', originalBeat: 52, warpedBeat: 52, origin: 'user' as const },
+                ];
+                const drawing = observeDrawing();
+                const paintedUserMarkerXs: number[] = [];
+                let lastMoveX = 0;
+                vi.spyOn(drawing.context, 'moveTo').mockImplementation((x) => {
+                    lastMoveX = x;
+                });
+                vi.spyOn(drawing.context, 'stroke').mockImplementation(() => {
+                    if (drawing.context.strokeStyle === 'rgba(220, 150, 60, 0.9)') {
+                        paintedUserMarkerXs.push(lastMoveX);
+                    }
+                });
+
+                render(<ElasticEditorPanel />);
+                const canvas = screen.getByTestId<HTMLCanvasElement>('elastic-waveform-canvas');
+                const container = canvas.parentElement;
+                if (!container) {
+                    throw new Error('Missing waveform container');
+                }
+                Object.defineProperty(container, 'clientWidth', { configurable: true, value: 200 });
+                stubScrolledCanvasRect(canvas, container);
+                canvas.setPointerCapture = vi.fn();
+                flushFrame();
+
+                expect(container.scrollLeft).toBe(2000);
+                expect(paintedUserMarkerXs).toEqual([2080]);
+
+                fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 1 });
+                expect(mocks.selectElasticMarkers).toHaveBeenCalledWith(['m-late']);
+            });
+        });
+
         it('keeps the backing store within the canvas limits for a long clip at a high pixel ratio', () => {
             const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
             if (!clip) {
@@ -658,7 +1163,7 @@ describe('ElasticEditorPanel', () => {
             expect(canvas.width * canvas.height).toBeLessThanOrEqual(268435456);
             expect(canvas.style.width).toBe(`${cssWidth}px`);
             expect(canvas.style.height).toBe('2300px');
-            expect(drawing.fill).toHaveBeenLastCalledWith(0, 0, cssWidth, 2300);
+            expect(drawing.fill).toHaveBeenCalledWith(0, 0, cssWidth, 2300);
         });
 
         it.each(['width', 'height', 'context reset', 'context restored'])(
@@ -889,7 +1394,7 @@ describe('ElasticEditorPanel', () => {
         expect(mocks.toggleMarkerLock).not.toHaveBeenCalled();
     });
 
-    it('should update warpedBeat through the Arrangement use case during snapped marker drag', () => {
+    it('commits the snapped warpedBeat once, on release, through the Arrangement use case', async () => {
         render(<ElasticEditorPanel />);
         const canvas = screen.getByTestId('elastic-waveform-canvas');
         canvas.setPointerCapture = vi.fn();
@@ -903,25 +1408,22 @@ describe('ElasticEditorPanel', () => {
             pointerId: 4,
             ctrlKey: true,
         });
-        fireEvent.pointerUp(canvas, {
-            pointerId: 4,
+        expect(mocks.commitWarpMarkerBeatDrag).not.toHaveBeenCalled();
+        await act(async () => {
+            fireEvent.pointerUp(canvas, {
+                pointerId: 4,
+            });
         });
 
-        expect(mocks.updateWarpMarkerBeat).toHaveBeenCalledWith({
-            clipId: 'c1',
-            markerId: 'm1',
-            field: 'warpedBeat',
-            beat: 1.75,
-        });
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledTimes(1);
         expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledWith({
             clipId: 'c1',
             markerId: 'm1',
-            beforeOriginalBeat: 1,
-            beforeWarpedBeat: 1,
+            warpedBeat: 1.75,
         });
     });
 
-    it('should update originalBeat through the Arrangement use case during alt marker drag', () => {
+    it('commits the originalBeat on an alt marker drag', async () => {
         render(<ElasticEditorPanel />);
         const canvas = screen.getByTestId('elastic-waveform-canvas');
         canvas.setPointerCapture = vi.fn();
@@ -937,25 +1439,314 @@ describe('ElasticEditorPanel', () => {
             pointerId: 4,
             altKey: true,
         });
-        fireEvent.pointerUp(canvas, {
-            pointerId: 4,
+        await act(async () => {
+            fireEvent.pointerUp(canvas, {
+                pointerId: 4,
+            });
         });
 
-        expect(mocks.updateWarpMarkerBeat).toHaveBeenCalledWith({
-            clipId: 'c1',
-            markerId: 'm1',
-            field: 'originalBeat',
-            beat: 1.8,
-        });
         expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledWith({
             clipId: 'c1',
             markerId: 'm1',
-            beforeOriginalBeat: 1,
-            beforeWarpedBeat: 1,
+            originalBeat: 1.8,
         });
     });
 
-    it('should commit marker drag undo when pointer capture is canceled', () => {
+    it('commits the moved beat when pointerup follows pointermove before any re-render', async () => {
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+            fireEvent.pointerUp(canvas, { pointerId: 4 });
+        });
+
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledTimes(1);
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledWith({
+            clipId: 'c1',
+            markerId: 'm1',
+            warpedBeat: 1.725,
+        });
+    });
+
+    it('keeps a second drag preview when the first drag commit settles during it', async () => {
+        const firstCommit = Promise.withResolvers<void>();
+        mocks.commitWarpMarkerBeatDrag.mockReturnValueOnce(firstCommit.promise);
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+            fireEvent.pointerUp(canvas, { pointerId: 4 });
+        });
+        fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 5 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 100, pointerId: 5 });
+        });
+
+        await act(async () => {
+            firstCommit.resolve();
+            await firstCommit.promise;
+        });
+        await act(async () => {
+            fireEvent.pointerUp(canvas, { pointerId: 5 });
+        });
+
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledTimes(2);
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenLastCalledWith({
+            clipId: 'c1',
+            markerId: 'm2',
+            warpedBeat: 2.5,
+        });
+    });
+
+    it('writes nothing for an unmoved click on another marker while the first drag commit is pending', async () => {
+        const firstCommit = Promise.withResolvers<void>();
+        mocks.commitWarpMarkerBeatDrag.mockReturnValueOnce(firstCommit.promise);
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+            fireEvent.pointerUp(canvas, { pointerId: 4 });
+        });
+
+        fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 5 });
+        await act(async () => {
+            fireEvent.pointerUp(canvas, { pointerId: 5 });
+        });
+
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledTimes(1);
+        await act(async () => {
+            firstCommit.resolve();
+            await firstCommit.promise;
+        });
+    });
+
+    it('commits both beats when Alt is pressed only for a later move of the same drag', async () => {
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 80, pointerId: 4 });
+            fireEvent.pointerMove(canvas, { clientX: 100, pointerId: 4, altKey: true });
+            fireEvent.pointerUp(canvas, { pointerId: 4 });
+        });
+
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledTimes(1);
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledWith({
+            clipId: 'c1',
+            markerId: 'm1',
+            warpedBeat: 2,
+            originalBeat: 2.5,
+        });
+    });
+
+    it('draws the stored marker position again once its commit has settled', async () => {
+        const firstCommit = Promise.withResolvers<void>();
+        mocks.commitWarpMarkerBeatDrag.mockReturnValueOnce(firstCommit.promise);
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+            fireEvent.pointerUp(canvas, { pointerId: 4 });
+        });
+        await act(async () => {
+            firstCommit.resolve();
+            await firstCommit.promise;
+        });
+        mocks.selectElasticMarkers.mockClear();
+
+        // The marker is hit where it is drawn: the dragged position is gone, the stored one is back.
+        fireEvent.pointerDown(canvas, { clientX: 69, pointerId: 6 });
+        expect(mocks.selectElasticMarkers).not.toHaveBeenCalled();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+        expect(mocks.selectElasticMarkers).toHaveBeenCalledWith(['m1']);
+    });
+
+    it('keeps a newer drag preview drawn when an older commit settles', async () => {
+        const firstCommit = Promise.withResolvers<void>();
+        mocks.commitWarpMarkerBeatDrag.mockReturnValueOnce(firstCommit.promise);
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+            fireEvent.pointerUp(canvas, { pointerId: 4 });
+        });
+        fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 5 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 100, pointerId: 5 });
+        });
+        await act(async () => {
+            firstCommit.resolve();
+            await firstCommit.promise;
+        });
+        mocks.selectElasticMarkers.mockClear();
+
+        // The second marker is still drawn at its dragged position, so a press there hits it.
+        fireEvent.pointerDown(canvas, { clientX: 100, pointerId: 6 });
+        expect(mocks.selectElasticMarkers).toHaveBeenCalledWith(['m2']);
+    });
+
+    it('commits a released drag only once when the same marker is pressed again before the commit settles', async () => {
+        const firstCommit = Promise.withResolvers<void>();
+        mocks.commitWarpMarkerBeatDrag.mockReturnValueOnce(firstCommit.promise);
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+            fireEvent.pointerUp(canvas, { pointerId: 4 });
+        });
+
+        fireEvent.pointerDown(canvas, { clientX: 69, pointerId: 5 });
+        await act(async () => {
+            fireEvent.pointerUp(canvas, { pointerId: 5 });
+        });
+
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledTimes(1);
+        await act(async () => {
+            firstCommit.resolve();
+            await firstCommit.promise;
+        });
+    });
+
+    it('never commits one marker with the beat another marker was dragged to', async () => {
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+        });
+
+        // A second press while the first drag is unreleased ends that drag, committing its own move,
+        // and the unmoved press on the other marker commits nothing.
+        fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 5 });
+        await act(async () => {
+            fireEvent.pointerUp(canvas, { pointerId: 5 });
+        });
+
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledTimes(1);
+        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledWith({
+            clipId: 'c1',
+            markerId: 'm1',
+            warpedBeat: 1.725,
+        });
+    });
+
+    it('commits the first marker move and then the second marker own move when a second marker is pressed mid-drag', async () => {
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+        });
+
+        fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 5 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 100, pointerId: 5 });
+            fireEvent.pointerUp(canvas, { pointerId: 5 });
+        });
+
+        expect(mocks.commitWarpMarkerBeatDrag.mock.calls).toEqual([
+            [{ clipId: 'c1', markerId: 'm1', warpedBeat: 1.725 }],
+            [{ clipId: 'c1', markerId: 'm2', warpedBeat: 2.5 }],
+        ]);
+    });
+
+    it('draws and hit-tests the marker at its stored beat after switching clips mid-drag and back', async () => {
+        mocks.trackStoreValue.tracks[0]?.clips.push({
+            id: 'c2',
+            type: 'audio',
+            audioBufferId: 'buf-2',
+            startBeat: 0,
+            endBeat: 8,
+        });
+        const { rerender } = render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+        });
+
+        // A fresh store value each time, as the real store publishes, so the target is recomputed.
+        mocks.elasticStoreValue = { ...mocks.elasticStoreValue, openClipId: 'c2' };
+        rerender(<ElasticEditorPanel />);
+        mocks.elasticStoreValue = { ...mocks.elasticStoreValue, openClipId: 'c1' };
+        rerender(<ElasticEditorPanel />);
+        mocks.selectElasticMarkers.mockClear();
+
+        fireEvent.pointerDown(canvas, { clientX: 69, pointerId: 5 });
+        expect(mocks.selectElasticMarkers).not.toHaveBeenCalled();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 6 });
+        expect(mocks.selectElasticMarkers).toHaveBeenCalledWith(['m1']);
+    });
+
+    it('draws and hit-tests the marker at its stored beat again after the gesture is canceled', async () => {
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+        });
+        await act(async () => {
+            fireEvent.pointerCancel(canvas, { pointerId: 4 });
+        });
+        mocks.selectElasticMarkers.mockClear();
+
+        fireEvent.pointerDown(canvas, { clientX: 69, pointerId: 5 });
+        expect(mocks.selectElasticMarkers).not.toHaveBeenCalled();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 6 });
+        expect(mocks.selectElasticMarkers).toHaveBeenCalledWith(['m1']);
+    });
+
+    it('writes nothing for a click without movement on a second marker after an earlier drag', async () => {
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.setPointerCapture = vi.fn();
+        canvas.releasePointerCapture = vi.fn();
+        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 4 });
+        await act(async () => {
+            fireEvent.pointerMove(canvas, { clientX: 69, pointerId: 4 });
+            fireEvent.pointerUp(canvas, { pointerId: 4 });
+        });
+        mocks.commitWarpMarkerBeatDrag.mockClear();
+
+        fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 5 });
+        await act(async () => {
+            fireEvent.pointerUp(canvas, { pointerId: 5 });
+        });
+
+        expect(mocks.commitWarpMarkerBeatDrag).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing when the pointer gesture is canceled mid-drag', () => {
         render(<ElasticEditorPanel />);
         const canvas = screen.getByTestId('elastic-waveform-canvas');
         canvas.setPointerCapture = vi.fn();
@@ -971,13 +1762,11 @@ describe('ElasticEditorPanel', () => {
         fireEvent.pointerCancel(canvas, {
             pointerId: 4,
         });
-
-        expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledWith({
-            clipId: 'c1',
-            markerId: 'm1',
-            beforeOriginalBeat: 1,
-            beforeWarpedBeat: 1,
+        fireEvent.pointerUp(canvas, {
+            pointerId: 4,
         });
+
+        expect(mocks.commitWarpMarkerBeatDrag).not.toHaveBeenCalled();
     });
 
     it('quantizes to the snap grid at the saved sensitivity on Quantize when markers exist and detection ran', () => {

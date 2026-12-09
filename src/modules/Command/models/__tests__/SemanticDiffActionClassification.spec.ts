@@ -43,6 +43,7 @@ const expectedByFlag = {
         'setTrackOutput',
         'addSidechainRoute',
         'removeSidechainRoute',
+        'setClapAuxReturn',
     ],
     project: [
         'setTempo',
@@ -73,7 +74,7 @@ const expectedByFlag = {
         'setExternalPluginState',
         'setProductionBrief',
     ],
-    sourceMutation: ['commitPitchEdit', 'normalizeClip', 'reverseClip', 'enableWarping'],
+    sourceMutation: ['commitPitchEdit', 'normalizeClip', 'reverseClip', 'enableWarping', 'setClipWarpState'],
     externalEffect: [
         'renderProjectSections',
         'importStemSet',
@@ -99,6 +100,7 @@ const expectedByFlag = {
         'setTrackOutput',
         'addSidechainRoute',
         'removeSidechainRoute',
+        'setClapAuxReturn',
     ],
     noAudio: [
         'addMarker',

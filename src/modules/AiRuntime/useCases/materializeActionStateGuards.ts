@@ -19,6 +19,7 @@ import { materializeCreatedBus } from './actionStateGuards/materializeCreatedBus
 import { materializeDeviceParameter } from './actionStateGuards/materializeDeviceParameter';
 import { materializeDrumPreviewBranches } from './actionStateGuards/materializeDrumPreviewBranches';
 import { materializeFreezeChange } from './actionStateGuards/materializeFreezeChange';
+import { materializeMidiNoteEdit } from './actionStateGuards/materializeMidiNoteEdit';
 import { materializeParameterRange } from './actionStateGuards/materializeParameterRange';
 import { materializeRemovedDevice } from './actionStateGuards/materializeRemovedDevice';
 import { materializeSectionRenders } from './actionStateGuards/materializeSectionRenders';
@@ -126,6 +127,7 @@ const materializerByActionType: { readonly [Type in RuntimeActionType]: ActionMa
     setAutomationLaneEnabled: passThrough,
     addAutomationPoint: passThrough,
     quantizeNotes: passThrough,
+    editMidiNotes: materializeMidiNoteEdit,
     removeShortMidiOverlaps: materializeShortMidiOverlaps,
     createDrumPreviewBranches: materializeDrumPreviewBranches,
     copyMidiArticulations: materializeCopyMidiArticulations,
@@ -223,8 +225,6 @@ const materializerByActionType: { readonly [Type in RuntimeActionType]: ActionMa
     assignToVca: passThrough,
     removeFromVca: passThrough,
     setVcaGain: passThrough,
-    setMidiOutput: passThrough,
-    clearMidiOutput: passThrough,
     addNotes: passThrough,
     addChordEvent: passThrough,
     removeChordEvent: passThrough,
@@ -250,7 +250,6 @@ const materializerByActionType: { readonly [Type in RuntimeActionType]: ActionMa
     triggerScene: passThrough,
     nextSetlistItem: passThrough,
     previousSetlistItem: passThrough,
-    createAdjustmentLayer: passThrough,
     addAdjustmentRegion: materializeAdjustmentRegion,
     quantizeTransients: passThrough,
     toggleNodeView: passThrough,

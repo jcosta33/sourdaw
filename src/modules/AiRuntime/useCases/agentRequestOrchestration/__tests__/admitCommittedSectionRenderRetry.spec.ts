@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -229,6 +230,7 @@ function bindFinalizedSettled(input: ReturnType<typeof createFixture>) {
 
 describe('admitCommittedSectionRenderRetry', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         clearHandlerRegistry();
         registerHandlerMap(getAudioRenderingHandlers());

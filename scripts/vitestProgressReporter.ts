@@ -21,14 +21,18 @@ function recordVitestModuleFailure(moduleId: string): void {
 // oxlint-disable-next-line import/no-default-export
 export default class VitestProgressReporter implements Reporter {
     private capturedFailure = false;
+    private readonly inFlightModules = new Set<string>();
 
     onTestRunStart(): void {
         this.capturedFailure = false;
+        this.inFlightModules.clear();
         recordVitestProgress('runner-start');
     }
 
     onTestModuleQueued(module: TestModule): void {
         recordVitestProgress('module-queued', module.moduleId);
+        this.inFlightModules.add(module.moduleId);
+        this.recordInFlightModules();
     }
 
     onTestModuleCollected(module: TestModule): void {
@@ -36,11 +40,23 @@ export default class VitestProgressReporter implements Reporter {
     }
 
     onTestModuleEnd(module: TestModule): void {
+        this.inFlightModules.delete(module.moduleId);
+        this.recordInFlightModules();
+        recordVitestProgress('module-ended', module.moduleId);
         if (this.capturedFailure || module.state() !== 'failed') {
             return;
         }
         this.capturedFailure = true;
         recordVitestModuleFailure(module.moduleId);
+    }
+
+    onTestRunEnd(): void {
+        recordVitestProgress('run-end', `remaining=${this.inFlightModules.size}`);
+    }
+
+    /** Queued and not yet ended: the files a stalled run may be stuck in. */
+    private recordInFlightModules(): void {
+        recordVitestProgress('modules-in-flight', '', undefined, undefined, [...this.inFlightModules]);
     }
 
     onTestCaseResult(test: TestCase): void {

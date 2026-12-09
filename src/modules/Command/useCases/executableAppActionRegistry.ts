@@ -13,6 +13,8 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { getMarkerColorNames } from '#/utils/markerColorPalette';
 import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#/utils/midiNoteBatchLimits';
 
+import { editMidiNotesCommand } from '../models/EditMidiNotesCommand';
+
 import {
     type ExecutableAppActionDescriptor,
     type ExecutableAppActionMutationIdentityRule,
@@ -28,6 +30,11 @@ import {
     trackDisplayMutationIdempotenceByType,
     trackDisplayMutationIdentityRulesByType,
 } from './executableDescriptors/trackDisplayDescriptors';
+import {
+    trackStateDescriptors,
+    trackStateMutationIdempotenceByType,
+    trackStateMutationIdentityRulesByType,
+} from './executableDescriptors/trackStateDescriptors';
 
 export type {
     ExecutableAppActionDerivedMutationIdentityArgument,
@@ -1047,6 +1054,7 @@ export const executableAppActionDescriptors = [
             required: ['clipId', 'notes'],
         },
     },
+    editMidiNotesCommand,
     {
         actionType: 'quantizeNotes',
         risk: 'destructive-reversible',
@@ -1202,7 +1210,7 @@ export const executableAppActionDescriptors = [
                 grooveId: {
                     type: 'string',
                     description:
-                        "Groove template ID read from project.discover domain 'groove', or the ID an earlier extractGroove in this batch creates (groove-<clipId>-v1)",
+                        "Groove template ID read from project.discover domain 'groove', or the ID an earlier extractGroove in this batch creates (a clip's first extraction is groove-<clipId>-v1; a re-extraction takes the next free groove-<clipId>-vN)",
                 },
                 amount: {
                     type: 'number',
@@ -1504,7 +1512,19 @@ export const executableAppActionDescriptors = [
         risk: 'bounded-reversible',
         description: `Set track volume in decibels. Exactly one of gainDb, deltaDb, or gain. ${describeLevelLawDb(TRACK_FADER_LAW)}.`,
         intentPhrases: ['gain', 'volume', 'louder', 'quieter', 'raise', 'lower', 'turn up', 'turn down'],
-        levelIntentPhrases: ['put', 'bring up', 'bring down'],
+        levelIntentPhrases: [
+            'put',
+            'bring up',
+            'bring down',
+            'bump up',
+            'bump down',
+            'take up',
+            'take down',
+            'pull up',
+            'pull down',
+            'nudge up',
+            'nudge down',
+        ],
         referencedLevelIntentPhrases: ['set {reference} to', '{reference} up', '{reference} down'],
         targetRules: trackTargetRules,
         valueRules: [
@@ -3021,6 +3041,7 @@ export const executableAppActionDescriptors = [
         },
     },
     ...trackDisplayDescriptors,
+    ...trackStateDescriptors,
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
 type Simplify<Value> = { [Key in keyof Value]: Value[Key] };
@@ -3041,19 +3062,21 @@ type InferJsonSchemaObject<Schema extends { properties: Record<string, unknown> 
     }
 >;
 
-type InferJsonSchema<Schema> = Schema extends { enum: readonly (infer Value)[] }
-    ? Value
-    : Schema extends { type: 'string' }
-      ? string
-      : Schema extends { type: 'number' | 'integer' }
-        ? number
-        : Schema extends { type: 'boolean' }
-          ? boolean
-          : Schema extends { type: 'array'; items: infer Item }
-            ? InferJsonSchema<Item>[]
-            : Schema extends { type: 'object'; properties: infer Properties extends Record<string, unknown> }
-              ? InferJsonSchemaObject<Schema & { properties: Properties }>
-              : never;
+type InferJsonSchema<Schema> = Schema extends { anyOf: readonly (infer Alternative)[] }
+    ? InferJsonSchema<Alternative>
+    : Schema extends { enum: readonly (infer Value)[] }
+      ? Value
+      : Schema extends { type: 'string' }
+        ? string
+        : Schema extends { type: 'number' | 'integer' }
+          ? number
+          : Schema extends { type: 'boolean' }
+            ? boolean
+            : Schema extends { type: 'array'; items: infer Item }
+              ? InferJsonSchema<Item>[]
+              : Schema extends { type: 'object'; properties: infer Properties extends Record<string, unknown> }
+                ? InferJsonSchemaObject<Schema & { properties: Properties }>
+                : never;
 
 type DescriptorAction<Descriptor> = Descriptor extends {
     actionType: infer ActionType extends AppActionType;
@@ -3262,6 +3285,7 @@ export const executableAppActionMutationIdentityRulesByType = {
     setClipStretchRatio: CLIP_MUTATION_IDENTITY,
     fitClipToBeats: CLIP_MUTATION_IDENTITY,
     addNotes: ADD_NOTES_MUTATION_IDENTITY,
+    editMidiNotes: ADD_NOTES_MUTATION_IDENTITY,
     quantizeNotes: CLIP_MUTATION_IDENTITY,
     removeShortMidiOverlaps: CLIP_MUTATION_IDENTITY,
     arpeggiate: CLIP_MUTATION_IDENTITY,
@@ -3348,6 +3372,7 @@ export const executableAppActionMutationIdentityRulesByType = {
     removeYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
     reorderYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
     ...trackDisplayMutationIdentityRulesByType,
+    ...trackStateMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
 
 export const executableAppActionMutationIdempotenceByType = {
@@ -3385,6 +3410,7 @@ export const executableAppActionMutationIdempotenceByType = {
     setClipStretchRatio: true,
     fitClipToBeats: false,
     addNotes: false,
+    editMidiNotes: false,
     quantizeNotes: false,
     removeShortMidiOverlaps: false,
     arpeggiate: false,
@@ -3469,6 +3495,7 @@ export const executableAppActionMutationIdempotenceByType = {
     removeYeastProcessor: false,
     reorderYeastProcessor: false,
     ...trackDisplayMutationIdempotenceByType,
+    ...trackStateMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;
 
 export const executableAppActionDescriptorByType: ReadonlyMap<string, (typeof executableAppActionDescriptors)[number]> =

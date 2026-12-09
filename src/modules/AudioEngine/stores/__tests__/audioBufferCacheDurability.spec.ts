@@ -159,11 +159,13 @@ beforeEach(async () => {
     ]);
     ({ garbageCollectCachedAudioBuffersBySize } =
         await import('../../useCases/garbageCollectCachedAudioBuffersBySize'));
+    const references = await import('../liveAudioBufferReferences');
     setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
+    references.setLiveAudioBufferReferenceReader(() => []);
+    references.setHistoryAudioBufferReferenceReader(() => []);
 });
 
 afterEach(() => {
-    setDurableAudioBufferOwnershipProvider(null);
     clearRuntimeAudioBufferCache();
     vi.unstubAllGlobals();
 });
@@ -227,6 +229,48 @@ describe('audio buffer save durability', () => {
         if (result.status === 'durable') {
             result.release();
         }
+    });
+
+    it('keeps shared PCM protected when an older overlapping save releases its receipt', async () => {
+        const controls = installFakeAudioIndexedDb({ existingStores: CURRENT_STORES });
+        const sharedId = 'shared-save-buffer';
+        const firstOnlyId = 'first-save-buffer';
+        const secondOnlyId = 'second-save-buffer';
+        const sharedSamples = [0.125, -0.5, 0.75];
+        seedOrdinaryBuffer(controls, sharedId, sharedSamples);
+        seedOrdinaryBuffer(controls, firstOnlyId, [-0.25]);
+        const firstReceipt = await expectDurableReceipt([sharedId, firstOnlyId]);
+        expect(firstReceipt.isCurrent()).toBe(true);
+
+        controls.pauseWriteSettlements();
+        audioBufferCache.set(secondOnlyId, makeBuffer([0.5, -0.125]));
+        const secondSave = expectDurableReceipt([sharedId, secondOnlyId]);
+        await waitForPendingWrite(controls);
+        expect(controls.committed.has(secondOnlyId)).toBe(false);
+        expect(firstReceipt.isCurrent()).toBe(true);
+        controls.releaseNextWriteSettlement();
+        const secondReceipt = await secondSave;
+        expect(firstReceipt.isCurrent()).toBe(false);
+        expect(secondReceipt.isCurrent()).toBe(true);
+
+        firstReceipt.release();
+        const collect = () =>
+            settlePromiseWithWrites(garbageCollectCachedAudioBuffersBySize({ maxSizeBytes: 0 }), controls);
+        await expect(collect()).resolves.toBe(1);
+        expect(controls.committed.has(firstOnlyId)).toBe(false);
+        expect(controls.committedMeta.has(firstOnlyId)).toBe(false);
+        expect(controls.committed.get(sharedId)).toEqual(makeStoredBuffer(sharedSamples));
+        expect(controls.committedMeta.get(sharedId)).toEqual({
+            ...makeMetadata(sharedSamples),
+            persistenceRevision: `${sharedId}-persistence`,
+        });
+        expect(Array.from(controls.committed.get(secondOnlyId)?.channelData[0] ?? [])).toEqual([0.5, -0.125]);
+        expect(secondReceipt.isCurrent()).toBe(true);
+
+        secondReceipt.release();
+        await expect(collect()).resolves.toBe(2);
+        expect(controls.committed.size).toBe(0);
+        expect(controls.committedMeta.size).toBe(0);
     });
 
     it('protects a required finalized recovery while an admitted ordinary write is still settling', async () => {

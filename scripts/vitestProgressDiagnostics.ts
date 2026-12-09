@@ -13,21 +13,27 @@ type ProgressEvent =
     | 'worker-setup'
     | 'module-collected'
     | 'case-ready'
+    | 'modules-in-flight'
+    | 'module-ended'
+    | 'run-end'
     | 'scan'
     | 'module-failure';
+
+const MAX_IN_FLIGHT_MODULES = 16;
 
 /** Latest event per stage; slots are independent and do not form a correlated timeline. */
 export function recordVitestProgress(
     event: ProgressEvent,
     detail = '',
     observation?: { monotonicNs: string; processGroup: ProcessGroupSnapshot },
-    caseStatus?: { state: string; mode: string }
+    caseStatus?: { state: string; mode: string },
+    modules?: readonly string[]
 ): void {
     const directory = process.env[VITEST_PROGRESS_ENV];
     if (!directory) {
         return;
     }
-    recordVitestProgressAt(directory, event, detail, observation, caseStatus);
+    recordVitestProgressAt(directory, event, detail, observation, caseStatus, modules);
 }
 
 export function recordVitestProgressAt(
@@ -35,21 +41,25 @@ export function recordVitestProgressAt(
     event: ProgressEvent,
     detail = '',
     observation?: { monotonicNs: string; processGroup: ProcessGroupSnapshot },
-    caseStatus?: { state: string; mode: string }
+    caseStatus?: { state: string; mode: string },
+    modules?: readonly string[]
 ): void {
     const temporary = join(directory, `.${event}-${process.pid % 16}.tmp`);
     let owned = false;
     try {
         const record: {
             event: ProgressEvent;
+            recordedAt: string;
             monotonicNs: string;
             pid: number;
             parentPid: number;
             detail: string;
             observation?: { monotonicNs: string; processGroup: ProcessGroupSnapshot };
             caseStatus?: { state: string; mode: string };
+            modules?: string[];
         } = {
             event,
+            recordedAt: new Date().toISOString(),
             monotonicNs: process.hrtime.bigint().toString(),
             pid: process.pid,
             parentPid: process.ppid,
@@ -60,6 +70,9 @@ export function recordVitestProgressAt(
         }
         if (caseStatus !== undefined) {
             record.caseStatus = caseStatus;
+        }
+        if (modules !== undefined) {
+            record.modules = modules.slice(0, MAX_IN_FLIGHT_MODULES).map((module) => module.slice(0, 512));
         }
         writeFileSync(temporary, JSON.stringify(record), { mode: 0o600, flag: 'wx' });
         owned = true;

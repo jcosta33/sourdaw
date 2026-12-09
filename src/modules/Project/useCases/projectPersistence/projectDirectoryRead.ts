@@ -2,6 +2,7 @@ import { getAudioContext } from '#/modules/AudioEngine/useCases';
 import { prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases';
 import { bytesToBase64 } from '#/utils/base64';
 
+import { type ProjectPcmDurabilitySource } from '../../repositories/project/prepareRegularProjectPcm';
 import { projectDirectory } from '../../repositories/project/projectDirectory';
 import {
     projectDirectoryBinding,
@@ -114,12 +115,13 @@ export type PreparedProjectDirectoryRead = {
     projectName: string;
     createdAt: number;
     decodedAudioBuffers: Record<string, AudioBuffer>;
+    decodedDurabilitySources?: Record<string, ProjectPcmDurabilitySource>;
     frozenAudioBuffers: Record<
         string,
         { sampleRate: number; numberOfChannels: number; channelData: string[]; freezeProjectId: number }
     >;
     media: ReadonlyMap<string, Uint8Array>;
-    commitDocument: (shouldContinue: () => boolean) => Promise<boolean>;
+    commitDocument: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['commit'];
 };
 
 /** Validate the entire generation and prepare playable buffers before changing the open project. */
@@ -128,7 +130,12 @@ export async function prepareProjectDirectoryRead(
     shouldContinue: () => boolean
 ): Promise<PreparedProjectDirectoryRead> {
     const directory = await openProjectDirectory(binding.root, binding.projectId, false);
-    const content = await projectDirectory.read(directory, binding.projectId);
+    const content = await projectDirectory.readForReopen(
+        directory,
+        binding.projectId,
+        shouldContinue,
+        (channels, length, sampleRate) => getAudioContext().createBuffer(channels, length, sampleRate)
+    );
     if (!shouldContinue()) {
         throw new Error('Project directory read was superseded');
     }
@@ -145,37 +152,24 @@ export async function prepareProjectDirectoryRead(
         throw new Error('Project directory media references differ from its document');
     }
     const expectedPcm = new Set(collectProjectAllBufferIds(data));
-    if (expectedPcm.size !== content.pcm.size || [...expectedPcm].some((id) => !content.pcm.has(id))) {
+    if (
+        expectedPcm.size !== content.pcm.decoded.size + content.pcm.frozen.size ||
+        [...expectedPcm].some((id) => !content.pcm.decoded.has(id) && !content.pcm.frozen.has(id))
+    ) {
         throw new Error('Project directory PCM references differ from its document');
     }
-    const audioContext = getAudioContext();
-    const decodedAudioBuffers: Record<string, AudioBuffer> = {};
     const frozenAudioBuffers: PreparedProjectDirectoryRead['frozenAudioBuffers'] = {};
-    for (const [bufferId, entry] of content.pcm) {
-        if (!shouldContinue()) {
-            throw new Error('Project directory PCM read was superseded');
-        }
-        const firstChannel = entry.channels[0];
-        const length = firstChannel ? firstChannel.byteLength / Float32Array.BYTES_PER_ELEMENT : 0;
+    for (const [bufferId, entry] of content.pcm.frozen) {
+        const length = (entry.channels[0]?.byteLength ?? 0) / Float32Array.BYTES_PER_ELEMENT;
         if (!length || !Number.isSafeInteger(length)) {
             throw new Error(`Project directory PCM has no samples: ${bufferId}`);
         }
-        if (entry.freezeProjectId !== undefined) {
-            frozenAudioBuffers[bufferId] = {
-                sampleRate: entry.sampleRate,
-                numberOfChannels: entry.channels.length,
-                channelData: entry.channels.map(bytesToBase64),
-                freezeProjectId: entry.freezeProjectId,
-            };
-            continue;
-        }
-        const buffer = audioContext.createBuffer(entry.channels.length, length, entry.sampleRate);
-        for (const [channel, bytes] of entry.channels.entries()) {
-            const samples = new Float32Array(length);
-            samples.set(new Float32Array(bytes.buffer, bytes.byteOffset, length));
-            buffer.copyToChannel(samples, channel);
-        }
-        decodedAudioBuffers[bufferId] = buffer;
+        frozenAudioBuffers[bufferId] = {
+            sampleRate: entry.sampleRate,
+            numberOfChannels: entry.channels.length,
+            channelData: entry.channels.map(bytesToBase64),
+            freezeProjectId: entry.freezeProjectId,
+        };
     }
     const preparedDocument = await prepareExternalProjectDocument(content.document, binding.projectId);
     if (!shouldContinue()) {
@@ -197,7 +191,8 @@ export async function prepareProjectDirectoryRead(
         projectId: binding.projectId,
         projectName: data.meta.name,
         createdAt: data.meta.createdAt,
-        decodedAudioBuffers,
+        decodedAudioBuffers: Object.fromEntries(content.pcm.decoded),
+        decodedDurabilitySources: Object.fromEntries(content.pcm.durabilitySources),
         frozenAudioBuffers,
         media: content.media,
         commitDocument: preparedDocument.commit,

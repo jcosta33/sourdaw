@@ -46,9 +46,8 @@ function make_live_session(trackId: string, tempFile: string): RecordingSession 
         captureSampleRate: 48_000,
         status: 'recording',
         onTerminal: null,
-        decodePending: false,
         stopFlushTimer: null,
-        producerStopAcknowledged: false,
+        producerStopFrameCount: null,
         tempFile,
     };
 }
@@ -67,11 +66,12 @@ describe('sweepAbandonedRecordingTempFilesOnce', () => {
     type SessionModule = typeof import('../recordingSession');
     let sweep: SweepModule['sweepAbandonedRecordingTempFilesOnce'];
     let activeSessions: SessionModule['activeSessions'];
+    let recordingTempFilesBeingRead: SessionModule['recordingTempFilesBeingRead'];
 
     beforeEach(async () => {
         vi.resetModules();
         ({ sweepAbandonedRecordingTempFilesOnce: sweep } = await import('../sweepAbandonedRecordingTempFiles'));
-        ({ activeSessions } = await import('../recordingSession'));
+        ({ activeSessions, recordingTempFilesBeingRead } = await import('../recordingSession'));
     });
 
     it('removes a leftover temp file from an abandoned session', async () => {
@@ -117,6 +117,19 @@ describe('sweepAbandonedRecordingTempFilesOnce', () => {
         expect(root.files.has('rec-tmp-live-take.pcm')).toBe(true);
     });
 
+    it('spares a retired take still held by its pending read', async () => {
+        const root = new FakeRecordingRoot();
+        const held = 'rec-tmp-retired-pending-read.pcm';
+        root.files.set(held, { kind: 'file' });
+        root.files.set('rec-tmp-crashed-take.pcm', { kind: 'file' });
+        install_recording_storage(root);
+        recordingTempFilesBeingRead.add(held);
+
+        sweep();
+        await vi.waitFor(() => expect(root.removed).toEqual(['rec-tmp-crashed-take.pcm']));
+        expect(root.files.has(held)).toBe(true);
+    });
+
     // The sweep awaits the directory between entries, so a session starting on
     // the same first-use tick registers while the enumeration is still
     // walking. Its file is on disk before the sweep begins but held by no
@@ -136,6 +149,24 @@ describe('sweepAbandonedRecordingTempFilesOnce', () => {
         sweep();
         await vi.waitFor(() => expect(root.removed).toEqual(['rec-tmp-crashed-take.pcm']));
         expect(root.files.has('rec-tmp-late-session.pcm')).toBe(true);
+    });
+
+    it('spares a live Loop Station backing without registering an arrangement session', async () => {
+        const { liveLoopRecordingTempFiles } = await import('../loopRecordingTempFiles');
+        const root = new FakeRecordingRoot();
+        const name = 'rec-tmp-live-slot.pcm';
+        root.files.set(name, { kind: 'file' });
+        root.files.set('rec-tmp-crashed-take.pcm', { kind: 'file' });
+        install_recording_storage(root);
+        liveLoopRecordingTempFiles.add(name);
+        try {
+            sweep();
+            await vi.waitFor(() => expect(root.removed).toEqual(['rec-tmp-crashed-take.pcm']));
+            expect(root.files.has(name)).toBe(true);
+            expect(activeSessions.size).toBe(0);
+        } finally {
+            liveLoopRecordingTempFiles.delete(name);
+        }
     });
 
     it('finds nothing to do when OPFS is unavailable', async () => {

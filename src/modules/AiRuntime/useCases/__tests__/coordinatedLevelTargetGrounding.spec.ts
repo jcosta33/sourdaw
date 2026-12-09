@@ -394,6 +394,38 @@ describe('one level change stated for a coordinated list of named tracks', () =>
         ]);
     });
 
+    it('reads no list where the later member states its own percent level', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+            'set the volume to 75% on Vocals, Drums to 60%'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 }), gainAction(drums.id, { gain: 0.6 })]);
+    });
+
+    it.each(['set the volume to 75% on Vocals, Drums to 60%', 'set Vocals volume to 75%, Drums to 60%'])(
+        'refuses a Drums call carrying the figure "%s" gives Vocals',
+        (prompt) => {
+            const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.75 })], prompt);
+
+            expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 })]);
+            expect(result.rejections).toEqual([
+                { index: 1, name: 'setTrackGain', reason: 'Provider value gain does not match the user request' },
+            ]);
+        }
+    );
+
+    it.each([
+        'set the volume to 75% on Vocals, Drums 60%',
+        'set Vocals volume to 75%, Drums 60%',
+        'set the volume to 75% on Vocals, 60% on Drums',
+    ])('grounds no Drums call carrying the figure "%s" gives Vocals', (prompt) => {
+        const result = bridge([gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.75 })], prompt);
+
+        expect(result.actions).not.toContainEqual(gainAction(drums.id, { gain: 0.75 }));
+    });
+
     it('grounds the list through a compiled command list', () => {
         const prompt = 'turn the Drums and the Bass down 3 dB';
         const result = bridgeCompiledGainList(prompt, [drums, bass]);
@@ -2325,5 +2357,43 @@ describe('complete protection owners at every grounding boundary', () => {
                 providerProposal: null,
             })
         ).toMatchObject({ status: 'rejected', rejectionReason: expect.stringContaining('"Drums"') });
+    });
+});
+
+describe('a coordinated level list whose level noun precedes its first member (#5344)', () => {
+    it.each([
+        'lower the volume of the Drums by 3 dB',
+        'turn down the volume of the Drums by 3 dB',
+        'lower the level of the Drums by 3 dB',
+        'lower the gain of the Drums by 3 dB',
+        'lower the fader of the Drums by 3 dB',
+    ])('grounds the single-track head "%s"', (prompt) => {
+        const result = bridge([gainCall(drums.id, { deltaDb: -3 })], prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(drums.id, { deltaDb: -3 })]);
+    });
+
+    it.each([
+        'lower the volume of the Drums and the Bass by 3 dB',
+        'turn down the volume of the Drums and the Bass by 3 dB',
+        'lower the level of the Drums and the Bass by 3 dB',
+        'lower the gain of the Drums and the Bass by 3 dB',
+        'lower the fader of the Drums and the Bass by 3 dB',
+    ])('grounds the same head for the list "%s"', (prompt) => {
+        const result = bridge([gainCall(drums.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -3 })], prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(drums.id, { deltaDb: -3 }), gainAction(bass.id, { deltaDb: -3 })]);
+    });
+
+    it.each([
+        'lower the volume of the Drums and the Bass by 3 dB except the last one',
+        'lower the send of the Drums and the Bass by 3 dB',
+        'lower the volume of the Drums and the Bass by 3 dB, but not the latter',
+    ])('still refuses "%s"', (prompt) => {
+        const result = bridge([gainCall(drums.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -3 })], prompt);
+
+        expect(result.actions).toEqual([]);
     });
 });

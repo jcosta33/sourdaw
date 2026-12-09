@@ -12,7 +12,7 @@
 // cargo/pnpm/desktop build rebuilds what it deleted.
 //
 // Rules, with reasons:
-// - Only registered worktrees under `.agents/worktrees` are prunable; the primary
+// - Registered worktrees under `.agents/worktrees` and explicitly opened external lanes are prunable; the primary
 //   checkout is refused outright, because its artifacts serve every lane's workflow.
 // - A lane a process is using — its working directory inside the lane, or any open
 //   file under it (a build run from another directory holding lane files) — is
@@ -34,6 +34,7 @@ import { readFileSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { hasNestedWorktree, readCustomLaneId } from './customLanePath.ts';
 import {
     AUTHOR_LOCK_REASON,
     originMainBlob,
@@ -70,7 +71,8 @@ ignored path (.env credentials, editor state, review bundles) are never touched;
 the next cargo/pnpm/desktop build rebuilds what was deleted.
 
 Safety rules:
-- refuses the primary checkout; only registered worktrees under .agents/worktrees
+- accepts registered worktrees under .agents/worktrees and explicitly opened external lanes
+- refuses the primary checkout
 - refuses a lane a process is using, by working directory or any open file under
   it (artifacts may be mid-build), and the lane holding this process's working
   directory
@@ -175,6 +177,20 @@ function canonicalInside(lane: string, entry: string): boolean {
     return canonical && inside(lane, resolve(lane, trimmed));
 }
 
+function assertPruneRegistration(
+    primaryRoot: string,
+    target: string,
+    customLaneId: string | undefined,
+    port: Pick<LanePrunePort, 'worktrees'>
+): void {
+    if (
+        customLaneId !== undefined &&
+        (readCustomLaneId(primaryRoot, target) !== customLaneId || hasNestedWorktree(target, port.worktrees()))
+    ) {
+        fail('explicit lane registration or nesting changed during prune');
+    }
+}
+
 export function pruneTarget(target: string, port: LanePrunePort, staleDays?: number): string[] {
     const worktrees = port.worktrees();
     const root = worktrees[0];
@@ -189,7 +205,8 @@ export function pruneTarget(target: string, port: LanePrunePort, staleDays?: num
         fail('refusing to prune the primary checkout');
     }
     const agentRoot = join(root.path, '.agents', 'worktrees');
-    if (target === agentRoot || !inside(agentRoot, target)) {
+    const customLaneId = readCustomLaneId(root.path, target);
+    if (customLaneId === undefined && (target === agentRoot || !inside(agentRoot, target))) {
         fail(`${target} is not an agent worktree`);
     }
     if (lane.bare) {
@@ -197,6 +214,9 @@ export function pruneTarget(target: string, port: LanePrunePort, staleDays?: num
     }
     if (lane.prunable) {
         fail('worktree is prunable; it holds no directory to prune');
+    }
+    if (customLaneId !== undefined && hasNestedWorktree(target, worktrees)) {
+        fail('explicit lane contains a registered worktree');
     }
     if (inside(target, port.currentDirectory())) {
         fail('refusing to prune the active worktree');
@@ -216,6 +236,7 @@ export function pruneTarget(target: string, port: LanePrunePort, staleDays?: num
     }
     const entries = prunableEntries(port.ignored(target)).filter((entry) => canonicalInside(target, entry));
     for (const entry of entries) {
+        assertPruneRegistration(root.path, target, customLaneId, port);
         port.deleteEntry(target, entry);
     }
     port.log(entries.length === 0 ? `pruned ${target}: nothing to prune` : `pruned ${target}: ${entries.join(', ')}`);
@@ -241,10 +262,13 @@ export function pruneFleet(port: LanePrunePort, staleDays?: number): FleetPruneO
     const agentRoot = join(root.path, '.agents', 'worktrees');
     const outcome: FleetPruneOutcome = { pruned: [], refused: [] };
     for (const lane of worktrees) {
-        if (lane.path === root.path || lane.bare || lane.prunable || !inside(agentRoot, lane.path)) {
+        if (lane.path === root.path || lane.bare || lane.prunable) {
             continue;
         }
         try {
+            if (!inside(agentRoot, lane.path) && readCustomLaneId(root.path, lane.path) === undefined) {
+                continue;
+            }
             pruneTarget(lane.path, port, staleDays);
             outcome.pruned.push(lane.path);
         } catch (error) {

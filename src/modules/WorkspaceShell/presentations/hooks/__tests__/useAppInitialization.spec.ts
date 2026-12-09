@@ -12,6 +12,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
 import { syncKneadToEngine } from '#/modules/Knead/useCases';
+import { initWebMidi } from '#/modules/MIDI/useCases';
 import { finishProjectLoading, loadProject, reportProjectLoadFailure, saveProject } from '#/modules/Project/useCases';
 import { syncTransportMapsToNativeSession } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -417,19 +418,54 @@ describe('useAppInitialization — knead engine subscription teardown', () => {
         expect(unsubscribe).toHaveBeenCalledTimes(1);
     });
 
-    it('unsubscribes Auto input monitoring that lands after the hook has already unmounted', async () => {
-        const unsubscribe = vi.fn();
-        vi.mocked(syncAutoInputMonitoring).mockReturnValue(unsubscribe);
+    it('subscribes Auto input monitoring only after bootstrap opens the identity-transition gate', async () => {
+        // The Auto owner subscribes through the committed-project access port,
+        // which bootstrap fills in the same task that opens this gate; an
+        // earlier subscription reads the port before it is filled.
+        identityTransitionReady.hold();
 
-        const { unmount } = renderHook(() => useAppInitialization());
-        unmount();
+        renderHook(() => useAppInitialization());
 
         await waitFor(() => {
-            expect(syncAutoInputMonitoring).toHaveBeenCalledTimes(1);
+            expect(syncControlRoomMonitoring).toHaveBeenCalledOnce();
         });
+        expect(syncAutoInputMonitoring).not.toHaveBeenCalled();
+
+        identityTransitionReady.release();
+
         await waitFor(() => {
-            expect(unsubscribe).toHaveBeenCalledTimes(1);
+            expect(loadProject).toHaveBeenCalledOnce();
         });
+        expect(syncAutoInputMonitoring).toHaveBeenCalledOnce();
+        expect(vi.mocked(syncAutoInputMonitoring).mock.invocationCallOrder[0]).toBeLessThan(
+            vi.mocked(loadProject).mock.invocationCallOrder[0] ?? 0
+        );
+    });
+
+    it('never subscribes Auto input monitoring for a hook unmounted while the gate was held', async () => {
+        // A subscription made after cleanup has run is never released. The
+        // second, mounted hook awaits the same gate after the unmounted one,
+        // so its project load shows the unmounted hook's continuation has run.
+        identityTransitionReady.hold();
+
+        const unmounted = renderHook(() => useAppInitialization());
+        await waitFor(() => {
+            expect(syncControlRoomMonitoring).toHaveBeenCalledOnce();
+        });
+        unmounted.unmount();
+
+        renderHook(() => useAppInitialization());
+        await waitFor(() => {
+            expect(syncControlRoomMonitoring).toHaveBeenCalledTimes(2);
+        });
+
+        identityTransitionReady.release();
+
+        await waitFor(() => {
+            expect(loadProject).toHaveBeenCalled();
+        });
+        expect(loadProject).toHaveBeenCalledOnce();
+        expect(syncAutoInputMonitoring).toHaveBeenCalledOnce();
     });
 });
 
@@ -686,6 +722,24 @@ describe('useAppInitialization — Project loading boundary', () => {
         await waitFor(() => {
             expect(loadProject).toHaveBeenCalledTimes(1);
         });
+    });
+
+    it('starts live MIDI input while identity-transition configuration is still pending', async () => {
+        identityTransitionReady.hold();
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(initWebMidi).toHaveBeenCalledTimes(1);
+        });
+        expect(loadProject).not.toHaveBeenCalled();
+
+        identityTransitionReady.release();
+
+        await waitFor(() => {
+            expect(loadProject).toHaveBeenCalledTimes(1);
+        });
+        expect(initWebMidi).toHaveBeenCalledTimes(1);
     });
 
     it('toasts when identity-transition configuration fails closed', async () => {

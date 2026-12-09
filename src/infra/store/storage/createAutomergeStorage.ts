@@ -6,7 +6,15 @@ import {
     applyCanonicalStorageSlotMutation,
     type CanonicalStorageSlotMutation,
 } from './applyCanonicalStorageSlotMutation';
+import {
+    AutomergeStorageFlushError,
+    AutomergeStorageSnapshotTransactionBlockedError,
+    AutomergeStorageTransactionCommittedError,
+    AutomergeStorageTransactionValidationError,
+    AutomergeStorageWriteConflictError,
+} from './automergeStorageErrors';
 import { projectPendingFlush } from './projectPendingFlush';
+import { rebaseDurableFields } from './rebaseDurableFields';
 import { reconcileCrdtSlot, type CrdtEntityIdentityByField, type CrdtSlotPresence } from './reconcileCrdtSlot';
 import { type StorageAdapter, type StorageHydrateOptions } from './types';
 
@@ -456,47 +464,12 @@ type AutomergeStorageTransactionOutcome<Result> =
 type AutomergeStorageTransactionResult<Result> = AutomergeStorageTransactionControl &
     AutomergeStorageTransactionOutcome<Result>;
 
-class AutomergeStorageFlushError extends Error {
-    readonly committedDocumentCount: number;
-    readonly failure: unknown;
-
-    constructor(failure: unknown, committedDocumentCount: number) {
-        super(failure instanceof Error ? failure.message : 'Failed to flush an Automerge storage write', {
-            cause: failure,
-        });
-        this.name = 'AutomergeStorageFlushError';
-        this.committedDocumentCount = committedDocumentCount;
-        this.failure = failure;
-    }
-}
-
-export class AutomergeStorageTransactionCommittedError extends Error {
-    constructor(cause: unknown) {
-        super('Automerge storage transaction committed before a later document failed', { cause });
-        this.name = 'AutomergeStorageTransactionCommittedError';
-    }
-}
-
-export class AutomergeStorageTransactionValidationError extends Error {
-    constructor(message: string) {
-        super(message);
-        this.name = 'AutomergeStorageTransactionValidationError';
-    }
-}
-
-export class AutomergeStorageWriteConflictError extends AutomergeStorageTransactionValidationError {
-    constructor(message: string) {
-        super(message);
-        this.name = 'AutomergeStorageWriteConflictError';
-    }
-}
-
-export class AutomergeStorageSnapshotTransactionBlockedError extends AutomergeStorageWriteConflictError {
-    constructor(docId: AutomergeStorageDocId) {
-        super(`Automerge storage write to ${docId} is blocked by the active snapshot transaction`);
-        this.name = 'AutomergeStorageSnapshotTransactionBlockedError';
-    }
-}
+export {
+    AutomergeStorageSnapshotTransactionBlockedError,
+    AutomergeStorageTransactionCommittedError,
+    AutomergeStorageTransactionValidationError,
+    AutomergeStorageWriteConflictError,
+};
 
 let automergeStoragePort: AutomergeStoragePort | null = null;
 const pendingAutomergeStorageWrites = new Set<PendingAutomergeStorageWrite>();
@@ -1513,9 +1486,21 @@ export function countPendingAutomergeStorageWrites(): number {
 
 /** Pending writes from another owner can make projected stores newer than the committed document. */
 export function hasForeignPendingAutomergeStorageWrites(docId: AutomergeStorageDocId): boolean {
-    const currentOwner = getCurrentAutomergeStorageMutationOwner();
+    return hasForeignPendingWritesForOwner(docId, getCurrentAutomergeStorageMutationOwner());
+}
+
+/** Pending writes on `docId` belonging to an owner other than the captured transaction `owner`. */
+export function hasForeignPendingWritesForOwner(docId: AutomergeStorageDocId, owner?: object): boolean {
     return [...pendingAutomergeStorageWrites].some(
-        (pending) => pending.docId === docId && pending.commitOwner !== currentOwner
+        (pending) => pending.docId === docId && pending.commitOwner !== owner
+    );
+}
+
+/** Pending writes staged by the active transaction make projected stores newer than the committed document. */
+export function hasOwnedPendingAutomergeStorageWrites(docId: AutomergeStorageDocId): boolean {
+    const owner = getCurrentAutomergeStorageMutationOwner();
+    return [...pendingAutomergeStorageWrites].some(
+        (pending) => pending.docId === docId && pending.commitOwner === owner
     );
 }
 
@@ -2005,16 +1990,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     /**
-     * A pending write's visible value rebased over fresh document authority,
-     * field by field, three ways against the base the write was derived from.
-     * Per durable field: a document value equal to the base means nobody else
-     * touched it, so the write's value stands (a nested edit included); else a
-     * field the write did not change takes the document; else both changed it,
-     * and a scalar keeps the write's value while a nested value takes the
-     * document, because merging rows needs the identity-aware `rebasePending` a
-     * store supplies (issue 5521). Runtime fields are not durable, so the
-     * document owns them. Without a trusted base nothing is known about the
-     * write's own edits and the document wins whole.
+     * A pending write's visible value rebased over fresh document authority:
+     * the durable fields follow `rebaseDurableFields`, and runtime fields are
+     * not durable, so the document owns them. Without a trusted base nothing
+     * is known about the write's own edits and the document wins whole.
      *
      * The rebase of the pending writes behind a refused write follows this
      * rule, and so does a toCrdt slot's hydrate whose flush `projectPendingFlush`
@@ -2034,16 +2013,16 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (trustedBaseValue === null) {
             return { ...pendingValue, ...authorityValue };
         }
-        const durableBase = new Map(Object.entries(toDurable(trustedBaseValue)));
-        const durableAuthority = new Map(Object.entries(toDurable(authorityValue)));
-        const keptFromWrite = Object.entries(toDurable(pendingValue)).filter(([field, pendingField]) => {
-            const baseField = durableBase.get(field);
-            if (!durableAuthority.has(field) || sameDurableValue(durableAuthority.get(field), baseField)) {
-                return true;
-            }
-            return isScalar(pendingField) && !sameDurableValue(pendingField, baseField);
-        });
-        return { ...pendingValue, ...authorityValue, ...Object.fromEntries(keptFromWrite) };
+        return {
+            ...pendingValue,
+            ...authorityValue,
+            ...rebaseDurableFields({
+                base: toDurable(trustedBaseValue),
+                pending: toDurable(pendingValue),
+                authority: toDurable(authorityValue),
+                sameValue: sameDurableValue,
+            }),
+        };
     };
 
     const keepLocalRuntimeState = (

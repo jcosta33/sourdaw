@@ -690,9 +690,9 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 name: 'a bypassed Web Audio-only built-in behind a native body',
                 devices: [
                     device({ id: 'glue-1', type: 'gluten' }),
-                    device({ id: 'eq-1', type: 'builtin-eq', bypassed: true }),
+                    device({ id: 'flanger-1', type: 'builtin-flanger', bypassed: true }),
                 ],
-                reason: 'track "Chained A" carries device "builtin-eq", which the native render has no body for',
+                reason: 'track "Chained A" carries device "builtin-flanger", which the native render has no body for',
             },
             {
                 name: 'an instrument the engine has a body for',
@@ -820,6 +820,27 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 engine: 'native/offline',
                 transport: stubTransport,
             });
+        });
+
+        it('selects the native renderer and retains rack order for an attached hosted effect and stock EQ', async () => {
+            const eq: Device = {
+                id: 'eq-1',
+                name: 'EQ',
+                type: 'builtin-eq',
+                bypassed: false,
+                parameterValues: { 'eq-high-gain': 12 },
+            };
+            const track = hostedTrack([hostedReverb, eq]);
+            const hostedRuntime = runtime();
+
+            expect(await select(track, hostedRuntime)).toEqual({
+                engine: 'native/offline',
+                transport: stubTransport,
+            });
+            expect(nativeOfflineDeviceEntries(track, hostedRuntime)).toEqual([
+                { deviceId: hostedReverb.id, deviceType: hostedReverb.type, externalInstanceId: 'instance-1' },
+                { deviceId: eq.id, deviceType: eq.type },
+            ]);
         });
 
         const degraded: { name: string; runtime: NativeOfflineHostedRuntime; keyed?: boolean; reason: string }[] = [

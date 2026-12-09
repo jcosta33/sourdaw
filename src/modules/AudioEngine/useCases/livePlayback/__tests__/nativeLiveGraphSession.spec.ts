@@ -22,6 +22,11 @@ import { trackStore, type Device, type Track } from '#/modules/Arrangement/store
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
+import {
+    rememberClapAuxReturnWitness,
+    resetClapAuxReturnWitnesses,
+    restoreClapAuxReturnFromProject,
+} from '#/modules/Routing/useCases';
 
 import {
     type AudioGraphBackend,
@@ -29,6 +34,9 @@ import {
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
 import { type EngineTransportMaps, type EngineTransportPosition } from '../../../models/EngineTransportPosition';
+import { startInputMonitoring as startInputMonitoringRepo } from '../../../repositories/audioRecorder/inputMonitoring';
+import { readSettledDefaultMonitorTrackIds } from '../../../repositories/audioRecorder/readSettledDefaultMonitorTrackIds';
+import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { getEngineTransportPosition } from '../../../repositories/engineTransport/getEngineTransportPosition';
 import { type SetEngineTransportMapsResult } from '../../../repositories/engineTransport/setEngineTransportMaps';
 import { withNativeTimelineMaterialTransport } from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
@@ -41,8 +49,16 @@ import {
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
+import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
+import { nativeClapAuxReturnStatusStore } from '../../../stores/nativeClapAuxReturnStatusStore';
+import { audioDeviceStore } from '../../audioDeviceSelection/helpers';
+import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';
+import { startInputMonitoring } from '../../audioRecorder/startInputMonitoring';
+import { stopTrackInputMonitoring } from '../../audioRecorder/stopTrackInputMonitoring';
+import { updateDeviceBypass } from '../../deviceControls/updateDeviceBypass';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
 import { masterGainState } from '../../engineAccess/masterGainState';
+import { clearParkedNativeClapAuxReturn } from '../clearParkedNativeClapAuxReturn';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { isDeviceCarriedByNativeSession } from '../isDeviceCarriedByNativeSession';
@@ -50,8 +66,10 @@ import { isDeviceHeldByNativeSession } from '../isDeviceHeldByNativeSession';
 import { nativeEnginePlayheadFeed } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { parkOrphanedNativeEngine } from '../parkOrphanedNativeEngine';
 import { type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
+import { retireNativeInputMonitoring } from '../retireNativeInputMonitoring';
 import {
     startNativeLiveGraphSession,
     type NativeLiveGraphSessionResult,
@@ -155,6 +173,13 @@ const mocks = vi.hoisted(() => ({
      */
     carriedClaims: [] as { ids: string[]; appliesBefore: number }[],
     notifyUser: vi.fn<(message: string, level: string) => void>(),
+    /**
+     * How many batches had been applied each time the session asked for the
+     * `plugins-attached` subscription. The subscription's own idempotence and
+     * payload law are proven where it lives; what this file owns is that a
+     * session asks before the batch whose refused attach the event answers.
+     */
+    attachmentWatchAppliesBefore: [] as number[],
 }));
 
 vi.mock('../../../repositories/nativeGraph/probeNativeGraphTransport', () => ({
@@ -162,6 +187,13 @@ vi.mock('../../../repositories/nativeGraph/probeNativeGraphTransport', () => ({
         mocks.onProbe();
         return Promise.resolve(mocks.availability as NativeGraphAvailability);
     },
+}));
+vi.mock('../../../repositories/audioRecorder/inputMonitoring', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../repositories/audioRecorder/inputMonitoring')>()),
+    startInputMonitoring: vi.fn(),
+}));
+vi.mock('../../../repositories/audioRecorder/readSettledDefaultMonitorTrackIds', () => ({
+    readSettledDefaultMonitorTrackIds: vi.fn(() => []),
 }));
 vi.mock('../../../repositories/engineTransport/getEngineTransportPosition', () => ({
     getEngineTransportPosition: vi.fn(),
@@ -276,6 +308,11 @@ vi.mock('../../../repositories/nativeGraph/createNativeLiveGraphBackend', async 
         },
     };
 });
+vi.mock('../watchNativePluginAttachments', () => ({
+    watchNativePluginAttachments: () => {
+        mocks.attachmentWatchAppliesBefore.push(mocks.applyGraphCommands.mock.calls.length);
+    },
+}));
 vi.mock('../../trackAudioControls/setNativeCarriedTracks', () => ({
     setNativeCarriedTracks: (trackIds: ReadonlySet<string>) => mocks.setNativeCarriedTracks(trackIds),
 }));
@@ -286,7 +323,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 // file observes is the native half it queues on the session chain. Doubled so
 // the real door can run without standing up a Web Audio graph.
 vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { updateDeviceParam: vi.fn(), updateDevicePatch: vi.fn() },
+    audioEngine: { updateDeviceParam: vi.fn(), updateDevicePatch: vi.fn(), updateDeviceBypass: vi.fn() },
 }));
 vi.mock('../projectLiveGraphTopology', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../projectLiveGraphTopology')>();
@@ -686,6 +723,7 @@ beforeEach(async () => {
     mocks.markExternalPluginEngineAttached.mockReset();
     mocks.openedBackends = [];
     mocks.wireCalls = [];
+    mocks.attachmentWatchAppliesBefore = [];
     mocks.carriedClaims = [];
     mocks.notifyUser.mockClear();
     mocks.setNativeCarriedTracks.mockReset();
@@ -730,6 +768,9 @@ beforeEach(async () => {
     // decide who drives a device parameter — a case inheriting the previous
     // one's would silence an IPC write for a strip this session never claimed.
     nativeLiveGraphSession.carriedStripIds = new Set();
+    nativeLiveGraphSession.downstreamStripIds = new Set();
+    nativeLiveGraphSession.inputMonitorTrackIds = [];
+    vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue([]);
     nativeLiveGraphSession.pending = Promise.resolve();
     nativeLiveGraphSession.livenessWatch = null;
     // The fader's position is module state too, and every batch below states
@@ -759,6 +800,9 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+    restoreClapAuxReturnFromProject(null);
+    resetClapAuxReturnWitnesses();
+    nativeClapAuxReturnStatusStore.set({ route: null, active: false, reason: null });
     disarmNativeLiveAutomationWriter();
     trackStore.set(null);
     disarmNativeLiveMidiWriter();
@@ -766,7 +810,203 @@ afterEach(() => {
     offlinePpqEndpointProjectorState.resolveTempoAtBeat = null;
 });
 
+function prepareClapAuxReturn(witness: boolean) {
+    attachReportedInstancesInStore();
+    mocks.programmeOverride = PLAYING_PROGRAMME;
+    const device = externalPluginDevice('i1');
+    trackStore.set({
+        tracks: [createTrack({ id: 'audio-1', devices: [device] }), createTrack({ id: 'return', kind: 'bus' })],
+        selectedTrackId: null,
+        ghostClips: [],
+    });
+    const route = {
+        sourceTrackId: 'audio-1',
+        deviceId: device.id,
+        busId: 'return',
+        direction: 'output',
+        pluginId: 'clap:com.example.reverb',
+        portId: 12,
+    } as const;
+    restoreClapAuxReturnFromProject(route);
+    if (witness) {
+        rememberClapAuxReturnWitness(route, { instanceId: 'i1', layoutWitness: '57', name: 'Return A' });
+    }
+    const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+    const parked = { ...rollingReading(0), playing: false, engineIncarnation };
+    mocks.applyGraphCommands
+        .mockResolvedValueOnce({
+            ...APPLIED,
+            attachedPlugins: [{ instanceId: 'i1' }],
+            engineIncarnation,
+            admittedBatch: 4,
+        })
+        .mockResolvedValueOnce({
+            ...APPLIED,
+            engineIncarnation,
+            admittedBatch: 5,
+            reports: [{ kind: 'track', id: 'audio-1', deviceIds: [device.id] }],
+        });
+    return { device, route, parked, engineIncarnation };
+}
+
 describe('startNativeLiveGraphSession', () => {
+    it.each([
+        { readiness: 'ready', reason: null },
+        { readiness: undefined, reason: 'The native return did not settle while stopped.' },
+        {
+            readiness: 'needs-latency-alignment',
+            reason: 'This return needs latency alignment at the instrument or receiving Bus.',
+        },
+        {
+            readiness: 'activation-invalidated',
+            reason: 'The CLAP instrument restarted or changed its output layout. Select an available output while stopped.',
+        },
+    ] as const)(
+        'settles a native auxiliary return after plugin rebinding and before Play with readiness $readiness',
+        async ({ readiness, reason }) => {
+            const { device, parked, engineIncarnation } = prepareClapAuxReturn(true);
+            mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
+            vi.mocked(getEngineTransportPosition)
+                .mockResolvedValueOnce({ ...parked, batchesApplied: 5 })
+                .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReadiness: readiness });
+
+            const result = await startHeldSession({
+                positionSeconds: 0,
+                transportMaps: FLAT_MAPS,
+                sampleRate: SAMPLE_RATE,
+            });
+
+            expect(result.outcome).toBe('started');
+            expect(topologyBatches()).toHaveLength(2);
+            const [first, rebound, connection, next] = appliedBatches();
+            expect(first?.replaceTopology).toBe(true);
+            expect(rebound?.replaceTopology).toBe(true);
+            expect(connection?.commands).toEqual([
+                {
+                    kind: 'connect-clap-aux-return',
+                    sourceTrackId: 'audio-1',
+                    busId: 'return',
+                    source: { deviceId: device.id, instanceId: 'i1', portId: 12, layoutWitness: '57' },
+                },
+            ]);
+            const disconnect = next?.commands.find((command) => command.kind === 'disconnect-clap-aux-return');
+            expect(disconnect).toEqual(reason ? { kind: 'disconnect-clap-aux-return' } : undefined);
+            expect(nativeClapAuxReturnStatusStore.value?.reason).toBe(reason);
+            expect(appliedBatches().at(-1)?.commands).toContainEqual({
+                kind: 'set-transport',
+                playing: true,
+                positionSeconds: 0,
+                locate: false,
+            });
+            expect(nativeClapAuxReturnStatusStore.value?.active).toBe(readiness === 'ready');
+        }
+    );
+
+    it('keeps a saved but unselected return disconnected while ordinary playback starts', async () => {
+        const { route } = prepareClapAuxReturn(false);
+
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(result.outcome).toBe('started');
+        expect(appliedBatches().flatMap((batch) => batch.commands.map((command) => command.kind))).not.toContain(
+            'connect-clap-aux-return'
+        );
+        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({
+            route,
+            active: false,
+            reason: 'Select the auxiliary output on the currently loaded CLAP instrument.',
+        });
+    });
+
+    it('does not send a return connection when rebound topology belongs to a different engine from the poll', async () => {
+        const { route, parked } = prepareClapAuxReturn(true);
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({
+            ...parked,
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:2',
+            batchesApplied: 5,
+        });
+
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(result.outcome).toBe('started');
+        expect(appliedBatches().flatMap((batch) => batch.commands.map((command) => command.kind))).not.toContain(
+            'connect-clap-aux-return'
+        );
+        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({
+            route,
+            active: false,
+            reason: 'The native graph did not settle while stopped.',
+        });
+    });
+
+    it('surfaces a refused return connection and still admits ordinary Play', async () => {
+        const { route, parked } = prepareClapAuxReturn(true);
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'The auxiliary return would create a routing cycle.',
+        });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({ ...parked, batchesApplied: 5 });
+
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(result.outcome).toBe('started');
+        expect(appliedBatches()[2]?.commands).toEqual([expect.objectContaining({ kind: 'connect-clap-aux-return' })]);
+        expect(appliedBatches().at(-1)?.commands).toContainEqual(
+            expect.objectContaining({ kind: 'set-transport', playing: true })
+        );
+        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({
+            route,
+            active: false,
+            reason: 'The auxiliary return would create a routing cycle.',
+        });
+    });
+
+    it('keeps an admitted return until a matching callback witnesses Stop, then clears it while parked', async () => {
+        const { route, parked, engineIncarnation } = prepareClapAuxReturn(true);
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
+        vi.mocked(getEngineTransportPosition)
+            .mockResolvedValueOnce({ ...parked, batchesApplied: 5 })
+            .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReadiness: 'ready' });
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(result.outcome).toBe('started');
+        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({ route, active: true });
+
+        mocks.applyGraphCommands.mockResolvedValueOnce(APPLIED);
+        await expect(stopNativeLiveGraphSession({ positionSeconds: 0 })).resolves.toEqual({
+            outcome: 'declined',
+            reason: 'The native transport stop was not witnessed',
+        });
+        const batchesBeforeClear = appliedBatches().length;
+        await clearParkedNativeClapAuxReturn();
+        expect(appliedBatches()).toHaveLength(batchesBeforeClear);
+        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({ route, active: true });
+
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({ ...parked, batchesApplied: 8 });
+        await expect(stopNativeLiveGraphSession({ positionSeconds: 0 })).resolves.toEqual({ outcome: 'stopped' });
+        await clearParkedNativeClapAuxReturn();
+
+        expect(appliedBatches().at(-1)?.commands).toEqual([{ kind: 'disconnect-clap-aux-return' }]);
+        expect(nativeClapAuxReturnStatusStore.value).toEqual({ route: null, active: false, reason: null });
+    });
+
     it('declines in a browser build without sending the engine anything', async () => {
         mocks.availability = {
             available: false,
@@ -880,6 +1120,20 @@ describe('startNativeLiveGraphSession', () => {
         });
 
         expect(mocks.markExternalPluginEngineAttached.mock.calls).toEqual([[{ instanceId: 'inst-rolled' }]]);
+    });
+
+    // A batch's refused attach can be resolved natively before the batch even
+    // answers, and that later attach is reported only on `plugins-attached`:
+    // a session that subscribed after its first batch would miss it.
+    it('asks for the plugins-attached subscription before its first topology batch', async () => {
+        await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(mocks.applyGraphCommands).toHaveBeenCalled();
+        expect(mocks.attachmentWatchAppliesBefore[0]).toBe(0);
     });
 
     it('corrects nothing when the start attached no instances', async () => {
@@ -1995,6 +2249,675 @@ describe('startNativeLiveGraphSession', () => {
         expect([...nativeLiveGraphSession.carriedStripIds]).toEqual([]);
     });
 
+    it.each([0, 0.5])(
+        'writes realized EQ on the routed bus, send return and Master with send level %s',
+        async (sendLevel) => {
+            const eqDevice = (id: string): Device => ({
+                id,
+                name: 'EQ',
+                type: 'builtin-eq',
+                bypassed: false,
+                parameterValues: {},
+            });
+            const routed = { trackId: 'routed', deviceId: 'routed-eq' };
+            const sendReturn = { trackId: 'return', deviceId: 'return-eq' };
+            const master = { trackId: 'master', deviceId: 'master-eq' };
+            const nativeTargets = [routed, sendReturn, master];
+            const bypassTargets = [sendReturn, master];
+            mocks.programmeOverride = PLAYING_PROGRAMME;
+            vi.mocked(audioEngine.updateDeviceParam).mockClear();
+            vi.mocked(audioEngine.updateDeviceBypass).mockClear();
+            trackStore.set({
+                tracks: [
+                    createTrack({ id: 'audio-1', outputId: routed.trackId }),
+                    createTrack({
+                        id: routed.trackId,
+                        kind: 'bus',
+                        outputId: master.trackId,
+                        sends: [{ busId: sendReturn.trackId, level: sendLevel, preFader: false }],
+                        devices: [eqDevice(routed.deviceId), eqDevice('omitted-eq')],
+                    }),
+                    createTrack({
+                        id: sendReturn.trackId,
+                        kind: 'bus',
+                        outputId: master.trackId,
+                        devices: [eqDevice(sendReturn.deviceId)],
+                    }),
+                    createTrack({ id: master.trackId, kind: 'master', devices: [eqDevice(master.deviceId)] }),
+                    createTrack({ id: 'idle', kind: 'bus', outputId: master.trackId, devices: [eqDevice('idle-eq')] }),
+                ],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            mocks.applyGraphCommands.mockResolvedValueOnce({
+                ...APPLIED,
+                reports: [
+                    { kind: 'track', id: 'audio-1', deviceIds: [] },
+                    { kind: 'bus', id: routed.trackId, deviceIds: [routed.deviceId] },
+                    { kind: 'bus', id: sendReturn.trackId, deviceIds: [sendReturn.deviceId] },
+                    { kind: 'track', id: master.trackId, deviceIds: [master.deviceId] },
+                    { kind: 'bus', id: 'idle', deviceIds: ['idle-eq'] },
+                ],
+            });
+
+            const result = await startHeldSession({
+                positionSeconds: 0,
+                transportMaps: FLAT_MAPS,
+                sampleRate: SAMPLE_RATE,
+            });
+            expect(result.outcome).toBe('started');
+            expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['audio-1']));
+            expect(isDeviceCarriedByNativeSession(master.trackId, master.deviceId)).toBe(false);
+            expect(topologyWireCommands()).toContainEqual({
+                kind: 'add-send',
+                trackId: routed.trackId,
+                busId: sendReturn.trackId,
+                tap: 'post-fader',
+                level: sendLevel,
+            });
+
+            for (const { trackId, deviceId } of [
+                ...nativeTargets,
+                { trackId: routed.trackId, deviceId: 'omitted-eq' },
+                { trackId: 'idle', deviceId: 'idle-eq' },
+            ]) {
+                updateDeviceParam(trackId, deviceId, 'eq-high-gain', -6);
+                expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(trackId, deviceId, 'eq-high-gain', -6);
+            }
+            for (const { trackId, deviceId } of bypassTargets) {
+                updateDeviceBypass(trackId, deviceId, true);
+                expect(audioEngine.updateDeviceBypass).toHaveBeenCalledWith(trackId, deviceId, true);
+            }
+            await nativeLiveGraphSession.pending;
+
+            const writes = mocks.applyGraphCommands.mock.calls
+                .flatMap(([input]) => (input.batch as NativeGraphWireBatch).commands)
+                .filter((command) => command.kind === 'set-device-parameters' || command.kind === 'set-device-bypass');
+            expect(writes).toEqual([
+                ...nativeTargets.map((target) => ({
+                    kind: 'set-device-parameters',
+                    ...target,
+                    values: { high_gain: -6 },
+                })),
+                ...bypassTargets.map((target) => ({ kind: 'set-device-bypass', ...target, bypassed: true })),
+            ]);
+
+            await stopNativeLiveGraphSession({ positionSeconds: 0 });
+            expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+            expect(isDeviceCarriedByNativeSession(master.trackId, master.deviceId, 'signal-path')).toBe(false);
+        }
+    );
+
+    it('leaves Web Audio ungated until this engine has rendered the admitted native input', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        const engine = { ...rollingReading(0), playing: false, engineIncarnation, inputMonitorReady: true };
+        const firstCallback = Promise.withResolvers<EngineTransportPosition>();
+        const requestedCallback = Promise.withResolvers<void>();
+        vi.mocked(getEngineTransportPosition)
+            .mockResolvedValueOnce({ ...engine, batchesApplied: 4 })
+            .mockImplementationOnce(() => {
+                requestedCallback.resolve();
+                return firstCallback.promise;
+            });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+
+        const started = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        await requestedCallback.promise;
+        expect(topologyWireCommands()).toContainEqual({
+            kind: 'set-track-input-monitoring',
+            trackId: 'mic',
+            enabled: true,
+        });
+        expect(topologyWireCommands()[0]).toEqual({ kind: 'set-monitor-shadow', shadowed: true });
+        expect(mocks.setNativeCarriedTracks).not.toHaveBeenCalled();
+
+        firstCallback.resolve({ ...engine, batchesApplied: 5 });
+        await expect(started).resolves.toMatchObject({ outcome: 'started' });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+        expect(appliedBatches().at(-1)?.commands).toEqual([
+            { kind: 'set-monitor-shadow', shadowed: false },
+            { kind: 'set-transport', playing: true, positionSeconds: 0, locate: false },
+        ]);
+
+        const retiredCallback = Promise.withResolvers<EngineTransportPosition>();
+        const queriedStop = Promise.withResolvers<void>();
+        vi.mocked(getEngineTransportPosition).mockImplementationOnce(() => {
+            queriedStop.resolve();
+            return retiredCallback.promise;
+        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+        const stopped = stopNativeLiveGraphSession({ positionSeconds: 1 });
+        await queriedStop.promise;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+        expect(appliedBatches().at(-1)?.commands).toEqual([
+            { kind: 'set-transport', playing: false, positionSeconds: 1 },
+            { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: false },
+        ]);
+        retiredCallback.resolve({ ...engine, batchesApplied: 8, inputMonitorReady: false });
+        await expect(stopped).resolves.toEqual({ outcome: 'stopped' });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+    });
+
+    it('releases the Web Audio gate when an input is retargeted during native playback', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        });
+
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+        const previousDevices = audioDeviceStore.value;
+        try {
+            mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+            setInputDevice('another-microphone');
+            await nativeLiveGraphSession.pending;
+            expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+            expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+        } finally {
+            audioDeviceStore.set(previousDevices);
+        }
+    });
+
+    it('releases only the retargeted carrier after monitoring was turned off', async () => {
+        const playback = PLAYING_PROGRAMME.playbacksByStripId.get('audio-1')?.[0];
+        if (!playback) {
+            throw new Error('the programme fixture must expose its audio playback');
+        }
+        mocks.programmeOverride = {
+            ...PLAYING_PROGRAMME,
+            playbacksByStripId: new Map([
+                ['mic', [{ ...playback, trackId: 'mic' }]],
+                ['other', [{ ...playback, trackId: 'other' }]],
+            ]),
+        };
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' }), createTrack({ id: 'other' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        const engine = {
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        };
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(engine);
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+
+        stopTrackInputMonitoring('mic');
+        await nativeLiveGraphSession.pending;
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        expect(appliedBatches().at(-1)?.commands).toEqual([
+            { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: false },
+        ]);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const requestedCallback = Promise.withResolvers<void>();
+        vi.mocked(getEngineTransportPosition).mockImplementationOnce(() => {
+            requestedCallback.resolve();
+            return callback.promise;
+        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+        retireNativeInputMonitoring('mic', 'retarget');
+        await vi.waitFor(() =>
+            expect(appliedBatches().at(-1)?.commands).toEqual([{ kind: 'release-track-input-carrier', trackId: 'mic' }])
+        );
+        await requestedCallback.promise;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+        callback.resolve(engine);
+        await nativeLiveGraphSession.pending;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['other']));
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+    });
+
+    it.each([false, true])('hands a default On grant back after Off (pending: %s)', async (offPending) => {
+        const playback = PLAYING_PROGRAMME.playbacksByStripId.get('audio-1')?.[0];
+        if (!playback) {
+            throw new Error('the programme fixture must expose its audio playback');
+        }
+        mocks.programmeOverride = {
+            ...PLAYING_PROGRAMME,
+            playbacksByStripId: new Map([
+                ['mic', [{ ...playback, trackId: 'mic' }]],
+                ['other', [{ ...playback, trackId: 'other' }]],
+            ]),
+        };
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' }), createTrack({ id: 'other' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        setInputMonitoringProjectAccess({
+            captureRootIdentity: () => 'root',
+            hasTrack: () => false,
+            readTrack: () => null,
+            subscribe: () => () => undefined,
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        const engine = {
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        };
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(engine);
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+        const batchCount = appliedBatches().length;
+        vi.mocked(startInputMonitoringRepo).mockResolvedValueOnce(true);
+        expect(await startInputMonitoring('mic', null)).toBe(true);
+        await nativeLiveGraphSession.pending;
+        expect(appliedBatches()).toHaveLength(batchCount);
+        const offReply = Promise.withResolvers<typeof APPLIED>();
+        const offRequested = Promise.withResolvers<void>();
+        if (offPending) {
+            mocks.applyGraphCommands.mockImplementationOnce(() => {
+                offRequested.resolve();
+                return offReply.promise;
+            });
+        }
+        stopTrackInputMonitoring('mic');
+        if (offPending) {
+            await offRequested.promise;
+        } else {
+            await nativeLiveGraphSession.pending;
+        }
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual(offPending ? ['mic'] : []);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+        vi.mocked(startInputMonitoringRepo).mockResolvedValueOnce(false);
+        expect(await startInputMonitoring('mic', null)).toBe(false);
+        const staleGrant = Promise.withResolvers<boolean>();
+        vi.mocked(startInputMonitoringRepo).mockReturnValueOnce(staleGrant.promise);
+        const stale = startInputMonitoring('mic', null);
+        stopTrackInputMonitoring('mic');
+        staleGrant.resolve(true);
+        expect(await stale).toBe(true);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const requested = Promise.withResolvers<void>();
+        vi.mocked(getEngineTransportPosition).mockImplementationOnce(() => {
+            requested.resolve();
+            return callback.promise;
+        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+        vi.mocked(startInputMonitoringRepo).mockResolvedValueOnce(true);
+        expect(await startInputMonitoring('mic', null)).toBe(true);
+        if (offPending) {
+            offReply.resolve(APPLIED);
+        }
+        await vi.waitFor(() =>
+            expect(appliedBatches().at(-1)?.commands).toEqual([{ kind: 'release-track-input-carrier', trackId: 'mic' }])
+        );
+        await requested.promise;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+        callback.resolve(engine);
+        await nativeLiveGraphSession.pending;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['other']));
+    });
+
+    it('keeps the Web input when readiness belongs to a different native engine', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            ...APPLIED,
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+            admittedBatch: 5,
+        });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:2',
+            batchesApplied: 5,
+            inputMonitorReady: true,
+        });
+
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(result.outcome).toBe('started');
+        expect(appliedBatches()[1]?.replaceTopology).toBe(true);
+        expect(appliedBatches()[1]?.commands).not.toContainEqual({
+            kind: 'set-track-input-monitoring',
+            trackId: 'mic',
+            enabled: true,
+        });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+    });
+
+    it('releases staged native input when the fallback topology is refused', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({
+                ...APPLIED,
+                engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+                admittedBatch: 5,
+            })
+            .mockResolvedValueOnce({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'fallback topology refused',
+            });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:2',
+            batchesApplied: 5,
+            inputMonitorReady: true,
+        });
+
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(result).toEqual({ outcome: 'declined', reason: 'fallback topology refused' });
+        expect(appliedBatches()).toHaveLength(3);
+        expect(appliedBatches()[0]?.commands).toContainEqual({
+            kind: 'set-track-input-monitoring',
+            trackId: 'mic',
+            enabled: true,
+        });
+        expect(appliedBatches()[1]?.replaceTopology).toBe(true);
+        expect(appliedBatches()[1]?.commands).not.toContainEqual({
+            kind: 'set-track-input-monitoring',
+            trackId: 'mic',
+            enabled: true,
+        });
+        expect(appliedBatches()[2]?.commands).toEqual([
+            { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: false },
+        ]);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([true]);
+    });
+
+    it('retains refused staged input cleanup until the orphan park succeeds', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const busy = { acceptance: 'rejected', application: 'not-applied', reason: 'busy' };
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({
+                ...APPLIED,
+                engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+                admittedBatch: 5,
+            })
+            .mockResolvedValueOnce({ ...busy, reason: 'fallback refused' })
+            .mockResolvedValueOnce(busy)
+            .mockResolvedValueOnce(busy)
+            .mockResolvedValueOnce(APPLIED);
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:2',
+            batchesApplied: 5,
+            inputMonitorReady: true,
+        });
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(result).toEqual({ outcome: 'declined', reason: 'fallback refused' });
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeLiveGraphSession.orphanedBackend).not.toBeNull();
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual(['mic']);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([false]);
+        expect(mocks.startLivenessWatch).toHaveBeenCalled();
+        await parkOrphanedNativeEngine();
+        expect(appliedBatches().at(-1)?.commands).toEqual([
+            { kind: 'set-transport', playing: false, positionSeconds: 0 },
+            { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: false },
+        ]);
+        expect(nativeLiveGraphSession.orphanedBackend).not.toBeNull();
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([false]);
+        await parkOrphanedNativeEngine();
+        expect(nativeLiveGraphSession.orphanedBackend).toBeNull();
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([true]);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+    });
+
+    it('releases a monitor introduced by the rebound topology when its NAM drain fails', async () => {
+        attachReportedInstancesInStore();
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const receipt = {
+            trackId: 'mic',
+            deviceId: 'd-nam',
+            engineId: '1',
+            targetGeneration: '42',
+            requestId: 'rebound',
+            contentHash: 'a'.repeat(64),
+        };
+        let projections = 0;
+        mocks.onTopologyProjection.mockImplementation(() => {
+            projections += 1;
+            if (projections === 1) {
+                mocks.topologyOverride = [{ ...CARRIED_STRIP, trackId: 'mic' }];
+            } else {
+                mocks.topologyOverride = [
+                    {
+                        ...CARRIED_STRIP,
+                        trackId: 'mic',
+                        devices: [
+                            {
+                                id: 'd-nam',
+                                name: 'Grinder',
+                                type: 'grinder',
+                                bypassed: false,
+                                parameterValues: {},
+                                grinderModel: {
+                                    requestId: 'rebound',
+                                    modelJson:
+                                        '{"architecture":"Linear","config":{"receptive_field":1,"bias":false},"weights":[0.5]}',
+                                },
+                            },
+                        ],
+                    },
+                    { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: true },
+                ];
+            }
+        });
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...APPLIED, attachedPlugins: [{ instanceId: 'i1' }] })
+            .mockResolvedValueOnce({ ...APPLIED, admittedBatch: 7, engineId: '1', grinderModels: [receipt] });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({
+            ...rollingReading(0),
+            running: false,
+            engineId: '1',
+        });
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(result).toEqual({ outcome: 'declined', reason: 'Native NAM engine changed or stopped during drain' });
+        expect(appliedBatches()[0]?.commands).not.toContainEqual({
+            kind: 'set-track-input-monitoring',
+            trackId: 'mic',
+            enabled: true,
+        });
+        expect(appliedBatches()[1]?.commands).toContainEqual({
+            kind: 'set-track-input-monitoring',
+            trackId: 'mic',
+            enabled: true,
+        });
+        expect(appliedBatches()[2]?.commands).toEqual([
+            { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: false },
+        ]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([true]);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+    });
+
+    it('retains staged input when a NAM drain fails after topology application', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const receipt = {
+            trackId: 'mic',
+            deviceId: 'd-nam',
+            engineId: '1',
+            targetGeneration: '42',
+            requestId: 'drain',
+            contentHash: 'a'.repeat(64),
+        };
+        mocks.topologyOverride = [
+            {
+                ...CARRIED_STRIP,
+                trackId: 'mic',
+                devices: [
+                    {
+                        id: 'd-nam',
+                        name: 'Grinder',
+                        type: 'grinder',
+                        bypassed: false,
+                        parameterValues: {},
+                        grinderModel: {
+                            requestId: 'drain',
+                            modelJson:
+                                '{"architecture":"Linear","config":{"receptive_field":1,"bias":false},"weights":[0.5]}',
+                        },
+                    },
+                ],
+            },
+            { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: true },
+        ];
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...APPLIED, admittedBatch: 7, engineId: '1', grinderModels: [receipt] })
+            .mockResolvedValueOnce({ acceptance: 'rejected', application: 'not-applied', reason: 'busy' });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({
+            ...rollingReading(0),
+            running: false,
+            engineId: '1',
+        });
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(result).toEqual({ outcome: 'declined', reason: 'Native NAM engine changed or stopped during drain' });
+        expect(appliedBatches()[1]?.commands).toEqual([
+            { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: false },
+        ]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeLiveGraphSession.orphanedBackend).not.toBeNull();
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual(['mic']);
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([false]);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+    });
+
+    it('declines a parked start when its native input release is refused', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        });
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 })
+            .mockResolvedValueOnce({ acceptance: 'rejected', application: 'not-applied', reason: 'roll refused' })
+            .mockResolvedValueOnce({ acceptance: 'rejected', application: 'not-applied', reason: 'busy' });
+        expect(
+            await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE })
+        ).toEqual({ outcome: 'declined', reason: 'roll refused' });
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeLiveGraphSession.orphanedBackend).not.toBeNull();
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual(['mic']);
+        expect(mocks.startPlayheadFeed).not.toHaveBeenCalled();
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([false]);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+    });
+
+    it('keeps revoking native capture after a busy reply to monitoring Off', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        });
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ acceptance: 'rejected', application: 'not-applied', reason: 'transport busy' })
+            .mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+        stopTrackInputMonitoring('mic');
+        await vi.waitFor(() => expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]));
+        const revocations = appliedBatches().filter((batch) =>
+            batch.commands.some((command) => command.kind === 'set-track-input-monitoring' && !command.enabled)
+        );
+        expect(revocations).toHaveLength(2);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+    });
+
     it('leaves an armed track on auto monitoring open, because auto is monitoring while it is armed', async () => {
         // `auto` is the default a track ships with, so a session reading only
         // `inputMonitoring === 'on'` would gate every armed track shut. The live
@@ -2300,7 +3223,13 @@ describe('startNativeLiveGraphSession', () => {
                     kind: 'midi',
                     devices: [
                         { id: 'ferm-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
-                        { id: 'filt-1', name: 'Filter', type: 'builtin-filter', bypassed: false, parameterValues: {} },
+                        {
+                            id: 'flanger-1',
+                            name: 'Flanger',
+                            type: 'builtin-flanger',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
                     ],
                     clips: [midiClip('clip-1', 'midi-1')],
                 }),
@@ -3166,6 +4095,105 @@ describe('the chain record a rolling mirror addresses', () => {
      * hand back — emptied, the still-sounding session loses every mirror edit
      * to "strip not built" and every held message to "no body".
      */
+    it('keeps the monitored carrier when a successor topology is refused after a refused stop', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        });
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        const owner = nativeLiveGraphSession.backend;
+        const routes = nativeLiveGraphSession.stripRoutes;
+        const chains = nativeLiveGraphSession.nativeChainByStripId;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+        mocks.applyGraphCommands.mockResolvedValue({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'busy',
+        });
+        await stopNativeLiveGraphSession({ positionSeconds: 1 });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue([]);
+        trackStore.set({ tracks: [createTrack({ id: 'other' })], selectedTrackId: null, ghostClips: [] });
+        mocks.topologyOverride = [{ ...CARRIED_STRIP, trackId: 'other' }];
+        const before = mocks.carriedClaims.length;
+        expect(
+            await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE })
+        ).toEqual({ outcome: 'declined', reason: 'busy' });
+        expect(mocks.carriedClaims).toHaveLength(before);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+        expect(nativeLiveGraphSession.backend).toBe(owner);
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual(['mic']);
+        expect(nativeLiveGraphSession.stripRoutes).toBe(routes);
+        expect(nativeLiveGraphSession.nativeChainByStripId).toEqual(chains);
+    });
+
+    it.each([
+        { monitor: 'audible' as const, expected: new Set(['other']) },
+        { monitor: 'shadowed' as const, expected: new Set<string>() },
+    ])('reconciles the monitored carrier after an applied $monitor successor', async ({ monitor, expected }) => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        });
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        const prior = nativeLiveGraphSession.backend;
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'busy',
+        });
+        await stopNativeLiveGraphSession({ positionSeconds: 1 });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue([]);
+        trackStore.set({ tracks: [createTrack({ id: 'other' })], selectedTrackId: null, ghostClips: [] });
+        mocks.topologyOverride = [{ ...CARRIED_STRIP, trackId: 'other' }];
+        const submitted = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<unknown>();
+        mocks.applyGraphCommands.mockImplementationOnce(() => {
+            submitted.resolve();
+            return reply.promise;
+        });
+        const starting = startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            monitor,
+        });
+        await submitted.promise;
+        try {
+            expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+            expect(nativeLiveGraphSession.backend).toBe(prior);
+        } finally {
+            reply.resolve(APPLIED);
+            await starting;
+        }
+        expect(await starting).toMatchObject({ outcome: 'started' });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(expected);
+        expect(nativeLiveGraphSession.backend).not.toBe(prior);
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([true, false]);
+    });
+
     it('survives a refused start that follows the park the engine refused', async () => {
         mocks.applyGraphCommands.mockResolvedValue({
             ...APPLIED,

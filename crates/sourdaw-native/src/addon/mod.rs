@@ -202,6 +202,7 @@ impl SourdawNative {
             Arc::clone(&singletons.app_state.engine_plugins),
         );
         crate::commands::midi_watcher::start(Arc::clone(&events));
+        crate::commands::dormant_reattach::start(Arc::downgrade(&singletons));
         crate::host::plugin_parameter_events::start(
             events,
             Arc::clone(&singletons.app_state.engine_plugins),
@@ -832,6 +833,14 @@ impl SourdawNative {
         )?))
     }
 
+    #[napi]
+    pub async fn read_clap_aux_outputs(&self, instance_id: String) -> Result<Value> {
+        json(reason(commands::plugins::read_clap_aux_outputs(
+            &instance_id,
+            &self.singletons.app_state,
+        ))?)
+    }
+
     /// Re-read the processing tail of each named instance; see
     /// `commands::plugins::read_plugin_tails`.
     #[napi]
@@ -1002,6 +1011,8 @@ impl SourdawNative {
     /// PCM; a refused batch is an error carrying the batch's refusal reasons.
     /// `render_id`, when given, is what `cancel_graph_offline` names to stop
     /// it; a cancelled render's error starts `offline-render-cancelled`.
+    /// `prints_compensation_head` set trims the master's compensation depth
+    /// from the head, so the PCM starts on the master's timeline frame zero.
     #[napi]
     pub async fn render_graph_offline(
         &self,
@@ -1009,6 +1020,7 @@ impl SourdawNative {
         frames: u32,
         sample_rate: f64,
         render_id: Option<String>,
+        prints_compensation_head: Option<bool>,
     ) -> Result<Buffer> {
         let windows = self.window_host();
         Ok(Buffer::from(reason(
@@ -1017,6 +1029,7 @@ impl SourdawNative {
                 frames,
                 sample_rate,
                 render_id,
+                prints_compensation_head,
                 windows.as_ref(),
                 &self.singletons.app_state,
             )

@@ -14,6 +14,7 @@ export const internalReplayOwnerValidationByActionType = {
     discardCreatedTrack: 'optional',
     discardDuplicatedClip: 'optional',
     discardDrawnClip: 'optional',
+    restoreDevice: 'optional',
     restoreClipMoves: 'optional',
     restoreClip: 'owner-only',
     restoreClipPlacement: 'required',
@@ -36,6 +37,7 @@ export const internalReplayOwnerValidationByActionType = {
     deleteGrooveTemplate: 'optional',
     restoreGrooveAssignment: 'optional',
     restoreTrackHeights: 'optional',
+    restoreTrackDisabled: 'optional',
 } as const satisfies Readonly<Record<string, InternalReplayOwnerValidation>>;
 
 export type InternalReplayActionType = keyof typeof internalReplayOwnerValidationByActionType;

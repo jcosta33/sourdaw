@@ -26,16 +26,21 @@ vi.mock('../../../repositories/webMidi/releaseAllActiveNotes', () => ({
 vi.mock('../../../repositories/webMidi/sendPanicToMidiOutputs', () => ({
     sendPanicToMidiOutputs: send_panic_to_midi_outputs,
 }));
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: track_store,
 }));
 // The use case reads `audioEngine` through `inject`; the barrel factory only
 // supplies the token the injected fake replaces.
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: {},
-    sendNativeLiveMidiControl: send_native_live_midi_control,
-    sendNativeLiveMidiNote: send_native_live_midi_note,
-}));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        audioEngine: {},
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        sendNativeLiveMidiControl: send_native_live_midi_control,
+        sendNativeLiveMidiNote: send_native_live_midi_note,
+    };
+});
 
 const { panicLiveNotes } = await import('../panicLiveNotes');
 
