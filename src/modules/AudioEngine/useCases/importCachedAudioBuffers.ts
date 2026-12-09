@@ -1,3 +1,4 @@
+import { persistFolderPcm } from '../repositories/folderPcmStorage';
 import { type ExportedAudioBuffer, audioBufferCache } from '../stores/audioBufferCache';
 
 type ImportCachedAudioBuffersInput = {
@@ -29,6 +30,7 @@ export function importCachedAudioBuffers({
             buffers,
             decodedBuffers,
             decodedDurabilitySources,
+            persistFolderPcm,
             cacheIds,
             signal,
             shouldContinue,
