@@ -4041,7 +4041,7 @@ function validateGroundedValue(
         case 'enum-if-present':
             return validateEnumValue(valueRule, assertedValue, actionScope);
         case 'pitch-class':
-            return validatePitchClassValue(valueRule, assertedValue, actionScope.chordNameText ?? actionScope.text);
+            return validatePitchClassValue(valueRule, assertedValue, actionScope.chordNameText ?? actionScope.masked);
         case 'chord-quality':
             return validateChordQualityValue(valueRule, assertedValue, actionScope.chordNameText ?? actionScope.masked);
         case 'text-after-keyword-if-present':

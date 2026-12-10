@@ -90,6 +90,35 @@ describe('chord names grounded in the request', () => {
         expect(result.rejections).not.toEqual([]);
     });
 
+    describe('a quoted name', () => {
+        const base = { beat: 8, root: 0, quality: 'minor' };
+
+        it('never grounds a root', () => {
+            const result = ground('addChordEvent', base, 'add a chord at beat 8, minor, on "Keys C"');
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.reason).join(' ')).toContain('root');
+        });
+
+        it('never grounds a quality', () => {
+            const result = ground(
+                'addChordEvent',
+                { beat: 8, root: 0, quality: 'major' },
+                'add a chord at beat 8, C, on "Major Keys"'
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.reason).join(' ')).toContain('quality');
+        });
+
+        it('still grounds a root stated outside the quotes', () => {
+            const result = ground('addChordEvent', base, 'add a chord at beat 8, C minor, on "Keys"');
+
+            expect(result.rejections.map((rejection) => rejection.reason)).toEqual([]);
+            expect(result.actions).toMatchObject([{ type: 'addChordEvent', payload: base }]);
+        });
+    });
+
     it.each([
         ['C# major', 'add a chord at beat 8, C# major', 1, 'major'],
         ['D flat minor', 'add a chord at beat 8, D flat minor', 1, 'minor'],
