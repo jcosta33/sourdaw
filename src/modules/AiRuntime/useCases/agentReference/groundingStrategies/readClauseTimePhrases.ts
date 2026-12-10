@@ -75,7 +75,7 @@ function maskNames(text: string, names: readonly string[]): string {
     const longestFirst = names.filter((name) => name.length > 0).toSorted((left, right) => right.length - left.length);
     return longestFirst.reduce((masked, name) => {
         const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, 'giu');
-        return masked.replace(pattern, (match) => PROJECT_REFERENCE_MASK_GLYPH.repeat(match.length));
+        return masked.replaceAll(pattern, (match) => PROJECT_REFERENCE_MASK_GLYPH.repeat(match.length));
     }, text);
 }
 
@@ -123,6 +123,10 @@ function readFigurePhrases(text: string, figures: readonly StatedQuantity[]): Cl
     return phrases;
 }
 
+function isReadByFigure(figures: readonly StatedQuantity[], index: number): boolean {
+    return figures.some((figure) => index >= figure.extent.start && index < figure.extent.end);
+}
+
 function isOrdinalSecond(text: string, word: RegExpExecArray): boolean {
     return ORDINAL_SECOND.test(word[0]) && ORDINAL_SECOND_OPENER.test(text.slice(0, word.index));
 }
@@ -132,10 +136,8 @@ function isOrdinalSecond(text: string, word: RegExpExecArray): boolean {
  * last two bars", "after the first bar") or a portion of the target ("the second half").
  */
 function statesUnresolvedTime(text: string, figures: readonly StatedQuantity[]): boolean {
-    const isRead = (index: number) =>
-        figures.some((figure) => index >= figure.extent.start && index < figure.extent.end);
     const unreadUnitWord = [...text.matchAll(TIME_UNIT_WORD)].some(
-        (word) => !isRead(word.index) && !isOrdinalSecond(text, word)
+        (word) => !isReadByFigure(figures, word.index) && !isOrdinalSecond(text, word)
     );
     return unreadUnitWord || PORTION_PHRASE.test(text);
 }
