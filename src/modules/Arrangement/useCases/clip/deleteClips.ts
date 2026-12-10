@@ -39,7 +39,11 @@ export async function deleteClips(clipIds: readonly string[]): Promise<boolean> 
     }
     if (result.status === 'ambiguous') {
         logger.error(new Error(`${label} has an uncertain committed outcome: ${result.reason}`));
+        notifyUser(`${label} may have committed: ${result.reason}`, 'warning');
         return false;
+    }
+    if (result.status === 'committed-with-warning') {
+        notifyUser(`${label} committed with a project warning: ${result.warning}`, 'warning');
     }
     return result.status !== 'no-op';
 }

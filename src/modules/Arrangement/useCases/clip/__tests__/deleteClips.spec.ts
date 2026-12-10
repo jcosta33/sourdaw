@@ -87,13 +87,32 @@ describe('deleteClips', () => {
         expect(mockNotifyUser).not.toHaveBeenCalled();
     });
 
-    it('logs an uncertain commit instead of claiming the deletion', async () => {
+    it('warns when the deletion committed but its history or save failed', async () => {
+        mockExecuteAppActionBatch.mockResolvedValue({
+            status: 'committed-with-warning',
+            warning: 'history port threw',
+            actions: [],
+        });
+
+        await expect(deleteClips(['c1', 'c2'])).resolves.toBe(true);
+
+        expect(mockNotifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Delete 2 clips committed with a project warning: history port threw',
+            'warning'
+        );
+    });
+
+    it('logs and warns about an uncertain commit instead of claiming the deletion', async () => {
         mockExecuteAppActionBatch.mockResolvedValue({ status: 'ambiguous', reason: 'receipt lost', actions: [] });
 
         await expect(deleteClips(['c1'])).resolves.toBe(false);
 
         expect(mockLogError).toHaveBeenCalledExactlyOnceWith(
             new Error('Delete 1 clip has an uncertain committed outcome: receipt lost')
+        );
+        expect(mockNotifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Delete 1 clip may have committed: receipt lost',
+            'warning'
         );
     });
 });

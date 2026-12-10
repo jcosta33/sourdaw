@@ -48,6 +48,10 @@ function batchMayHaveCopies(result: ClipDuplicateBatchResult, authority?: ClipDu
     }
     if (result.status === 'ambiguous') {
         logger.error(new Error(`Duplicate clips forward has an uncertain committed outcome: ${result.reason}`));
+        notifyUser(`Duplicate clips forward may have committed: ${result.reason}`, 'warning');
+    }
+    if (result.status === 'committed-with-warning') {
+        notifyUser(`Duplicate clips forward committed with a project warning: ${result.warning}`, 'warning');
     }
     return result.status !== 'no-op' && !(authority && !authority.shouldExecute());
 }
