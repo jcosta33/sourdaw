@@ -1,5 +1,6 @@
 export type SessionLauncherAppAction =
     | { type: 'toggleLoopRecord'; payload: { slotId: string; feedback?: number } }
+    | { type: 'changeLoopHistory'; payload: { slotId: string; direction: 'undo' | 'redo' } }
     | { type: 'triggerScene'; payload: { column: number } };
 
 declare module '#/utils/handlerContract' {

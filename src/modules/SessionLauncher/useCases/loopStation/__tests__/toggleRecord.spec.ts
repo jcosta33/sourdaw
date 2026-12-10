@@ -13,13 +13,14 @@ import { stopAllSlots } from '../stopAllSlots';
 import { stopSlot } from '../stopSlot';
 import { toggleRecord } from '../toggleRecord';
 import { triggerSlot } from '../triggerSlot';
-import { undoLastLayer } from '../undoLastLayer';
+import { changeLoopHistory, undoLastLayer } from '../undoLastLayer';
 
 const audio = vi.hoisted(() => ({
     buffers: new Map<string, AudioBuffer>(),
     cacheAudioBuffer: vi.fn(),
     getAudioContext: vi.fn(),
     getCompensationDelay: vi.fn(() => 0.003),
+    holdAudioBufferForSession: vi.fn(),
     getTrackStrip: vi.fn(() => ({})),
     readNativeClock: vi.fn(),
     openCachedAudioBufferHold: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getAudioContext: audio.getAudioContext,
     getCachedAudioBuffer: ({ bufferId }: { bufferId: string }) => audio.buffers.get(bufferId) ?? null,
     getCompensationDelay: audio.getCompensationDelay,
+    holdAudioBufferForSession: audio.holdAudioBufferForSession,
     getTrackStrip: audio.getTrackStrip,
     openCachedAudioBufferHold: audio.openCachedAudioBufferHold,
     playLoopStationBuffer: audio.playLoopStationBuffer,
@@ -211,6 +213,11 @@ describe('Loop Station first-pass Record', () => {
             audio.buffers.set(bufferId, buffer);
             return bufferId;
         });
+        audio.holdAudioBufferForSession.mockImplementation(
+            ({ bufferId, buffer }: { bufferId: string; buffer: AudioBuffer }) => {
+                audio.buffers.set(bufferId, buffer);
+            }
+        );
         audio.openCachedAudioBufferHold.mockImplementation(() => ({ retain: vi.fn(), release: vi.fn() }));
         audio.playLoopStationBuffer.mockImplementation(playback);
         loopStationStore.set({
@@ -639,10 +646,10 @@ describe('Loop Station first-pass Record', () => {
         await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
         const owner = loopSlotAudio.get('slot-a');
         expect(owner).toBe(originalOwner);
-        if (owner?.kind !== 'loop' || !owner.preOverdub) {
+        if (owner?.kind !== 'loop' || !owner.history) {
             throw new Error('The loop has no retained pre-overdub PCM');
         }
-        const snapshot = owner.preOverdub;
+        const snapshot = audio.buffers.get(owner.history.bufferId)!;
         const mixed = audio.buffers.get(owner.bufferId);
         expect(snapshot).not.toBe(base);
         expect(snapshot).not.toBe(mixed);
@@ -654,12 +661,112 @@ describe('Loop Station first-pass Record', () => {
         expect(live.replaceBuffer).toHaveBeenCalledExactlyOnceWith(mixed);
 
         undoLastLayer('slot-a');
+        expect(readSlot('slot-a')?.layers).toHaveLength(1);
+        expect(audio.buffers.get(readSlot('slot-a')!.audioBufferId!)).toBe(snapshot);
+        expect(live.replaceBuffer).toHaveBeenLastCalledWith(snapshot);
+        changeLoopHistory('slot-a', 'redo');
         expect(readSlot('slot-a')?.layers).toHaveLength(2);
+        expect(live.replaceBuffer).toHaveBeenLastCalledWith(mixed);
         stopSlot('slot-a');
+        changeLoopHistory('slot-a', 'undo');
+        expect(audio.buffers.get(readSlot('slot-a')!.audioBufferId!)).toBe(snapshot);
         triggerSlot('slot-a');
-        expect(loopSlotAudio.get('slot-a')).toMatchObject({ preOverdub: snapshot });
+        expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({
+            trackId: 'track-a',
+            buffer: snapshot,
+            volume: 1,
+        });
         clearSlot('slot-a');
         expect(loopSlotAudio.has('slot-a')).toBe(false);
+    });
+
+    it('retains history across an aborted later Dub and permits retry after a failed swap', async () => {
+        const { live } = playBase();
+        const first = capture();
+        const later = capture();
+        injectDependencies(beginLoopStationOverdub, {
+            startCapture: vi.fn().mockReturnValueOnce(first.handle).mockReturnValueOnce(later.handle),
+        });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        toggleRecord('slot-a');
+        first.firstFrame.resolve(frame);
+        await first.handle.firstFrame;
+        toggleRecord('slot-a');
+        first.complete(createBuffer(2, 80, SAMPLE_RATE), frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.overdubHistory).toBe('undo'));
+        const committed = readSlot('slot-a')!.audioBufferId;
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')?.overdubHistory).toBe('pending');
+        changeLoopHistory('slot-a', 'undo');
+        expect(readSlot('slot-a')?.audioBufferId).toBe(committed);
+        stopAllSlots();
+        expect(later.handle.dispose).toHaveBeenCalledTimes(1);
+        expect(readSlot('slot-a')).toMatchObject({ state: 'stopped', overdubHistory: 'undo' });
+        triggerSlot('slot-a');
+        const replay = loopSlotAudio.get('slot-a');
+        if (replay?.kind !== 'loop' || !replay.playing) throw new Error('Missing playback');
+        const active = replay.playing;
+        vi.mocked(active.replaceBuffer).mockImplementationOnce(() => {
+            throw new Error('replacement failed');
+        });
+        changeLoopHistory('slot-a', 'undo');
+        expect(readSlot('slot-a')).toMatchObject({ audioBufferId: committed, overdubHistory: 'undo' });
+        changeLoopHistory('slot-a', 'undo');
+        expect(readSlot('slot-a')?.overdubHistory).toBe('redo');
+        expect(live.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the prior loop and releases speculative holds if snapshot caching fails', async () => {
+        const { base, live } = playBase();
+        const input = capture();
+        injectDependencies(beginLoopStationOverdub, { startCapture: vi.fn(() => input.handle) });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        toggleRecord('slot-a');
+        input.firstFrame.resolve(frame);
+        await input.handle.firstFrame;
+        toggleRecord('slot-a');
+        audio.holdAudioBufferForSession.mockImplementationOnce(() => {
+            throw new Error('cache unavailable');
+        });
+        input.complete(createBuffer(2, 80, SAMPLE_RATE), frame);
+        await vi.waitFor(() => expect(input.handle.dispose).toHaveBeenCalledTimes(1));
+        expect(readSlot('slot-a')).toMatchObject({ audioBufferId: 'base', state: 'playing' });
+        expect(audio.buffers.get('base')).toBe(base);
+        expect(live.replaceBuffer).not.toHaveBeenCalled();
+        expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).not.toHaveBeenCalled();
+        expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledTimes(1);
+        expect(audio.openCachedAudioBufferHold.mock.results[2]?.value.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('replaces history only when a later Dub commits over the current audio', async () => {
+        const { base } = playBase();
+        const first = capture();
+        const second = capture();
+        injectDependencies(beginLoopStationOverdub, {
+            startCapture: vi.fn().mockReturnValueOnce(first.handle).mockReturnValueOnce(second.handle),
+        });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        const commit = async (input: ReturnType<typeof capture>, value: number) => {
+            toggleRecord('slot-a');
+            input.firstFrame.resolve(frame);
+            await input.handle.firstFrame;
+            toggleRecord('slot-a');
+            const pcm = createBuffer(2, 80, SAMPLE_RATE);
+            pcm.getChannelData(0).fill(value);
+            pcm.getChannelData(1).fill(-value);
+            input.complete(pcm, frame);
+        };
+        await commit(first, 0.1);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+        const firstMix = audio.buffers.get(readSlot('slot-a')!.audioBufferId!)!;
+        expect(firstMix.getChannelData(0)).not.toEqual(base.getChannelData(0));
+        await commit(second, 0.2);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(3));
+        changeLoopHistory('slot-a', 'undo');
+        const restored = audio.buffers.get(readSlot('slot-a')!.audioBufferId!)!;
+        expect(readSlot('slot-a')?.layers).toHaveLength(2);
+        expect(restored.getChannelData(0)).toEqual(firstMix.getChannelData(0));
+        expect(restored.getChannelData(1)).toEqual(firstMix.getChannelData(1));
     });
 
     it.each(['stop', 'clear', 'reset'])(
@@ -746,5 +853,6 @@ describe('Loop Station first-pass Record', () => {
         expect(live.stop).not.toHaveBeenCalled();
         expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).not.toHaveBeenCalled();
         expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledExactlyOnceWith();
+        expect(audio.openCachedAudioBufferHold.mock.results[2]?.value.release).toHaveBeenCalledExactlyOnceWith();
     });
 });

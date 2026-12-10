@@ -1,3 +1,5 @@
+import type { LoopLayer } from '../../stores/loopStationStore';
+
 import type { openCachedAudioBufferHold, playLoopStationBuffer } from '#/modules/AudioEngine/useCases';
 
 export type LoopSlotCapture = {
@@ -17,7 +19,13 @@ export type LoopSlotPlayback = {
     cacheHold: ReturnType<typeof openCachedAudioBufferHold>;
     playing: ReturnType<typeof playLoopStationBuffer> | null;
     overdub?: LoopSlotOverdub;
-    preOverdub?: AudioBuffer;
+    history?: {
+        bufferId: string;
+        cacheHold: ReturnType<typeof openCachedAudioBufferHold>;
+        layers: LoopLayer[];
+        direction: 'undo' | 'redo';
+        root: ReturnType<typeof import('#/modules/CrdtDocument/useCases').captureProjectRootIdentity>;
+    };
 };
 
 export const loopSlotAudio = new Map<string, LoopSlotCapture | LoopSlotPlayback>();
