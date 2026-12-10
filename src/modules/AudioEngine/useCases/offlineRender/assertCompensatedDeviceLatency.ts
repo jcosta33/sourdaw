@@ -11,6 +11,15 @@ type CompensatedDeviceLatencyInput = {
     trackLabel: string;
 };
 
+/** The frames the render delayed the other strips by for one device, from its resolved figure. */
+export function readCompensatedFrames(
+    deviceLatencyMs: ReadonlyMap<string, number> | undefined,
+    deviceId: string,
+    sampleRate: number
+): number {
+    return Math.round(((deviceLatencyMs?.get(deviceId) ?? 0) * sampleRate) / 1000);
+}
+
 /**
  * Refuse a render whose device answers with a latency other than the one the
  * render compensated it by. Only a device that reports its offline latency is
@@ -27,7 +36,7 @@ export function assertCompensatedDeviceLatency({
     if (reportedFrames === undefined || deviceLatencyMs === undefined) {
         return;
     }
-    const compensatedFrames = Math.round(((deviceLatencyMs.get(device.id) ?? 0) * sampleRate) / 1000);
+    const compensatedFrames = readCompensatedFrames(deviceLatencyMs, device.id, sampleRate);
     if (compensatedFrames === reportedFrames) {
         return;
     }

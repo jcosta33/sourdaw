@@ -1583,39 +1583,41 @@ describe('exportStems — option parsing, validation & control flow', () => {
             vi.unstubAllGlobals();
         });
 
-        it.each(['faust-device', 'offline-grinder-setup'] as const)(
-            'refuses the complete stem set for %s',
-            async (failureKind) => {
-                offlineRenderMocks.resolveRenderContext.mockReturnValue(
-                    createRenderContext([stemTrack('keys'), stemTrack('broken'), stemTrack('bass')])
-                );
-                primeStemPool('broken');
-                const construct = offlineRenderMocks.createOfflineTrackStrip.getMockImplementation()!;
-                const destroy = vi.fn();
-                const failure = createAppError('Export', 'Track "broken" could not render "Tape Delay"', {
-                    failureKind,
-                });
-                offlineRenderMocks.createOfflineTrackStrip.mockImplementation(
-                    async (ctx: unknown, track: { id: string }) => {
-                        if (track.id === 'broken') {
-                            throw failure;
-                        }
-                        const strip = await construct(ctx, track);
-                        return {
-                            ...strip,
-                            deviceEntries: [{ deviceId: track.id, deviceType: 'faust-ok', strategy: { destroy } }],
-                        };
+        it.each([
+            'faust-device',
+            'offline-grinder-setup',
+            'offline-device-latency-mismatch',
+            'offline-compensated-device-dropped',
+        ] as const)('refuses the complete stem set for %s', async (failureKind) => {
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(
+                createRenderContext([stemTrack('keys'), stemTrack('broken'), stemTrack('bass')])
+            );
+            primeStemPool('broken');
+            const construct = offlineRenderMocks.createOfflineTrackStrip.getMockImplementation()!;
+            const destroy = vi.fn();
+            const failure = createAppError('Export', 'Track "broken" could not render "Tape Delay"', {
+                failureKind,
+            });
+            offlineRenderMocks.createOfflineTrackStrip.mockImplementation(
+                async (ctx: unknown, track: { id: string }) => {
+                    if (track.id === 'broken') {
+                        throw failure;
                     }
-                );
-                try {
-                    await expect(exportStems(4)).rejects.toBe(failure);
-                    expect(destroy).toHaveBeenCalledTimes(1);
-                    expect(isExportActive()).toBe(false);
-                } finally {
-                    vi.unstubAllGlobals();
+                    const strip = await construct(ctx, track);
+                    return {
+                        ...strip,
+                        deviceEntries: [{ deviceId: track.id, deviceType: 'faust-ok', strategy: { destroy } }],
+                    };
                 }
+            );
+            try {
+                await expect(exportStems(4)).rejects.toBe(failure);
+                expect(destroy).toHaveBeenCalledTimes(1);
+                expect(isExportActive()).toBe(false);
+            } finally {
+                vi.unstubAllGlobals();
             }
-        );
+        });
 
         // Delivering an empty set silently would repeat the defect this branch
         // exists to stop: a dialog reporting success over a file that contains
