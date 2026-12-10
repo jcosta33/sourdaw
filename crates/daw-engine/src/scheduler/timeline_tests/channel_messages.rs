@@ -551,3 +551,176 @@ fn a_chase_in_the_drain_of_a_stop_lands_after_the_releases_it_owes() {
         "the stop's note-off and lift, the chased press, then the lift the next stop owes it"
     );
 }
+
+fn live_control(controller: u8, value: u8) -> GraphCommand {
+    GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(0, control(controller, value)),
+    )
+}
+
+/// The pedal the player holds is theirs: a stored press on the same channel
+/// does not make the next stop lift it, and their own lift still reaches the
+/// instrument afterwards.
+#[test]
+fn a_stop_spares_a_pedal_the_player_holds_under_a_stored_press_and_their_lift_still_arrives() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(64, 127), Delivered::Control(64, 127)],
+        "the stored press and the player's press; the stop lifts nothing under the player's foot"
+    );
+
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received).last(),
+        Some(&Delivered::Control(64, 0)),
+        "the player's own lift reaches the instrument"
+    );
+}
+
+/// The same law at a loop seam.
+#[test]
+fn a_loop_wrap_spares_a_pedal_the_player_holds_under_a_stored_press() {
+    const LOOP_END: u64 = 1_024;
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+        enabled: true,
+        start_frame: 0,
+        end_frame: LOOP_END,
+    }));
+    harness.playing();
+    harness.send(schedule(
+        7,
+        vec![
+            timed_key(896, 60, true),
+            timed_message(900, 0, control(64, 127)),
+        ],
+    ));
+    for _ in 0..(900 / BLOCK) + 1 {
+        harness.render(BLOCK);
+    }
+    harness.send(live_control(64, 127));
+    for _ in 0..(LOOP_END as usize / BLOCK) - (900 / BLOCK) {
+        harness.render(BLOCK);
+    }
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::NoteOn(60),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 127),
+            Delivered::NoteOff(60),
+        ],
+        "the seam releases the note and leaves the pedal under the player's foot"
+    );
+
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received).last(),
+        Some(&Delivered::Control(64, 0)),
+        "the player's own lift reaches the instrument"
+    );
+}
+
+/// A burst to one device never costs another its chase: each device banks its
+/// own, so 128 to one and one to another all arrive.
+#[test]
+fn a_full_burst_of_chases_to_one_device_does_not_drop_another_devices_chase() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(256);
+    let first = track_with_message_recorder(&mut harness, 1, 7);
+    let second = track_with_message_recorder(&mut harness, 2, 8);
+    harness.playing();
+    let mut commands: Vec<GraphCommand> = (0..128u8)
+        .map(|value| {
+            GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, control(1, value)))
+        })
+        .collect();
+    commands.push(GraphCommand::ChaseMidi(
+        8,
+        MidiNoteEvent::channel_message(0, control(2, 5)),
+    ));
+    harness.send_in_one_drain(commands);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&first).len(),
+        128,
+        "the burst's own device keeps every chase"
+    );
+    assert_eq!(
+        delivered(&second),
+        vec![Delivered::Control(2, 5)],
+        "the other device gets its one"
+    );
+}
+
+/// A device's bank holds what the block buffer holds; the rest is refused and
+/// counted, one overflow per refused chase.
+#[test]
+fn chases_past_a_devices_bank_are_refused_and_counted() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(256);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    let before = midi_diagnostics(&harness).scheduler_event_buffer_overflows;
+    let commands: Vec<GraphCommand> = (0..130u8)
+        .map(|value| {
+            GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, control(1, value)))
+        })
+        .collect();
+    harness.send_in_one_drain(commands);
+    harness.render(BLOCK);
+
+    assert_eq!(delivered(&received).len(), 128);
+    assert_eq!(
+        midi_diagnostics(&harness).scheduler_event_buffer_overflows - before,
+        2,
+        "130 chases against a bank of 128"
+    );
+}
+
+/// A chase for a device nothing hands a block is dropped at the door and not
+/// tracked, so the stop that follows owes it no lift once it is back.
+#[test]
+fn a_chase_to_a_device_that_receives_no_block_is_not_tracked() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(chase_sustain());
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        Vec::<Delivered>::new(),
+        "the bypassed device was handed no chase, and no lift is owed for one"
+    );
+}

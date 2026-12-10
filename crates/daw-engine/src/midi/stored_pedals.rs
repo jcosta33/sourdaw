@@ -7,8 +7,10 @@
 //! transport. So a transport edge lifts the pedals stored playback pressed —
 //! the law the Web Audio carrier keeps (`releaseStoredControllers.ts`) — and
 //! nothing else: a pedal a player holds live arrives as a controller state
-//! write ([`crate::scheduler::GraphCommand::SendMidiControl`]), never through
-//! the store, and is never tracked here. A controller that is not a pedal keeps
+//! write ([`crate::scheduler::GraphCommand::SendMidiControl`]) or a live
+//! channel message, never through the store. It is noted apart (`live`), only
+//! so an edge does not lift it: a stored press on a channel the player holds
+//! is settled without a lift reaching the instrument. A controller that is not a pedal keeps
 //! the value it last applied, on both carriers.
 
 use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent};
@@ -36,6 +38,10 @@ pub struct StoredPedals {
     /// Pedals a stop or a locate owes a lift, paid at the head of the first
     /// block the device is handed.
     owed: [u16; 3],
+    /// Pedals the player holds down live, set from the live channel messages
+    /// the device was handed and never from stored or chased ones. A lift an
+    /// edge owes is not paid for a pedal the player holds: the foot is theirs.
+    live: [u16; 3],
 }
 
 impl StoredPedals {
@@ -46,21 +52,27 @@ impl StoredPedals {
     /// switch controller — the same reading stored playback gives a pedal on
     /// the Web Audio carrier (`isPianoPedalMoveEngaged`).
     pub fn track(&mut self, event: &MidiNoteEvent) {
-        let MidiChannelMessage::ControlChange { controller, value } = event.message else {
+        let Some((pedal, bit, engaged)) = pedal_reading(event) else {
             return;
-        };
-        let Some((pedal, bit)) = pedal_bit(controller, event.channel) else {
-            return;
-        };
-        let engaged = if controller == CC_SUSTAIN {
-            value > 0
-        } else {
-            value >= SWITCH_ENGAGED
         };
         if engaged {
             self.engaged[pedal] |= bit;
         } else {
             self.engaged[pedal] &= !bit;
+        }
+    }
+
+    /// Record what one live channel message does to the pedals the player
+    /// holds, with the same engaged reading a stored event gets. A stored
+    /// press on a channel the player also holds is not lifted by an edge.
+    pub fn track_live(&mut self, event: &MidiNoteEvent) {
+        let Some((pedal, bit, engaged)) = pedal_reading(event) else {
+            return;
+        };
+        if engaged {
+            self.live[pedal] |= bit;
+        } else {
+            self.live[pedal] &= !bit;
         }
     }
 
@@ -90,6 +102,13 @@ impl StoredPedals {
                     self.owed[pedal] &= !bit;
                     continue;
                 }
+                if self.live[pedal] & bit != 0 {
+                    // The player's foot is on it: settled as if paid, but no
+                    // lift reaches the instrument.
+                    self.owed[pedal] &= !bit;
+                    self.engaged[pedal] &= !bit;
+                    continue;
+                }
                 let lift = MidiNoteEvent::channel_message(
                     channel,
                     MidiChannelMessage::ControlChange {
@@ -112,6 +131,21 @@ impl StoredPedals {
     pub fn owes_lifts(&self) -> bool {
         self.owed.iter().any(|owed| *owed != 0)
     }
+}
+
+/// The pedal, channel bit and engaged reading of a pedal message, or `None`
+/// for anything else.
+fn pedal_reading(event: &MidiNoteEvent) -> Option<(usize, u16, bool)> {
+    let MidiChannelMessage::ControlChange { controller, value } = event.message else {
+        return None;
+    };
+    let (pedal, bit) = pedal_bit(controller, event.channel)?;
+    let engaged = if controller == CC_SUSTAIN {
+        value > 0
+    } else {
+        value >= SWITCH_ENGAGED
+    };
+    Some((pedal, bit, engaged))
 }
 
 fn pedal_bit(controller: u8, channel: i16) -> Option<(usize, u16)> {

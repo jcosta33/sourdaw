@@ -79,7 +79,7 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   behind the frame the pedal's written lift was for, so without it a pedal pressed late in a loop,
   with its lift past the loop end, would stay down through a pass where the arrangement has it up.
   The wrap pays on the seam, as its note-offs are paid; a pass that presses the pedal again
-  presses it after the lift. A pedal played live is the player's foot and no trigger moves it.
+  presses it after the lift. A pedal played live is the player's foot and no trigger moves it: the live channel messages a device was handed are noted per channel and pedal, and a lift an edge owes for a stored press on a channel the player holds is settled without reaching the instrument, while the player's own lift still passes through.
   Built-in bodies voice keys alone and pass every channel message by.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
   note-off found room, so the note stays in the sounding set and the next stop, locate, wrap or

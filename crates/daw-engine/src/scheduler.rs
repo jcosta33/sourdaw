@@ -654,11 +654,11 @@ pub enum GraphCommand {
     /// pedal a stored event pressed. A note is not chase state and is not
     /// tracked.
     ///
-    /// The drain only banks it: a chase lands at the head of the next block,
-    /// after every note-off and pedal lift the same drain's edges owe, so a
-    /// locate or stop in the same drain releases the old state before the
-    /// chase restores the new one. A chase arriving with the bank full is
-    /// refused and counted on
+    /// The drain only banks it, on the device it addresses: a chase lands at
+    /// the head of the next block, after every note-off and pedal lift the same
+    /// drain's edges owe, so a locate or stop in the same drain releases the
+    /// old state before the chase restores the new one. A chase arriving with
+    /// that device's bank full is refused and counted on
     /// [`crate::midi::diagnostics::ActiveMidiRtDiagnosticsSnapshot::scheduler_event_buffer_overflows`].
     ChaseMidi(usize, MidiNoteEvent),
     /// Address a Grand Boule preview to the exact registered effect ID.
@@ -5221,6 +5221,11 @@ struct ActiveEffect {
     /// The pedals this device's store has pressed, and the lifts a stop or a
     /// locate owes them ([`StoredPedals`]).
     stored_pedals: StoredPedals,
+    /// Chases this drain banked for the device, flushed behind the drain's
+    /// owed releases by [`AudioScheduler::flush_chase_banks`]. Per device, so
+    /// one device's burst can never crowd out another's, and inline like
+    /// `pending_midi`, so a swap-remove moves it with the device.
+    deferred_chases: MidiEventBuffer,
     /// Frames of latency this device declares, as its host last read them.
     ///
     /// The figure the graph's compensation is computed from, kept exactly as
@@ -5875,6 +5880,7 @@ impl ActiveEffect {
             owed_releases: None,
             owed_by_transport_edge: false,
             stored_pedals: StoredPedals::default(),
+            deferred_chases: MidiEventBuffer::new(),
             placement,
             home,
             pending_params: DeviceParamQueue::new(),
@@ -6110,6 +6116,18 @@ impl ActiveEffect {
             self.live_sounding.release(event.channel, event.note);
         }
         true
+    }
+
+    /// Bank one chased channel message for the end of the drain. A full bank
+    /// refuses it, counted as an event-buffer overflow.
+    #[inline]
+    fn bank_chase(&mut self, event: MidiNoteEvent, diagnostics: &mut ActiveMidiRtDiagnostics) {
+        if event.is_note() {
+            return;
+        }
+        if !self.deferred_chases.try_push(event) {
+            diagnostics.record_scheduler_event_buffer_overflow(1);
+        }
     }
 
     /// Queue one chased channel message and track what it presses.
@@ -6609,9 +6627,6 @@ pub struct AudioScheduler {
     /// now applying, emptied by [`Self::settle_stripped_note_offs`] once that
     /// drain finishes.
     stripped_note_work: SlotWorkSet,
-    /// Chases banked by the drain in progress, flushed by
-    /// [`Self::flush_chase_queue`] once its edge debts are paid.
-    chase_queue: ChaseQueue,
     /// The explicit, deterministic order of master insert processing.
     master_work: MasterWorkList,
     /// Slots holding a body that must render every callback although no chain
@@ -6704,42 +6719,6 @@ pub struct AudioScheduler {
     rt_work: RtWorkCounters,
 }
 
-/// Most chases one drain can bank, sized to the block-local event buffer a
-/// chase ends up in.
-const CHASE_QUEUE_CAPACITY: usize = 128;
-
-/// Fixed-capacity inline bank of `(effect id, chased message)` pairs, so the
-/// drain arm never touches the heap.
-struct ChaseQueue {
-    entries: [(usize, MidiNoteEvent); CHASE_QUEUE_CAPACITY],
-    len: usize,
-}
-
-impl ChaseQueue {
-    fn new() -> Self {
-        Self {
-            entries: [(
-                0,
-                MidiNoteEvent::channel_message(
-                    0,
-                    crate::plugin_slot::MidiChannelMessage::ChannelPressure { value: 0 },
-                ),
-            ); CHASE_QUEUE_CAPACITY],
-            len: 0,
-        }
-    }
-
-    /// Bank one chase; `false` when the bank is full.
-    fn push(&mut self, id: usize, event: MidiNoteEvent) -> bool {
-        let Some(entry) = self.entries.get_mut(self.len) else {
-            return false;
-        };
-        *entry = (id, event);
-        self.len += 1;
-        true
-    }
-}
-
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct RtWorkCounters {
@@ -6801,7 +6780,6 @@ impl AudioScheduler {
             parameter_work: SlotWorkSet::reserved(EFFECT_TABLE_CAPACITY),
             pending_midi_work: SlotWorkSet::reserved(EFFECT_TABLE_CAPACITY),
             stripped_note_work: SlotWorkSet::reserved(EFFECT_TABLE_CAPACITY),
-            chase_queue: ChaseQueue::new(),
             master_work: MasterWorkList::reserved(EFFECT_TABLE_CAPACITY),
             discard_run_work: SlotWorkSet::reserved(EFFECT_TABLE_CAPACITY),
             discard_scratch_left: vec![0.0; MAX_CALLBACK_FRAMES],
@@ -7019,7 +6997,7 @@ impl AudioScheduler {
         // spent. See [`Self::pay_owed_releases`].
         self.pay_owed_releases();
         self.pay_owed_pedal_lifts();
-        self.flush_chase_queue();
+        self.flush_chase_banks();
         // After the drain rather than inside it: a batch that adds a bus, its
         // devices and every send into it passes through states no mix should
         // ever be aligned against, and re-aiming per command would also make a
@@ -7391,16 +7369,19 @@ impl AudioScheduler {
                 GraphCommand::SendMidiNote(id, event) => {
                     if let Some(slot) = self.effect_index.lookup(id) {
                         if let Some(effect) = self.effects.get_mut(slot) {
-                            effect.enqueue_midi(event, &mut self.midi_rt_diagnostics);
+                            if effect.enqueue_midi(event, &mut self.midi_rt_diagnostics) {
+                                effect.stored_pedals.track_live(&event);
+                            }
                             self.pending_midi_work.insert(slot);
                         }
                     }
                     None
                 }
                 GraphCommand::ChaseMidi(id, event) => {
-                    if !self.chase_queue.push(id, event) {
-                        self.midi_rt_diagnostics
-                            .record_scheduler_event_buffer_overflow(1);
+                    if let Some(slot) = self.effect_index.lookup(id) {
+                        if let Some(effect) = self.effects.get_mut(slot) {
+                            effect.bank_chase(event, &mut self.midi_rt_diagnostics);
+                        }
                     }
                     None
                 }
@@ -8615,26 +8596,28 @@ impl AudioScheduler {
         }
     }
 
-    /// Queue the chases the drain banked, in drain order, behind everything
-    /// the same drain's edges owe: a chase lands at the head of the next
-    /// block, after every note-off and pedal lift paid by
-    /// [`Self::pay_owed_releases`] and [`Self::pay_owed_pedal_lifts`]. Each
-    /// target is looked up again because a slot can move within a drain, and a
-    /// device nothing hands a block drops the chase at the door.
-    fn flush_chase_queue(&mut self) {
-        for index in 0..self.chase_queue.len {
-            let (id, event) = self.chase_queue.entries[index];
-            let Some(slot) = self.effect_index.lookup(id) else {
+    /// Queue the chases each device banked this drain, in the order they were
+    /// banked, behind everything the same drain's edges owe: a chase lands at
+    /// the head of the next block, after every note-off and pedal lift paid by
+    /// [`Self::pay_owed_releases`] and [`Self::pay_owed_pedal_lifts`]. The
+    /// banks live on the devices, so a device the drain removed took its
+    /// chases with it, and one nothing hands a block drops them at the door.
+    fn flush_chase_banks(&mut self) {
+        for slot in 0..self.effects.len() {
+            let effect = &mut self.effects[slot];
+            if effect.deferred_chases.is_empty() {
                 continue;
-            };
-            let Some(effect) = self.effects.get_mut(slot) else {
-                continue;
-            };
-            if effect.enqueue_chase(event, &mut self.midi_rt_diagnostics) {
+            }
+            let mut queued = false;
+            for index in 0..effect.deferred_chases.len() {
+                let event = effect.deferred_chases.as_slice()[index];
+                queued |= effect.enqueue_chase(event, &mut self.midi_rt_diagnostics);
+            }
+            effect.deferred_chases.clear();
+            if queued {
                 self.pending_midi_work.insert(slot);
             }
         }
-        self.chase_queue.len = 0;
     }
 
     /// Pay the stored-pedal lifts a stop or a locate owed, at the head of
