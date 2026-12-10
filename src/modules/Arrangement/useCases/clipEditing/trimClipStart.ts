@@ -6,7 +6,7 @@ import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateClip } from '../../repositories/track/updateClip';
 import { findClipById } from '../../services/findClipById';
 
-import { planStartTrim } from './planStartTrim';
+import { normalizeTrimRestoration, planStartTrim } from './planStartTrim';
 import { prepareAudioClipStartTrim } from './prepareAudioClipStartTrim';
 
 function requiresAudioSourceTrim(clip: Clip, restoredAnchor: number | null | undefined): boolean {
@@ -85,24 +85,14 @@ export function trimClipStart(
     // persisted `1e999` decodes as Infinity, and writing it into clip state
     // derives a NaN loop window in every reader. Drop it to the absent form —
     // exactly the behavior a payload without the field gets.
-    const restoreAnchorBeat = anchorBeat !== null && !Number.isFinite(anchorBeat) ? undefined : anchorBeat;
+    const restoreAnchorBeat = normalizeTrimRestoration(anchorBeat);
     // A non-finite offset capture is corrupted data on the same channel as the
     // anchor above (#5512): a persisted `1e999` decodes as Infinity, and
     // restoring it verbatim writes Infinity into clip state and shifts every
     // stored row by it. Drop it to the absent form — exactly the behavior a
     // payload without the field gets.
-    const restoreAudioOffsetBeats =
-        restoredAudioOffsetBeats !== null &&
-        restoredAudioOffsetBeats !== undefined &&
-        !Number.isFinite(restoredAudioOffsetBeats)
-            ? undefined
-            : restoredAudioOffsetBeats;
-    const restoreMidiOffsetBeats =
-        restoredMidiOffsetBeats !== null &&
-        restoredMidiOffsetBeats !== undefined &&
-        !Number.isFinite(restoredMidiOffsetBeats)
-            ? undefined
-            : restoredMidiOffsetBeats;
+    const restoreAudioOffsetBeats = normalizeTrimRestoration(restoredAudioOffsetBeats);
+    const restoreMidiOffsetBeats = normalizeTrimRestoration(restoredMidiOffsetBeats);
 
     if (!canTrimClipStart(clipId, newStartBeat, restoreAnchorBeat)) {
         return false;

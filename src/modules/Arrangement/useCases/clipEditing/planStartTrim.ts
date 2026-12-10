@@ -25,6 +25,11 @@ export type StartTrimPlan = {
     rowShiftBeats: number | null;
 };
 
+/** Non-finite captures fall back to absent; null remains an exact key-deletion capture. */
+export function normalizeTrimRestoration(value: number | null | undefined): number | null | undefined {
+    return value !== null && !Number.isFinite(value) ? undefined : value;
+}
+
 /** The clip with its head at `startBeat`, carrying the anchor the trim leaves it. */
 function withTrimmedHead(
     context: Clip,
@@ -145,19 +150,9 @@ export function planStartTrim(
         return null;
     }
     // Non-finite figures are corrupted data, dropped to the absent form (#5198, #5512).
-    const restoreAnchorBeat = anchorBeat !== null && !Number.isFinite(anchorBeat) ? undefined : anchorBeat;
-    const restoreAudioOffsetBeats =
-        restoredAudioOffsetBeats !== null &&
-        restoredAudioOffsetBeats !== undefined &&
-        !Number.isFinite(restoredAudioOffsetBeats)
-            ? undefined
-            : restoredAudioOffsetBeats;
-    const restoreMidiOffsetBeats =
-        restoredMidiOffsetBeats !== null &&
-        restoredMidiOffsetBeats !== undefined &&
-        !Number.isFinite(restoredMidiOffsetBeats)
-            ? undefined
-            : restoredMidiOffsetBeats;
+    const restoreAnchorBeat = normalizeTrimRestoration(anchorBeat);
+    const restoreAudioOffsetBeats = normalizeTrimRestoration(restoredAudioOffsetBeats);
+    const restoreMidiOffsetBeats = normalizeTrimRestoration(restoredMidiOffsetBeats);
     const startBeat = Math.max(0, newStartBeat);
     const updated = withTrimmedHead(context, startBeat, restoreAnchorBeat, restoreAudioOffsetBeats);
     const plan =
