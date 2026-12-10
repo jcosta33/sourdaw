@@ -192,6 +192,9 @@ async function fixtureState(page: Page, subjects: FixtureSubjects) {
 }
 
 const MAX_ARMING_ATTEMPTS = 3;
+// Under an eighth of the 400 ms arming margin (0.5 s lead minus 0.1 s guard): a product start call
+// within it cannot by itself cause an arming miss.
+const PRODUCT_START_BUDGET_MS = 50;
 type ProbeBlock = { frame: number; selected: number[]; upstream: number[]; markerFrame: number | null };
 type SourceStart = {
     side: 'baseline' | 'preview';
@@ -208,6 +211,8 @@ type SourceStart = {
     duration: number | null;
     frames: number;
     expectedFrames: number;
+    productStartMs: number;
+    overrunMs: number;
 };
 declare global {
     var __auditionStartLagFrames: number | undefined;
@@ -239,6 +244,29 @@ declare global {
         | undefined;
 }
 
+/** What the product asked of its source start call, asserted on every attempt, armed or abandoned. */
+function expectProductStart(start: SourceStart | undefined, side: 'baseline' | 'preview') {
+    expect(start, 'the product never started a source').toBeDefined();
+    if (start === undefined) {
+        return;
+    }
+    expect(
+        start.requestedWhen === null || start.requestedWhen <= start.callTime,
+        'the product asked for a delayed start'
+    ).toBe(true);
+    expect(start.side).toBe(side);
+    expect(start.gain).toBe(Math.fround(start.expectedGain));
+    expect(start.offset).toBe(0);
+    expect(start.duration).toBeNull();
+    expect(start.frames).toBe(start.expectedFrames);
+    expect(start.frames).toBeGreaterThan(0);
+    expect(start.gain).toBeGreaterThan(0);
+    expect(start.gain).toBeLessThanOrEqual(1);
+    expect(start.productStartMs, "the product's start call took longer than its budget").toBeLessThan(
+        PRODUCT_START_BUDGET_MS
+    );
+}
+
 /**
  * Wait until the looping programme is in the first `passFraction` of a pass that is already sounding, and
  * return the audio frame of that pass's seam. A scheduled pass is one buffer source per clip, which
@@ -267,7 +295,7 @@ async function awaitSoundingPassEarlyWindow(page: Page, passFraction = 0.5): Pro
                 return Math.round((audioTimeSeconds + secondsToSeam) * sampleRate);
             }
             if (performance.now() > deadline) {
-                throw new Error('The looping programme never reached the first half of a pass.');
+                throw new Error('The looping programme never reached the early window of a pass.');
             }
             await new Promise((resolve) => setTimeout(resolve, 5));
         }
@@ -420,18 +448,25 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                             duration: typeof startArgs[2] === 'number' ? startArgs[2] : null,
                             frames: source.buffer!.length,
                             expectedFrames: (side === 'baseline' ? baseline : proposal).frameCount,
+                            productStartMs: 0,
+                            overrunMs: 0,
                         };
                         starts.push(record);
                         if (!probing) {
                             return Reflect.apply(start, node, startArgs);
                         }
                         // Starts apply in call order, so a marker that starts on `when` shows the source did too.
+                        const startBegan = performance.now();
                         const started = Reflect.apply(start, node, [when, ...startArgs.slice(1)]);
+                        record.productStartMs = performance.now() - startBegan;
                         const marker = new ConstantSourceNode(context, { offset: 1 });
                         marker.connect(tap, 0, 2);
                         marker.start(when);
                         markers.push(marker);
-                        record.armed = context.currentTime < when - ARMING_GUARD_SECONDS;
+                        const armingDeadline = when - ARMING_GUARD_SECONDS;
+                        const time = context.currentTime;
+                        record.armed = time < armingDeadline;
+                        record.overrunMs = Math.max(0, (time - armingDeadline) * 1000);
                         return started;
                     },
                 });
@@ -870,9 +905,11 @@ test('auditions one genuine retained measured request before Confirm without pro
                         side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
                     );
                     await expect.poll(() => page.evaluate(() => window.measuredAuditionProbe?.starts.length)).toBe(1);
-                    armed = (await page.evaluate(() => window.measuredAuditionProbe?.starts[0]?.armed)) === true;
+                    const attemptStart = await page.evaluate(() => window.measuredAuditionProbe?.starts[0]);
+                    expectProductStart(attemptStart, side === 'Baseline' ? 'baseline' : 'preview');
+                    armed = attemptStart?.armed === true;
                     if (!armed) {
-                        const description = `pass ${passIndex + 1} attempt ${attempt}`;
+                        const description = `pass ${passIndex + 1} attempt ${attempt}: product start call ${(attemptStart?.productStartMs ?? Number.NaN).toFixed(1)} ms, overrun ${(attemptStart?.overrunMs ?? Number.NaN).toFixed(1)} ms`;
                         console.log(`audition re-armed: ${description}`);
                         test.info().annotations.push({ type: 'audition re-armed', description });
                         await comparison.getByRole('button', { name: 'Stop comparison' }).click();
@@ -888,20 +925,6 @@ test('auditions one genuine retained measured request before Confirm without pro
                     starts: window.measuredAuditionProbe?.starts,
                 }));
                 expect(observed.starts).toHaveLength(1);
-                expect(
-                    observed.starts?.[0]?.requestedWhen === null ||
-                        (observed.starts?.[0]?.requestedWhen ?? Number.NaN) <=
-                            (observed.starts?.[0]?.callTime ?? Number.NaN),
-                    'the product asked for a delayed start'
-                ).toBe(true);
-                expect(observed.starts?.[0]?.side).toBe(side === 'Baseline' ? 'baseline' : 'preview');
-                expect(observed.starts?.[0]?.gain).toBe(Math.fround(observed.starts?.[0]?.expectedGain ?? Number.NaN));
-                expect(observed.starts?.[0]?.offset).toBe(0);
-                expect(observed.starts?.[0]?.duration).toBeNull();
-                expect(observed.starts?.[0]?.frames).toBe(observed.starts?.[0]?.expectedFrames);
-                expect(observed.starts?.[0]?.frames).toBeGreaterThan(0);
-                expect(observed.starts?.[0]?.gain).toBeGreaterThan(0);
-                expect(observed.starts?.[0]?.gain).toBeLessThanOrEqual(1);
                 expect(observed.result?.outputEnergy).toBeGreaterThan(0);
                 // The programme window was read inside the pass already scheduled before the click.
                 expect(observed.result?.windowEndFrame).toBeLessThanOrEqual(seamFrame);
