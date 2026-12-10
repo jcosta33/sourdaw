@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
 
 async function openFermenter(page: import('@playwright/test').Page): Promise<void> {
     const search = page.getByTestId('browser-search');
@@ -113,6 +113,46 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         await expect(search).toBeInViewport({ ratio: 1 });
         await page.keyboard.press('Tab');
         await expect(search).toBeFocused();
+    });
+
+    test('Fermenter peer regions align at desktop width and stack on narrow layouts', async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await open_browser_instrument({ page, instrument: 'Fermenter' });
+
+        const dialog = page.getByRole('dialog', { name: 'Fermenter', exact: true });
+        const inspector = dialog.getByRole('region', { name: 'Fermenter inspector', exact: true });
+        const presets = dialog.getByRole('complementary', { name: 'Preset bench', exact: true });
+        const macros = dialog.getByRole('complementary', { name: 'Macro rig', exact: true });
+        const bounds = async () =>
+            Promise.all(
+                [inspector, presets, macros].map((region) =>
+                    region.evaluate((element) => {
+                        const rect = element.getBoundingClientRect();
+                        return {
+                            top: Math.round(rect.top),
+                            bottom: Math.round(rect.bottom),
+                            left: Math.round(rect.left),
+                        };
+                    })
+                )
+            );
+
+        const desktop = await bounds();
+        expect(new Set(desktop.map(({ top }) => top)).size).toBe(1);
+        expect(new Set(desktop.map(({ bottom }) => bottom)).size).toBe(1);
+        expect(new Set(desktop.map(({ left }) => left)).size).toBe(3);
+
+        await presets.getByPlaceholder('Search presets…').fill('no matching preset');
+        await expect(presets.getByText('No presets found', { exact: true })).toBeVisible();
+        const emptyPresetState = await bounds();
+        expect(new Set(emptyPresetState.map(({ top }) => top)).size).toBe(1);
+        expect(new Set(emptyPresetState.map(({ bottom }) => bottom)).size).toBe(1);
+
+        await dialog.getByLabel('Resize Fermenter width', { exact: true }).press('Home');
+        const narrow = await bounds();
+        expect(new Set(narrow.map(({ left }) => left)).size).toBe(1);
+        expect(narrow[0].bottom).toBeLessThanOrEqual(narrow[1].top);
+        expect(narrow[1].bottom).toBeLessThanOrEqual(narrow[2].top);
     });
 
     test('Fermenter panel close button hides the panel', async ({ page }) => {

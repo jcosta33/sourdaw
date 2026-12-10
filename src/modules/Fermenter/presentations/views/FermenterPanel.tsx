@@ -773,7 +773,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                     <SectionNav active={section} onChange={setSection} />
                 </Row>
 
-                <div className="grid grid-cols-1 items-start gap-2 @min-[54rem]/fermenter:grid-cols-[minmax(0,1fr)_minmax(0,13rem)_minmax(0,15rem)]">
+                <div className="grid grid-cols-1 items-stretch gap-2 @min-[54rem]/fermenter:grid-cols-[minmax(0,1fr)_minmax(0,13rem)_minmax(0,15rem)]">
                     <Stack
                         as="section"
                         aria-label="Fermenter inspector"
