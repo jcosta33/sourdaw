@@ -1029,6 +1029,31 @@ mod tests {
             }
         }
 
+        /// A link is refused whether or not the request below it exists yet,
+        /// even when its target stays inside the grant: what the link names
+        /// is the link's to change after the check.
+        #[cfg(unix)]
+        #[test]
+        fn plugin_scan_policy_refuses_a_missing_path_below_a_link_inside_its_grant() {
+            let tree = TempTree::create("policy-missing-below-inner-link");
+            let forbidden = forbidden_in(&tree);
+            let folder = tree.dir("Plugins");
+            tree.dir("Plugins/Sub");
+            grant_at(&tree.store(), &forbidden, &folder).expect("pick is valid");
+            std::os::unix::fs::symlink(folder.join("Sub"), folder.join("InnerLink"))
+                .expect("symlink planted");
+            let policy = fresh_policy(&tree, &forbidden);
+
+            for path in [folder.join("InnerLink"), folder.join("InnerLink/Missing")] {
+                let result = policy.authorize_scan_root(&path);
+                assert!(
+                    is_unauthorized(&result),
+                    "{}: unexpected result {result:?}",
+                    path.display()
+                );
+            }
+        }
+
         /// A folder the grant does not hold yet still authorizes, to the path
         /// a scan would open once it exists; stepping back out of a missing
         /// name does not, because no directory answers to that spelling.
