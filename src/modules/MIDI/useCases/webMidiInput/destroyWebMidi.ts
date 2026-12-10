@@ -2,6 +2,7 @@ import { audioEngine } from '#/modules/AudioEngine/useCases';
 
 import { destroyWebMidi as teardownWebMidi } from '../../repositories/webMidi/lifecycle/destroyWebMidi';
 
+import { registerLivePedalRelease } from './registerLivePedalRelease';
 import { releaseNativeLiveNote } from './releaseNativeLiveNote';
 
 /**
@@ -11,6 +12,7 @@ import { releaseNativeLiveNote } from './releaseNativeLiveNote';
  * runtimes are still alive.
  */
 export function destroyWebMidi(): void {
+    registerLivePedalRelease();
     teardownWebMidi({
         getTrackStrip: (trackId) => audioEngine.getTrackStrip(trackId),
         releaseNativeNote: releaseNativeLiveNote,

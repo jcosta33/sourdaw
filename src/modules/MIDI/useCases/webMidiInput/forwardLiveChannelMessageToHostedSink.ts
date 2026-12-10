@@ -1,6 +1,7 @@
 import { findMidiTransformDevice, type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
+import { recordForwardedLiveMessage } from '../../repositories/webMidi/recordForwardedLiveMessage';
 
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveNativeNoteSink, type NativeNoteSinkDependencies } from './resolveNativeNoteSink';
@@ -43,6 +44,12 @@ export function forwardLiveChannelMessageToHostedSink(
     if (!instrumentTrack || !sink || sink.externalInstanceId === undefined) {
         return;
     }
+    recordForwardedLiveMessage({
+        trackId: instrumentTrack.id,
+        deviceId: sink.id,
+        channel: input.channel,
+        message: input.message,
+    });
     void deps.sendNativeLiveMidiChannel({
         trackId: instrumentTrack.id,
         deviceId: sink.id,
