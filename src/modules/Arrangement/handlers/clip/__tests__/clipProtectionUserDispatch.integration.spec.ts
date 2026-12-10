@@ -345,6 +345,19 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         );
     });
 
+    it('names the cause when Split at the playhead falls outside the selected clip, splitting nothing', async () => {
+        // What split at the playhead dispatches for a selected audio clip (`splitClipWithUndo`).
+        await executeUserAppAction({ type: 'splitClip', payload: { clipId: 'verse', beat: 12 } }, { source: 'manual' });
+
+        expect(trackStore.value?.tracks.find((track) => track.id === 'audio-1')?.clips).toHaveLength(2);
+        expect(readClip('verse')?.endBeat).toBe(4);
+        expect(undoDepth()).toBe(0);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Split clip was refused: Split point is outside clip "verse".',
+            'warning'
+        );
+    });
+
     it('names the freeze when Add Clip from the track menu targets a frozen track, adding nothing', async () => {
         await executeUserAppAction({
             type: 'addClip',
