@@ -12,7 +12,6 @@ import { getAudioDeviceRuntimeSink, type CapturedOfflineInstrument } from '../en
 import { isPluginRequiresIsolationError } from '../engine/pluginHostingErrors';
 import { createExportError } from '../errors/ExportError';
 import { createFaustDeviceExportError } from '../errors/FaustDeviceExportError';
-import { createOfflineCompensatedDeviceDroppedError } from '../errors/OfflineCompensatedDeviceDroppedError';
 import { isOfflineDeviceLatencyMismatchError } from '../errors/OfflineDeviceLatencyMismatchError';
 import { isOfflineGrinderSetupError } from '../errors/OfflineGrinderSetupError';
 import { type Device } from '../models/TrackViewTypes';
@@ -32,7 +31,8 @@ import { isUnsupportedDeviceTypeError } from '../repositories/deviceStrategy/uns
 import { createFaustDevice } from '../repositories/faustDeviceFactory';
 
 import { readLoadedExternalInstanceIds } from './livePlayback/readLoadedExternalInstanceIds';
-import { assertCompensatedDeviceLatency, readCompensatedFrames } from './offlineRender/assertCompensatedDeviceLatency';
+import { assertCompensatedDeviceLatency } from './offlineRender/assertCompensatedDeviceLatency';
+import { compensatedDeviceDropRefusal } from './offlineRender/compensatedDeviceDropRefusal';
 import { isOfflineInstrumentDevice } from './offlineRender/isOfflineInstrumentDevice';
 
 export type DeviceNodeEntry = {
@@ -587,21 +587,17 @@ export const buildDeviceChain = inject({ logger })(
                                 error
                             );
                         }
-                        const compensatedFrames = readCompensatedFrames(
-                            context.deviceLatencyMs,
-                            device.id,
-                            ctx.sampleRate
-                        );
-                        if (contributesAudio && compensatedFrames > 0) {
+                        const droppedRefusal = compensatedDeviceDropRefusal({
+                            device,
+                            deviceLatencyMs: context.deviceLatencyMs,
+                            sampleRate: ctx.sampleRate,
+                            contributesAudio,
+                            trackLabel,
+                            cause: error,
+                        });
+                        if (droppedRefusal) {
                             releaseRefusedBuild(entries, strategy, device.type, logger);
-                            throw createOfflineCompensatedDeviceDroppedError({
-                                deviceId: device.id,
-                                deviceType: device.type,
-                                deviceName: device.name,
-                                trackLabel,
-                                compensatedFrames,
-                                cause: error,
-                            });
+                            throw droppedRefusal;
                         }
                         // Refuse only for a device the session is actually
                         // sounding — dropping one of those hands back a file the

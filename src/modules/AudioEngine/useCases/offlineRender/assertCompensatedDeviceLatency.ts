@@ -2,6 +2,8 @@ import { createOfflineDeviceLatencyMismatchError } from '../../errors/OfflineDev
 import { type Device } from '../../models/TrackViewTypes';
 import { type AudioDeviceStrategy } from '../../repositories/deviceStrategy/AudioDeviceStrategy';
 
+import { readCompensatedFrames } from './readCompensatedFrames';
+
 type CompensatedDeviceLatencyInput = {
     device: Pick<Device, 'id' | 'type' | 'name'>;
     strategy: Pick<AudioDeviceStrategy, 'offlineLatencySamples'>;
@@ -10,15 +12,6 @@ type CompensatedDeviceLatencyInput = {
     deviceLatencyMs: ReadonlyMap<string, number> | undefined;
     trackLabel: string;
 };
-
-/** The frames the render delayed the other strips by for one device, from its resolved figure. */
-export function readCompensatedFrames(
-    deviceLatencyMs: ReadonlyMap<string, number> | undefined,
-    deviceId: string,
-    sampleRate: number
-): number {
-    return Math.round(((deviceLatencyMs?.get(deviceId) ?? 0) * sampleRate) / 1000);
-}
 
 /**
  * Refuse a render whose device answers with a latency other than the one the
