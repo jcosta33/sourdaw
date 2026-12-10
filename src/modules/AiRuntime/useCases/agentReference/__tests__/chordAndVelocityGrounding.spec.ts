@@ -55,15 +55,22 @@ const context: ProjectContext = {
     playheadPosition: 0,
 };
 
-function ground(name: string, args: Record<string, unknown>, prompt: string) {
+function ground(name: string, args: Record<string, unknown>, prompt: string, projectContext = context) {
     return bridgeGroundedLlmToolCalls({
         calls: [{ name, arguments: args }],
         prompt,
-        context,
+        context: projectContext,
         markerSignatures: [],
         sectionSignatures: [],
     });
 }
+
+const fourFourWithoutChanges: ProjectContext = { ...context, timeSignatureChanges: [] };
+const sixEightWithoutChanges: ProjectContext = { ...context, timeSignature: [6, 8], timeSignatureChanges: [] };
+const meterChangeBeforeBeatFour: ProjectContext = {
+    ...context,
+    timeSignatureChanges: [{ beat: 2, numerator: 3, denominator: 4 }],
+};
 
 describe('chord names grounded in the request', () => {
     const F_MINOR = 'add a chord at beat 8, F minor';
@@ -319,5 +326,163 @@ describe('count-in and pre-roll lengths grounded in the request', () => {
 
         expect(result.actions).toEqual([]);
         expect(result.rejections.map((rejection) => rejection.reason).join(' ')).toContain('bars');
+    });
+});
+
+describe("every stated quantity read once from the action's own clause", () => {
+    const C_MAJOR_TWO_BARS = 'Add a C major chord at beat 4 lasting 2 bars.';
+
+    function rejectionText(result: ReturnType<typeof ground>): string {
+        return result.rejections.map((rejection) => rejection.reason).join(' ');
+    }
+
+    it.each([
+        [
+            'addChordEvent',
+            { beat: 8, root: 0, quality: 'major' },
+            'add a chord at beat 8, F minor',
+            context,
+            'root',
+            '',
+        ],
+        [
+            'addChordEvent',
+            { beat: 8, root: 0, quality: 'major', duration: 16 },
+            'add a chord at beat 8, C major, two beats long',
+            context,
+            'duration',
+            '',
+        ],
+        [
+            'addChordEvent',
+            { beat: 8, root: 0, quality: 'minor' },
+            'add a chord at beat 8, minor, on "Keys C"',
+            context,
+            'root',
+            '',
+        ],
+        ['setCountInBars', { bars: 2 }, 'set the count-in to 2 beats', context, 'bars', ''],
+        ['setPreRollBars', { bars: 2 }, 'set the pre-roll to 2 beats', context, 'bars', ''],
+        ['setCountInBars', { bars: 2 }, 'set the count-in to 2', context, 'bars', ''],
+        [
+            'addChordEvent',
+            { beat: 8, root: 0, quality: 'minor' },
+            'add a chord at beat 8, F minor, and a chord at beat 12, C major',
+            context,
+            'root',
+            '',
+        ],
+        [
+            'addChordEvent',
+            { beat: 8, root: 0, quality: 'major', duration: 2 },
+            'add a chord at beat 8, C major, 2 beats',
+            context,
+            'duration',
+            '',
+        ],
+        [
+            'addChordEvent',
+            { beat: 4, root: 0, quality: 'major' },
+            C_MAJOR_TWO_BARS,
+            meterChangeBeforeBeatFour,
+            'duration',
+            '2 bars',
+        ],
+        [
+            'addChordEvent',
+            { beat: 4, root: 2, quality: 'minor' },
+            'Add a D major chord at beat 4, not the D minor from the verse.',
+            context,
+            'quality',
+            '',
+        ],
+        [
+            'addChordEvent',
+            { beat: 8, root: 7, quality: 'major' },
+            'Add an F major chord at beat 8 over the G bass.',
+            context,
+            'root',
+            '',
+        ],
+        [
+            'addChordEvent',
+            { beat: 4, root: 0, quality: 'major', duration: 8 },
+            C_MAJOR_TWO_BARS,
+            meterChangeBeforeBeatFour,
+            'duration',
+            '2 bars',
+        ],
+        [
+            'addChordEvent',
+            { beat: 4, root: 0, quality: 'major', duration: 8 },
+            C_MAJOR_TWO_BARS,
+            context,
+            'duration',
+            '2 bars',
+        ],
+        [
+            'addChordEvent',
+            { beat: 4, root: 0, quality: 'major' },
+            C_MAJOR_TWO_BARS,
+            fourFourWithoutChanges,
+            'duration',
+            'states a length',
+        ],
+    ])(
+        'refuses %s %j for "%s", naming the refused argument',
+        (name, args, prompt, projectContext, argument, reason) => {
+            const result = ground(name, args, prompt, projectContext);
+
+            expect(result.actions).toEqual([]);
+            expect(rejectionText(result)).toContain(`Provider value ${argument} `);
+            expect(rejectionText(result)).toContain(reason);
+            for (const other of ['root', 'quality', 'duration', 'bars'].filter((name) => name !== argument)) {
+                expect(rejectionText(result)).not.toContain(`Provider value ${other} `);
+            }
+        }
+    );
+
+    it.each([
+        ['addChordEvent', [{ beat: 8, root: 5, quality: 'minor' }], 'add a chord at beat 8, F minor', context],
+        [
+            'addChordEvent',
+            [{ beat: 8, root: 0, quality: 'major', duration: 2 }],
+            'add a chord at beat 8, C major, 2 beats long',
+            context,
+        ],
+        ['setCountInBars', [{ bars: 2 }], 'set the count-in to 2 bars', context],
+        ['setPreRollBars', [{ bars: 2 }], 'set the pre-roll to 2 bars', context],
+        [
+            'addChordEvent',
+            [
+                { beat: 8, root: 5, quality: 'minor' },
+                { beat: 12, root: 0, quality: 'major' },
+            ],
+            'add a chord at beat 8, F minor, and a chord at beat 12, C major',
+            context,
+        ],
+        [
+            'addChordEvent',
+            [{ beat: 4, root: 0, quality: 'major', duration: 8 }],
+            C_MAJOR_TWO_BARS,
+            fourFourWithoutChanges,
+        ],
+        [
+            'addChordEvent',
+            [{ beat: 4, root: 0, quality: 'major', duration: 6 }],
+            C_MAJOR_TWO_BARS,
+            sixEightWithoutChanges,
+        ],
+    ])('admits %s %j for "%s"', (name, calls, prompt, projectContext) => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: calls.map((args) => ({ name, arguments: args })),
+            prompt,
+            context: projectContext,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.rejections.map((rejection) => rejection.reason)).toEqual([]);
+        expect(result.actions).toMatchObject(calls.map((payload) => ({ type: name, payload })));
     });
 });
