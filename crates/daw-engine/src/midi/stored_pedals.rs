@@ -257,7 +257,8 @@ impl StoredPedals {
     /// handed. A queued lift ends the claim: no full buffer sheds a lift or a
     /// channel mode message. A queued press claims the pedal only if a press
     /// of it on that channel is among `delivered`; a press the buffer shed
-    /// leaves the claim as it was.
+    /// leaves the claim as it was, unless a lift queued ahead of it reached
+    /// the instrument, which then has the pedal up and ends the claim.
     ///
     /// Every pedal event the instrument is handed moves the pedal it has down,
     /// in the order it is handed them ([`Self::follow_instrument`]).
@@ -313,7 +314,10 @@ impl StoredPedals {
             let queued = self.queued_live[pedal];
             let down = self.queued_live_down[pedal];
             let live_press_delivered = queued & down & delivered_down[pedal];
-            self.live[pedal] &= !(queued & !down);
+            // A queued lift always reaches the instrument, so when the press
+            // queued after it was shed, the lift is the last live move it got.
+            let lifted_last = self.queued_live_lift[pedal] & !live_press_delivered;
+            self.live[pedal] &= !((queued & !down) | lifted_last);
             self.live[pedal] |= live_press_delivered;
             self.owed_live[pedal] &= !(self.paying_live[pedal] & delivered_up[pedal]);
         }
@@ -1061,6 +1065,28 @@ mod tests {
         assert!(
             !pedals.owes_live_lifts(),
             "Reset All Controllers lets the pedal go"
+        );
+    }
+
+    /// A queued lift and then a queued press of the player's pedal: the lift
+    /// reaches the instrument, which never sheds one, and a full buffer sheds
+    /// the press. The instrument has the pedal up, so the player's claim ends
+    /// and a stored press after it is lifted at the next edge.
+    #[test]
+    fn a_delivered_lift_ends_the_claim_when_the_press_queued_after_it_is_shed() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(0, 64, 127));
+        pedals.queue_live(&control(0, 64, 0));
+        pedals.queue_live(&control(0, 64, 127));
+        pedals.confirm_queued_live(&[control(0, 64, 0)]);
+
+        pedals.track(&control(0, 64, 127));
+        pedals.owe_lifts();
+
+        assert_eq!(
+            lifts(&mut pedals),
+            vec![(0, sustain_lift())],
+            "the stored press is lifted: the player's foot is off"
         );
     }
 }
