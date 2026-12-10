@@ -17,7 +17,7 @@ import {
     AppActionCommittedError,
     AppActionConflictError,
     AppActionNotDispatchedError,
-    AppActionValidationRefusedError,
+    AppActionProtectionRefusedError,
 } from '../../errors/AppActionExecutionError';
 import { clearActionReplayCapabilities, hasActionReplayCapability } from '../../stores/actionReplayCapabilities';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
@@ -1232,69 +1232,19 @@ describe('executeAppAction', () => {
         expect(undoEntry?.groupLabel).toBeUndefined();
     });
 
-    it('refuses a new request its validate rejects, with the handler reason, before describing or writing it', async () => {
+    it('does not consult validate on the single-action dispatch path', async () => {
+        // validate is a batch co-execution preflight only: a per-clip dispatch
+        // (menu delete, keyboard delete) must execute even while the predicate
+        // refuses, so single-action behavior stays owned by execute's own guards.
         const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
-        const validate = vi.fn<NonNullable<ActionHandler<SetEditingToolAction>['validate']>>(() => false);
-        const handler = {
-            ...create_mock_handler<SetEditingToolAction>({ validate, execute: () => ({ status: 'written' as const }) }),
-            validationRefusalReason: () => 'The tool is locked',
-        };
-        registerHandlerMap({ [action.type]: handler });
-
-        const refusal = executeAppAction(action);
-
-        await expect(refusal).rejects.toBeInstanceOf(AppActionValidationRefusedError);
-        await expect(refusal).rejects.toMatchObject({ reason: 'The tool is locked' });
-        expect(validate).toHaveBeenCalledWith(action, {
-            actions: [action],
-            actionIndex: 0,
-            signal: undefined,
-            dispatchedAlone: true,
-        });
-        expect(handler.describe).not.toHaveBeenCalled();
-        expect(handler.execute).not.toHaveBeenCalled();
-        expect(mocks.commitUndoEntry).not.toHaveBeenCalled();
-        expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
-        expect(mocks.recordAction).not.toHaveBeenCalled();
-    });
-
-    it('returns a no-op request silently without consulting a validate that would refuse it', async () => {
-        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
-        const validate = vi.fn<NonNullable<ActionHandler<SetEditingToolAction>['validate']>>(() => false);
-        const handler = create_mock_handler<SetEditingToolAction>({ isNoop: () => true, validate });
-        registerHandlerMap({ [action.type]: handler });
-
-        await expect(executeAppAction(action)).resolves.toBeUndefined();
-
-        expect(validate).not.toHaveBeenCalled();
-        expect(handler.describe).not.toHaveBeenCalled();
-        expect(handler.execute).not.toHaveBeenCalled();
-        expect(mocks.commitUndoEntry).not.toHaveBeenCalled();
-        expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
-        expect(mocks.recordAction).not.toHaveBeenCalled();
-    });
-
-    it('refuses a new runtime request its validate rejects before executing it', async () => {
-        const action: SetPlaybackAction = { type: 'setPlayback', payload: { playing: true } };
-        const handler = create_mock_handler<SetPlaybackAction>({ executionKind: 'runtime', validate: () => false });
-        registerHandlerMap({ [action.type]: handler });
-
-        await expect(executeAppAction(action)).rejects.toBeInstanceOf(AppActionValidationRefusedError);
-        expect(handler.execute).not.toHaveBeenCalled();
-    });
-
-    it('replays a recorded action without consulting its validate', async () => {
-        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
-        const validate = vi.fn<NonNullable<ActionHandler<SetEditingToolAction>['validate']>>(() => false);
         const handler = create_mock_handler<SetEditingToolAction>({
-            validate,
+            validate: () => false,
             execute: () => ({ status: 'written' as const }),
         });
         registerHandlerMap({ [action.type]: handler });
 
-        await executeAppAction(action, { replaysRecordedAction: true });
+        await executeAppAction(action);
 
-        expect(validate).not.toHaveBeenCalled();
         expect(handler.execute).toHaveBeenCalledWith(action, {
             actions: [action],
             actionIndex: 0,
@@ -1303,6 +1253,65 @@ describe('executeAppAction', () => {
             onDeferredEffectAttempt: undefined,
         });
         expect(mocks.commitUndoEntry).toHaveBeenCalled();
+    });
+
+    it('refuses a new request its handler declares protected, naming the target, before describing or writing it', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const admitForwardDispatch = vi.fn<(action: SetEditingToolAction) => string | null>(
+            () => 'Clip "verse" is locked'
+        );
+        const handler = { ...create_mock_handler<SetEditingToolAction>(), admitForwardDispatch };
+        registerHandlerMap({ [action.type]: handler });
+
+        const refusal = executeAppAction(action);
+
+        await expect(refusal).rejects.toBeInstanceOf(AppActionProtectionRefusedError);
+        await expect(refusal).rejects.toMatchObject({ reason: 'Clip "verse" is locked' });
+        expect(admitForwardDispatch).toHaveBeenCalledExactlyOnceWith(action);
+        expect(handler.describe).not.toHaveBeenCalled();
+        expect(handler.execute).not.toHaveBeenCalled();
+        expect(mocks.commitUndoEntry).not.toHaveBeenCalled();
+        expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
+        expect(mocks.recordAction).not.toHaveBeenCalled();
+    });
+
+    it('executes a new request its handler admits, without consulting validate', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const validate = vi.fn<NonNullable<ActionHandler<SetEditingToolAction>['validate']>>(() => false);
+        const handler = {
+            ...create_mock_handler<SetEditingToolAction>({ validate }),
+            admitForwardDispatch: () => null,
+        };
+        registerHandlerMap({ [action.type]: handler });
+
+        await executeAppAction(action);
+
+        expect(handler.execute).toHaveBeenCalledOnce();
+        expect(validate).not.toHaveBeenCalled();
+    });
+
+    it('returns a no-op request silently without asking its protection admission', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const admitForwardDispatch = vi.fn<(action: SetEditingToolAction) => string | null>(() => 'locked');
+        const handler = { ...create_mock_handler<SetEditingToolAction>({ isNoop: () => true }), admitForwardDispatch };
+        registerHandlerMap({ [action.type]: handler });
+
+        await expect(executeAppAction(action)).resolves.toBeUndefined();
+
+        expect(admitForwardDispatch).not.toHaveBeenCalled();
+        expect(handler.execute).not.toHaveBeenCalled();
+    });
+
+    it('replays a recorded action without asking its protection admission', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const admitForwardDispatch = vi.fn<(action: SetEditingToolAction) => string | null>(() => 'locked');
+        const handler = { ...create_mock_handler<SetEditingToolAction>(), admitForwardDispatch };
+        registerHandlerMap({ [action.type]: handler });
+
+        await executeAppAction(action, { replaysRecordedAction: true });
+
+        expect(admitForwardDispatch).not.toHaveBeenCalled();
+        expect(handler.execute).toHaveBeenCalledOnce();
     });
 
     it('keeps macro recording enabled when only undo-history recording is suppressed', async () => {

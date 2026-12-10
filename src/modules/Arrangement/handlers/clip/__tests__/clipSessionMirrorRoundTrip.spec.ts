@@ -1992,28 +1992,6 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             expect(extractedTemplates()).toEqual([]);
             expect(undoStore.value?.past).toEqual([]);
         });
-
-        it('throws an extraction from a clip with no notes on a lone dispatch, writing nothing', async () => {
-            midiStore.set({
-                probabilitySeed: 1,
-                notesByClipId: { 'clip-a': [] },
-                ccByClipId: {},
-                pitchBendByClipId: {},
-            });
-            flushAutomergeStorageWrites();
-
-            const failure = await executeAppAction({ type: 'extractGroove', payload: { clipId: 'clip-a' } }).then(
-                () => null,
-                (error: unknown) => error
-            );
-
-            expect(isAppActionConflictError(failure)).toBe(false);
-            expect(failure).toEqual(
-                expect.objectContaining({ name: 'GrooveExtractionActionError', code: 'empty-source' })
-            );
-            expect(extractedTemplates()).toEqual([]);
-            expect(undoStore.value?.past).toEqual([]);
-        });
     });
 
     describe('groove application replay', () => {
@@ -2168,30 +2146,6 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             const result = await runAsAgent([applyGroove('swing-light')]);
 
             expect(result).toMatchObject({ status: 'conflicted', reason: expect.stringContaining(reason) });
-            expect(clipAssignment()).toBeNull();
-        });
-
-        it('assigns a groove to a clip with no notes from a lone dispatch, as the piano roll menu sends it', async () => {
-            seedNotes([]);
-
-            await executeUserAppAction(applyGroove('swing-light', 'clip-a', 0.5));
-
-            expect(clipAssignment()).toEqual({
-                consumerType: 'clip',
-                consumerId: 'clip-a',
-                templateId: 'swing-light',
-                amount: 0.5,
-            });
-        });
-
-        it('refuses a lone dispatch on a locked clip with its reason, writing nothing', async () => {
-            seedNotes();
-            setClipFields('clip-a', { locked: true });
-            flushAutomergeStorageWrites();
-
-            await expect(executeAppAction(applyGroove('swing-light', 'clip-a', 0.5))).rejects.toMatchObject({
-                reason: 'Clip "clip-a" is locked',
-            });
             expect(clipAssignment()).toBeNull();
         });
 

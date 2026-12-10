@@ -7,7 +7,7 @@ import {
     AppActionBlockedError,
     AppActionConflictError,
     AppActionNotDispatchedError,
-    AppActionValidationRefusedError,
+    AppActionProtectionRefusedError,
 } from '../../errors/AppActionExecutionError';
 import { executeAppAction } from '../executeAppAction';
 import { executeUserAppAction } from '../executeUserAppAction';
@@ -64,9 +64,9 @@ describe('executeUserAppAction', () => {
         );
     });
 
-    it("names the handler's reason when its validation refused the action", async () => {
+    it('names the protected target when a locked clip or frozen track refused the action', async () => {
         vi.mocked(executeAppAction).mockRejectedValueOnce(
-            new AppActionValidationRefusedError('reverseClip', 'Clip "verse" is locked')
+            new AppActionProtectionRefusedError('reverseClip', 'Clip "verse" is locked')
         );
 
         await executeUserAppAction({ type: 'reverseClip', payload: { clipId: 'verse' } });
@@ -77,8 +77,8 @@ describe('executeUserAppAction', () => {
         );
     });
 
-    it('keeps the generic warning for a validation refusal that states no reason', async () => {
-        vi.mocked(executeAppAction).mockRejectedValueOnce(new AppActionValidationRefusedError('reverseClip'));
+    it('keeps the generic warning for a protection refusal that states no reason', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(new AppActionProtectionRefusedError('reverseClip'));
 
         await executeUserAppAction({ type: 'reverseClip', payload: { clipId: 'verse' } });
 

@@ -16,15 +16,15 @@ import { playMacro } from '../playback';
 registerKernelPorts();
 
 // Playback re-runs recorded steps as it always did: a handler's own `execute`
-// guards are the only refusal, so a `validate` that is stricter than `execute`
+// guards are the only refusal, so the protection admission a new dispatch meets
 // must not stop a step the recording once admitted. Each stub below refuses in
-// `validate` and admits in `execute`, and playback dispatches it through the
-// real executeAppAction, one stub per dispatch site in playback.
+// `admitForwardDispatch` and admits in `execute`, and playback dispatches it
+// through the real executeAppAction, one stub per dispatch site in playback.
 
 const MACRO_ID = 'replay-recorded';
 const executed: string[] = [];
 
-const refusingValidate = () => false;
+const refusingAdmission = () => 'Clip "recorded" is locked';
 
 function recordExecution(type: string): () => void {
     return () => {
@@ -37,19 +37,19 @@ function registerStubHandlers(): void {
         setEditingTool: createHandler<'setEditingTool'>({
             undoable: false,
             describe: () => ({ label: 'Stub editing tool' }),
-            validate: refusingValidate,
+            admitForwardDispatch: refusingAdmission,
             execute: recordExecution('setEditingTool'),
         }),
         addAutomationLane: createHandler<'addAutomationLane'>({
             undoable: false,
             describe: () => ({ label: 'Stub automation lane' }),
-            validate: refusingValidate,
+            admitForwardDispatch: refusingAdmission,
             execute: recordExecution('addAutomationLane'),
         }),
         editTempoMap: createHandler<'editTempoMap'>({
             undoable: false,
             describe: () => ({ label: 'Stub tempo map' }),
-            validate: refusingValidate,
+            admitForwardDispatch: refusingAdmission,
             execute: recordExecution('editTempoMap'),
         }),
     });
@@ -60,7 +60,7 @@ function storeMacro(actions: readonly AppAction[]): void {
     macroStore.set({ macros: [macro], recording: false, currentRecording: [] });
 }
 
-describe('playMacro replaying a step its handler validate would refuse', () => {
+describe('playMacro replaying a step a new dispatch would be refused as protected', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
         clearHandlerRegistry();

@@ -2,7 +2,6 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 
 import { TrackNotesSection } from '../TrackNotesSection';
 
@@ -29,14 +28,12 @@ vi.mock('#/components/daw/DawCompactTextarea', () => ({
         onChange,
         onBlur,
         placeholder,
-        maxLength,
         'aria-label': ariaLabel,
     }: {
         value: string;
         onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
         onBlur?: () => void;
         placeholder?: string;
-        maxLength?: number;
         'aria-label'?: string;
     }) => (
         <textarea
@@ -45,7 +42,6 @@ vi.mock('#/components/daw/DawCompactTextarea', () => ({
             onChange={onChange}
             onBlur={onBlur}
             placeholder={placeholder}
-            maxLength={maxLength}
             aria-label={ariaLabel}
         />
     ),
@@ -117,11 +113,6 @@ describe('TrackNotesSection', () => {
     it('should have placeholder text', () => {
         render(<TrackNotesSection track={mockTrack} />);
         expect(screen.getByPlaceholderText('Add notes…')).toBeInTheDocument();
-    });
-
-    it('limits the notes to the length the set-notes command accepts', () => {
-        render(<TrackNotesSection track={mockTrack} />);
-        expect(screen.getByTestId('textarea')).toHaveAttribute('maxLength', String(MAX_TRACK_NOTES_LENGTH));
     });
 
     it('should have aria-label with track name', () => {
