@@ -69,19 +69,12 @@ import {
     RELATIVE_STEP_CONTROLLERS,
 } from '#/utils/midiControllerNumbers';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
-import {
-    CC_SOSTENUTO_PEDAL,
-    CC_SUSTAIN_PEDAL,
-    CC_UNA_CORDA_PEDAL,
-    isPedalControllerLift,
-} from '#/utils/pianoPedalController';
+import { HELD_PEDAL_CONTROLLERS, isPedalControllerLift } from '#/utils/pianoPedalController';
 
 import { type AudioGraphMidiChannelEvent, type AudioGraphMidiChannelMessage } from '../../models/AudioGraphBackend';
 
 import { type HostedChannelMessageSource } from './projectHostedChannelStream';
 import { secondsToFrames } from './secondsToFrames';
-
-const PEDALS: readonly number[] = [CC_SUSTAIN_PEDAL, CC_SOSTENUTO_PEDAL, CC_UNA_CORDA_PEDAL];
 
 type RegisteredParameterProjector = NonNullable<HostedChannelMessageSource['projectChasedRegisteredParameters']>;
 
@@ -110,7 +103,7 @@ function keyOf(event: AudioGraphMidiChannelEvent): string {
 function isReleasedPedal(message: AudioGraphMidiChannelMessage): boolean {
     return (
         message.kind === 'control-change' &&
-        PEDALS.includes(message.controller) &&
+        HELD_PEDAL_CONTROLLERS.includes(message.controller) &&
         isPedalControllerLift(message.controller, message.value)
     );
 }

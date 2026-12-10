@@ -32,7 +32,7 @@ import {
     FIRST_CHANNEL_MODE_CONTROLLER,
 } from '#/utils/midiControllerNumbers';
 import { HIGH_RESOLUTION_MAX } from '#/utils/midiData';
-import { CC_SOSTENUTO_PEDAL, CC_SUSTAIN_PEDAL, CC_UNA_CORDA_PEDAL } from '#/utils/pianoPedalController';
+import { HELD_PEDAL_CONTROLLERS } from '#/utils/pianoPedalController';
 
 /** Lowest controller number that carries the MSB of a 14-bit pair. */
 export const HIGH_RESOLUTION_MSB_MIN = 0;
@@ -60,11 +60,7 @@ export const CC_ALL_SOUND_OFF = FIRST_CHANNEL_MODE_CONTROLLER;
 export const CC_RESET_ALL_CONTROLLERS = 121;
 export const CC_ALL_NOTES_OFF = 123;
 
-/**
- * The pedals whose held position is state rather than an event: a pedal pressed
- * before a take begins is still down when it does, and nothing else will say so.
- */
-export const HELD_PEDAL_CONTROLLERS: readonly number[] = [CC_SUSTAIN_PEDAL, CC_SOSTENUTO_PEDAL, CC_UNA_CORDA_PEDAL];
+export { HELD_PEDAL_CONTROLLERS };
 
 /** RPN 0 — Pitch Bend Sensitivity: MSB is semitones, LSB is cents. */
 export const RPN_PITCH_BEND_SENSITIVITY = 0;
