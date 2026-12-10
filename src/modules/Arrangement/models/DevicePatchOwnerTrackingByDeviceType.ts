@@ -59,8 +59,15 @@ const DEVICE_PATCH_OWNER_TRACKING_BY_DEVICE_TYPE: { readonly [Type in BuiltinDev
     synth: false,
 };
 
-/** Whether history tracks this device type's patch owner; an absent or non-built-in type is not tracked. */
-export function tracksDevicePatchOwner(deviceType: string | undefined): boolean {
-    const builtinType = deviceType === undefined ? null : resolveBuiltinDeviceType(deviceType);
+/**
+ * Whether history tracks this device type's patch owner. The type is read raw
+ * from the project document, so an absent, non-string or non-built-in value is
+ * not tracked.
+ */
+export function tracksDevicePatchOwner(deviceType: unknown): boolean {
+    if (typeof deviceType !== 'string') {
+        return false;
+    }
+    const builtinType = resolveBuiltinDeviceType(deviceType);
     return builtinType !== null && DEVICE_PATCH_OWNER_TRACKING_BY_DEVICE_TYPE[builtinType];
 }

@@ -28,4 +28,8 @@ describe('tracksDevicePatchOwner', () => {
     ])('does not track %j', (type) => {
         expect(tracksDevicePatchOwner(type)).toBe(false);
     });
+
+    it.each([null, 7, true, {}, ['grinder']])('does not track the malformed raw type %j', (type) => {
+        expect(tracksDevicePatchOwner(type)).toBe(false);
+    });
 });
