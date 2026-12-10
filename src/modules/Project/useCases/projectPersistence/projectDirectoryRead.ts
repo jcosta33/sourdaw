@@ -116,19 +116,12 @@ function sameMediaBindings(left: ReadonlyMap<string, string>, right: ReadonlyMap
     return true;
 }
 
-function validateDirectoryPcm(
-    data: HydratableProjectData,
-    pcm: Awaited<ReturnType<typeof projectDirectory.readForReopen>>['pcm']
+function validateCommittedLoopPcm(
+    loopStation: CommittedLoopStation | undefined,
+    decoded: ReadonlyMap<string, AudioBuffer>
 ): void {
-    const expectedPcm = new Set(collectProjectAllBufferIds(data));
-    if (
-        expectedPcm.size !== pcm.decoded.size + pcm.frozen.size ||
-        [...expectedPcm].some((id) => !pcm.decoded.has(id) && !pcm.frozen.has(id))
-    ) {
-        throw new Error('Project directory PCM references differ from its document');
-    }
-    for (const slot of data.loopStation?.slots ?? []) {
-        if (!pcm.decoded.has(slot.audioBufferId)) {
+    for (const slot of loopStation?.slots ?? []) {
+        if (!decoded.has(slot.audioBufferId)) {
             throw new Error('Project directory is missing ordinary PCM for a committed loop');
         }
     }
@@ -205,7 +198,14 @@ export async function prepareProjectDirectoryRead(
     if (expectedHashes.size !== manifestHashes.size || [...expectedHashes].some((hash) => !manifestHashes.has(hash))) {
         throw new Error('Project directory media references differ from its document');
     }
-    validateDirectoryPcm(data, content.pcm);
+    const expectedPcm = new Set(collectProjectAllBufferIds(data));
+    if (
+        expectedPcm.size !== content.pcm.decoded.size + content.pcm.frozen.size ||
+        [...expectedPcm].some((id) => !content.pcm.decoded.has(id) && !content.pcm.frozen.has(id))
+    ) {
+        throw new Error('Project directory PCM references differ from its document');
+    }
+    validateCommittedLoopPcm(data.loopStation, content.pcm.decoded);
     const frozenAudioBuffers: PreparedProjectDirectoryRead['frozenAudioBuffers'] = {};
     for (const [bufferId, entry] of content.pcm.frozen) {
         const length = (entry.channels[0]?.byteLength ?? 0) / Float32Array.BYTES_PER_ELEMENT;

@@ -131,30 +131,25 @@ function describeSlotEdit({ payload }: Action): HandlerDescribeResult {
             };
         case 'remove': {
             const current = readPad(payload.slotId);
+            if (!current) {
+                return { label: 'Remove loop slot' };
+            }
             return {
                 label: 'Remove loop slot',
-                ...(current
-                    ? {
-                          inverseAction: {
-                              type: 'editLoopStationSlot',
-                              payload: { kind: 'create', pad: toPad(current) },
-                          } satisfies Action,
-                      }
-                    : {}),
+                inverseAction: { type: 'editLoopStationSlot', payload: { kind: 'create', pad: toPad(current) } },
             };
         }
         case 'clear': {
             const current = readCommitted(payload.slotId);
+            if (!current) {
+                return { label: 'Clear loop slot' };
+            }
             return {
                 label: 'Clear loop slot',
-                ...(current
-                    ? {
-                          inverseAction: {
-                              type: 'editLoopStationSlot',
-                              payload: { kind: 'restore', pad: toPad(current), committed: current },
-                          } satisfies Action,
-                      }
-                    : {}),
+                inverseAction: {
+                    type: 'editLoopStationSlot',
+                    payload: { kind: 'restore', pad: toPad(current), committed: current },
+                },
             };
         }
         case 'restore':
@@ -173,52 +168,61 @@ function describeSlotEdit({ payload }: Action): HandlerDescribeResult {
     throw new Error('Unknown loop slot edit.');
 }
 
+function createPad(pad: Pad): HandlerExecutionResult {
+    if (!canAddPad(pad)) {
+        return { status: 'conflict', reason: 'The loop slot already exists or its track changed.' };
+    }
+    return stageSlotEdit(pad.id, undefined, () => {
+        if (canAddPad(pad)) {
+            padEffect(pad.id, createEmptyLoopSlot(pad));
+        }
+    });
+}
+
+function restoreClearedPad(pad: LoopSlot, payload: Extract<Payload, { kind: 'restore' }>): HandlerExecutionResult {
+    if (!samePad(payload.pad, pad) || !isCommittedLoopSlot(payload.committed) || !samePad(payload.committed, pad)) {
+        return { status: 'conflict', reason: 'The saved loop does not belong to this slot.' };
+    }
+    return stageSlotEdit(pad.id, payload.committed, projectCommittedLoopSlots);
+}
+
+function editExistingPad(
+    payload: Exclude<Payload, { kind: 'completeTake' | 'create' }>,
+    replaysRecordedHistory: boolean | undefined
+): HandlerExecutionResult {
+    if ((payload.kind === 'restore' || payload.kind === 'remove') && !replaysRecordedHistory) {
+        return { status: 'conflict', reason: 'This loop slot edit belongs to project history.' };
+    }
+
+    const slotId = payload.kind === 'restore' ? payload.pad.id : payload.slotId;
+    const pad = readPad(slotId);
+    const committed = readCommitted(slotId);
+    if (
+        !pad ||
+        !hasActiveTrack(pad.trackId) ||
+        (payload.kind !== 'remove' && committed?.audioBufferId !== payload.expectedBufferId)
+    ) {
+        return { status: 'conflict', reason: 'The loop slot or its committed audio changed.' };
+    }
+    if (payload.kind === 'restore') {
+        return restoreClearedPad(pad, payload);
+    }
+    return stageSlotEdit(slotId, undefined, () => {
+        if (readPad(slotId) && hasActiveTrack(pad.trackId)) {
+            padEffect(slotId, payload.kind === 'clear' ? clearLoopSlotContent(pad) : undefined);
+        }
+    });
+}
+
 export const handleEditLoopStationSlot = createHandler<'editLoopStationSlot'>({
     execute: ({ payload }, context) => {
         if (payload.kind === 'completeTake') {
             return completeTake(payload);
         }
         if (payload.kind === 'create') {
-            const { pad } = payload;
-            if (!canAddPad(pad)) {
-                return { status: 'conflict', reason: 'The loop slot already exists or its track changed.' };
-            }
-            return stageSlotEdit(pad.id, undefined, () => {
-                if (canAddPad(pad)) {
-                    padEffect(pad.id, createEmptyLoopSlot(pad));
-                }
-            });
+            return createPad(payload.pad);
         }
-
-        if ((payload.kind === 'restore' || payload.kind === 'remove') && !context?.replaysRecordedHistory) {
-            return { status: 'conflict', reason: 'This loop slot edit belongs to project history.' };
-        }
-
-        const slotId = payload.kind === 'restore' ? payload.pad.id : payload.slotId;
-        const pad = readPad(slotId);
-        const committed = readCommitted(slotId);
-        if (
-            !pad ||
-            !hasActiveTrack(pad.trackId) ||
-            (payload.kind !== 'remove' && committed?.audioBufferId !== payload.expectedBufferId)
-        ) {
-            return { status: 'conflict', reason: 'The loop slot or its committed audio changed.' };
-        }
-        if (payload.kind === 'restore') {
-            if (
-                !samePad(payload.pad, pad) ||
-                !isCommittedLoopSlot(payload.committed) ||
-                !samePad(payload.committed, pad)
-            ) {
-                return { status: 'conflict', reason: 'The saved loop does not belong to this slot.' };
-            }
-            return stageSlotEdit(slotId, payload.committed, projectCommittedLoopSlots);
-        }
-        return stageSlotEdit(slotId, undefined, () => {
-            if (readPad(slotId) && hasActiveTrack(pad.trackId)) {
-                padEffect(slotId, payload.kind === 'clear' ? clearLoopSlotContent(pad) : undefined);
-            }
-        });
+        return editExistingPad(payload, context?.replaysRecordedHistory);
     },
     describe: describeSlotEdit,
     undoable: true,
