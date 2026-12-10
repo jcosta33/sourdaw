@@ -91,8 +91,15 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   instrument) or All Notes Off (which leaves a pedal down but ends the player's claim for the
   transport's edges) on the channel, clear the note, and the renderer sends a lift when a target
   switch, a sink move, an input reset or an unplug, or a teardown stops input reaching the device,
-  so a mark is never stranded. No edge moves the player's other controls either: a bend, pressure or
-  controller played live stays where the player left it through a stop, a locate and a wrap.
+  so a mark is never stranded. A player's lift (by the engaged reading) or Reset All Controllers
+  that the device refuses at the door, bypassed, placed nowhere, or behind a buffer full of held
+  events, still ends the claim on its pedal and channel (every pedal of the channel for Reset All
+  Controllers). Each pedal the claim covered is owed a lift (value 0), paid at the head of the
+  first block the device is next handed, ahead of anything else queued for it. A lift the buffer
+  refuses stays owed. A refused All Notes Off changes nothing, because it would not have lifted
+  the pedal and the player's foot may still be down. No edge moves the player's other controls
+  either: a bend, pressure or controller played live stays where the player left it through a
+  stop, a locate and a wrap.
   Built-in bodies voice keys alone and pass every channel message by.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
   note-off found room, so the note stays in the sounding set and the next stop, locate, wrap or

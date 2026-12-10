@@ -647,7 +647,10 @@ pub enum GraphCommand {
     /// stored pedals, once the instrument has been handed it, so no stop,
     /// locate or wrap lifts it; the player's lift, Reset All Controllers and
     /// All Notes Off end the claim ([`StoredPedals::queue_live`]). A press a
-    /// bypass discarded or a full buffer shed claims nothing.
+    /// bypass discarded or a full buffer shed claims nothing. A lift or Reset
+    /// All Controllers the device refuses still ends the claim, and the
+    /// pedals it covered are lifted at the head of the first block the device
+    /// is next handed ([`StoredPedals::refuse_live`]).
     SendMidiNote(usize, MidiNoteEvent),
     /// Address a Grand Boule preview to the exact registered effect ID.
     /// Preview events land in graph command order at the head of the body's
@@ -6055,6 +6058,24 @@ impl ActiveEffect {
         self.stored_pedals.forget_queued_live();
     }
 
+    /// Queue the pedal lifts a refused live lift or Reset All Controllers left
+    /// owed ([`StoredPedals::refuse_live`]), at the head of the block, once
+    /// this device is handed one again. A lift the buffer refuses stays owed.
+    /// Answers whether any was queued.
+    #[inline]
+    fn pay_owed_live_lifts(&mut self, diagnostics: &mut ActiveMidiRtDiagnostics) -> bool {
+        if !self.stored_pedals.owes_live_lifts() || self.receives_no_block() {
+            return false;
+        }
+        let ActiveEffect {
+            stored_pedals,
+            pending_midi,
+            ..
+        } = self;
+        stored_pedals
+            .pay_owed_live(|lift| queue_keeping_held_events(pending_midi, lift, diagnostics))
+    }
+
     /// Where a span's first frame sits in the block this device is handed,
     /// which every event stamp for the span is measured from.
     #[inline]
@@ -6952,6 +6973,7 @@ impl AudioScheduler {
         // later command in the same drain — a bypass, a teardown — whose arm
         // discards `pending_midi` unread with the sounding bits already
         // spent. See [`Self::pay_owed_releases`].
+        self.pay_owed_live_pedal_lifts();
         self.pay_owed_releases();
         self.pay_owed_pedal_lifts();
         // After the drain rather than inside it: a batch that adds a bus, its
@@ -7325,8 +7347,13 @@ impl AudioScheduler {
                 GraphCommand::SendMidiNote(id, event) => {
                     if let Some(slot) = self.effect_index.lookup(id) {
                         if let Some(effect) = self.effects.get_mut(slot) {
+                            // A lift a refused message left owed goes ahead of
+                            // whatever the player sends next.
+                            effect.pay_owed_live_lifts(&mut self.midi_rt_diagnostics);
                             if effect.enqueue_midi(event, &mut self.midi_rt_diagnostics) {
                                 effect.stored_pedals.queue_live(&event);
+                            } else {
+                                effect.stored_pedals.refuse_live(&event);
                             }
                             self.pending_midi_work.insert(slot);
                         }
@@ -8551,6 +8578,17 @@ impl AudioScheduler {
     /// that would sustain them lifts.
     fn pay_owed_pedal_lifts(&mut self) {
         self.pay_owed_pedal_lifts_at(0);
+    }
+
+    /// Pay the lifts refused live pedal messages left owed, for every device
+    /// the drain left receiving a block (an un-bypass, a placement back on a
+    /// chain), ahead of the releases and stored lifts this block owes.
+    fn pay_owed_live_pedal_lifts(&mut self) {
+        for slot in 0..self.effects.len() {
+            if self.effects[slot].pay_owed_live_lifts(&mut self.midi_rt_diagnostics) {
+                self.pending_midi_work.insert(slot);
+            }
+        }
     }
 
     /// Pay owed stored-pedal lifts where `seam_offset` sits in the callback:
