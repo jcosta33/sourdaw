@@ -4760,8 +4760,18 @@ function resolvePlanCreatedRideAlong(input: {
         : { status: 'refused', reason: input.creativeReason };
 }
 
-function namesChord(groundingRules: GroundingRules): boolean {
-    return groundingRules.valueRules.some((rule) => rule.kind === 'pitch-class' || rule.kind === 'chord-quality');
+function withChordNameText<Scope extends ActionPromptScope>(
+    scope: Scope | null,
+    prompt: string,
+    groundingRules: GroundingRules
+): Scope | null {
+    const namesChord = groundingRules.valueRules.some(
+        (rule) => rule.kind === 'pitch-class' || rule.kind === 'chord-quality'
+    );
+    if (scope === null || !namesChord) {
+        return scope;
+    }
+    return { ...scope, chordNameText: getChordNameScopeText(prompt, scope) };
 }
 
 function groundToolCall({
@@ -4877,13 +4887,14 @@ function groundToolCall({
             plannedActionNames,
             statedNames,
         });
-    const baseActionScope =
+    const actionScope = withChordNameText(
         resolvedActionScope ??
-        (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
-    const actionScope =
-        baseActionScope !== null && namesChord(groundingRules)
-            ? { ...baseActionScope, chordNameText: getChordNameScopeText(prompt, baseActionScope) }
-            : baseActionScope;
+            (admitsPlanCreatedObject || admitsCreativeWholePrompt
+                ? buildWholePromptActionScope(prompt, context)
+                : null),
+        prompt,
+        groundingRules
+    );
     const instruction = getInstructionRange(resolvedActionScope);
     if (!actionScope) {
         return rejection(index, call.name, readUngroundedReason(call.name, ranges));
