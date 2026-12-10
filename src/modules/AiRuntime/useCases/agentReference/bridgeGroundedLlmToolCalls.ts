@@ -3190,7 +3190,7 @@ const NAMES_EXISTING_SECTION_PATTERN = /^(?:remove|delete|rename)\b/iu;
 
 /** A leading section intent of a command that names an existing section, never an add or create. */
 const LEADING_EXISTING_SECTION_INTENT_PATTERN = new RegExp(
-    `${NAMES_EXISTING_SECTION_PATTERN.source}(?:\\s+the|\\s+a)?\\s+section\\b`,
+    `${NAMES_EXISTING_SECTION_PATTERN.source}(?:\\s+the)?\\s+section\\b`,
     'iu'
 );
 
@@ -3261,7 +3261,9 @@ type RenameSpan = {
 
 function toRenameSpan(oldText: string, newText: string): RenameSpan | null {
     const oldName = parseExplicitSectionName(oldText);
-    const newName = parseExplicitSectionName(newText);
+    const newTail = newText.trim();
+    const rationale = RENAME_RATIONALE_BOUNDARY_PATTERN.exec(blankQuotedLabels(newTail));
+    const newName = parseExplicitSectionName(newTail.slice(0, rationale?.index ?? newTail.length));
     return oldName !== null && newName !== null ? { oldName, newName } : null;
 }
 
@@ -3286,8 +3288,7 @@ function splitUnquotedRenameSpan(text: string, blankedText: string): RenameSpan 
  */
 function splitRenameSpan(span: string): RenameSpan | null {
     const blanked = blankQuotedLabels(span);
-    const rationale = RENAME_RATIONALE_BOUNDARY_PATTERN.exec(blanked);
-    const text = span.slice(0, rationale?.index ?? span.length).trim();
+    const text = span.trim();
     const quotedOldName = QUOTED_SECTION_NAME_PATTERN.exec(text)?.[0];
     if (quotedOldName !== undefined) {
         return splitQuotedRenameSpan(quotedOldName, text.slice(quotedOldName.length));

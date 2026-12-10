@@ -1558,6 +1558,7 @@ describe('section references beside a section whose name the other contains', ()
         const CHORUS_AGAIN = { ...CHORUS, id: 'section-chorus-again', startBeat: 48, endBeat: 64 };
         const NOT_GROUNDED = 'Provider action is not grounded in the user request';
         const NAME_MISMATCH = 'Provider value name does not match the user request';
+        const NEW_NAME_MISMATCH = 'Provider value newName does not match the user request';
 
         function removal(name: string, startBeat = 16, endBeat = 32) {
             return { name: 'removeSection', arguments: { startBeat, endBeat, name } };
@@ -1817,6 +1818,58 @@ describe('section references beside a section whose name the other contains', ()
                     [CHORUS, VERSE]
                 )
             ).toEqual({ actions: [renameOf('section-chorus', 'Tomato')], rejections: [] });
+        });
+
+        // The reason is cut from the new name only, so a new name that opens on a reason word survives.
+        const RANGE_FIRST = 'From beat 16 to beat 32 rename the section Chorus to';
+        const LABEL_AFTER = 'rename the section from beat 16 to beat 32 named Chorus to';
+        it.each([
+            { newName: 'So Good', form: 'range-first', prompt: `${RANGE_FIRST} So Good` },
+            { newName: 'For Now', form: 'range-first', prompt: `${RANGE_FIRST} For Now` },
+            { newName: 'Which Way', form: 'range-first', prompt: `${RANGE_FIRST} Which Way` },
+            { newName: 'Because', form: 'range-first', prompt: `${RANGE_FIRST} Because` },
+            { newName: 'When It Rains', form: 'label after range', prompt: `${LABEL_AFTER} When It Rains` },
+            { newName: 'Where It Ends', form: 'label after range', prompt: `${LABEL_AFTER} Where It Ends` },
+            { newName: 'So Good', form: 'then a reason', prompt: `${RANGE_FIRST} So Good because it repeats` },
+        ])('grounds a rename to $newName, $form', ({ newName, prompt }) => {
+            expect(groundSectionCall(rename('Chorus', newName), prompt, [CHORUS, VERSE])).toEqual({
+                actions: [renameOf('section-chorus', newName)],
+                rejections: [],
+            });
+        });
+
+        // A new name opening on "since" or "then" is cut before this reader runs, by the shared action scope and
+        // the clause splitter, so main's own form refuses it the same way. The refusal is pinned, not changed.
+        it.each([
+            { reason: NEW_NAME_MISMATCH, prompt: `${RANGE_FIRST} Since When`, newName: 'Since When' },
+            {
+                reason: NEW_NAME_MISMATCH,
+                prompt: 'rename the section Chorus from beat 16 to beat 32 to Since When',
+                newName: 'Since When',
+            },
+            { reason: NAME_MISMATCH, prompt: `${RANGE_FIRST} Then Again`, newName: 'Then Again' },
+            {
+                reason: NEW_NAME_MISMATCH,
+                prompt: 'rename the section Chorus from beat 16 to beat 32 to Then Again',
+                newName: 'Then Again',
+            },
+        ])(
+            'refuses a rename to $newName that the scope or clause splitter cuts: $prompt',
+            ({ newName, prompt, reason }) => {
+                const call = rename('Chorus', newName);
+                expect(groundSectionCall(call, prompt, [CHORUS, VERSE])).toEqual(refusal(call, reason));
+            }
+        );
+
+        it('grounds a rename of an old name opening on a reason word', () => {
+            const soLong = { ...CHORUS, id: 'section-so-long', name: 'So Long' };
+            expect(
+                groundSectionCall(
+                    rename('So Long', 'Hook'),
+                    'From beat 16 to beat 32 rename the section So Long to Hook',
+                    [soLong, VERSE]
+                )
+            ).toEqual({ actions: [renameOf('section-so-long', 'Hook')], rejections: [] });
         });
 
         it('grounds a delete of a section named after its range', () => {
