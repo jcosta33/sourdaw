@@ -1,13 +1,11 @@
-import {
-    getExecutableAppActionGroundingRules,
-    type getExecutableAppActionGroundingCatalog,
-} from '#/modules/Command/useCases';
+import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
 import { findGappedIntentPhrase, type IntentPhraseGaps } from './findGappedIntentPhrase';
 import { findReferencedIntentPhrase } from './findReferencedIntentPhrase';
 import { getClauseIntentVocabulary, type CreationProposal } from './getClauseIntentVocabulary';
 import { getPoliteCommandPrefixLength } from './getPoliteCommandPrefixLength';
 import { getStatedDecibelLevelForms } from './getStatedDecibelLevelForms';
+import { namesSectionByRange } from './namesSectionByRange';
 import { normalizePromptText } from './normalizePromptText';
 import { stripSectionRangeLeadIn } from './stripSectionRangeLeadIn';
 
@@ -38,11 +36,6 @@ function startsWithGappedPhrase(commandSource: string, phrase: string, gaps: Int
 
 function stripPoliteCommandPrefix(text: string): string {
     return text.slice(getPoliteCommandPrefixLength(text)).trim();
-}
-
-function namesSectionByRange(actionType: string): boolean {
-    const kinds = getExecutableAppActionGroundingRules(actionType)?.valueRules.map((rule) => rule.kind) ?? [];
-    return kinds.includes('section-reference') && kinds.includes('section-start-beat');
 }
 
 /** Whether the text after a leading beat range opens on the command of an action that names an existing section by it. */

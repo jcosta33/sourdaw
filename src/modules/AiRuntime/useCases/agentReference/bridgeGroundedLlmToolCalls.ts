@@ -164,6 +164,7 @@ import { maskProjectReferences } from './groundingStrategies/maskProjectReferenc
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
+import { namesSectionByRange } from './groundingStrategies/namesSectionByRange';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { omitsUnstatedNumber } from './groundingStrategies/omitsUnstatedNumber';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
@@ -3173,6 +3174,8 @@ function parseExplicitSectionName(value: string): string | null {
 type SectionNameSlot = {
     /** Whether the slot also holds the new name of a rename, as "Chorus to Hook". */
     holdsNewName: boolean;
+    /** Whether the name runs to the end of the clause, as a range-first name or a label after the range does. */
+    readsToClauseEnd: boolean;
     text: string;
 };
 
@@ -3190,7 +3193,11 @@ function getRangeFirstSectionNameSlot(promptText: string): SectionNameSlot | nul
     if (remainder === null || intent?.index !== 0 || !NAMES_EXISTING_SECTION_PATTERN.test(intent[0])) {
         return null;
     }
-    return { holdsNewName: /^rename/iu.test(intent[0]), text: remainder.slice(intent[0].length).trim() };
+    return {
+        holdsNewName: /^rename/iu.test(intent[0]),
+        readsToClauseEnd: true,
+        text: remainder.slice(intent[0].length).trim(),
+    };
 }
 
 /**
@@ -3212,14 +3219,18 @@ function getSectionNameSlot(promptText: string): SectionNameSlot | null {
     const intentEnd = intent.index + intent[0].length;
     const between = promptText.slice(intentEnd, range.startIndex).trim();
     if (between.length > 0) {
-        return { holdsNewName: false, text: between };
+        return { holdsNewName: false, readsToClauseEnd: false, text: between };
     }
     if (!NAMES_EXISTING_SECTION_PATTERN.test(intent[0])) {
-        return { holdsNewName: false, text: '' };
+        return { holdsNewName: false, readsToClauseEnd: false, text: '' };
     }
     const renames = /^rename/iu.test(intent[0]);
     const label = /^\s+((?:named|called)\s+.+)$/iu.exec(promptText.slice(range.endIndex));
-    return { holdsNewName: label !== null && renames, text: label?.[1]?.trim() ?? '' };
+    return {
+        holdsNewName: label !== null && renames,
+        readsToClauseEnd: label !== null,
+        text: label?.[1]?.trim() ?? '',
+    };
 }
 
 /** The text after a leading "named" or "called" label in a section name slot, or null without one. */
@@ -4210,6 +4221,19 @@ function getRangeStatementText(
     );
     const end = nextOther > 0 ? clauses[nextOther - 1]!.end : prompt.length;
     return prompt.slice(scopeStart, end);
+}
+
+/**
+ * The refusal for a section name read to the end of its clause where the request goes on in the same
+ * sentence, or null. The clause splitter cuts at a bare "and", "but" or "then", so a name read to the
+ * clause end may be only the front of a longer name; the clause must end the request or its sentence.
+ */
+function groundSectionNameClauseEnd(scopeText: string, scopeStart: number | undefined, prompt: string): string | null {
+    if (scopeStart === undefined || getSectionNameSlot(scopeText)?.readsToClauseEnd !== true) {
+        return null;
+    }
+    const rest = prompt.slice(scopeStart + scopeText.length);
+    return /^[^\S\n]*(?:$|[.?!\n])/u.test(rest) ? null : getValueMismatchReason('name');
 }
 
 /**
@@ -5351,6 +5375,12 @@ function groundToolCall({
           );
     if (valueRejection) {
         return rejection(index, call.name, valueRejection);
+    }
+    if (namesSectionByRange(call.name)) {
+        const clauseEndRejection = groundSectionNameClauseEnd(actionScope.text, resolvedActionScope?.start, prompt);
+        if (clauseEndRejection !== null) {
+            return rejection(index, call.name, clauseEndRejection);
+        }
     }
     if (declaresRange(call.name) && !admitsPlanCreatedObject && !admitsCreativeCall) {
         const rangeRejection = groundStatedRange(

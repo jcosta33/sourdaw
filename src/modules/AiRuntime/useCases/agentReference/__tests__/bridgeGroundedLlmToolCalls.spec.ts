@@ -1833,6 +1833,47 @@ describe('section references beside a section whose name the other contains', ()
             );
         });
 
+        describe('a name the clause splitter cuts at a bare conjunction', () => {
+            const VERSE_SECTION = { ...CHORUS, id: 'section-verse-range', name: 'Verse' };
+            const VERSE_AND_CHORUS = {
+                ...CHORUS,
+                id: 'section-verse-and-chorus',
+                name: 'Verse and Chorus',
+                startBeat: 32,
+                endBeat: 48,
+            };
+            const sections = [VERSE_SECTION, VERSE_AND_CHORUS];
+
+            it.each([
+                'From beat 16 to beat 32 remove the section Verse and Chorus',
+                'remove the section from beat 16 to beat 32 named Verse and Chorus',
+            ])('refuses the front of a longer name in "%s"', (prompt) => {
+                const call = removal('Verse');
+
+                expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, NAME_MISMATCH));
+            });
+
+            it.each([
+                'remove the section from beat 16 to beat 32 named Verse. Then mute Drums',
+                'From beat 16 to beat 32 remove the section Verse.',
+                'From beat 16 to beat 32 remove the section Verse\nmute Drums',
+            ])('grounds the name of a clause that ends its sentence in "%s"', (prompt) => {
+                expect(groundSectionCall(removal('Verse'), prompt, sections)).toEqual({
+                    actions: [removalOf('section-verse-range')],
+                    rejections: [],
+                });
+            });
+
+            // The splitter cuts at " and " whatever follows, so a name holding one is never read whole here.
+            it('still refuses a name holding a bare "and" when its sentence ends after it', () => {
+                const call = removal('Verse and Chorus', 32, 48);
+
+                expect(
+                    groundSectionCall(call, 'From beat 32 to beat 48 remove the section Verse and Chorus.', sections)
+                ).toEqual(refusal(call, NAME_MISMATCH));
+            });
+        });
+
         it('keeps a removal of an earlier section from reading a later one', () => {
             expect(
                 groundSectionCall(
