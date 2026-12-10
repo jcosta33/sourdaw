@@ -81,7 +81,7 @@ function replayDeviceToLiveStrip({
             pluginId: device.externalPluginId,
             instanceId: device.externalInstanceId,
             stateChunk: device.externalStateChunk,
-            ...(reloadIdentity && { reloadIdentity }),
+            reloadIdentity,
             onLatencyMs: (latencyMs) => reportLatency(device.id, latencyMs),
         });
         onExternalPluginActivation?.(activation);
@@ -209,13 +209,14 @@ export function projectTrackToLiveStrip(
         ) {
             return undefined;
         }
+        let projectId: string | undefined;
+        if (activateDormantExternalPlugins && hasHostedPluginIdentity(device)) {
+            projectId = hostedPluginProjectIdentity.read();
+        }
         replayDeviceToLiveStrip({
             trackId,
             device,
-            projectId:
-                activateDormantExternalPlugins && hasHostedPluginIdentity(device)
-                    ? hostedPluginProjectIdentity.read()
-                    : undefined,
+            projectId,
             activateDormantExternalPlugins,
             onExternalPluginActivation,
         });
@@ -237,10 +238,10 @@ export function projectTrackToLiveStrip(
     if (!snapshot) {
         return undefined;
     }
-    const projectId =
-        activateDormantExternalPlugins && audioDevices.some(hasHostedPluginIdentity)
-            ? hostedPluginProjectIdentity.read()
-            : undefined;
+    let projectId: string | undefined;
+    if (activateDormantExternalPlugins && audioDevices.some(hasHostedPluginIdentity)) {
+        projectId = hostedPluginProjectIdentity.read();
+    }
     const initialization = initializeTrackStripFromSnapshot(snapshot);
     if (initialization.acceptance === 'rejected' || initialization.application === 'needs-reconcile') {
         return initialization;

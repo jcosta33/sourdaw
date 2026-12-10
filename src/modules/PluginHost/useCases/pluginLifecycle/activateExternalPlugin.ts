@@ -288,6 +288,286 @@ async function activateAfterPendingUnload(
     return { status: 'failed', stage: 'load', reason };
 }
 
+type OvertakenActivation = ReturnType<typeof settleOvertakenActivation>;
+type ActivationLoadIdentity = Parameters<typeof loadPlugin>[2];
+
+type ActivationAttempt = {
+    epoch: number;
+    isCurrentActivation: () => boolean;
+    holdsInstance: () => boolean;
+    leftOnInstance: OvertakenExternalPluginActivation;
+    restoredCarry?: CarriedExternalPluginState;
+};
+
+function reportSavedRestoreFailure(
+    pluginId: string,
+    instanceId: string,
+    error: unknown
+): ExternalPluginActivationResult {
+    const reason = String(error);
+    setActivationStatus(instanceId, 'error', activationFailureMessage(pluginId, reason));
+    // Rejected bytes must remain in the project. The runtime's defaults are
+    // not authoritative until it accepts a restore.
+    markExternalPluginRestoreFailure(instanceId);
+    logger.warn(`Failed to restore state for external plugin ${pluginId} instance ${instanceId}: ${reason}`);
+    return { status: 'failed', stage: 'restore', reason };
+}
+
+function retryLoadedRestore(
+    pluginId: string,
+    instanceId: string,
+    stateChunk: string,
+    activationEpoch: number
+): Promise<ExternalPluginActivationResult> {
+    // A rebuild waits on the retry with the instance still loaded. A removal
+    // that destroys or replaces the runtime drops the task with it.
+    function retryHoldsInstance(): boolean {
+        return externalPluginActivationTasks.get(instanceId) === restoreTask;
+    }
+    const restoreTask = restorePluginState(instanceId, stateChunk)
+        .then((): ExternalPluginActivationResult => {
+            if (!retryHoldsInstance()) {
+                return SUPERSEDED_RESTORE;
+            }
+            setActivationStatus(instanceId, 'active');
+            clearExternalPluginRestoreFailure(instanceId);
+            return { status: 'active' };
+        })
+        .catch((error: unknown): ExternalPluginActivationResult => {
+            if (!retryHoldsInstance()) {
+                return SUPERSEDED_RESTORE;
+            }
+            return reportSavedRestoreFailure(pluginId, instanceId, error);
+        })
+        .then((outcome) => {
+            settleActivationTask(instanceId, activationEpoch, outcome, restoreTask);
+            return outcome;
+        });
+    externalPluginActivationTasks.set(instanceId, restoreTask);
+    return restoreTask;
+}
+
+function prepareActivationProjection({ pluginId, instanceId, onLatencyMs }: ActivateExternalPluginInput): void {
+    loadedExternalInstances.add(instanceId);
+    loadedExternalInstancePluginIds.set(instanceId, pluginId);
+    setActivationStatus(instanceId, 'loading');
+
+    // A plugin can emit parameter, tail, service or latency changes during its
+    // first activation. Start the listeners before dispatching the native load.
+    watchExternalPluginParameterEvents();
+    watchExternalPluginParameterRescan();
+    watchExternalPluginTail();
+    watchExternalPluginService();
+    if (onLatencyMs) {
+        externalLatencyReporters.set(instanceId, onLatencyMs);
+        watchExternalPluginLatency();
+    }
+}
+
+function discardOutgoingSlot(instanceId: string, attempt: ActivationAttempt): void {
+    if (!attempt.holdsInstance() || attempt.epoch !== externalPluginActivationEpoch.current) {
+        return;
+    }
+    dropUnpublishedLoad(instanceId);
+    externalPluginActivationStore.update((state) => {
+        const current = state ?? defaultExternalPluginActivationState;
+        const { [instanceId]: _outgoing, ...byInstanceId } = current.byInstanceId;
+        return { ...current, byInstanceId };
+    });
+}
+
+function requireMatchingHeldAdoption(
+    { instanceId, pluginId }: ActivateExternalPluginInput,
+    previous: OvertakenActivation,
+    identity: ActivationLoadIdentity,
+    instance: PluginInstance
+): void {
+    if (previous.heldInstance === null || instance.disposition !== 'adopted') {
+        return;
+    }
+    const { adoptedFor } = previous;
+    if (
+        !adoptedFor ||
+        !identity ||
+        adoptedFor.projectId !== identity.projectId ||
+        adoptedFor.deviceId !== identity.deviceId ||
+        adoptedFor.stateChunk !== identity.stateChunk ||
+        instance.instance_id !== instanceId ||
+        instance.plugin_id !== pluginId
+    ) {
+        throw new Error('The saved plugin identity changed during recovery.');
+    }
+}
+
+function retainUnpublishedLoad(
+    instanceId: string,
+    instance: PluginInstance,
+    identity: ActivationLoadIdentity,
+    attempt: ActivationAttempt
+): ExternalPluginActivationResult {
+    discardOutgoingSlot(instanceId, attempt);
+    let witness: HostedAdoptionWitness | undefined;
+    if (instance.disposition === 'adopted' && identity) {
+        const { projectId, deviceId, stateChunk } = identity;
+        witness = { projectId, deviceId, stateChunk };
+    }
+    attempt.leftOnInstance = { left: 'unpublished-load', instance, adoptedFor: witness };
+    return SUPERSEDED_LOAD;
+}
+
+function settleLoadFailure(
+    { pluginId, instanceId, reloadIdentity }: ActivateExternalPluginInput,
+    attempt: ActivationAttempt,
+    error: unknown
+): ExternalPluginActivationResult {
+    if (error === SUPERSEDED_HOSTED_ACTIVATION || (reloadIdentity && !reloadIdentity.isCurrent())) {
+        discardOutgoingSlot(instanceId, attempt);
+        attempt.leftOnInstance = { left: 'unpublished-load', instance: null };
+        return SUPERSEDED_LOAD;
+    }
+    const reason = String(error);
+    const holdsInstance = attempt.holdsInstance();
+    if (holdsInstance) {
+        // Failed loads leave no native runtime. If the rebuild also fails,
+        // the still-owned slot must show the load error instead of loading.
+        dropUnpublishedLoad(instanceId);
+        setActivationStatus(instanceId, 'error', reason);
+    }
+    logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`);
+    if (holdsInstance && attempt.epoch !== externalPluginActivationEpoch.current) {
+        attempt.leftOnInstance = { left: 'unpublished-load', instance: null };
+        return SUPERSEDED_LOAD;
+    }
+    return { status: 'failed', stage: 'load', reason };
+}
+
+function settleCarriedRestore(
+    result: Awaited<ReturnType<typeof restoreCarriedState>>,
+    carried: CarriedExternalPluginState,
+    attempt: ActivationAttempt,
+    attachment: ExternalPluginActivationResult
+): ExternalPluginActivationResult | undefined {
+    if (result === 'overtaken') {
+        attempt.leftOnInstance = { left: 'accepted-carry', carried, attachment };
+        return SUPERSEDED_RESTORE;
+    }
+    if (result === 'superseded') {
+        return SUPERSEDED_RESTORE;
+    }
+    if (result === 'restored') {
+        attempt.restoredCarry = carried;
+        return attachment;
+    }
+    return undefined;
+}
+
+function settleInitialSavedRestoreFailure(
+    { pluginId, instanceId }: ActivateExternalPluginInput,
+    attempt: ActivationAttempt,
+    error: unknown
+): ExternalPluginActivationResult {
+    if (!attempt.holdsInstance()) {
+        return SUPERSEDED_RESTORE;
+    }
+    return reportSavedRestoreFailure(pluginId, instanceId, error);
+}
+
+async function runActivation(
+    input: ActivateExternalPluginInput,
+    previous: OvertakenActivation,
+    attempt: ActivationAttempt
+): Promise<ExternalPluginActivationResult> {
+    const { pluginId, instanceId, stateChunk, reloadIdentity, onLatencyMs } = input;
+    let attachment: ExternalPluginActivationResult;
+    try {
+        const identity = reloadIdentity && { ...reloadIdentity, stateChunk };
+        const instance = await loadOrTakeHeldInstance(pluginId, instanceId, previous.heldInstance, identity);
+        requireMatchingHeldAdoption(input, previous, identity, instance);
+        if (!attempt.isCurrentActivation()) {
+            return retainUnpublishedLoad(instanceId, instance, identity, attempt);
+        }
+
+        attachment = publishLoadedInstance(pluginId, instanceId, instance, onLatencyMs);
+        if (instance.disposition === 'adopted') {
+            attempt.restoredCarry = takeCarriedState(instanceId, pluginId);
+            clearExternalPluginRestoreFailure(instanceId);
+            return attachment;
+        }
+    } catch (error) {
+        return settleLoadFailure(input, attempt, error);
+    }
+
+    // Carry describes the plugin itself. A failed project restore leaves no
+    // carry, and capture writes the same live state the carry would retain.
+    const carried = takeCarriedState(instanceId, pluginId);
+    if (carried !== undefined) {
+        const result = await restoreCarriedState(instanceId, pluginId, carried, attempt);
+        const outcome = settleCarriedRestore(result, carried, attempt, attachment);
+        if (outcome !== undefined) {
+            return outcome;
+        }
+    }
+
+    if (!stateChunk) {
+        return attachment;
+    }
+    // A new restore would queue behind the rebuild that is waiting on this activation.
+    if (!attempt.isCurrentActivation()) {
+        return SUPERSEDED_RESTORE;
+    }
+    try {
+        await restorePluginState(instanceId, stateChunk);
+        if (!attempt.holdsInstance()) {
+            return SUPERSEDED_RESTORE;
+        }
+        clearExternalPluginRestoreFailure(instanceId);
+        return attachment;
+    } catch (error) {
+        return settleInitialSavedRestoreFailure(input, attempt, error);
+    }
+}
+
+function startActivation(
+    input: ActivateExternalPluginInput,
+    previous: OvertakenActivation,
+    epoch: number
+): Promise<ExternalPluginActivationResult> {
+    const { instanceId, reloadIdentity } = input;
+    prepareActivationProjection(input);
+
+    function holdsInstance(): boolean {
+        return externalPluginActivationTasks.get(instanceId) === activationTask;
+    }
+
+    // Retirement can forget an instance while the graph epoch is still
+    // current, and a successor can already hold the same instance id.
+    function isCurrentActivation(): boolean {
+        return (
+            epoch === externalPluginActivationEpoch.current &&
+            holdsInstance() &&
+            loadedExternalInstances.has(instanceId) &&
+            (reloadIdentity?.isCurrent() ?? true)
+        );
+    }
+
+    const attempt: ActivationAttempt = {
+        epoch,
+        isCurrentActivation,
+        holdsInstance,
+        leftOnInstance: { left: 'published' },
+    };
+    const activationTask = runActivation(input, previous, attempt).then((outcome) => {
+        settleActivationTask(instanceId, epoch, outcome, activationTask);
+        rememberOvertakenTask(instanceId, outcome, activationTask, attempt.leftOnInstance);
+        if (attempt.restoredCarry !== undefined) {
+            releaseConsumedCarry(instanceId, attempt.restoredCarry);
+        }
+        return outcome;
+    });
+    externalPluginActivationTasks.set(instanceId, activationTask);
+    return activationTask;
+}
+
 /**
  * Instantiate a native plugin in the live audio graph and restore its persisted
  * state chunk — exactly once per graph generation. This is the single activation
@@ -313,259 +593,27 @@ export function activateExternalPlugin({
     if (reloadIdentity && !reloadIdentity.isCurrent()) {
         return Promise.resolve(SUPERSEDED_LOAD);
     }
+    const input = { pluginId, instanceId, stateChunk, reloadIdentity, onLatencyMs };
     const rebuildCompletion = pluginLifecycleScheduler.currentRebuildCompletion();
     if (rebuildCompletion) {
-        return rebuildCompletion.then(() =>
-            activateExternalPlugin({
-                pluginId,
-                instanceId,
-                stateChunk,
-                reloadIdentity,
-                onLatencyMs,
-            })
-        );
+        return rebuildCompletion.then(() => activateExternalPlugin(input));
     }
     const pendingUnload = pendingKeyedUnloads.get(instanceId);
     if (pendingUnload) {
-        return activateAfterPendingUnload(
-            { pluginId, instanceId, stateChunk, reloadIdentity, onLatencyMs },
-            pendingUnload
-        );
+        return activateAfterPendingUnload(input, pendingUnload);
     }
     const activationEpoch = externalPluginActivationEpoch.current;
-    const { heldInstance, adoptedFor, chunkUnapplied } = settleOvertakenActivation(instanceId);
+    const previous = settleOvertakenActivation(instanceId);
     const activeTask = externalPluginActivationTasks.get(instanceId);
     if (activeTask) {
         return activeTask;
     }
-    if (loadedExternalInstances.has(instanceId) && heldInstance === null) {
+    if (loadedExternalInstances.has(instanceId) && previous.heldInstance === null) {
         const priorOutcome = externalPluginActivationOutcomes.get(instanceId);
-        if (stateChunk && (chunkUnapplied || isRestoreFailure(priorOutcome))) {
-            // Every teardown that destroys or replaces the instance drops this task with it. A rebuild
-            // or session retirement ends the graph generation but waits on this retry with the
-            // instance still loaded, so its outcome still describes the instance the rebuild reads.
-            function retryHoldsInstance(): boolean {
-                return externalPluginActivationTasks.get(instanceId) === restoreTask;
-            }
-            const restoreTask = restorePluginState(instanceId, stateChunk)
-                .then((): ExternalPluginActivationResult => {
-                    if (!retryHoldsInstance()) {
-                        return SUPERSEDED_RESTORE;
-                    }
-                    setActivationStatus(instanceId, 'active');
-                    // The saved chunk is in the plugin again, so what it reports
-                    // over get-state is authoritative state.
-                    clearExternalPluginRestoreFailure(instanceId);
-                    return { status: 'active' };
-                })
-                .catch((error: unknown): ExternalPluginActivationResult => {
-                    if (!retryHoldsInstance()) {
-                        return SUPERSEDED_RESTORE;
-                    }
-                    const reason = String(error);
-                    setActivationStatus(instanceId, 'error', activationFailureMessage(pluginId, reason));
-                    // The plugin rejected the chunk and holds its defaults; its
-                    // runtime state must not reach a save until real state
-                    // exists again.
-                    markExternalPluginRestoreFailure(instanceId);
-                    logger.warn(
-                        `Failed to restore state for external plugin ${pluginId} instance ${instanceId}: ${reason}`
-                    );
-                    return { status: 'failed', stage: 'restore', reason };
-                })
-                .then((outcome) => {
-                    settleActivationTask(instanceId, activationEpoch, outcome, restoreTask);
-                    return outcome;
-                });
-            externalPluginActivationTasks.set(instanceId, restoreTask);
-            return restoreTask;
+        if (stateChunk && (previous.chunkUnapplied || isRestoreFailure(priorOutcome))) {
+            return retryLoadedRestore(pluginId, instanceId, stateChunk, activationEpoch);
         }
         return Promise.resolve(priorOutcome ?? { status: 'active' });
     }
-    loadedExternalInstances.add(instanceId);
-    loadedExternalInstancePluginIds.set(instanceId, pluginId);
-    setActivationStatus(instanceId, 'loading');
-
-    // Start before the load, for the same reason the latency sink is registered
-    // before it: a plugin that opens its editor and is ridden during its own
-    // first activation must not edit into a subscription that is not up yet.
-    // Both are unconditional — every hosted plugin can be edited in its own
-    // editor, and both subscriptions are one listener for the whole session.
-    watchExternalPluginParameterEvents();
-    watchExternalPluginParameterRescan();
-    // Before the load for the same reason: a plugin that lengthens its tail
-    // while it first activates must find the subscription already up.
-    watchExternalPluginTail();
-    // And a plugin the host takes out of service on its first block.
-    watchExternalPluginService();
-
-    if (onLatencyMs) {
-        // Register before the load so a latency change the plugin flags during
-        // its very first activation still finds a sink, and make sure the single
-        // push subscription is running.
-        externalLatencyReporters.set(instanceId, onLatencyMs);
-        watchExternalPluginLatency();
-    }
-
-    // Engine retirement can forget this task without ending the graph
-    // generation, and a successor can already hold the same instance ID.
-    function isCurrentActivation(): boolean {
-        return (
-            activationEpoch === externalPluginActivationEpoch.current &&
-            externalPluginActivationTasks.get(instanceId) === activationTask &&
-            loadedExternalInstances.has(instanceId) &&
-            (reloadIdentity?.isCurrent() ?? true)
-        );
-    }
-
-    // The project chunk's restore settles on the instance whatever the epoch: a rebuild or session
-    // retirement waits on this activation with the instance still loaded and reads its marker,
-    // while every teardown that destroys or replaces the instance drops this task with it.
-    function activationHoldsInstance(): boolean {
-        return externalPluginActivationTasks.get(instanceId) === activationTask;
-    }
-
-    function discardOutgoingSlot(): void {
-        if (!activationHoldsInstance() || activationEpoch !== externalPluginActivationEpoch.current) {
-            return;
-        }
-        dropUnpublishedLoad(instanceId);
-        externalPluginActivationStore.update((state) => {
-            const current = state ?? defaultExternalPluginActivationState;
-            const byInstanceId = { ...current.byInstanceId };
-            delete byInstanceId[instanceId];
-            return { ...current, byInstanceId };
-        });
-    }
-
-    const activationGuards = { isCurrentActivation, holdsInstance: activationHoldsInstance };
-    let restoredCarry: CarriedExternalPluginState | undefined;
-    // What this activation has left on the instance, should a rebuild overtake it.
-    let leftOnInstance: OvertakenExternalPluginActivation = { left: 'published' };
-    const activationTask = (async (): Promise<ExternalPluginActivationResult> => {
-        let attachment: ExternalPluginActivationResult;
-        try {
-            const identity = reloadIdentity && { ...reloadIdentity, stateChunk };
-            const instance = await loadOrTakeHeldInstance(pluginId, instanceId, heldInstance, identity);
-            if (
-                heldInstance !== null &&
-                instance.disposition === 'adopted' &&
-                (!adoptedFor ||
-                    !identity ||
-                    adoptedFor.projectId !== identity.projectId ||
-                    adoptedFor.deviceId !== identity.deviceId ||
-                    adoptedFor.stateChunk !== identity.stateChunk ||
-                    instance.instance_id !== instanceId ||
-                    instance.plugin_id !== pluginId)
-            ) {
-                throw new Error('The saved plugin identity changed during recovery.');
-            }
-            if (!isCurrentActivation()) {
-                // A rebuild still owns the handoff only if it moved the epoch.
-                discardOutgoingSlot();
-                let witness: HostedAdoptionWitness | undefined;
-                if (instance.disposition === 'adopted' && identity) {
-                    witness = { projectId: identity.projectId, deviceId: identity.deviceId, stateChunk };
-                }
-                leftOnInstance = { left: 'unpublished-load', instance, adoptedFor: witness };
-                return SUPERSEDED_LOAD;
-            }
-            attachment = publishLoadedInstance(pluginId, instanceId, instance, onLatencyMs);
-            if (instance.disposition === 'adopted') {
-                restoredCarry = takeCarriedState(instanceId, pluginId);
-                clearExternalPluginRestoreFailure(instanceId);
-                return attachment;
-            }
-        } catch (error) {
-            if (error === SUPERSEDED_HOSTED_ACTIVATION || (reloadIdentity && !reloadIdentity.isCurrent())) {
-                discardOutgoingSlot();
-                leftOnInstance = { left: 'unpublished-load', instance: null };
-                return SUPERSEDED_LOAD;
-            }
-            const reason = String(error);
-            const holdsInstance = activationHoldsInstance();
-            if (holdsInstance) {
-                // An overtaken load whose task still holds the id never loaded natively, so dropping
-                // its unpublished entry lets a queued removal or rebuild see it unloaded; a let-go load
-                // whose task was cleared or replaced leaves a successor's entries and slot alone.
-                dropUnpublishedLoad(instanceId);
-                // A load a rebuild overtook writes the slot too: the rebuild's clear erases it, and a rebuild
-                // whose unload rejects never clears, which would leave the slot loading with no message.
-                setActivationStatus(instanceId, 'error', reason);
-            }
-            logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`);
-            // A load a rebuild overtook still holds its task, so it answers superseded and keeps
-            // the task for reads and the next activation (if the rebuild's unload rejects); a load
-            // whose task a teardown or successor took over reports its own failure.
-            if (holdsInstance && activationEpoch !== externalPluginActivationEpoch.current) {
-                leftOnInstance = { left: 'unpublished-load', instance: null };
-                return SUPERSEDED_LOAD;
-            }
-            return { status: 'failed', stage: 'load', reason };
-        }
-
-        // No base-chunk check against the project chunk is needed: project
-        // state changes under a live instance only through a `replacement`,
-        // offered only while a failed-restore marker stands, and a marked
-        // instance is never carried; a capture writes the live state itself.
-        const carried = takeCarriedState(instanceId, pluginId);
-        if (carried !== undefined) {
-            const carriedRestore = await restoreCarriedState(instanceId, pluginId, carried, activationGuards);
-            if (carriedRestore === 'overtaken') {
-                leftOnInstance = { left: 'accepted-carry', carried, attachment };
-                return SUPERSEDED_RESTORE;
-            }
-            if (carriedRestore === 'superseded') {
-                return SUPERSEDED_RESTORE;
-            }
-            if (carriedRestore === 'restored') {
-                restoredCarry = carried;
-                return attachment;
-            }
-        }
-
-        if (!stateChunk) {
-            return attachment;
-        }
-        // A rebuild that began before this restore was issued: it could only run after the generation
-        // ends, queued behind the fence that is waiting on this activation.
-        if (!isCurrentActivation()) {
-            return SUPERSEDED_RESTORE;
-        }
-        try {
-            await restorePluginState(instanceId, stateChunk);
-            if (!activationHoldsInstance()) {
-                return SUPERSEDED_RESTORE;
-            }
-            // The saved chunk is in the plugin again, so what it reports over
-            // get-state is authoritative state.
-            clearExternalPluginRestoreFailure(instanceId);
-            return attachment;
-        } catch (error) {
-            // A teardown that overtook the load owns the instance now, and a newer activation may hold
-            // the same id: this restore's outcome is no longer this instance's state.
-            if (!activationHoldsInstance()) {
-                return SUPERSEDED_RESTORE;
-            }
-            // Restore failure must not reload: the instance is loaded, so keep the
-            // guard and only log — a later rebuild should not re-instantiate it.
-            setActivationStatus(instanceId, 'error', activationFailureMessage(pluginId, String(error)));
-            // The plugin rejected the chunk and holds its defaults; its runtime
-            // state must not reach a save until real state exists again.
-            markExternalPluginRestoreFailure(instanceId);
-            logger.warn(
-                `Failed to restore state for external plugin ${pluginId} instance ${instanceId}: ${String(error)}`
-            );
-            return { status: 'failed', stage: 'restore', reason: String(error) };
-        }
-    })().then((outcome) => {
-        settleActivationTask(instanceId, activationEpoch, outcome, activationTask);
-        rememberOvertakenTask(instanceId, outcome, activationTask, leftOnInstance);
-        if (restoredCarry !== undefined) {
-            releaseConsumedCarry(instanceId, restoredCarry);
-        }
-        return outcome;
-    });
-    externalPluginActivationTasks.set(instanceId, activationTask);
-    return activationTask;
+    return startActivation(input, previous, activationEpoch);
 }

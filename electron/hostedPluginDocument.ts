@@ -28,6 +28,7 @@ function currentDocument(window: DocumentWindow): string | undefined {
     try {
         return window.isDestroyed() ? undefined : documentOf(window.webContents.mainFrame);
     } catch {
+        console.debug('[shell] hosted plugin main frame was unavailable');
         return undefined;
     }
 }
@@ -79,6 +80,7 @@ export function createHostedPluginDocument(publish: (windowId: string, documentI
                     return undefined;
                 }
             } catch {
+                console.debug('[shell] hosted plugin sending frame was unavailable');
                 return undefined;
             }
             return { windowId: String(window.id), documentId, isCurrent };

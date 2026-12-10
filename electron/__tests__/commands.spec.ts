@@ -478,14 +478,12 @@ describe('positional argument contract', () => {
             signatures.get(command)?.parameters ?? ['<no signature found>'],
         ]);
 
-        const expected = [...COMMAND_ARGUMENTS.entries()]
-            .map(([command, parameters]): [string, readonly string[]] => [
-                command,
-                HOSTED_DOCUMENT_COMMANDS.has(command)
-                    ? ['hosted_window_id', 'hosted_document_id', ...parameters]
-                    : parameters,
-            ])
-            .sort(([a], [b]) => a.localeCompare(b));
+        const expected = Array.from(COMMAND_ARGUMENTS, ([command, parameters]): [string, readonly string[]] => {
+            if (HOSTED_DOCUMENT_COMMANDS.has(command)) {
+                return [command, ['hosted_window_id', 'hosted_document_id', ...parameters]];
+            }
+            return [command, parameters];
+        }).sort(([a], [b]) => a.localeCompare(b));
 
         expect(derived).toEqual(expected);
     });

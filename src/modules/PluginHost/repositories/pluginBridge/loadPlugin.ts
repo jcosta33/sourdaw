@@ -1,6 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 
+import { logger } from '#/infra/logger/appLogger';
 import { base64ToBytes } from '#/utils/base64';
 import { desktopInvoke, isDesktopRuntime } from '#/utils/desktopBridge';
 
@@ -20,6 +21,7 @@ function savedStateDigest(stateChunk: string | undefined): string | undefined {
         return bytesToHex(sha256(base64ToBytes(stateChunk)));
     } catch {
         // An invalid chunk still goes through the normal restore failure path.
+        logger.warn('Hosted plugin recovery could not read the saved state digest.');
         return undefined;
     }
 }
