@@ -9,7 +9,7 @@ export function undoLastLayer(slotId: string): void {
         return;
     }
     const layers = slot.layers.slice(0, -1);
-    if (layers.length) {
+    if (layers.length > 0) {
         loopStationStore.set({
             ...state,
             slots: state.slots.map((candidate) => (candidate === slot ? { ...slot, layers } : candidate)),
