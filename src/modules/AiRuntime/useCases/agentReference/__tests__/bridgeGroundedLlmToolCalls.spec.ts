@@ -1701,6 +1701,15 @@ describe('section references beside a section whose name the other contains', ()
                 sections: [CHORUS, VERSE],
                 action: renameOf('section-chorus', 'Hook so Good'),
             },
+            {
+                prompt: 'remove the section from beat 16 to beat 32 named Chorus for Kids',
+                call: removal('Chorus for Kids'),
+                sections: [
+                    { id: 'section-chorus-for-kids', name: 'Chorus for Kids', startBeat: 16, endBeat: 32 },
+                    VERSE,
+                ],
+                action: removalOf('section-chorus-for-kids'),
+            },
         ])('grounds "$prompt"', ({ prompt, call, sections, action }) => {
             expect(groundSectionCall(call, prompt, sections)).toEqual({ actions: [action], rejections: [] });
         });
