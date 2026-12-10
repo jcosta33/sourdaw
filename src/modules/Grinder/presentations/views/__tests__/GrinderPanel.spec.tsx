@@ -606,10 +606,10 @@ describe('GrinderPanel', () => {
         const browser = within(screen.getByRole('complementary', { name: 'Grinder presets' }));
         expect(browser.getByRole('button', { name: /Rectifier Heavy/ })).toBeInTheDocument();
         expect(browser.queryByRole('button', { name: /Sparkle Clean/ })).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Amp', exact: true }));
+        fireEvent.click(screen.getByRole('button', { name: 'Amp' }));
         expect(screen.getByRole('button', { name: /Custom/ })).toBeInTheDocument();
         expect(screen.getByRole('searchbox', { name: 'Search Grinder presets' })).toBe(search);
-        fireEvent.click(screen.getByRole('button', { name: 'Presets', exact: true }));
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         expect(search).toHaveValue('rectifier heavy');
         expect(browser.getByRole('button', { name: /Rectifier Heavy/ })).toBeInTheDocument();
     });

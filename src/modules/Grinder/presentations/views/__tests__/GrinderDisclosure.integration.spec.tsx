@@ -130,7 +130,7 @@ describe('Grinder disclosure in project truth', () => {
             ['Cabinet', 'slider', 'Room'],
             ['Neural', 'slider', 'Blend'],
             ['Power & Gate', 'slider', 'Bias'],
-        ]) {
+        ] as const) {
             fireEvent.click(within(sections).getByRole('button', { name }));
             expect(screen.getAllByRole(role, { name: control }).length).toBeGreaterThan(0);
         }

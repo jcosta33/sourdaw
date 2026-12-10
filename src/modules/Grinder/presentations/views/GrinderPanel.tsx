@@ -2111,6 +2111,13 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
         loadGrinderPatchWithAudio(deviceId, next);
     }
 
+    function changeSearch(value: string): void {
+        setQuery(value);
+        if (section !== 'browse') {
+            selectSection('browse');
+        }
+    }
+
     return (
         <div className="@container/grinder relative h-full min-h-0 min-w-0">
             <button
@@ -2129,12 +2136,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
             >
                 <DawSearchInput
                     value={query}
-                    onChange={(value) => {
-                        setQuery(value);
-                        if (section !== 'browse') {
-                            selectSection('browse');
-                        }
-                    }}
+                    onChange={changeSearch}
                     placeholder="Search presets"
                     aria-label="Search Grinder presets"
                     variant="ghost"
