@@ -26,6 +26,7 @@ use daw_engine::plugin_slot::MidiNoteEvent;
 use daw_engine::scheduler::HOSTED_PLUGIN_RESERVE;
 use daw_engine::timeline::DeviceKind;
 use daw_engine::CommandError;
+use daw_plugin_host::pinned_directory::{PinRefusal, PinnedDirectory};
 use daw_plugin_host::scanner::{
     self, PluginFormat, QuarantinedPlugin, ScanResult, ScannedDescriptor, ScannedInstance,
     ScannedPlugin,
@@ -1217,16 +1218,19 @@ async fn scan_plugins_with_backend(
             // supplied, so it belongs on the blocking pool beside the walk it
             // gates rather than on the async runtime's thread.
             let (scan_roots, mut scan_errors) = authorize_scan_roots(&scan_policy, requested_paths);
-            let authorized_paths = scan_roots.clone();
+            let authorized_paths: Vec<PathBuf> = scan_roots
+                .iter()
+                .map(|root| root.path().to_path_buf())
+                .collect();
             let mut candidates = Vec::new();
             let mut notices = Vec::new();
             let mut scan_complete = true;
             let mut reported_errors = CandidateErrors::default();
-            for path in scan_roots {
+            for root in scan_roots {
                 let root_begins_at = candidates.len();
                 let mut walk_errors = Vec::new();
                 let root_completed = scanner::scan_directory_bounded(
-                    &path,
+                    &root,
                     &mut candidates,
                     &mut walk_errors,
                     &mut notices,
@@ -1490,7 +1494,7 @@ pub async fn get_default_plugin_paths() -> Result<Vec<String>, String> {
 fn authorize_scan_roots(
     policy: &PluginScanPolicy,
     requested: Vec<PathBuf>,
-) -> (Vec<PathBuf>, Vec<String>) {
+) -> (Vec<PinnedDirectory>, Vec<String>) {
     let mut authorized = Vec::new();
     let mut already_authorized = HashSet::new();
     let mut errors = Vec::new();
@@ -1503,19 +1507,31 @@ fn authorize_scan_roots(
                 continue;
             }
         };
-        if !canonical.is_dir() {
-            if !policy.is_platform_default_root(&canonical) {
-                errors.push(format!("Not a directory: {}", path.display()));
+        // The walk is handed the directory opened here, on the path just
+        // authorized, and never resolves that path again.
+        let root = match PinnedDirectory::open(&canonical) {
+            Ok(root) => root,
+            Err(PinRefusal::NotFound | PinRefusal::NotADirectory) => {
+                if !policy.is_platform_default_root(&canonical) {
+                    errors.push(format!("Not a directory: {}", path.display()));
+                }
+                continue;
             }
+            Err(refusal) => {
+                errors.push(format!(
+                    "Cannot open plugin scan path {}: {refusal}",
+                    path.display()
+                ));
+                continue;
+            }
+        };
+        if !already_authorized.insert(canonical) {
             continue;
         }
-        if !already_authorized.insert(canonical.clone()) {
-            continue;
-        }
-        authorized.push(canonical);
+        authorized.push(root);
     }
 
-    authorized.sort_by_key(|path| policy.root_rank(path).unwrap_or(usize::MAX));
+    authorized.sort_by_key(|root| policy.root_rank(root.path()).unwrap_or(usize::MAX));
     (authorized, errors)
 }
 
@@ -11556,7 +11572,8 @@ mod tests {
         assert_eq!(
             ordered
                 .iter()
-                .map(|path| path
+                .map(|root| root
+                    .path()
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or(""))
@@ -11616,7 +11633,7 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&present);
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(ordered, vec![present]);
+        assert_eq!(root_paths(&ordered), vec![present]);
     }
 
     /// A folder the user added under a default root is theirs, so its absence
@@ -11664,10 +11681,14 @@ mod tests {
 
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(
-            ordered,
+            root_paths(&ordered),
             vec![expected],
             "both roots resolve to the same canonical folder and must be walked once"
         );
+    }
+
+    fn root_paths(roots: &[PinnedDirectory]) -> Vec<PathBuf> {
+        roots.iter().map(|root| root.path().to_path_buf()).collect()
     }
 
     #[test]
