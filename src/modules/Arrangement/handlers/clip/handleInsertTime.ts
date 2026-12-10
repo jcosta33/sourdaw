@@ -61,6 +61,8 @@ export const handleInsertTime = createHandler<'insertTime'>({
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
     admitForwardDispatch: admitWriteTargets(declareWriteTargets),
+    // An insertion the operation rejects writes nothing, so it returns silently before protection is judged.
+    isNoop: (action) => findInsertionRefusal(action.payload.atBeat, action.payload.durationBeats) !== null,
     validateSessionEntry: isInsertTimeSessionEntry,
     execute: (action) => {
         const result = insertTime(action.payload.atBeat, action.payload.durationBeats);

@@ -246,6 +246,23 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('is locked'), 'warning');
     });
 
+    it.each([
+        ['an empty Delete Time range', { type: 'deleteTime', payload: { startBeat: 8, endBeat: 8 } }],
+        ['an inverted Duplicate Time Range', { type: 'duplicateTimeRange', payload: { startBeat: 16, endBeat: 8 } }],
+        ['a zero-length Insert Time', { type: 'insertTime', payload: { atBeat: 8, durationBeats: 0 } }],
+    ] as const)(
+        'stays silent for %s before a locked clip, as no lock is judged for a request that writes nothing',
+        async (_name, action) => {
+            const before = JSON.stringify(trackStore.value?.tracks);
+
+            await executeUserAppAction(action);
+
+            expect(JSON.stringify(trackStore.value?.tracks)).toBe(before);
+            expect(undoDepth()).toBe(0);
+            expect(notifyUser).not.toHaveBeenCalled();
+        }
+    );
+
     it('still reverses an unlocked clip onto a fresh buffer with one undo entry', async () => {
         await reverseFromMenu('verse');
 

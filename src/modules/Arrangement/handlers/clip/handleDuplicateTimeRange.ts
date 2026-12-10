@@ -61,6 +61,8 @@ export const handleDuplicateTimeRange = createHandler<'duplicateTimeRange'>({
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
     admitForwardDispatch: admitWriteTargets(declareWriteTargets),
+    // A range the operation rejects writes nothing, so it returns silently before protection is judged.
+    isNoop: (action) => findBeatRangeRefusal(action.payload.startBeat, action.payload.endBeat) !== null,
     validateSessionEntry: isDuplicateTimeRangeSessionEntry,
     execute: (action) => {
         const result = duplicateTimeRange(action.payload.startBeat, action.payload.endBeat);
