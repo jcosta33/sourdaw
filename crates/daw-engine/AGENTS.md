@@ -89,8 +89,11 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   instrument, while the player's own lift still passes through. The note follows delivery, not the
   queue: a live press the device refused, a bypass discarded unread, or a full buffer shed never
   reached the instrument and is no foot of the player's, while a pedal the instrument already took
-  stays the player's through a bypass. A lift owed while a live move is still queued waits for
-  that queue to be delivered or discarded. The player's lift, and Reset All Controllers (which
+  stays the player's through a bypass. An edge's lift is decided where the edge sits in the block:
+  a lift queued ahead of it answers it, and the player's press still queued ahead of it spares it
+  once that press arrives. Each debt stays owed until the lift that answers it reaches the
+  instrument, so a discard leaves it owed, and a stored press queued after the edge (the next
+  pass's) is never lifted by it. The player's lift, and Reset All Controllers (which
   lifts the channel's pedals on the instrument) or All Notes Off (which leaves a pedal down but
   ends the player's claim for the transport's edges) on the channel, clear the note. Nothing else
   does: a pedal pressed or a wheel bent on a hosted instrument is not released when input stops

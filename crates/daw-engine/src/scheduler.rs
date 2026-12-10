@@ -8621,9 +8621,9 @@ impl AudioScheduler {
                 ..
             } = effect;
             let diagnostics = &mut self.midi_rt_diagnostics;
-            let queued = stored_pedals.pay_owed(|mut lift| {
+            let queued = stored_pedals.pay_owed(pending_midi, |pending, mut lift| {
                 lift.frame_offset = frame_offset;
-                queue_keeping_held_events(pending_midi, lift, diagnostics)
+                queue_keeping_held_events(pending, lift, diagnostics)
             });
             if queued {
                 self.pending_midi_work.insert(slot);

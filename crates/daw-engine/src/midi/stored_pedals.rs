@@ -34,6 +34,7 @@
 //! the device refused stays stale until the player moves it again.
 
 use crate::midi::channel_message_shedding::is_held_event;
+use crate::midi_fx::MidiEventBuffer;
 use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent};
 
 /// The damper (sustain) pedal.
@@ -97,6 +98,9 @@ pub struct StoredPedals {
     /// shedding rule never drops one, so it reaches the instrument unless the
     /// queue is discarded.
     queued_live_held_press: [u16; 3],
+    /// Pedals whose claim a queued live lift, Reset All Controllers or All
+    /// Notes Off ends: a press queued after it claims only if it arrives.
+    queued_claim_ended: [u16; 3],
     /// Pedals a queued live lift, or Reset All Controllers, would lift on the
     /// instrument, and the latest bend queued on each channel whose bit is
     /// set in `queued_bends` (a centred one for Reset All Controllers). A
@@ -136,6 +140,19 @@ pub struct StoredPedals {
     /// older payment's arrival does not settle the newer debt.
     paying_live: [u16; 3],
     paying_bends: u16,
+    /// Owed edge lifts a lift in the current queue answers: the edge's own,
+    /// or one queued ahead of the edge with no stored press between. Each is
+    /// settled once that lift reaches the instrument; a discard leaves it
+    /// owed, so a stored press queued after the edge (the next pass's) is
+    /// never lifted by the old debt.
+    edge_answered: [u16; 3],
+    /// Owed edge lifts spared for the player's press, still queued ahead of
+    /// the edge: settled once the instrument has the press.
+    edge_spared: [u16; 3],
+    /// Of those, the pedals a stored press queued after the edge put down
+    /// again: that press is the next pass's, so it stays engaged, and it
+    /// settles the debt the edge left if the player's press never arrived.
+    pressed_after_edge: [u16; 3],
 }
 
 /// What one pedal message does: which pedal, on which channel, and whether
@@ -170,6 +187,7 @@ impl StoredPedals {
         }
         self.engaged[pedal] |= bit;
         self.lifted_in_queue[pedal] &= !bit;
+        self.pressed_after_edge[pedal] |= bit & self.edge_spared[pedal];
         let behind_live_press = self.queued_live[pedal] & self.queued_live_down[pedal] & bit != 0;
         if behind_live_press && !is_held_event(event) {
             let behind = &mut self.stored_presses_behind_live[pedal][channel];
@@ -231,6 +249,7 @@ impl StoredPedals {
             self.queued_live_down[pedal] &= !bit;
             self.queued_live_pressed[pedal] &= !bit;
             self.queued_live_held_press[pedal] &= !bit;
+            self.queued_claim_ended[pedal] |= bit;
             self.queued_live_lift[pedal] |= bit;
             self.lifted_in_queue[pedal] |= bit;
         }
@@ -244,6 +263,7 @@ impl StoredPedals {
             self.queued_live[pedal] |= bit;
             self.queued_live_down[pedal] &= !bit;
             self.queued_live_held_press[pedal] &= !bit;
+            self.queued_claim_ended[pedal] |= bit;
         }
     }
 
@@ -422,17 +442,15 @@ impl StoredPedals {
             }
         }
         for pedal in 0..PEDALS.len() {
-            let queued = self.queued_live[pedal];
-            let down = self.queued_live_down[pedal];
             let live_press_delivered =
                 self.live_presses_delivered(pedal, &delivered_presses[pedal]);
             // A queued lift always reaches the instrument, so when the press
             // queued after it was shed, the lift is the last live move it got.
-            let lifted_last = self.queued_live_lift[pedal] & !live_press_delivered;
-            self.live[pedal] &= !((queued & !down) | lifted_last);
-            self.live[pedal] |= live_press_delivered;
+            self.live[pedal] =
+                (self.live[pedal] & !self.queued_claim_ended[pedal]) | live_press_delivered;
             self.owed_live[pedal] &=
                 !((self.paying_live[pedal] & delivered_up[pedal]) | live_press_delivered);
+            self.settle_edge_lifts(pedal, delivered_up[pedal]);
             self.engaged[pedal] &= !(self.lifted_in_queue[pedal] & delivered_up[pedal]);
         }
         self.owed_bends &= !(self.paying_bends & delivered_bends);
@@ -440,13 +458,30 @@ impl StoredPedals {
         self.clear_queued_live();
     }
 
-    /// Whether no live message or payment waits on the queue.
+    /// Whether no live message, payment or edge decision waits on the queue.
     fn queue_carries_nothing(&self) -> bool {
         self.queued_live == [0; 3]
             && self.lifted_in_queue == [0; 3]
             && self.queued_bends == 0
             && self.paying_live == [0; 3]
             && self.paying_bends == 0
+            && self.edge_answered == [0; 3]
+            && self.edge_spared == [0; 3]
+    }
+
+    /// Settle the edge lifts this queue decided, once the instrument has it
+    /// (`delivered_up` are the pedals a lift or Reset All Controllers in it
+    /// let go). A lift that arrived answers its debt. A debt spared for the
+    /// player's press is settled if the press arrived, and the stored press
+    /// under it with it, unless a stored press after the edge is the next
+    /// pass's; if the press never arrived, that next press settles the debt,
+    /// and without one the lift is still owed.
+    fn settle_edge_lifts(&mut self, pedal: usize, delivered_up: u16) {
+        let spared = self.edge_spared[pedal];
+        let claimed = spared & self.live[pedal];
+        let pressed_after = spared & self.pressed_after_edge[pedal];
+        self.owed[pedal] &= !((self.edge_answered[pedal] & delivered_up) | claimed | pressed_after);
+        self.engaged[pedal] &= !(claimed & !pressed_after);
     }
 
     /// The channels whose queued live press of `pedal` reached the
@@ -473,6 +508,15 @@ impl StoredPedals {
         }
         self.queued_live_held_press[pedal] & bit != 0
             || sheddable_presses > self.stored_presses_behind_live[pedal][channel]
+    }
+
+    /// Whether the player holds `pedal` on `channel` at the end of `queue`:
+    /// their press there, or a claim nothing queued has ended.
+    fn claims_at(&self, pedal: usize, channel: usize, queue: &[MidiNoteEvent]) -> bool {
+        let bit = 1u16 << channel;
+        let standing = self.live[pedal] & !self.queued_claim_ended[pedal] & bit != 0;
+        standing
+            || self.live_press_arrives(pedal, channel, sheddable_presses(queue, pedal, channel))
     }
 
     /// Move the pedals the instrument has down through the events it was
@@ -524,7 +568,8 @@ impl StoredPedals {
     /// lift or Reset All Controllers was queued: that ends the claim on its
     /// pedals and owes a lift for each the instrument has down. The latest
     /// queued bend on each channel is owed, a centred one for Reset All
-    /// Controllers, and an owed lift or bend the queue carried is owed again.
+    /// Controllers, and an owed lift or bend the queue carried is owed again,
+    /// as is an edge lift it carried or relied on.
     pub fn forget_queued_live(&mut self) {
         if self.queue_carries_nothing() {
             return;
@@ -555,12 +600,16 @@ impl StoredPedals {
         self.queued_live_lift = [0; 3];
         self.queued_live_pressed = [0; 3];
         self.queued_live_held_press = [0; 3];
+        self.queued_claim_ended = [0; 3];
         self.lifted_in_queue = [0; 3];
         self.stored_presses_behind_live = [[0; 16]; 3];
         self.queued_bends = 0;
         self.reset_is_latest_bend = 0;
         self.paying_live = [0; 3];
         self.paying_bends = 0;
+        self.edge_answered = [0; 3];
+        self.edge_spared = [0; 3];
+        self.pressed_after_edge = [0; 3];
     }
 
     /// Owe a lift for every pedal stored playback holds down now.
@@ -570,14 +619,24 @@ impl StoredPedals {
         }
     }
 
-    /// Pay the owed lifts through `push`, oldest record first, answering
-    /// whether any was queued.
+    /// Pay the owed lifts into `queue` through `push`, oldest record first,
+    /// answering whether any was queued.
     ///
-    /// A pedal a later stored event already lifted is owed nothing. A lift
-    /// `push` refuses stays owed and the pedal stays engaged, so the next
-    /// block pays it: the pedal is down whether or not its lift found room,
-    /// the same law a refused note-off keeps.
-    pub fn pay_owed(&mut self, mut push: impl FnMut(MidiNoteEvent) -> bool) -> bool {
+    /// Each owed lift is decided where the edge sits in `queue`. A pedal a
+    /// later stored event already lifted is owed nothing. A lift queued ahead
+    /// of the edge, with no stored press between, answers the debt. A pedal
+    /// the player holds there, by a standing claim or a press in `queue`, is
+    /// spared: settled now for a standing claim, and once the press arrives
+    /// for a queued one. Any other is paid. Every debt a lift answers stays
+    /// owed until the instrument receives that lift
+    /// ([`Self::confirm_queued_live`]), so a lift `push` refuses, or a
+    /// discard takes, is paid at the next block: the pedal is down whether
+    /// or not its lift found room, the same law a refused note-off keeps.
+    pub fn pay_owed(
+        &mut self,
+        queue: &mut MidiEventBuffer,
+        mut push: impl FnMut(&mut MidiEventBuffer, MidiNoteEvent) -> bool,
+    ) -> bool {
         let mut queued = false;
         for (pedal, controller) in PEDALS.into_iter().enumerate() {
             for (channel, number) in CHANNELS.into_iter().enumerate() {
@@ -589,17 +648,12 @@ impl StoredPedals {
                     self.owed[pedal] &= !bit;
                     continue;
                 }
-                if (self.queued_live[pedal] | self.lifted_in_queue[pedal]) & bit != 0 {
-                    // The player moved it, or an owed lift was paid, in a
-                    // message still queued: decided by the first payment
-                    // after that queue is delivered or discarded.
+                if self.lifted_in_queue[pedal] & bit != 0 {
+                    self.edge_answered[pedal] |= bit;
                     continue;
                 }
-                if self.live[pedal] & bit != 0 {
-                    // The player's foot is on it: settled as if paid, but no
-                    // lift reaches the instrument.
-                    self.owed[pedal] &= !bit;
-                    self.engaged[pedal] &= !bit;
+                if self.claims_at(pedal, channel, queue.as_slice()) {
+                    self.spare_edge_lift(pedal, bit);
                     continue;
                 }
                 let lift = MidiNoteEvent::channel_message(
@@ -609,15 +663,28 @@ impl StoredPedals {
                         value: 0,
                     },
                 );
-                if !push(lift) {
+                if !push(queue, lift) {
                     continue;
                 }
-                self.owed[pedal] &= !bit;
-                self.engaged[pedal] &= !bit;
+                self.edge_answered[pedal] |= bit;
+                self.lifted_in_queue[pedal] |= bit;
                 queued = true;
             }
         }
         queued
+    }
+
+    /// Spare the edge lift for a pedal the player holds: no lift reaches the
+    /// instrument. A standing claim settles it now; one that rests on a press
+    /// still queued waits for that press ([`Self::settle_edge_lifts`]).
+    fn spare_edge_lift(&mut self, pedal: usize, bit: u16) {
+        if self.queued_live[pedal] & bit == 0 {
+            self.owed[pedal] &= !bit;
+            self.engaged[pedal] &= !bit;
+            return;
+        }
+        self.edge_spared[pedal] |= bit;
+        self.pressed_after_edge[pedal] &= !bit;
     }
 
     /// Whether any lift is owed.
@@ -732,6 +799,17 @@ fn pedal_reading(event: &MidiNoteEvent) -> Option<PedalReading> {
     })
 }
 
+/// How many sheddable presses of `pedal` on `channel` `events` carries.
+fn sheddable_presses(events: &[MidiNoteEvent], pedal: usize, channel: usize) -> u8 {
+    let count = events
+        .iter()
+        .filter(|event| !is_held_event(event))
+        .filter_map(pedal_reading)
+        .filter(|reading| reading.engaged && reading.pedal == pedal && reading.channel == channel)
+        .count();
+    u8::try_from(count).unwrap_or(u8::MAX)
+}
+
 /// The index and bit of a MIDI channel, or `None` off the sixteen channels.
 fn channel_slot(channel: i16) -> Option<(usize, u16)> {
     let index = usize::try_from(channel).ok()?;
@@ -759,13 +837,34 @@ mod tests {
         )
     }
 
+    /// Pay the owed edge lifts into `queue`, answering the lifts queued.
+    fn pay_edges(
+        pedals: &mut StoredPedals,
+        queue: &mut MidiEventBuffer,
+    ) -> Vec<(i16, MidiChannelMessage)> {
+        let before = queue.len();
+        pedals.pay_owed(queue, |queue, event| queue.try_push(event));
+        queue.as_slice()[before..]
+            .iter()
+            .map(|event| (event.channel, event.message))
+            .collect()
+    }
+
+    /// Pay the owed edge lifts into an empty queue and hand the instrument
+    /// that queue.
     fn lifts(pedals: &mut StoredPedals) -> Vec<(i16, MidiChannelMessage)> {
-        let mut paid = Vec::new();
-        pedals.pay_owed(|event| {
-            paid.push((event.channel, event.message));
-            true
-        });
+        let mut queue = MidiEventBuffer::new();
+        let paid = pay_edges(pedals, &mut queue);
+        pedals.confirm_queued_live(queue.as_slice());
         paid
+    }
+
+    fn queue_of(events: &[MidiNoteEvent]) -> MidiEventBuffer {
+        let mut queue = MidiEventBuffer::new();
+        for event in events {
+            assert!(queue.try_push(*event));
+        }
+        queue
     }
 
     #[test]
@@ -827,7 +926,7 @@ mod tests {
         pedals.track(&control(5, 64, 127));
         pedals.owe_lifts();
 
-        assert!(!pedals.pay_owed(|_| false));
+        assert!(!pedals.pay_owed(&mut MidiEventBuffer::new(), |_, _| false));
         assert!(pedals.owes_lifts());
         assert_eq!(lifts(&mut pedals).len(), 1);
     }
@@ -881,20 +980,22 @@ mod tests {
         assert_eq!(lifts(&mut pedals).len(), 1, "the stored press is lifted");
     }
 
-    /// A lift owed while the player's press is still queued waits for that
-    /// queue: delivered, the press is the player's and the lift is settled
-    /// without reaching the instrument; shed, the lift is paid.
+    /// A lift owed while the player's press is still queued ahead of the
+    /// edge is spared, and waits for that press: delivered, the press is the
+    /// player's and the lift is settled without reaching the instrument;
+    /// shed after the edge, the lift is paid.
     #[test]
     fn a_lift_owed_under_a_queued_live_press_waits_for_its_delivery() {
         for (delivered, expected_lifts) in [(true, 0), (false, 1)] {
             let mut pedals = StoredPedals::default();
             pedals.track(&control(0, 64, 127));
-            pedals.queue_live(&control(0, 64, 127));
+            let press = control(0, 64, 127);
+            pedals.queue_live(&press);
             pedals.owe_lifts();
 
             assert!(
-                lifts(&mut pedals).is_empty(),
-                "nothing is paid while queued"
+                pay_edges(&mut pedals, &mut queue_of(&[press])).is_empty(),
+                "the press is in the queue ahead of the edge"
             );
             assert!(pedals.owes_lifts());
 
@@ -1360,11 +1461,14 @@ mod tests {
         pedals.refuse_live(&control(0, 64, 0));
         pedals.owe_lifts();
 
-        let block = pay_owed_live(&mut pedals);
-        assert_eq!(block.len(), 1);
-        assert!(lifts(&mut pedals).is_empty(), "no second lift in the block");
+        let mut queue = queue_of(&pay_owed_live(&mut pedals));
+        assert_eq!(queue.len(), 1);
+        assert!(
+            pay_edges(&mut pedals, &mut queue).is_empty(),
+            "no second lift in the block"
+        );
 
-        pedals.confirm_queued_live(&block);
+        pedals.confirm_queued_live(queue.as_slice());
         assert!(lifts(&mut pedals).is_empty());
         assert!(!pedals.owes_lifts());
         assert!(!pedals.owes_live_lifts());
@@ -1484,26 +1588,110 @@ mod tests {
         assert!(!pedals.owes_live_lifts());
     }
 
-    /// A pedal, bend or channel mode message off the sixteen MIDI channels
-    /// names no channel the ledger holds: it moves nothing and owes nothing.
+    /// A stored press is down when an edge owes it a lift, and a lift reaches
+    /// the instrument in the same queue: the player's, a refused lift's owed
+    /// payment, or the edge's own. A stored press after it in that queue is
+    /// the next pass's: the old debt is answered and never lifts it.
     #[test]
-    fn a_message_off_the_sixteen_channels_moves_nothing() {
-        let mut pedals = StoredPedals::default();
-        for channel in [-1, 16, i16::MAX] {
-            let press = control(channel, 64, 127);
-            pedals.track(&press);
-            pedals.queue_live(&press);
-            pedals.queue_live(&bend(channel, 12_000));
-            pedals.queue_live(&control(channel, CC_RESET_ALL_CONTROLLERS, 0));
-            pedals.confirm_queued_live(&[press]);
-            pedals.refuse_live(&control(channel, 64, 0));
-            pedals.refuse_live(&bend(channel, 3_000));
+    fn a_delivered_lift_answers_the_edge_debt_and_spares_the_next_passs_press() {
+        let lift = control(0, 64, 0);
+        let next_press = control(0, 64, 127);
+        for answer in ["queued live lift", "owed lift payment", "edge lift"] {
+            let mut pedals = StoredPedals::default();
+            let stored_press = control(0, 64, 127);
+            pedals.track(&stored_press);
+            pedals.confirm_queued_live(&[stored_press]);
+            let mut queue = MidiEventBuffer::new();
+            match answer {
+                "queued live lift" => {
+                    pedals.queue_live(&lift);
+                    assert!(queue.try_push(lift));
+                }
+                "owed lift payment" => {
+                    pedals.refuse_live(&lift);
+                    queue = queue_of(&pay_owed_live(&mut pedals));
+                }
+                _ => {}
+            }
+            pedals.owe_lifts();
+
+            let edge_lifts = pay_edges(&mut pedals, &mut queue);
+            let expected_edge_lifts = usize::from(answer == "edge lift");
+            assert_eq!(edge_lifts.len(), expected_edge_lifts, "{answer}");
+            pedals.track(&next_press);
+            assert!(queue.try_push(next_press));
+            pedals.confirm_queued_live(queue.as_slice());
+
+            assert!(
+                lifts(&mut pedals).is_empty(),
+                "{answer}: the next pass's press stays down"
+            );
+            assert!(!pedals.owes_lifts(), "{answer}");
+            pedals.owe_lifts();
+            assert_eq!(
+                lifts(&mut pedals),
+                vec![(0, sustain_lift())],
+                "{answer}: the next edge lifts the next pass's press"
+            );
         }
+    }
+
+    /// The old debt answered on channel 0 leaves channel 1's alone: its lift
+    /// is paid, and a stored press after the edge on channel 0 stays down.
+    #[test]
+    fn a_debt_answered_on_one_channel_leaves_another_channels_lift_owed() {
+        let mut pedals = StoredPedals::default();
+        let stored = [
+            control(0, 64, 127),
+            control(1, 64, 127),
+            control(1, 66, 127),
+        ];
+        for event in &stored {
+            pedals.track(event);
+        }
+        pedals.confirm_queued_live(&stored);
+        let lift = control(0, 64, 0);
+        pedals.queue_live(&lift);
         pedals.owe_lifts();
 
-        assert!(lifts(&mut pedals).is_empty());
-        assert!(!pedals.owes_live_releases());
-        assert_eq!(pedals, StoredPedals::default());
+        let mut queue = queue_of(&[lift]);
+        assert_eq!(
+            pay_edges(&mut pedals, &mut queue),
+            vec![
+                (1, sustain_lift()),
+                (
+                    1,
+                    MidiChannelMessage::ControlChange {
+                        controller: 66,
+                        value: 0
+                    }
+                ),
+            ],
+            "channel 1's pedals are lifted beside channel 0's live lift"
+        );
+        let next_press = control(0, 64, 127);
+        pedals.track(&next_press);
+        assert!(queue.try_push(next_press));
+        pedals.confirm_queued_live(queue.as_slice());
+
+        assert!(!pedals.owes_lifts());
+        pedals.owe_lifts();
+        assert_eq!(lifts(&mut pedals), vec![(0, sustain_lift())]);
+    }
+
+    /// An edge lift a bypass discards with its queue never reached the
+    /// instrument, so it is still owed and paid at the next block.
+    #[test]
+    fn an_edge_lift_a_discard_takes_is_paid_again() {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&control(0, 64, 127));
+        pedals.owe_lifts();
+        assert_eq!(pay_edges(&mut pedals, &mut MidiEventBuffer::new()).len(), 1);
+        pedals.forget_queued_live();
+
+        assert!(pedals.owes_lifts());
+        assert_eq!(lifts(&mut pedals), vec![(0, sustain_lift())]);
+        assert!(!pedals.owes_lifts());
     }
 
     /// A sustain half-press (below 64) is a held event the buffer never
@@ -1536,5 +1724,27 @@ mod tests {
             vec![(0, sustain_lift())],
             "the player's press was shed, so the stored half-press is lifted"
         );
+    }
+
+    /// A pedal, bend or channel mode message off the sixteen MIDI channels
+    /// names no channel the ledger holds: it moves nothing and owes nothing.
+    #[test]
+    fn a_message_off_the_sixteen_channels_moves_nothing() {
+        let mut pedals = StoredPedals::default();
+        for channel in [-1, 16, i16::MAX] {
+            let press = control(channel, 64, 127);
+            pedals.track(&press);
+            pedals.queue_live(&press);
+            pedals.queue_live(&bend(channel, 12_000));
+            pedals.queue_live(&control(channel, CC_RESET_ALL_CONTROLLERS, 0));
+            pedals.confirm_queued_live(&[press]);
+            pedals.refuse_live(&control(channel, 64, 0));
+            pedals.refuse_live(&bend(channel, 3_000));
+        }
+        pedals.owe_lifts();
+
+        assert!(lifts(&mut pedals).is_empty());
+        assert!(!pedals.owes_live_releases());
+        assert_eq!(pedals, StoredPedals::default());
     }
 }

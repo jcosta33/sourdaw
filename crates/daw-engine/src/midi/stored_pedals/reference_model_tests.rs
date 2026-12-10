@@ -4,30 +4,38 @@
 //! scheduler calls it, and checked against a reference model.
 //!
 //! The model is read off the contract in `crates/daw-engine/AGENTS.md` (the
-//! stored-pedal and shedding bullets), never off the ledger's bitfields:
+//! stored-pedal and shedding bullets), never off the ledger's bitfields. It
+//! plays each block in musical order: the player's moves at its head, then a
+//! stop's or a locate's edge, then the stored events in render order with any
+//! loop seam's edge between them. Whenever the ledger chose to pay, the
+//! instrument's pedal must be where that order puts it at every seam and at
+//! the end of every block:
 //!
 //! - the player's wheel is the last live bend they sent, whatever became of
 //!   it, and Reset All Controllers centres it;
 //! - the player's claim on the pedal is set by a live press the instrument
-//!   received, whatever its value, and ended by any live lift or Reset All Controllers, whatever
-//!   became of it, and by an All Notes Off the device took;
+//!   received, whatever its value, and ended by any live lift or Reset All
+//!   Controllers, whatever became of it, and by an All Notes Off the device
+//!   took;
 //! - the stored lane is down after a stored press the instrument received and
 //!   up after any lift of the pedal or Reset All Controllers it received,
 //!   whoever sent it: the player, an owed payment, stored playback or an
-//!   edge; an edge owes the lane a lift when the
-//!   lane is down at the edge, paid once no live move of the pedal is still
-//!   queued, unless the lane is up by then or the claim covers the pedal,
-//!   which settles it without a lift;
-//! - the instrument's pedal is the last of those writes, in the order they
-//!   were made: a lift a refusal or a discard owed lands, a delivered live
-//!   press puts the pedal down again, and All Notes Off leaves it where it is.
+//!   edge;
+//! - an edge lifts the lane where it sits if the lane is down there: with no
+//!   room in a buffer of held events the lift stays owed for the next block,
+//!   and under the player's claim it is settled without a lift;
+//! - the instrument's pedal is the last of those writes: a lift a refusal or
+//!   a discard owed lands with the block, a delivered live press puts the
+//!   pedal down again, and All Notes Off leaves it where it is.
 //!
 //! The harness calls the ledger in the scheduler's order: the `SendMidiNote`
 //! arm pays owed live releases and then queues or refuses the message; the
-//! drain's end pays owed live releases and then the owed edge lifts; the
-//! render pushes stored events and tracks each one it queued; the device is
-//! handed the block after MIDI FX, and the ledger confirms it. Every push goes
-//! through the real block buffer and the real shedding rule.
+//! drain's end pays owed live releases
+//! and then the owed edge lifts; the render pushes stored events and tracks
+//! each one it queued, and a loop seam owes and pays the edge lifts between
+//! the events before it and after it; the device is handed the block after
+//! MIDI FX, and the ledger confirms it. Every push goes through the real
+//! block buffer and the real shedding rule.
 
 use super::StoredPedals;
 use crate::midi::channel_message_shedding::push_keeping_held_events;
@@ -47,8 +55,8 @@ const BENT: u16 = 12_000;
 const CENTRE: u16 = 8_192;
 /// Live messages and payments one block can queue before it is delivered.
 const QUEUE_CAPACITY: usize = 32;
-/// Stored events one block can render.
-const STORED_CAPACITY: usize = 16;
+/// Stored events and loop seams one block can render.
+const RENDER_CAPACITY: usize = 16;
 /// Live pedal moves one block can carry.
 const MOVES_CAPACITY: usize = 16;
 
@@ -66,10 +74,14 @@ enum Token {
     RefuseNext,
     ShedNext,
     Deliver,
+    Wrap,
     Stop,
     Locate,
 }
 
+/// Every token but `Stop`: the harness answers a stop and a locate alike
+/// (both owe the stored pedals' lifts, `owe_all_releases`), so `Stop` would
+/// repeat `Locate`'s subtree. The finishes stop.
 const ALPHABET: [Token; 14] = [
     Token::LivePress,
     Token::LiveHalfPress,
@@ -83,7 +95,7 @@ const ALPHABET: [Token; 14] = [
     Token::RefuseNext,
     Token::ShedNext,
     Token::Deliver,
-    Token::Stop,
+    Token::Wrap,
     Token::Locate,
 ];
 
@@ -102,36 +114,37 @@ impl Token {
             Self::RefuseNext => "refuse-next",
             Self::ShedNext => "shed-next",
             Self::Deliver => "deliver",
+            Self::Wrap => "wrap",
             Self::Stop => "stop",
             Self::Locate => "locate",
         }
     }
 }
 
-/// The events appended to a fixed list, in order, without allocating.
+/// Items appended to a fixed list, in order, without allocating.
 #[derive(Clone, Copy)]
-struct EventList<const N: usize> {
-    events: [MidiNoteEvent; N],
+struct List<T: Copy, const N: usize> {
+    items: [T; N],
     len: usize,
 }
 
-impl<const N: usize> EventList<N> {
-    fn new() -> Self {
+impl<T: Copy, const N: usize> List<T, N> {
+    fn new(fill: T) -> Self {
         Self {
-            events: [MidiNoteEvent::channel_message(CHANNEL, MidiChannelMessage::Note); N],
+            items: [fill; N],
             len: 0,
         }
     }
 
-    fn push(&mut self, event: MidiNoteEvent) -> bool {
+    fn push(&mut self, item: T) -> bool {
         assert!(self.len < N, "the harness list outgrew its {N} slots");
-        self.events[self.len] = event;
+        self.items[self.len] = item;
         self.len += 1;
         true
     }
 
-    fn as_slice(&self) -> &[MidiNoteEvent] {
-        &self.events[..self.len]
+    fn as_slice(&self) -> &[T] {
+        &self.items[..self.len]
     }
 
     fn clear(&mut self) {
@@ -139,7 +152,15 @@ impl<const N: usize> EventList<N> {
     }
 }
 
-/// A sustain pedal and a 14-bit wheel, moved by the block it is handed in order.
+/// What the next render pushes: a stored event, or the loop seam.
+#[derive(Clone, Copy)]
+enum Rendered {
+    Event(MidiNoteEvent),
+    Seam,
+}
+
+/// A sustain pedal and a 14-bit wheel, moved by the events it is handed in
+/// order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Instrument {
     pedal_down: bool,
@@ -147,23 +168,21 @@ struct Instrument {
 }
 
 impl Instrument {
-    fn receive(&mut self, events: &[MidiNoteEvent]) {
-        for event in events {
-            match event.message {
-                MidiChannelMessage::ControlChange {
-                    controller: SUSTAIN,
-                    value,
-                } => self.pedal_down = value > 0,
-                MidiChannelMessage::ControlChange {
-                    controller: RESET_ALL_CONTROLLERS,
-                    ..
-                } => {
-                    self.pedal_down = false;
-                    self.wheel = CENTRE;
-                }
-                MidiChannelMessage::PitchBend { value } => self.wheel = value,
-                _ => {}
+    fn receive(&mut self, event: &MidiNoteEvent) {
+        match event.message {
+            MidiChannelMessage::ControlChange {
+                controller: SUSTAIN,
+                value,
+            } => self.pedal_down = value > 0,
+            MidiChannelMessage::ControlChange {
+                controller: RESET_ALL_CONTROLLERS,
+                ..
+            } => {
+                self.pedal_down = false;
+                self.wheel = CENTRE;
             }
+            MidiChannelMessage::PitchBend { value } => self.wheel = value,
+            _ => {}
         }
     }
 }
@@ -185,6 +204,44 @@ struct LiveMove {
     id: u32,
 }
 
+/// How an edge settled the stored lane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EdgeSettlement {
+    NothingDown,
+    Spared,
+    Lifted,
+    NoRoom,
+}
+
+/// Which of the model's edge outcomes the enumeration reached.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Coverage {
+    nothing_down: bool,
+    spared: bool,
+    lifted: bool,
+    no_room: bool,
+    seams_compared: bool,
+}
+
+impl Coverage {
+    fn note(&mut self, settlement: EdgeSettlement) {
+        match settlement {
+            EdgeSettlement::NothingDown => self.nothing_down = true,
+            EdgeSettlement::Spared => self.spared = true,
+            EdgeSettlement::Lifted => self.lifted = true,
+            EdgeSettlement::NoRoom => self.no_room = true,
+        }
+    }
+
+    fn merge(&mut self, other: Self) {
+        self.nothing_down |= other.nothing_down;
+        self.spared |= other.spared;
+        self.lifted |= other.lifted;
+        self.no_room |= other.no_room;
+        self.seams_compared |= other.seams_compared;
+    }
+}
+
 /// What the contract says the instrument ends up with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Reference {
@@ -192,8 +249,6 @@ struct Reference {
     claim: bool,
     stored_lane_down: bool,
     edge_owed: bool,
-    /// Lifts edges sent the instrument, one per owed lane it lifted.
-    edge_lifts: u32,
     pedal_down: bool,
     moves: [Option<LiveMove>; MOVES_CAPACITY],
     moves_len: usize,
@@ -206,7 +261,6 @@ impl Reference {
             claim: false,
             stored_lane_down: false,
             edge_owed: false,
-            edge_lifts: 0,
             pedal_down: false,
             moves: [None; MOVES_CAPACITY],
             moves_len: 0,
@@ -222,32 +276,13 @@ impl Reference {
         self.moves_len += 1;
     }
 
-    fn block_moves(&self) -> impl Iterator<Item = LiveMove> + '_ {
-        self.moves[..self.moves_len].iter().flatten().copied()
-    }
-
-    /// The block is delivered: the live moves take effect in the order the
-    /// player made them, then an owed edge is settled at the block head
-    /// unless a live move of the pedal was still queued, then the stored
-    /// events the instrument received.
-    fn deliver(&mut self, delivered: u64, room_for_edge_lift: bool, stored: &[MidiNoteEvent]) {
-        let live_move_queued = self.block_moves().any(|live| live.queued);
+    /// The player's moves at the head of the block, in the order made.
+    fn play_live_moves(&mut self, delivered: u64) {
         let moves = self.moves;
         for live in moves[..self.moves_len].iter().flatten().copied() {
             self.apply_live_move(live, delivered);
         }
         self.moves_len = 0;
-        if self.edge_owed && !live_move_queued {
-            self.settle_edge(room_for_edge_lift);
-        }
-        for event in stored {
-            if !is_delivered(delivered, event.event_id_hash) {
-                continue;
-            }
-            let down = is_press(event);
-            self.stored_lane_down = down;
-            self.pedal_down = down;
-        }
     }
 
     fn apply_live_move(&mut self, live: LiveMove, delivered: u64) {
@@ -271,22 +306,43 @@ impl Reference {
         }
     }
 
-    fn settle_edge(&mut self, room_for_lift: bool) {
+    /// An edge owed earlier, settled where it sits.
+    fn settle_edge(&mut self, room_for_lift: bool) -> Option<EdgeSettlement> {
+        if !self.edge_owed {
+            return None;
+        }
         if !self.stored_lane_down {
             self.edge_owed = false;
-            return;
+            return Some(EdgeSettlement::NothingDown);
         }
         if self.claim {
             self.stored_lane_down = false;
             self.edge_owed = false;
+            return Some(EdgeSettlement::Spared);
+        }
+        if !room_for_lift {
+            return Some(EdgeSettlement::NoRoom);
+        }
+        self.stored_lane_down = false;
+        self.pedal_down = false;
+        self.edge_owed = false;
+        Some(EdgeSettlement::Lifted)
+    }
+
+    /// A loop seam: it owes the lane a lift if the lane is down, and settles
+    /// it there.
+    fn seam(&mut self, room_for_lift: bool) -> Option<EdgeSettlement> {
+        self.edge_owed |= self.stored_lane_down;
+        self.settle_edge(room_for_lift)
+    }
+
+    fn render(&mut self, event: &MidiNoteEvent, delivered: u64) {
+        if !is_delivered(delivered, event.event_id_hash) {
             return;
         }
-        if room_for_lift {
-            self.stored_lane_down = false;
-            self.pedal_down = false;
-            self.edge_owed = false;
-            self.edge_lifts += 1;
-        }
+        let down = is_press(event);
+        self.stored_lane_down = down;
+        self.pedal_down = down;
     }
 }
 
@@ -340,37 +396,64 @@ fn push(buffer: &mut MidiEventBuffer, event: MidiNoteEvent) -> bool {
     push_keeping_held_events(buffer, event).pushed
 }
 
+/// Whether a held lift pushed now finds a slot, free or shed.
+fn has_room(buffer: &MidiEventBuffer) -> bool {
+    buffer.len() < buffer.capacity() || buffer.sheddable_count() > 0
+}
+
+/// The first place the instrument's pedal parted from the model's.
+#[derive(Clone, Copy)]
+struct Mismatch {
+    at: &'static str,
+    instrument_down: bool,
+    model_down: bool,
+}
+
+impl Mismatch {
+    fn describe(self) -> String {
+        format!(
+            "{}, the instrument's pedal down: {}, the model's: {}",
+            self.at, self.instrument_down, self.model_down
+        )
+    }
+}
+
 /// The ledger, the queues it is paid into, the instrument and the model, at
 /// one point of a sequence.
 #[derive(Clone, Copy)]
 struct Run {
     pedals: StoredPedals,
-    queued: EventList<QUEUE_CAPACITY>,
-    stored: EventList<STORED_CAPACITY>,
+    queued: List<MidiNoteEvent, QUEUE_CAPACITY>,
+    rendered: List<Rendered, RENDER_CAPACITY>,
     refuse_next: bool,
     shed_next: bool,
     next_id: u32,
-    /// Lifts the ledger's edge payments queued.
-    edge_lifts: u32,
+    /// Whether an edge payment queued a lift for a pedal already up where
+    /// it sat: a second lift beside one on its way.
+    redundant_edge_lift: bool,
     instrument: Instrument,
     model: Reference,
+    mismatch: Option<Mismatch>,
+    coverage: Coverage,
 }
 
 impl Run {
     fn new() -> Self {
         Self {
             pedals: StoredPedals::default(),
-            queued: EventList::new(),
-            stored: EventList::new(),
+            queued: List::new(key(0)),
+            rendered: List::new(Rendered::Seam),
             refuse_next: false,
             shed_next: false,
             next_id: 1,
-            edge_lifts: 0,
+            redundant_edge_lift: false,
             instrument: Instrument {
                 pedal_down: false,
                 wheel: CENTRE,
             },
             model: Reference::new(),
+            mismatch: None,
+            coverage: Coverage::default(),
         }
     }
 
@@ -411,6 +494,9 @@ impl Run {
             Token::RefuseNext => self.refuse_next = true,
             Token::ShedNext => self.shed_next = true,
             Token::Deliver => self.deliver(buffer),
+            Token::Wrap => {
+                self.rendered.push(Rendered::Seam);
+            }
             Token::Stop | Token::Locate => self.transport_edge(),
         }
     }
@@ -446,7 +532,7 @@ impl Run {
     /// A stored event the next render pushes, as the store hands it on.
     fn store(&mut self, message: MidiChannelMessage) {
         let event = self.tagged(message);
-        self.stored.push(event);
+        self.rendered.push(Rendered::Event(event));
     }
 
     /// Stop and locate both owe the stored pedals' lifts (`owe_all_releases`).
@@ -455,9 +541,34 @@ impl Run {
         self.model.edge_owed |= self.model.stored_lane_down;
     }
 
+    /// The owed edge lifts paid where the edge sits, stamped `frame_offset`
+    /// so the instrument can be read there. Each must lift a pedal that is
+    /// down where it is queued, by what the instrument had at the block's
+    /// start and the queue so far.
+    fn pay_edges(&mut self, buffer: &mut MidiEventBuffer, frame_offset: u32) {
+        if !self.pedals.owes_lifts() {
+            return;
+        }
+        let block_start_down = self.instrument.pedal_down;
+        let redundant = &mut self.redundant_edge_lift;
+        self.pedals.pay_owed(buffer, |buffer, mut lift| {
+            let mut queued_to = Instrument {
+                pedal_down: block_start_down,
+                wheel: CENTRE,
+            };
+            buffer.iter().for_each(|event| queued_to.receive(event));
+            *redundant |= !queued_to.pedal_down;
+            lift.frame_offset = frame_offset;
+            push(buffer, lift)
+        });
+    }
+
     /// One callback for the device: what the drain queued, then a flood if
-    /// one is armed, the drain's end payments, the render's stored pushes,
-    /// and the block handed to the instrument and confirmed to the ledger.
+    /// one is armed, the drain's end payments, the render's stored pushes
+    /// with each loop seam's edge between them, and the block handed to the
+    /// instrument and confirmed to the ledger. Events before the first seam
+    /// are stamped 0, seam `k`'s lifts `2k + 1` and the events after it
+    /// `2k + 2`, so the instrument can be read at each seam.
     fn deliver(&mut self, buffer: &mut MidiEventBuffer) {
         buffer.clear();
         for event in self.queued.as_slice() {
@@ -467,29 +578,99 @@ impl Run {
             self.flood(buffer);
         }
         pay_owed_live_releases(&mut self.pedals, |release| push(buffer, release));
-        let room_for_edge_lift = buffer.len() < buffer.capacity() || buffer.sheddable_count() > 0;
-        if self.pedals.owes_lifts() {
-            let edge_lifts = &mut self.edge_lifts;
-            self.pedals.pay_owed(|lift| {
-                let queued = push(buffer, lift);
-                *edge_lifts += u32::from(queued);
-                queued
-            });
-        }
-        for event in self.stored.as_slice() {
-            if push(buffer, *event) {
-                self.pedals.track(event);
+        let drain_room = has_room(buffer);
+        self.pay_edges(buffer, 0);
+        let mut seam_rooms = [false; RENDER_CAPACITY];
+        let mut seams = 0;
+        let rendered = self.rendered;
+        for item in rendered.as_slice() {
+            match *item {
+                Rendered::Event(mut event) => {
+                    event.frame_offset = 2 * seams as u32;
+                    if push(buffer, event) {
+                        self.pedals.track(&event);
+                    }
+                }
+                Rendered::Seam => {
+                    self.pedals.owe_lifts();
+                    seam_rooms[seams] = has_room(buffer);
+                    self.pay_edges(buffer, 2 * seams as u32 + 1);
+                    seams += 1;
+                }
             }
         }
         self.pedals.confirm_queued_live(buffer.as_slice());
-        self.instrument.receive(buffer.as_slice());
+        let at_seams = self.receive(buffer, seams);
         let delivered = buffer
             .iter()
             .fold(0u64, |ids, event| ids | (1u64 << event.event_id_hash));
-        self.model
-            .deliver(delivered, room_for_edge_lift, self.stored.as_slice());
+        self.play_model(delivered, drain_room, &seam_rooms, &at_seams);
         self.queued.clear();
-        self.stored.clear();
+        self.rendered.clear();
+    }
+
+    /// Hand the instrument the block, answering its pedal at each of the
+    /// block's `seams`.
+    fn receive(&mut self, buffer: &MidiEventBuffer, seams: usize) -> [bool; RENDER_CAPACITY] {
+        let mut at_seams = [false; RENDER_CAPACITY];
+        let mut next_seam = 0;
+        for event in buffer.iter() {
+            while next_seam < seams && event.frame_offset > 2 * next_seam as u32 + 1 {
+                at_seams[next_seam] = self.instrument.pedal_down;
+                next_seam += 1;
+            }
+            self.instrument.receive(event);
+        }
+        for pedal_at_seam in &mut at_seams[next_seam..seams] {
+            *pedal_at_seam = self.instrument.pedal_down;
+        }
+        at_seams
+    }
+
+    /// Play the block through the model in musical order, comparing the
+    /// instrument's pedal with it at each seam and at the block's end.
+    fn play_model(
+        &mut self,
+        delivered: u64,
+        drain_room: bool,
+        seam_rooms: &[bool; RENDER_CAPACITY],
+        at_seams: &[bool; RENDER_CAPACITY],
+    ) {
+        self.model.play_live_moves(delivered);
+        let settlement = self.model.settle_edge(drain_room);
+        self.note_settlement(settlement);
+        let mut seam = 0;
+        let rendered = self.rendered;
+        for item in rendered.as_slice() {
+            match item {
+                Rendered::Event(event) => self.model.render(event, delivered),
+                Rendered::Seam => {
+                    let settlement = self.model.seam(seam_rooms[seam]);
+                    self.note_settlement(settlement);
+                    self.coverage.seams_compared = true;
+                    self.compare("at a loop seam", at_seams[seam]);
+                    seam += 1;
+                }
+            }
+        }
+        self.compare("at the end of a block", self.instrument.pedal_down);
+    }
+
+    fn note_settlement(&mut self, settlement: Option<EdgeSettlement>) {
+        if let Some(settlement) = settlement {
+            self.coverage.note(settlement);
+        }
+    }
+
+    fn compare(&mut self, at: &'static str, instrument_down: bool) {
+        if self.mismatch.is_some() || instrument_down == self.model.pedal_down {
+            return;
+        }
+        self.mismatch = Some(Mismatch {
+            at,
+            instrument_down,
+            model_down: self.model.pedal_down,
+        });
     }
 
     /// Live keys through the `SendMidiNote` arm until the buffer is full, and
@@ -512,28 +693,23 @@ impl Run {
         }
     }
 
-    /// The ledger's edges sent exactly the lifts the model's did: no second
-    /// lift beside one already on its way, none missing.
-    fn edge_lifts_agree(&self) -> bool {
-        self.edge_lifts == self.model.edge_lifts
-    }
-
     fn owes_anything(&self) -> bool {
         self.pedals.owes_lifts() || self.pedals.owes_live_lifts() || self.pedals.owes_live_bends()
     }
 
     fn state(&self) -> String {
         format!(
-            "instrument {:?}; model {{ pedal_down: {}, wheel: {}, claim: {}, stored_lane_down: {}, edge_owed: {}, edge_lifts: {} }}; \
-             edge lifts {}, owes lifts {}, live lifts {}, live bends {}",
+            "first mismatch {}; instrument {:?}; model {{ pedal_down: {}, wheel: {}, claim: {}, stored_lane_down: {}, edge_owed: {} }}; \
+             redundant edge lift {}, owes lifts {}, live lifts {}, live bends {}",
+            self.mismatch
+                .map_or_else(|| "none".to_owned(), Mismatch::describe),
             self.instrument,
             self.model.pedal_down,
             self.model.wheel,
             self.model.claim,
             self.model.stored_lane_down,
             self.model.edge_owed,
-            self.model.edge_lifts,
-            self.edge_lifts,
+            self.redundant_edge_lift,
             self.pedals.owes_lifts(),
             self.pedals.owes_live_lifts(),
             self.pedals.owes_live_bends(),
@@ -543,8 +719,9 @@ impl Run {
 
 /// Deliver, stop, and deliver twice more, with nothing refused or shed and
 /// the player's foot left where it is: nothing stays owed, the wheel is where
-/// the player last put it, and the pedal is where the model says. Both
-/// finishes also check that the edges sent the lifts the model's did.
+/// the player last put it, and every block and seam had the pedal where the
+/// model put it. Both finishes also check that no edge queued a lift for a
+/// pedal already up where it sat.
 const CLEAN_FINISH: [Token; 4] = [Token::Deliver, Token::Stop, Token::Deliver, Token::Deliver];
 
 /// The player lifts and recentres, then a stop: whatever came before, the
@@ -558,34 +735,35 @@ const PLAYER_RELEASES: [Token; 6] = [
     Token::Deliver,
 ];
 
-fn check_clean_finish(prefix: &Run, buffer: &mut MidiEventBuffer) -> Result<(), String> {
+fn check_clean_finish(prefix: &Run, buffer: &mut MidiEventBuffer) -> Result<Coverage, String> {
     let mut run = *prefix;
     run.refuse_next = false;
     run.shed_next = false;
     for token in CLEAN_FINISH {
         run.step(token, buffer);
     }
-    let settled = !run.owes_anything()
-        && run.edge_lifts_agree()
-        && run.instrument.wheel == run.model.wheel
-        && run.instrument.pedal_down == run.model.pedal_down;
+    let settled = run.mismatch.is_none()
+        && !run.owes_anything()
+        && !run.redundant_edge_lift
+        && run.instrument.wheel == run.model.wheel;
     if settled {
-        return Ok(());
+        return Ok(run.coverage);
     }
     Err(format!("after a clean finish: {}", run.state()))
 }
 
-fn check_player_releases(prefix: &Run, buffer: &mut MidiEventBuffer) -> Result<(), String> {
+fn check_player_releases(prefix: &Run, buffer: &mut MidiEventBuffer) -> Result<Coverage, String> {
     let mut run = *prefix;
     for token in PLAYER_RELEASES {
         run.step(token, buffer);
     }
-    let released = !run.owes_anything()
-        && run.edge_lifts_agree()
+    let released = run.mismatch.is_none()
+        && !run.owes_anything()
+        && !run.redundant_edge_lift
         && !run.instrument.pedal_down
         && run.instrument.wheel == CENTRE;
     if released {
-        return Ok(());
+        return Ok(run.coverage);
     }
     Err(format!(
         "after the player's lift and recentre: {}",
@@ -601,7 +779,7 @@ struct Failure {
 struct Enumeration {
     buffer: MidiEventBuffer,
     path: [Token; MAX_DEPTH],
-    nodes: usize,
+    coverage: Coverage,
     shortest: Option<Failure>,
 }
 
@@ -610,12 +788,18 @@ impl Enumeration {
     /// longer sequence through it, depth first, never deeper than the
     /// shortest failure already found.
     fn explore(&mut self, run: &Run, depth: usize) {
-        self.nodes += 1;
-        let verdict = check_clean_finish(run, &mut self.buffer)
-            .and_then(|()| check_player_releases(run, &mut self.buffer));
-        if let Err(reason) = verdict {
-            self.record(depth, reason);
-            return;
+        let verdict = check_clean_finish(run, &mut self.buffer).and_then(|clean| {
+            check_player_releases(run, &mut self.buffer).map(|released| (clean, released))
+        });
+        match verdict {
+            Ok((clean, released)) => {
+                self.coverage.merge(clean);
+                self.coverage.merge(released);
+            }
+            Err(reason) => {
+                self.record(depth, reason);
+                return;
+            }
         }
         let limit = self
             .shortest
@@ -647,24 +831,18 @@ impl Enumeration {
     }
 }
 
-/// Every sequence of up to `MAX_DEPTH` steps: the prefix tree has one node
-/// per sequence, so the count is the sum of the alphabet's powers.
-fn sequence_count() -> usize {
-    (0..=MAX_DEPTH as u32)
-        .map(|depth| ALPHABET.len().pow(depth))
-        .sum()
-}
-
 /// Every sequence up to `MAX_DEPTH`, each followed by the clean and the
 /// releasing finishes. `refuse-next` refuses at the door with no discard or
 /// payment around it, a superset of the engine's reachable refusals that can
-/// only add failures.
+/// only add failures. The enumeration must reach every way the model settles
+/// an edge, and compare the pedal at a loop seam, or it observes less than it
+/// claims.
 #[test]
 fn every_short_sequence_leaves_the_pedal_and_wheel_where_the_contract_says() {
     let mut enumeration = Enumeration {
         buffer: MidiEventBuffer::new(),
         path: [Token::Deliver; MAX_DEPTH],
-        nodes: 0,
+        coverage: Coverage::default(),
         shortest: None,
     };
     enumeration.explore(&Run::new(), 0);
@@ -678,8 +856,14 @@ fn every_short_sequence_leaves_the_pedal_and_wheel_where_the_contract_says() {
         );
     }
     assert_eq!(
-        enumeration.nodes,
-        sequence_count(),
-        "every sequence was checked"
+        enumeration.coverage,
+        Coverage {
+            nothing_down: true,
+            spared: true,
+            lifted: true,
+            no_room: true,
+            seams_compared: true,
+        },
+        "every edge outcome and a seam comparison were reached"
     );
 }
