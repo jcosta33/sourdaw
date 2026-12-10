@@ -1,4 +1,4 @@
-import { getTrackState } from '../../repositories/track/getTrackState';
+import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 type TimeOperationWindow = {
     /** The first beat the operation reads or moves; every clip ending after it is touched. */
@@ -12,7 +12,7 @@ type TimeOperationWindow = {
  * and a freeze renders the track's audio against its current placement.
  */
 export function findTimeOperationProtectionRefusal({ fromBeat }: TimeOperationWindow): string | null {
-    const tracks = getTrackState()?.tracks ?? [];
+    const tracks = getTrackStoreState()?.tracks ?? [];
     for (const track of tracks) {
         for (const clip of track.clips) {
             if (!(clip.endBeat > fromBeat)) {
