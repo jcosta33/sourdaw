@@ -236,6 +236,10 @@ type CallbackRow = NonNullable<ReturnType<typeof readCallback>>;
 
 type NearbyOrdinal = { before: number; covering: number; after: number; beforeEnd: number; afterStart: number };
 
+function emptyNearbyOrdinal(): NearbyOrdinal {
+    return { before: 0, covering: 0, after: 0, beforeEnd: -1, afterStart: Infinity };
+}
+
 function noteNearby(nearest: NearbyOrdinal, frame: number, ordinal: number, start: number, quantum: number): void {
     if (start < 0 || quantum <= 0) {
         return;
@@ -254,8 +258,8 @@ function noteNearby(nearest: NearbyOrdinal, frame: number, ordinal: number, star
 
 function callbackNeighborhood(ledger: Int32Array, frame: number, bounds: WriterBounds) {
     const firstRetained = Math.max(1, bounds.entered - CALLBACK_CAPACITY + 1);
-    const label = { before: 0, covering: 0, after: 0, beforeEnd: -1, afterStart: Infinity };
-    const native = { ...label };
+    const label = emptyNearbyOrdinal();
+    const native = emptyNearbyOrdinal();
     let lostRow = false;
     for (let ordinal = bounds.entered; ordinal >= firstRetained; ordinal--) {
         const offset = rowOffset(ordinal);
@@ -558,7 +562,7 @@ export function createTerminalMonitorWitness(capacity: number) {
                             independentStampAfter
                         );
                     } catch {
-                        // A diagnostic collection failure must leave the original verdict intact.
+                        receipt = null;
                     }
                 }
                 throw failure;
@@ -599,17 +603,11 @@ export function createTerminalMonitorWitness(capacity: number) {
             }
             const primaryBounds = writerBounds(olderBounds, 0);
             const independentBounds = writerBounds(olderBounds, WRITER_READ_WIDTH);
-            const verified =
-                olderWinner === 'primary'
-                    ? slotDisposition(frame, olderPrimaryStamp, olderPrimaryStampAfter, capacity, primaryBounds) ===
-                      'retained'
-                    : slotDisposition(
-                          frame,
-                          olderIndependentStamp ?? 0,
-                          olderIndependentStampAfter ?? 0,
-                          capacity,
-                          independentBounds
-                      ) === 'retained';
+            const primaryWon = olderWinner === 'primary';
+            const stampBefore = primaryWon ? olderPrimaryStamp : (olderIndependentStamp ?? 0);
+            const stampAfter = primaryWon ? olderPrimaryStampAfter : (olderIndependentStampAfter ?? 0);
+            const bounds = primaryWon ? primaryBounds : independentBounds;
+            const verified = slotDisposition(frame, stampBefore, stampAfter, capacity, bounds) === 'retained';
             return {
                 frame,
                 channel,

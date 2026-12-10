@@ -1149,7 +1149,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
                 });
             }
         } catch {
-            // Collection, serialization, and attachment can fail while handling the original error.
+            throw error;
         }
         throw error;
     });
