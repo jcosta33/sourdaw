@@ -5,12 +5,15 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 
 import { loopStationStore, type LoopSlot } from '../../../stores/loopStationStore';
 import { beginLoopStationFirstPass } from '../beginLoopStationFirstPass';
+import { beginLoopStationOverdub } from '../beginLoopStationOverdub';
 import { clearSlot } from '../clearSlot';
+import { loopSlotAudio } from '../loopSlotAudio';
 import { resetLoopStationForProject } from '../resetLoopStationForProject';
 import { stopAllSlots } from '../stopAllSlots';
 import { stopSlot } from '../stopSlot';
 import { toggleRecord } from '../toggleRecord';
 import { triggerSlot } from '../triggerSlot';
+import { undoLastLayer } from '../undoLastLayer';
 
 const audio = vi.hoisted(() => ({
     buffers: new Map<string, AudioBuffer>(),
@@ -127,7 +130,43 @@ function readSlot(slotId: string): LoopSlot | undefined {
     return loopStationStore.value?.slots.find(({ id }) => id === slotId);
 }
 
-const playback = () => ({ startFrame: 24_000, sampleRate: SAMPLE_RATE, ready: Promise.resolve(), stop: vi.fn() });
+const playback = () => ({
+    startFrame: 24_000,
+    sampleRate: SAMPLE_RATE,
+    ready: Promise.resolve(),
+    isSounding: vi.fn(() => true),
+    replaceBuffer: vi.fn(),
+    openOverdubPreview: vi.fn(() => ({
+        prepare: vi.fn().mockResolvedValue(undefined),
+        finish: vi.fn<() => number | undefined>(),
+        dispose: vi.fn(),
+    })),
+    stop: vi.fn(),
+});
+
+function playBase() {
+    const base = createBuffer(2, 40, SAMPLE_RATE);
+    base.getChannelData(0)[12] = 0.4;
+    base.getChannelData(1)[12] = -0.2;
+    audio.buffers.set('base', base);
+    loopStationStore.set({
+        ...loopStationStore.value!,
+        slots: [
+            slot('slot-a', {
+                state: 'stopped',
+                audioBufferId: 'base',
+                layers: [{ id: 'base', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+            }),
+        ],
+        syncToTransport: true,
+        recordQuantization: 'bar',
+    });
+    transportStore.set({ ...defaultTransportState, isPlaying: true });
+    const live = playback();
+    audio.playLoopStationBuffer.mockReturnValueOnce(live);
+    triggerSlot('slot-a');
+    return { base, live };
+}
 
 function nativeReading(overrides: { admission?: { serial: number }; forwardAuthorized?: boolean } = {}) {
     return {
@@ -560,5 +599,152 @@ describe('Loop Station first-pass Record', () => {
         expect(input.handle.dispose).toHaveBeenCalledTimes(1);
         expect(readSlot('slot-a')).toBeUndefined();
         expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
+    });
+
+    it('enters and finishes the sounding overdub immediately with bar quantization and admits the stop frame', async () => {
+        const { base, live } = playBase();
+        const input = capture();
+        const startCapture = vi.fn(() => input.handle);
+        injectDependencies(beginLoopStationOverdub, { startCapture });
+        const originalOwner = loopSlotAudio.get('slot-a');
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        const recorded = createBuffer(2, 80, SAMPLE_RATE);
+        recorded.getChannelData(0).set([0.2], 12);
+        recorded.getChannelData(0).set([0.1], 52);
+        recorded.getChannelData(1).set([0.1], 12);
+        recorded.getChannelData(1).set([-0.2], 52);
+
+        toggleRecord('slot-a', 50);
+        expect(readSlot('slot-a')?.state).toBe('overdubbing');
+        expect(startCapture).toHaveBeenCalledExactlyOnceWith({
+            slotId: 'slot-a',
+            trackId: 'track-a',
+            inputId: 'chosen-input',
+            prepareLivePreview: expect.any(Function),
+        });
+        expect(live.stop).not.toHaveBeenCalled();
+
+        live.isSounding.mockReturnValue(false);
+        toggleRecord('slot-a');
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+        live.isSounding.mockReturnValue(true);
+        expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(live.replaceBuffer).not.toHaveBeenCalled();
+        toggleRecord('slot-a', 0);
+        expect(startCapture).toHaveBeenCalledTimes(1);
+
+        // Stopping may reveal the first processor frame before the terminal PCM arrives.
+        input.firstFrame.resolve(frame);
+        input.complete(recorded, frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+        const owner = loopSlotAudio.get('slot-a');
+        expect(owner).toBe(originalOwner);
+        if (owner?.kind !== 'loop' || !owner.preOverdub) {
+            throw new Error('The loop has no retained pre-overdub PCM');
+        }
+        const snapshot = owner.preOverdub;
+        const mixed = audio.buffers.get(owner.bufferId);
+        expect(snapshot).not.toBe(base);
+        expect(snapshot).not.toBe(mixed);
+        expect(owner.bufferId).not.toBe('base');
+        expect(mixed?.getChannelData(0)[12]).toBeCloseTo(0.3);
+        expect(mixed?.getChannelData(1)[12]).toBeCloseTo(-0.2);
+        expect(snapshot.getChannelData(0)).toEqual(base.getChannelData(0));
+        expect(snapshot.getChannelData(1)).toEqual(base.getChannelData(1));
+        expect(live.replaceBuffer).toHaveBeenCalledExactlyOnceWith(mixed);
+
+        undoLastLayer('slot-a');
+        expect(readSlot('slot-a')?.layers).toHaveLength(2);
+        stopSlot('slot-a');
+        triggerSlot('slot-a');
+        expect(loopSlotAudio.get('slot-a')).toMatchObject({ preOverdub: snapshot });
+        clearSlot('slot-a');
+        expect(loopSlotAudio.has('slot-a')).toBe(false);
+    });
+
+    it.each(['stop', 'clear', 'reset'])(
+        'disposes only the old capture and ignores its late PCM after %s',
+        async (operation) => {
+            const { base, live } = playBase();
+            const old = capture();
+            const next = capture();
+            const startCapture = vi.fn().mockReturnValueOnce(old.handle).mockReturnValueOnce(next.handle);
+            injectDependencies(beginLoopStationOverdub, { startCapture });
+            const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+            toggleRecord('slot-a');
+            old.firstFrame.resolve(frame);
+            await old.handle.firstFrame;
+            toggleRecord('slot-a');
+
+            if (operation === 'stop') {
+                stopSlot('slot-a');
+                triggerSlot('slot-a');
+            } else {
+                if (operation === 'clear') {
+                    clearSlot('slot-a');
+                } else {
+                    resetLoopStationForProject();
+                }
+                playBase();
+            }
+            expect(old.handle.dispose).toHaveBeenCalledExactlyOnceWith();
+            expect(live.stop).toHaveBeenCalledExactlyOnceWith();
+            toggleRecord('slot-a');
+            old.complete(createBuffer(2, 40, SAMPLE_RATE), frame);
+            await old.handle.terminal;
+            expect(readSlot('slot-a')).toMatchObject({ state: 'overdubbing', audioBufferId: 'base' });
+            expect(readSlot('slot-a')?.layers).toHaveLength(1);
+            expect(next.handle.dispose).not.toHaveBeenCalled();
+            expect(next.handle.stop).not.toHaveBeenCalled();
+            expect(live.replaceBuffer).not.toHaveBeenCalled();
+            expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
+            expect(audio.buffers.get('base') === base).toBe(operation === 'stop');
+        }
+    );
+
+    it('keeps the existing loop playing when overdub feedback is outside its range', () => {
+        playBase();
+        const startCapture = vi.fn(() => capture().handle);
+        injectDependencies(beginLoopStationOverdub, { startCapture });
+        for (const invalid of [-1, 101, Number.NaN]) {
+            toggleRecord('slot-a', invalid);
+        }
+        expect(startCapture).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledTimes(3);
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+    });
+
+    it('keeps the exact loop playing and its hold intact through input and scheduling failures', async () => {
+        const { base, live } = playBase();
+        const rejected = capture();
+        const swapFailed = capture();
+        const startCapture = vi.fn().mockReturnValueOnce(rejected.handle).mockReturnValueOnce(swapFailed.handle);
+        injectDependencies(beginLoopStationOverdub, { startCapture });
+        const owner = loopSlotAudio.get('slot-a');
+        toggleRecord('slot-a');
+        rejected.firstFrame.reject(new Error('Input permission denied'));
+        rejected.terminal.resolve({ kind: 'failed', reason: 'Input permission denied' });
+        await vi.waitFor(() => expect(rejected.handle.dispose).toHaveBeenCalledTimes(1));
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+        expect(loopSlotAudio.get('slot-a')).toBe(owner);
+        expect(live.replaceBuffer).not.toHaveBeenCalled();
+
+        toggleRecord('slot-a');
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        swapFailed.firstFrame.resolve(frame);
+        await swapFailed.handle.firstFrame;
+        toggleRecord('slot-a');
+        live.replaceBuffer.mockImplementationOnce(() => {
+            throw new Error('The new source failed to start');
+        });
+        swapFailed.complete(createBuffer(2, 40, SAMPLE_RATE), frame);
+        await vi.waitFor(() => expect(swapFailed.handle.dispose).toHaveBeenCalledTimes(1));
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+        expect(readSlot('slot-a')?.layers).toHaveLength(1);
+        expect(loopSlotAudio.get('slot-a')).toBe(owner);
+        expect(audio.buffers.get('base')).toBe(base);
+        expect(live.stop).not.toHaveBeenCalled();
+        expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).not.toHaveBeenCalled();
+        expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledExactlyOnceWith();
     });
 });

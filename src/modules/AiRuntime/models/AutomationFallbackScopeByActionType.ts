@@ -67,6 +67,7 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     setLoopEnabled: noFallbackScope,
     setMetronomeEnabled: noFallbackScope,
     restoreLoopRegion: noFallbackScope,
+    restoreTimeSignatureChanges: noFallbackScope,
     addClip: noFallbackScope,
     moveClip: noFallbackScope,
     restoreClipPlacement: noFallbackScope,

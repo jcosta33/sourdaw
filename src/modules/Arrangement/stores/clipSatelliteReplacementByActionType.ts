@@ -59,6 +59,7 @@ export const clipSatelliteReplacementByActionType: {
     setLoopEnabled: noReplacements,
     setMetronomeEnabled: noReplacements,
     restoreLoopRegion: noReplacements,
+    restoreTimeSignatureChanges: noReplacements,
     addClip: noReplacements,
     moveClip: noReplacements,
     restoreClipPlacement: noReplacements,

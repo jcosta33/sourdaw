@@ -2,17 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 // scheduleFaustNote dispatches through the polyphonic voice allocator
 // (scheduleDeviceKeyOn/scheduleDeviceKeyOff); stub both to capture the
-// (trackId, deviceId, pitch, velocity, time) tuples, and stub the retired
-// parameter route to prove it is no longer used. vi.hoisted so the mock fns
-// exist before the hoisted vi.mock factories run.
-const { scheduleDeviceKeyOn, scheduleDeviceKeyOff, scheduleDeviceParam } = vi.hoisted(() => ({
+// (trackId, deviceId, pitch, velocity, time) tuples. vi.hoisted so the mock
+// fns exist before the hoisted vi.mock factories run.
+const { scheduleDeviceKeyOn, scheduleDeviceKeyOff } = vi.hoisted(() => ({
     scheduleDeviceKeyOn: vi.fn(),
     scheduleDeviceKeyOff: vi.fn(),
-    scheduleDeviceParam: vi.fn(),
 }));
 vi.mock('../../deviceControls/scheduleDeviceKeyOn', () => ({ scheduleDeviceKeyOn }));
 vi.mock('../../deviceControls/scheduleDeviceKeyOff', () => ({ scheduleDeviceKeyOff }));
-vi.mock('../../deviceControls/scheduleDeviceParam', () => ({ scheduleDeviceParam }));
 
 import { scheduleFaustNote } from '../scheduleFaustNote';
 
@@ -28,7 +25,6 @@ describe('scheduleFaustNote', () => {
         expect(scheduleDeviceKeyOn).toHaveBeenCalledWith('t1', 'd1', 69, 127, 1.0);
         expect(scheduleDeviceKeyOff).toHaveBeenCalledTimes(1);
         expect(scheduleDeviceKeyOff).toHaveBeenCalledWith('t1', 'd1', 69, 0, 1.5);
-        expect(scheduleDeviceParam).not.toHaveBeenCalled();
     });
 
     it('scales velocity by clip gain (the allocator divides velocity by 127)', () => {

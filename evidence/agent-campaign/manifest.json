@@ -1,16 +1,13 @@
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "campaign": "sourdaw-agent-production-system",
     "thresholds": {
         "path": "docs/architecture/agent-release-gates.md",
-        "digest": "4c4625ce18ccc62fef77379d93d503b9d2a52c0452870b2c50ce01503d9a06ce"
+        "digest": "cb5138a425a1f65b4988e1acf9e7a0d493c93534e9140e21b742dc367dee41fd"
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
-        "digest": "9129351c354ded1a5b9b2819921b41199c218504b7363db27c567a1fb7a48a4e"
-    },
-    "census": {
-        "digest": "52b56e2c49ab1d47f7606bd0027b8e0716c67e3e297154ecb28fb80eb3dc9925"
+        "path": "evidence/agent-campaign/capability-inventory.txt"
     },
     "environment": ["package.json", "pnpm-lock.yaml", "Cargo.lock", "tsconfig.json", "vite.config.ts"],
     "tasks": [
@@ -114,7 +111,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/agentProjectModelContract.spec.ts",
-                    "digest": "7f06cfc018272886de18f77323d43bcbdbafc06f868d90f26eebda487a63706f"
+                    "digest": "b35fcc54529960371c5f4509cb47ef8d737d35300739bd0c54ed7738f9a2b638"
                 }
             ]
         },
@@ -138,7 +135,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/semanticProjectQueries.spec.ts",
-                    "digest": "5d0095833147b8f3d3580699be56bf58009c23f8aa27ad77185b5c89727ab68f"
+                    "digest": "8c49cef137f367fc4b1f7ee00cfa424e6c19e64466ff45c8168409c6730c2ce1"
                 }
             ]
         },
@@ -186,7 +183,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentCommandCoverage.spec.ts",
-                    "digest": "1e06ddc2f541be76603248f77d9cdc7dc41999560a240d4fe6687a2ac4775594"
+                    "digest": "7aba054881784449938a21f42003e23100caabf1be36ad86638703734d16ae65"
                 }
             ]
         },
@@ -614,7 +611,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/agentGraphBoundary.spec.ts",
-                    "digest": "df4ebaa49a225de72b8589d4c46b8056895bb9486192e0385da8755e99caba5b"
+                    "digest": "d7391dc043a520765fb4363aedb7e2c3d697ee545cb1b53dbfcd8ca1c4e6250e"
                 },
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/singleAudioContextInvariant.spec.ts",
@@ -882,11 +879,11 @@
             "fixtures": [
                 {
                     "path": "scripts/agent-campaign/run-evidence-gate.ts",
-                    "digest": "b06f498af10d70346f3dc584adce49fc081f4006193c11f5d8a7ecd892e267eb"
+                    "digest": "4ecf87e4498512f2943c362abc3bee59fcfeee3f110a5acaa0cfc87536104602"
                 },
                 {
                     "path": "src/app/__tests__/agentCampaignBaseline.spec.ts",
-                    "digest": "442250f9f04065c96120ab75b38ba65ab44a07c11a5c4b4a31a0d77f7ddcfd1e"
+                    "digest": "fbe8b0c8aaaadcbb6602199302a435c0b966ea024dafd179b401c798ffc447e7"
                 }
             ]
         },

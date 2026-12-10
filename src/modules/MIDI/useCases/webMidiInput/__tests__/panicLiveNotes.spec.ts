@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+
 const release_all_active_notes = vi.hoisted(() => vi.fn());
 const send_panic_to_midi_outputs = vi.hoisted(() => vi.fn());
 const get_track_strip = vi.hoisted(() => vi.fn());
@@ -28,13 +30,12 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: track_store,
 }));
+// The use case reads `audioEngine` through `inject`; the barrel factory only
+// supplies the token the injected fake replaces.
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
-        audioEngine: {
-            context: { currentTime: 7 },
-            getTrackStrip: get_track_strip,
-        },
+        audioEngine: {},
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         sendNativeLiveMidiControl: send_native_live_midi_control,
         sendNativeLiveMidiNote: send_native_live_midi_note,
@@ -42,6 +43,11 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 });
 
 const { panicLiveNotes } = await import('../panicLiveNotes');
+
+type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
+type PanicEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: { currentTime: number } };
+
+let engine: PanicEngine;
 
 /** All Sound Off and Reset All Controllers, spelled as the wire literals. */
 const CC_ALL_SOUND_OFF = 120;
@@ -82,10 +88,13 @@ describe('panicLiveNotes', () => {
         grand_boule_controls.setSostenuto.mockClear();
         grand_boule_controls.setUnaCorda.mockClear();
         track_store.value = null;
+        engine = { context: { currentTime: 7 }, getTrackStrip: get_track_strip };
+        injectDependencies(panicLiveNotes, { audioEngine: engine });
     });
 
     it('releases held notes against the live audio clock and broadcasts downstream', () => {
-        get_track_strip.mockReturnValue({ deviceNodes: [] });
+        const strip = { deviceNodes: [] };
+        get_track_strip.mockReturnValue(strip);
 
         panicLiveNotes();
 
@@ -93,8 +102,9 @@ describe('panicLiveNotes', () => {
             getCurrentTime: () => number;
             getTrackStrip: (trackId: string) => unknown;
         };
-        expect(input.getCurrentTime()).toBe(7);
-        input.getTrackStrip('track-1');
+        engine.context.currentTime = 8.5;
+        expect(input.getCurrentTime()).toBe(8.5);
+        expect(input.getTrackStrip('track-1')).toBe(strip);
         expect(get_track_strip).toHaveBeenCalledWith('track-1');
         expect(send_panic_to_midi_outputs).toHaveBeenCalledTimes(1);
     });
@@ -178,7 +188,9 @@ describe('panicLiveNotes', () => {
         // Raising a pedal before the kill would let the strings ring out rather
         // than stop, so the order is the behaviour, not an incidental.
         track_store.value = grand_boule_tracks();
-        get_track_strip.mockReturnValue(grand_boule_strip());
+        get_track_strip.mockImplementation((trackId: string) =>
+            trackId === 'track-1' ? grand_boule_strip() : undefined
+        );
 
         panicLiveNotes();
 

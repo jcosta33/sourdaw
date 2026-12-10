@@ -279,6 +279,17 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
             }),
             setTransportInfo: vi.fn(),
         },
+        readAudioEngine: () => ({
+            get context() {
+                return audioContextStub;
+            },
+            beginAudioPreviewIntent: () => ({
+                signal: new AbortController().signal,
+                isCurrent: () => true,
+                release: vi.fn(),
+            }),
+            setTransportInfo: vi.fn(),
+        }),
         stopAllScheduled: vi.fn(),
         stopNativeLiveGraphSession: vi.fn(() => Promise.resolve()),
         startAudioRecording: startAudioRecordingSpy,

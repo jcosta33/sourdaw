@@ -94,6 +94,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         audioEngine: {},
+        readAudioEngine: vi.fn(),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),

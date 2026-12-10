@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { LEGACY_MIDI_PROBABILITY_SEED, type MidiStoreState } from '#/modules/MIDI/stores';
 import { type TransportState } from '#/modules/Transport/stores';
 
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { checkCancel } from '../offlineRender/checkCancel';
 import { cancelExport } from '../offlineRender/exportCancellation';
 import { exportCancellationState } from '../offlineRender/exportCancellationState';
@@ -32,7 +34,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('#/modules/Routing/stores', () => ({
     sidechainStore: mocks.sidechainStore,
-    clapAuxReturnStore: { value: { route: null } },
+    getClapAuxReturns: () => [],
+    readPersistedClapAuxReturn: () => undefined,
 }));
 vi.mock('../offlineRender/resolveRenderContext', () => ({ resolveRenderContext: mocks.resolveRenderContext }));
 vi.mock('../offlineRender/createOfflineTrackStrip', () => ({
@@ -186,6 +189,7 @@ async function reachCheckpoint(seconds: number): Promise<void> {
 describe('renderOffline — cancelling an in-flight render', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         exportCancellationState.cancelFlag = false;
         exportCancellationState.renderLock = null;
         SuspendableOfflineContext.latest = null;

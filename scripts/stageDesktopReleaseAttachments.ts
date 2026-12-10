@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
+import { MAX_EXPORT_BYTES, validateCombinedLegalBundle } from './assembleDesktopLegalNotices.ts';
 import {
     MAX_JSON_BYTES,
     checkReleaseAssetLimit,
@@ -15,11 +16,15 @@ import {
 } from './desktopReleaseFile.ts';
 import { formatSemanticVersion, parseSemanticVersion } from './releaseVersion.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
+import { verifyManifestAssets } from './verifyDesktopReleaseAssets.ts';
 
 import type { BigIntStats } from 'node:fs';
 
 // Matches the producer's JSON limit for release-proof contents and corresponding-source records.
 const PROOF_JSON_BYTES = 8 * 1024 * 1024;
+// Four maximum producer exports plus room for the combined wrapper.
+const MAX_BUNDLE_BYTES = 4 * MAX_EXPORT_BYTES + 1024 * 1024;
+const CHECKSUM_NAME = 'SHA256SUMS';
 const PACKAGE_MANIFEST = 'desktop-release-assets.json';
 const RELEASE_PROOF = 'release-proof.json';
 const CONTENTS_MANIFEST = 'desktop/desktop-contents-manifest.json';
@@ -31,6 +36,7 @@ const ATTACHMENT_ROOT = {
     package: 'packageRoot',
     source: 'proofRoot',
     legal: 'legalRoot',
+    'legal-bundle': 'legalRoot',
     evidence: 'proofRoot',
     'corresponding-source': 'correspondingSourceRoot',
 } as const;
@@ -40,7 +46,7 @@ type Selected = { kind: Kind; root: string; path: string; name: string; stat: Bi
 type Json = Record<string, unknown>;
 type ReleaseIdentity = { version: string; revision: string };
 type Claimed = Selected & { sha256: string };
-type PackageClaim = { size: number; sha256: string };
+type PackageClaim = { size: number; sha256: string; format: string };
 
 function fail(message: string): never {
     throw new Error(message);
@@ -167,12 +173,12 @@ function inputRoot(selection: Json, field: string, directory: string): string {
     return resolve(directory, configuredRoot);
 }
 
-async function preflight(selection: Json, directory: string): Promise<Selected[]> {
+async function preflight(selection: Json, directory: string, checksums: boolean): Promise<Selected[]> {
     if (selection.schemaVersion !== 1 || !Array.isArray(selection.attachments) || selection.attachments.length === 0) {
         fail('expected a nonempty schemaVersion 1 attachment selection');
     }
     const attachments: unknown[] = selection.attachments;
-    const names = new Set<string>();
+    const names = new Set<string>(checksums ? [CHECKSUM_NAME.toLowerCase()] : []);
     const selected = [];
     for (const value of attachments) {
         const { kind, name, path } = record(value, 'attachment selection');
@@ -249,13 +255,13 @@ function readPackageClaims(manifest: Json, { version, revision }: ReleaseIdentit
             fail(`${name}: manifest size must be a positive safe integer`);
         }
         checkReleaseAssetLimit(name, size);
-        claims.set(name, { size, sha256: sha256(asset.sha256, name) });
+        claims.set(name, { size, sha256: sha256(asset.sha256, name), format: target.format });
         formats.add(target.format);
     }
     return claims;
 }
 
-function packageClaim(claims: ReadonlyMap<string, PackageClaim>, { path, name, stat }: Selected): string {
+function packageClaim(claims: ReadonlyMap<string, PackageClaim>, { path, name, stat }: Selected): PackageClaim {
     const asset = claims.get(path);
     if (asset === undefined || path !== name) {
         fail(`${path}: expected one declared package with its original attachment name`);
@@ -263,7 +269,7 @@ function packageClaim(claims: ReadonlyMap<string, PackageClaim>, { path, name, s
     if (stat.size !== BigInt(asset.size)) {
         fail(`${path}: size does not match the manifest`);
     }
-    return asset.sha256;
+    return asset;
 }
 
 function macSourceClaim(proof: Json, path: string, revision: string): string {
@@ -338,6 +344,42 @@ async function sourceEvidence(root: string, proof: Json, revision: string): Prom
     return digest;
 }
 
+async function combinedBundleClaim(
+    selected: Selected[],
+    packageClaims: ReadonlyMap<string, PackageClaim> | undefined,
+    identity: ReleaseIdentity
+): Promise<string | undefined> {
+    const bundles = selected.filter(({ kind }) => kind === 'legal-bundle');
+    if (bundles.length === 0) {
+        return undefined;
+    }
+    const selectedPackages = selected.filter(({ kind }) => kind === 'package');
+    const bundle = bundles[0];
+    const firstPackage = selectedPackages[0];
+    if (bundles.length !== 1 || bundle === undefined || firstPackage === undefined || packageClaims === undefined) {
+        fail('one combined legal bundle requires selected packages');
+    }
+    if (bundle.stat.size > BigInt(MAX_BUNDLE_BYTES)) {
+        fail(`${bundle.path}: combined legal bundle too large`);
+    }
+    const formats = selectedPackages.map((item) => packageClaim(packageClaims, item).format);
+    const assets = await verifyManifestAssets(firstPackage.root, identity.version, identity.revision, {
+        strict: true,
+        formats,
+    });
+    for (const asset of assets) {
+        const claim = packageClaims.get(asset.name);
+        if (claim === undefined || claim.size !== asset.size || claim.sha256 !== asset.sha256) {
+            fail(`${asset.name}: strictly verified package differs from selected claim`);
+        }
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of inputChunks(bundle.root, bundle.path, bundle.stat)) {
+        chunks.push(chunk);
+    }
+    return validateCombinedLegalBundle(Buffer.concat(chunks), assets, identity.version, identity.revision);
+}
+
 async function claims(
     selected: Selected[],
     selection: Json,
@@ -349,6 +391,8 @@ async function claims(
     if (packages !== undefined) {
         packageClaims = readPackageClaims(await readJson(packages.root, PACKAGE_MANIFEST), identity);
     }
+
+    const bundleDigest = await combinedBundleClaim(selected, packageClaims, identity);
 
     const corresponding = selected.find(({ kind }) => kind === 'corresponding-source');
     let correspondingProof: Json | undefined;
@@ -373,8 +417,11 @@ async function claims(
 
     function claim(item: Selected): string | Promise<string> {
         const { kind, path } = item;
+        if (kind === 'legal-bundle' && bundleDigest !== undefined) {
+            return bundleDigest;
+        }
         if (kind === 'package' && packageClaims !== undefined) {
-            return packageClaim(packageClaims, item);
+            return packageClaim(packageClaims, item).sha256;
         }
         if (kind === 'corresponding-source' && correspondingProof !== undefined) {
             return correspondingClaim(correspondingProof, path, identity.revision);
@@ -438,16 +485,27 @@ function verifyStage(stage: string, plan: string, admitted: { name: string; size
     return { schemaVersion: 1, stagingPath: stage, attachments: admitted };
 }
 
+function attachmentNames(selected: Selected[], checksums: boolean): string[] {
+    const names = selected.map(({ name }) => name);
+    if (checksums) {
+        names.push(CHECKSUM_NAME);
+    }
+    return names;
+}
+
 async function main(args: string[]) {
     const usage =
-        'Usage: node scripts/stageDesktopReleaseAttachments.ts <selection.json> <stage-parent> <X.Y.Z> <40-hex-sha>';
+        'Usage: node scripts/stageDesktopReleaseAttachments.ts <selection.json> <stage-parent> <X.Y.Z> <40-hex-sha> [--checksums]';
     if (args.length === 1 && args[0] === '--help') {
         console.log(usage);
         console.log('Selection schemaVersion 1: attachments [{ kind, path, name }] and roots for selected inputs.');
         console.log(
-            'Kinds and roots: package (packageRoot), source/evidence (proofRoot), legal (legalRoot and proofRoot), corresponding-source (correspondingSourceRoot).'
+            'Kinds and roots: package (packageRoot), source/evidence (proofRoot), legal (legalRoot and proofRoot), legal-bundle (legalRoot), corresponding-source (correspondingSourceRoot).'
         );
         console.log('Roots resolve from selection.json. Attachment paths are relative; legal paths start with legal/.');
+        console.log(
+            'For legal-bundle, packageRoot must contain strict candidate files; keep the bundle in a separate legalRoot.'
+        );
         return;
     }
     const [selectionPath, stageParent, version, revision, ...extra] = args;
@@ -456,7 +514,7 @@ async function main(args: string[]) {
         stageParent === undefined ||
         version === undefined ||
         revision === undefined ||
-        extra.length > 0
+        (extra.length > 0 && (extra.length !== 1 || extra[0] !== '--checksums'))
     ) {
         fail(usage);
     }
@@ -468,8 +526,9 @@ async function main(args: string[]) {
     }
     const directory = await realpath(dirname(resolve(selectionPath)));
     const selection = await readJson(directory, basename(selectionPath));
-    const selected = await preflight(selection, directory);
-    const plan = JSON.stringify({ schemaVersion: 1, attachments: selected.map(({ name }) => name) });
+    const checksums = extra.length === 1;
+    const selected = await preflight(selection, directory, checksums);
+    const plan = JSON.stringify({ schemaVersion: 1, attachments: attachmentNames(selected, checksums) });
     if (Buffer.byteLength(plan) > MAX_JSON_BYTES) {
         fail(`attachment plan exceeds ${MAX_JSON_BYTES} bytes`);
     }
@@ -481,6 +540,16 @@ async function main(args: string[]) {
             fail(`${path}: SHA-256 does not match the manifest or proof`);
         }
         admitted.push({ name, ...data });
+    }
+
+    let checksumBytes: Buffer | undefined;
+    if (checksums) {
+        checksumBytes = Buffer.from(admitted.map(({ name, sha256 }) => `${sha256} *${name}\n`).join(''));
+        admitted.push({
+            name: CHECKSUM_NAME,
+            size: checksumBytes.length,
+            sha256: createHash('sha256').update(checksumBytes).digest('hex'),
+        });
     }
 
     if (!(await lstat(stageParent)).isDirectory()) {
@@ -495,6 +564,9 @@ async function main(args: string[]) {
                 inputChunks(root, path, stat),
                 createWriteStream(join(stage, name), { flags: 'wx', mode: 0o600 })
             );
+        }
+        if (checksumBytes !== undefined) {
+            await writeFile(join(stage, CHECKSUM_NAME), checksumBytes, { flag: 'wx', mode: 0o600 });
         }
         const planPath = join(work, 'attachment-plan.json');
         await writeFile(planPath, plan, { flag: 'wx', mode: 0o600 });

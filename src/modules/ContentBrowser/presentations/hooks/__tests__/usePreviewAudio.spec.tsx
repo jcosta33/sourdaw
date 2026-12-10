@@ -140,6 +140,7 @@ let mockContext: ReturnType<typeof webAudio.freshNodes>;
 
 describe('usePreviewAudio', () => {
     beforeEach(() => {
+        engineApi.registerAudioEngine();
         vi.restoreAllMocks();
         auditionOutputStore.set('main');
         Object.assign(webAudio.ctx.destination, { maxChannelCount: 2 });

@@ -44,7 +44,7 @@ function captureOwner(deviceId: string) {
     const project = captureProjectIdentity();
     const root = captureProjectRootIdentity();
     const access = getLevainDeviceStateProjectAccess();
-    if (!isRegistered() || !isPatchCurrent() || (access && !access.hasDevice(track.id, deviceId))) {
+    if (!isRegistered() || !isPatchCurrent() || !access.hasDevice(track.id, deviceId)) {
         return undefined;
     }
 
@@ -96,7 +96,7 @@ function captureOwner(deviceId: string) {
     }
     return {
         access,
-        hasCommittedOwner: () => !access || access.hasDevice(track.id, deviceId),
+        hasCommittedOwner: () => access.hasDevice(track.id, deviceId),
         runtime,
         sendPreview,
         readOriginalOwner,
@@ -185,17 +185,15 @@ function subscribeToGestureOwner(
         }
     }
     unsubscribers.push(trackStore.subscribe(observe), levainStore.subscribe(observe));
-    if (current.access) {
-        unsubscribers.push(
-            current.access.subscribe(() => {
-                if (!current.invalidated && !current.hasCommittedOwner()) {
-                    invalidate(current);
-                } else {
-                    observe();
-                }
-            })
-        );
-    }
+    unsubscribers.push(
+        current.access.subscribe(() => {
+            if (!current.invalidated && !current.hasCommittedOwner()) {
+                invalidate(current);
+            } else {
+                observe();
+            }
+        })
+    );
 }
 
 function previewGesture(
