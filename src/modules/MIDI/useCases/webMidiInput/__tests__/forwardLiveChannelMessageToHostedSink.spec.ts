@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forwardLiveChannelMessageToHostedSink } from '../forwardLiveChannelMessageToHostedSink';
 
-import type { TrackStoreState } from '#/modules/Arrangement/stores';
+import type { Device, Track, TrackStoreState } from '#/modules/Arrangement/stores';
 
 const target_track_id = vi.hoisted(() => ({ value: 'track-1' }));
 const logger_warn = vi.hoisted(() => vi.fn());
@@ -26,8 +26,60 @@ type TrackFixture = Readonly<{
     devices: ReadonlyArray<Readonly<{ id: string; type: string; externalInstanceId?: string }>>;
 }>;
 
-function tracks_state(tracks: readonly TrackFixture[]) {
-    return { tracks, selectedTrackId: tracks[0]?.id ?? null } as unknown as TrackStoreState;
+function create_device(fixture: TrackFixture['devices'][number]): Device {
+    const device: Device = {
+        id: fixture.id,
+        name: fixture.type,
+        type: fixture.type,
+        bypassed: false,
+        parameterValues: {},
+    };
+    if (fixture.externalInstanceId !== undefined) {
+        device.externalInstanceId = fixture.externalInstanceId;
+    }
+    return device;
+}
+
+function create_track(fixture: TrackFixture): Track {
+    return {
+        id: fixture.id,
+        name: fixture.id,
+        kind: 'midi',
+        muted: false,
+        soloed: false,
+        armed: false,
+        gain: 1,
+        pan: 0,
+        color: '#ffffff',
+        clips: [],
+        devices: fixture.devices.map(create_device),
+        sends: [],
+        midiFx: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        parentId: fixture.parentId ?? null,
+        collapsed: false,
+        inputMonitoring: 'auto',
+        hidden: false,
+        disabled: false,
+        height: 80,
+        outputId: 'master',
+        automationMode: 'read',
+        groupId: null,
+        soloSafe: false,
+        notes: '',
+        inputId: null,
+        activeAlternativeId: 'alt-1',
+        alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+    };
+}
+
+function tracks_state(fixtures: readonly TrackFixture[]): TrackStoreState {
+    const tracks = fixtures.map(create_track);
+    return { tracks, selectedTrackId: tracks[0]?.id ?? null, ghostClips: [] };
 }
 
 function track_state(devices: TrackFixture['devices']) {
