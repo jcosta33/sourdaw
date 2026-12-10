@@ -192,6 +192,7 @@ export { mirrorDeviceChainDelta } from './livePlayback/mirrorDeviceChainDelta';
 export { projectsToDifferentNativeBank } from './livePlayback/projectsToDifferentNativeBank';
 // Published because the transport has to know, before it can await anything, whether a play here is offered a session.
 export { clearParkedNativeClapAuxReturn } from './livePlayback/clearParkedNativeClapAuxReturn';
+export { captureLiveClapAuxReturnRemoval } from './livePlayback/requestLiveClapAuxReturnRemoval';
 export { nativeLiveGraphSessionOffered } from './livePlayback/nativeLiveGraphSessionOffered';
 export { nativeLiveGraphSessionSplice } from './livePlayback/nativeLiveGraphSessionSplice';
 export { recordNativeChainReleases } from './livePlayback/recordNativeChainReleases';

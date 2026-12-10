@@ -128,6 +128,156 @@ impl Playback {
     }
 }
 
+fn verify_rolling_disconnect(
+    state: &AppState,
+    crumbs: &CrumbsState,
+    output: &mut daw_engine::CaptureLifecycleDriver,
+    admitted: &Value,
+    arrival: usize,
+) {
+    let submit = |commands| {
+        block_on_test(apply_graph_commands(batch(commands), state, crumbs))
+            .expect("submit graph command")
+    };
+    let snapshot = || {
+        state
+            .engine
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .transport_position_snapshot()
+    };
+    let (receiving_id, spare_id) = {
+        let graph = state.graph.lock().unwrap();
+        (
+            graph.bus_native_id("receiving").unwrap(),
+            graph.bus_native_id("spare").unwrap(),
+        )
+    };
+    let admitted_batch = admitted["admittedBatch"].as_u64().expect("connect fence");
+    let removal = json!({
+        "kind": "disconnect-live-clap-aux-return",
+        "busId": "receiving",
+        "engineIncarnation": admitted["engineIncarnation"],
+        "connectedBatch": admitted_batch,
+    });
+    let cut_block = if arrival == 0 { 1 } else { 2 };
+    let co_input = cut_block * BLOCK + 3;
+    let with_return = Playback {
+        name: "rolling before disconnect",
+        arrival,
+        wet: true,
+        returning: true,
+        spare: SpareInput::ZeroDepthReturn,
+    };
+    let detached = Playback {
+        name: "rolling after disconnect",
+        returning: false,
+        ..with_return
+    };
+    let check =
+        |output: &mut daw_engine::CaptureLifecycleDriver, block: usize, playback: Playback| {
+            output.service_owner_commands();
+            let pcm = assert_no_alloc::assert_no_alloc(|| output.render_pcm(BLOCK))
+                .expect("callback PCM")
+                .to_vec();
+            let (left, right) = output.bus_input(receiving_id, BLOCK).expect("selected Bus");
+            let (spare_left, spare_right) = output.bus_input(spare_id, BLOCK).expect("sibling Bus");
+            for (offset, actual) in pcm.as_chunks::<2>().0.iter().enumerate() {
+                let frame = block * BLOCK + offset;
+                let mut expected = playback.receiving_bus(frame);
+                if let Some(input_frame) = frame.checked_sub(co_input - ON) {
+                    let extra = ordinary_input(input_frame, arrival);
+                    expected = [expected[0] + extra[0], expected[1] + extra[1]];
+                }
+                assert_eq!(
+                    [left[offset], right[offset]],
+                    expected,
+                    "{} selected Bus at frame {frame}",
+                    playback.name
+                );
+                assert_eq!(
+                    [spare_left[offset], spare_right[offset]],
+                    playback.spare_bus(frame),
+                    "{} sibling at frame {frame}",
+                    playback.name
+                );
+                assert_eq!(
+                    *actual,
+                    playback.master(frame, expected),
+                    "{} programme at frame {frame}",
+                    playback.name
+                );
+            }
+        };
+
+    let play = submit(vec![clip_at("wet", "pulse", co_input), transport(true)]);
+    assert_eq!(play["application"], "applied", "{play}");
+    let unsettled = submit(vec![removal.clone()]);
+    assert_eq!(unsettled["application"], "not-applied", "{unsettled}");
+    assert!(unsettled["reason"]
+        .as_str()
+        .unwrap()
+        .contains("still settling"));
+    for block in 0..cut_block {
+        check(output, block, with_return);
+    }
+    let before = snapshot();
+    assert!(before.playing);
+    assert_eq!(
+        before.batches_applied,
+        play["admittedBatch"].as_u64().unwrap()
+    );
+
+    let mut stale = removal.clone();
+    stale["connectedBatch"] = json!(admitted_batch - 1);
+    let mut ambiguous = removal.clone();
+    ambiguous["otherBus"] = json!("spare");
+    let mut incomplete = removal.clone();
+    incomplete.as_object_mut().unwrap().remove("connectedBatch");
+    for refused in [
+        submit(vec![stale]),
+        submit(vec![ambiguous]),
+        submit(vec![incomplete]),
+        submit(vec![removal.clone(), transport(false)]),
+        submit(vec![
+            json!({ "kind": "disconnect-clap-aux-return", "busId": "receiving",
+            "engineIncarnation": admitted["engineIncarnation"] }),
+        ]),
+    ] {
+        assert_eq!(refused["application"], "not-applied", "{refused}");
+    }
+    let accepted = submit(vec![removal]);
+    assert_eq!(accepted["application"], "applied", "{accepted}");
+    let fence = accepted["admittedBatch"]
+        .as_u64()
+        .expect("disconnect fence");
+    assert_eq!(snapshot().batches_applied, before.batches_applied);
+    check(output, cut_block, detached);
+    let after = snapshot();
+    assert!(after.playing);
+    assert_eq!(after.batches_applied, fence);
+    assert_eq!(after.playhead_frame, before.playhead_frame + BLOCK as u64);
+    assert_eq!(
+        after
+            .clap_aux_return_readiness
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>(),
+        vec![(spare_id, ClapAuxReturnReadiness::Ready)]
+    );
+    check(output, cut_block + 1, detached);
+
+    let park = submit(vec![
+        transport(false),
+        json!({ "kind": "clear-clips", "trackId": "wet" }),
+        clip_at("wet", "pulse", ON),
+    ]);
+    assert_eq!(park["application"], "applied", "{park}");
+    output.render(1).expect("settle stop");
+}
+
 #[test]
 fn native_clap_auxiliary_return_aligns_at_bus_input_across_callbacks() {
     let fx = InstalledFx::create("clap-return-alignment");
@@ -300,7 +450,8 @@ fn native_clap_auxiliary_return_aligns_at_bus_input_across_callbacks() {
         arrival: LATENCY_FRAMES,
         ..zero
     };
-    let incarnation = apply(vec![return_a()])["engineIncarnation"]
+    let first_connection = apply(vec![return_a()]);
+    let incarnation = first_connection["engineIncarnation"]
         .as_str()
         .expect("connect identifies the engine")
         .to_owned();
@@ -310,6 +461,21 @@ fn native_clap_auxiliary_return_aligns_at_bus_input_across_callbacks() {
     };
     output.render(1).expect("settle zero-depth return");
     verify(&mut output, zero);
+
+    apply(vec![return_b()]);
+    output.render(1).expect("settle the zero-depth sibling");
+    verify_rolling_disconnect(&state, &crumbs, &mut output, &first_connection, 0);
+    apply(vec![json!({
+        "kind": "disconnect-clap-aux-return", "busId": "spare",
+        "engineIncarnation": incarnation
+    })]);
+    output
+        .render(1)
+        .expect("clear the sibling before the stopped controls");
+    apply(vec![return_a()]);
+    output
+        .render(1)
+        .expect("reselect A for the stopped control");
 
     apply(vec![disconnect()]);
     output.render(1).expect("settle the zero-depth detach");
@@ -389,8 +555,11 @@ fn native_clap_auxiliary_return_aligns_at_bus_input_across_callbacks() {
     // slot order must leave the already aligned A available.
     apply(vec![return_b()]);
     output.render(1).expect("settle the spare Bus return");
-    apply(vec![return_a()]);
+    let admitted = apply(vec![return_a()]);
     output.render(1).expect("settle the second return");
+    verify_rolling_disconnect(&state, &crumbs, &mut output, &admitted, 64);
+    apply(vec![return_a()]);
+    output.render(1).expect("settle the reselected return");
     verify(
         &mut output,
         Playback {

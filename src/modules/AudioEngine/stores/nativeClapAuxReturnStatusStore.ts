@@ -9,7 +9,8 @@ type NativeClapAuxReturnStatus = {
     route: ClapAuxReturn;
     active: boolean;
     witness?: NonNullable<ReturnType<typeof readClapAuxReturnWitness>>;
-    admission?: { engineIncarnation: string; batchesApplied: number };
+    admission?: { engineIncarnation: string; batchesApplied: number; connectedBatch: number };
+    disconnectState?: 'saving' | 'reconcile';
     reason: string | null;
 };
 

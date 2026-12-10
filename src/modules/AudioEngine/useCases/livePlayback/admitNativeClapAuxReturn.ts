@@ -86,13 +86,17 @@ async function admitReturn(backend: AudioGraphBackend, topology: AudioGraphApply
     }
     const settled = await waitForNativeMonitorFence(result, ownsSelection, (position) => !position.playing);
     const readiness = settled?.clapAuxReturnReadiness?.[busId];
-    if (settled?.engineIncarnation && readiness === 'ready' && ownsSelection()) {
+    if (settled?.engineIncarnation && result.admittedBatch !== undefined && readiness === 'ready' && ownsSelection()) {
         setNativeClapAuxReturnStatus(busId, {
             route,
             active: true,
             reason: null,
             witness,
-            admission: { engineIncarnation: settled.engineIncarnation, batchesApplied: settled.batchesApplied },
+            admission: {
+                engineIncarnation: settled.engineIncarnation,
+                batchesApplied: settled.batchesApplied,
+                connectedBatch: result.admittedBatch,
+            },
         });
         return;
     }

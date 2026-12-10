@@ -26,6 +26,7 @@ import {
 } from './projectLiveGraphTopology';
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readLiveStripTracks } from './readLiveStripTracks';
+import { readLiveClapAuxReturnRemovalAdmission } from './requestLiveClapAuxReturnRemoval';
 import { readSessionProgramme } from './readSessionProgramme';
 
 /**
@@ -144,6 +145,13 @@ function createSessionBackend(
 }
 
 function captureNativeAdmission(batch: AudioGraphCommandBatch): (() => void) | undefined {
+    if (
+        batch.commands.some(
+            (command) => command.kind === 'disconnect-clap-aux-return' && command.connectedBatch !== undefined
+        )
+    ) {
+        return readLiveClapAuxReturnRemovalAdmission(batch);
+    }
     const carriesModel =
         batch.replaceTopology &&
         batch.commands.some(

@@ -236,10 +236,14 @@ function readGraphObservation(payload: Record<string, unknown>, position: Engine
     }
     const readiness = payload.clapAuxReturnReadiness;
     if (typeof readiness === 'object' && readiness !== null && !Array.isArray(readiness)) {
-        const valid = Object.entries(readiness).filter(
+        const entries = Object.entries(readiness);
+        const valid = entries.filter(
             (entry): entry is [string, ClapAuxReturnReadiness] =>
                 entry[1] === 'ready' || entry[1] === 'needs-latency-alignment' || entry[1] === 'activation-invalidated'
         );
+        if (valid.length === entries.length && entries.length <= 2) {
+            position.clapAuxReturnReadinessComplete = true;
+        }
         if (valid.length > 0) {
             position.clapAuxReturnReadiness = Object.fromEntries(valid);
         }

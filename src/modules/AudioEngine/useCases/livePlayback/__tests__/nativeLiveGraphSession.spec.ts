@@ -28,6 +28,7 @@ import {
     resetClapAuxReturnWitnesses,
     restoreClapAuxReturnFromProject,
 } from '#/modules/Routing/useCases';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import {
     type AudioGraphBackend,
@@ -71,6 +72,7 @@ import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { parkOrphanedNativeEngine } from '../parkOrphanedNativeEngine';
 import { type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
+import { captureLiveClapAuxReturnRemoval } from '../requestLiveClapAuxReturnRemoval';
 import { retireNativeInputMonitoring } from '../retireNativeInputMonitoring';
 import {
     startNativeLiveGraphSession,
@@ -803,6 +805,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+    transportStore.set(defaultTransportState);
+    recordingStartStore.set(false);
     restoreClapAuxReturnFromProject(null);
     resetClapAuxReturnWitnesses();
     nativeClapAuxReturnStatusStore.set({});
@@ -980,6 +984,115 @@ describe('startNativeLiveGraphSession', () => {
             route,
             active: false,
             reason: 'The auxiliary return would create a routing cycle.',
+        });
+    });
+
+    it('retries a definite refusal and waits for a complete callback absence before allowing a save', async () => {
+        const { route, parked, engineIncarnation } = prepareClapAuxReturn(true);
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
+        const poll = vi.mocked(getEngineTransportPosition);
+        poll.mockResolvedValueOnce({ ...parked, batchesApplied: 5 }).mockResolvedValueOnce({
+            ...parked,
+            batchesApplied: 7,
+            clapAuxReturnReadiness: { return: 'ready' },
+        });
+        expect(
+            (
+                await startHeldSession({
+                    positionSeconds: 0,
+                    transportMaps: FLAT_MAPS,
+                    sampleRate: SAMPLE_RATE,
+                })
+            ).outcome
+        ).toBe('started');
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        const status = nativeClapAuxReturnStatusStore.value?.return;
+        const remove = status && captureLiveClapAuxReturnRemoval(route, status);
+        if (!remove) {
+            throw new Error('The fixture must admit the selected return');
+        }
+        const projectCurrent = () => true;
+        const projectAllowed = () => null;
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'native queue is busy',
+        });
+        await expect(remove(projectCurrent, projectAllowed)).resolves.toEqual({
+            outcome: 'refused',
+            reason: 'native queue is busy',
+        });
+        expect(nativeClapAuxReturnStatusStore.value?.return).toBe(status);
+
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 9 });
+        const acknowledged = Promise.withResolvers<EngineTransportPosition>();
+        poll.mockResolvedValueOnce({ ...parked, playing: true, batchesApplied: 9 }).mockReturnValueOnce(
+            acknowledged.promise
+        );
+        const priorPolls = poll.mock.calls.length;
+        const retry = remove(projectCurrent, projectAllowed);
+        await vi.waitFor(() => expect(poll.mock.calls.length).toBe(priorPolls + 2));
+        expect(nativeClapAuxReturnStatusStore.value?.return).toBe(status);
+        expect(appliedBatches().at(-1)?.commands).toEqual([
+            {
+                kind: 'disconnect-live-clap-aux-return',
+                busId: 'return',
+                engineIncarnation,
+                connectedBatch: 6,
+            },
+        ]);
+        acknowledged.resolve({
+            ...parked,
+            playing: true,
+            batchesApplied: 9,
+            clapAuxReturnReadinessComplete: true,
+        });
+        const result = await retry;
+        if (result.outcome !== 'disconnected') {
+            throw new Error(result.reason);
+        }
+        expect(result.receipt.isCurrent()).toBe(true);
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({ disconnectState: 'saving' });
+        result.receipt.saved();
+        expect(nativeClapAuxReturnStatusStore.value?.return).toBeUndefined();
+    });
+
+    it('shows Bus reconciliation after a sent live disconnect loses its IPC response', async () => {
+        const { route, parked, engineIncarnation } = prepareClapAuxReturn(true);
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
+        vi.mocked(getEngineTransportPosition)
+            .mockResolvedValueOnce({ ...parked, batchesApplied: 5 })
+            .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReadiness: { return: 'ready' } });
+        expect(
+            (
+                await startHeldSession({
+                    positionSeconds: 0,
+                    transportMaps: FLAT_MAPS,
+                    sampleRate: SAMPLE_RATE,
+                })
+            ).outcome
+        ).toBe('started');
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        const status = nativeClapAuxReturnStatusStore.value?.return;
+        const remove = status && captureLiveClapAuxReturnRemoval(route, status);
+        if (!remove) {
+            throw new Error('The fixture must admit the selected return');
+        }
+        mocks.applyGraphCommands.mockRejectedValueOnce(new Error('IPC closed'));
+        await expect(
+            remove(
+                () => true,
+                () => null
+            )
+        ).resolves.toMatchObject({
+            outcome: 'refused',
+            reason: expect.stringContaining('Stop, then play again'),
+        });
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({
+            active: false,
+            disconnectState: 'reconcile',
+            route,
+            reason: expect.stringContaining('could not be confirmed'),
         });
     });
 
