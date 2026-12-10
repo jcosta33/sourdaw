@@ -195,15 +195,16 @@ export type LiveMidiProgrammeInput = Readonly<{
 }>;
 
 /**
- * Where a strip's chases fold, in seconds as the session holds them. Each
- * becomes a whole frame once, with the rounding the stored messages are stamped
- * with, and every chase comparison from there on is a frame comparison: the
- * loop start, the delay, and the engine position an entry chase is asked at.
+ * Where a strip's chases fold. The loop start and the engine position an entry
+ * chase is asked at are seconds as the session holds them, and each becomes a
+ * whole frame once, with the rounding the stored messages are stamped with; the
+ * delay arrives already in whole frames, converted once by the caller. Every
+ * chase comparison from there on is a frame comparison.
  */
 export type ChasePositions = Readonly<{
     loopStartSeconds: number | null;
-    /** What the strip's compensation holds its material back by; engine frame less its frames is note frame. */
-    compensationDelaySeconds: number;
+    /** What the strip's compensation holds its material back by, in whole frames; engine frame less it is note frame. */
+    compensationDelayFrames: number;
 }>;
 
 /** One projected note, before it becomes a note-on and a note-off. */
@@ -624,7 +625,7 @@ function scheduledTarget(
         positions.loopStartSeconds === null
             ? []
             : chaseAtFrame(secondsToFrames(positions.loopStartSeconds, input.sampleRate), true);
-    const delayFrames = secondsToFrames(positions.compensationDelaySeconds, input.sampleRate);
+    const delayFrames = positions.compensationDelayFrames;
     return {
         events: mergeChannelMessages(
             events,

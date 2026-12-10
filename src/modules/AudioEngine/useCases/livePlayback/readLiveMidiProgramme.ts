@@ -30,7 +30,6 @@ import { isMidiNoteEvent } from './isMidiNoteEvent';
 import { liveTempoTimeline } from './liveTempoTimeline';
 import { projectLiveMidiProgramme, type LiveMidiProgramme, type LiveMidiSpan } from './projectLiveMidiProgramme';
 import { secondsToFrames } from './secondsToFrames';
-import { wholeFrameDelaySeconds } from './wholeFrameDelaySeconds';
 
 export type ReadLiveMidiProgrammeInput = Readonly<{
     /** The strips this session built, in project order. */
@@ -91,11 +90,10 @@ export type LiveMidiReadTarget = LiveMidiTarget & Readonly<{ passScopes: readonl
  */
 function admissionSpan(
     span: LiveMidiSpan,
-    delay: number,
+    delayFrames: number,
     sampleRate: number,
     loop?: LoopPassRegion | null
 ): LiveMidiSpan {
-    const delayFrames = secondsToFrames(delay, sampleRate);
     const startFrame = secondsToFrames(span.startSeconds, sampleRate);
     const writtenStartSeconds = (startFrame - delayFrames) / sampleRate;
     if (!loop) {
@@ -118,11 +116,11 @@ function noteKey(event: AudioGraphMidiNoteEvent): number {
 
 function placeOnOwnTime(
     event: LiveMidiEvent,
-    delay: number,
+    delayFrames: number,
     sampleRate: number,
     loop?: LoopPassRegion | null
 ): PlacedEvent {
-    const placement = placeDelayedInLoopPass(event.time, delay, sampleRate, loop);
+    const placement = placeDelayedInLoopPass(event.time, delayFrames, sampleRate, loop);
     return { event: { ...event, time: placement.time }, scope: placement.scope };
 }
 
@@ -183,7 +181,7 @@ function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], sample
  */
 function placeTargetEvents(
     events: readonly LiveMidiEvent[],
-    delay: number,
+    delayFrames: number,
     sampleRate: number,
     loop?: LoopPassRegion | null
 ): Readonly<{ events: LiveMidiEvent[]; passScopes: LoopPassScope[] }> {
@@ -191,7 +189,7 @@ function placeTargetEvents(
     const strikes = new Map<number, StrikePlacement>();
     const placed = events.map((event): PlacedEvent => {
         if (!isMidiNoteEvent(event)) {
-            return placeOnOwnTime(event, delay, sampleRate, loop);
+            return placeOnOwnTime(event, delayFrames, sampleRate, loop);
         }
         const strike = event.isNoteOn ? undefined : strikes.get(noteKey(event));
         if (strike) {
@@ -201,7 +199,7 @@ function placeTargetEvents(
                 scope: strike.scope,
             };
         }
-        const entry = placeOnOwnTime(event, delay, sampleRate, loop);
+        const entry = placeOnOwnTime(event, delayFrames, sampleRate, loop);
         if (event.isNoteOn) {
             strikes.set(noteKey(event), { shiftFrames: frameOf(entry.event) - frameOf(event), scope: entry.scope });
         }
@@ -227,13 +225,13 @@ function placeTargetEvents(
  */
 function compensateTargets(
     targets: LiveMidiProgramme['targets'],
-    compensationDelaySeconds: (stripId: string) => number,
+    compensationDelayFrames: (stripId: string) => number,
     sampleRate: number,
     loop?: LoopPassRegion | null
 ): LiveMidiReadTarget[] {
     return targets.map((entry) => ({
         ...entry,
-        ...placeTargetEvents(entry.events, compensationDelaySeconds(entry.target.trackId), sampleRate, loop),
+        ...placeTargetEvents(entry.events, compensationDelayFrames(entry.target.trackId), sampleRate, loop),
     }));
 }
 
@@ -260,13 +258,13 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
         return { ...EMPTY_PROGRAMME, probabilitySeed };
     }
     const hostedStripIds = carriedEngineHostedStripIds(input.carriedStripIds, input.stripTracks);
-    // Whole-framed once, here: every stamp it moves, the admission span it
-    // shifts and the entry chase it is taken off are then a whole number of
-    // frames apart, whatever fraction of a frame the session holds it at.
-    function compensationDelaySeconds(stripId: string): number {
+    // The one place the delay crosses from seconds to frames on the MIDI path:
+    // every stamp it moves, the admission span it shifts and the entry chase it
+    // is taken off take these whole frames and never convert it again.
+    function compensationDelayFrames(stripId: string): number {
         const delaySeconds =
             input.compensationDelaysByStripId?.get(stripId) ?? getCompensationDelay(stripId, undefined, hostedStripIds);
-        return wholeFrameDelaySeconds(delaySeconds, input.sampleRate);
+        return secondsToFrames(delaySeconds, input.sampleRate);
     }
     const projected = projectLiveMidiProgramme({
         stripTracks: input.stripTracks,
@@ -297,15 +295,15 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
         },
         span: input.span,
         spanForStrip: (stripId) =>
-            admissionSpan(input.span, compensationDelaySeconds(stripId), input.sampleRate, input.loopRegion),
+            admissionSpan(input.span, compensationDelayFrames(stripId), input.sampleRate, input.loopRegion),
         chaseForStrip: (stripId) => ({
             loopStartSeconds: input.loopRegion?.startSeconds ?? null,
-            compensationDelaySeconds: compensationDelaySeconds(stripId),
+            compensationDelayFrames: compensationDelayFrames(stripId),
         }),
     });
     return {
         ...projected,
-        targets: compensateTargets(projected.targets, compensationDelaySeconds, input.sampleRate, input.loopRegion),
+        targets: compensateTargets(projected.targets, compensationDelayFrames, input.sampleRate, input.loopRegion),
         probabilitySeed,
     };
 }

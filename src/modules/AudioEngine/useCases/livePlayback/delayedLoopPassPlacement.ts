@@ -18,7 +18,6 @@
  *   sounds on every pass after the first.
  */
 
-import { loopSeamFrames } from './loopSeamFrames';
 import { secondsToFrames } from './secondsToFrames';
 
 /** The passes a delayed piece of material sounds on. */
@@ -30,26 +29,25 @@ export type LoopPassPlacement = Readonly<{ time: number; scope: LoopPassScope }>
 export type LoopPassRegion = Readonly<{ startSeconds: number; endSeconds: number }>;
 
 /**
- * Place material written at `writtenSeconds` once `delaySeconds` of
- * compensation delays it, inside the passes of `loop` (or none).
+ * Place material written at `writtenSeconds` once `delayFrames` whole frames
+ * of compensation delay it, inside the passes of `loop` (or none).
  *
- * Decided and placed on whole frames: the written time, the delay and the loop
- * bounds each become a frame once ({@link loopSeamFrames}), so material on the
- * loop start's own frame (a loop start chase and the stored messages it
- * follows) is the loop's whatever its sub-frame seconds, and material whose
- * delayed frame is the loop end's is past it, which a sum of seconds can put a
- * float step short of it.
+ * Decided and placed on whole frames: the delay arrives already whole (the
+ * caller converted it once), and the written time and the loop bounds each
+ * become a frame once, so material on the loop start's own frame (a loop start
+ * chase and the stored messages it follows) is the loop's whatever its
+ * sub-frame seconds, and material whose delayed frame is the loop end's is past
+ * it, which a sum of seconds can put a float step short of it.
  *
  * The overshoot past the loop end is folded by the loop's length, so a delay
  * longer than the loop still lands on the pass grid.
  */
 export function placeDelayedInLoopPass(
     writtenSeconds: number,
-    delaySeconds: number,
+    delayFrames: number,
     sampleRate: number,
     loop?: LoopPassRegion | null
 ): LoopPassPlacement {
-    const delayFrames = secondsToFrames(delaySeconds, sampleRate);
     if (delayFrames === 0) {
         return { time: writtenSeconds, scope: 'every-pass' };
     }
@@ -59,13 +57,14 @@ export function placeDelayedInLoopPass(
     if (!loop) {
         return { time: delayed, scope: 'every-pass' };
     }
-    const seam = loopSeamFrames(loop, delaySeconds, sampleRate);
-    if (writtenFrame < seam.startFrame) {
+    const loopStartFrame = secondsToFrames(loop.startSeconds, sampleRate);
+    const loopEndFrame = secondsToFrames(loop.endSeconds, sampleRate);
+    if (writtenFrame < loopStartFrame) {
         return { time: delayed, scope: 'entry-pass' };
     }
-    if (delayedFrame < seam.endFrame) {
+    if (delayedFrame < loopEndFrame) {
         return { time: delayed, scope: 'every-pass' };
     }
-    const overshootFrames = (delayedFrame - seam.endFrame) % seam.lengthFrames;
-    return { time: (seam.startFrame + overshootFrames) / sampleRate, scope: 'later-passes' };
+    const overshootFrames = (delayedFrame - loopEndFrame) % (loopEndFrame - loopStartFrame);
+    return { time: (loopStartFrame + overshootFrames) / sampleRate, scope: 'later-passes' };
 }

@@ -555,7 +555,8 @@ describe('projectLiveMidiProgramme', () => {
         }
     });
     it('folds a hosted target’s chase at the note time the engine position names, behind the strip’s compensation delay', () => {
-        const DELAY_SECONDS = 0.25;
+        const DELAY_FRAMES = 12_000;
+        const DELAY_SECONDS = DELAY_FRAMES / SAMPLE_RATE;
         const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
         const programme = projectProgramme({
             stripTracks: [voicedTrack([clip])],
@@ -569,7 +570,7 @@ describe('projectLiveMidiProgramme', () => {
             },
             chaseForStrip: () => ({
                 loopStartSeconds: null,
-                compensationDelaySeconds: DELAY_SECONDS,
+                compensationDelayFrames: DELAY_FRAMES,
             }),
         });
         const chaseAt = programme.targets[0]?.chaseAt;
@@ -1814,7 +1815,7 @@ describe('the hosted chase entry table (#7685)', () => {
             },
             chaseForStrip: () => ({
                 loopStartSeconds: positions.loopStartSeconds,
-                compensationDelaySeconds: 0,
+                compensationDelayFrames: 0,
             }),
             span: { startSeconds: seconds(TARGET_BEAT), endSeconds: seconds(TARGET_BEAT + 4) },
         });
