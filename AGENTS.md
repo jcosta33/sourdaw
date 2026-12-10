@@ -129,10 +129,15 @@ clean. Infrastructure retries discharge nothing: a retry-dependent pass is a fla
 same duty as failure. Without relevant change, a vanished failure is a defect (race, ordering,
 isolation, leaked state, or environment); fix it, open a lane, or file it. Green-by-retry launders
 failure like weakened tests. DAW concurrency and scheduling make flakes likely real timing defects.
-For a pull request blocked by a filed failure, keep the original run and failure evidence on the
-owning issue. Verify the fix changes the cause and a regression test exercises the reported failure
-conditions and outcome. For a scope fix, inspect the changed-path decision and prove that `Gate`
-still requires every selected check before publishing the repaired head.
+For a pull request blocked by a filed failure, record the original run URL and attempt, full head
+SHA, failed check and matrix shard, relevant excerpt, and retained artifacts on the owning issue.
+Keep the PR blocked and the issue open until a verified fix lands on `main`. Verify the fix changes
+the cause and a regression test exercises the reported failure conditions and outcome. For a scope
+fix, inspect the changed-path decision and prove that `Gate` still requires every selected check.
+
+Once the fix lands on `main`, check whether the blocked lane contains its commit. If missing, merge
+that fix from `main` into the lane. Publish the repaired head through `lane:publish` and require a
+fresh `Gate` and review. Preserve any new failure on its own head and continue fixing the cause.
 A retry never authorizes delivery. GitHub's ruleset counts the newest run of `Gate`, so a green
 retry satisfies the ruleset; `deliver` itself refuses a head on which any non-draft `health-gates.yml`
 attempt failed, and the remedy is a new push.
