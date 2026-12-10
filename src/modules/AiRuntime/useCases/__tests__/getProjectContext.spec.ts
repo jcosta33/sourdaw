@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => {
     const trackStoreValue: { value: unknown } = { value: null };
     const midiStoreValue: { value: unknown } = { value: null };
     const transportStoreValue: { value: unknown } = { value: null };
+    const timeSignatureMapStoreValue: {
+        value: { changes: { id: string; beat: number; numerator: number; denominator: number }[] } | null;
+    } = { value: null };
     const workspaceStoreValue: { value: unknown } = { value: null };
     const clipSelectionStoreValue: { value: unknown } = { value: null };
     const automationStoreValue: { value: unknown } = { value: null };
@@ -32,6 +35,7 @@ const mocks = vi.hoisted(() => {
         trackStoreValue,
         midiStoreValue,
         transportStoreValue,
+        timeSignatureMapStoreValue,
         workspaceStoreValue,
         clipSelectionStoreValue,
         automationStoreValue,
@@ -141,6 +145,11 @@ vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
             return mocks.transportStoreValue.value;
         },
     },
+    timeSignatureMapStore: {
+        get value() {
+            return mocks.timeSignatureMapStoreValue.value;
+        },
+    },
 }));
 
 vi.mock('#/modules/WorkspaceShell/stores', async (importOriginal) => ({
@@ -158,6 +167,7 @@ describe('getProjectContext', () => {
         mocks.trackStoreValue.value = null;
         mocks.midiStoreValue.value = null;
         mocks.transportStoreValue.value = null;
+        mocks.timeSignatureMapStoreValue.value = null;
         mocks.workspaceStoreValue.value = null;
         mocks.clipSelectionStoreValue.value = null;
         mocks.automationStoreValue.value = null;
@@ -780,6 +790,24 @@ describe('getProjectContext', () => {
 
         expect(second).not.toBe(first);
         expect(second.markers).toEqual([{ id: 'marker-drop', name: 'Drop', beat: 72 }]);
+    });
+
+    it("states the project's meter changes, none when the map holds none, and invalidates the cache when one moves", () => {
+        expect(getProjectContext().timeSignatureChanges).toEqual([]);
+
+        mocks.timeSignatureMapStoreValue.value = {
+            changes: [{ id: 'ts-verse', beat: 16, numerator: 3, denominator: 4 }],
+        };
+        const first = getProjectContext();
+        expect(first.timeSignatureChanges).toEqual([{ beat: 16, numerator: 3, denominator: 4 }]);
+
+        mocks.timeSignatureMapStoreValue.value = {
+            changes: [{ id: 'ts-verse', beat: 20, numerator: 3, denominator: 4 }],
+        };
+        const second = getProjectContext();
+
+        expect(second).not.toBe(first);
+        expect(second.timeSignatureChanges).toEqual([{ beat: 20, numerator: 3, denominator: 4 }]);
     });
 
     it('maps adjustment layers and invalidates the cache when their regions change', () => {

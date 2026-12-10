@@ -19,7 +19,7 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { projectStore } from '#/modules/Project/stores';
 import { getCanonicalTrackRole } from '#/modules/Project/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
-import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
+import { DEFAULT_TEMPO_BPM, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { gainLaneLevelLaw, toLevelDb } from '#/utils/audioLevelLaw';
 import { MIN_CLIP_LOOP_LENGTH_BEATS, projectClipLoopExpansion } from '#/utils/clipLoopProjection';
@@ -61,6 +61,7 @@ export type {
     ProjectContextSend,
     ProjectContextSection,
     ProjectContextSidechainRoute,
+    ProjectContextTimeSignatureChange,
     ProjectContextTrack,
     ProjectContextVcaGroup,
 } from '../models/ProjectContext';
@@ -75,6 +76,7 @@ const contextCache: {
     adjustmentLayer: unknown;
     automation: unknown;
     transport: unknown;
+    timeSignatureMap: unknown;
     workspace: unknown;
     selection: unknown;
     midi: unknown;
@@ -89,6 +91,7 @@ const contextCache: {
     adjustmentLayer: null,
     automation: null,
     transport: null,
+    timeSignatureMap: null,
     workspace: null,
     selection: null,
     midi: null,
@@ -117,6 +120,7 @@ export function getProjectContext(): ProjectContext {
     const adjustmentLayerState = adjustmentLayerStore.value;
     const automationState = automationStore.value;
     const transportState = transportStore.value;
+    const timeSignatureMapState = timeSignatureMapStore.value;
     const workspaceState = workspaceStore.value;
     const selectionState = clipSelectionStore.value;
     // Read once per call instead of once per clip (§92.1). For a 100-track
@@ -136,6 +140,7 @@ export function getProjectContext(): ProjectContext {
         contextCache.adjustmentLayer === adjustmentLayerState &&
         contextCache.automation === automationState &&
         contextCache.transport === transportState &&
+        contextCache.timeSignatureMap === timeSignatureMapState &&
         contextCache.workspace === workspaceState &&
         contextCache.selection === selectionState &&
         contextCache.midi === midiState &&
@@ -156,6 +161,11 @@ export function getProjectContext(): ProjectContext {
         ...(projectState ? { productionBrief: structuredClone(projectState.productionBrief) } : {}),
         tempo: transportState?.tempo ?? DEFAULT_TEMPO_BPM,
         timeSignature: [transportState?.timeSignatureNumerator ?? 4, transportState?.timeSignatureDenominator ?? 4],
+        timeSignatureChanges: (timeSignatureMapState?.changes ?? []).map(({ beat, numerator, denominator }) => ({
+            beat,
+            numerator,
+            denominator,
+        })),
         isPlaying: transportState?.isPlaying ?? false,
         isRecording: transportState?.isRecording ?? false,
         isLooping: transportState?.isLooping ?? false,
@@ -337,6 +347,7 @@ export function getProjectContext(): ProjectContext {
     contextCache.adjustmentLayer = adjustmentLayerState;
     contextCache.automation = automationState;
     contextCache.transport = transportState;
+    contextCache.timeSignatureMap = timeSignatureMapState;
     contextCache.workspace = workspaceState;
     contextCache.selection = selectionState;
     contextCache.midi = midiState;

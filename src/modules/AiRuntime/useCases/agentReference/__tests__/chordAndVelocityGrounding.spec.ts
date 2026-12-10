@@ -248,6 +248,11 @@ describe('velocity figures grounded in the request', () => {
         ['a minimum the request leaves unstated', { minVelocity: 30 }, SCALE],
         ['a maximum the request leaves unstated', { maxVelocity: 110 }, SCALE],
         ['omitted bounds when the request states figures no bound can bind', {}, `${SCALE} between 40 and 100`],
+        [
+            'a maximum read from a figure in another unit',
+            { minVelocity: 40, maxVelocity: 100 },
+            `${SCALE} from 40 to 100 ms`,
+        ],
     ])('refuses %s', (_label, bounds, prompt) => {
         const result = ground('scaleVelocities', { clipId: 'clip-song', curve: 'expand', ...bounds }, prompt);
 

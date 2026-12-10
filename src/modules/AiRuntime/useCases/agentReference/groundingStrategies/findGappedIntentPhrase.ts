@@ -21,6 +21,13 @@ export type IntentPhraseGaps = {
     statedCount: boolean;
     /** Names a creation proposes; one of them, as the clause writes it, may sit between two words of the phrase. */
     proposedNames: readonly string[];
+    /** The chord names one chord, its root and optionally its quality, may sit between two words of the phrase: "add a C major chord". */
+    namedChord: NamedChordGap | null;
+};
+
+export type NamedChordGap = {
+    rootSpellings: readonly string[];
+    qualityPhrases: readonly string[];
 };
 
 /** Spacing and punctuation, never a masked reference. */
@@ -121,6 +128,23 @@ const STATED_COUNT_GAP_PATTERN: GapPattern = {
     words: [getCompiledPattern(COUNT_PATTERN)],
 };
 
+function getAlternation(phrases: readonly string[]): string {
+    return [...phrases]
+        .sort((left, right) => right.length - left.length)
+        .map((phrase) => phrase.split(' ').map(escapeRegExp).join(GAP_SEPARATOR))
+        .join('|');
+}
+
+/** An optional article, one root and an optional quality: "a C major", "an F", "Bb minor 7". */
+function getNamedChordGap(chord: NamedChordGap): GapPattern {
+    const article = `(?:${words(['a', 'an'])}${GAP_SEPARATOR})?`;
+    const quality = `(?:${GAP_SEPARATOR}(?:${getAlternation(chord.qualityPhrases)}))?`;
+    return {
+        source: `${GAP_SEPARATOR}${article}(?:${getAlternation(chord.rootSpellings)})${quality}${GAP_SEPARATOR}`,
+        words: [],
+    };
+}
+
 function getProposedNameGap(name: string): GapPattern | null {
     const words = normalizePromptText(name).split(' ').filter(Boolean);
     if (words.length === 0) {
@@ -152,6 +176,9 @@ function getGapPatterns(text: string, gaps: IntentPhraseGaps): GapPattern[] {
     }
     if (gaps.statedCount) {
         gapPatterns.push(STATED_COUNT_GAP_PATTERN);
+    }
+    if (gaps.namedChord !== null) {
+        gapPatterns.push(getNamedChordGap(gaps.namedChord));
     }
     return gapPatterns;
 }

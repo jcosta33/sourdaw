@@ -134,6 +134,7 @@ import {
     type ClearSolosRestrictionActionSpan,
 } from './groundingStrategies/collectClearSolosRestrictionClauses';
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
+import { continuesElidedCommand } from './groundingStrategies/continuesElidedCommand';
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
@@ -144,7 +145,6 @@ import { getAnchorReferences } from './groundingStrategies/getAnchorReferences';
 import { getAnchorValueScope } from './groundingStrategies/getAnchorValueScope';
 import { getCallOrderingRejection } from './groundingStrategies/getCallOrderingRejection';
 import { getCancellationCues } from './groundingStrategies/getCancellationCues';
-import { getChordNameScopeText } from './groundingStrategies/getChordNameScopeText';
 import { getGlueClipPairTargetPattern } from './groundingStrategies/getGlueClipPairTargetPattern';
 import { getIntentPhraseIndex } from './groundingStrategies/getIntentPhraseIndex';
 import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCommandPrefixLength';
@@ -170,9 +170,11 @@ import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTar
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
+import { readClauseLengthExpectation } from './groundingStrategies/readClauseLengthExpectation';
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
+import { readStatedVelocityFigures } from './groundingStrategies/readStatedVelocityFigures';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
@@ -180,9 +182,11 @@ import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseAc
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
+import { validateChordLengthValue } from './groundingStrategies/validateChordLengthValue';
 import { validateChordQualityValue } from './groundingStrategies/validateChordQualityValue';
 import { validatePitchClassValue } from './groundingStrategies/validatePitchClassValue';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
+import { withActionClause } from './groundingStrategies/withActionClause';
 import { withoutCarriedTimelineEditFigures } from './groundingStrategies/withoutCarriedTimelineEditFigures';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
@@ -1784,6 +1788,7 @@ function resolveActionPromptScope({
     });
     const matchingScopes: PromptClauseScope[] = [];
     let takesContinuation = false;
+    let elidedIntentPhrase: string | null = null;
     for (const [clauseIndex, clause] of clauses.entries()) {
         const continuesScope = takesContinuation;
         takesContinuation = false;
@@ -1807,6 +1812,7 @@ function resolveActionPromptScope({
         );
         const intent = resolveClauseActionIntent(clause.masked, catalog, actionName, proposedNames);
         if (intent) {
+            elidedIntentPhrase = null;
             if (intent.actionType === actionName) {
                 if (
                     hasUnansweredUnsafeControlCue({
@@ -1849,7 +1855,17 @@ function resolveActionPromptScope({
                     referencedKindNoun: intent.referenceKindNoun,
                 });
                 takesContinuation = decibelLevelForms.length > 0;
+                elidedIntentPhrase = intent.phrase;
             }
+            continue;
+        }
+        // A clause repeating the command with its verb left out opens a scope only for a call the batch carries for it.
+        if (
+            elidedIntentPhrase !== null &&
+            matchingScopes.length < sameActionCallCount &&
+            continuesElidedCommand(clause.masked, elidedIntentPhrase)
+        ) {
+            matchingScopes.push({ ...clause, directional: false, matchedIntentPhrase: elidedIntentPhrase });
             continue;
         }
         const previousScope = matchingScopes.at(-1);
@@ -2990,47 +3006,6 @@ function getSoleNormalizedNumber(
     return [normalizePromptNumber(only, actionScope, valueRule, automationLane)];
 }
 
-/** The one figure the request counts in bars ("2 bars"). */
-function getStatedBarCounts(
-    actionScope: ActionPromptScope,
-    numbers: readonly PromptNumber[],
-    valueRule: Extract<GroundingValueRule, { kind: 'number-if-present' }>,
-    automationLane: AutomationLaneValueRange | undefined
-): number[] | null {
-    const barCounts = numbers.filter((number) => /^\s*bars?\b/iu.test(actionScope.masked.slice(number.end)));
-    return getSoleNormalizedNumber(actionScope, barCounts, valueRule, automationLane);
-}
-
-/** Whether the request words the beat count as a length: "2 beats long", "for 2 beats", "lasting 2 beats". */
-function isBoundBeatLength(maskedScope: string, number: PromptNumber): boolean {
-    return (
-        /^\s*beats?\s+(?:long|in length)\b/iu.test(maskedScope.slice(number.end)) ||
-        /\b(?:for|lasting|lasts|spanning)\s*$/iu.test(maskedScope.slice(0, number.index))
-    );
-}
-
-/**
- * The one beat count the request words as a length; a beat count worded any other way is left unbound.
- * A chord's length is stated after the clause that carries the command, so it is read from the
- * scope that also names the chord.
- */
-function getStatedBeatLengths(
-    actionScope: ActionPromptScope,
-    valueRule: Extract<GroundingValueRule, { kind: 'number-if-present' }>,
-    automationLane: AutomationLaneValueRange | undefined
-): number[] | null {
-    const lengthScope = actionScope.chordNameText ?? actionScope.masked;
-    const beatCounts = findBeatDurationNumbers(lengthScope, findPromptNumbers(lengthScope));
-    const [only] = beatCounts;
-    if (only === undefined) {
-        return [];
-    }
-    if (beatCounts.length !== 1 || !isBoundBeatLength(lengthScope, only)) {
-        return null;
-    }
-    return [normalizePromptNumber(only, actionScope, valueRule, automationLane)];
-}
-
 function getExpectedNumbers(
     actionScope: ActionPromptScope,
     valueRule: GroundingValueRule,
@@ -3040,8 +3015,11 @@ function getExpectedNumbers(
     if (valueRule.kind !== 'number-if-present') {
         return [];
     }
-    if (valueRule.unit === 'beat-length') {
-        return getStatedBeatLengths(actionScope, valueRule, automationLane);
+    if (valueRule.unit === 'beat-length' || valueRule.unit === 'bar-count') {
+        return readClauseLengthExpectation(actionScope.actionClause, valueRule.unit);
+    }
+    if (valueRule.unit === 'velocity') {
+        return getExpectedVelocities(actionScope, valueRule, automationLane);
     }
     const numbers = findPromptNumbers(actionScope.masked).filter((number) => {
         if (valueRule.descriptorUnitSource === undefined) {
@@ -3057,6 +3035,39 @@ function getExpectedNumbers(
             !isStatedArrangementDuration(actionScope.masked, number)
         );
     });
+    return getExpectedFromNumbers({ actionScope, numbers, referenceBoundFigures }, valueRule, automationLane);
+}
+
+/** Velocities are bound by the rule's keywords and connectors among the clause's velocity figures alone. */
+function getExpectedVelocities(
+    actionScope: ActionPromptScope,
+    valueRule: NumberValueRule,
+    automationLane: AutomationLaneValueRange | undefined
+): number[] | null {
+    const clause = actionScope.actionClause;
+    if (clause === undefined) {
+        return null;
+    }
+    const clauseScope = { ...actionScope, masked: clause.text };
+    return getExpectedFromNumbers(
+        { actionScope: clauseScope, numbers: readStatedVelocityFigures(clause) },
+        valueRule,
+        automationLane
+    );
+}
+
+/** The figures a scope states that a number rule may read, and the decibel figures a reference already bound. */
+type StatedNumbers = {
+    actionScope: ActionPromptScope;
+    numbers: readonly PromptNumber[];
+    referenceBoundFigures?: readonly PromptDecibelFigure[];
+};
+
+function getExpectedFromNumbers(
+    { actionScope, numbers, referenceBoundFigures }: StatedNumbers,
+    valueRule: NumberValueRule,
+    automationLane: AutomationLaneValueRange | undefined
+): number[] | null {
     if (numbers.length === 0) {
         return [];
     }
@@ -3075,9 +3086,6 @@ function getExpectedNumbers(
             return ratioNumbers.length === 0 ? [] : null;
         }
         return [normalizePromptNumber(ratioNumbers[0]!, actionScope, valueRule, automationLane)];
-    }
-    if (valueRule.unit === 'bar-count') {
-        return getStatedBarCounts(actionScope, numbers, valueRule, automationLane);
     }
     if (valueRule.unit === 'beat-duration') {
         const beatNumbers = findBeatDurationNumbers(actionScope.masked, numbers);
@@ -4014,6 +4022,14 @@ function validateGroundedValue(
         case 'boolean-intent':
             return validateBooleanIntentValue(valueRule, assertedValue, actionScope);
         case 'number-if-present':
+            if (valueRule.unit === 'beat-length') {
+                return validateChordLengthValue({
+                    valueRule,
+                    assertedValue,
+                    clause: actionScope.actionClause,
+                    context,
+                });
+            }
             return validateNumberValue(
                 valueRule,
                 assertedValue,
@@ -4041,9 +4057,9 @@ function validateGroundedValue(
         case 'enum-if-present':
             return validateEnumValue(valueRule, assertedValue, actionScope);
         case 'pitch-class':
-            return validatePitchClassValue(valueRule, assertedValue, actionScope.chordNameText ?? actionScope.masked);
+            return validatePitchClassValue(valueRule, assertedValue, actionScope.actionClause);
         case 'chord-quality':
-            return validateChordQualityValue(valueRule, assertedValue, actionScope.chordNameText ?? actionScope.masked);
+            return validateChordQualityValue(valueRule, assertedValue, actionScope.actionClause);
         case 'text-after-keyword-if-present':
             return validateTextAfterKeywordValue(valueRule, assertedValue, actionScope);
         case 'marker-name': {
@@ -4159,7 +4175,16 @@ function getUnclaimedFigureCount(
         }
         return (getExpectedNumbers(actionScope, sibling, undefined)?.length ?? 0) > 0;
     }).length;
-    return Math.max(0, findPromptNumbers(actionScope.masked).length - siblingBoundCount);
+    return Math.max(0, countStatedFigures(actionScope, valueRule) - siblingBoundCount);
+}
+
+/** How many figures the scope states that this rule could read: a velocity rule reads only velocity figures. */
+function countStatedFigures(actionScope: ActionPromptScope, valueRule: NumberValueRule): number {
+    const clause = actionScope.actionClause;
+    if (valueRule.unit === 'velocity' && clause !== undefined) {
+        return readStatedVelocityFigures(clause).length;
+    }
+    return findPromptNumbers(actionScope.masked).length;
 }
 
 function validateGroundedValues(
@@ -4824,20 +4849,6 @@ function resolvePlanCreatedRideAlong(input: {
         : { status: 'refused', reason: input.creativeReason };
 }
 
-function withChordNameText<Scope extends ActionPromptScope>(
-    scope: Scope | null,
-    prompt: string,
-    groundingRules: GroundingRules
-): Scope | null {
-    const namesChord = groundingRules.valueRules.some(
-        (rule) => rule.kind === 'pitch-class' || rule.kind === 'chord-quality'
-    );
-    if (scope === null || !namesChord) {
-        return scope;
-    }
-    return { ...scope, chordNameText: getChordNameScopeText(prompt, scope) };
-}
-
 function groundToolCall({
     actionOrdinal,
     admitsPlanCreatedObjects,
@@ -4954,11 +4965,11 @@ function groundToolCall({
     const wholeOrResolvedScope =
         resolvedActionScope ??
         (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
-    const actionScope = withChordNameText(wholeOrResolvedScope, prompt, groundingRules);
-    const instruction = getInstructionRange(resolvedActionScope);
-    if (!actionScope) {
+    if (!wholeOrResolvedScope) {
         return rejection(index, call.name, readUngroundedReason(call.name, ranges));
     }
+    const actionScope = withActionClause(wholeOrResolvedScope, prompt, groundingRules.valueRules, catalog);
+    const instruction = getInstructionRange(resolvedActionScope);
     const clipRenameCarrier = call.name === 'renameClip' ? getClipRenameCarrier(actionScope, context) : null;
     if (clipRenameCarrier?.kind === 'invalid') {
         return rejection(index, call.name, 'Provider clip rename source is not grounded or ambiguous');
@@ -6745,7 +6756,9 @@ function validateBoundValue(
     if (proposalCommandShape.value(call.name, call.arguments)?.argument !== bound.argument) {
         return getValueMismatchReason(bound.argument);
     }
-    const scope = buildWholePromptActionScope(bound.clause.text, context);
+    const wholeClause = buildWholePromptActionScope(bound.clause.text, context);
+    const catalog = getExecutableAppActionGroundingCatalog();
+    const scope = withActionClause(wholeClause, bound.clause.text, groundingRules.valueRules, catalog);
     const groundedArguments = { ...call.arguments };
     const overrides = bound.expected === null ? undefined : new Map([[bound.argument, bound.expected]]);
     return (

@@ -1,51 +1,17 @@
 import { getValueMismatchReason } from './getValueMismatchReason';
-import { normalizePromptText } from './normalizePromptText';
+import { type ActionClause } from './promptScope';
 
-type ChordQualityRule = { argument: string; phrases: Readonly<Record<string, readonly string[]>> };
-
-type PhraseOccurrence = { quality: string; start: number; end: number };
-
-function findPhraseOccurrences(words: readonly string[], quality: string, phrase: string): PhraseOccurrence[] {
-    const phraseWords = normalizePromptText(phrase).split(' ');
-    const occurrences: PhraseOccurrence[] = [];
-    for (let start = 0; start + phraseWords.length <= words.length; start += 1) {
-        if (phraseWords.every((word, offset) => words[start + offset] === word)) {
-            occurrences.push({ quality, start, end: start + phraseWords.length });
-        }
-    }
-    return occurrences;
-}
-
-function isEnclosedByLongerOccurrence(occurrence: PhraseOccurrence, all: readonly PhraseOccurrence[]): boolean {
-    return all.some(
-        (other) =>
-            other.start <= occurrence.start &&
-            other.end >= occurrence.end &&
-            other.end - other.start > occurrence.end - occurrence.start
-    );
-}
-
-/** The qualities the request names; "minor 7" names minor seventh, never also minor. */
-function readNamedQualities(scopeText: string, phrases: ChordQualityRule['phrases']): ReadonlySet<string> {
-    const words = normalizePromptText(scopeText).split(' ');
-    const occurrences = Object.entries(phrases).flatMap(([quality, qualityPhrases]) =>
-        qualityPhrases.flatMap((phrase) => findPhraseOccurrences(words, quality, phrase))
-    );
-    return new Set(
-        occurrences
-            .filter((occurrence) => !isEnclosedByLongerOccurrence(occurrence, occurrences))
-            .map((occurrence) => occurrence.quality)
-    );
-}
-
-/** A quality the request did not name, or names differently, is not the user's: the call is refused. */
+/**
+ * A quality is the user's only when the action's own clause names exactly one and the call supplies it;
+ * "minor 7" names a minor seventh and never also minor. Two qualities there leave the chord undecided.
+ */
 export function validateChordQualityValue(
-    valueRule: ChordQualityRule,
+    valueRule: { argument: string },
     assertedValue: unknown,
-    scopeText: string
+    clause: ActionClause | undefined
 ): string | null {
-    const mentioned = readNamedQualities(scopeText, valueRule.phrases);
-    if (typeof assertedValue !== 'string' || !mentioned.has(assertedValue)) {
+    const named = new Set(clause?.qualities.map((quality) => quality.quality));
+    if (named.size !== 1 || typeof assertedValue !== 'string' || !named.has(assertedValue)) {
         return getValueMismatchReason(valueRule.argument);
     }
     return null;
