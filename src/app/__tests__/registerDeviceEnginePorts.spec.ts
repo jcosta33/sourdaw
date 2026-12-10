@@ -21,6 +21,7 @@ async function loadFreshModules() {
         crumbs,
         crumbsStores,
         grinderStores,
+        grinder,
         toasterStores,
         grandBouleStores,
         levain,
@@ -39,6 +40,7 @@ async function loadFreshModules() {
         import('#/modules/Crumbs/useCases'),
         import('#/modules/Crumbs/stores'),
         import('#/modules/Grinder/stores'),
+        import('#/modules/Grinder/useCases'),
         import('#/modules/Toaster/stores'),
         import('#/modules/GrandBoule/stores'),
         import('#/modules/Levain/useCases'),
@@ -58,6 +60,7 @@ async function loadFreshModules() {
         crumbs,
         crumbsStores,
         grinderStores,
+        grinder,
         toasterStores,
         grandBouleStores,
         levain,
@@ -133,6 +136,24 @@ describe('registerDeviceEnginePorts before registration', () => {
                 new RegExp(`^${caller}: .*registerDeviceEnginePorts\\(\\) from #/app/registerDeviceEnginePorts`)
             );
         }
+    });
+
+    it('refuses a committed Grinder factory preset rather than leaving the engine on the old patch', () => {
+        const { grinder } = modules;
+
+        expect(() =>
+            grinder.grinderFactoryPresetRuntimePort.publish({
+                trackId: 'track',
+                deviceId: 'amp',
+                deviceIds: ['amp'],
+                ownerIncarnation: { trackObjectId: 'track-object', deviceObjectId: 'amp-object' },
+                presetId: 'gr-rectifier-heavy',
+                before: {},
+                after: {},
+            })
+        ).toThrow(
+            /^grinderFactoryPresetRuntimePort\.publish: .*registerDeviceEnginePorts\(\) from #\/app\/registerDeviceEnginePorts/
+        );
     });
 
     it('refuses an articulated note rather than voicing it without the articulation table', () => {

@@ -1324,6 +1324,9 @@ describe('bootstrap', () => {
         expect(registerDeviceEnginePortsMock).toHaveBeenCalledExactlyOnceWith();
         expect(registerDeviceEnginePortsMock).toHaveBeenCalledAfter(registerProjectLifecycleMock);
         expect(registerDeviceEnginePortsMock).toHaveBeenCalledBefore(setProjectIdentityTransitionDependenciesMock);
+        // Before any command handler: a committed Grinder factory preset plays
+        // through a device port, which refuses rather than skip the engine.
+        expect(registerDeviceEnginePortsMock).toHaveBeenCalledBefore(registerProductionCommandHandlersMock);
         // Beside the device ports, before an import, a save or playback can
         // reach a supporting module through a port.
         expect(registerSupportingServicePortsMock).toHaveBeenCalledExactlyOnceWith();
