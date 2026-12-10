@@ -455,6 +455,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 vi.mock('#/modules/Arrangement/useCases', () => ({
     getDeviceManifestProtocolContract: noop,
     setClipAudioAssetStager: noop,
+    setDeviceStateCopiers: noop,
     stageAudioBufferAsset: noop,
     acceptsExternalPluginAutomationParameter: noop,
     clampDeviceParameterValue: noop,
@@ -901,6 +902,7 @@ vi.mock('#/modules/Yeast/stores', () => ({
 
 vi.mock('#/modules/Yeast/useCases', () => ({
     configureYeastRuntime: noop,
+    copyYeastRack: noop,
     createOfflineYeastMidiProcessor: noop,
     getYeastHandlers: sentinelHandlers('Yeast'),
     processRealtimeMidiInput: noop,

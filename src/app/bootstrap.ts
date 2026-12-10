@@ -175,6 +175,7 @@ import { projectNativeDeviceState } from './projectNativeDeviceState';
 import { registerCommandPorts } from './registerCommandPorts';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
+import { registerDeviceStateCopiers } from './registerDeviceStateCopiers';
 import { registerGlobalErrorHandlers } from './registerGlobalErrorHandlers';
 import { registerKernelPorts } from './registerKernelPorts';
 import { registerLiveMidiInputPorts } from './registerLiveMidiInputPorts';
@@ -235,6 +236,7 @@ function recoverInterruptedAgentWork(): void {
 
 function wireModuleEventBuses(): void {
     setVcaRuntimeProjectionDependencies({ reconcileVcaRuntimeGain });
+    registerDeviceStateCopiers();
     setToasterGrooveAssignmentExecutor({ execute: executeUserAppAction });
     setArrangementEventBus(eventBus);
     setWorkspaceEventBus(eventBus);
