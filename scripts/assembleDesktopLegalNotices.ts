@@ -96,12 +96,12 @@ async function readPackage(exports: string, asset: VerifiedAsset, revision: stri
             typeof file.sha256 !== 'string' ||
             typeof file.data !== 'string' ||
             !canonicalPath(file.path) ||
-            seen.has(file.path.toLowerCase()) ||
+            seen.has(file.path.normalize('NFC').toLowerCase()) ||
             expected.get(file.path) !== file.sha256
         ) {
             fail('invalid legal file identity');
         }
-        seen.add(file.path.toLowerCase());
+        seen.add(file.path.normalize('NFC').toLowerCase());
         expected.delete(file.path);
         if (file.data.length > Math.ceil(MAX_FILE_BYTES / 3) * 4) {
             fail('invalid legal base64');
@@ -121,7 +121,15 @@ async function readPackage(exports: string, asset: VerifiedAsset, revision: stri
     if (expected.size > 0) {
         fail('missing legal file');
     }
-    files.sort((a, b) => a.path.localeCompare(b.path, 'en'));
+    files.sort((a, b) => {
+        if (a.path < b.path) {
+            return -1;
+        }
+        if (a.path > b.path) {
+            return 1;
+        }
+        return 0;
+    });
     return {
         format: asset.target.format,
         platform: asset.target.platform,

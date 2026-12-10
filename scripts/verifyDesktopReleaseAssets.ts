@@ -529,11 +529,9 @@ export async function verifyManifestAssets(
 ) {
     await validateInputs(root, version, revision);
     const assets = readManifest(await readJson(root, MANIFEST), version, revision);
-    const selected =
-        options.formats === undefined
-            ? assets
-            : assets.filter((asset) => options.formats!.includes(asset.target.format));
-    if (selected.length === 0 || (options.formats !== undefined && selected.length !== options.formats.length)) {
+    const { formats } = options;
+    const selected = formats === undefined ? assets : assets.filter((asset) => formats.includes(asset.target.format));
+    if (selected.length === 0 || (formats !== undefined && selected.length !== formats.length)) {
         fail('expected unique supported desktop formats');
     }
     await checkCandidateFiles(
