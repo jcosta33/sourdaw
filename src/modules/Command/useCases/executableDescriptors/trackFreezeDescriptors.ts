@@ -19,6 +19,7 @@ export const trackFreezeDescriptors = [
         targetRules: existingFrozenTrackTargetRules,
         valueRules: [],
         timePhrases: [],
+        figures: [],
         parameters: {
             properties: {
                 trackId: { type: 'string', description: 'Existing frozen track ID' },

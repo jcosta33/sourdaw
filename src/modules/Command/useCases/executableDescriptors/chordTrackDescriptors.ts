@@ -9,6 +9,7 @@ export const chordTrackDescriptors = [
         intentPhrases: ['clear chord track', 'clear the chord track', 'remove all chords', 'delete all chords'],
         targetRules: [],
         timePhrases: [],
+        figures: [],
         parameters: { properties: {}, required: [] },
     },
     {
@@ -26,6 +27,7 @@ export const chordTrackDescriptors = [
             },
         ],
         timePhrases: [],
+        figures: [],
         parameters: {
             properties: {
                 enabled: { type: 'boolean', description: 'true=enable the chord track, false=disable it' },

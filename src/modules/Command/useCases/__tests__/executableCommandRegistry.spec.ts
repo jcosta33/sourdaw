@@ -2111,6 +2111,7 @@ const EXPECTED_GROUNDING = [
             { argument: 'targetTrackId', capability: 'track', allowBatchLocal: false },
         ],
         timePhrases: [{ argument: 'startBeat', kinds: ['beat-position'] }],
+        figures: [],
         valueRules: [
             {
                 argument: 'startBeat',
@@ -2126,6 +2127,7 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
         timePhrases: [],
+        figures: [],
         valueRules: [],
     },
     {
@@ -2133,6 +2135,7 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['reverse clip', 'reverse the clip', 'reverse'],
         targetRules: [{ argument: 'clipId', capability: 'editable-audio-clip' }],
         timePhrases: [],
+        figures: [],
         valueRules: [],
     },
     {
@@ -2543,6 +2546,7 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['clear chord track', 'clear the chord track', 'remove all chords', 'delete all chords'],
         targetRules: [],
         timePhrases: [],
+        figures: [],
         valueRules: [],
     },
     {
@@ -2550,6 +2554,7 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['enable chord track', 'disable chord track', 'turn on chord track', 'turn off chord track'],
         targetRules: [],
         timePhrases: [],
+        figures: [],
         valueRules: [
             {
                 argument: 'enabled',
@@ -3428,6 +3433,7 @@ const EXPECTED_GROUNDING = [
         ],
         targetRules: [],
         timePhrases: [{ argument: 'range', kinds: ['bar-position', 'bar-range', 'beat-range', 'section'] }],
+        figures: [],
         valueRules: [],
     },
     {
@@ -3438,6 +3444,7 @@ const EXPECTED_GROUNDING = [
             { argument: 'range', kinds: ['bar-position', 'section'] },
             { argument: 'durationBars', kinds: ['bar-count'] },
         ],
+        figures: [],
         valueRules: [
             { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
         ],
@@ -3453,6 +3460,7 @@ const EXPECTED_GROUNDING = [
         ],
         targetRules: [],
         timePhrases: [{ argument: 'range', kinds: ['bar-position', 'bar-range', 'beat-range', 'section'] }],
+        figures: [],
         valueRules: [],
     },
     {
@@ -3468,6 +3476,7 @@ const EXPECTED_GROUNDING = [
         ],
         targetRules: [],
         timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
+        figures: [{ arguments: ['numerator', 'denominator'], form: 'meter' }],
         valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
     },
     {
@@ -3483,6 +3492,7 @@ const EXPECTED_GROUNDING = [
         ],
         targetRules: [],
         timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
+        figures: [],
         valueRules: [],
     },
     {
@@ -3490,6 +3500,7 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['unfreeze track', 'unfreeze the track', 'unfreeze'],
         targetRules: [{ argument: 'trackId', capability: 'frozen-track', allowBatchLocal: false }],
         timePhrases: [],
+        figures: [],
         valueRules: [],
     },
 ] as const;

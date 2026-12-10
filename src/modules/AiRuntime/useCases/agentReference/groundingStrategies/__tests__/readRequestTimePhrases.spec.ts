@@ -95,12 +95,56 @@ describe('readRequestTimePhrases', () => {
         ['for 2 seconds', [{ kind: 'clock-time', text: '2 seconds' }]],
         ['for two bars', [{ kind: 'unresolved-time', text: 'two bars' }]],
         ['the second half', [{ kind: 'unresolved-time', text: 'second half' }]],
-        ['in the second chorus', [{ kind: 'section', text: 'chorus' }]],
+        ['in the second chorus', [{ kind: 'section', text: 'second chorus' }]],
+        ['in the chorus 2', [{ kind: 'section', text: 'chorus 2' }]],
         ['before Big Finish', [{ kind: 'section', text: 'Big Finish' }]],
         ['at Bar 9 Drop', [{ kind: 'section', text: 'Bar 9 Drop' }]],
         ['delete time in the last 4 bars before Big Finish', [{ kind: 'section', text: '4 bars before Big Finish' }]],
+        [
+            'delete bars 5 to 8 and 12 to 16',
+            [
+                { kind: 'bar-range', text: 'bars 5 to 8' },
+                { kind: 'bar-range', text: '12 to 16' },
+            ],
+        ],
+        [
+            'insert 2 bars at bar 9, 12',
+            [
+                { kind: 'bar-count', text: '2 bars' },
+                { kind: 'bar-position', text: 'bar 9' },
+                { kind: 'bar-position', text: '12' },
+            ],
+        ],
+        ['for half a bar', [{ kind: 'unresolved-time', text: 'half a bar' }]],
+        ['a quarter note later', [{ kind: 'unresolved-time', text: 'quarter note' }]],
     ])('reads "%s"', (prompt, phrases) => {
         expect(read(prompt)).toEqual(phrases);
+    });
+
+    it.each([
+        ['at 1:30', ['1:30']],
+        ['from 1:30 to 2:00', ['1:30 to 2:00']],
+        ['at 1.3.2', ['1.3.2']],
+        ['in 3/4', ['3/4']],
+        ['after the 3rd', ['3rd']],
+        ['from the third', ['third']],
+        ['after twelve', ['twelve']],
+        ['for the last quarter', ['the last quarter']],
+        ['through 16', ['through 16']],
+        ['the last 4 of it', ['the last 4']],
+        ['at 16 and 20', ['16', '20']],
+    ])('reads the unread figures of "%s"', (prompt, figures) => {
+        expect(readRequestTimePhrases(prompt, context).figures.map(({ text }) => text)).toEqual(figures);
+    });
+
+    it.each([
+        'insert 2 bars at bar 9',
+        'in the second chorus',
+        'at Bar 9 Drop',
+        'rename the clip to "Bar 9"',
+        'reverse the Drum Beat clip',
+    ])('reads no unread figure in "%s"', (prompt) => {
+        expect(readRequestTimePhrases(prompt, context).figures).toEqual([]);
     });
 
     it.each([

@@ -7,13 +7,29 @@ import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { attributeTimePhrases, type TimePhraseClaim } from './attributeTimePhrases';
 import { readRequestTimePhrases } from './readRequestTimePhrases';
-import { TIME_PHRASE_LABELS, type RequestTimePhrase, type TimePhraseBinding } from './requestTimePhrase';
+import {
+    TIME_PHRASE_LABELS,
+    type FigureBinding,
+    type RequestTimePhrase,
+    type TimePhraseBinding,
+} from './requestTimePhrase';
 
 type TimePhraseGuardInput = {
     actionName: string;
     catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>;
     context: ProjectContext;
     prompt: string;
+};
+
+/** The action a guard call answers for, and the actions the request's clauses command. */
+type FigureScope = {
+    actionName: string;
+    commandedActions: ReadonlySet<string>;
+};
+
+/** How a request writes each form of figure an action can declare: a meter as "3/4". */
+const FIGURE_FORMS: Readonly<Record<FigureBinding['form'], RegExp>> = {
+    meter: /^\d{1,2}\s*\/\s*\d{1,2}$/u,
 };
 
 function describePhrase(phrase: RequestTimePhrase): string {
@@ -33,6 +49,10 @@ function describeBinding({ argument, kinds }: TimePhraseBinding): string {
 function describeUnhonoured(phrase: RequestTimePhrase, bindings: readonly TimePhraseBinding[]): string {
     const refusal = `The request states ${describePhrase(phrase)}, which this command cannot honour`;
     return bindings.length === 0 ? refusal : [refusal, ...bindings.map(describeBinding)].join('; ');
+}
+
+function describeUnclaimed(phrase: RequestTimePhrase): string {
+    return `The request states ${describePhrase(phrase)}, which no command in it consumes`;
 }
 
 function findBinding(phrase: RequestTimePhrase, bindings: readonly TimePhraseBinding[]): TimePhraseBinding | null {
@@ -72,31 +92,16 @@ function readOwnClaims(
     return claims.filter((claim) => claim.owner?.actionType === actionName);
 }
 
-/**
- * The whole-request time-phrase guard, for an action that declares the time phrases it consumes; null for any
- * other action and for a request this call may run on. It reads every time phrase the request states, gives
- * each to the command clause it belongs to, and refuses when a phrase belongs to no command, when a phrase of
- * this action's clauses is one it cannot bind, or when two bind to one argument. A phrase another command's
- * clause holds is that command's, so it never refuses this call.
- */
-export function refuseUnconsumedTimePhrases({
-    actionName,
-    catalog,
-    context,
-    prompt,
-}: TimePhraseGuardInput): string | null {
-    const bindings = getExecutableAppActionGroundingRules(actionName)?.timePhrases;
-    if (bindings === undefined) {
-        return null;
-    }
-    const { masked, phrases } = readRequestTimePhrases(prompt, context);
-    if (phrases.length === 0) {
-        return null;
-    }
-    const { claims, commandedActions } = attributeTimePhrases(prompt, masked, phrases, catalog);
+/** The refusal of the request's time phrases: one no command owns, or one this command's clauses cannot bind. */
+function refuseTimePhrases(
+    claims: readonly TimePhraseClaim[],
+    commandedActions: ReadonlySet<string>,
+    actionName: string,
+    bindings: readonly TimePhraseBinding[]
+): string | null {
     const unclaimed = claims.find((claim) => claim.owner === null);
     if (unclaimed !== undefined) {
-        return `The request states ${describePhrase(unclaimed.phrase)}, which no command in it consumes`;
+        return describeUnclaimed(unclaimed.phrase);
     }
     const own = readOwnClaims(claims, commandedActions, actionName);
     const clauses = [...new Set(own.map((claim) => claim.owner?.clause))];
@@ -110,4 +115,69 @@ export function refuseUnconsumedTimePhrases({
         }
     }
     return null;
+}
+
+/**
+ * Whether a figure is this call's to answer for: one in a clause commanding its action, or, when no clause
+ * resolves to it, one in a clause that resolves no single action. A figure in another action's clause is that
+ * action's.
+ */
+function isOwnFigure(claim: TimePhraseClaim, { actionName, commandedActions }: FigureScope): boolean {
+    const owner = claim.owner?.actionType;
+    return commandedActions.has(actionName) ? owner === actionName : owner === null;
+}
+
+function isDeclaredFigure(figure: RequestTimePhrase, declared: readonly FigureBinding[]): boolean {
+    return declared.some(({ form }) => FIGURE_FORMS[form].test(figure.text));
+}
+
+/**
+ * The refusal of the figures no time phrase reads: one no command owns, or one in this call's clauses that no
+ * figure it declares consumes. The guard fails closed, so a figure it cannot place is never dropped.
+ */
+function refuseUnreadFigures(
+    claims: readonly TimePhraseClaim[],
+    scope: FigureScope,
+    bindings: readonly TimePhraseBinding[],
+    declared: readonly FigureBinding[]
+): string | null {
+    const unclaimed = claims.find((claim) => claim.owner === null);
+    if (unclaimed !== undefined) {
+        return describeUnclaimed(unclaimed.phrase);
+    }
+    const unconsumed = claims.find((claim) => isOwnFigure(claim, scope) && !isDeclaredFigure(claim.phrase, declared));
+    return unconsumed === undefined ? null : describeUnhonoured(unconsumed.phrase, bindings);
+}
+
+/**
+ * The whole-request time-phrase guard, for an action that declares the time phrases it consumes; null for any
+ * other action and for a request this call may run on. It reads every time phrase the request states, gives
+ * each to the command clause it belongs to, and refuses when a phrase belongs to no command, when a phrase of
+ * this action's clauses is one it cannot bind, or when two bind to one argument. It then fails closed on every
+ * figure or number word no time phrase reads: one no command owns, or one in this action's clauses that no figure
+ * the action declares consumes, is refused. A phrase or figure another command's clause holds is that
+ * command's, so it never refuses this call.
+ */
+export function refuseUnconsumedTimePhrases({
+    actionName,
+    catalog,
+    context,
+    prompt,
+}: TimePhraseGuardInput): string | null {
+    const rules = getExecutableAppActionGroundingRules(actionName);
+    const bindings = rules?.timePhrases;
+    if (bindings === undefined) {
+        return null;
+    }
+    const { masked, phrases, figures } = readRequestTimePhrases(prompt, context);
+    if (phrases.length === 0 && figures.length === 0) {
+        return null;
+    }
+    const { claims, commandedActions } = attributeTimePhrases(prompt, masked, [...phrases, ...figures], catalog);
+    const phraseClaims = claims.filter((claim) => claim.phrase.kind !== 'unread-figure');
+    const figureClaims = claims.filter((claim) => claim.phrase.kind === 'unread-figure');
+    return (
+        refuseTimePhrases(phraseClaims, commandedActions, actionName, bindings) ??
+        refuseUnreadFigures(figureClaims, { actionName, commandedActions }, bindings, rules?.figures ?? [])
+    );
 }

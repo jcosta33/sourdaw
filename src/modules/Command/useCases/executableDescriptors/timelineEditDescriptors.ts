@@ -59,6 +59,7 @@ export const timelineEditDescriptors = [
         ],
         targetRules: [],
         timePhrases: RANGE_TIME_PHRASES,
+        figures: [],
         parameters: { properties: { range: RANGE_PARAMETER }, required: ['range'] },
     },
     {
@@ -72,6 +73,7 @@ export const timelineEditDescriptors = [
             { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
         ],
         timePhrases: [...SINGLE_POINT_TIME_PHRASES, { argument: 'durationBars', kinds: ['bar-count'] }],
+        figures: [],
         parameters: {
             properties: {
                 range: {
@@ -103,6 +105,7 @@ export const timelineEditDescriptors = [
         ],
         targetRules: [],
         timePhrases: RANGE_TIME_PHRASES,
+        figures: [],
         parameters: { properties: { range: RANGE_PARAMETER }, required: ['range'] },
     },
     {
@@ -122,6 +125,7 @@ export const timelineEditDescriptors = [
         targetRules: [],
         valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
         timePhrases: SINGLE_POINT_TIME_PHRASES,
+        figures: [{ arguments: ['numerator', 'denominator'], form: 'meter' }],
         parameters: {
             properties: {
                 range: {
@@ -151,6 +155,7 @@ export const timelineEditDescriptors = [
         ],
         targetRules: [],
         timePhrases: SINGLE_POINT_TIME_PHRASES,
+        figures: [],
         parameters: {
             properties: {
                 range: {

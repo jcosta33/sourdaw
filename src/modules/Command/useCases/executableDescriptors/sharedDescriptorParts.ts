@@ -144,6 +144,15 @@ export type ExecutableAppActionTimePhraseBinding = {
     kinds: readonly ExecutableAppActionTimeQualifier[];
 };
 
+/** A form a figure that states no time is written in: `meter`, a numerator over a denominator ("3/4"). */
+export type ExecutableAppActionFigureForm = 'meter';
+
+/** The arguments one figure that states no time fills, and the form the request writes it in. */
+export type ExecutableAppActionFigureBinding = {
+    arguments: readonly string[];
+    form: ExecutableAppActionFigureForm;
+};
+
 export type ExecutableAppActionDirectionalIntent = {
     carrierPhrases: readonly string[];
     truePhrases: readonly string[];
@@ -186,6 +195,13 @@ export type ExecutableAppActionDescriptor = {
      * No action can declare a time stated in words, in clock units or as a portion of its target.
      */
     timePhrases?: readonly ExecutableAppActionTimePhraseBinding[];
+    /**
+     * The figures this action consumes that state no time, each with the arguments it fills and its form. The
+     * time-phrase guard fails closed: any other figure or number word left in this action's clauses once object
+     * names and time phrases are read is refused, so an action declaring {@link timePhrases} declares these too,
+     * an empty list consuming none.
+     */
+    figures?: readonly ExecutableAppActionFigureBinding[];
     materializedArgumentsValidation?: 'owner-required';
     parameters: {
         properties: Record<string, unknown>;

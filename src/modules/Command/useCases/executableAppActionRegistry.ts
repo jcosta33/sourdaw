@@ -56,6 +56,8 @@ export type {
     ExecutableAppActionDerivedMutationIdentityArgument,
     ExecutableAppActionDirectionalIntent,
     ExecutableAppActionDiscoverability,
+    ExecutableAppActionFigureBinding,
+    ExecutableAppActionFigureForm,
     ExecutableAppActionMutationIdentityArgument,
     ExecutableAppActionMutationIdentityRule,
     ExecutableAppActionParentTrackTargetCapability,
@@ -531,6 +533,7 @@ export const executableAppActionDescriptors = [
             },
         ],
         timePhrases: [{ argument: 'startBeat', kinds: ['beat-position'] }],
+        figures: [],
         parameters: {
             properties: {
                 sourceClipId: { type: 'string', description: 'Existing MIDI clip ID to instance' },
@@ -548,6 +551,7 @@ export const executableAppActionDescriptors = [
         intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
         timePhrases: [],
+        figures: [],
         parameters: {
             properties: { clipId: { type: 'string', description: 'Existing unlocked pattern instance clip ID' } },
             required: ['clipId'],
@@ -561,6 +565,7 @@ export const executableAppActionDescriptors = [
         intentPhrases: ['reverse clip', 'reverse the clip', 'reverse'],
         targetRules: editableAudioClipTargetRules,
         timePhrases: [],
+        figures: [],
         parameters: {
             properties: { clipId: { type: 'string', description: 'Existing unlocked audio clip ID' } },
             required: ['clipId'],

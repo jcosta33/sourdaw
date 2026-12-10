@@ -12,10 +12,20 @@ const ORDINAL_SECOND_OPENER = /\bthe\s+$/iu;
 /** A part of a target named by its share of it: "the second half", "halfway". */
 const PORTION_PHRASE = /\b(?:first|second|last|other)\s+half\b|\bhalfway\b/giu;
 
+/** A share of a bar or beat: "half a bar", "a quarter of a beat". */
+const FRACTION_OF_UNIT =
+    /\b(?:half|quarter|third|eighth|sixteenth)\s+(?:of\s+)?(?:an?|the)\s+(?:bar|beat|measure)\b/giu;
+
+/** A length written as a note value: "a quarter note", "dotted eighth notes", "8th-note triplets". */
+const NOTE_VALUE =
+    /\b(?:dotted\s+)?(?:whole|half|quarter|eighth|sixteenth|8th|16th|32nd)[-\s]+notes?(?:[-\s]+triplets?)?\b/giu;
+
 const TIME_UNITS: ReadonlySet<StatedQuantity['unit']> = new Set(['beat', 'bar', 'clock']);
 
-function isRead(quantities: readonly StatedQuantity[], index: number): boolean {
-    return quantities.some((quantity) => index >= quantity.extent.start && index < quantity.extent.end);
+type ReadStretch = { start: number; end: number };
+
+function isRead(stretches: readonly ReadStretch[], index: number): boolean {
+    return stretches.some((stretch) => index >= stretch.start && index < stretch.end);
 }
 
 function isOrdinalSecond(text: string, word: RegExpExecArray): boolean {
@@ -27,17 +37,23 @@ function toSpan(match: RegExpExecArray): TimePhraseSpan {
 }
 
 /**
- * Each time the text states that no figure resolves: a count spelled in words ("two bars"), a unit word no
- * quantity reads ("bar five", "the last bar") and a portion of a target ("the second half").
+ * Each time the text states that no figure resolves: a count spelled in words ("two bars"), a share of a unit
+ * ("half a bar"), a note value ("a quarter note"), a unit word nothing else reads ("bar five", "the last bar")
+ * and a portion of a target ("the second half").
  */
 export function readWordedTimePhrases(text: string): TimePhraseSpan[] {
     const quantities = readStatedQuantities(text);
     const spelled = quantities
         .filter((quantity) => quantity.written === 'words' && TIME_UNITS.has(quantity.unit))
         .map((quantity): TimePhraseSpan => ({ kind: 'unresolved-time', ...quantity.extent }));
+    const shares = [
+        ...Array.from(text.matchAll(FRACTION_OF_UNIT), toSpan),
+        ...Array.from(text.matchAll(NOTE_VALUE), toSpan),
+    ];
+    const read = [...quantities.map((quantity) => quantity.extent), ...shares];
     const unreadUnitWords = Array.from(text.matchAll(TIME_UNIT_WORD))
-        .filter((word) => !isRead(quantities, word.index) && !isOrdinalSecond(text, word))
+        .filter((word) => !isRead(read, word.index) && !isOrdinalSecond(text, word))
         .map(toSpan);
     const portions = Array.from(text.matchAll(PORTION_PHRASE), toSpan);
-    return [...spelled, ...unreadUnitWords, ...portions];
+    return [...spelled, ...shares, ...unreadUnitWords, ...portions];
 }
