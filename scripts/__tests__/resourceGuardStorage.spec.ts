@@ -734,8 +734,9 @@ describe('guard-owned temporary storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, 
             const mountPoint = args[1] === home ? homeMount : primaryMount;
             return `Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/mock 1000 100 900 10% ${mountPoint}`;
         };
-        const checkpoint = checkpointReceiptRoot(undefined, home, command);
-        const guard = guardStorageRootFor(primary, mountTable(home, mounts));
+        const filesystem = mountTable(home, mounts);
+        const checkpoint = checkpointReceiptRoot(undefined, home, command, filesystem);
+        const guard = guardStorageRootFor(primary, filesystem);
         expect(dirname(checkpoint)).toBe(dirname(guard));
         expect(basename(checkpoint)).toBe('git-checkpoints');
         expect(basename(guard)).toBe('guard-storage');

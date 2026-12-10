@@ -1,6 +1,6 @@
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 
-import { artifactWorkspaceRootIfOutsideCheckout } from './resourceGuardDisk.ts';
+import { artifactStorageRootIfOutsideCheckout, type StorageRootFilesystem } from './resourceGuardDisk.ts';
 
 type CheckpointDiscoveryCommand = (executable: string, args: string[]) => string | null;
 type CheckpointDfTarget = { filesystem: string; mountPoint: string };
@@ -27,7 +27,8 @@ function checkpointDfTarget(df: string | null): CheckpointDfTarget | null {
 export function checkpointReceiptRoot(
     override: string | undefined,
     home: string,
-    command: CheckpointDiscoveryCommand
+    command: CheckpointDiscoveryCommand,
+    filesystem?: StorageRootFilesystem
 ): string {
     if (override !== undefined) {
         return override;
@@ -50,13 +51,20 @@ export function checkpointReceiptRoot(
     }
     const artifactsRoot =
         resolve(primaryTarget.mountPoint) === resolve(homeTarget.mountPoint) ? home : primaryTarget.mountPoint;
-    const workspace = artifactWorkspaceRootIfOutsideCheckout(primary, artifactsRoot);
-    if (workspace === undefined) {
+    let storage: string | undefined;
+    try {
+        storage = artifactStorageRootIfOutsideCheckout(primary, artifactsRoot, 'git-checkpoints', filesystem);
+    } catch (error) {
+        throw new Error('cannot validate checkpoint artifact placement; set SOURDAW_CHECKPOINT_DIR explicitly', {
+            cause: error,
+        });
+    }
+    if (storage === undefined) {
         throw new Error(
             'artifact workspace would land inside the primary checkout; set SOURDAW_CHECKPOINT_DIR explicitly'
         );
     }
-    return join(workspace, 'git-checkpoints');
+    return storage;
 }
 
 /** Find mount options only for the exact filesystem and mountpoint reported by df. */
