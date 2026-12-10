@@ -187,6 +187,7 @@ describe('decibel arguments on level-bearing commands', () => {
         automationStore.set({ lanes: [] });
         vcaGroupStore.set({ groups: [] });
         transportStore.set(defaultTransportState);
+        tempoMapStore.set({ changes: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
@@ -745,7 +746,6 @@ describe('decibel arguments on level-bearing commands', () => {
         it.each([
             {
                 label: 'setTrackGain',
-                setup: () => undefined,
                 action: {
                     type: 'setTrackGain',
                     payload: { trackId: TRACK_ID, expectedGain: 0.8, gainDb: 12 },
@@ -754,19 +754,16 @@ describe('decibel arguments on level-bearing commands', () => {
             },
             {
                 label: 'setMasterGain',
-                setup: () => undefined,
                 action: { type: 'setMasterGain', payload: { gainDb: 12 } } satisfies AppAction,
                 reason: `${CEILING} 6.0 dB`,
             },
             {
                 label: 'setClipGain',
-                setup: () => undefined,
                 action: { type: 'setClipGain', payload: { clipId: CLIP_ID, gainDb: 12 } } satisfies AppAction,
                 reason: `${CEILING} 6.0 dB`,
             },
             {
                 label: 'setSend',
-                setup: () => undefined,
                 action: {
                     type: 'setSend',
                     payload: { trackId: TRACK_ID, busId: BUS_ID, levelDb: 3 },
@@ -783,7 +780,7 @@ describe('decibel arguments on level-bearing commands', () => {
                 reason: `${CEILING} 0.0 dB`,
             },
         ])('$label', async ({ setup, action, reason }) => {
-            setup();
+            setup?.();
 
             const result = await executeAppActionBatch([action]);
 
@@ -844,7 +841,38 @@ describe('decibel arguments on level-bearing commands', () => {
                     payload: { trackId: TRACK_ID, busId: BUS_ID, levelDb: 3 },
                 } satisfies AppAction,
             },
-        ])('keeps the generic text for $label', async ({ action }) => {
+            {
+                label: 'setClipGain on a clip that does not exist',
+                action: {
+                    type: 'setClipGain',
+                    payload: { clipId: 'missing-clip', gainDb: 12 },
+                } satisfies AppAction,
+            },
+            {
+                label: 'addSend from a track that does not exist',
+                action: {
+                    type: 'addSend',
+                    payload: { trackId: 'missing-track', busId: BUS_ID, levelDb: 3 },
+                } satisfies AppAction,
+            },
+            {
+                label: 'addSend from a track kind that cannot send',
+                setup: () => {
+                    seedProject({ withSend: false });
+                    const vcaTrack = createTrack({ id: 'vca-track', name: 'VCA', kind: 'vca' });
+                    trackStore.set({
+                        tracks: [...(trackStore.value?.tracks ?? []), vcaTrack],
+                        selectedTrackId: TRACK_ID,
+                        ghostClips: [],
+                    });
+                },
+                action: {
+                    type: 'addSend',
+                    payload: { trackId: 'vca-track', busId: BUS_ID, levelDb: 3 },
+                } satisfies AppAction,
+            },
+        ])('keeps the generic text for $label', async ({ setup, action }) => {
+            setup?.();
             const result = await executeAppActionBatch([action]);
 
             expect(result).toMatchObject({
