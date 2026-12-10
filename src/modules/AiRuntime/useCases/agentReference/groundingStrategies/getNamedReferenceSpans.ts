@@ -2,7 +2,7 @@ import { type AgentReferenceNameSpan } from '../findAgentReferenceNameSpans';
 import { CLOSENESS_RANK } from '../getBestAgentReferenceNameRanges';
 
 import { type PromptReferenceSpan } from './bindDecibelFiguresToReferences';
-import { getReferenceSpans } from './getReferenceRanges';
+import { getReferenceSpans } from './getReferenceSpans';
 
 type NameReading = AgentReferenceNameSpan & { id: string };
 
