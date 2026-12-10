@@ -1000,6 +1000,37 @@ mod tests {
         assert!(!pedals.owes_live_releases());
     }
 
+    /// A bend the instrument receives settles its own channel's queued bend
+    /// and no other: one shed on another channel beside it is owed and paid.
+    #[test]
+    fn a_bend_delivered_on_one_channel_settles_no_other_channel() {
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&bend(0, 12_000));
+        pedals.queue_live(&bend(1, 3_000));
+        pedals.confirm_queued_live(&[bend(0, 12_000)]);
+
+        assert_eq!(
+            deliver_owed_live(&mut pedals),
+            vec![(1, MidiChannelMessage::PitchBend { value: 3_000 })],
+            "channel 1's shed bend is owed; channel 0 owes nothing"
+        );
+        assert!(!pedals.owes_live_releases());
+    }
+
+    /// Reset All Controllers lets go of its own channel's pedals on the
+    /// instrument and no other's, so a refused lift on another channel is
+    /// still owed.
+    #[test]
+    fn a_reset_delivered_on_one_channel_leaves_another_channels_pedal_down() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(1, 64, 127));
+        deliver_live(&mut pedals, control(0, CC_RESET_ALL_CONTROLLERS, 0));
+        pedals.refuse_live(&control(1, 64, 0));
+
+        assert_eq!(deliver_owed_live(&mut pedals), vec![(1, sustain_lift())]);
+        assert!(!pedals.owes_live_releases());
+    }
+
     #[test]
     fn a_delivered_queue_owes_nothing_at_a_later_discard() {
         let mut pedals = StoredPedals::default();
