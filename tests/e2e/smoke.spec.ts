@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { chromium, devices, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { chromium, devices, type Browser, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { stringify as superjsonStringify } from 'superjson';
 
 import { buildSineWav } from './audioClipFixture';
@@ -306,6 +306,20 @@ function createSmokeExitEvidence() {
     };
 }
 
+async function waitForBrowserDisconnect(browser: Browser): Promise<void> {
+    if (!browser.isConnected()) return;
+    const timeout = AbortSignal.timeout(250);
+    await new Promise<void>((resolve) => {
+        const finish = () => {
+            browser.off('disconnected', finish);
+            timeout.removeEventListener('abort', finish);
+            resolve();
+        };
+        browser.once('disconnected', finish);
+        timeout.addEventListener('abort', finish, { once: true });
+    });
+}
+
 async function withExternalProjectPage(
     testInfo: TestInfo,
     baseURL: string | undefined,
@@ -384,7 +398,7 @@ async function withExternalProjectPage(
         failed = true;
         if (error instanceof Error && error.message.includes('Target page, context or browser has been closed')) {
             try {
-                if (browser?.isConnected()) await browser.waitForEvent('disconnected', { timeout: 250 });
+                if (browser) await waitForBrowserDisconnect(browser);
             } catch {
                 // An unobserved disconnect must not replace the original failure.
             }
