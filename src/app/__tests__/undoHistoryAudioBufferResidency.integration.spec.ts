@@ -33,6 +33,7 @@ import {
     clearUndoHistory,
     executeAppAction,
     redo,
+    registerProductionCommandHandlers,
     resetActionReplayAuthority,
     revertAction,
     setActionHistoryMetadataPort,
@@ -60,6 +61,7 @@ import {
 import { collectTrackStateAudioBufferIds } from '#/modules/Project/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
 import { initAudioBufferCacheAccess } from '../initAudioBufferCacheAccess';
 
 beforeEach(() => {
@@ -211,6 +213,25 @@ async function simulateReload(): Promise<void> {
         bufferIds: collectTrackStateAudioBufferIds(trackStore.value?.tracks),
     });
     prepared?.publish();
+}
+
+/** The session mirror writes and restores only entries the registered production contracts recognise. */
+function registerProductionContracts(): void {
+    clearHandlerRegistry();
+    registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+}
+
+/**
+ * A reload that also carries the undo history through the session mirror: the live
+ * stacks are emptied and rebuilt from what the mirror persisted, as boot does, after
+ * the runtime audio cache is dropped as `simulateReload` does.
+ */
+async function simulateReloadThroughSessionMirror(): Promise<void> {
+    await settleAudioPersistence();
+    expect(sessionStorage.getItem('sourdaw-undo-session')).not.toBeNull();
+    undoHistoryStore.set({ past: [], future: [] });
+    registerProductionContracts();
+    await simulateReload();
 }
 
 /** Storage loses a record outright (site data cleared, quota eviction). */
@@ -591,6 +612,46 @@ describe('undo history audio buffer residency (#6003)', () => {
         await undo();
         expect(liveBufferIds()).toEqual(['import-forward']);
         expect(residentSamples('import-forward')).toEqual([0.125, 0.625]);
+    });
+
+    it('restores a reversed clip onto resident forward audio and redoes onto resident reversed audio after a reload through the session mirror', async () => {
+        sessionStorage.removeItem('sourdaw-undo-session');
+        registerProductionContracts();
+        cacheAudioBuffer({ buffer: createTwoSampleBuffer(0.125, 0.625), bufferId: 'import-forward' });
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'take-clip',
+                    trackId: TRACK_ID,
+                    startBeat: 0,
+                    endBeat: 4,
+                    name: 'Take',
+                    type: 'audio',
+                    audioBufferId: 'import-forward',
+                },
+            },
+            { source: 'manual' }
+        );
+        await executeAppAction({ type: 'reverseClip', payload: { clipId: 'take-clip' } }, { source: 'manual' });
+        const [reversedId] = liveBufferIds();
+        expect(reversedId).not.toBe('import-forward');
+        expect(residentSamples(reversedId ?? '')).toEqual([0.625, 0.125]);
+
+        await simulateReloadThroughSessionMirror();
+        expect(pastEntryTypes()).toEqual(['addClip', 'reverseClip']);
+        expect(audioBufferCache.has('import-forward')).toBe(false);
+
+        await undo();
+        expect(liveBufferIds()).toEqual(['import-forward']);
+        expect(residentSamples('import-forward')).toEqual([0.125, 0.625]);
+
+        await simulateReload();
+        expect(audioBufferCache.has(reversedId ?? '')).toBe(false);
+
+        await redo();
+        expect(liveBufferIds()).toEqual([reversedId]);
+        expect(residentSamples(reversedId ?? '')).toEqual([0.625, 0.125]);
     });
 
     it('restores a clip whose stored audio is gone after a reload as missing media and keeps undo going (#8002)', async () => {

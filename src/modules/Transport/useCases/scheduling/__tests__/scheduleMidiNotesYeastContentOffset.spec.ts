@@ -186,6 +186,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // Pulled in transitively by Levain's param bridge and the web-MIDI
         // message-handler bundle through the real MIDI use-case barrel below;
         // omitted members fail the file at import.
+        audioEngine: {},
         getFactoryDrumKitByIndex: vi.fn(() => null),
         isDeviceCarriedByNativeSession: vi.fn(() => false),
         sendNativeLiveMidiChannel: vi.fn(),

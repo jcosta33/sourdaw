@@ -1836,6 +1836,68 @@ struct ActiveClapAuxReturn {
     activation_invalidated: bool,
 }
 
+/// One reserved hold for a CLAP return that needs to meet a later Bus input.
+struct ClapAuxCompensation {
+    route: Option<ClapAuxReturnRoute>,
+    delay: CompensationDelay,
+}
+
+impl ClapAuxCompensation {
+    fn new() -> Self {
+        Self {
+            route: None,
+            delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.route = None;
+        // Forget the valid history. The next nonzero aim clears its read span.
+        self.delay.set_delay(0);
+        self.delay.restart_from_silence();
+    }
+
+    fn aim(&mut self, delayed: Option<(ClapAuxReturnRoute, usize)>) {
+        let Some((route, depth)) = delayed else {
+            if self.route.is_some() {
+                self.reset();
+            }
+            return;
+        };
+        if self.route != Some(route) {
+            self.reset();
+            self.route = Some(route);
+        }
+        self.delay.set_delay(depth);
+    }
+
+    fn sum_into_bus(
+        &mut self,
+        route: ClapAuxReturnRoute,
+        returns: &[Option<ActiveClapAuxReturn>; 2],
+        buses: &mut [Box<TimelineBus>],
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
+        // The wrapper can invalidate the activation in this span. Drop its
+        // buffered samples too, before any of them reach the Bus.
+        if !returns
+            .iter()
+            .flatten()
+            .any(|state| state.route == route && !state.activation_invalidated)
+        {
+            self.reset();
+            return;
+        }
+        let frames = left.len();
+        self.delay.run(left, right, frames);
+        if let Some(bus) = buses.iter_mut().find(|bus| bus.id == route.bus_id) {
+            sum_into(&mut bus.input_left[..frames], left);
+            sum_into(&mut bus.input_right[..frames], right);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClapAuxReturnReadiness {
     Ready,
@@ -2149,6 +2211,7 @@ pub struct TimelineGraph {
     mix_ready: Vec<usize>,
     detector_route: Option<DetectorRoute>,
     clap_aux_returns: [Option<ActiveClapAuxReturn>; 2],
+    clap_aux_compensation: Option<ClapAuxCompensation>,
     detector_scratch: Vec<f32>,
     master_gain: RampedParam,
     master_fader: MasterFader,
@@ -2202,6 +2265,7 @@ impl TimelineGraph {
             mix_ready: Vec::with_capacity(MIX_NODE_CAPACITY),
             detector_route: None,
             clap_aux_returns: [None; 2],
+            clap_aux_compensation: Some(ClapAuxCompensation::new()),
             detector_scratch: vec![0.0; MAX_CALLBACK_FRAMES],
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
@@ -2238,6 +2302,7 @@ impl TimelineGraph {
             mix_ready: Vec::new(),
             detector_route: None,
             clap_aux_returns: [None; 2],
+            clap_aux_compensation: None,
             detector_scratch: Vec::new(),
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
@@ -2416,7 +2481,25 @@ impl TimelineGraph {
                 changed = true;
             }
         }
+        if changed {
+            self.reset_detached_clap_aux_compensation();
+        }
         changed
+    }
+
+    fn reset_detached_clap_aux_compensation(&mut self) {
+        let Some(compensation) = &mut self.clap_aux_compensation else {
+            return;
+        };
+        if compensation.route.is_some_and(|route| {
+            !self
+                .clap_aux_returns
+                .iter()
+                .flatten()
+                .any(|state| state.route == route)
+        }) {
+            compensation.reset();
+        }
     }
 
     pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
@@ -2469,6 +2552,7 @@ impl TimelineGraph {
             self.diagnostics.record_routing_cycle_refused();
             let _ = self.rebuild_mix_order();
         }
+        self.reset_detached_clap_aux_compensation();
     }
 
     pub(crate) fn clear_detector_for_effect(&mut self, effect_id: usize) {
@@ -3189,6 +3273,7 @@ impl TimelineGraph {
             buses,
             mix_order,
             clap_aux_returns,
+            clap_aux_compensation,
             track_arrival,
             bus_arrival,
             bus_summing_depth,
@@ -3317,6 +3402,8 @@ impl TimelineGraph {
             clamped += usize::from(buses[index].output_delay.set_delay(hold));
         }
 
+        let current_delayed_route = clap_aux_compensation.as_ref().and_then(|hold| hold.route);
+        let mut delayed = None;
         for state in clap_aux_returns.iter_mut().flatten() {
             let route = state.route;
             state.latency_supported = false;
@@ -3338,11 +3425,29 @@ impl TimelineGraph {
             };
             // Only arrivals up to and including the tap matter. Latency on
             // an insert downstream of the tap is handled by the usual mix.
-            state.latency_supported = track_summing_depth[track_index] == 0
-                && bus_summing_depth[bus_index] == 0
+            let source_at_zero = track_summing_depth[track_index] == 0
                 && chain[..=generator_index]
                     .iter()
                     .all(|entry| devices.device_latency(entry.effect_id) == 0);
+            if !source_at_zero || state.activation_invalidated {
+                continue;
+            }
+            let depth = bus_summing_depth[bus_index];
+            if depth == 0 {
+                state.latency_supported = true;
+            } else if depth <= MAX_COMPENSATION_FRAMES
+                && (delayed.is_none() || current_delayed_route == Some(route))
+            {
+                // Keep the already compensated return if another Bus needs
+                // the sole hold too. Either zero-depth return still runs direct.
+                delayed = Some((route, depth));
+            }
+        }
+        if let Some(compensation) = clap_aux_compensation {
+            compensation.aim(delayed);
+            for state in clap_aux_returns.iter_mut().flatten() {
+                state.latency_supported |= compensation.route == Some(state.route);
+            }
         }
 
         *master_summing_depth = master_depth;
@@ -3421,6 +3526,7 @@ impl TimelineGraph {
             mix_order,
             detector_route,
             clap_aux_returns,
+            clap_aux_compensation,
             detector_scratch,
             scratch_left,
             scratch_right,
@@ -3479,9 +3585,27 @@ impl TimelineGraph {
                         }
                     }
 
-                    let target = RouteTarget::Track(tracks[index].id);
+                    let track_id = tracks[index].id;
+                    let target = RouteTarget::Track(track_id);
+                    let delayed = clap_aux_compensation.as_mut().and_then(|hold| {
+                        hold.route
+                            .filter(|route| route.source_track_id == track_id)
+                            .map(|route| (hold, route))
+                    });
+                    // The track's send taps use this pair only after the device chain.
+                    let scratch = delayed.as_ref().map(|(_, route)| {
+                        let left = &mut send_left[..frames];
+                        let right = &mut send_right[..frames];
+                        left.fill(0.0);
+                        right.fill(0.0);
+                        ClapAuxScratch {
+                            bus_id: route.bus_id,
+                            left,
+                            right,
+                        }
+                    });
                     let auxiliary =
-                        clap_aux_destinations(clap_aux_returns, buses, tracks[index].id, frames);
+                        clap_aux_destinations(clap_aux_returns, buses, track_id, frames, scratch);
                     run_device_chain(
                         &tracks[index].chain,
                         devices,
@@ -3497,6 +3621,15 @@ impl TimelineGraph {
                             .map(|route| (route, &*detector_scratch)),
                         auxiliary,
                     );
+                    if let Some((hold, route)) = delayed {
+                        hold.sum_into_bus(
+                            route,
+                            clap_aux_returns,
+                            buses,
+                            &mut send_left[..frames],
+                            &mut send_right[..frames],
+                        );
+                    }
 
                     {
                         let track = &mut tracks[index];
@@ -3866,11 +3999,18 @@ fn render_track_source(
     sum_into(right, source_right);
 }
 
+struct ClapAuxScratch<'a> {
+    bus_id: usize,
+    left: &'a mut [f32],
+    right: &'a mut [f32],
+}
+
 fn clap_aux_destinations<'a>(
     returns: &'a mut [Option<ActiveClapAuxReturn>; 2],
     buses: &'a mut [Box<TimelineBus>],
     track_id: usize,
     frames: usize,
+    mut scratch: Option<ClapAuxScratch<'a>>,
 ) -> Option<(usize, ClapAuxOutputs<'a>)> {
     let mut pending = returns.each_mut().map(|state| {
         state.as_mut().filter(|state| {
@@ -3887,13 +4027,20 @@ fn clap_aux_destinations<'a>(
                 .is_some_and(|state| state.route.bus_id == bus.id)
         }) {
             if let Some(state) = pending[index].take() {
+                let (left, right) = match scratch.take_if(|scratch| scratch.bus_id == bus.id) {
+                    Some(scratch) => (scratch.left, scratch.right),
+                    None => (
+                        &mut bus.input_left[..frames],
+                        &mut bus.input_right[..frames],
+                    ),
+                };
                 outputs[index] = Some(ClapAuxOutput {
                     layout: state.route.layout,
                     channels: state.route.channels,
                     mix_enabled: state.latency_supported,
                     activation_invalidated: &mut state.activation_invalidated,
-                    left: &mut bus.input_left[..frames],
-                    right: &mut bus.input_right[..frames],
+                    left,
+                    right,
                 });
             }
         }
