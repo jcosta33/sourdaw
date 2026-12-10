@@ -64,7 +64,7 @@ export function isExplicitCommandClause(
     if (/^["'“”‘’]/u.test(commandSource)) {
         return false;
     }
-    const rangeRemainder = stripSectionRangeLeadIn(commandSource);
+    const rangeRemainder = stripSectionRangeLeadIn(maskedText);
     if (rangeRemainder !== null && startsWithSectionRangeCommand(rangeRemainder, catalog)) {
         return true;
     }

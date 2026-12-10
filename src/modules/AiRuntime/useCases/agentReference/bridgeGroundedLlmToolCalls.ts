@@ -183,6 +183,7 @@ import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseAc
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
+import { stripSectionRangeLeadIn } from './groundingStrategies/stripSectionRangeLeadIn';
 import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
@@ -3177,6 +3178,21 @@ type SectionNameSlot = {
 
 const SECTION_INTENT_PATTERN = /\b(?:add|create|remove|delete|rename)(?:\s+the|\s+a)?\s+section\b/iu;
 
+const NAMES_EXISTING_SECTION_PATTERN = /^(?:remove|delete|rename)\b/iu;
+
+/**
+ * The slot of a removal or rename that opens on its beat range, in the one form the start gate admits:
+ * the range, then the section intent, then the name. Null for any other clause.
+ */
+function getRangeFirstSectionNameSlot(promptText: string): SectionNameSlot | null {
+    const remainder = stripSectionRangeLeadIn(promptText);
+    const intent = remainder === null ? null : SECTION_INTENT_PATTERN.exec(remainder);
+    if (remainder === null || intent?.index !== 0 || !NAMES_EXISTING_SECTION_PATTERN.test(intent[0])) {
+        return null;
+    }
+    return { holdsNewName: /^rename/iu.test(intent[0]), text: remainder.slice(intent[0].length).trim() };
+}
+
 /**
  * The text that names the section the command's own section intent acts on, read beside its beat range:
  * between the intent and the range, or, when the range comes first, after the intent; or, when the
@@ -3184,23 +3200,24 @@ const SECTION_INTENT_PATTERN = /\b(?:add|create|remove|delete|rename)(?:\s+the|\
  * no intent or range, or the range overlaps the intent.
  */
 function getSectionNameSlot(promptText: string): SectionNameSlot | null {
+    const rangeFirstSlot = getRangeFirstSectionNameSlot(promptText);
+    if (rangeFirstSlot !== null) {
+        return rangeFirstSlot;
+    }
     const intent = SECTION_INTENT_PATTERN.exec(promptText);
     const range = readSectionRange(promptText);
-    if (!intent || !range) {
+    if (!intent || !range || range.endIndex <= intent.index) {
         return null;
     }
     const intentEnd = intent.index + intent[0].length;
-    const renames = /^rename/iu.test(intent[0]);
-    if (range.endIndex <= intent.index) {
-        return { holdsNewName: renames, text: promptText.slice(intentEnd).trim() };
-    }
-    if (range.startIndex <= intentEnd) {
-        return null;
-    }
     const between = promptText.slice(intentEnd, range.startIndex).trim();
     if (between.length > 0) {
         return { holdsNewName: false, text: between };
     }
+    if (!NAMES_EXISTING_SECTION_PATTERN.test(intent[0])) {
+        return { holdsNewName: false, text: '' };
+    }
+    const renames = /^rename/iu.test(intent[0]);
     const label = /^\s+((?:named|called)\s+.+)$/iu.exec(promptText.slice(range.endIndex));
     return { holdsNewName: label !== null && renames, text: label?.[1]?.trim() ?? '' };
 }
