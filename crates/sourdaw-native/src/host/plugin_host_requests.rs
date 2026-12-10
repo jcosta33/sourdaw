@@ -1377,6 +1377,66 @@ mod tests {
         );
     }
 
+    /// The frontend re-reads the list when the rescan event arrives, so the
+    /// event must not go out while the text pass is still reading: that first
+    /// re-read would find no text. The pass is parked at its first text read,
+    /// no event may have been emitted, and releasing it emits exactly one.
+    #[test]
+    fn a_rescan_emits_its_event_only_after_its_text_pass() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(&runtime, "inst-1", &engine_plugins, sink.as_ref())
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        let events_during_the_pass = sink.events();
+        go.send(()).expect("the text read awaits its release");
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        assert_eq!(
+            events_during_the_pass,
+            Vec::new(),
+            "no event goes out while the text pass is still reading"
+        );
+        assert_eq!(sink.events().len(), 1, "the event follows the text pass");
+    }
+
     /// The rescan's text pass blocks inside its first text read. A rescan means
     /// the plugin may have renamed or rescaled its controls, so the text cached
     /// for an entry whose value is unchanged is suspect and is not carried

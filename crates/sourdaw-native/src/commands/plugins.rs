@@ -5709,11 +5709,18 @@ mod tests {
         )]);
         let vendor_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counting = Arc::clone(&vendor_calls);
+        let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let observing = Arc::clone(&armed);
         let (started, reached) = std::sync::mpsc::channel::<()>();
         let (go, released) = std::sync::mpsc::channel::<()>();
         let started = std::sync::Mutex::new(started);
         let released = std::sync::Mutex::new(released);
         wrapper.observe_engine_owned_command_fixture_vendor_calls(Box::new(move || {
+            // The insert below enumerates the fixture on the test thread; only a
+            // call made after it is a call of the command under test.
+            if !observing.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
             if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != parked_call {
                 return;
             }
@@ -5730,6 +5737,7 @@ mod tests {
         }));
         insert_engine_owned_wrapper(state, instance_id, wrapper);
         vendor_calls.store(0, std::sync::atomic::Ordering::SeqCst);
+        armed.store(true, std::sync::atomic::Ordering::SeqCst);
         (reached, go)
     }
 
@@ -5977,6 +5985,109 @@ mod tests {
             cached.first().map(|parameter| parameter.value),
             Some(0.9),
             "a write that landed during the text pass is not overwritten by the snapshot"
+        );
+    }
+
+    /// Unload the record under `instance_id` while `go` releases the parked
+    /// call, as an unload that lands in the middle of a command does.
+    fn unload_while_releasing_the_parked_call(
+        state: &AppState,
+        instance_id: &str,
+        go: &std::sync::mpsc::Sender<()>,
+    ) {
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        go.send(()).expect("the parked call awaits its release");
+        engine_plugins.remove(instance_id);
+    }
+
+    /// The restore's own `set_state` is parked, the instance is unloaded, and
+    /// the restore is released. There is nothing left to refresh, and the
+    /// restore that already reached the plugin is not an error.
+    #[test]
+    fn write_plugin_state_chunk_succeeds_for_an_instance_unloaded_during_the_restore() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is set_state.
+        let (set_state_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-restore-unloaded", 0);
+
+        let restoring = Arc::clone(&state);
+        let restore = std::thread::spawn(move || {
+            write_plugin_state_chunk("instance-restore-unloaded", &[1, 2, 3], &restoring)
+        });
+        set_state_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore reaches the plugin's set_state");
+        unload_while_releasing_the_parked_call(&state, "instance-restore-unloaded", &go);
+
+        let outcome = restore.join().expect("the restore thread must not panic");
+
+        assert!(
+            outcome.is_ok(),
+            "an unload during the restore leaves nothing to refresh: {outcome:?}"
+        );
+    }
+
+    /// The restore's text pass is parked, the instance is unloaded, and the
+    /// pass is released. The restore reached the plugin and cached its values
+    /// before the unload, so the text that has nowhere to land is not an error.
+    #[test]
+    fn write_plugin_state_chunk_succeeds_for_an_instance_unloaded_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is set_state, 1 the enumeration, 2 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-text-unloaded", 2);
+
+        let restoring = Arc::clone(&state);
+        let restore = std::thread::spawn(move || {
+            write_plugin_state_chunk("instance-text-unloaded", &[1, 2, 3], &restoring)
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore reaches its text pass");
+        unload_while_releasing_the_parked_call(&state, "instance-text-unloaded", &go);
+
+        let outcome = restore.join().expect("the restore thread must not panic");
+
+        assert!(
+            outcome.is_ok(),
+            "an unload during the text pass is not a failed restore: {outcome:?}"
+        );
+    }
+
+    /// The read's text pass is parked and the instance is unloaded. The read
+    /// names the instance that is gone rather than answer a list that belongs to
+    /// no record.
+    #[test]
+    fn get_plugin_parameters_names_an_instance_unloaded_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is the poll's enumeration, 1 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-read-unloaded", 1);
+
+        let reading = Arc::clone(&state);
+        let read = std::thread::spawn(move || {
+            read_plugin_parameters(
+                PluginInstanceId("instance-read-unloaded".to_string()),
+                &reading,
+            )
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read reaches its text pass");
+        unload_while_releasing_the_parked_call(&state, "instance-read-unloaded", &go);
+
+        let outcome = read.join().expect("the read thread must not panic");
+
+        assert!(
+            matches!(
+                &outcome,
+                Err(PluginCommandError::NoInstance { instance_id })
+                    if instance_id == "instance-read-unloaded"
+            ),
+            "the read names the unloaded instance: {outcome:?}"
         );
     }
 

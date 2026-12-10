@@ -2688,6 +2688,30 @@ mod tests {
         assert_eq!(texts, vec![Some("quarter"), None, Some("kept"), None, None]);
     }
 
+    /// The command fixture stands in for a plugin whose enumeration is
+    /// text-less, so every test that reads its list sees a text only from the
+    /// text pass, as it would from a real plugin.
+    #[test]
+    fn a_fixture_enumeration_carries_no_text_though_the_fixture_holds_some() {
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("fixture", Vec::new(), false);
+        wrapper.set_engine_owned_command_fixture_parameters(vec![text_fixture_parameter(
+            7,
+            0.5,
+            Some("held text"),
+        )]);
+
+        let parameters = wrapper.get_parameters();
+
+        assert_eq!(parameters.len(), 1);
+        assert_eq!(parameters[0].display_text, None);
+        assert_eq!(
+            wrapper.parameter_value_text(7, 0.5).as_deref(),
+            Some("held text"),
+            "the text stays reachable through the per-parameter read"
+        );
+    }
+
     #[test]
     fn unchanged_text_is_carried_only_to_the_entry_with_the_same_id_and_value_bits() {
         let cached = vec![
@@ -4516,6 +4540,47 @@ mod tests {
                 .iter()
                 .all(|parameter| parameter.display_text.is_none()),
             "no parameter gets text from a gate that was busy for the whole pass"
+        );
+    }
+
+    /// The audio thread holds the access seam for the whole pass. The pass may
+    /// wait on it only for what is left of its own budget, so it ends near the
+    /// deadline with no text rather than outlast it by the seam's own timeout.
+    #[test]
+    fn a_text_pass_waits_for_a_held_audio_seam_no_longer_than_its_budget() {
+        let budget = Duration::from_millis(100);
+        let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&reads);
+        let (shared, mut parameters) = instance_with_observed_text(3, move || {
+            counting.fetch_add(1, Ordering::SeqCst);
+        });
+        shared
+            .access_state
+            .store(PLUGIN_ACCESS_PROCESSING, Ordering::Release);
+
+        let filling = Arc::clone(&shared);
+        let fill = answer_within(Duration::from_secs(5), move || {
+            filling.fill_parameter_text(&mut parameters, budget);
+            parameters
+        });
+
+        let Some((parameters, elapsed)) = fill else {
+            panic!("a text pass behind a held audio seam outlived its budget");
+        };
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "the pass must give up near its budget, returned after {elapsed:?}"
+        );
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            0,
+            "no text read reached the plugin through a held seam"
+        );
+        assert!(
+            parameters
+                .iter()
+                .all(|parameter| parameter.display_text.is_none()),
+            "no parameter gets text from a seam held for the whole pass"
         );
     }
 
