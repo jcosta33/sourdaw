@@ -758,6 +758,92 @@ fn a_live_lift_a_bypassed_device_refused_is_paid_after_the_un_bypass_over_a_stor
     );
 }
 
+/// A stored lift and re-press under the player's foot leave the instrument
+/// with the pedal down, however it got there: the stop spares it as the
+/// player's, so the player's lift the bypassed device refused owes the lift
+/// the un-bypass pays.
+#[test]
+fn a_refused_live_lift_after_a_stored_lift_and_re_press_under_the_foot_is_paid() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(schedule(
+        7,
+        vec![
+            timed_message(100, 0, control(64, 0)),
+            timed_message(110, 0, control(64, 127)),
+        ],
+    ));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the player's press, the stored lift and re-press, and the lift the refused lift owed"
+    );
+}
+
+/// The same law when a loop seam, not a stop, spares the re-pressed pedal.
+#[test]
+fn a_refused_live_lift_after_a_stored_re_press_a_loop_wrap_spared_is_paid() {
+    const LOOP_END: u64 = 1_024;
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+        enabled: true,
+        start_frame: 0,
+        end_frame: LOOP_END,
+    }));
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.send(schedule(
+        7,
+        vec![
+            timed_message(900, 0, control(64, 0)),
+            timed_message(910, 0, control(64, 127)),
+        ],
+    ));
+    for _ in 0..(LOOP_END as usize / BLOCK) + 1 {
+        harness.render(BLOCK);
+    }
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the seam spares the pedal, and the refused lift owes the lift the un-bypass pays"
+    );
+}
+
 /// With no stored press, the refused lift is still owed, and it reaches the
 /// instrument ahead of anything else the block after the un-bypass carries.
 #[test]
