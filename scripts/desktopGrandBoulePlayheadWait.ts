@@ -1,12 +1,12 @@
-import type { Locator } from 'playwright';
-
 import { renderedPlayheadBeat } from './desktopEditorWorkspaceEvidence.ts';
+
+import type { Locator } from 'playwright';
 
 const MAX_READOUT_LENGTH = 96;
 const MAX_RETAINED_CHANGES = 8;
 
 type PlayheadRead = {
-    rawText: string | null;
+    rawText: string;
     textTruncated: boolean;
     parsedBeat: number | null;
     sentNodeMs: number;
@@ -41,8 +41,8 @@ export function observePlayheadAdvance(playhead: Locator) {
                 };
             });
             const receivedNodeMs = performance.now();
-            const parsedBeat = renderedPlayheadBeat(rendered.text ?? '');
-            const rawText = rendered.text?.slice(0, MAX_READOUT_LENGTH) ?? null;
+            const parsedBeat = renderedPlayheadBeat(rendered.text);
+            const rawText = rendered.text.slice(0, MAX_READOUT_LENGTH);
             const sample: PlayheadRead = {
                 rawText,
                 textTruncated: rawText !== rendered.text,

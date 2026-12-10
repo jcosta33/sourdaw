@@ -1853,7 +1853,7 @@ describe('packaged audition capture admission', () => {
         const stop = vi.fn();
         const play = vi.fn();
         const pause = vi.fn();
-        const readout = vi.fn<() => Promise<string | null>>().mockResolvedValue('Bars 1.1.0');
+        const readout = vi.fn<() => Promise<string>>().mockResolvedValue('Bars 1.1.0');
         async function playheadElement() {
             return {
                 textContent: await readout(),
@@ -2143,33 +2143,40 @@ describe('packaged audition capture admission', () => {
                 appQuit: true,
             });
             const wait = observations.operationFailure?.playheadWait;
-            if (malformed) {
-                expect(wait).toMatchObject({
-                    reads: 301,
-                    changeCount: 300,
-                    first: { rawText: 'Time 0.00.1', parsedBeat: null, textTruncated: false },
-                    last: { rawText: 'Time 0.00.301', parsedBeat: null, textTruncated: false },
-                });
-                expect(wait?.changes.map(({ rawText }) => rawText)).toEqual(
-                    Array.from({ length: 8 }, (_, index) => `Time 0.00.${index + 2}`)
-                );
-            } else if (acknowledge) {
-                expect(wait).toMatchObject({
-                    reads: 301,
-                    changeCount: 0,
-                    first: { rawText: 'Bars 1.1.0', parsedBeat: 0, textTruncated: false },
-                    last: { rawText: 'Bars 1.1.0', parsedBeat: 0, textTruncated: false },
-                    changes: [],
-                });
-            } else {
-                expect(observations.operationFailure).not.toHaveProperty('playheadWait');
-            }
-            if (acknowledge) {
-                expect(wait?.first?.sentNodeMs).toBeLessThan(wait!.last!.sentNodeMs);
-                expect(wait?.last?.receivedNodeMs).toBeGreaterThanOrEqual(wait!.last!.sentNodeMs);
-                expect(wait?.first?.rendererMs).toBeLessThan(wait!.last!.rendererMs!);
-                expect(wait?.first?.documentTimelineMs).toBeLessThan(wait!.last!.documentTimelineMs!);
-            }
+            const expectedFirst = {
+                rawText: malformed ? 'Time 0.00.1' : 'Bars 1.1.0',
+                parsedBeat: malformed ? null : 0,
+                textTruncated: false,
+            };
+            const expectedLast = { ...expectedFirst, rawText: malformed ? 'Time 0.00.301' : expectedFirst.rawText };
+            const expectedChanges = malformed ? Array.from({ length: 8 }, (_, index) => `Time 0.00.${index + 2}`) : [];
+            const expectedWait = expect.objectContaining({
+                reads: 301,
+                changeCount: malformed ? 300 : 0,
+                first: expect.objectContaining(expectedFirst),
+                last: expect.objectContaining(expectedLast),
+            });
+            expect(wait).toEqual(acknowledge ? expectedWait : undefined);
+            expect(Object.hasOwn(observations.operationFailure ?? {}, 'playheadWait')).toBe(acknowledge);
+            expect(wait?.changes.map(({ rawText }) => rawText)).toEqual(acknowledge ? expectedChanges : undefined);
+
+            const first = wait?.first;
+            const last = wait?.last;
+            const timing = first &&
+                last && {
+                    observerProgress: first.sentNodeMs < last.sentNodeMs,
+                    observerBracket: last.sentNodeMs <= last.receivedNodeMs,
+                    rendererProgress: (first.rendererMs ?? Number.NaN) < (last.rendererMs ?? Number.NaN),
+                    timelineProgress:
+                        (first.documentTimelineMs ?? Number.NaN) < (last.documentTimelineMs ?? Number.NaN),
+                };
+            const expectedTiming = {
+                observerProgress: true,
+                observerBracket: true,
+                rendererProgress: true,
+                timelineProgress: true,
+            };
+            expect(timing).toEqual(acknowledge ? expectedTiming : undefined);
             expect(JSON.stringify(observations)).not.toContain('private');
         }
     );
