@@ -14,14 +14,17 @@ const typeConfig: CruiserConfig = require('../../.dependency-cruiser.types.cjs')
 
 const RULE_NAME = 'production-code-no-composition-root';
 
+// The fixture resolves `#/*` the way the repository's tsconfig does, so the
+// issue's edge is cruised in the alias form production code writes.
 const FIXTURE_FILES: Record<string, string> = {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '#/*': ['./src/*'] } } }),
     'src/app/registerLiveMidiInputPorts.ts': 'export function registerLiveMidiInputPorts(): void {}\n',
     'src/app/appTypes.ts': 'export type AppShape = { ready: boolean };\n',
     'src/app/__tests__/fillTransportPorts.ts': 'export function fillTransportPorts(): void {}\n',
     'src/app/bootstrap.ts':
         "import { captureGestureBeat } from '../modules/Transport/stores/captureGestureBeat';\nvoid captureGestureBeat;\n",
     'src/modules/Transport/stores/captureGestureBeat.ts':
-        "import { registerLiveMidiInputPorts } from '../../../app/registerLiveMidiInputPorts';\nexport const captureGestureBeat = registerLiveMidiInputPorts;\n",
+        "import { registerLiveMidiInputPorts } from '#/app/registerLiveMidiInputPorts';\nexport const captureGestureBeat = registerLiveMidiInputPorts;\n",
     'src/components/SharedControl.ts':
         "import { registerLiveMidiInputPorts } from '../app/registerLiveMidiInputPorts';\nexport const control = registerLiveMidiInputPorts;\n",
     'src/infra/store.ts':
@@ -76,6 +79,7 @@ describe(RULE_NAME, () => {
             validate: true,
             ruleSet: { forbidden: rules },
             tsPreCompilationDeps: 'specify',
+            tsConfig: { fileName: join(fixtureRoot, 'tsconfig.json') },
         });
         return parseViolations(result.output)
             .map((violation) => `${violation.rule.name}: ${violation.from} -> ${violation.to}`)
