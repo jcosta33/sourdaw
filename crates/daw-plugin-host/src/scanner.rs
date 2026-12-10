@@ -1540,16 +1540,12 @@ mod tests {
         std::fs::write(bundled_module_folder.join("Bundled.vst3"), b"")
             .expect("bundled module should be written");
         std::fs::write(&single_file, b"").expect("single-file module should be written");
+        let root = canonical(&temp_root);
 
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(
-            &canonical(&temp_root),
-            &mut plugins,
-            &mut errors,
-            &mut notices,
-        );
+        scan_directory(&root, &mut plugins, &mut errors, &mut notices);
         let _ = std::fs::remove_dir_all(&temp_root);
 
         let mut collected = plugins
@@ -1558,9 +1554,9 @@ mod tests {
             .collect::<Vec<_>>();
         collected.sort();
         let expected = if cfg!(target_os = "windows") {
-            vec![bundle, single_file]
+            vec![root.join("Bundled.vst3"), root.join("Legacy.vst3")]
         } else {
-            vec![bundle]
+            vec![root.join("Bundled.vst3")]
         };
         assert_eq!(collected, expected);
         assert!(errors.is_empty(), "{errors:?}");
@@ -1588,16 +1584,12 @@ mod tests {
         std::fs::write(module_folder.join("Upper.vst3"), b"").expect("module should be written");
         let clap = temp_root.join("Upper.CLAP");
         std::fs::create_dir_all(&clap).expect("CLAP bundle should be created");
+        let root = canonical(&temp_root);
 
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(
-            &canonical(&temp_root),
-            &mut plugins,
-            &mut errors,
-            &mut notices,
-        );
+        scan_directory(&root, &mut plugins, &mut errors, &mut notices);
         let _ = std::fs::remove_dir_all(&temp_root);
 
         let mut collected = plugins
@@ -1607,7 +1599,10 @@ mod tests {
         collected.sort();
         assert_eq!(
             collected,
-            vec![(clap, PluginFormat::Clap), (vst3, PluginFormat::Vst3)]
+            vec![
+                (root.join("Upper.CLAP"), PluginFormat::Clap),
+                (root.join("Upper.VST3"), PluginFormat::Vst3)
+            ]
         );
         assert!(errors.is_empty(), "{errors:?}");
     }
