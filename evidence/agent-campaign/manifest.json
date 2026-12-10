@@ -1,16 +1,13 @@
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "campaign": "sourdaw-agent-production-system",
     "thresholds": {
         "path": "docs/architecture/agent-release-gates.md",
-        "digest": "4c4625ce18ccc62fef77379d93d503b9d2a52c0452870b2c50ce01503d9a06ce"
+        "digest": "cb5138a425a1f65b4988e1acf9e7a0d493c93534e9140e21b742dc367dee41fd"
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
-        "digest": "0b0f6c7bb354057bf7967620b847d2d1d79372f470248c99eb8f787cddbbb6c5"
-    },
-    "census": {
-        "digest": "8f488eda5580cd75929bcc06b7ff100a3288afd6acc64ef0b80f2c24d84f080e"
+        "path": "evidence/agent-campaign/capability-inventory.txt"
     },
     "environment": ["package.json", "pnpm-lock.yaml", "Cargo.lock", "tsconfig.json", "vite.config.ts"],
     "tasks": [
@@ -882,11 +879,11 @@
             "fixtures": [
                 {
                     "path": "scripts/agent-campaign/run-evidence-gate.ts",
-                    "digest": "b06f498af10d70346f3dc584adce49fc081f4006193c11f5d8a7ecd892e267eb"
+                    "digest": "4ecf87e4498512f2943c362abc3bee59fcfeee3f110a5acaa0cfc87536104602"
                 },
                 {
                     "path": "src/app/__tests__/agentCampaignBaseline.spec.ts",
-                    "digest": "442250f9f04065c96120ab75b38ba65ab44a07c11a5c4b4a31a0d77f7ddcfd1e"
+                    "digest": "fbe8b0c8aaaadcbb6602199302a435c0b966ea024dafd179b401c798ffc447e7"
                 }
             ]
         },
