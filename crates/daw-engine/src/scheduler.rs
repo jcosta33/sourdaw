@@ -641,6 +641,12 @@ pub enum GraphCommand {
     /// which is the law `ActiveEffect::enqueue_midi` states: such a note-on
     /// reaches the base member channel, and only a note-off naming that
     /// channel lifts it.
+    ///
+    /// A channel message sent this way is the player's own controller, bend or
+    /// pressure. A pedal it presses is the player's foot: noted apart from the
+    /// stored pedals, once the device has queued it, so no stop, locate or
+    /// wrap lifts it; the player's lift, Reset All Controllers and All Notes
+    /// Off end the claim ([`StoredPedals::track_live`]).
     SendMidiNote(usize, MidiNoteEvent),
     /// Address a Grand Boule preview to the exact registered effect ID.
     /// Preview events land in graph command order at the head of the body's
@@ -648,8 +654,9 @@ pub enum GraphCommand {
     SendGrandBoulePreview(usize, GrandBoulePreviewEvent),
     /// Apply one live controller message to this plugin.
     ///
-    /// The live path for a pedal, and the only one: a MIDI clip carries no
-    /// controller lanes, so nothing addresses a controller to the timeline.
+    /// The live path for a pedal on a built-in body. A hosted instrument takes
+    /// its live controllers as raw channel messages over
+    /// [`Self::SendMidiNote`] instead.
     ///
     /// Nothing is queued. A controller is a state write on the instance rather
     /// than a sounded event, so it applies at the head of the block that drains
@@ -6065,24 +6072,32 @@ impl ActiveEffect {
     /// [`Self::release_sounding_notes`] states the same contract the other
     /// way: a release is only ever spent on a device that will be handed the
     /// buffer it is pushed into.
+    ///
+    /// Answers whether the event was queued, so a caller tracks only what
+    /// reached the buffer.
     #[inline]
-    fn enqueue_midi(&mut self, event: MidiNoteEvent, diagnostics: &mut ActiveMidiRtDiagnostics) {
+    fn enqueue_midi(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
         if self.receives_no_block() {
-            return;
+            return false;
         }
         // A full block-local buffer sheds channel messages before any key or
         // pedal lift, and refuses the event only when nothing is sheddable.
         if !queue_keeping_held_events(&mut self.pending_midi, event, diagnostics) {
-            return;
+            return false;
         }
         if !event.is_note() {
-            return;
+            return true;
         }
         if event.is_note_on {
             self.live_sounding.hold(event.channel, event.note);
         } else {
             self.live_sounding.release(event.channel, event.note);
         }
+        true
     }
 
     /// Queue every stored note the span `block_start..block_start + frames`
@@ -7301,7 +7316,9 @@ impl AudioScheduler {
                 GraphCommand::SendMidiNote(id, event) => {
                     if let Some(slot) = self.effect_index.lookup(id) {
                         if let Some(effect) = self.effects.get_mut(slot) {
-                            effect.enqueue_midi(event, &mut self.midi_rt_diagnostics);
+                            if effect.enqueue_midi(event, &mut self.midi_rt_diagnostics) {
+                                effect.stored_pedals.track_live(&event);
+                            }
                             self.pending_midi_work.insert(slot);
                         }
                     }
@@ -11779,6 +11796,85 @@ mod tests {
                 "a bypassed strip carrying no clip is silent"
             );
             assert_eq!(right, [0.0; 8]);
+        }
+
+        /// A live channel message is queued at the block head and the pedal it
+        /// presses is noted as the player's, all on the callback: the buffer
+        /// and the pedal bits are inline, so neither the drain arm nor the
+        /// block that delivers them may take the heap. The count says the
+        /// guarded pass really carried both messages to the body.
+        #[test]
+        fn a_live_channel_message_reaches_a_chained_body_without_allocating() {
+            let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
+            let calls = Arc::new(AtomicUsize::new(0));
+            let midi_events = Arc::new(AtomicUsize::new(0));
+            command_tx
+                .push(GraphCommand::AddHostedPlugin(
+                    7,
+                    Box::new(DetachedDrainProbe {
+                        calls: Arc::clone(&calls),
+                        midi_events: Arc::clone(&midi_events),
+                    }),
+                    MidiNoteStore::new(),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::InsertTrackDevice {
+                    track_id: 1,
+                    entry: ChainEntry {
+                        effect_id: 7,
+                        kind: DeviceKind::Effect,
+                    },
+                    index: 0,
+                    hold: None,
+                })
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTransport(TransportState {
+                    is_playing: true,
+                    ..TransportState::default()
+                }))
+                .unwrap();
+            scheduler.update_graph();
+            let mut left = [0.0; 8];
+            let mut right = [0.0; 8];
+            scheduler.process_block(&mut left, &mut right, 8);
+            let delivered_before = midi_events.load(Ordering::Relaxed);
+
+            command_tx
+                .push(GraphCommand::SendMidiNote(
+                    7,
+                    MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 64,
+                            value: 127,
+                        },
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SendMidiNote(
+                    7,
+                    MidiNoteEvent::channel_message(
+                        1,
+                        MidiChannelMessage::PitchBend { value: 9_000 },
+                    ),
+                ))
+                .unwrap();
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 8);
+            });
+
+            assert_eq!(
+                midi_events.load(Ordering::Relaxed) - delivered_before,
+                2,
+                "the guarded pass handed the body both messages"
+            );
         }
 
         #[test]

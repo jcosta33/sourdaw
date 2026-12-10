@@ -337,3 +337,509 @@ fn a_loop_wrap_lifts_a_stored_sustain_after_releasing_its_notes_and_spares_the_p
         "the note-off, then the stored sustain's lift; the player's pedal on channel 1 stays down"
     );
 }
+
+/// Live channel input is MIDI thru: it lands at the head of the block, and
+/// stored playback keeps its own frames, so the last message to reach the
+/// instrument wins. Neither side takes over from the other.
+#[test]
+fn a_live_channel_message_lands_at_the_block_head_ahead_of_a_stored_one_later_in_it() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(20, 0, control(1, 50))]));
+    harness.send(GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(0, control(1, 90)),
+    ));
+
+    harness.render(BLOCK);
+
+    assert_eq!(
+        messages(&received),
+        vec![(0, 0, control(1, 90)), (20, 0, control(1, 50))]
+    );
+}
+
+/// The live pedal is the player's foot: a stop lifts what stored playback
+/// pressed and leaves a pedal that arrived as live input down.
+#[test]
+fn a_stop_leaves_a_live_sustain_down() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(0, control(64, 127)),
+    ));
+
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(messages(&received), vec![(0, 0, control(64, 127))]);
+}
+
+/// One delivery, keys and controllers in the order the instrument was handed
+/// them.
+#[derive(Debug, PartialEq)]
+enum Delivered {
+    NoteOn(u8),
+    NoteOff(u8),
+    Control(u8, u8),
+}
+
+fn delivered(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<Delivered> {
+    received
+        .lock()
+        .expect("the received message log")
+        .iter()
+        .filter_map(|(_, _, message, note, is_note_on)| match message {
+            MidiChannelMessage::Note if *is_note_on => Some(Delivered::NoteOn(*note)),
+            MidiChannelMessage::Note => Some(Delivered::NoteOff(*note)),
+            MidiChannelMessage::ControlChange { controller, value } => {
+                Some(Delivered::Control(*controller, *value))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn live_control(controller: u8, value: u8) -> GraphCommand {
+    GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(0, control(controller, value)),
+    )
+}
+
+/// The pedal the player holds is theirs: a stored press on the same channel
+/// does not make the next stop lift it, and their own lift still reaches the
+/// instrument afterwards.
+#[test]
+fn a_stop_spares_a_pedal_the_player_holds_under_a_stored_press_and_their_lift_still_arrives() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(64, 127), Delivered::Control(64, 127)],
+        "the stored press and the player's press; the stop lifts nothing under the player's foot"
+    );
+
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received).last(),
+        Some(&Delivered::Control(64, 0)),
+        "the player's own lift reaches the instrument"
+    );
+}
+
+/// The same law at a loop seam.
+#[test]
+fn a_loop_wrap_spares_a_pedal_the_player_holds_under_a_stored_press() {
+    const LOOP_END: u64 = 1_024;
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+        enabled: true,
+        start_frame: 0,
+        end_frame: LOOP_END,
+    }));
+    harness.playing();
+    harness.send(schedule(
+        7,
+        vec![
+            timed_key(896, 60, true),
+            timed_message(900, 0, control(64, 127)),
+        ],
+    ));
+    for _ in 0..(900 / BLOCK) + 1 {
+        harness.render(BLOCK);
+    }
+    harness.send(live_control(64, 127));
+    for _ in 0..(LOOP_END as usize / BLOCK) - (900 / BLOCK) {
+        harness.render(BLOCK);
+    }
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::NoteOn(60),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 127),
+            Delivered::NoteOff(60),
+        ],
+        "the seam releases the note and leaves the pedal under the player's foot"
+    );
+
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received).last(),
+        Some(&Delivered::Control(64, 0)),
+        "the player's own lift reaches the instrument"
+    );
+}
+
+/// A live press the device refused never reached the instrument, so it is no
+/// foot of the player's: a stored press after it is the arrangement's, and the
+/// next stop lifts it.
+#[test]
+fn a_stop_lifts_a_stored_press_after_a_live_press_the_device_refused() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.send(schedule(7, vec![timed_message(140, 0, control(64, 127))]));
+    harness.render(BLOCK * 2);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(64, 127), Delivered::Control(64, 0)],
+        "only the stored press reached the instrument, and the stop lifts it"
+    );
+}
+
+/// The player lifting their pedal hands it back: a stored press after that is
+/// the arrangement's again, and the next stop lifts it.
+#[test]
+fn a_stop_lifts_a_stored_press_that_follows_the_players_own_lift() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.send(schedule(7, vec![timed_message(140, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received).last(),
+        Some(&Delivered::Control(64, 0)),
+        "the stored press is the arrangement's and the stop lifts it"
+    );
+}
+
+/// A locate on a stopped transport owes no release, but it still leaves the
+
+fn live_control_on(channel: i16, controller: u8, value: u8) -> GraphCommand {
+    GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(channel, control(controller, value)),
+    )
+}
+
+fn bends_delivered(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<u16> {
+    received
+        .lock()
+        .expect("the received message log")
+        .iter()
+        .filter_map(|(_, _, message, _, _)| match message {
+            MidiChannelMessage::PitchBend { value } => Some(*value),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Reset All Controllers and All Notes Off end the player's claim on their
+/// channel's pedals, so a later stored press is the arrangement's and lifted.
+fn a_stop_lifts_a_stored_press_after_the_live_mode_message(mode_controller: u8) {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(live_control(mode_controller, 0));
+    harness.render(BLOCK);
+    harness.send(schedule(7, vec![timed_message(140, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received).last(),
+        Some(&Delivered::Control(64, 0)),
+        "the stored press is the arrangement's again and the stop lifts it"
+    );
+}
+
+#[test]
+fn a_stop_lifts_a_stored_press_after_a_live_reset_all_controllers() {
+    a_stop_lifts_a_stored_press_after_the_live_mode_message(121);
+}
+
+#[test]
+fn a_stop_lifts_a_stored_press_after_a_live_all_notes_off() {
+    a_stop_lifts_a_stored_press_after_the_live_mode_message(123);
+}
+
+/// The same release hands the pedal back at a locate.
+#[test]
+fn a_locate_lifts_a_stored_press_that_follows_the_players_own_lift() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.send(schedule(7, vec![timed_message(140, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SeekFrames(4_000));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the player's press and lift, the stored press, then the lift the locate owes it"
+    );
+}
+
+/// And at a loop seam.
+#[test]
+fn a_loop_wrap_lifts_a_stored_press_that_follows_the_players_own_lift() {
+    const LOOP_END: u64 = 1_024;
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+        enabled: true,
+        start_frame: 0,
+        end_frame: LOOP_END,
+    }));
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.send(schedule(7, vec![timed_message(900, 0, control(64, 127))]));
+    for _ in 0..(LOOP_END as usize / BLOCK) - 1 {
+        harness.render(BLOCK);
+    }
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the player's press and lift, the stored press, then the lift the seam owes it"
+    );
+}
+
+/// A stop that finds the player's foot on a pedal a stored press also pressed
+/// settles that pedal as paid without lifting it. The settlement must clear the
+/// stored press too: left engaged, the next stop would owe it again and lift it
+/// once the player has let go, a lift nobody wrote.
+#[test]
+fn a_stop_that_spared_the_players_pedal_owes_nothing_at_the_next_stop() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.playing();
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the stored press, the player's press and the player's own lift; the second stop lifts nothing"
+    );
+}
+
+fn lift_channels(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<i16> {
+    messages(received)
+        .into_iter()
+        .filter(|(_, _, message)| *message == control(64, 0))
+        .map(|(_, channel, _)| channel)
+        .collect()
+}
+
+/// Reset All Controllers on one channel ends the player's claim on that
+/// channel's pedals and no other's: a stop still lifts a stored press on a
+/// channel the reset did not name, and spares none it did.
+#[test]
+fn a_reset_all_controllers_ends_the_players_claim_on_its_own_channel_only() {
+    const BLOCK: usize = 64;
+
+    let mut other = Harness::new(32);
+    let held_elsewhere = track_with_message_recorder(&mut other, 1, 7);
+    other.playing();
+    other.send(schedule(7, vec![timed_message(2, 1, control(64, 127))]));
+    other.render(BLOCK);
+    other.send(live_control_on(1, 64, 127));
+    other.send(live_control_on(0, 121, 0));
+    other.render(BLOCK);
+    other.send(GraphCommand::SetTransport(TransportState::default()));
+    other.render(BLOCK);
+
+    assert!(
+        lift_channels(&held_elsewhere).is_empty(),
+        "the player still holds channel 1, so the stop lifts nothing there"
+    );
+
+    let mut own = Harness::new(32);
+    let reset = track_with_message_recorder(&mut own, 1, 7);
+    own.playing();
+    own.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+    own.render(BLOCK);
+    own.send(live_control_on(0, 64, 127));
+    own.send(live_control_on(0, 121, 0));
+    own.render(BLOCK);
+    own.send(GraphCommand::SetTransport(TransportState::default()));
+    own.render(BLOCK);
+
+    assert_eq!(
+        lift_channels(&reset),
+        vec![0],
+        "the reset handed channel 0's pedal back, so the stop lifts the stored press"
+    );
+}
+
+/// The player's foot stays down through a locate: a stored press on the same
+/// channel is owed a lift by the edge, and the edge settles it without lifting
+/// the pedal under the player. The locate still releases the stored note, and
+/// the player's own lift arrives afterwards.
+#[test]
+fn a_locate_leaves_a_live_sustain_down_and_the_players_lift_still_arrives() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(
+        7,
+        vec![
+            timed_key(2, 60, true),
+            timed_message(2, 0, control(64, 127)),
+        ],
+    ));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SeekFrames(1_000));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::NoteOn(60),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 127),
+            Delivered::NoteOff(60),
+        ],
+        "the locate releases the stored note and lifts nothing under the player's foot"
+    );
+
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received)[4..],
+        [Delivered::Control(64, 0)],
+        "the player's own lift reaches the instrument"
+    );
+}
+
+/// No edge moves the player's wheel: a bend played live stays where the
+/// player left it through a locate and a loop wrap. Both edges release the
+/// stored note they leave behind, which shows each of them ran.
+#[test]
+fn a_live_pitch_bend_is_not_moved_by_a_locate_or_a_loop_wrap() {
+    const LOOP_END: u64 = 1_024;
+    const LOCATE_TO: u64 = 512;
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+        enabled: true,
+        start_frame: 0,
+        end_frame: LOOP_END,
+    }));
+    harness.playing();
+    harness.send(GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(0, MidiChannelMessage::PitchBend { value: 12_000 }),
+    ));
+    harness.send(schedule(
+        7,
+        vec![timed_key(100, 60, true), timed_key(900, 62, true)],
+    ));
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SeekFrames(LOCATE_TO));
+    for _ in 0..=((LOOP_END - LOCATE_TO) as usize / BLOCK) {
+        harness.render(BLOCK);
+    }
+
+    assert_eq!(
+        keys(&received)
+            .into_iter()
+            .map(|(_, note, is_note_on)| (note, is_note_on))
+            .collect::<Vec<_>>(),
+        vec![(60, true), (60, false), (62, true), (62, false)],
+        "the locate released the first stored note and the seam the second"
+    );
+    assert_eq!(
+        bends_delivered(&received),
+        vec![12_000],
+        "only the player's bend reached the instrument"
+    );
+}
