@@ -864,3 +864,171 @@ fn a_chase_banked_before_a_locate_of_a_stopped_transport_never_reaches_the_devic
 
     assert_eq!(delivered(&received), vec![Delivered::Control(1, 10)]);
 }
+
+fn live_control_on(channel: i16, controller: u8, value: u8) -> GraphCommand {
+    GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(channel, control(controller, value)),
+    )
+}
+
+fn bends_delivered(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<u16> {
+    received
+        .lock()
+        .expect("the received message log")
+        .iter()
+        .filter_map(|(_, _, message, _, _)| match message {
+            MidiChannelMessage::PitchBend { value } => Some(*value),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A live message on another channel is no newer word for a chased controller.
+#[test]
+fn a_live_controller_on_another_channel_leaves_a_banked_chase_delivered() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, control(1, 20))),
+        live_control_on(1, 1, 90),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(1, 90), Delivered::Control(1, 20)]
+    );
+}
+
+/// A live message for another controller is no newer word for a chased one.
+#[test]
+fn a_live_controller_of_another_number_leaves_a_banked_chase_delivered() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, control(1, 20))),
+        live_control(2, 90),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(2, 90), Delivered::Control(1, 20)]
+    );
+}
+
+/// A live bend is the newer word for a bend banked earlier on its channel.
+#[test]
+fn a_live_bend_beats_a_chased_bend_banked_earlier_in_the_same_drain() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        GraphCommand::ChaseMidi(
+            7,
+            MidiNoteEvent::channel_message(0, MidiChannelMessage::PitchBend { value: 9_000 }),
+        ),
+        GraphCommand::SendMidiNote(
+            7,
+            MidiNoteEvent::channel_message(0, MidiChannelMessage::PitchBend { value: 10_000 }),
+        ),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(bends_delivered(&received), vec![10_000]);
+}
+
+/// Reset All Controllers and All Notes Off lift the pedals of their channel, so
+/// the player holds none of them afterwards and a later stored press is lifted.
+fn a_stop_lifts_a_stored_press_after_the_live_mode_message(mode_controller: u8) {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(live_control(mode_controller, 0));
+    harness.render(BLOCK);
+    harness.send(schedule(7, vec![timed_message(140, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received).last(),
+        Some(&Delivered::Control(64, 0)),
+        "the stored press is the arrangement's again and the stop lifts it"
+    );
+}
+
+#[test]
+fn a_stop_lifts_a_stored_press_after_a_live_reset_all_controllers() {
+    a_stop_lifts_a_stored_press_after_the_live_mode_message(121);
+}
+
+#[test]
+fn a_stop_lifts_a_stored_press_after_a_live_all_notes_off() {
+    a_stop_lifts_a_stored_press_after_the_live_mode_message(123);
+}
+
+/// The same release hands the pedal back at a locate.
+#[test]
+fn a_locate_lifts_a_stored_press_that_follows_the_players_own_lift() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.send(schedule(7, vec![timed_message(140, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SeekFrames(4_000));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received).last(),
+        Some(&Delivered::Control(64, 0))
+    );
+}
+
+/// And at a loop seam.
+#[test]
+fn a_loop_wrap_lifts_a_stored_press_that_follows_the_players_own_lift() {
+    const LOOP_END: u64 = 1_024;
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+        enabled: true,
+        start_frame: 0,
+        end_frame: LOOP_END,
+    }));
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.send(schedule(7, vec![timed_message(900, 0, control(64, 127))]));
+    for _ in 0..(LOOP_END as usize / BLOCK) - 1 {
+        harness.render(BLOCK);
+    }
+
+    assert_eq!(
+        delivered(&received).last(),
+        Some(&Delivered::Control(64, 0))
+    );
+}

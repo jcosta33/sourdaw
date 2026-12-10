@@ -10,7 +10,10 @@
 //! write ([`crate::scheduler::GraphCommand::SendMidiControl`]) or a live
 //! channel message, never through the store. It is noted apart (`live`), only
 //! so an edge does not lift it: a stored press on a channel the player holds
-//! is settled without a lift reaching the instrument. A controller that is not a pedal keeps
+//! is settled without a lift reaching the instrument. The foot is the
+//! player's only while input reaches the device: Reset All Controllers and
+//! All Notes Off on a channel clear its live marks, and the renderer sends
+//! them (or a value-0 pedal) when input stops reaching a device. A controller that is not a pedal keeps
 //! the value it last applied, on both carriers.
 
 use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent};
@@ -23,6 +26,11 @@ const CC_SOSTENUTO: u8 = 66;
 const CC_SOFT: u8 = 67;
 /// Where a MIDI switch controller reads as engaged.
 const SWITCH_ENGAGED: u8 = 64;
+
+/// Channel mode message: Reset All Controllers.
+const CC_RESET_ALL_CONTROLLERS: u8 = 121;
+/// Channel mode message: All Notes Off.
+const CC_ALL_NOTES_OFF: u8 = 123;
 
 const PEDALS: [u8; 3] = [CC_SUSTAIN, CC_SOSTENUTO, CC_SOFT];
 const MIDI_CHANNELS: i16 = 16;
@@ -65,7 +73,16 @@ impl StoredPedals {
     /// Record what one live channel message does to the pedals the player
     /// holds, with the same engaged reading a stored event gets. A stored
     /// press on a channel the player also holds is not lifted by an edge.
+    ///
+    /// Reset All Controllers and All Notes Off lift every pedal of their
+    /// channel on the instrument, so the player holds none of them after.
     pub fn track_live(&mut self, event: &MidiNoteEvent) {
+        if let MidiChannelMessage::ControlChange { controller, .. } = event.message {
+            if controller == CC_RESET_ALL_CONTROLLERS || controller == CC_ALL_NOTES_OFF {
+                self.clear_live_channel(event.channel);
+                return;
+            }
+        }
         let Some((pedal, bit, engaged)) = pedal_reading(event) else {
             return;
         };
@@ -73,6 +90,16 @@ impl StoredPedals {
             self.live[pedal] |= bit;
         } else {
             self.live[pedal] &= !bit;
+        }
+    }
+
+    fn clear_live_channel(&mut self, channel: i16) {
+        if !(0..MIDI_CHANNELS).contains(&channel) {
+            return;
+        }
+        let bit = 1u16 << channel;
+        for live in &mut self.live {
+            *live &= !bit;
         }
     }
 
