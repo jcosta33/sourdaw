@@ -85,6 +85,9 @@ describe('whole chord-track commands grounded from their documented prompts', ()
         ['clear the chord track before Big Finish', 'clearChordTrack', {}, 'a section or marker'],
         ['turn off chord track in bars 1 to 8', 'toggleChordTrack', { enabled: false }, 'a range of bars'],
         ['turn off chord track for the chorus only', 'toggleChordTrack', { enabled: false }, 'a section or marker'],
+        ['clear the chord track after the first bar', 'clearChordTrack', {}, 'a time phrase in words'],
+        ['turn off chord track for the second half', 'toggleChordTrack', { enabled: false }, 'a time phrase in words'],
+        ['turn off chord track for 30 seconds', 'toggleChordTrack', { enabled: false }, 'a clock time'],
     ])('refuses "%s", which limits a whole-track command in time', (prompt, name, args, phrase) => {
         const result = ground(name, args, prompt);
 

@@ -2111,6 +2111,7 @@ const EXPECTED_GROUNDING = [
             { argument: 'targetTrackId', capability: 'track', allowBatchLocal: false },
         ],
         timeQualifiers: ['beat-position'],
+        timeArgument: 'startBeat',
         valueRules: [
             {
                 argument: 'startBeat',
@@ -3320,35 +3321,30 @@ const EXPECTED_GROUNDING = [
         actionType: 'setYeastArpPattern',
         intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
         targetRules: [],
-        timeQualifiers: [],
         valueRules: [],
     },
     {
         actionType: 'setYeastProcessorBypass',
         intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
         targetRules: [],
-        timeQualifiers: [],
         valueRules: [],
     },
     {
         actionType: 'addYeastProcessor',
         intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
         targetRules: [],
-        timeQualifiers: [],
         valueRules: [],
     },
     {
         actionType: 'removeYeastProcessor',
         intentPhrases: ['remove yeast processor', 'delete midi effect'],
         targetRules: [],
-        timeQualifiers: [],
         valueRules: [],
     },
     {
         actionType: 'reorderYeastProcessor',
         intentPhrases: ['reorder yeast processor', 'move midi effect'],
         targetRules: [],
-        timeQualifiers: [],
         valueRules: [],
     },
     {

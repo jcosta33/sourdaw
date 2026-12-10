@@ -34,6 +34,16 @@ const hook: ProjectContextClip = {
     locked: false,
     noteCount: 4,
 };
+const drumBeat: ProjectContextClip = {
+    id: 'clip-drum-beat',
+    name: 'Drum Beat',
+    type: 'audio',
+    startBeat: 0,
+    endBeat: 8,
+    gain: 1,
+    locked: false,
+    noteCount: 0,
+};
 const verse: ProjectContextClip = {
     id: 'clip-verse',
     name: 'Verse',
@@ -65,6 +75,8 @@ function context(selectedClipId: string | null): ProjectContext {
             track('track-keys', 'Keys', 'midi', []),
             track('track-vocals', 'Vocals', 'audio', [verse]),
             { ...track('track-pads', 'Pads', 'audio', []), frozen: true },
+            track('track-drums', 'Drums', 'audio', [drumBeat]),
+            { ...track('track-beats', 'Beats', 'audio', []), frozen: true },
             track('master', 'Master', 'master', []),
         ],
         selectedTrackId: null,
@@ -162,7 +174,25 @@ describe('clip structure commands grounded from their documented prompts', () =>
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([{ type: 'unfreezeTrack', payload: { trackId: 'track-pads' } }]);
     });
+
+    it.each([
+        ['reverse the Drum Beat clip', 'reverseClip', { clipId: 'clip-drum-beat' }],
+        ['unfreeze the Beats track', 'unfreezeTrack', { trackId: 'track-beats' }],
+    ])('grounds "%s", whose object name holds a time word', (prompt, name, args) => {
+        const result = ground(name, args, prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: name, payload: args }]);
+    });
 });
+
+function cannotHonour(phrase: string): string {
+    return `The request states ${phrase} this command cannot honour`;
+}
+
+function startBeatOnly(phrase: string): string {
+    return `${cannotHonour(phrase)}; startBeat takes only a beat position`;
+}
 
 describe('clip structure commands refuse a time phrase they cannot honour', () => {
     const atBeatTwo = { sourceClipId: 'clip-hook', targetTrackId: 'track-keys', startBeat: 2 };
@@ -172,59 +202,94 @@ describe('clip structure commands refuse a time phrase they cannot honour', () =
             'make a pattern instance of Hook onto the Keys track at bar 3 beat 2',
             'createPatternInstance',
             atBeatTwo,
-            'a bar position',
+            startBeatOnly('a bar position'),
         ],
         [
             'make a pattern instance of Hook onto the Keys track at beat 2 of bar 3',
             'createPatternInstance',
             atBeatTwo,
-            'a bar position',
+            startBeatOnly('a bar position'),
         ],
         [
             'make a pattern instance of Hook onto the Keys track from beat 2 to beat 4',
             'createPatternInstance',
             atBeatTwo,
-            'a range of beats',
+            startBeatOnly('a range of beats'),
+        ],
+        [
+            'make a pattern instance of Hook onto the Keys track at beat 2 after 3 seconds',
+            'createPatternInstance',
+            atBeatTwo,
+            startBeatOnly('a clock time'),
         ],
         [
             'detach pattern instance Hook from bar 5 to bar 8',
             'detachPatternInstance',
             { clipId: 'clip-hook' },
-            'a range of bars',
+            cannotHonour('a range of bars'),
         ],
         [
             'detach pattern instance Hook for the chorus only',
             'detachPatternInstance',
             { clipId: 'clip-hook' },
-            'a section or marker',
+            cannotHonour('a section or marker'),
         ],
-        ['unfreeze the Pads track from bar 5 to bar 8', 'unfreezeTrack', { trackId: 'track-pads' }, 'a range of bars'],
-        ['unfreeze the Pads track after bar 8', 'unfreezeTrack', { trackId: 'track-pads' }, 'a bar position'],
+        [
+            'detach pattern instance Hook for two bars',
+            'detachPatternInstance',
+            { clipId: 'clip-hook' },
+            cannotHonour('a time phrase in words'),
+        ],
+        [
+            'unfreeze the Pads track from bar 5 to bar 8',
+            'unfreezeTrack',
+            { trackId: 'track-pads' },
+            cannotHonour('a range of bars'),
+        ],
+        [
+            'unfreeze the Pads track after bar 8',
+            'unfreezeTrack',
+            { trackId: 'track-pads' },
+            cannotHonour('a bar position'),
+        ],
         [
             'unfreeze the Pads track for the chorus only',
             'unfreezeTrack',
             { trackId: 'track-pads' },
-            'a section or marker',
+            cannotHonour('a section or marker'),
         ],
-    ])('refuses "%s" naming the phrase', (prompt, name, args, phrase) => {
+        [
+            'unfreeze the Pads track for a couple of bars',
+            'unfreezeTrack',
+            { trackId: 'track-pads' },
+            cannotHonour('a time phrase in words'),
+        ],
+        [
+            'unfreeze the Pads track for 500 ms',
+            'unfreezeTrack',
+            { trackId: 'track-pads' },
+            cannotHonour('a clock time'),
+        ],
+    ])('refuses "%s" naming the phrase', (prompt, name, args, reason) => {
         const result = ground(name, args, prompt);
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([
-            { index: 0, name, reason: `The request states ${phrase} this command cannot honour` },
-        ]);
+        expect(result.rejections).toEqual([{ index: 0, name, reason }]);
     });
 
     it.each([
         ['reverse the selected clip from bar 5 to bar 8', 'a range of bars'],
         ['reverse the selected clip after bar 8', 'a bar position'],
         ['reverse the selected clip in the chorus', 'a section or marker'],
+        ['reverse the selected clip from bar five to bar eight', 'a time phrase in words'],
+        ['reverse the last two bars of the selected clip', 'a time phrase in words'],
+        ['reverse the second half of the selected clip', 'a time phrase in words'],
+        ['reverse the selected clip from the downbeat', 'a time phrase in words'],
+        ['reverse the last 2 seconds of the selected clip', 'a clock time'],
     ])('refuses "%s" on the selected audio clip naming the phrase', (prompt, phrase) => {
         const result = ground('reverseClip', { clipId: 'clip-verse' }, prompt, 'clip-verse');
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([
-            { index: 0, name: 'reverseClip', reason: `The request states ${phrase} this command cannot honour` },
-        ]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'reverseClip', reason: cannotHonour(phrase) }]);
     });
 });
