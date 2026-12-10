@@ -296,7 +296,9 @@ describe('mirrorDeviceChainDelta', () => {
 
             async function spliceTone(): Promise<void> {
                 apply.mockResolvedValueOnce({
-                    ...APPLIED,
+                    acceptance: 'accepted',
+                    application: 'applied',
+                    runtimeRevision: 1,
                     reports: [{ kind: 'track', id: before.id, deviceIds: [tone.id] }],
                 });
                 expect(await nativeLiveGraphSessionSplice({ instanceId: 'tone-instance' })).toEqual({
