@@ -1775,7 +1775,12 @@ type UnpinnedStoredPcmRestoration = {
     initiallyUncached: string[];
     /** The exact PCM objects this restoration made resident. */
     restored: Map<string, AudioBuffer>;
-    /** Storage could not be read at all, so nothing was restored and no id is known absent. */
+    /**
+     * Storage could not be read at all (it would not open, or its read
+     * transaction failed), so nothing was restored and no id is known absent.
+     * A record that was read but whose PCM cannot be rebuilt does not set it:
+     * that id alone stays unrestored and is not reported absent.
+     */
     readFailed: boolean;
 };
 
@@ -1798,10 +1803,30 @@ function readSessionPcm(source: CachedAudioDurabilitySource): SerializedBuffer |
 }
 
 /**
+ * Rebuild the buffer for PCM that was read. A blob that cannot be read back,
+ * a short range or a shape the constructor refuses loses that id alone: it is
+ * refused rather than failing the whole read, since storage itself was read.
+ */
+async function rebuildReadPcm(
+    id: string,
+    rebuild: () => AudioBuffer | Promise<AudioBuffer | null>
+): Promise<AudioBuffer | null> {
+    try {
+        return await rebuild();
+    } catch (error) {
+        logger.warn('[audioBufferCache] Stored audio could not be read back for playback', { id, error });
+        return null;
+    }
+}
+
+/**
  * With no record stored, a source of this session that still holds the PCM
  * supplies it; a source a removal emptied, or none, leaves the id absent.
  */
-function readWithoutStoredRecord(id: string, source: CachedAudioDurabilitySource | undefined): UnpinnedStoredPcmRead {
+async function readWithoutStoredRecord(
+    id: string,
+    source: CachedAudioDurabilitySource | undefined
+): Promise<UnpinnedStoredPcmRead> {
     if (source === undefined || source.status === 'removed') {
         return { status: 'absent', id, source };
     }
@@ -1809,10 +1834,15 @@ function readWithoutStoredRecord(id: string, source: CachedAudioDurabilitySource
     if (!data) {
         return { status: 'refused', id };
     }
-    return { status: 'session', buffer: createRuntimeBuffer(data), id, source };
+    const buffer = await rebuildReadPcm(id, () => createRuntimeBuffer(data));
+    if (buffer === null) {
+        return { status: 'refused', id };
+    }
+    return { status: 'session', buffer, id, source };
 }
 
 async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<UnpinnedStoredPcmRead> {
+    // A failed get fails the read transaction itself, so it rejects the whole read.
     const [data, meta] = await readOrdinaryPcmAndMetadata(tx, id);
     const source = durabilitySourceById.get(id);
     if (data === undefined && meta === undefined) {
@@ -1836,7 +1866,7 @@ async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<Un
     ) {
         return { status: 'refused', id };
     }
-    const buffer = await constructStoredRuntimeBuffer(data);
+    const buffer = await rebuildReadPcm(id, () => constructStoredRuntimeBuffer(data));
     if (buffer === null) {
         return { status: 'refused', id };
     }
@@ -1853,8 +1883,10 @@ async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<Un
  * PCM it holds, and that source is left as it is: a pending write keeps
  * running and a failed one waits for the durability retry, so nothing is
  * written here. A prepared-lease, invalid or superseded record stays out, and
- * a failed read restores nothing, reports no id absent and says it failed, so
- * a caller never treats stored audio it could not read as missing.
+ * so does a record whose PCM cannot be rebuilt, without holding up the rest.
+ * Only a storage that cannot be read at all (it would not open, or the read
+ * transaction failed) restores nothing, reports no id absent and says it
+ * failed, so a caller never treats stored audio it could not read as missing.
  */
 async function restoreUnpinnedStoredBuffers(
     ids: readonly string[],

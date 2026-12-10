@@ -33,12 +33,14 @@ function excludeAlreadyMissing(unloadedBufferIds: readonly string[]): string[] {
  * clip references it; call the release in a `finally` once the entry has
  * applied or failed.
  *
- * Only a storage that could not be read refuses the replay, with nothing
- * held, because a later retry can still load the audio; a buffer that was
- * already missing media never refuses it. A buffer storage no longer holds (no
- * record, or one that is invalid, leased or superseded) is gone for good, so
- * the replay applies as it would without this preparation and reports the
- * buffer in `unloadedBufferIds` for its caller to flag, and in
+ * Only a storage that could not be read at all (it would not open, or its
+ * read transaction failed) refuses the replay, with nothing held, and only
+ * when a named buffer that was not already missing media stays unloaded,
+ * because a later retry can still load the audio. A buffer storage no longer
+ * holds usable audio for (no record, one that is invalid, leased or
+ * superseded, or one whose PCM cannot be read back) is gone for good, so the
+ * replay applies as it would without this preparation and reports the buffer
+ * in `unloadedBufferIds` for its caller to flag, and in
  * `newlyMissingBufferIds` unless it was already missing.
  */
 export async function prepareCachedAudioBuffersForReplay(
