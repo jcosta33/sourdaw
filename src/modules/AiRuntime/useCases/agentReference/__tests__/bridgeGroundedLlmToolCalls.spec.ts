@@ -1808,6 +1808,26 @@ describe('section references beside a section whose name the other contains', ()
             ).toEqual({ actions: [renameOf('section-chorus', 'Back to Front')], rejections: [] });
         });
 
+        // A "to" with no whitespace after it is part of the new name, never the separator.
+        it('grounds a rename whose new name begins with a word that starts with "to"', () => {
+            expect(
+                groundSectionCall(
+                    rename('Chorus', 'Tomato'),
+                    'rename the section from beat 16 to beat 32 named Chorus to Tomato',
+                    [CHORUS, VERSE]
+                )
+            ).toEqual({ actions: [renameOf('section-chorus', 'Tomato')], rejections: [] });
+        });
+
+        it('grounds a delete of a section named after its range', () => {
+            expect(
+                groundSectionCall(removal('Chorus'), 'delete the section from beat 16 to beat 32 named Chorus', [
+                    CHORUS,
+                    VERSE,
+                ])
+            ).toEqual({ actions: [removalOf('section-chorus')], rejections: [] });
+        });
+
         // A range-first section command after a gain clause grounds beside it; main refused the gain.
         it('grounds a track gain beside a range-first section removal', () => {
             const drums = createTrack({ id: 'track-drums', name: 'Drums' });

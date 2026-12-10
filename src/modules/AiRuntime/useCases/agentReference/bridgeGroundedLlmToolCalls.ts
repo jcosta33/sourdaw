@@ -3185,9 +3185,17 @@ type SectionNameSlot = {
 };
 
 const SECTION_INTENT_PATTERN = /\b(?:add|create|remove|delete|rename)(?:\s+the|\s+a)?\s+section\b/iu;
-const LEADING_SECTION_INTENT_PATTERN = new RegExp(`^${SECTION_INTENT_PATTERN.source}`, 'iu');
 
 const NAMES_EXISTING_SECTION_PATTERN = /^(?:remove|delete|rename)\b/iu;
+
+/** A leading section intent of a command that names an existing section, never an add or create. */
+const LEADING_EXISTING_SECTION_INTENT_PATTERN = new RegExp(
+    `${NAMES_EXISTING_SECTION_PATTERN.source}(?:\\s+the|\\s+a)?\\s+section\\b`,
+    'iu'
+);
+
+/** Where a stated reason opens after a rename's section name, so the reason is never read as part of it. */
+const RENAME_RATIONALE_BOUNDARY_PATTERN = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu;
 
 /**
  * The slot of a removal or rename that opens on its beat range, in the one form the start gate admits:
@@ -3195,7 +3203,7 @@ const NAMES_EXISTING_SECTION_PATTERN = /^(?:remove|delete|rename)\b/iu;
  */
 function getRangeFirstSectionNameSlot(promptText: string): SectionNameSlot | null {
     const remainder = stripSectionRangeLeadIn(promptText);
-    const intent = remainder === null ? null : LEADING_SECTION_INTENT_PATTERN.exec(remainder);
+    const intent = remainder === null ? null : LEADING_EXISTING_SECTION_INTENT_PATTERN.exec(remainder);
     if (remainder === null || intent === null) {
         return null;
     }
@@ -3278,7 +3286,7 @@ function splitUnquotedRenameSpan(text: string, blankedText: string): RenameSpan 
  */
 function splitRenameSpan(span: string): RenameSpan | null {
     const blanked = blankQuotedLabels(span);
-    const rationale = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu.exec(blanked);
+    const rationale = RENAME_RATIONALE_BOUNDARY_PATTERN.exec(blanked);
     const text = span.slice(0, rationale?.index ?? span.length).trim();
     const quotedOldName = QUOTED_SECTION_NAME_PATTERN.exec(text)?.[0];
     if (quotedOldName !== undefined) {
@@ -3324,7 +3332,7 @@ function getSectionNewNameFromPrompt(promptText: string): string | null {
         return null;
     }
     const rawName = replacement[1] ?? '';
-    const rationale = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu.exec(rawName);
+    const rationale = RENAME_RATIONALE_BOUNDARY_PATTERN.exec(rawName);
     return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
 }
 
