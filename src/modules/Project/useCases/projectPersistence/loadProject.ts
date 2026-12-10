@@ -222,6 +222,14 @@ async function persistDirectorySnapshot(
     return { status: 'persisted', durable };
 }
 
+function collectRootAudioBufferIds(root: { tracks?: unknown; loopStation?: unknown } | undefined): string[] {
+    const bufferIds = new Set(collectTrackStateAudioBufferIds(root?.tracks));
+    for (const slot of readCommittedLoopStation(root?.loopStation).slots) {
+        bufferIds.add(slot.audioBufferId);
+    }
+    return [...bufferIds];
+}
+
 async function runLegacyChordTrackMigration(
     rootDoc: { chordTrack?: unknown } | undefined,
     isCurrent: () => boolean
@@ -388,15 +396,12 @@ export async function loadProject({
     let directoryDurable = true;
     try {
         const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown; loopStation?: unknown }>(DOC_PREFIX_ROOT);
-        const referencedBufferIds = new Set(collectTrackStateAudioBufferIds(rootDoc?.tracks));
-        for (const slot of readCommittedLoopStation(rootDoc?.loopStation).slots) {
-            referencedBufferIds.add(slot.audioBufferId);
-        }
+        const referencedBufferIds = collectRootAudioBufferIds(rootDoc);
         const preparedBuffers =
             preparedDirectoryAudio ??
             (await prepareCachedAudioBuffersFromIdb({
                 audioContext: getAudioContext(),
-                bufferIds: [...referencedBufferIds],
+                bufferIds: referencedBufferIds,
                 shouldContinue: isTransactionCurrent,
             }));
         if (!preparedBuffers || !isTransactionCurrent()) {

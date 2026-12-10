@@ -301,7 +301,7 @@ async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selecte
         throw new Error('Loop Station did not prepare a committed slot.');
     }
     const cacheHold = openCachedAudioBufferHold();
-    let installed = false;
+    const publication = { holdTransferred: false };
     try {
         cacheHold.retain(layerId);
         cacheAudioBuffer({ buffer, bufferId: layerId });
@@ -311,7 +311,7 @@ async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selecte
                 ownsCurrentPass(pass) &&
                 getAllTracks().some((track) => track.id === pass.trackId && track.kind === 'audio'),
             install: () => {
-                installed = true;
+                publication.holdTransferred = true;
                 loopSlotAudio.set(slotId, { kind: 'loop', bufferId: layerId, cacheHold, playing: null });
                 updateLoopSlot(slotId, (current) => ({
                     ...current,
@@ -323,11 +323,11 @@ async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selecte
                 }
             },
         });
-        if (!installed && ownsCurrentPass(pass)) {
+        if (!publication.holdTransferred && ownsCurrentPass(pass)) {
             throw new Error('The captured loop did not commit.');
         }
     } finally {
-        if (!installed) {
+        if (!publication.holdTransferred) {
             cacheHold.release();
         }
     }

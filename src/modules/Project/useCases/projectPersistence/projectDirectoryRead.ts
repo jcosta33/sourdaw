@@ -13,7 +13,7 @@ import {
 import { collectProjectAllBufferIds } from './helpers/collectProjectAllBufferIds';
 import { collectProjectOriginalHashes } from './helpers/collectProjectOriginalHashes';
 import { hasCommittedLoopTrackOwners } from './helpers/hasCommittedLoopTrackOwners';
-import { isHydratableProjectData } from './helpers/isHydratableProjectData';
+import { isHydratableProjectData, type HydratableProjectData } from './helpers/isHydratableProjectData';
 
 const { openProjectDirectory } = projectDirectoryBinding;
 
@@ -116,6 +116,54 @@ function sameMediaBindings(left: ReadonlyMap<string, string>, right: ReadonlyMap
     return true;
 }
 
+function validateDirectoryPcm(
+    data: HydratableProjectData,
+    pcm: Awaited<ReturnType<typeof projectDirectory.readForReopen>>['pcm']
+): void {
+    const expectedPcm = new Set(collectProjectAllBufferIds(data));
+    if (
+        expectedPcm.size !== pcm.decoded.size + pcm.frozen.size ||
+        [...expectedPcm].some((id) => !pcm.decoded.has(id) && !pcm.frozen.has(id))
+    ) {
+        throw new Error('Project directory PCM references differ from its document');
+    }
+    for (const slot of data.loopStation?.slots ?? []) {
+        if (!pcm.decoded.has(slot.audioBufferId)) {
+            throw new Error('Project directory is missing ordinary PCM for a committed loop');
+        }
+    }
+}
+
+function validateDirectoryMediaBindings(
+    data: HydratableProjectData,
+    rootMediaSlots: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['rootMediaSlots']
+): void {
+    const documentArrangements = isRecord(rootMediaSlots.arrangements)
+        ? rootMediaSlots.arrangements.arrangements
+        : null;
+    const documentTracks = isRecord(rootMediaSlots.tracks) ? rootMediaSlots.tracks.tracks : null;
+    const documentLoopStation = readCommittedLoopStation(rootMediaSlots.loopStation);
+    if (!hasCommittedLoopTrackOwners(documentLoopStation, documentTracks, documentArrangements)) {
+        throw new Error('Project directory document has a loop without an audio track owner');
+    }
+    const documentBindings = collectDirectoryMediaBindings(
+        documentTracks,
+        documentArrangements,
+        'audioBufferId',
+        documentLoopStation
+    );
+    const snapshotBindings = collectDirectoryMediaBindings(
+        data.arrangement.tracks,
+        data.arrangements,
+        'bufferId',
+        data.loopStation
+    );
+    // A matching set of files cannot prove that each clip, freeze or loop owns the same media.
+    if (!sameMediaBindings(documentBindings, snapshotBindings)) {
+        throw new Error('Project directory media references differ between its document and snapshot');
+    }
+}
+
 export type PreparedProjectDirectoryRead = {
     projectId: string;
     projectName: string;
@@ -157,18 +205,7 @@ export async function prepareProjectDirectoryRead(
     if (expectedHashes.size !== manifestHashes.size || [...expectedHashes].some((hash) => !manifestHashes.has(hash))) {
         throw new Error('Project directory media references differ from its document');
     }
-    const expectedPcm = new Set(collectProjectAllBufferIds(data));
-    if (
-        expectedPcm.size !== content.pcm.decoded.size + content.pcm.frozen.size ||
-        [...expectedPcm].some((id) => !content.pcm.decoded.has(id) && !content.pcm.frozen.has(id))
-    ) {
-        throw new Error('Project directory PCM references differ from its document');
-    }
-    for (const slot of data.loopStation?.slots ?? []) {
-        if (!content.pcm.decoded.has(slot.audioBufferId)) {
-            throw new Error('Project directory is missing ordinary PCM for a committed loop');
-        }
-    }
+    validateDirectoryPcm(data, content.pcm);
     const frozenAudioBuffers: PreparedProjectDirectoryRead['frozenAudioBuffers'] = {};
     for (const [bufferId, entry] of content.pcm.frozen) {
         const length = (entry.channels[0]?.byteLength ?? 0) / Float32Array.BYTES_PER_ELEMENT;
@@ -186,32 +223,7 @@ export async function prepareProjectDirectoryRead(
     if (!shouldContinue()) {
         throw new Error('Project directory document validation was superseded');
     }
-    const documentArrangements = isRecord(preparedDocument.rootMediaSlots.arrangements)
-        ? preparedDocument.rootMediaSlots.arrangements.arrangements
-        : null;
-    const documentTracks = isRecord(preparedDocument.rootMediaSlots.tracks)
-        ? preparedDocument.rootMediaSlots.tracks.tracks
-        : null;
-    const documentLoopStation = readCommittedLoopStation(preparedDocument.rootMediaSlots.loopStation);
-    if (!hasCommittedLoopTrackOwners(documentLoopStation, documentTracks, documentArrangements)) {
-        throw new Error('Project directory document has a loop without an audio track owner');
-    }
-    const documentBindings = collectDirectoryMediaBindings(
-        documentTracks,
-        documentArrangements,
-        'audioBufferId',
-        documentLoopStation
-    );
-    const snapshotBindings = collectDirectoryMediaBindings(
-        data.arrangement.tracks,
-        data.arrangements,
-        'bufferId',
-        data.loopStation
-    );
-    // A matching set of files cannot prove that each clip or freeze owns the same media.
-    if (!sameMediaBindings(documentBindings, snapshotBindings)) {
-        throw new Error('Project directory media references differ between its document and snapshot');
-    }
+    validateDirectoryMediaBindings(data, preparedDocument.rootMediaSlots);
     return {
         projectId: binding.projectId,
         projectName: data.meta.name,

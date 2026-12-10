@@ -170,6 +170,18 @@ function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRout
     };
 }
 
+function captureCommittedLoopMedia(
+    allBufferIds: Set<string>,
+    ordinaryBufferIds: Set<string>
+): Pick<ProjectData, 'loopStation'> {
+    const loopStation = readCommittedLoopStation(getCrdtDoc(DOC_PREFIX_ROOT)?.loopStation);
+    for (const slot of loopStation.slots) {
+        allBufferIds.add(slot.audioBufferId);
+        ordinaryBufferIds.add(slot.audioBufferId);
+    }
+    return loopStation.slots.length > 0 ? { loopStation } : {};
+}
+
 /**
  * Serialize the live module stores into the canonical {@link ProjectData}
  * snapshot — the single source of truth for the `.sourdaw` export *and* the
@@ -234,11 +246,7 @@ export async function buildProjectData({
             ordinaryBufferIds.add(id);
         }
     }
-    const loopStation = readCommittedLoopStation(getCrdtDoc(DOC_PREFIX_ROOT)?.loopStation);
-    for (const slot of loopStation.slots) {
-        allBufferIds.add(slot.audioBufferId);
-        ordinaryBufferIds.add(slot.audioBufferId);
-    }
+    const committedLoopMedia = captureCommittedLoopMedia(allBufferIds, ordinaryBufferIds);
     const audioBuffers: Record<string, ProjectExportedAudioBuffer> = includeAudioBuffers
         ? await exportCachedAudioBuffers({ bufferIds: [...allBufferIds] })
         : {};
@@ -372,7 +380,7 @@ export async function buildProjectData({
             color: message.color,
         })),
         midiLearn,
-        ...(loopStation.slots.length > 0 ? { loopStation } : {}),
+        ...committedLoopMedia,
         takeLanes: takeLaneStore.value ?? undefined,
         ...routing,
         arrangements: arrState.arrangements.map((snapshot) => {

@@ -129,8 +129,8 @@ export async function readFolderLoopReplay(page: Page, launchIndex: number, buff
                         if (Atomics.load(stamps, slot + 1) !== frame + 1) {
                             throw new Error(`Missing monitor frame ${frame} in channel ${channel}`);
                         }
-                        const reference = expected[offset]!;
-                        const measured = pcm[slot * 2 + channel]!;
+                        const reference = expected[offset];
+                        const measured = pcm[slot * 2 + channel];
                         referenceEnergy += reference * reference;
                         measuredEnergy += measured * measured;
                         product += reference * measured;

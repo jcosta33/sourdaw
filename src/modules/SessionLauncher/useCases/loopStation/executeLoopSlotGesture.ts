@@ -7,7 +7,9 @@ export function executeLoopSlotGesture(
     skipUndo = false
 ): Promise<void> {
     const root = captureProjectRootIdentity();
-    const isCurrent = () => root === captureProjectRootIdentity();
+    function isCurrent(): boolean {
+        return root === captureProjectRootIdentity();
+    }
     return executeUserAppAction(
         { type: 'editLoopStationSlot', payload },
         { skipUndo, skipMacroRecording: true, shouldExecute: isCurrent, shouldCommit: isCurrent }

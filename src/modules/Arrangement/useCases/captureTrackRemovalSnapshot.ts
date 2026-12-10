@@ -41,6 +41,11 @@ function captureTakeLaneSnapshots(
     return structuredClone(projected.lanes.filter((lane) => lane.trackId === trackId));
 }
 
+function captureCommittedLoopSlots(trackId: string): Pick<RestoreTrackPayloadSnapshot, 'committedLoopSlots'> {
+    const committedLoopSlots = trackLoopOwnership.readForTrack(trackId)?.snapshot(trackId) ?? [];
+    return committedLoopSlots.length > 0 ? { committedLoopSlots: structuredClone(committedLoopSlots) } : {};
+}
+
 /**
  * Snapshot everything `removeTrack` deletes for one track, so the inverse action
  * (`restoreTrack`) can replay it. Must run pre-execute, before the track is removed.
@@ -133,11 +138,10 @@ export function captureTrackRemovalSnapshot(
             ) ?? []
     );
 
-    const committedLoopSlots = trackLoopOwnership.readForTrack(trackId)?.snapshot(trackId) ?? [];
     return {
         trackId,
         trackSnapshot,
-        ...(committedLoopSlots.length > 0 ? { committedLoopSlots: structuredClone(committedLoopSlots) } : {}),
+        ...captureCommittedLoopSlots(trackId),
         trackName: track.name,
         trackKind: track.kind,
         trackGain: track.gain,

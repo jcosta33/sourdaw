@@ -1,7 +1,7 @@
 import { getAllTracks } from '#/modules/Arrangement/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerExecutionResult } from '#/utils/handlerContract';
+import { type AppAction, type HandlerDescribeResult, type HandlerExecutionResult } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 import { isCommittedLoopSlot, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 
@@ -117,7 +117,7 @@ function completeTake({ slotId, token }: Extract<Payload, { kind: 'completeTake'
     });
 }
 
-function describeSlotEdit({ payload }: Action) {
+function describeSlotEdit({ payload }: Action): HandlerDescribeResult {
     switch (payload.kind) {
         case 'completeTake':
             return { label: 'Commit loop take' };
@@ -170,6 +170,7 @@ function describeSlotEdit({ payload }: Action) {
                 } satisfies Action,
             };
     }
+    throw new Error('Unknown loop slot edit.');
 }
 
 export const handleEditLoopStationSlot = createHandler<'editLoopStationSlot'>({

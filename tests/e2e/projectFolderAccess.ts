@@ -24,7 +24,10 @@ export async function grantProjectFolder(page: Page, folder: string): Promise<vo
                 if (!handle || handle.kind !== 'directory') {
                     throw new Error('Missing folder handle');
                 }
-                Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => handle });
+                Object.defineProperty(window, 'showDirectoryPicker', {
+                    configurable: true,
+                    value: () => Promise.resolve(handle),
+                });
                 target.dataset.status = 'captured';
             })().catch(() => {
                 target.dataset.status = 'failed';

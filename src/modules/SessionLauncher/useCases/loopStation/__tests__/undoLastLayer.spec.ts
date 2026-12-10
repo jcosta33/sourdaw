@@ -29,7 +29,7 @@ describe('undoLastLayer', () => {
         vi.clearAllMocks();
     });
 
-    it('drops last layer and clears slot when no layers remain', () => {
+    it('drops last layer and clears slot when no layers remain', async () => {
         loopStationStoreMock.value = {
             ...emptyLoopState(),
             slots: [
@@ -57,22 +57,22 @@ describe('undoLastLayer', () => {
             ],
         };
 
-        undoLastLayer('s1');
+        await undoLastLayer('s1');
 
         const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
         expect(next.slots[0]!.layers).toHaveLength(0);
         expect(next.slots[0]!.state).toBe('empty');
     });
 
-    it('does not update the store when no session is loaded', () => {
+    it('does not update the store when no session is loaded', async () => {
         loopStationStoreMock.value = null;
 
-        undoLastLayer('s1');
+        await undoLastLayer('s1');
 
         expect(loopStationStore.set).not.toHaveBeenCalled();
     });
 
-    it('leaves a slot with no layers untouched', () => {
+    it('leaves a slot with no layers untouched', async () => {
         loopStationStoreMock.value = {
             ...emptyLoopState(),
             slots: [
@@ -92,12 +92,12 @@ describe('undoLastLayer', () => {
             ],
         };
 
-        undoLastLayer('s1');
+        await undoLastLayer('s1');
 
         expect(loopStationStore.set).not.toHaveBeenCalled();
     });
 
-    it('drops only the top layer and keeps the current state when other layers remain', () => {
+    it('drops only the top layer and keeps the current state when other layers remain', async () => {
         loopStationStoreMock.value = {
             ...emptyLoopState(),
             slots: [
@@ -120,7 +120,7 @@ describe('undoLastLayer', () => {
             ],
         };
 
-        undoLastLayer('s1');
+        await undoLastLayer('s1');
 
         const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
         expect(next.slots[0]!.layers).toEqual([{ id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }]);

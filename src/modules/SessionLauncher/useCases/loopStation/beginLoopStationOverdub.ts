@@ -240,7 +240,7 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
     }
 
     const hold = openCachedAudioBufferHold();
-    let installed = false;
+    const publication = { holdTransferred: false };
     let replacement: ReturnType<typeof playback.prepareBufferReplacement> | undefined;
     try {
         hold.retain(layerId);
@@ -262,7 +262,7 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
                     reportFailure(error);
                     return;
                 }
-                installed = true;
+                publication.holdTransferred = true;
                 const previousHold = pass.owner.cacheHold;
                 pass.owner.cacheHold = hold;
                 pass.owner.bufferId = layerId;
@@ -272,11 +272,11 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
                 previousHold.release();
             },
         });
-        if (!installed && currentSlot(pass)) {
+        if (!publication.holdTransferred && currentSlot(pass)) {
             throw new Error('The prepared overdub did not commit.');
         }
     } finally {
-        if (!installed) {
+        if (!publication.holdTransferred) {
             runAllEffects([() => replacement?.cancel(), () => hold.release()]);
         }
     }
