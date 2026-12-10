@@ -513,6 +513,15 @@ describe('duplicateTrack', () => {
                 alternatives: [{ id: 'alt-source', name: 'Source alternative', clips: [sourceClip] }],
                 activeAlternativeId: 'alt-source',
                 clips: [sourceClip],
+                devices: [{ id: 'device-yeast', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            });
+            setDeviceStateCopiers({
+                yeast: () => {
+                    mocks.callOrder.push('copyDeviceState');
+                    return () => {
+                        mocks.callOrder.push('rollbackDeviceState');
+                    };
+                },
             });
             const arrangementSnapshot: TrackState = {
                 tracks: [source],
@@ -593,13 +602,22 @@ describe('duplicateTrack', () => {
 
             const expectedOrder = {
                 update: ['addTrack', 'updateTrack', 'rollbackArrangement'],
-                midi: ['addTrack', 'updateTrack', 'duplicateMidiClipData', 'rollbackArrangement'],
+                midi: [
+                    'addTrack',
+                    'updateTrack',
+                    'copyDeviceState',
+                    'duplicateMidiClipData',
+                    'rollbackDeviceState',
+                    'rollbackArrangement',
+                ],
                 automation: [
                     'addTrack',
                     'updateTrack',
+                    'copyDeviceState',
                     'duplicateMidiClipData',
                     'duplicateClipAutomationBatch',
                     'rollbackMidi',
+                    'rollbackDeviceState',
                     'rollbackArrangement',
                 ],
             }[failurePoint];

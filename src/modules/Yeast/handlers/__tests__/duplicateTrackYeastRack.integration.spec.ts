@@ -15,6 +15,7 @@ import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores
 import { executeAppAction, redo, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
 
 import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
+import { copyYeastRack } from '../../useCases/copyYeastRack';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -195,5 +196,20 @@ describe.each<PinMode>(['unpinned', 'pinned'])('duplicating a track that holds a
         expect(copyYeastDeviceId()).toBe(copyDeviceId);
         expect(readYeastRack(copyDeviceId).processors).toEqual(copiedProcessors);
         expect(storedProcessorTypes(document, copyDeviceId)).toEqual(['arpeggiator']);
+    });
+
+    it('empties the copied rack, in the view and in the document, when the copy is rolled back', () => {
+        const copyDeviceId = 'copy-yeast';
+
+        const rollback = copyYeastRack(SOURCE_DEVICE_ID, copyDeviceId);
+        flushAutomergeStorageWrites();
+        expect(storedProcessorTypes(document, copyDeviceId)).toEqual(['arpeggiator']);
+
+        rollback();
+        flushAutomergeStorageWrites();
+
+        expect(readYeastRack(copyDeviceId).processors).toEqual([]);
+        expect(storedProcessorTypes(document, copyDeviceId)).toEqual([]);
+        expect(readYeastRack(SOURCE_DEVICE_ID).processors.map((processor) => processor.id)).toEqual([ARP_ID]);
     });
 });

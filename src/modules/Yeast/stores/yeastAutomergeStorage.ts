@@ -4,6 +4,8 @@ import { type StorageAdapter } from '#/infra/store/storage/types';
 import { PROCESSOR_TYPES } from '../models/ProcessorCatalog';
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
+import { applyRackWriteIntents, type RackWriteIntent } from './yeastRackWriteIntents';
+
 // ── Wire format ───────────────────────────────────────────────────────────────
 //
 // The `yeast` slot is keyed by device instance: one rack per Yeast device, the
@@ -472,15 +474,6 @@ type YeastDecoderState = {
     readonly projectedDeviceId: string | null | undefined;
 };
 
-/**
- * What one `set` asked the commit to write, recorded when it was authored. An `active` write carries the
- * pending value for the device the view reflected at that moment; a `device` write carries its own rack
- * for a device that need not be the one the view reflects.
- */
-type RackWriteIntent =
-    | { readonly kind: 'active'; readonly deviceId: string | null }
-    | { readonly kind: 'device'; readonly deviceId: string; readonly processors: readonly YeastProcessorInfo[] };
-
 export type YeastAutomergeStorageInput = {
     /** The owning store's current view — read to carry session-only fields across a decode. */
     getLocalState: () => YeastState | null;
@@ -770,17 +763,9 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // A value with no recorded intent is a write nothing authored through `set` (no capture ran):
             // it keeps the previous behaviour of belonging to the device the view reflects.
             const intents = metadata ?? [{ kind: 'active', deviceId: authoringDeviceId() } as const];
-            // The pending value is the last visible state, so only the last `active` intent may write it.
-            const valueIntentIndex = intents.findLastIndex((intent) => intent.kind === 'active');
-            for (const [index, intent] of intents.entries()) {
-                if (intent.kind === 'device') {
-                    mutateRackSlot({ doc, key, deviceId: intent.deviceId, processors: intent.processors });
-                    continue;
-                }
-                if (index === valueIntentIndex && intent.deviceId !== null) {
-                    mutateRackSlot({ doc, key, deviceId: intent.deviceId, processors: value.processors });
-                }
-            }
+            applyRackWriteIntents(intents, value.processors, (deviceId, processors) => {
+                mutateRackSlot({ doc, key, deviceId, processors });
+            });
         },
         rebasePending: rebasePendingYeastState,
     });

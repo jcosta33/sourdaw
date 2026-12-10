@@ -23,4 +23,29 @@ describe('copyDeviceStates', () => {
         expect(rollbacks).toEqual([yeastRollback]);
         expect(yeastCopier).toHaveBeenCalledExactlyOnceWith('yeast-a', 'yeast-b');
     });
+
+    it('rolls back the copies already made and rethrows when a later copier throws', () => {
+        const firstRollback = vi.fn();
+        const failure = new Error('copy failed');
+        setDeviceStateCopiers({
+            yeast: () => firstRollback,
+            bacteria: () => {
+                throw failure;
+            },
+        });
+
+        expect(() =>
+            copyDeviceStates(
+                [
+                    { id: 'yeast-a', type: 'yeast' },
+                    { id: 'bacteria-a', type: 'bacteria' },
+                ],
+                [
+                    { id: 'yeast-b', type: 'yeast' },
+                    { id: 'bacteria-b', type: 'bacteria' },
+                ]
+            )
+        ).toThrow(failure);
+        expect(firstRollback).toHaveBeenCalledOnce();
+    });
 });
