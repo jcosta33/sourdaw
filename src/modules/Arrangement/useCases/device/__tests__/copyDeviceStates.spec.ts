@@ -48,4 +48,63 @@ describe('copyDeviceStates', () => {
         ).toThrow(failure);
         expect(firstRollback).toHaveBeenCalledOnce();
     });
+
+    it('rolls back the earlier copies in reverse order and propagates the copier error', () => {
+        const order: string[] = [];
+        const failure = new Error('copy failed');
+        setDeviceStateCopiers({
+            yeast: (sourceId) => () => order.push(`rollback ${sourceId}`),
+            bacteria: () => {
+                throw failure;
+            },
+        });
+
+        expect(() =>
+            copyDeviceStates(
+                [
+                    { id: 'yeast-a', type: 'yeast' },
+                    { id: 'yeast-c', type: 'yeast' },
+                    { id: 'bacteria-a', type: 'bacteria' },
+                ],
+                [
+                    { id: 'yeast-b', type: 'yeast' },
+                    { id: 'yeast-d', type: 'yeast' },
+                    { id: 'bacteria-b', type: 'bacteria' },
+                ]
+            )
+        ).toThrow(failure);
+        expect(order).toEqual(['rollback yeast-c', 'rollback yeast-a']);
+    });
+
+    it('keeps rolling back and propagates the copier error when a later copy rollback throws', () => {
+        const order: string[] = [];
+        const failure = new Error('copy failed');
+        setDeviceStateCopiers({
+            yeast: (sourceId) => () => {
+                order.push(`rollback ${sourceId}`);
+                if (sourceId === 'yeast-c') {
+                    throw new Error('rollback failed');
+                }
+            },
+            bacteria: () => {
+                throw failure;
+            },
+        });
+
+        expect(() =>
+            copyDeviceStates(
+                [
+                    { id: 'yeast-a', type: 'yeast' },
+                    { id: 'yeast-c', type: 'yeast' },
+                    { id: 'bacteria-a', type: 'bacteria' },
+                ],
+                [
+                    { id: 'yeast-b', type: 'yeast' },
+                    { id: 'yeast-d', type: 'yeast' },
+                    { id: 'bacteria-b', type: 'bacteria' },
+                ]
+            )
+        ).toThrow(failure);
+        expect(order).toEqual(['rollback yeast-c', 'rollback yeast-a']);
+    });
 });
