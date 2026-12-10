@@ -45,7 +45,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 const { panicLiveNotes } = await import('../panicLiveNotes');
 
 type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
-type PanicEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: Pick<AudioContext, 'currentTime'> };
+type PanicEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: { currentTime: number } };
 
 let engine: PanicEngine;
 

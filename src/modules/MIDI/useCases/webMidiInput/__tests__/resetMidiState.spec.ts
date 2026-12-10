@@ -20,7 +20,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 
 type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
-type ResetEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: Pick<AudioContext, 'currentTime'> };
+type ResetEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: { currentTime: number } };
 
 const getTrackStrip = vi.fn();
 let engine: ResetEngine;

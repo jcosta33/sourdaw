@@ -41,7 +41,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 
 const { sealHeldRecordedMidiNotes } = await import('../sealHeldRecordedMidiNotes');
 
-type SealEngine = { context: Pick<AudioContext, 'currentTime'> };
+type SealEngine = { context: { currentTime: number } };
 
 let engine: SealEngine;
 
