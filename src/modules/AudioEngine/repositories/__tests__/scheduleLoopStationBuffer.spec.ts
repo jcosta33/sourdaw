@@ -96,6 +96,67 @@ describe('Loop Station playback replacement', () => {
         expect(gate.disconnect).toHaveBeenCalledExactlyOnceWith();
     });
 
+    it('disposes a muted candidate whose incumbent has already been replaced', () => {
+        const base = source();
+        const candidate = source();
+        const successor = source();
+        const gate = { gain: { value: 1, setValueAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() };
+        audio.context.createGain.mockReturnValueOnce(audio.gain).mockReturnValueOnce(gate);
+        audio.context.createBufferSource
+            .mockReturnValueOnce(base)
+            .mockReturnValueOnce(candidate)
+            .mockReturnValueOnce(successor);
+        const loop = scheduleLoopStationBuffer({ trackId: 'track', buffer: pcm(), volume: 1 });
+        audio.context.currentTime = 0.115;
+        const replacement = loop.prepareBufferReplacement(pcm());
+        loop.replaceBuffer(pcm());
+
+        expect(() => replacement.commit()).toThrow('The scheduled replacement no longer owns this loop.');
+        expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.21);
+        expect(successor.start).toHaveBeenCalledExactlyOnceWith(0.21, 0);
+        expect(successor.stop).not.toHaveBeenCalled();
+        expect(gate.gain.setValueAtTime).not.toHaveBeenCalled();
+        expect(candidate.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(gate.disconnect).toHaveBeenCalledExactlyOnceWith();
+        loop.stop();
+        expect(successor.stop).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('keeps the incumbent and restores preview sound at the same wrap if unmuting the candidate is refused', () => {
+        const base = source();
+        const candidate = source();
+        const setValueAtTime = vi.fn(() => {
+            throw new Error('Candidate gain scheduling refused');
+        });
+        const gate = { gain: { value: 1, setValueAtTime }, connect: vi.fn(), disconnect: vi.fn() };
+        audio.context.createGain.mockReturnValueOnce(audio.gain).mockReturnValueOnce(gate);
+        audio.context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(candidate);
+        const loop = scheduleLoopStationBuffer({ trackId: 'track', buffer: pcm(), volume: 1 });
+        loop.openOverdubPreview({
+            snapshot: pcm(),
+            playbackDelay: 0,
+            feedback: 0.5,
+            fadeFrames: 0,
+            onFailure: vi.fn(),
+        });
+        audio.context.currentTime = 0.115;
+        const replacement = loop.prepareBufferReplacement(pcm());
+
+        expect(() => replacement.commit()).toThrow('Candidate gain scheduling refused');
+        replacement.cancel();
+        expect(setValueAtTime).toHaveBeenCalledExactlyOnceWith(1, 0.21);
+        expect(preview.silenceAt).toHaveBeenCalledExactlyOnceWith(210);
+        expect(preview.keepSoundingFrom).toHaveBeenCalledExactlyOnceWith(210);
+        expect(preview.dispose).not.toHaveBeenCalled();
+        expect(base.stop).not.toHaveBeenCalled();
+        expect(loop.isSounding()).toBe(true);
+        expect(candidate.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(candidate.disconnect).toHaveBeenCalledExactlyOnceWith();
+        expect(gate.disconnect).toHaveBeenCalledExactlyOnceWith();
+        loop.stop();
+        expect(preview.dispose).toHaveBeenCalledExactlyOnceWith();
+    });
+
     it('unmutes and retires the incumbent together at the next wrap after a late commit', () => {
         const base = source();
         const candidate = source();

@@ -849,6 +849,64 @@ describe('Loop Station first-pass Record', () => {
         expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
     });
 
+    it('releases the live hold when Undo Last Layer removes the committed first pass', async () => {
+        const { live } = playBase();
+        await undoLastLayer('slot-a');
+
+        expect(command.execute).toHaveBeenCalledExactlyOnceWith(
+            { type: 'editLoopStationSlot', payload: { kind: 'clear', slotId: 'slot-a', expectedBufferId: 'base' } },
+            expect.objectContaining({ skipUndo: true })
+        );
+        expect(committedLoopStationStore.value?.slots).toEqual([]);
+        expect(readSlot('slot-a')).toMatchObject({ state: 'empty', layers: [] });
+        expect(readSlot('slot-a')).not.toHaveProperty('audioBufferId');
+        expect(live.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('keeps the committed stereo mix stopped and replayable when the post-commit handoff fails', async () => {
+        const { live } = playBase();
+        const input = capture();
+        const cancel = vi.fn();
+        live.prepareBufferReplacement.mockReturnValueOnce({
+            commit: vi.fn(() => {
+                throw new Error('Could not activate the staged source');
+            }),
+            cancel,
+        });
+        injectDependencies(beginLoopStationOverdub, { startCapture: vi.fn(() => input.handle) });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+        toggleRecord('slot-a');
+        input.firstFrame.resolve(frame);
+        await input.handle.firstFrame;
+        toggleRecord('slot-a');
+        input.complete(createBuffer(2, 40, SAMPLE_RATE), frame);
+
+        await vi.waitFor(() => expect(cancel).toHaveBeenCalledExactlyOnceWith());
+        const committed = committedLoopStationStore.value?.slots[0];
+        if (!committed) {
+            throw new Error('The finished overdub was not committed');
+        }
+        expect(committed.audioBufferId).not.toBe('base');
+        expect(committed.layers).toHaveLength(2);
+        expect(readSlot('slot-a')).toMatchObject({ ...committed, state: 'stopped' });
+        expect(loopSlotAudio.has('slot-a')).toBe(false);
+        expect(live.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).toHaveBeenCalledExactlyOnceWith();
+        expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledExactlyOnceWith();
+        const mixed = audio.buffers.get(committed.audioBufferId);
+        expect(mixed).toMatchObject({ numberOfChannels: 2, length: 40, sampleRate: SAMPLE_RATE });
+        expect(audio.playLoopStationBuffer).toHaveBeenCalledTimes(1);
+
+        triggerSlot('slot-a');
+        expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({
+            trackId: committed.trackId,
+            volume: committed.volume,
+            buffer: mixed,
+        });
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: committed.audioBufferId });
+    });
+
     it('keeps the exact loop playing and its hold intact through input and scheduling failures', async () => {
         const { base, live } = playBase();
         const rejected = capture();
