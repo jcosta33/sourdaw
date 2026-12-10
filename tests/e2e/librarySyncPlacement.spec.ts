@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { env } from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 import { type Page } from '@playwright/test';
 
@@ -9,6 +11,7 @@ import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
 import { add_midi_track, launch_new_project, launch_new_project_via_ui, setupWorkspace } from './e2eUtils';
 
+const ROOT = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
 const FIXTURE_NAME = 'Four bar click loop';
 const SAMPLE_RATE = 48_000;
 const SOURCE_BEATS = 16;
@@ -21,7 +24,8 @@ const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
 
 type HydrationEntry = typeof import('./persistedHydrationEntry');
 type Track = NonNullable<HydrationEntry['arrangement']['trackStore']['value']>['tracks'][number];
-type AudioTap = { rate: number; frames: number[]; last: number | null; frontier: number };
+type Pulse = { frame: number; peak: number };
+type AudioTap = { rate: number; pulses: Pulse[]; last: number | null; frontier: number };
 
 function fourBarWav(quarterFrames = SAMPLE_RATE / 2, accented = false): Buffer {
     const dataBytes = SOURCE_BEATS * quarterFrames * 2;
@@ -40,11 +44,12 @@ function fourBarWav(quarterFrames = SAMPLE_RATE / 2, accented = false): Buffer {
     wav.writeUInt32LE(dataBytes, 40);
     for (let beat = 0; beat < SOURCE_BEATS; beat++) {
         if (accented) {
+            // Start each click after the clip-entry micro-fade.
             for (let offset = 0; offset < 128; offset++) {
                 const amplitude = (beat % 4 === 0 ? 21_000 : 12_000) * (1 - offset / 128);
                 wav.writeInt16LE(
                     Math.round(amplitude * Math.cos((offset * Math.PI) / 8)),
-                    44 + (beat * quarterFrames + offset) * 2
+                    44 + (beat * quarterFrames + 256 + offset) * 2
                 );
             }
         } else {
@@ -325,7 +330,7 @@ async function captureRestoredAudio(page: Page) {
                 const hits = [];
                 for (let i = 0; i < samples.length; i++) {
                     if (Math.abs(samples[i]) >= 0.01) {
-                        hits.push(currentFrame + i);
+                        hits.push({ frame: currentFrame + i, peak: Math.abs(samples[i]) });
                     }
                 }
                 if (hits.length || currentFrame % 4096 === 0) {
@@ -349,17 +354,20 @@ async function captureRestoredAudio(page: Page) {
         sink.connect(context.destination);
         const state: AudioTap = {
             rate: context.sampleRate,
-            frames: [],
+            pulses: [],
             last: null,
             frontier: 0,
         };
-        tap.port.onmessage = ({ data }: MessageEvent<{ hits: number[]; frame: number }>) => {
+        tap.port.onmessage = ({ data }: MessageEvent<{ hits: Pulse[]; frame: number }>) => {
             state.frontier = data.frame;
-            for (const frame of data.hits) {
-                if (state.last === null || frame - state.last > state.rate / 20) {
-                    state.frames.push(frame);
+            for (const hit of data.hits) {
+                if (state.last === null || hit.frame - state.last > state.rate / 20) {
+                    state.pulses.push(hit);
+                } else {
+                    const pulse = state.pulses[state.pulses.length - 1];
+                    pulse.peak = Math.max(pulse.peak, hit.peak);
                 }
-                state.last = frame;
+                state.last = hit.frame;
             }
         };
         Object.assign(window, { coldUndoTap: state });
@@ -423,7 +431,8 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
         .filter({ has: page.getByText('Save Project', { exact: true }) })
         .click();
     await expect(page.locator('[title="Unsaved changes"]')).toBeHidden({ timeout: 45_000 });
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    const response = await page.reload({ waitUntil: 'domcontentloaded' });
+    expect(decodeURIComponent(response?.headers()['x-sourdaw-root'] ?? '')).toBe(ROOT);
     await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 60_000 });
     const undo = page.getByTestId('transport-undo');
     const redo = page.getByTestId('transport-redo');
@@ -450,22 +459,50 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
     await captureRestoredAudio(page);
     await page.getByTestId('transport-play').click();
     await expect.poll(async () => (await readColdState(page)).position, { timeout: 25_000 }).toBeGreaterThanOrEqual(21);
-    const targetFrame = await page.evaluate(async (entry) => {
-        const { audio }: HydrationEntry = await import(entry);
+    const clock = await page.evaluate(async (entry) => {
+        const { audio, transport }: HydrationEntry = await import(entry);
         const { context } = audio.audioEngine;
-        return Math.floor(context.currentTime * context.sampleRate);
+        return {
+            frame: Math.floor(context.currentTime * context.sampleRate),
+            beat: transport.playheadPositionRef.current,
+        };
     }, HYDRATION_ENTRY);
     const readTap = () => page.evaluate(() => (window as unknown as { coldUndoTap: AudioTap }).coldUndoTap);
-    await expect.poll(async () => (await readTap()).frontier).toBeGreaterThanOrEqual(targetFrame);
+    await expect.poll(async () => (await readTap()).frontier).toBeGreaterThanOrEqual(clock.frame);
     const signal = await readTap();
-    expect(signal.frames).toHaveLength(16);
-    const cadence = signal.frames.slice(1).map((frame, index) => (frame - signal.frames[index]) / signal.rate);
+    expect(signal.pulses).toHaveLength(16);
+    const cadence = signal.pulses
+        .slice(1)
+        .map((pulse, index) => (pulse.frame - signal.pulses[index].frame) / signal.rate);
     for (const interval of cadence) {
         expect(interval).toBeGreaterThan(0.58);
         expect(interval).toBeLessThan(0.62);
     }
-    expect((signal.frames[15] - signal.frames[0]) / signal.rate).toBeGreaterThan(8.975);
-    expect((signal.frames[15] - signal.frames[0]) / signal.rate).toBeLessThan(9.025);
+    const span = (signal.pulses[15].frame - signal.pulses[0].frame) / signal.rate;
+    expect(span).toBeGreaterThan(8.975);
+    expect(span).toBeLessThan(9.025);
+    const ratios = signal.pulses.flatMap((pulse, index) =>
+        index % 4 === 0 ? signal.pulses.slice(index + 1, index + 4).map((regular) => pulse.peak / regular.peak) : []
+    );
+    // The source accents are 21000/12000; allow for interpolation and output processing.
+    for (const ratio of ratios) {
+        expect(ratio).toBeGreaterThan(1.4);
+        expect(ratio).toBeLessThan(2.1);
+    }
+    // The fixture has a flat 100 BPM map. The transport read may lag the audio clock by a UI frame.
+    const expectedFirst = clock.frame - (clock.beat - DROP_BEAT) * (60 / PROJECT_BPM) * signal.rate;
+    const expectedLast = clock.frame - (clock.beat - (DROP_BEAT + SOURCE_BEATS - 1)) * (60 / PROJECT_BPM) * signal.rate;
+    expect(Math.abs(signal.pulses[0].frame - expectedFirst) / signal.rate).toBeLessThan(0.3);
+    expect(Math.abs(signal.pulses[15].frame - expectedLast) / signal.rate).toBeLessThan(0.3);
+    console.log(
+        'Cold Undo browser PCM',
+        JSON.stringify({
+            ratios,
+            span,
+            firstOffsetSeconds: (signal.pulses[0].frame - expectedFirst) / signal.rate,
+            lastOffsetSeconds: (signal.pulses[15].frame - expectedLast) / signal.rate,
+        })
+    );
     await page.getByTestId('transport-play').click();
     await redo.click();
     await expect.poll(async () => (await readColdState(page)).raw.length).toBe(0);
