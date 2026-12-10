@@ -5300,6 +5300,60 @@ mod tests {
         assert_eq!(texts_of(&instance.parameters), vec![Some("40 %")]);
     }
 
+    #[test]
+    fn load_plugin_starts_no_text_read_once_the_text_budget_is_spent() {
+        let plugins = LoadFixtureRoot::create("load-plugin-text-budget");
+        let state = Arc::new(AppState::default());
+        let (engine, _command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(8).unwrap();
+        *state.engine.lock().expect("the engine slot is free") = Some(engine);
+        plugins.publish(&state, &[scanned("aaaa1111", "com.vendor.reverb", "clap")]);
+        let vendor_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&vendor_calls);
+
+        let instance = crate::block_on_test(load_plugin_with_backend(
+            PluginId("aaaa1111".to_string()),
+            PluginInstanceId("load-text-budget".to_string()),
+            &NoWindowHost,
+            &state,
+            plugins.scan_policy(),
+            unexpected_rescan,
+            move |_backend, _path, _descriptor_id, sample_rate, _mode| {
+                let mut wrapper = ClapWrapper::new_engine_owned_command_fixture(
+                    "Load Text Budget",
+                    Vec::new(),
+                    false,
+                );
+                wrapper.set_engine_owned_command_fixture_sample_rate(sample_rate);
+                wrapper.set_engine_owned_command_fixture_parameters(vec![
+                    parameter_with_text(7, 0.4, "40 %"),
+                    parameter_with_text(8, 0.6, "60 %"),
+                ]);
+                // Vendor call 0 is the enumeration; call 1 is the first text
+                // read, which outlasts the whole budget as measured from inside
+                // the read.
+                wrapper.observe_engine_owned_command_fixture_vendor_calls(Box::new(move || {
+                    let call = counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if call == 1 {
+                        let read_began = Instant::now();
+                        while read_began.elapsed() < PARAMETER_TEXT_BUDGET {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                    }
+                }));
+                Ok(HostedRuntime::from(wrapper))
+            },
+        ))
+        .expect("the fixture runtime must load");
+
+        assert_eq!(texts_of(&instance.parameters), vec![Some("40 %"), None]);
+        assert_eq!(
+            vendor_calls.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "the enumeration and one text read: no read starts once the budget is spent"
+        );
+    }
+
     /// A bypass toggle addressed to an instance the engine never took must say
     /// so. Resolving it to a default id would silence, or un-silence, whichever
     /// plugin happens to hold that id.
