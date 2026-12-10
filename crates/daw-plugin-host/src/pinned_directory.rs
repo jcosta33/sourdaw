@@ -60,8 +60,6 @@ pub struct PinnedEntry {
     pub name: OsString,
     /// The entry's kind, or why it could not be read.
     pub kind: io::Result<EntryKind>,
-    #[cfg(windows)]
-    file_id: [u8; 16],
 }
 
 /// A directory held open for the walk.
@@ -273,10 +271,10 @@ mod platform {
 #[cfg(windows)]
 mod platform {
     use super::{EntryKind, PinRefusal, PinnedDirectory, PinnedEntry};
-    use std::ffi::OsString;
+    use std::ffi::{c_void, OsStr, OsString};
     use std::fs::{File, OpenOptions};
     use std::io;
-    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
     use std::path::Path;
@@ -295,17 +293,25 @@ mod platform {
     /// and mount points. Other reparse points (cloud placeholders,
     /// deduplicated files) are the file itself.
     const NAME_SURROGATE_BIT: u32 = 0x2000_0000;
-    const FILE_ID_EXTD_DIRECTORY_INFO: i32 = 19;
-    const FILE_ID_EXTD_DIRECTORY_RESTART_INFO: i32 = 20;
-    const EXTENDED_FILE_ID_TYPE: i32 = 2;
+    const FILE_FULL_DIRECTORY_INFO: i32 = 14;
+    const FILE_FULL_DIRECTORY_RESTART_INFO: i32 = 15;
     const VOLUME_NAME_DOS: u32 = 0;
     const ERROR_NO_MORE_FILES: i32 = 18;
     const LISTING_BUFFER_WORDS: usize = 8 * 1024;
+    // `NtCreateFile` arguments for opening an existing directory, relative
+    // to its parent's handle, without following it if it is a link.
+    const OBJ_CASE_INSENSITIVE: u32 = 0x40;
+    const FILE_OPEN: u32 = 0x1;
+    const FILE_DIRECTORY_FILE: u32 = 0x1;
+    const FILE_SYNCHRONOUS_IO_NONALERT: u32 = 0x20;
+    const FILE_OPEN_FOR_BACKUP_INTENT: u32 = 0x4000;
+    const FILE_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 
-    /// `FILE_ID_EXTD_DIR_INFO`, one record of a by-handle directory listing.
+    /// `FILE_FULL_DIR_INFO`, one record of a by-handle directory listing.
+    /// For a reparse point, `ea_size` holds its reparse tag.
     #[repr(C)]
     #[derive(Clone, Copy)]
-    struct FileIdExtdDirInfo {
+    struct FileFullDirInfo {
         next_entry_offset: u32,
         file_index: u32,
         creation_time: i64,
@@ -317,29 +323,40 @@ mod platform {
         file_attributes: u32,
         file_name_length: u32,
         ea_size: u32,
-        reparse_point_tag: u32,
-        file_id: [u8; 16],
         file_name: [u16; 1],
     }
 
-    /// `FILE_ID_DESCRIPTOR` with its union read as the 128-bit extended ID;
-    /// the union's widest member is that ID, so the layout is the same.
     #[repr(C)]
-    struct FileIdDescriptor {
-        size: u32,
-        kind: i32,
-        extended_file_id: [u8; 16],
+    struct UnicodeString {
+        length: u16,
+        maximum_length: u16,
+        buffer: *const u16,
     }
 
-    // The three calls the standard library does not expose. Declared here
-    // rather than through the `windows` bindings, which this crate does not
-    // depend on.
+    #[repr(C)]
+    struct ObjectAttributes {
+        length: u32,
+        root_directory: RawHandle,
+        object_name: *const UnicodeString,
+        attributes: u32,
+        security_descriptor: *const c_void,
+        security_quality_of_service: *const c_void,
+    }
+
+    #[repr(C)]
+    struct IoStatusBlock {
+        status: usize,
+        information: usize,
+    }
+
+    // The calls the standard library does not expose. Declared here rather
+    // than through the `windows` bindings, which this crate does not depend on.
     #[link(name = "kernel32")]
     extern "system" {
         fn GetFileInformationByHandleEx(
             file: RawHandle,
             information_class: i32,
-            information: *mut std::ffi::c_void,
+            information: *mut c_void,
             buffer_size: u32,
         ) -> i32;
         fn GetFinalPathNameByHandleW(
@@ -348,14 +365,26 @@ mod platform {
             path_length: u32,
             flags: u32,
         ) -> u32;
-        fn OpenFileById(
-            volume_hint: RawHandle,
-            file_id: *const FileIdDescriptor,
+    }
+
+    // Win32 has no open relative to a directory handle; the native call does,
+    // on every filesystem, as `openat` does on unix.
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn NtCreateFile(
+            file: *mut RawHandle,
             desired_access: u32,
-            share_mode: u32,
-            security_attributes: *const std::ffi::c_void,
-            flags_and_attributes: u32,
-        ) -> RawHandle;
+            object_attributes: *const ObjectAttributes,
+            io_status: *mut IoStatusBlock,
+            allocation_size: *const i64,
+            file_attributes: u32,
+            share_access: u32,
+            create_disposition: u32,
+            create_options: u32,
+            ea_buffer: *const c_void,
+            ea_length: u32,
+        ) -> i32;
+        fn RtlNtStatusToDosError(status: i32) -> u32;
     }
 
     impl PinnedDirectory {
@@ -390,7 +419,7 @@ mod platform {
             let buffer_bytes = u32::try_from(std::mem::size_of_val(buffer.as_slice()))
                 .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
             let mut entries = Vec::new();
-            let mut class = FILE_ID_EXTD_DIRECTORY_RESTART_INFO;
+            let mut class = FILE_FULL_DIRECTORY_RESTART_INFO;
             loop {
                 // SAFETY: the handle is open for listing and the buffer is
                 // writable for `buffer_bytes`, 8-byte aligned as records are.
@@ -410,41 +439,72 @@ mod platform {
                     return Err(error);
                 }
                 read_records(&buffer, &mut entries)?;
-                class = FILE_ID_EXTD_DIRECTORY_INFO;
+                class = FILE_FULL_DIRECTORY_INFO;
             }
         }
 
-        /// Open a listed entry by its file ID on this volume, so no name is
-        /// resolved; a link is refused rather than followed.
+        /// Open a listed entry relative to this directory's handle, so no
+        /// path above it is resolved again; a link is refused, not followed.
         pub fn open_child(&self, entry: &PinnedEntry) -> Result<Self, PinRefusal> {
-            let descriptor = FileIdDescriptor {
-                size: std::mem::size_of::<FileIdDescriptor>() as u32,
-                kind: EXTENDED_FILE_ID_TYPE,
-                extended_file_id: entry.file_id,
-            };
-            // SAFETY: the hint handle is open on the volume the ID belongs to
-            // and the descriptor is fully initialized.
-            let handle = unsafe {
-                OpenFileById(
-                    self.handle.as_raw_handle(),
-                    &descriptor,
-                    DIRECTORY_ACCESS,
-                    FILE_SHARE_ALL,
-                    std::ptr::null(),
-                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-                )
-            };
-            if handle.is_null() || handle as isize == -1 {
-                return Err(PinRefusal::Io(io::Error::last_os_error()));
-            }
-            // SAFETY: the handle was just opened and nothing else owns it.
-            let file = File::from(unsafe { OwnedHandle::from_raw_handle(handle) });
+            let file = open_relative(&self.handle, &entry.name).map_err(PinRefusal::Io)?;
             check_is_plain_directory(&file)?;
             Ok(Self {
                 path: self.path.join(&entry.name),
                 handle: OwnedHandle::from(file),
             })
         }
+    }
+
+    fn open_relative(parent: &OwnedHandle, name: &OsStr) -> io::Result<File> {
+        let name: Vec<u16> = name.encode_wide().collect();
+        let name_bytes = u16::try_from(name.len() * 2)
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let object_name = UnicodeString {
+            length: name_bytes,
+            maximum_length: name_bytes,
+            buffer: name.as_ptr(),
+        };
+        let attributes = ObjectAttributes {
+            length: std::mem::size_of::<ObjectAttributes>() as u32,
+            root_directory: parent.as_raw_handle(),
+            object_name: &object_name,
+            attributes: OBJ_CASE_INSENSITIVE,
+            security_descriptor: std::ptr::null(),
+            security_quality_of_service: std::ptr::null(),
+        };
+        let mut io_status = IoStatusBlock {
+            status: 0,
+            information: 0,
+        };
+        let mut handle: RawHandle = std::ptr::null_mut();
+        // SAFETY: every pointer is to a live local for the call's duration,
+        // the root handle is open, and the name holds no terminator because
+        // `UnicodeString` carries its length.
+        let status = unsafe {
+            NtCreateFile(
+                &mut handle,
+                DIRECTORY_ACCESS,
+                &attributes,
+                &mut io_status,
+                std::ptr::null(),
+                0,
+                FILE_SHARE_ALL,
+                FILE_OPEN,
+                FILE_DIRECTORY_FILE
+                    | FILE_SYNCHRONOUS_IO_NONALERT
+                    | FILE_OPEN_FOR_BACKUP_INTENT
+                    | FILE_OPEN_REPARSE_POINT,
+                std::ptr::null(),
+                0,
+            )
+        };
+        if status < 0 {
+            // SAFETY: a pure status-code translation.
+            let code = unsafe { RtlNtStatusToDosError(status) };
+            return Err(io::Error::from_raw_os_error(code as i32));
+        }
+        // SAFETY: the call succeeded, so `handle` is open and owned here.
+        Ok(File::from(unsafe { OwnedHandle::from_raw_handle(handle) }))
     }
 
     fn check_is_plain_directory(file: &File) -> Result<(), PinRefusal> {
@@ -491,15 +551,15 @@ mod platform {
         let bytes = unsafe {
             std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), std::mem::size_of_val(buffer))
         };
-        let name_offset = std::mem::offset_of!(FileIdExtdDirInfo, file_name);
+        let name_offset = std::mem::offset_of!(FileFullDirInfo, file_name);
         let mut offset = 0usize;
         loop {
             let header = bytes
-                .get(offset..offset + std::mem::size_of::<FileIdExtdDirInfo>())
+                .get(offset..offset + std::mem::size_of::<FileFullDirInfo>())
                 .ok_or_else(malformed_listing)?;
             // SAFETY: `header` holds exactly one record's bytes, and the read
             // assumes no alignment.
-            let record = unsafe { header.as_ptr().cast::<FileIdExtdDirInfo>().read_unaligned() };
+            let record = unsafe { header.as_ptr().cast::<FileFullDirInfo>().read_unaligned() };
             let name_start = offset + name_offset;
             let name_units: Vec<u16> = bytes
                 .get(name_start..name_start + record.file_name_length as usize)
@@ -514,7 +574,6 @@ mod platform {
                 entries.push(PinnedEntry {
                     name,
                     kind: Ok(record_kind(&record)),
-                    file_id: record.file_id,
                 });
             }
             if record.next_entry_offset == 0 {
@@ -524,9 +583,9 @@ mod platform {
         }
     }
 
-    fn record_kind(record: &FileIdExtdDirInfo) -> EntryKind {
+    fn record_kind(record: &FileFullDirInfo) -> EntryKind {
         if record.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            && record.reparse_point_tag & NAME_SURROGATE_BIT != 0
+            && record.ea_size & NAME_SURROGATE_BIT != 0
         {
             return EntryKind::Link;
         }
