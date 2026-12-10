@@ -139,6 +139,37 @@ const TRAILING_CLAUSE_ROWS = RANGE_COMMAND_REQUESTS.flatMap(([name, request, arg
     TRAILING_CLAUSES.map(([connector, clause]) => [name, connector, `${request}${clause}`, args, action] as const)
 );
 
+/** Words in the command's own clause that state no time: courtesy, a request form, a time adverb, an adverb. */
+const TIMELESS_WORDINGS: readonly (readonly [string, (request: string) => string])[] = [
+    ['"please" before it', (request) => `Please ${request}`],
+    ['"please" after it', (request) => `${request} please`],
+    ['"please and thanks" after it', (request) => `${request} please and thanks`],
+    ['"could you" before it', (request) => `Could you ${request}`],
+    ['"now" after it', (request) => `${request} now`],
+    ['"for me" after it', (request) => `${request} for me`],
+    ['"right" between the verb and the bar', (request) => request.replace(' at bar 9', ' right at bar 9')],
+];
+
+const TIMELESS_WORDING_ROWS = RANGE_COMMAND_REQUESTS.flatMap(([name, request, args, action]) =>
+    TIMELESS_WORDINGS.map(([wording, word]) => [name, wording, word(request), args, action] as const)
+);
+
+/** Words in the command's own clause that state a time or a figure, each with the refusal the guard gives it. */
+const TIME_STATING_WORDINGS: readonly (readonly [string, (request: string) => string, string])[] = [
+    ['"twice"', (request) => `${request} twice`, 'The request states "twice", a figure or number word'],
+    ['"once"', (request) => `${request} once`, 'The request states "once", a figure or number word'],
+    [
+        '"at bar 12"',
+        (request) => `${request} at bar 12`,
+        'The request states "bar 9" and "bar 12" for range, which takes exactly one',
+    ],
+    ['"for 2 seconds"', (request) => `${request} for 2 seconds`, 'The request states "2 seconds"'],
+];
+
+const TIME_STATING_ROWS = RANGE_COMMAND_REQUESTS.flatMap(([name, request, args]) =>
+    TIME_STATING_WORDINGS.map(([wording, word, reason]) => [name, wording, word(request), args, reason] as const)
+);
+
 const TWO_METER_CHANGES_PROMPT =
     'add a time signature change to 2/4 at bar 5 and add a time signature change to 3/4 at bar 9';
 
@@ -311,6 +342,22 @@ describe('a range read from its own command clause', () => {
                 reason: 'The request states "bar 9" and "bar 12" for range, which takes exactly one',
             },
         ]);
+    });
+});
+
+describe('a range read apart from words that state no time', () => {
+    it.each(TIMELESS_WORDING_ROWS)('grounds %s with %s, "%s"', (name, _wording, prompt, args, action) => {
+        const result = ground(name, args, prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([action]);
+    });
+
+    it.each(TIME_STATING_ROWS)('still refuses %s with %s, "%s"', (name, _wording, prompt, args, reason) => {
+        const result = ground(name, args, prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name, reason: expect.stringContaining(reason) }]);
     });
 });
 

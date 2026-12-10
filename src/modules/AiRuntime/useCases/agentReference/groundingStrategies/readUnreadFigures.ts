@@ -22,7 +22,7 @@ export const UNREAD_FIGURE_SHAPES = [
     {
         shape: 'number-word',
         pattern:
-            /zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen/u,
+            /zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|once|twice|thrice/u,
     },
     { shape: 'fraction-word', pattern: /halves|half|quarters?|thirds|eighths|sixteenths?|triplets?/u },
 ] as const;

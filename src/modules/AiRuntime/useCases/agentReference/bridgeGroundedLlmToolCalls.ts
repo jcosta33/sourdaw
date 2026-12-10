@@ -177,6 +177,7 @@ import { readClauseLengthExpectation } from './groundingStrategies/readClauseLen
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
+import { readStatedTimelineEditRange } from './groundingStrategies/readStatedTimelineEditRange';
 import { readTimelineEditStatement } from './groundingStrategies/readTimelineEditStatement';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
@@ -4162,11 +4163,12 @@ function getRangeStatementText(
 }
 
 /**
- * The request text an action's range call is read against. A timeline edit reads its own command clause as the
- * whole-request time-phrase guard attributes it, so the range check and the guard read one token stream; every
- * other range call reads up to the next clause of its own (`getRangeStatementText`).
+ * The one range the request states for an action's range call. A timeline edit reads only the range in its own
+ * command clause as the whole-request time-phrase guard attributes it, since that guard alone decides whether the
+ * clause's other words may stand; every other range call reads up to the next clause of its own
+ * (`getRangeStatementText`) through the closed action-clause reading (`readStatedRangeBeats`).
  */
-function getRangeStatementForAction({
+function readStatedRangeForAction({
     actionName,
     scopeStart,
     prompt,
@@ -4178,11 +4180,13 @@ function getRangeStatementForAction({
     prompt: string;
     catalog: GroundingCatalog;
     context: ProjectContext;
-}): string {
+}): ReturnType<typeof readStatedRangeBeats> {
     if (timelineEditActionNames.some((name) => name === actionName)) {
-        return readTimelineEditStatement(scopeStart, prompt, catalog, context);
+        return readStatedTimelineEditRange(readTimelineEditStatement(scopeStart, prompt, catalog, context), context);
     }
-    return getRangeStatementText(scopeStart, prompt, catalog, context);
+    const entry = catalog.find((candidate) => candidate.actionType === actionName);
+    const actionPhrases = [...(entry?.intentPhrases ?? []), ...(entry?.levelIntentPhrases ?? [])];
+    return readStatedRangeBeats(getRangeStatementText(scopeStart, prompt, catalog, context), context, actionPhrases);
 }
 
 /**
@@ -4205,10 +4209,7 @@ function groundStatedRange(
     if (asserted?.kind === 'ambiguous-section') {
         return null;
     }
-    const entry = catalog.find((candidate) => candidate.actionType === actionName);
-    const actionPhrases = [...(entry?.intentPhrases ?? []), ...(entry?.levelIntentPhrases ?? [])];
-    const statement = getRangeStatementForAction({ actionName, scopeStart, prompt, catalog, context });
-    const stated = readStatedRangeBeats(statement, context, actionPhrases);
+    const stated = readStatedRangeForAction({ actionName, scopeStart, prompt, catalog, context });
     if (stated !== null && 'refusal' in stated) {
         return stated.refusal;
     }
