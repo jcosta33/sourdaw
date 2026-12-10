@@ -43,9 +43,10 @@ export const subscribeToHostedSinkMoves = inject(midiMessageHandlerDependencies)
             if (webMidiSubscriptionState.disposeHostedSinkSubscription) {
                 return;
             }
-            const release = () => releaseMovedHostedSinkHolds(deps);
-            const disposeTrackSubscription = trackStore.subscribe(release);
-            const disposeCarriedChainSubscription = nativeCarriedChainStore.subscribe(release);
+            const disposeTrackSubscription = trackStore.subscribe(() => releaseMovedHostedSinkHolds(deps));
+            const disposeCarriedChainSubscription = nativeCarriedChainStore.subscribe(() =>
+                releaseMovedHostedSinkHolds(deps)
+            );
             webMidiSubscriptionState.disposeHostedSinkSubscription = () => {
                 disposeTrackSubscription();
                 disposeCarriedChainSubscription();

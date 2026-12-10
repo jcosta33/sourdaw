@@ -5,6 +5,7 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 
+mod live_hold_sequences;
 mod overflow;
 
 /// What one channel event reached the instrument as: its timeline frame, its
