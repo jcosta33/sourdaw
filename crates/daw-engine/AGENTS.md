@@ -90,8 +90,9 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   device: the player's lift, and Reset All Controllers (which lifts the channel's pedals on the
   instrument) or All Notes Off (which leaves a pedal down but ends the player's claim for the
   transport's edges) on the channel, clear the note, and the renderer sends a lift when a target
-  switch, a sink move, an input reset or an unplug, or a teardown stops input reaching the device,
-  so a mark is never stranded. Apart from that claim, the engine follows each pedal the
+  switch, a sink move, a native stop (the parked session takes no live input until the next
+  Play), an input reset or an unplug, or a teardown stops input reaching the device, so a mark is
+  never stranded. Apart from that claim, the engine follows each pedal the
   instrument has down through every pedal event it receives, in order, live or stored: a press
   holds it, and only a lift or Reset All Controllers the instrument receives (the player's,
   stored playback's, an owed one or an edge's) lets it go, so All Notes Off ends the claim but not

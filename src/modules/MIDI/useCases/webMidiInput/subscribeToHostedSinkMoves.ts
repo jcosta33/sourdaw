@@ -35,7 +35,9 @@ function releaseMovedHostedSinkHolds(deps: LiveChannelForwardDependencies): void
  * session carries, and that record changes after the track store does: a chain
  * edit is applied to the engine and recorded only once the engine has realized
  * it. So both are followed, and the old instrument is released when the change
- * that moves the notes away from it lands, never while they still go to it.
+ * that moves the notes away from it lands, never while they still go to it. A
+ * native stop forgets that record, because the parked session takes no live
+ * input, notes included, until the next Play: the instrument is released then.
  */
 export const subscribeToHostedSinkMoves = inject(midiMessageHandlerDependencies)(
     (deps) =>

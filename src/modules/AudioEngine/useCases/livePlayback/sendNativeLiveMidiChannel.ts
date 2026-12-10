@@ -6,8 +6,11 @@
  * for the same reasons: queued on the session's own chain so it lands behind
  * the batch that built the strip carrying it, and whether a session is armed
  * decided on that queue. The message reaches the instrument at the head of the
- * next block the engine renders, playing or stopped, and merges with the stored
- * messages the transport plays ({@link AudioGraphSendMidiChannelCommand}).
+ * next block the engine renders and merges with the stored messages the
+ * transport plays ({@link AudioGraphSendMidiChannelCommand}). The input sends
+ * one only to a device the session carries, and a parked session carries none:
+ * its stop forgot the record, so what a parked engine is handed here are the
+ * lifts and recentres the input sends when that stop took its sink away.
  *
  * Answers whether a session backend took the message; every caller fires and
  * forgets, and the answer exists so a spec can observe a refused send.
