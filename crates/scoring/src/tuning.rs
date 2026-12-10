@@ -42,7 +42,7 @@ impl TuningSystem {
 
     /// Given a detected frequency, return (midi_note, note_name_index, octave, cents_deviation).
     pub fn map_frequency(&self, freq: f32) -> (i32, usize, i32, f32) {
-        if freq <= 0.0 {
+        if !freq.is_finite() || freq <= 0.0 {
             return (A4_MIDI_NOTE as i32, 9, 4, 0.0); // default A4
         }
 
@@ -117,6 +117,9 @@ impl TuningSystem {
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
         match name {
             "a4_hz" | "reference" => self.a4_hz = value.clamp(400.0, 490.0),
             "transpose" => self.transpose_semitones = (value as i32).clamp(-12, 12),
@@ -288,5 +291,61 @@ mod tests {
         let tuning = TuningSystem::new();
         assert_eq!(tuning.map_frequency(0.0), (69, 9, 4, 0.0));
         assert_eq!(tuning.map_frequency(-1.0), (69, 9, 4, 0.0));
+    }
+
+    #[test]
+    fn non_finite_frequency_falls_back_to_a4() {
+        let tuning = TuningSystem::new();
+        for poison in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let (midi, note_index, octave, cents) = tuning.map_frequency(poison);
+            assert_eq!(
+                (midi, note_index, octave),
+                (69, 9, 4),
+                "non-finite frequency {poison:?} did not fall back to A4"
+            );
+            assert_eq!(
+                cents, 0.0,
+                "non-finite frequency {poison:?} returned non-zero cents {cents}"
+            );
+        }
+    }
+
+    #[test]
+    fn non_finite_set_param_preserves_prior_values() {
+        let mut tuning = TuningSystem::new();
+        tuning.set_param("a4_hz", 432.0);
+        tuning.set_param("transpose", 2.0);
+        tuning.set_param("capo", 3.0);
+        let baseline = tuning.map_frequency(440.0);
+
+        for poison in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            tuning.set_param("a4_hz", poison);
+            tuning.set_param("reference", poison);
+            tuning.set_param("transpose", poison);
+            tuning.set_param("capo", poison);
+
+            assert_eq!(
+                tuning.a4_hz, 432.0,
+                "a4_hz changed after non-finite {poison:?}"
+            );
+            assert_eq!(
+                tuning.transpose_semitones, 2,
+                "transpose changed after non-finite {poison:?}"
+            );
+            assert_eq!(
+                tuning.capo_semitones, 3,
+                "capo changed after non-finite {poison:?}"
+            );
+
+            let after = tuning.map_frequency(440.0);
+            assert!(
+                after.3.is_finite(),
+                "cents became non-finite after {poison:?}"
+            );
+            assert_eq!(
+                after, baseline,
+                "map_frequency(440.0) drifted after non-finite param {poison:?}"
+            );
+        }
     }
 }

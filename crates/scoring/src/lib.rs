@@ -21,6 +21,7 @@ pub mod tone;
 pub mod tuning;
 pub mod yin;
 
+use daw_dsp::primitives::{flush_denormal, sanitize_block};
 use mpm::MpmDetector;
 use poly::PolyStringTracker;
 use preprocess::{normalize, Bandpass, DcBlocker, RmsTracker};
@@ -29,24 +30,6 @@ use tuning::TuningSystem;
 use tuning::{A4_MIDI_NOTE, SEMITONES_PER_OCTAVE};
 use wasm_bindgen::prelude::*;
 use yin::YinDetector;
-
-/// Replace every non-finite sample (NaN, +Inf, -Inf) in `block` with silence,
-/// returning the count scrubbed (DSP-8). The tuner passes audio through, so a
-/// non-finite sample would otherwise reach the WebAudio output buffer and can
-/// silence the whole downstream graph; the block is scrubbed at the boundary
-/// before the pointer is returned to the AudioWorklet. RT-safe: no allocation,
-/// one branch per sample.
-#[inline]
-fn sanitize_block(block: &mut [f32]) -> usize {
-    let mut scrubbed = 0;
-    for sample in block.iter_mut() {
-        if !sample.is_finite() {
-            *sample = 0.0;
-            scrubbed += 1;
-        }
-    }
-    scrubbed
-}
 
 /// Install `console_error_panic_hook` once at wasm module init so a Rust panic
 /// surfaces a readable message on the JS console instead of an opaque
@@ -340,7 +323,7 @@ impl ScoringEngine {
     /// reset, no allocation.
     #[inline]
     fn release(&mut self) {
-        self.confidence *= 0.9;
+        self.confidence = flush_denormal(self.confidence * 0.9);
         if self.confidence < 0.05 {
             if self.active {
                 self.stabilizer.reset();
@@ -353,8 +336,16 @@ impl ScoringEngine {
 
     /// Process a block of audio. Passes through (or mutes) the audio while analyzing pitch.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        for i in 0..left.len() {
-            let input = (left[i] + right[i]) * 0.5;
+        let len = left.len().min(right.len());
+        for i in 0..len {
+            let sample_l = if left[i].is_finite() { left[i] } else { 0.0 };
+            let sample_r = if right[i].is_finite() { right[i] } else { 0.0 };
+            let raw_sum = (sample_l + sample_r) * 0.5;
+            let input = if raw_sum.is_finite() {
+                raw_sum
+            } else {
+                sample_l * 0.5 + sample_r * 0.5
+            };
 
             // Preprocess
             let dc_removed = self.dc_blocker.process(input);
@@ -391,7 +382,7 @@ impl ScoringEngine {
                     (yin_freq, yin_conf) // YIN even at low confidence
                 };
 
-                if freq > 0.0 && conf > 0.3 {
+                if freq.is_finite() && conf.is_finite() && freq > 0.0 && conf > 0.3 {
                     self.stabilizer.push(freq, conf);
                     self.vibrato.update(freq, conf);
 
@@ -427,7 +418,7 @@ impl ScoringEngine {
                     // history through the whole string-to-string move.
                     self.release();
                 }
-            } else if should_analyze && rms <= GATE_THRESHOLD {
+            } else if should_analyze {
                 // Below noise gate — fade out
                 self.release();
             }
@@ -440,8 +431,10 @@ impl ScoringEngine {
                 left[i] = tone_out;
                 right[i] = tone_out;
             } else {
-                left[i] += tone_out;
-                right[i] += tone_out;
+                let out_l = sample_l + tone_out;
+                let out_r = sample_r + tone_out;
+                left[i] = if out_l.is_finite() { out_l } else { 0.0 };
+                right[i] = if out_r.is_finite() { out_r } else { 0.0 };
             }
         }
     }
@@ -469,6 +462,14 @@ impl ScoringInstance {
     }
 
     fn process_outputs(&mut self, size: usize) -> *const f32 {
+        // Bounded-input recovery: scrub non-finite input samples before they
+        // reach `ScoringEngine::process` so filter state never latches, while
+        // still counting them in `nan_flush_count` (the tuner passes audio
+        // through, so a poisoned input sample would otherwise reach the output
+        // boundary). Output scrub stays as defense in depth. RT-safe: no
+        // allocation, one branch per sample.
+        self.nan_flush_count += sanitize_block(&mut self.out_left[..size]) as u64;
+        self.nan_flush_count += sanitize_block(&mut self.out_right[..size]) as u64;
         self.engine
             .process(&mut self.out_left[..size], &mut self.out_right[..size]);
         self.nan_flush_count += sanitize_block(&mut self.out_left[..size]) as u64;
@@ -504,9 +505,9 @@ impl ScoringInstance {
         self.out_left.as_mut_ptr()
     }
 
-    /// Number of non-finite output samples scrubbed to silence since
-    /// construction (DSP-8). Non-zero means a poisoned block was caught at the
-    /// wasm output boundary and surfaced for health telemetry.
+    /// Number of non-finite samples scrubbed to silence at the wasm boundary
+    /// since construction (DSP-8). Non-zero means a poisoned block was caught
+    /// and surfaced for health telemetry.
     pub fn get_nan_flush_count(&self) -> f64 {
         self.nan_flush_count as f64
     }
@@ -700,6 +701,140 @@ mod tests {
             "poly E2 string never reported active (freq={:.2}, conf={:.2})",
             engine.poly.results[0].freq, engine.poly.results[0].confidence
         );
+    }
+
+    #[test]
+    fn polyphonic_engine_recovers_after_non_finite_input() {
+        for poison in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut engine = ScoringEngine::new(44100.0);
+            engine.set_param("instrument", 0.0); // guitar standard (E2, A2, D3, G3, B3, E4)
+            engine.set_param("poly", 1.0);
+
+            // Warm up on E2 (82.41 Hz, string 0).
+            run_engine(&mut engine, 82.41, 44100.0, 2.5);
+            assert!(
+                engine.poly.results[0].active,
+                "poly warmup failed to activate E2 string"
+            );
+
+            // Inject a single non-finite sample.
+            let mut left = [0.25_f32; 128];
+            let mut right = [0.25_f32; 128];
+            left[31] = poison;
+            right[31] = poison;
+            engine.process(&mut left, &mut right);
+
+            assert!(
+                left.iter().chain(right.iter()).all(|s| s.is_finite()),
+                "poly ScoringEngine::process emitted non-finite output for poison={poison:?}"
+            );
+
+            // Switch to A2 (110.0 Hz, string 1) so stale E2 warmup state cannot pass.
+            run_engine(&mut engine, 110.0, 44100.0, 3.0);
+
+            let a2 = &engine.poly.results[1];
+            assert!(
+                a2.active,
+                "poly A2 string died after poison={poison:?} (freq={:.2}, conf={:.2})",
+                a2.freq, a2.confidence
+            );
+            assert!(
+                a2.freq.is_finite() && a2.cents.is_finite() && a2.confidence.is_finite(),
+                "poly A2 telemetry non-finite after poison={poison:?}"
+            );
+            assert!(
+                a2.cents.abs() < 30.0,
+                "poly A2 cents {:.1} out of tolerance after poison={poison:?}",
+                a2.cents
+            );
+            assert!(
+                engine.active && engine.midi_note == 45,
+                "chromatic path failed to recover A2 alongside poly after poison={poison:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn continuously_poisoned_channel_still_tracks_healthy_channel() {
+        const SR: f32 = 44100.0;
+        let blocks = (SR * 1.5) as usize / 128;
+
+        for poison in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for poison_left in [true, false] {
+                let mut engine = ScoringEngine::new(SR);
+                let mut n = 0usize;
+                for _ in 0..blocks {
+                    let mut left = [0.0_f32; 128];
+                    let mut right = [0.0_f32; 128];
+                    for i in 0..128 {
+                        let sine = (TAU * 440.0 * n as f32 / SR).sin() * 0.8;
+                        if poison_left {
+                            left[i] = poison;
+                            right[i] = sine;
+                        } else {
+                            left[i] = sine;
+                            right[i] = poison;
+                        }
+                        n += 1;
+                    }
+                    engine.process(&mut left, &mut right);
+                    assert!(
+                        left.iter().chain(right.iter()).all(|s| s.is_finite()),
+                        "non-finite passthrough output for continuous poison={poison:?} \
+                         (poison_left={poison_left})"
+                    );
+                }
+
+                assert!(
+                    engine.active,
+                    "engine failed to lock healthy channel when other channel carried {poison:?} \
+                     (poison_left={poison_left})"
+                );
+                assert_eq!(engine.midi_note, 69);
+                assert!(engine.cents.is_finite() && engine.cents.abs() < 30.0);
+            }
+        }
+    }
+
+    #[test]
+    fn stereo_sum_overflow_falls_back_to_finite_half_sum() {
+        let mut engine = ScoringEngine::new(44100.0);
+        let mut left = [2e38_f32];
+        let mut right = [2e38_f32];
+        engine.process(&mut left, &mut right);
+
+        assert!(left[0].is_finite() && right[0].is_finite());
+        let window_len = engine.analysis_window.len();
+        engine
+            .analysis_buf
+            .extract(&mut engine.analysis_window, window_len);
+        let pushed = engine.analysis_window[window_len - 1];
+        assert!(
+            pushed.is_finite() && pushed > 0.0,
+            "overflowing stereo sum collapsed to {pushed} instead of using finite half-sum"
+        );
+    }
+
+    #[test]
+    fn release_flushes_subnormal_confidence_to_zero() {
+        for bits in [1_u32, 0x0000_1000_u32] {
+            let mut engine = ScoringEngine::new(44100.0);
+            engine.confidence = f32::from_bits(bits);
+            engine.release();
+            assert_eq!(
+                engine.confidence, 0.0,
+                "ScoringEngine::release failed to flush subnormal confidence (bits={bits:#x})"
+            );
+        }
+    }
+
+    #[test]
+    fn process_handles_mismatched_channel_lengths_without_panicking() {
+        let mut engine = ScoringEngine::new(44100.0);
+        let mut left = [0.25_f32; 16];
+        let mut right = [0.25_f32; 8];
+        engine.process(&mut left, &mut right);
+        assert!(left.iter().chain(right.iter()).all(|s| s.is_finite()));
     }
 
     /// Regression (PR #513 review): with a fixed 4096-sample window the
@@ -1361,6 +1496,45 @@ mod no_alloc_tests {
             for _ in 0..64 {
                 for i in 0..128 {
                     let s = (TAU * 41.20 * n as f32 / 96000.0).sin() * 0.8;
+                    left[i] = s;
+                    right[i] = s;
+                    n += 1;
+                }
+                engine.process(&mut left, &mut right);
+            }
+        });
+    }
+
+    #[test]
+    fn non_finite_input_recovery_does_not_allocate() {
+        let mut engine = ScoringEngine::new(48000.0);
+        engine.set_param("instrument", 0.0);
+        engine.set_param("poly", 1.0);
+
+        let mut left = [0.0_f32; 128];
+        let mut right = [0.0_f32; 128];
+        let mut n = 0usize;
+        for _ in 0..400 {
+            for i in 0..128 {
+                let s = (TAU * 110.0 * n as f32 / 48000.0).sin() * 0.8;
+                left[i] = s;
+                right[i] = s;
+                n += 1;
+            }
+            engine.process(&mut left, &mut right);
+        }
+
+        assert_no_alloc(|| {
+            left.fill(0.5);
+            right.fill(0.5);
+            left[0] = f32::NAN;
+            right[1] = f32::INFINITY;
+            left[2] = f32::NEG_INFINITY;
+            engine.process(&mut left, &mut right);
+
+            for _ in 0..16 {
+                for i in 0..128 {
+                    let s = (TAU * 110.0 * n as f32 / 48000.0).sin() * 0.8;
                     left[i] = s;
                     right[i] = s;
                     n += 1;
