@@ -1710,56 +1710,54 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     /// short gate visit per parameter.
     ///
     /// Text is a plugin callback of unbounded latency, so it is read outside
-    /// the enumeration that produced `parameters`: the gate is released between
-    /// parameters, and a caller waiting on it gets in rather than waiting out
-    /// the whole list. The gate is a polled try-lock, so a holder that released
-    /// and retook it at once would never be seen free by a waiter: between two
-    /// parameters this stands aside until every waiter has taken the gate, not
-    /// for a span of time a loaded host can overrun.
+    /// the enumeration that produced `parameters`, and the pass is the lowest
+    /// priority reader of the gate. It never takes the gate while a caller is
+    /// registered as waiting for it: the gate is a polled try-lock, so a holder
+    /// that released and retook it at once would never be seen free by that
+    /// waiter. A busy gate is waited for, but only until the one deadline of
+    /// `budget` from the call, computed once and monotonic.
     ///
-    /// The whole pass is bounded by a monotonic deadline of `budget` from the
-    /// call, computed once. A parameter past it, one reached only after the
-    /// stand-aside ran to the deadline with a waiter still queued, or one whose
-    /// visit finds the gate busy or refused, keeps `display_text` as it was (`None` after an
-    /// enumeration), which readers show as the plain number.
+    /// A parameter the deadline cuts off keeps `display_text` as it was (`None`
+    /// after an enumeration), which readers show as the plain number. Any other
+    /// refusal ends the pass, since the instance will not answer.
     pub fn fill_parameter_text(&self, parameters: &mut [PluginParameter], budget: Duration) {
         let deadline = Instant::now() + budget;
         for parameter in parameters.iter_mut() {
-            if Instant::now() >= deadline {
-                return;
-            }
-            self.stand_aside_for_waiters(deadline);
-            // Measured after the stand-aside, which can run to the deadline: a
-            // read started then would run past the budget.
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            let Some(text) = self.read_text_before(deadline, parameter.id, parameter.value) else {
                 return;
             };
+            parameter.display_text = text;
+        }
+    }
+
+    /// One parameter's text, read once no caller is queued for the gate and the
+    /// gate is free. `None` ends the pass: the deadline passed, or the instance
+    /// refused for a reason waiting will not cure.
+    fn read_text_before(&self, deadline: Instant, id: u32, value: f64) -> Option<Option<String>> {
+        loop {
+            let remaining = deadline.checked_duration_since(Instant::now())?;
             if self.control_gate_waiters.load(Ordering::Acquire) > 0 {
-                return;
+                Self::pause_between_gate_polls();
+                continue;
             }
-            let (id, value) = (parameter.id, parameter.value);
-            let text = self.try_with_control(remaining, |plugin| {
+            let read = self.try_with_control(remaining, |plugin| {
                 Ok::<_, std::convert::Infallible>(plugin.parameter_value_text(id, value))
             });
-            if let Ok(text) = text {
-                parameter.display_text = text;
+            match read {
+                Ok(text) => return Some(text),
+                Err(PluginControlError::Refused(PluginControlRefusal::GateBusy { .. })) => {
+                    Self::pause_between_gate_polls();
+                }
+                Err(_) => return None,
             }
         }
     }
 
-    /// Hold off taking the gate again while a caller is registered as waiting
-    /// for it, until that caller has taken it or `deadline` passes. The
-    /// caller's registration ends when it takes the gate, so this is an
-    /// ordering the waiter wins however long a poll or a sleep overruns.
-    fn stand_aside_for_waiters(&self, deadline: Instant) {
-        // One hand-off for the whole wait: this is reached from async command
-        // bodies and can last the pass's entire budget.
-        without_stalling_async_worker(|| {
-            while self.control_gate_waiters.load(Ordering::Acquire) > 0 && Instant::now() < deadline
-            {
-                thread::sleep(CONTROL_GATE_POLL);
-            }
-        });
+    /// One poll interval of a text pass's wait, handed off the async worker
+    /// because the pass is reached from async command bodies. Not wrapped around
+    /// the whole loop: `try_with_control` hands off by itself and must not nest.
+    fn pause_between_gate_polls() {
+        without_stalling_async_worker(|| thread::sleep(CONTROL_GATE_POLL));
     }
 
     /// Whether any host-side parameter write is still queued for the audio
@@ -3823,11 +3821,11 @@ mod tests {
     }
 
     /// A text pass is reached from async command bodies, and while a waiter is
-    /// queued it stands aside for up to its whole budget. That wait must release
+    /// queued, or the gate is busy, it waits up to its whole budget. That wait must release
     /// its worker like every other blocking wait on the control path, or
     /// unrelated commands queued on the worker stall behind it.
     #[test]
-    fn a_text_pass_standing_aside_does_not_park_unrelated_work_on_the_runtime() {
+    fn a_text_pass_waiting_for_the_gate_does_not_park_unrelated_work_on_the_runtime() {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .build()
@@ -3888,7 +3886,7 @@ mod tests {
 
             assert!(
                 unrelated_ran,
-                "unrelated runtime work never ran while a text pass stood aside: the pass parked the runtime's only worker"
+                "unrelated runtime work never ran while a text pass waited for the gate: the pass parked the runtime's only worker"
             );
             assert!(
                 !pass_finished_first,
@@ -4052,14 +4050,27 @@ mod tests {
         let read_started = Mutex::new(read_started);
         let first_read_may_finish = Mutex::new(first_read_may_finish);
         let counting = Arc::clone(&reads);
+        let reads_with_a_waiter = Arc::new(AtomicUsize::new(0));
+        let observing = Arc::clone(&reads_with_a_waiter);
+        let plugin_under_read = Arc::new(std::sync::OnceLock::<
+            std::sync::Weak<SharedHostedPlugin<ClapWrapper>>,
+        >::new());
+        let reading = Arc::clone(&plugin_under_read);
         // The first read does not return until the writer is queued on the
         // gate, so the order below is made by the test, not by a clock.
         let (shared, mut parameters) = instance_with_observed_text(PARAMETERS as u32, move || {
+            let owner = reading.get().and_then(std::sync::Weak::upgrade);
+            if owner.is_some_and(|owner| owner.control_gate_waiters.load(Ordering::Acquire) > 0) {
+                observing.fetch_add(1, Ordering::SeqCst);
+            }
             if counting.fetch_add(1, Ordering::SeqCst) == 0 {
                 let _ = read_started.lock().expect("sender lock").send(());
                 let _ = first_read_may_finish.lock().expect("receiver lock").recv();
             }
         });
+        plugin_under_read
+            .set(Arc::downgrade(&shared))
+            .expect("the plugin is registered once");
         let filling = Arc::clone(&shared);
         let fill = thread::spawn(move || {
             filling.fill_parameter_text(&mut parameters, Duration::from_secs(30));
@@ -4072,10 +4083,17 @@ mod tests {
         let writing = Arc::clone(&shared);
         let counted = Arc::clone(&reads);
         let (wrote, written) = std::sync::mpsc::channel();
+        let (writer_has_gate, writer_took_gate) = std::sync::mpsc::channel::<()>();
+        let (let_writer_finish, writer_may_finish) = std::sync::mpsc::channel::<()>();
         thread::spawn(move || {
             let reads_when_it_got_the_gate = writing
                 .with_control(Duration::from_secs(2), |_| {
-                    Ok::<_, std::convert::Infallible>(counted.load(Ordering::SeqCst))
+                    let reads = counted.load(Ordering::SeqCst);
+                    // The writer keeps the gate, so the pass finds it busy
+                    // right after the writer's registration ends.
+                    let _ = writer_has_gate.send(());
+                    let _ = writer_may_finish.recv();
+                    Ok::<_, std::convert::Infallible>(reads)
                 })
                 .map_err(PluginControlError::into_refusal);
             let _ = wrote.send(reads_when_it_got_the_gate);
@@ -4089,6 +4107,13 @@ mod tests {
             thread::sleep(Duration::from_millis(1));
         }
         let _ = let_first_read_finish.send(());
+        writer_took_gate
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the writer never took the gate");
+        // Time for the pass to meet the busy gate; a slower pass only makes
+        // this check weaker, never wrong.
+        thread::sleep(Duration::from_millis(100));
+        let _ = let_writer_finish.send(());
 
         let reads_when_it_got_the_gate = written
             .recv_timeout(Duration::from_secs(5))
@@ -4101,9 +4126,20 @@ mod tests {
             "the writer got the gate after {reads_when_it_got_the_gate} of {PARAMETERS} reads: it waited out the pass"
         );
         assert_eq!(
-            parameters.first().and_then(|p| p.display_text.as_deref()),
-            Some("text 0"),
-            "the read that was under way when the writer queued still lands"
+            reads_with_a_waiter.load(Ordering::SeqCst),
+            0,
+            "a text read started while a writer was registered as waiting"
+        );
+        let texts: Vec<Option<String>> = parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        assert_eq!(
+            texts,
+            (0..PARAMETERS)
+                .map(|id| Some(format!("text {id}")))
+                .collect::<Vec<_>>(),
+            "the pass resumes after the writer and every parameter carries its text"
         );
     }
 
@@ -4168,7 +4204,7 @@ mod tests {
         // The watchdog only stops a hang; the observation is the text below.
         let parameters = pass_answered
             .recv_timeout(Duration::from_secs(10))
-            .expect("the text pass stood aside for a waiter that had already left");
+            .expect("the text pass kept waiting on a waiter that had already left");
         assert!(
             parameters
                 .iter()
@@ -4223,8 +4259,16 @@ mod tests {
         shared.control_gate_waiters.fetch_add(1, Ordering::AcqRel);
 
         let started = Instant::now();
-        shared.fill_parameter_text(&mut parameters, budget);
+        let filling = Arc::clone(&shared);
+        let fill = answer_within(Duration::from_secs(5), move || {
+            filling.fill_parameter_text(&mut parameters, budget);
+            parameters
+        });
+        // Also what lets a pass that ignored its deadline end.
         shared.control_gate_waiters.fetch_sub(1, Ordering::AcqRel);
+        let Some((parameters, _)) = fill else {
+            panic!("a text pass behind a waiter that never took the gate outlived its deadline");
+        };
 
         let reads_at_or_after_the_deadline = read_starts
             .lock()
@@ -4234,16 +4278,16 @@ mod tests {
             .count();
         assert_eq!(
             reads_at_or_after_the_deadline, 0,
-            "a read started once the stand-aside had spent the whole budget"
+            "a read started once the pass had spent the whole budget waiting on a waiter"
         );
         assert!(
             parameters.iter().all(|p| p.display_text.is_none()),
-            "no parameter carries text when the budget was spent standing aside"
+            "no parameter carries text when the budget was spent waiting on a waiter"
         );
     }
 
     #[test]
-    fn a_text_pass_does_not_wait_for_a_busy_gate() {
+    fn a_text_pass_waits_for_a_busy_gate_no_longer_than_its_budget() {
         let reads = Arc::new(AtomicUsize::new(0));
         let counting = Arc::clone(&reads);
         let (shared, mut parameters) = instance_with_observed_text(5, move || {
@@ -4255,7 +4299,7 @@ mod tests {
         // returned while the holder had not been released.
         let filling = Arc::clone(&shared);
         let fill = answer_within(Duration::from_secs(5), move || {
-            filling.fill_parameter_text(&mut parameters, Duration::from_secs(30));
+            filling.fill_parameter_text(&mut parameters, Duration::from_millis(100));
             parameters
         });
         let holder_released_before_pass_returned = holder.is_finished();
@@ -4270,7 +4314,7 @@ mod tests {
         };
         assert!(
             !holder_released_before_pass_returned,
-            "the pass returned only after the holder let go of the gate"
+            "the pass outlasted its budget and returned only after the holder let go of the gate"
         );
         assert_eq!(
             reads.load(Ordering::SeqCst),
