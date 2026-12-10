@@ -82,25 +82,36 @@ function applyMonoBassSteepSwitch(steepGain: GainNode, legacyGain: GainNode, ste
     state.toLevel = target;
 }
 
+/** The mono-bass crossover frequency on each of the three side filters. */
+function applyMonoBassFrequency(dn: OfflineDeviceNode, frequency: number): void {
+    const nn = dn.namedNodes;
+    const filters = [
+        nn?.monoBassFilter ?? dn.nodes[9],
+        nn?.monoBassFilterSecondStage ?? dn.nodes[12],
+        nn?.monoBassLegacyFilter ?? dn.nodes[13],
+    ] as BiquadFilterNode[];
+    for (const filter of filters) {
+        filter.frequency.value = frequency;
+    }
+}
+
+/** The Steep Mono Bass switch, written to the two path gains it crossfades. */
+function applyMonoBassSwitch(dn: OfflineDeviceNode, steep: number): void {
+    const nn = dn.namedNodes;
+    const steepGain = (nn?.monoBassSteepGain ?? dn.nodes[14]) as GainNode;
+    const legacyGain = (nn?.monoBassLegacyGain ?? dn.nodes[15]) as GainNode;
+    applyMonoBassSteepSwitch(steepGain, legacyGain, steep !== 0);
+}
+
 /** The mono-bass crossover: its frequency on every filter, and the steep switch when the write carries it. */
 function applyMonoBassParams(dn: OfflineDeviceNode, params: Record<string, number>): void {
-    const nn = dn.namedNodes;
     const frequency = params['width-mono-bass'];
     if (frequency !== undefined) {
-        const filters = [
-            nn?.monoBassFilter ?? dn.nodes[9],
-            nn?.monoBassFilterSecondStage ?? dn.nodes[12],
-            nn?.monoBassLegacyFilter ?? dn.nodes[13],
-        ] as BiquadFilterNode[];
-        for (const filter of filters) {
-            filter.frequency.value = frequency;
-        }
+        applyMonoBassFrequency(dn, frequency);
     }
     const steep = params['width-mono-bass-steep'];
     if (steep !== undefined) {
-        const steepGain = (nn?.monoBassSteepGain ?? dn.nodes[14]) as GainNode;
-        const legacyGain = (nn?.monoBassLegacyGain ?? dn.nodes[15]) as GainNode;
-        applyMonoBassSteepSwitch(steepGain, legacyGain, steep !== 0);
+        applyMonoBassSwitch(dn, steep);
     }
 }
 

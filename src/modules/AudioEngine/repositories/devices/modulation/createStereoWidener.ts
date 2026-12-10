@@ -10,31 +10,16 @@ const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
 /** Web Audio's default filter Q, in the decibels a highpass reads it in: the legacy filter's resonance. */
 const LEGACY_MONO_BASS_Q_DB = 1;
 
-export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
-    const input = ctx.createGain();
-    configureDualMonoPannerInput(input);
-    const output = ctx.createGain();
-    const splitter = ctx.createChannelSplitter(2);
-    const merger = ctx.createChannelMerger(2);
+type MonoBassPaths = {
+    monoBassFilter: BiquadFilterNode;
+    monoBassFilterSecondStage: BiquadFilterNode;
+    monoBassLegacyFilter: BiquadFilterNode;
+    monoBassSteepGain: GainNode;
+    monoBassLegacyGain: GainNode;
+};
 
-    // Mid = (L + R) * 0.5
-    // Side = (L - R) * 0.5
-
-    const midSum = ctx.createGain();
-    midSum.gain.value = 0.5; // (L+R) * 0.5
-
-    const sideSum = ctx.createGain();
-    sideSum.gain.value = 0.5; // Will be L - R * 0.5
-
-    const rightInvert = ctx.createGain();
-    rightInvert.gain.value = -1; // -R
-
-    const midGain = ctx.createGain();
-    midGain.gain.value = 1;
-
-    const sideGain = ctx.createGain();
-    sideGain.gain.value = 1;
-
+/** The side signal's two mono-bass paths: the steep Linkwitz-Riley pair and the legacy filter, each behind its gain. */
+function createMonoBassPaths(ctx: BaseAudioContext): MonoBassPaths {
     const monoBassFilter = ctx.createBiquadFilter();
     monoBassFilter.type = 'highpass'; // Highpass the Side signal to remove bass from stereo field
     monoBassFilter.frequency.value = 200;
@@ -61,6 +46,51 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
     const monoBassLegacyGain = ctx.createGain();
     monoBassLegacyGain.gain.value = 0;
 
+    return { monoBassFilter, monoBassFilterSecondStage, monoBassLegacyFilter, monoBassSteepGain, monoBassLegacyGain };
+}
+
+/** Wire the side signal through both mono-bass paths and into the width gain. */
+function connectMonoBassPaths(sideSum: GainNode, sideGain: GainNode, paths: MonoBassPaths): void {
+    const { monoBassFilter, monoBassFilterSecondStage, monoBassLegacyFilter, monoBassSteepGain, monoBassLegacyGain } =
+        paths;
+    sideSum.connect(monoBassFilter);
+    monoBassFilter.connect(monoBassFilterSecondStage);
+    monoBassFilterSecondStage.connect(monoBassSteepGain);
+    monoBassSteepGain.connect(sideGain);
+    sideSum.connect(monoBassLegacyFilter);
+    monoBassLegacyFilter.connect(monoBassLegacyGain);
+    monoBassLegacyGain.connect(sideGain);
+}
+
+export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
+    const input = ctx.createGain();
+    configureDualMonoPannerInput(input);
+    const output = ctx.createGain();
+    const splitter = ctx.createChannelSplitter(2);
+    const merger = ctx.createChannelMerger(2);
+
+    // Mid = (L + R) * 0.5
+    // Side = (L - R) * 0.5
+
+    const midSum = ctx.createGain();
+    midSum.gain.value = 0.5; // (L+R) * 0.5
+
+    const sideSum = ctx.createGain();
+    sideSum.gain.value = 0.5; // Will be L - R * 0.5
+
+    const rightInvert = ctx.createGain();
+    rightInvert.gain.value = -1; // -R
+
+    const midGain = ctx.createGain();
+    midGain.gain.value = 1;
+
+    const sideGain = ctx.createGain();
+    sideGain.gain.value = 1;
+
+    const monoBassPaths = createMonoBassPaths(ctx);
+    const { monoBassFilter, monoBassFilterSecondStage, monoBassLegacyFilter, monoBassSteepGain, monoBassLegacyGain } =
+        monoBassPaths;
+
     const sideInvert = ctx.createGain();
     sideInvert.gain.value = -1; // -S for Right channel reconstruction
 
@@ -84,13 +114,7 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
     midSum.connect(midGain);
 
     // Side goes through highpass to keep bass mono, then width, then level
-    sideSum.connect(monoBassFilter);
-    monoBassFilter.connect(monoBassFilterSecondStage);
-    monoBassFilterSecondStage.connect(monoBassSteepGain);
-    monoBassSteepGain.connect(sideGain);
-    sideSum.connect(monoBassLegacyFilter);
-    monoBassLegacyFilter.connect(monoBassLegacyGain);
-    monoBassLegacyGain.connect(sideGain);
+    connectMonoBassPaths(sideSum, sideGain, monoBassPaths);
     sideGain.connect(sideLevel);
 
     // Decode Matrix: L = M + S, R = M - S
