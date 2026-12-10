@@ -106,7 +106,7 @@ fn schedule_midi_refuses_a_channel_message_midi_has_no_room_for() {
 fn send_midi_channel_batch(
     track_id: &str,
     device_id: &str,
-    channel: u8,
+    channel: i16,
     message: Value,
 ) -> GraphBatchPayload {
     midi_batch(json!([{
@@ -168,6 +168,11 @@ fn send_midi_channel_refuses_a_number_midi_has_no_room_for_by_name() {
             json!({ "kind": "control-change", "controller": 1, "value": 64 }),
             16,
             "channel 16 has no address in the note store",
+        ),
+        (
+            json!({ "kind": "control-change", "controller": 1, "value": 64 }),
+            -1,
+            "channel -1 has no address in the note store",
         ),
         (
             json!({ "kind": "control-change", "controller": 128, "value": 0 }),

@@ -719,7 +719,9 @@ pub enum GraphCommandPayload {
     SendMidiChannel {
         track_id: String,
         device_id: String,
-        channel: u8,
+        // Wide enough that a channel outside 0..=15 decodes and is refused by
+        // name, as `send-midi-control` refuses one.
+        channel: i16,
         message: MidiChannelMessagePayload,
     },
     /// Apply one live controller message now at a device that sinks notes.
@@ -2984,7 +2986,7 @@ fn map_midi_channel_message(
     payload: &MidiChannelEventPayload,
     sample_rate: f32,
 ) -> Result<TimedMidiNote, GraphRefusal> {
-    let event = build_channel_event(payload.channel, payload.message, "schedule-midi")?;
+    let event = build_channel_event(i16::from(payload.channel), payload.message, "schedule-midi")?;
     Ok(TimedMidiNote {
         at_frame: seconds_to_frames(payload.time, sample_rate, "schedule-midi time")?,
         event,
@@ -2994,11 +2996,10 @@ fn map_midi_channel_message(
 /// The event one wire channel message is, with no frame of its own: stamped at
 /// the head of the block that renders it.
 fn build_channel_event(
-    channel: u8,
+    channel: i16,
     message: MidiChannelMessagePayload,
     command: &'static str,
 ) -> Result<MidiNoteEvent, GraphRefusal> {
-    let channel = i16::from(channel);
     check_channel_address(channel, command)?;
     let message = match message {
         MidiChannelMessagePayload::ControlChange { controller, value } => {
