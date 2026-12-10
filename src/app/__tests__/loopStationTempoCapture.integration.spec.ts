@@ -2,13 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
-import {
-    setNotificationEventBus,
-    type NotifyPayload,
-    type ConfirmPayload,
-    type PromptPayload,
-} from '#/utils/Notification/notificationEventBus';
-
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, takeLaneStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
@@ -40,6 +33,12 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { loopStationStore, type LoopStationState } from '#/modules/SessionLauncher/stores';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import {
+    setNotificationEventBus,
+    type NotifyPayload,
+    type ConfirmPayload,
+    type PromptPayload,
+} from '#/utils/Notification/notificationEventBus';
 
 import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
 
