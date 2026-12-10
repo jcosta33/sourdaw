@@ -20,6 +20,8 @@ import { attachInput } from '../helpers';
 
 const { webMidiRuntime } = await import('../../state');
 
+const onInputReset = vi.fn<() => void>();
+
 describe('webMidi/lifecycle/helpers', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -42,7 +44,7 @@ describe('webMidi/lifecycle/helpers', () => {
             } as unknown as MIDIInput;
             const onMidiMessageMock = vi.fn();
 
-            attachInput({ input, onMidiMessage: onMidiMessageMock });
+            attachInput({ input, onMidiMessage: onMidiMessageMock, onInputReset });
 
             expect(setActiveInputMock).toHaveBeenCalledWith(input);
             expect(input.addEventListener).toHaveBeenCalledWith('midimessage', onMidiMessageMock);
@@ -62,11 +64,11 @@ describe('webMidi/lifecycle/helpers', () => {
             const nextCallback = vi.fn();
 
             getActiveInputMock.mockReturnValue(null);
-            attachInput({ input: previous, onMidiMessage: firstCallback });
+            attachInput({ input: previous, onMidiMessage: firstCallback, onInputReset });
             getActiveInputMock.mockReturnValue(previous);
             setMemberExpression(1, { pressure: 80 });
 
-            attachInput({ input: next, onMidiMessage: nextCallback });
+            attachInput({ input: next, onMidiMessage: nextCallback, onInputReset });
 
             expect(previous.removeEventListener).toHaveBeenCalledWith('midimessage', firstCallback);
             expect(setActiveInputMock).toHaveBeenCalledWith(next);
@@ -80,9 +82,19 @@ describe('webMidi/lifecycle/helpers', () => {
             getActiveInputMock.mockReturnValue(previous);
             holdSustainPedal();
 
-            attachInput({ input: next, onMidiMessage: vi.fn() });
+            attachInput({ input: next, onMidiMessage: vi.fn(), onInputReset });
 
             expect(heldPedalState.get(0)?.get(64)).toBeUndefined();
+        });
+
+        it("answers an input change with the use case's reset answer", () => {
+            const previous = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MIDIInput;
+            const next = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MIDIInput;
+            getActiveInputMock.mockReturnValue(previous);
+
+            attachInput({ input: next, onMidiMessage: vi.fn(), onInputReset });
+
+            expect(onInputReset).toHaveBeenCalledOnce();
         });
 
         it('keeps a held pedal when the same input is attached again', () => {
@@ -90,9 +102,10 @@ describe('webMidi/lifecycle/helpers', () => {
             getActiveInputMock.mockReturnValue(input);
             holdSustainPedal();
 
-            attachInput({ input, onMidiMessage: vi.fn() });
+            attachInput({ input, onMidiMessage: vi.fn(), onInputReset });
 
             expect(heldPedalState.get(0)?.get(64)).toBe(127);
+            expect(onInputReset).not.toHaveBeenCalled();
         });
 
         it('should not remove listener when re-attaching the same input', () => {
@@ -104,7 +117,7 @@ describe('webMidi/lifecycle/helpers', () => {
             getActiveInputMock.mockReturnValue(input);
             setMemberExpression(1, { pressure: 80 });
 
-            attachInput({ input, onMidiMessage: onMidiMessageMock });
+            attachInput({ input, onMidiMessage: onMidiMessageMock, onInputReset });
 
             expect(input.removeEventListener).not.toHaveBeenCalled();
             expect(setActiveInputMock).toHaveBeenCalledWith(input);
@@ -119,9 +132,18 @@ describe('webMidi/lifecycle/helpers', () => {
         webMidiRuntime.midiMessageListener = vi.fn();
         holdSustainPedal();
 
-        detachActiveInput();
+        detachActiveInput(onInputReset);
 
         expect(heldPedalState.get(0)?.get(64)).toBeUndefined();
+        expect(onInputReset).toHaveBeenCalledOnce();
+    });
+
+    it('resets nothing when no input is attached', () => {
+        getActiveInputMock.mockReturnValue(null);
+
+        detachActiveInput(onInputReset);
+
+        expect(onInputReset).not.toHaveBeenCalled();
     });
 
     it('drops the old member values when the input disconnects', () => {
@@ -130,7 +152,7 @@ describe('webMidi/lifecycle/helpers', () => {
         webMidiRuntime.midiMessageListener = vi.fn();
         setMemberExpression(1, { pressure: 80 });
 
-        detachActiveInput();
+        detachActiveInput(onInputReset);
 
         expect(memberExpressionState.get(1)).toBeUndefined();
         expect(setActiveInputMock).toHaveBeenCalledWith(null);

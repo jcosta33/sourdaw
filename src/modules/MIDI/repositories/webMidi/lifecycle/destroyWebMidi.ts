@@ -29,9 +29,10 @@ import type { GetWebMidiTrackStrip, ReleaseNativeLiveNote } from '../engineStrip
 export function destroyWebMidi(input: {
     getTrackStrip: GetWebMidiTrackStrip;
     releaseNativeNote: ReleaseNativeLiveNote;
+    onInputReset: () => void;
 }): void {
     webMidiRuntime.initGeneration += 1;
-    detachActiveInput();
+    detachActiveInput(input.onInputReset);
 
     if (getNativeMode()) {
         const unlisten = getNativeEventUnlisten();
@@ -47,7 +48,7 @@ export function destroyWebMidi(input: {
     // Toaster pads and raw oscillators only, so a Fermenter / Grand Boule /
     // Levain voice held at teardown kept sounding.
     releaseAllActiveNotes(input);
-    resetInputDeviceControllerState();
+    resetInputDeviceControllerState(input.onInputReset);
 
     const access = getMidiAccess();
     if (access) {

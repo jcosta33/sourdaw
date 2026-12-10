@@ -29,6 +29,8 @@ import { ingestChannelControlChange } from '../../ingestChannelControlChange';
 import { memberExpressionState, setMemberExpression } from '../../memberExpressionState';
 import { selectMidiInputNative } from '../selectMidiInputNative';
 
+const onInputReset = vi.fn<() => void>();
+
 describe('selectMidiInputNative', () => {
     const newUnlisten = vi.fn();
 
@@ -46,7 +48,7 @@ describe('selectMidiInputNative', () => {
         getNativeEventUnlistenMock.mockReturnValue(previousUnlisten);
         setMemberExpression(1, { pressure: 80 });
 
-        await selectMidiInputNative({ portIndex: 2, onMidiMessage: onMidiMessageMock });
+        await selectMidiInputNative({ portIndex: 2, onMidiMessage: onMidiMessageMock, onInputReset });
 
         expect(previousUnlisten).toHaveBeenCalledTimes(1);
         expect(setNativeEventUnlistenMock).toHaveBeenNthCalledWith(1, null);
@@ -60,15 +62,16 @@ describe('selectMidiInputNative', () => {
         ingestChannelControlChange({ channel: 0, cc: 64, value: 127 });
         expect(heldPedalState.get(0)?.get(64)).toBe(127);
 
-        await selectMidiInputNative({ portIndex: 2, onMidiMessage: vi.fn() });
+        await selectMidiInputNative({ portIndex: 2, onMidiMessage: vi.fn(), onInputReset });
 
         expect(heldPedalState.get(0)?.get(64)).toBeUndefined();
+        expect(onInputReset).toHaveBeenCalledOnce();
     });
 
     it('should forward valid native MIDI message bytes to the MIDI handler', async () => {
         const onMidiMessageMock = vi.fn<(event: WebMidiInputMessage) => void>();
 
-        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock });
+        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock, onInputReset });
 
         const listener = desktopListenMock.mock.calls[0]![1];
         listener({ payload: { data: [144, 64, 127] } });
@@ -80,7 +83,7 @@ describe('selectMidiInputNative', () => {
     it('should not forward malformed native MIDI message payloads', async () => {
         const onMidiMessageMock = vi.fn<(event: WebMidiInputMessage) => void>();
 
-        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock });
+        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock, onInputReset });
 
         const listener = desktopListenMock.mock.calls[0]![1];
         listener({});
@@ -101,8 +104,8 @@ describe('selectMidiInputNative', () => {
         const secondCallback = vi.fn<(event: WebMidiInputMessage) => void>();
         getNativeEventUnlistenMock.mockReturnValueOnce(null).mockReturnValueOnce(previousUnlisten);
 
-        await selectMidiInputNative({ portIndex: 1, onMidiMessage: firstCallback });
-        await selectMidiInputNative({ portIndex: 2, onMidiMessage: secondCallback });
+        await selectMidiInputNative({ portIndex: 1, onMidiMessage: firstCallback, onInputReset });
+        await selectMidiInputNative({ portIndex: 2, onMidiMessage: secondCallback, onInputReset });
 
         expect(previousUnlisten).toHaveBeenCalledTimes(1);
         const firstListener = desktopListenMock.mock.calls[0]![1];
@@ -125,7 +128,7 @@ describe('selectMidiInputNative', () => {
         const onMidiMessageMock = vi.fn<(event: WebMidiInputMessage) => void>();
         const nowSpy = vi.spyOn(performance, 'now');
 
-        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock });
+        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock, onInputReset });
         const listener = desktopListenMock.mock.calls[0]![1];
 
         // First message establishes the offset between the two clocks.
@@ -145,7 +148,7 @@ describe('selectMidiInputNative', () => {
         const onMidiMessageMock = vi.fn<(event: WebMidiInputMessage) => void>();
         const nowSpy = vi.spyOn(performance, 'now');
 
-        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock });
+        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock, onInputReset });
         const listener = desktopListenMock.mock.calls[0]![1];
 
         // A CoreMIDI stamp is host-uptime microseconds: hours ahead of our
@@ -170,13 +173,13 @@ describe('selectMidiInputNative', () => {
         const secondCallback = vi.fn<(event: WebMidiInputMessage) => void>();
         const nowSpy = vi.spyOn(performance, 'now');
 
-        await selectMidiInputNative({ portIndex: 1, onMidiMessage: firstCallback });
+        await selectMidiInputNative({ portIndex: 1, onMidiMessage: firstCallback, onInputReset });
         nowSpy.mockReturnValue(5000);
         desktopListenMock.mock.calls[0]![1]({ payload: { data: [144, 60, 127], timestamp: 8_000_000 } });
 
         // Reopening resets the offset. A port whose clock restarts at zero must
         // not be read through the previous port's anchor.
-        await selectMidiInputNative({ portIndex: 2, onMidiMessage: secondCallback });
+        await selectMidiInputNative({ portIndex: 2, onMidiMessage: secondCallback, onInputReset });
         nowSpy.mockReturnValue(9000);
         desktopListenMock.mock.calls[1]![1]({ payload: { data: [144, 62, 127], timestamp: 0 } });
 
@@ -186,7 +189,7 @@ describe('selectMidiInputNative', () => {
     it('leaves timeStamp undefined when the payload carries no native stamp', async () => {
         const onMidiMessageMock = vi.fn<(event: WebMidiInputMessage) => void>();
 
-        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock });
+        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock, onInputReset });
         desktopListenMock.mock.calls[0]![1]({ payload: { data: [144, 60, 127] } });
 
         expect(onMidiMessageMock.mock.calls[0]![0].timeStamp).toBeUndefined();
@@ -195,7 +198,7 @@ describe('selectMidiInputNative', () => {
     it('forwards valid bytes without an untrusted native timestamp', async () => {
         const onMidiMessageMock = vi.fn<(event: WebMidiInputMessage) => void>();
 
-        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock });
+        await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock, onInputReset });
         const listener = desktopListenMock.mock.calls[0]![1];
         listener({ payload: { data: [144, 60, 127], timestamp: Number.POSITIVE_INFINITY } });
 
@@ -218,7 +221,12 @@ describe('selectMidiInputNative', () => {
             );
 
             await expect(
-                selectMidiInputNative({ portIndex: 1, portName: 'Launchkey', onMidiMessage: onMidiMessageMock })
+                selectMidiInputNative({
+                    portIndex: 1,
+                    portName: 'Launchkey',
+                    onMidiMessage: onMidiMessageMock,
+                    onInputReset,
+                })
             ).rejects.toThrow('expected "Launchkey"');
 
             expect(desktopInvokeMock).toHaveBeenCalledWith('close_midi_input');
@@ -233,7 +241,12 @@ describe('selectMidiInputNative', () => {
                 command === 'open_midi_input' ? 'Launchkey' : undefined
             );
 
-            await selectMidiInputNative({ portIndex: 1, portName: 'Launchkey', onMidiMessage: onMidiMessageMock });
+            await selectMidiInputNative({
+                portIndex: 1,
+                portName: 'Launchkey',
+                onMidiMessage: onMidiMessageMock,
+                onInputReset,
+            });
 
             expect(desktopInvokeMock).not.toHaveBeenCalledWith('close_midi_input');
             expect(setNativeEventUnlistenMock).toHaveBeenLastCalledWith(newUnlisten);
@@ -263,8 +276,8 @@ describe('selectMidiInputNative', () => {
             );
             desktopListenMock.mockResolvedValue(winningUnlisten);
 
-            const first = selectMidiInputNative({ portIndex: 0, onMidiMessage: onMidiMessageMock });
-            await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock });
+            const first = selectMidiInputNative({ portIndex: 0, onMidiMessage: onMidiMessageMock, onInputReset });
+            await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock, onInputReset });
 
             expect(desktopListenMock).toHaveBeenCalledTimes(1);
             expect(setNativeEventUnlistenMock).toHaveBeenLastCalledWith(winningUnlisten);
@@ -285,11 +298,11 @@ describe('selectMidiInputNative', () => {
             // A second selection lands and completes while the first is still
             // inside `desktopListen` — the late-subscribe window.
             desktopListenMock.mockImplementationOnce(async () => {
-                await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock });
+                await selectMidiInputNative({ portIndex: 1, onMidiMessage: onMidiMessageMock, onInputReset });
                 return lateUnlisten;
             });
 
-            await selectMidiInputNative({ portIndex: 0, onMidiMessage: onMidiMessageMock });
+            await selectMidiInputNative({ portIndex: 0, onMidiMessage: onMidiMessageMock, onInputReset });
 
             // Its own registration is torn down rather than left dangling on
             // the shared channel, where it would double every note.

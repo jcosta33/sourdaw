@@ -37,6 +37,7 @@ vi.mock('#/utils/desktopBridge', () => ({
 }));
 
 const originalSourdaw = Object.getOwnPropertyDescriptor(window, 'sourdaw');
+const onInputReset = vi.fn<() => void>();
 
 function setDesktopMarker(present: boolean): void {
     if (present) {
@@ -78,7 +79,7 @@ describe('Web MIDI capability snapshot at repository startup', () => {
         vi.stubGlobal('navigator', { requestMIDIAccess });
         const { initWebMidi } = await import('../initWebMidi');
 
-        expect(await initWebMidi({ onMidiMessage: vi.fn() })).toBe(true);
+        expect(await initWebMidi({ onMidiMessage: vi.fn(), onInputReset })).toBe(true);
         expect(requestMIDIAccess).not.toHaveBeenCalled();
         expect(desktopInvokeMock).toHaveBeenCalledWith('list_midi_inputs');
     });
@@ -94,7 +95,7 @@ describe('Web MIDI capability snapshot at repository startup', () => {
         const { initWebMidi } = await import('../initWebMidi');
         const { webMidiStore } = await import('../../../../stores/webMidiStore');
         expect(webMidiStore.value?.isSupported).toBe(false);
-        expect(await initWebMidi({ onMidiMessage: vi.fn() })).toBe(false);
+        expect(await initWebMidi({ onMidiMessage: vi.fn(), onInputReset })).toBe(false);
         expect(desktopInvokeMock).not.toHaveBeenCalled();
     });
 
@@ -108,7 +109,7 @@ describe('Web MIDI capability snapshot at repository startup', () => {
         const { initWebMidi } = await import('../initWebMidi');
         const { webMidiStore } = await import('../../../../stores/webMidiStore');
         expect(webMidiStore.value?.isSupported).toBe(true);
-        expect(await initWebMidi({ onMidiMessage: vi.fn() })).toBe(false);
+        expect(await initWebMidi({ onMidiMessage: vi.fn(), onInputReset })).toBe(false);
         expect(requestMIDIAccess).toHaveBeenCalledOnce();
         expect(webMidiStore.value).toEqual(
             expect.objectContaining({ isSupported: true, enumerationError: 'Permission denied' })
@@ -124,7 +125,7 @@ describe('Web MIDI capability snapshot at repository startup', () => {
 
         const { initWebMidi } = await import('../initWebMidi');
         const { webMidiStore } = await import('../../../../stores/webMidiStore');
-        expect(await initWebMidi({ onMidiMessage: vi.fn() })).toBe(false);
+        expect(await initWebMidi({ onMidiMessage: vi.fn(), onInputReset })).toBe(false);
         expect(webMidiStore.value).toEqual(
             expect.objectContaining({ isSupported: true, enumerationError: 'Native list failed' })
         );
@@ -145,9 +146,9 @@ describe('Web MIDI capability snapshot at repository startup', () => {
         const { initWebMidi } = await import('../initWebMidi');
         const { webMidiStore } = await import('../../../../stores/webMidiStore');
         const { webMidiRuntime } = await import('../../state');
-        const olderInit = initWebMidi({ onMidiMessage: vi.fn() });
+        const olderInit = initWebMidi({ onMidiMessage: vi.fn(), onInputReset });
         const onMidiMessage = vi.fn();
-        expect(await initWebMidi({ onMidiMessage })).toBe(true);
+        expect(await initWebMidi({ onMidiMessage, onInputReset })).toBe(true);
 
         const activeInput = webMidiRuntime.activeInput;
         const activeListener = webMidiRuntime.midiMessageListener;
@@ -185,11 +186,11 @@ describe('Web MIDI capability snapshot at repository startup', () => {
         const { webMidiRuntime } = await import('../../state');
         const { webMidiStore } = await import('../../../../stores/webMidiStore');
         const callback = vi.fn();
-        expect(await initWebMidi({ onMidiMessage: callback })).toBe(false);
-        const retry = initWebMidi({ onMidiMessage: callback });
+        expect(await initWebMidi({ onMidiMessage: callback, onInputReset })).toBe(false);
+        const retry = initWebMidi({ onMidiMessage: callback, onInputReset });
         const access = browserAccess('preferred');
         const input = access.inputs.get('preferred')!;
-        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {}, onInputReset });
         permission.resolve(access);
         expect(await retry).toBe(false);
         expect(webMidiRuntime.midiAccess).toBeNull();
@@ -224,9 +225,9 @@ describe('Web MIDI capability snapshot at repository startup', () => {
         const { initWebMidi } = await import('../initWebMidi');
         const { destroyWebMidi } = await import('../destroyWebMidi');
         const { webMidiStore } = await import('../../../../stores/webMidiStore');
-        expect(await initWebMidi({ onMidiMessage: vi.fn() })).toBe(false);
-        const retry = initWebMidi({ onMidiMessage: vi.fn() });
-        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        expect(await initWebMidi({ onMidiMessage: vi.fn(), onInputReset })).toBe(false);
+        const retry = initWebMidi({ onMidiMessage: vi.fn(), onInputReset });
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {}, onInputReset });
         const stateAfterDestroy = webMidiStore.value;
         desktopInvokeMock.mockClear();
         permission.reject(new Error('late denial'));
@@ -251,10 +252,10 @@ describe('Web MIDI capability snapshot at repository startup', () => {
         const { webMidiStore } = await import('../../../../stores/webMidiStore');
         const oldCallback = vi.fn();
         const successorCallback = vi.fn();
-        expect(await initWebMidi({ onMidiMessage: oldCallback })).toBe(false);
-        const retry = initWebMidi({ onMidiMessage: oldCallback });
-        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
-        expect(await initWebMidi({ onMidiMessage: successorCallback })).toBe(true);
+        expect(await initWebMidi({ onMidiMessage: oldCallback, onInputReset })).toBe(false);
+        const retry = initWebMidi({ onMidiMessage: oldCallback, onInputReset });
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {}, onInputReset });
+        expect(await initWebMidi({ onMidiMessage: successorCallback, onInputReset })).toBe(true);
         const listener = webMidiRuntime.midiMessageListener;
         permission.resolve(oldAccess);
         expect(await retry).toBe(false);

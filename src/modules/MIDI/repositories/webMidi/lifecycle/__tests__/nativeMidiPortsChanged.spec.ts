@@ -82,6 +82,7 @@ import { heldPedalState } from '../../heldPedalState';
 import { initWebMidi } from '../initWebMidi';
 
 const onMidiMessage = vi.fn<(event: WebMidiInputMessage) => void>();
+const onInputReset = vi.fn<() => void>();
 
 /** The ports-changed listener initWebMidi registers on the native path. */
 function registeredPortsChangedListener(): PortsChangedListener {
@@ -117,7 +118,7 @@ describe('native midi-ports-changed handling', () => {
             selectedInputId: '300',
             enumerationError: null,
         });
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         // The Launchkey returns.
         desktopInvokeMock.mockResolvedValue([
@@ -131,6 +132,7 @@ describe('native midi-ports-changed handling', () => {
                 portIndex: 1,
                 portName: 'Launchkey',
                 onMidiMessage,
+                onInputReset,
             });
         });
     });
@@ -139,7 +141,7 @@ describe('native midi-ports-changed handling', () => {
         // Started with the Launchkey present and selected.
         desktopInvokeMock.mockResolvedValue([{ index: 0, id: '2001', name: 'Launchkey' }]);
         readPersistedInputIdMock.mockReturnValue('2001');
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         // The Launchkey disappears; only the Built-in remains.
         desktopInvokeMock.mockResolvedValue([{ index: 0, id: '300', name: 'Built-in' }]);
@@ -150,6 +152,7 @@ describe('native midi-ports-changed handling', () => {
                 portIndex: 0,
                 portName: 'Built-in',
                 onMidiMessage,
+                onInputReset,
             });
         });
         // Session-only stand-in: the unplugged device keeps the preference.
@@ -162,13 +165,13 @@ describe('native midi-ports-changed handling', () => {
     it('detaches the dead input and clears the selection when every port is gone', async () => {
         desktopInvokeMock.mockResolvedValue([{ index: 0, id: '2001', name: 'Launchkey' }]);
         readPersistedInputIdMock.mockReturnValue('2001');
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         desktopInvokeMock.mockResolvedValue([]);
         registeredPortsChangedListener()({ event: 'midi-ports-changed', payload: null });
 
         await vi.waitFor(() => {
-            expect(detachActiveInputMock).toHaveBeenCalled();
+            expect(detachActiveInputMock).toHaveBeenCalledWith(onInputReset);
         });
         expect(selectMidiInputNativeMock).toHaveBeenCalledTimes(1); // init's own open only
         expect(setStateMock).toHaveBeenCalledWith(expect.objectContaining({ inputs: [], selectedInputId: null }), {
@@ -179,7 +182,7 @@ describe('native midi-ports-changed handling', () => {
     it('drops the lost device wheel and pedals when the last native port is gone', async () => {
         desktopInvokeMock.mockResolvedValue([{ index: 0, id: '2001', name: 'Launchkey' }]);
         readPersistedInputIdMock.mockReturnValue('2001');
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
         admitPitchBend(0, 0, 96);
         heldPedalState.set(0, new Map([[64, 127]]));
 
@@ -193,12 +196,14 @@ describe('native midi-ports-changed handling', () => {
         });
         expect(channelPitchBendState.get(0)).toBeUndefined();
         expect(heldPedalState.size).toBe(0);
+        // The detach is mocked here, so this is the native reset's own call.
+        expect(onInputReset).toHaveBeenCalledOnce();
     });
 
     it('re-enumerates on receipt instead of trusting a payload', async () => {
         // The event is a tick: whatever it carries must not become the port list.
         desktopInvokeMock.mockResolvedValue([{ index: 0, id: '300', name: 'Built-in' }]);
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         desktopInvokeMock.mockClear();
         desktopInvokeMock.mockResolvedValue([{ index: 0, id: '300', name: 'Built-in' }]);

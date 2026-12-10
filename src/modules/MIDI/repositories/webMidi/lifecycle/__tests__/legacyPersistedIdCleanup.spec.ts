@@ -71,7 +71,7 @@ describe('legacy persisted-id cleanup on native init', () => {
         ]);
         readPersistedInputIdMock.mockReturnValue('2');
 
-        await initWebMidi({ onMidiMessage: () => {} });
+        await initWebMidi({ onMidiMessage: () => {}, onInputReset: () => {} });
 
         expect(persistInputIdMock).toHaveBeenCalledTimes(1);
         // The settle writes the native scheme's key only — never an untagged
@@ -82,6 +82,7 @@ describe('legacy persisted-id cleanup on native init', () => {
             portIndex: 0,
             portName: 'Built-in',
             onMidiMessage: expect.any(Function),
+            onInputReset: expect.any(Function),
         });
     });
 
@@ -92,13 +93,14 @@ describe('legacy persisted-id cleanup on native init', () => {
         ]);
         readPersistedInputIdMock.mockReturnValue('2001');
 
-        await initWebMidi({ onMidiMessage: () => {} });
+        await initWebMidi({ onMidiMessage: () => {}, onInputReset: () => {} });
 
         expect(persistInputIdMock).not.toHaveBeenCalled();
         expect(selectMidiInputNativeMock).toHaveBeenCalledWith({
             portIndex: 1,
             portName: 'Launchkey',
             onMidiMessage: expect.any(Function),
+            onInputReset: expect.any(Function),
         });
     });
 
@@ -112,13 +114,14 @@ describe('legacy persisted-id cleanup on native init', () => {
         ]);
         readPersistedInputIdMock.mockReturnValue('2');
 
-        await initWebMidi({ onMidiMessage: () => {} });
+        await initWebMidi({ onMidiMessage: () => {}, onInputReset: () => {} });
 
         expect(persistInputIdMock).not.toHaveBeenCalled();
         expect(selectMidiInputNativeMock).toHaveBeenCalledWith({
             portIndex: 0,
             portName: 'MPK Mini',
             onMidiMessage: expect.any(Function),
+            onInputReset: expect.any(Function),
         });
     });
 
@@ -129,13 +132,14 @@ describe('legacy persisted-id cleanup on native init', () => {
         desktopInvokeMock.mockResolvedValue([{ index: 0, id: '300', name: 'Built-in' }]);
         readPersistedInputIdMock.mockReturnValue('Launchkey 49');
 
-        await initWebMidi({ onMidiMessage: () => {} });
+        await initWebMidi({ onMidiMessage: () => {}, onInputReset: () => {} });
 
         expect(persistInputIdMock).not.toHaveBeenCalled();
         expect(selectMidiInputNativeMock).toHaveBeenCalledWith({
             portIndex: 0,
             portName: 'Built-in',
             onMidiMessage: expect.any(Function),
+            onInputReset: expect.any(Function),
         });
     });
 });

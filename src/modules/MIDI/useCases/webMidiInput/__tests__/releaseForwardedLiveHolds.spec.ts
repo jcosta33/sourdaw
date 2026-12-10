@@ -14,6 +14,7 @@ import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import type { Device, Track } from '#/modules/Arrangement/stores';
 import type { sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
+import type { WebMidiInputMessage } from '../../../models/WebMidiTypes';
 import type { LiveChannelForwardDependencies } from '../forwardLiveChannelMessageToHostedSink';
 
 type LiveChannelSend = Parameters<typeof sendNativeLiveMidiChannel>[0];
@@ -21,10 +22,18 @@ type LiveChannelSend = Parameters<typeof sendNativeLiveMidiChannel>[0];
 const send_native_live_midi_channel = vi.hoisted(() =>
     vi.fn<(input: LiveChannelSend) => Promise<boolean>>(async () => true)
 );
-const initialize_web_midi = vi.hoisted(() => vi.fn(async () => true));
+/** What an input use case hands the repository lifecycle. */
+type LifecycleCallbacks = { onMidiMessage: (event: WebMidiInputMessage) => void; onInputReset: () => void };
+
+const initialize_web_midi = vi.hoisted(() => vi.fn<(input: LifecycleCallbacks) => Promise<boolean>>(async () => true));
+const choose_midi_input = vi.hoisted(() => vi.fn<(input: LifecycleCallbacks & { deviceId: string }) => void>());
 
 vi.mock('../../../repositories/webMidi/lifecycle/initWebMidi', () => ({
     initWebMidi: initialize_web_midi,
+}));
+
+vi.mock('../../../repositories/webMidi/lifecycle/selectMidiInput', () => ({
+    selectMidiInput: choose_midi_input,
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
@@ -46,7 +55,7 @@ const { forwardLiveChannelMessageToHostedSink } = await import('../forwardLiveCh
 const { setWebMidiEventBus } = await import('../../../repositories/webMidi/webMidiEventBus');
 const { initWebMidi } = await import('../initWebMidi');
 const { disposeWebMidiSubscriptions } = await import('../disposeWebMidiSubscriptions');
-const { registerLiveHoldRelease } = await import('../registerLiveHoldRelease');
+const { selectMidiInput } = await import('../selectMidiInput');
 const { subscribeToHostedSinkMoves } = await import('../subscribeToHostedSinkMoves');
 const { setMidiInputTrack } = await import('../setMidiInputTrack');
 const { destroyWebMidi } = await import('../destroyWebMidi');
@@ -149,6 +158,17 @@ const recentre = (channel = 0, deviceId = 'plugin-1'): LiveChannelSend => ({
     message: { kind: 'pitch-bend', value: PITCH_BEND_CENTER },
 });
 
+/** The answer to an input reset that the production `initWebMidi` hands the repository lifecycle. */
+function inputResetFromInit(): () => void {
+    setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
+    void initWebMidi();
+    const handed = initialize_web_midi.mock.lastCall?.[0];
+    if (!handed) {
+        throw new Error('initWebMidi never initialized the repository lifecycle');
+    }
+    return handed.onInputReset;
+}
+
 /** What the trigger itself sent, apart from the presses forwarded before it. */
 function sentBy(trigger: () => void) {
     send_native_live_midi_channel.mockClear();
@@ -163,7 +183,6 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
         setActiveInput(null);
         setTargetTrackId('track-1');
         trackDevices = [hostedDevice('plugin-1', 'i-1')];
-        registerLiveHoldRelease();
     });
 
     afterEach(() => {
@@ -177,45 +196,36 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
     });
 
     it('lifts the pedal when the input device is reset', () => {
+        const onInputReset = inputResetFromInit();
         pedal(64, 127);
 
-        expect(sentBy(resetInputDeviceControllerState)).toEqual([lift(64)]);
+        expect(sentBy(() => resetInputDeviceControllerState(onInputReset))).toEqual([lift(64)]);
     });
 
     it('lifts the pedal when the active input is unplugged', () => {
+        const onInputReset = inputResetFromInit();
         pedal(64, 127);
         setActiveInput(new FakeMidiInput());
 
-        expect(sentBy(detachActiveInput)).toEqual([lift(64)]);
+        expect(sentBy(() => detachActiveInput(onInputReset))).toEqual([lift(64)]);
     });
 
-    it('lifts the pedal when the input is torn down', () => {
-        pedal(64, 127);
-
-        expect(sentBy(destroyWebMidi)).toEqual([lift(64)]);
-    });
-
-    it('lifts the pedal and recentres the wheel on teardown through the listener the production initWebMidi registers, with none registered by the spec', () => {
-        disposeWebMidiSubscriptions();
+    it('lifts the pedal and recentres the wheel when the input is torn down', () => {
         pedal(64, 127);
         bend(12000);
-        setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
-        void initWebMidi();
 
         expect(sentBy(destroyWebMidi)).toEqual([lift(64), recentre()]);
     });
 
-    it('removes the listener with the subscriptions however often the input initialized', () => {
-        disposeWebMidiSubscriptions();
-        setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
-        void initWebMidi();
-        void initWebMidi();
-        registerLiveHoldRelease();
-
-        disposeWebMidiSubscriptions();
+    it('lifts the pedal when a newly selected input resets the old one', () => {
+        selectMidiInput('input-2');
+        const handed = choose_midi_input.mock.lastCall?.[0];
+        if (!handed) {
+            throw new Error('selectMidiInput never reached the repository lifecycle');
+        }
         pedal(64, 127);
 
-        expect(sentBy(resetInputDeviceControllerState)).toEqual([]);
+        expect(sentBy(() => resetInputDeviceControllerState(handed.onInputReset))).toEqual([lift(64)]);
     });
 
     it('lifts each pedal and channel it holds, once, and not the one the player already lifted', () => {
@@ -254,18 +264,6 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
         pedal(123, 0, 0);
 
         expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64, 0), lift(64, 1)]);
-    });
-
-    it('releases through the listener the production initWebMidi registers, with none registered by the spec', () => {
-        disposeWebMidiSubscriptions();
-        pedal(64, 127);
-        expect(sentBy(resetInputDeviceControllerState)).toEqual([]);
-        pedal(64, 127);
-
-        setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
-        void initWebMidi();
-
-        expect(sentBy(resetInputDeviceControllerState)).toEqual([lift(64)]);
     });
 
     describe('when the track’s hosted sink moves, with no further input', () => {
@@ -410,9 +408,10 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
     });
 
     it('recentres the bent wheel when the input device is reset', () => {
+        const onInputReset = inputResetFromInit();
         bend(3000, 2);
 
-        expect(sentBy(resetInputDeviceControllerState)).toEqual([recentre(2)]);
+        expect(sentBy(() => resetInputDeviceControllerState(onInputReset))).toEqual([recentre(2)]);
     });
 
     it('recentres the wheel bent on the old sink when the track’s hosted sink moves to another device', () => {

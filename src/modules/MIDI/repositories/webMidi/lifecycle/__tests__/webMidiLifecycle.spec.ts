@@ -32,6 +32,7 @@ const setStateMock = vi.hoisted(() =>
 );
 const readPersistedInputIdMock = vi.hoisted(() => vi.fn<() => string | null>(() => null));
 const setNativeModeMock = vi.hoisted(() => vi.fn<(enabled: boolean) => void>());
+const onInputReset = vi.fn<() => void>();
 
 // Must stub before importing the subject
 vi.stubGlobal('navigator', {
@@ -134,7 +135,7 @@ describe('initWebMidi', () => {
         requestMidiAccessMock.mockResolvedValue(mockAccess);
         getMidiAccessMock.mockReturnValue(mockAccess);
 
-        const result = await initWebMidi({ onMidiMessage });
+        const result = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(result).toBe(true);
         expect(navigator.requestMIDIAccess).toHaveBeenCalled();
@@ -142,6 +143,7 @@ describe('initWebMidi', () => {
         expect(attachInput).toHaveBeenCalledWith({
             input,
             onMidiMessage,
+            onInputReset,
         });
     });
 
@@ -164,13 +166,13 @@ describe('initWebMidi', () => {
         });
         readPersistedInputIdMock.mockReturnValue('launchkey');
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         const persistedSelectionWrites = setStateMock.mock.calls.filter(
             ([next, options]) => 'selectedInputId' in next && options?.persistSelection !== false
         );
         expect(persistedSelectionWrites).toEqual([]);
-        expect(attachInput).toHaveBeenCalledWith({ input: standIn, onMidiMessage });
+        expect(attachInput).toHaveBeenCalledWith({ input: standIn, onMidiMessage, onInputReset });
     });
 
     it('attaches the saved device without rewriting the preference it came from', async () => {
@@ -190,9 +192,9 @@ describe('initWebMidi', () => {
         });
         readPersistedInputIdMock.mockReturnValue('launchkey');
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
-        expect(attachInput).toHaveBeenCalledWith({ input, onMidiMessage });
+        expect(attachInput).toHaveBeenCalledWith({ input, onMidiMessage, onInputReset });
         expect(setStateMock).toHaveBeenCalledWith({ selectedInputId: 'launchkey' }, { persistSelection: false });
     });
 
@@ -216,7 +218,7 @@ describe('initWebMidi', () => {
             selectedInputId: 'launchkey',
             enumerationError: null,
         });
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         // Second init sees the stand-in as the live selection.
         getStateMock.mockReturnValue({
@@ -225,7 +227,7 @@ describe('initWebMidi', () => {
             selectedInputId: 'built-in',
             enumerationError: null,
         });
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         const persistedSelectionWrites = setStateMock.mock.calls.filter(
             ([next, options]) => 'selectedInputId' in next && options?.persistSelection !== false
@@ -240,12 +242,17 @@ describe('initWebMidi', () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
         vi.mocked(desktopInvoke).mockResolvedValue([{ index: 0, id: 'native-1', name: 'Native MIDI' }]);
 
-        const result = await initWebMidi({ onMidiMessage });
+        const result = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(result).toBe(true);
         expect(setNativeModeMock).toHaveBeenCalledWith(true);
         expect(desktopInvoke).toHaveBeenCalledWith('list_midi_inputs');
-        expect(selectMidiInputNative).toHaveBeenCalledWith({ portIndex: 0, portName: 'Native MIDI', onMidiMessage });
+        expect(selectMidiInputNative).toHaveBeenCalledWith({
+            portIndex: 0,
+            portName: 'Native MIDI',
+            onMidiMessage,
+            onInputReset,
+        });
     });
 
     it('rejects a malformed list_midi_inputs payload instead of opening a NaN port', async () => {
@@ -257,7 +264,7 @@ describe('initWebMidi', () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
         vi.mocked(desktopInvoke).mockResolvedValue([{ name: 'Native MIDI' }]);
 
-        const result = await initWebMidi({ onMidiMessage });
+        const result = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(result).toBe(false);
         expect(selectMidiInputNative).not.toHaveBeenCalled();
@@ -272,7 +279,7 @@ describe('initWebMidi', () => {
         requestMidiAccessMock.mockRejectedValue(new Error('no access'));
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
 
-        const result = await initWebMidi({ onMidiMessage });
+        const result = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(result).toBe(false);
         expect(setStateMock).toHaveBeenCalledWith({
@@ -287,7 +294,7 @@ describe('initWebMidi', () => {
         requestMidiAccessMock.mockRejectedValue(new DOMException('Permission denied', name));
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(setStateMock).toHaveBeenCalledWith({
             isSupported: true,
@@ -301,7 +308,7 @@ describe('initWebMidi', () => {
         requestMidiAccessMock.mockRejectedValue(new DOMException('Permission denied', 'InvalidStateError'));
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(setStateMock).toHaveBeenCalledWith(expect.objectContaining({ accessDenied: false }));
     });
@@ -312,7 +319,7 @@ describe('initWebMidi', () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
         vi.mocked(desktopInvoke).mockResolvedValue([]);
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(setStateMock).not.toHaveBeenCalledWith(expect.objectContaining({ accessDenied: true }));
         expect(setStateMock).toHaveBeenCalledWith(expect.objectContaining({ enumerationError: null }));
@@ -340,12 +347,15 @@ describe('initWebMidi', () => {
             enumerationError: null,
         });
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
+        expect(onInputReset).not.toHaveBeenCalled();
         mockAccess.onstatechange?.();
 
         expect(activeInput.removeEventListener).toHaveBeenCalledWith('midimessage', activeListener);
         expect(webMidiRuntime.midiMessageListener).toBeNull();
         expect(setActiveInputMock).toHaveBeenCalledWith(null);
+        // The unplug resets the input, so the use case's answer runs.
+        expect(onInputReset).toHaveBeenCalledOnce();
     });
 
     it('should auto-select the first available input when the selected one disappears but others remain', async () => {
@@ -366,10 +376,10 @@ describe('initWebMidi', () => {
         readPersistedInputIdMock.mockReturnValue('gone-input');
         vi.mocked(attachInput).mockClear();
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
         mockAccess.onstatechange?.();
 
-        expect(attachInput).toHaveBeenCalledWith({ input, onMidiMessage });
+        expect(attachInput).toHaveBeenCalledWith({ input, onMidiMessage, onInputReset });
         expect(setStateMock).toHaveBeenCalledWith(
             {
                 inputs: [expect.objectContaining({ id: 'in-2' })],
@@ -400,7 +410,7 @@ describe('initWebMidi', () => {
         });
         readPersistedInputIdMock.mockReturnValue('preferred-input');
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
         setStateMock.mockClear();
         mockAccess.onstatechange?.();
 
@@ -430,7 +440,7 @@ describe('initWebMidi', () => {
         });
         readPersistedInputIdMock.mockReturnValue('preferred-input');
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
         vi.mocked(attachInput).mockClear();
         setStateMock.mockClear();
 
@@ -438,7 +448,7 @@ describe('initWebMidi', () => {
         mockAccess.inputs.set('preferred-input', preferred);
         mockAccess.onstatechange?.();
 
-        expect(attachInput).toHaveBeenCalledWith({ input: preferred, onMidiMessage });
+        expect(attachInput).toHaveBeenCalledWith({ input: preferred, onMidiMessage, onInputReset });
         // No `persistSelection: false` — restoring the saved device is a
         // legitimate write of the preference back to itself, into the Web MIDI
         // scheme's namespaced key (#4138).
@@ -465,7 +475,7 @@ describe('initWebMidi', () => {
         });
         vi.mocked(attachInput).mockClear();
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
         vi.mocked(attachInput).mockClear();
         mockAccess.onstatechange?.();
 
@@ -488,7 +498,7 @@ describe('initWebMidi', () => {
         const onMidiMessage = vi.fn<(event: WebMidiInputMessage) => void>();
         getStateMock.mockReturnValue({ isSupported: false, inputs: [], selectedInputId: null, enumerationError: null });
 
-        const result = await initWebMidi({ onMidiMessage });
+        const result = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(result).toBe(false);
         expect(requestMidiAccessMock).not.toHaveBeenCalled();
@@ -500,7 +510,7 @@ describe('initWebMidi', () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
         vi.mocked(desktopInvoke).mockResolvedValue([{ index: 0, id: 'native-1', name: 'Native MIDI' }]);
 
-        const result = await initWebMidi({ onMidiMessage });
+        const result = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(result).toBe(true);
         expect(setNativeModeMock).toHaveBeenCalledWith(true);
@@ -515,7 +525,7 @@ describe('initWebMidi', () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
         vi.mocked(desktopInvoke).mockResolvedValue([]);
 
-        const result = await initWebMidi({ onMidiMessage });
+        const result = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(result).toBe(true);
         expect(setStateMock).toHaveBeenCalledWith(
@@ -535,7 +545,7 @@ describe('initWebMidi', () => {
         getMidiAccessMock.mockReturnValue(mockAccess);
         getStateMock.mockReturnValue({ isSupported: true, inputs: [], selectedInputId: null, enumerationError: null });
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         // enumerateInputs defaults a null name to "Unknown Device" and a missing
         // manufacturer to "Unknown". The inputs list is published via its own setState.
@@ -564,13 +574,18 @@ describe('initWebMidi', () => {
         });
         readPersistedInputIdMock.mockReturnValue('Launchkey 49');
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         const persistedSelectionWrites = setStateMock.mock.calls.filter(
             ([next, options]) => 'selectedInputId' in next && options?.persistSelection !== false
         );
         expect(persistedSelectionWrites).toEqual([]);
-        expect(selectMidiInputNative).toHaveBeenCalledWith({ portIndex: 0, portName: 'Built-in', onMidiMessage });
+        expect(selectMidiInputNative).toHaveBeenCalledWith({
+            portIndex: 0,
+            portName: 'Built-in',
+            onMidiMessage,
+            onInputReset,
+        });
     });
 
     it('re-opens the saved native device after the enumeration order changes', async () => {
@@ -593,9 +608,14 @@ describe('initWebMidi', () => {
         });
         readPersistedInputIdMock.mockReturnValue('Launchkey');
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
-        expect(selectMidiInputNative).toHaveBeenCalledWith({ portIndex: 1, portName: 'Launchkey', onMidiMessage });
+        expect(selectMidiInputNative).toHaveBeenCalledWith({
+            portIndex: 1,
+            portName: 'Launchkey',
+            onMidiMessage,
+            onInputReset,
+        });
         expect(setStateMock).toHaveBeenCalledWith({ selectedInputId: '101' }, { persistSelection: false });
     });
 
@@ -614,9 +634,14 @@ describe('initWebMidi', () => {
         getStateMock.mockReturnValue({ isSupported: true, inputs: [], selectedInputId: '1', enumerationError: null });
         readPersistedInputIdMock.mockReturnValue('1');
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
-        expect(selectMidiInputNative).toHaveBeenCalledWith({ portIndex: 0, portName: 'Built-in', onMidiMessage });
+        expect(selectMidiInputNative).toHaveBeenCalledWith({
+            portIndex: 0,
+            portName: 'Built-in',
+            onMidiMessage,
+            onInputReset,
+        });
         const persistedSelectionWrites = setStateMock.mock.calls.filter(
             ([next, options]) => 'selectedInputId' in next && options?.persistSelection !== false
         );
@@ -634,7 +659,7 @@ describe('initWebMidi', () => {
         vi.mocked(desktopInvoke).mockResolvedValue([{ index: 0, id: 'built-in-1', name: 'Built-in' }]);
         vi.mocked(selectMidiInputNative).mockRejectedValueOnce(new Error('device busy'));
 
-        const result = await initWebMidi({ onMidiMessage });
+        const result = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(result).toBe(true);
         expect(setStateMock).not.toHaveBeenCalledWith({ isSupported: false });
@@ -652,7 +677,7 @@ describe('initWebMidi', () => {
             { index: 1, id: '254', name: 'MPK Mini' },
         ]);
 
-        await initWebMidi({ onMidiMessage });
+        await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(setStateMock).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -684,7 +709,7 @@ describe('initWebMidi', () => {
 
         vi.mocked(desktopInvoke).mockRejectedValueOnce(new Error('native port closed'));
 
-        const firstResult = await initWebMidi({ onMidiMessage });
+        const firstResult = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(firstResult).toBe(false);
         expect(selectMidiInputNative).not.toHaveBeenCalled();
@@ -696,7 +721,7 @@ describe('initWebMidi', () => {
 
         vi.mocked(desktopInvoke).mockResolvedValue([{ index: 0, id: 'native-1', name: 'Native MIDI' }]);
 
-        const secondResult = await initWebMidi({ onMidiMessage });
+        const secondResult = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(secondResult).toBe(true);
         expect(setStateMock).toHaveBeenCalledWith(
@@ -732,11 +757,11 @@ describe('initWebMidi', () => {
             .mockImplementationOnce(() => firstInvoke)
             .mockResolvedValueOnce([{ index: 0, id: 'native-1', name: 'Native MIDI' }]);
 
-        const firstInit = initWebMidi({ onMidiMessage });
+        const firstInit = initWebMidi({ onMidiMessage, onInputReset });
         await vi.waitFor(() => {
             expect(desktopInvoke).toHaveBeenCalledWith('list_midi_inputs');
         });
-        const secondResult = await initWebMidi({ onMidiMessage });
+        const secondResult = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(secondResult).toBe(true);
         expect(getStateMock()).toMatchObject({
@@ -792,15 +817,15 @@ describe('initWebMidi', () => {
 
         readPersistedInputIdMock.mockReturnValue(null);
 
-        const firstInit = initWebMidi({ onMidiMessage });
+        const firstInit = initWebMidi({ onMidiMessage, onInputReset });
         await vi.waitFor(() => {
             expect(selectMidiInputNative).toHaveBeenCalledWith(
-                expect.objectContaining({ portIndex: 0, portName: 'Built-in', onMidiMessage })
+                expect.objectContaining({ portIndex: 0, portName: 'Built-in', onMidiMessage, onInputReset })
             );
         });
 
         readPersistedInputIdMock.mockReturnValue('Launchkey');
-        const secondResult = await initWebMidi({ onMidiMessage });
+        const secondResult = await initWebMidi({ onMidiMessage, onInputReset });
 
         expect(secondResult).toBe(true);
         expect(getStateMock()).toMatchObject({ selectedInputId: '101' });

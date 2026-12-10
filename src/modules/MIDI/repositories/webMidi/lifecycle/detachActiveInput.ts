@@ -3,7 +3,7 @@ import { resetInputDeviceControllerState } from '../resetInputDeviceControllerSt
 import { setActiveInput } from '../setActiveInput';
 import { webMidiRuntime } from '../state';
 
-export function detachActiveInput(): void {
+export function detachActiveInput(onInputReset: () => void): void {
     const input = getActiveInput();
     const listener = webMidiRuntime.midiMessageListener;
 
@@ -13,7 +13,7 @@ export function detachActiveInput(): void {
 
     if (input) {
         input.onmidimessage = null;
-        resetInputDeviceControllerState();
+        resetInputDeviceControllerState(onInputReset);
     }
 
     webMidiRuntime.midiMessageListener = null;

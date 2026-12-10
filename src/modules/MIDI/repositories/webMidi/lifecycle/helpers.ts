@@ -7,12 +7,13 @@ import { webMidiRuntime } from '../state';
 type AttachInputInput = {
     input: MIDIInput;
     onMidiMessage: (event: WebMidiInputMessage) => void;
+    onInputReset: () => void;
 };
 
-export function attachInput({ input, onMidiMessage }: AttachInputInput): void {
+export function attachInput({ input, onMidiMessage, onInputReset }: AttachInputInput): void {
     const current = getActiveInput();
     if (current !== input) {
-        resetInputDeviceControllerState();
+        resetInputDeviceControllerState(onInputReset);
     }
     // `midimessage` only ever delivers a MIDIMessageEvent, which satisfies
     // WebMidiInputMessage; the checked assignment below proves the handler

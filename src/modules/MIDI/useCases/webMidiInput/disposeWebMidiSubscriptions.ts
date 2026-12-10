@@ -18,20 +18,17 @@ export function disposeWebMidiSubscriptions(): void {
         disposeTrackStoreSubscription,
         disposeYeastNotesOffSubscription,
         disposeRecordedControllerTakeSubscription,
-        disposeLiveHoldReleaseListener,
         disposeHostedSinkSubscription,
     } = webMidiSubscriptionState;
     webMidiSubscriptionState.disposeTrackStoreSubscription = null;
     webMidiSubscriptionState.disposeYeastNotesOffSubscription = null;
     webMidiSubscriptionState.disposeRecordedControllerTakeSubscription = null;
-    webMidiSubscriptionState.disposeLiveHoldReleaseListener = null;
     webMidiSubscriptionState.disposeHostedSinkSubscription = null;
 
     disposeInOrder([
         disposeTrackStoreSubscription,
         disposeYeastNotesOffSubscription,
         disposeRecordedControllerTakeSubscription,
-        disposeLiveHoldReleaseListener,
         disposeHostedSinkSubscription,
     ]);
 }

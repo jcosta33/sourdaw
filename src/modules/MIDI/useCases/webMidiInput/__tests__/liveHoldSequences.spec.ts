@@ -77,7 +77,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 
 const { handleWebMidiMessage } = await import('../handleWebMidiMessage');
 const { midiLearnRouting } = await import('../midiLearnRouting');
-const { registerLiveHoldRelease } = await import('../registerLiveHoldRelease');
+const { releaseForwardedLiveHolds } = await import('../releaseForwardedLiveHolds');
 const { subscribeToHostedSinkMoves } = await import('../subscribeToHostedSinkMoves');
 const { disposeWebMidiSubscriptions } = await import('../disposeWebMidiSubscriptions');
 const { setMidiInputTrack } = await import('../setMidiInputTrack');
@@ -779,7 +779,8 @@ const DISRUPTIONS: ReadonlyArray<readonly [string, Disruption]> = [
         {
             apply: () => {
                 setActiveInput(new FakeMidiInput());
-                detachActiveInput();
+                // The answer every input use case hands the lifecycle.
+                detachActiveInput(releaseForwardedLiveHolds);
                 engine.block();
             },
             settle: nothingToSettle,
@@ -789,7 +790,7 @@ const DISRUPTIONS: ReadonlyArray<readonly [string, Disruption]> = [
         'input reset',
         {
             apply: () => {
-                resetInputDeviceControllerState();
+                resetInputDeviceControllerState(releaseForwardedLiveHolds);
                 engine.block();
             },
             settle: nothingToSettle,
@@ -875,7 +876,7 @@ async function holdSustainAndBend(): Promise<void> {
 describe('no disruption strands the pedal or the wheel the player holds on a hosted instrument (#7685)', () => {
     beforeEach(() => {
         disposeWebMidiSubscriptions();
-        resetInputDeviceControllerState();
+        resetInputDeviceControllerState(() => {});
         forwardedLiveHoldState.clear();
         handle_note_on.mockReset();
         send_native_live_midi_channel.mockImplementation(async (input) => {
@@ -891,7 +892,6 @@ describe('no disruption strands the pedal or the wheel the player holds on a hos
         setActiveInput(null);
         setTargetTrackId('track-1');
         setTrackDevices(['plugin-1']);
-        registerLiveHoldRelease();
         subscribeToHostedSinkMoves();
     });
 

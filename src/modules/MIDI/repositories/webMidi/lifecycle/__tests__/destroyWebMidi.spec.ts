@@ -64,6 +64,8 @@ vi.mock('../../setNativeMode', () => ({
 const { destroyWebMidi } = await import('../destroyWebMidi');
 const { webMidiRuntime, activeNotes, channelToNote, midiLearn } = await import('../../state');
 
+const onInputReset = vi.fn<() => void>();
+
 describe('destroyWebMidi', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -88,7 +90,7 @@ describe('destroyWebMidi', () => {
         webMidiRuntime.midiMessageListener = activeListener;
         getActiveInputMock.mockReturnValue(activeInput);
 
-        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {}, onInputReset });
 
         expect(activeInput.removeEventListener).toHaveBeenCalledWith('midimessage', activeListener);
         expect(webMidiRuntime.midiMessageListener).toBeNull();
@@ -100,7 +102,7 @@ describe('destroyWebMidi', () => {
         getNativeModeMock.mockReturnValue(true);
         getNativeEventUnlistenMock.mockReturnValue(unlisten);
 
-        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {}, onInputReset });
 
         expect(unlisten).toHaveBeenCalledOnce();
         expect(setNativeEventUnlistenMock).toHaveBeenCalledWith(null);
@@ -108,11 +110,20 @@ describe('destroyWebMidi', () => {
         expect(setNativeModeMock).toHaveBeenCalledWith(false);
     });
 
+    it("answers the teardown's input reset even with no active input (native mode)", () => {
+        getNativeModeMock.mockReturnValue(true);
+        getActiveInputMock.mockReturnValue(null);
+
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {}, onInputReset });
+
+        expect(onInputReset).toHaveBeenCalledOnce();
+    });
+
     it('should leave the native unlisten hook untouched when none is registered', () => {
         getNativeModeMock.mockReturnValue(true);
         getNativeEventUnlistenMock.mockReturnValue(null);
 
-        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {}, onInputReset });
 
         expect(setNativeEventUnlistenMock).not.toHaveBeenCalled();
         expect(setNativeModeMock).toHaveBeenCalledWith(false);
@@ -135,7 +146,7 @@ describe('destroyWebMidi', () => {
             deviceNodes: [{ deviceId: 'toaster-1', toasterControls: { noteOff } }],
         });
 
-        destroyWebMidi({ getTrackStrip, releaseNativeNote: () => {} });
+        destroyWebMidi({ getTrackStrip, releaseNativeNote: () => {}, onInputReset });
 
         expect(noteOff).toHaveBeenCalledWith(3);
         expect(oscStop).toHaveBeenCalledOnce();
@@ -153,7 +164,7 @@ describe('destroyWebMidi', () => {
             instrumentTrackId: 'inst-2',
         });
 
-        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {}, onInputReset });
 
         expect(activeNotes.size).toBe(0);
     });
@@ -162,7 +173,7 @@ describe('destroyWebMidi', () => {
         const access = { onstatechange: (() => undefined) as MIDIAccess['onstatechange'] };
         getMidiAccessMock.mockReturnValue(access as unknown as MIDIAccess);
 
-        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {}, onInputReset });
 
         expect(access.onstatechange).toBeNull();
         expect(setMidiAccessMock).toHaveBeenCalledWith(null);
@@ -173,7 +184,7 @@ describe('destroyWebMidi', () => {
         midiLearn.callback = vi.fn();
         getNativeModeMock.mockReturnValue(false);
 
-        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {} });
+        destroyWebMidi({ getTrackStrip: () => undefined, releaseNativeNote: () => {}, onInputReset });
 
         expect(midiLearn.active).toBe(false);
         expect(midiLearn.callback).toBeNull();
