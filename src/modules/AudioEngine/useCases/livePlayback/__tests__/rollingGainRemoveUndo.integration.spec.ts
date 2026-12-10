@@ -27,7 +27,12 @@ import {
     resetCrdtProjectAuthority,
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
-import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+import {
+    setNotificationEventBus,
+    type NotifyPayload,
+    type ConfirmPayload,
+    type PromptPayload,
+} from '#/utils/Notification/notificationEventBus';
 
 import type { AudioGraphApplyResult, AudioGraphBackend, AudioGraphCommand } from '../../../models/AudioGraphBackend';
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
@@ -112,7 +117,13 @@ function scalarCommand(value: number): AudioGraphCommand {
 
 beforeEach(async () => {
     registerDeviceEnginePorts();
-    setNotificationEventBus(createEventBus());
+    setNotificationEventBus(
+        createEventBus<{
+            'ui.notify': NotifyPayload;
+            'ui.confirm': ConfirmPayload;
+            'ui.prompt': PromptPayload;
+        }>()
+    );
     fillActionDispatchRegisteredPorts();
     vi.stubGlobal('AudioWorkletNode', audio.MeterWorklet);
     configureAutomergeStoragePort(null);
