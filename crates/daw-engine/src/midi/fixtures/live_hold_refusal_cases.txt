@@ -51,7 +51,9 @@
 # All Notes Off changes nothing. A queue the device discards unread owes what
 # it swallowed as a refusal would: its lifts, and its latest bend unless a
 # bend refused after it is owed already. A queued bend a full buffer sheds,
-# with no bend on its channel reaching the instrument, is owed too.
+# with no bend on its channel reaching the instrument, is owed too. A Reset
+# All Controllers the instrument receives centres the wheel itself and owes no
+# bend.
 
 refused-press-claims-nothing | bypass press64 unbypass | held=none wheel=centre delivered=none owed=no owed-bend=no
 refused-lift-is-paid-on-unbypass | press64 block bypass lift64 unbypass | held=none wheel=centre delivered=press64,lift64 owed=no owed-bend=no
@@ -91,3 +93,5 @@ discarded-sostenuto-lift-on-channel-1-is-paid-on-reinsert | press66@1 block lift
 refused-second-press-while-held-owes-nothing | press64 block bypass press64 unbypass | held=64 wheel=centre delivered=press64 owed=no owed-bend=no
 full-buffer-refused-second-press-while-held-owes-nothing | press64 block buffer-full press64 block | held=64 wheel=centre delivered=press64 owed=no owed-bend=no
 discarded-second-press-while-held-owes-nothing | press64 block press64 remove block reinsert | held=64 wheel=centre delivered=press64 owed=no owed-bend=no
+reset-all-controllers-delivered-on-channel-0-leaves-a-refused-lift-on-channel-1-owed | press64@1 block cc121 block bypass lift64@1 unbypass | held=none wheel=centre delivered=press64@1,cc121,lift64@1 owed=no owed-bend=no
+bend-shed-on-channel-1-beside-a-bend-delivered-on-channel-0-is-owed-and-paid | bend+@1 buffer-full bend+ block | held=none wheel=off,off@1 delivered=bend+,bend+@1 owed=no owed-bend=no

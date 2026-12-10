@@ -112,8 +112,9 @@ type ChannelMessage = Readonly<{ channel: number; message: LiveMessage }>;
  * placed-nowhere device discards owes the same for the lifts and the latest bend
  * it swallowed (`queuedLifts`, `queuedBends`). A flood of keys sheds every
  * queued message that is not held (a pedal lift or a channel mode message), and
- * a queued bend shed with no bend on its channel arriving in that block is owed.
- * Owed lifts, then owed bends, are queued ahead of anything else whenever the
+ * a queued bend shed with no bend on its channel arriving in that block is owed;
+ * a Reset All Controllers queued after the channel's last bend is never shed, so
+ * its centred bend is not (`queuedResets`). Owed lifts, then owed bends, are queued ahead of anything else whenever the
  * device takes messages again, and stay owed until the instrument receives them.
  */
 type FakeDevice = {
@@ -123,6 +124,7 @@ type FakeDevice = {
     queue: ChannelMessage[];
     queuedLifts: Set<string>;
     queuedBends: Map<number, number>;
+    queuedResets: Set<number>;
     owedLifts: Set<string>;
     owedBends: Map<number, number>;
     payingLifts: Set<string>;
@@ -148,6 +150,7 @@ function createFakeDevice(): FakeDevice {
         queue: [],
         queuedLifts: new Set(),
         queuedBends: new Map(),
+        queuedResets: new Set(),
         owedLifts: new Set(),
         owedBends: new Map(),
         payingLifts: new Set(),
@@ -208,6 +211,7 @@ function refuse(device: FakeDevice, { channel, message }: ChannelMessage): void 
 function noteQueued(device: FakeDevice, { channel, message }: ChannelMessage): void {
     if (message.kind === 'pitch-bend') {
         device.queuedBends.set(channel, message.value);
+        device.queuedResets.delete(channel);
         return;
     }
     if (message.kind !== 'control-change') {
@@ -218,6 +222,7 @@ function noteQueued(device: FakeDevice, { channel, message }: ChannelMessage): v
             device.queuedLifts.add(pedalKey(channel, pedal));
         }
         device.queuedBends.set(channel, PITCH_BEND_CENTER);
+        device.queuedResets.add(channel);
         return;
     }
     if (isHeldPedal(message.controller) && isPedalControllerLift(message.controller, message.value)) {
@@ -242,7 +247,7 @@ function oweShedBends(device: FakeDevice, received: readonly ChannelMessage[]): 
         received.filter(({ message }) => message.kind === 'pitch-bend').map(({ channel }) => channel)
     );
     for (const [channel, value] of device.queuedBends) {
-        if (!bentChannels.has(channel)) {
+        if (!bentChannels.has(channel) && !device.queuedResets.has(channel)) {
             device.owedBends.set(channel, value);
         }
     }
@@ -362,6 +367,7 @@ function createFakeEngine() {
                 }
                 target.queuedLifts.clear();
                 target.queuedBends.clear();
+                target.queuedResets.clear();
                 target.payingLifts.clear();
                 target.payingBends.clear();
             }
@@ -399,7 +405,7 @@ function held(deviceId: string, target: FakeDevice): string[] {
 // ---------------------------------------------------------------------------
 
 /** The rows the fixture holds at least, so a row lost in an edit fails the run instead of shrinking it. */
-const MIN_REFUSAL_CASES = 38;
+const MIN_REFUSAL_CASES = 40;
 /** The live channel messages a row sends, each on channel 0 or on the channel an `@<channel>` suffix names. */
 const CHANNEL_MESSAGES = {
     press64: { kind: 'control-change', controller: 64, value: 127 },

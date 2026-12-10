@@ -108,7 +108,9 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   lift for each pedal it covered that the instrument has down, and the latest bend in it (a
   centred one for Reset All Controllers) is owed, unless a bend refused after it is owed
   already; a press in it still claims nothing. A live bend the device took and a full buffer then
-  shed, with no bend on its channel reaching the instrument in that block, is owed the same way.
+  shed, with no bend on its channel reaching the instrument in that block, is owed the same way;
+  a Reset All Controllers queued after the channel's last bend is never shed and centres the wheel
+  itself, so its delivery owes no bend.
   Owed lifts, then owed bends, are queued at the head of the first block the device is next
   handed, ahead of anything else queued for it, and each stays owed until the instrument receives
   it: one the buffer refuses, a bypass discards or a full buffer sheds is queued again at the next

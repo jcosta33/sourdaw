@@ -82,6 +82,10 @@ pub struct StoredPedals {
     queued_live_lift: [u16; 3],
     queued_bend: [u16; 16],
     queued_bends: u16,
+    /// Channels whose latest queued bend is the centred one a queued Reset
+    /// All Controllers stands for. No full buffer sheds a channel mode
+    /// message, so delivery always carries it and nothing is owed for it.
+    queued_resets: u16,
     /// Pedals the instrument has down, from the last pedal event of each it
     /// received, live or stored. Unlike `live`, All Notes Off does not let one
     /// go: the instrument keeps the pedal down, so only a lift or Reset All
@@ -135,7 +139,10 @@ impl StoredPedals {
     /// either is lifted at the next edge.
     pub fn queue_live(&mut self, event: &MidiNoteEvent) {
         match event.message {
-            MidiChannelMessage::PitchBend { value } => self.queue_live_bend(event.channel, value),
+            MidiChannelMessage::PitchBend { value } => {
+                self.queue_live_bend(event.channel, value);
+                self.mark_queued_reset(event.channel, false);
+            }
             MidiChannelMessage::ControlChange {
                 controller: CC_RESET_ALL_CONTROLLERS,
                 ..
@@ -143,6 +150,7 @@ impl StoredPedals {
                 self.queue_live_channel_release(event.channel);
                 self.queue_live_channel_lift(event.channel);
                 self.queue_live_bend(event.channel, PITCH_BEND_CENTRE);
+                self.mark_queued_reset(event.channel, true);
             }
             MidiChannelMessage::ControlChange {
                 controller: CC_ALL_NOTES_OFF,
@@ -192,6 +200,17 @@ impl StoredPedals {
         };
         self.queued_bend[channel as usize] = value;
         self.queued_bends |= bit;
+    }
+
+    fn mark_queued_reset(&mut self, channel: i16, reset: bool) {
+        let Some(bit) = channel_bit(channel) else {
+            return;
+        };
+        if reset {
+            self.queued_resets |= bit;
+        } else {
+            self.queued_resets &= !bit;
+        }
     }
 
     /// Note one live message the device refused at the door. A refused press
@@ -268,7 +287,9 @@ impl StoredPedals {
     /// older than the one owed. One payment queued and the instrument did not
     /// receive is paid again. By the same reading, a queued live bend is
     /// received when any bend on its channel is: one a full buffer shed, with
-    /// none arriving on its channel, is owed as a refused bend is.
+    /// none arriving on its channel, is owed as a refused bend is. A Reset All
+    /// Controllers queued after the channel's last bend centres the wheel and
+    /// is never shed, so its delivery owes nothing.
     pub fn confirm_queued_live(&mut self, delivered: &[MidiNoteEvent]) {
         self.follow_instrument(delivered);
         if self.queued_live == [0; 3]
@@ -314,7 +335,7 @@ impl StoredPedals {
             self.owed_live[pedal] &= !(self.paying_live[pedal] & delivered_up[pedal]);
         }
         self.owed_bends &= !(self.paying_bends & delivered_bends);
-        self.owe_queued_bends(self.queued_bends & !delivered_bends);
+        self.owe_queued_bends(self.queued_bends & !delivered_bends & !self.queued_resets);
         self.clear_queued_live();
     }
 
@@ -384,6 +405,7 @@ impl StoredPedals {
         self.queued_live_down = [0; 3];
         self.queued_live_lift = [0; 3];
         self.queued_bends = 0;
+        self.queued_resets = 0;
         self.paying_live = [0; 3];
         self.paying_bends = 0;
     }
