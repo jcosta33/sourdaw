@@ -1,6 +1,8 @@
 import {
+    CC_DATA_DECREMENT,
     CC_DATA_ENTRY_LSB,
     CC_DATA_ENTRY_MSB,
+    CC_DATA_INCREMENT,
     CC_NRPN_LSB,
     CC_NRPN_MSB,
     CC_RPN_LSB,
@@ -20,6 +22,8 @@ type ParameterData = {
     lsb: number;
     dataMsb: number | undefined;
     dataLsb: number | undefined;
+    /** The Data Increment and Decrement written since the latest Data Entry, as sent. */
+    steps: ChannelControllerMessage[];
 };
 
 function parameterKey(kind: SelectedParameterKind, msb: number, lsb: number): string {
@@ -47,15 +51,24 @@ function dataMessages(channel: number, data: ParameterData): ChannelControllerMe
     if (data.dataLsb !== undefined) {
         messages.push({ channel, controller: CC_DATA_ENTRY_LSB, value: data.dataLsb });
     }
-    return messages;
+    return [...messages, ...data.steps.map((step) => ({ ...step, channel }))];
 }
 
-/** What the data entry the machine just took wrote, against the parameter it was selected to. */
+/**
+ * What the Data Entry, Increment or Decrement the machine just took did to the
+ * parameter it was selected to.
+ *
+ * A Data Entry MSB supersedes the fractional half the way the machine does, so
+ * it clears the pending LSB, and either Data Entry ends the run of steps taken
+ * before it. A step is kept as sent: the machine moves a parameter by it, and
+ * replaying it after the parameter's data reproduces that. A fresh select does
+ * not end the run, because the select resets the machine's data bytes but not
+ * the value it stepped.
+ */
 function recordDataEntry(
     dataByParameter: Map<string, ParameterData>,
     state: MidiChannelControllerState,
-    controller: number,
-    value: number
+    message: ChannelControllerMessage
 ): void {
     const { selectedParameterKind: kind } = state;
     if (kind === null) {
@@ -68,25 +81,45 @@ function recordDataEntry(
         lsb: state.selectedParameterLsb,
         dataMsb: undefined,
         dataLsb: undefined,
+        steps: [],
     };
+    const { controller, value } = message;
     if (controller === CC_DATA_ENTRY_MSB) {
         data.dataMsb = value;
-    } else {
+        data.dataLsb = undefined;
+        data.steps = [];
+    } else if (controller === CC_DATA_ENTRY_LSB) {
+        if (data.steps.length > 0) {
+            // The steps moved the whole-unit half this fraction sits on.
+            data.dataMsb = state.dataEntryMsb;
+        }
         data.dataLsb = value;
+        data.steps = [];
+    } else {
+        data.steps.push(message);
     }
     // Reinserted so the parameter written last is restored last.
     dataByParameter.delete(key);
     dataByParameter.set(key, data);
 }
 
+function isDataController(controller: number): boolean {
+    return (
+        controller === CC_DATA_ENTRY_MSB ||
+        controller === CC_DATA_ENTRY_LSB ||
+        controller === CC_DATA_INCREMENT ||
+        controller === CC_DATA_DECREMENT
+    );
+}
+
 function chaseChannel(channel: number, messages: readonly ChannelControllerMessage[]): ChannelControllerMessage[] {
     const state = createMidiChannelControllerState();
     const dataByParameter = new Map<string, ParameterData>();
-    for (const { controller, value } of messages) {
+    for (const message of messages) {
+        const { controller, value } = message;
         const taken = applyRegisteredParameterChange(state, controller, value);
-        const isDataEntry = controller === CC_DATA_ENTRY_MSB || controller === CC_DATA_ENTRY_LSB;
-        if (taken && isDataEntry && getSelectedParameterNumber(state) !== null) {
-            recordDataEntry(dataByParameter, state, controller, value);
+        if (taken && isDataController(controller) && getSelectedParameterNumber(state) !== null) {
+            recordDataEntry(dataByParameter, state, message);
         }
     }
     const restored = [...dataByParameter.values()].flatMap((data) => [
@@ -117,8 +150,12 @@ function chaseChannel(channel: number, messages: readonly ChannelControllerMessa
  * messages left in force, the Null RPN included, so a later Data Entry
  * addresses the same parameter it would have. A Data Entry the machine ignores
  * (no parameter selected, or the Null RPN) is an ordinary controller, not
- * state, and is not restored. Data Increment and Decrement are events and are
- * never passed in.
+ * state, and is not restored.
+ *
+ * Data Increment and Decrement move a parameter from where it stands, so they
+ * are part of that state: the run written after a parameter's latest Data
+ * Entry is restored raw behind that data, which replays exactly what stored
+ * playback sent. A step the machine ignores is dropped like a Data Entry.
  */
 export function projectChasedRegisteredParameters(
     messages: readonly ChannelControllerMessage[]

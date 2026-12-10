@@ -20,18 +20,20 @@
  *   only later, because a bend left standing from before would be wrong;
  * - channel pressure: its last value.
  *
- * Data increment/decrement (96, 97) and channel mode messages (120 to 127: All
- * Sound Off, Reset All Controllers, All Notes Off and the rest) are events, not
- * state: replaying one would step a parameter again, sound off or reset every
- * controller chased ahead of it. They are never chased, and the reset
- * semantics of RP-015 are not modelled.
+ * Channel mode messages (120 to 127: All Sound Off, Reset All Controllers, All
+ * Notes Off and the rest) are events, not state: replaying one would sound off
+ * or reset every controller chased ahead of it. They are never chased, and the
+ * reset semantics of RP-015 are not modelled.
  *
- * RPN and NRPN selects and Data Entry (controllers 99, 98, 101, 100, 6 and 38)
- * are not one value per controller: a Data Entry means what the parameter
- * selected when it arrived says. They are folded as registered-parameter
- * state instead: each parameter that holds data comes out as its own select
- * followed by its data, and the channel ends on the selection the stream left
- * in force, the null included. The fold is the MIDI module's, injected
+ * RPN and NRPN selects, Data Entry and Data Increment/Decrement (controllers
+ * 99, 98, 101, 100, 6, 38, 96 and 97) are not one value per controller: a Data
+ * Entry means what the parameter selected when it arrived says, and an
+ * increment moves a parameter from where it stands. They are folded as
+ * registered-parameter state instead: each parameter that holds data comes out
+ * as its own select followed by its data and the increments and decrements
+ * written after it, and the channel ends on the selection the stream left in
+ * force, the null included. 96 and 97 are therefore not chased as controllers
+ * but restored as part of that state. The fold is the MIDI module's, injected
  * (`projectRegisteredParameters`); without it none of that state is chased.
  *
  * Messages come out ordered by where each key was last written in the stream.
@@ -41,17 +43,16 @@
 
 import { type AudioGraphMidiChannelEvent, type AudioGraphMidiChannelMessage } from '../../models/AudioGraphBackend';
 
-import { frameAt, type HostedChannelMessageSource } from './projectHostedChannelMessages';
+import { frameAt } from './frameAt';
+import { type HostedChannelMessageSource } from './projectHostedChannelStream';
 
 const PITCH_BEND_CENTRE = 8192;
 const SUSTAIN = 64;
 const SOSTENUTO = 66;
 const UNA_CORDA = 67;
 const SWITCH_ENGAGED = 64;
-const DATA_INCREMENT = 96;
-const DATA_DECREMENT = 97;
 const FIRST_CHANNEL_MODE = 120;
-const REGISTERED_PARAMETER_CONTROLLERS: readonly number[] = [99, 98, 101, 100, 6, 38];
+const REGISTERED_PARAMETER_CONTROLLERS: readonly number[] = [99, 98, 101, 100, 6, 38, 96, 97];
 
 type RegisteredParameterProjector = NonNullable<HostedChannelMessageSource['projectChasedRegisteredParameters']>;
 
@@ -96,11 +97,7 @@ function isControllerEvent(message: AudioGraphMidiChannelMessage): boolean {
     if (message.kind !== 'control-change') {
         return false;
     }
-    return (
-        message.controller === DATA_INCREMENT ||
-        message.controller === DATA_DECREMENT ||
-        message.controller >= FIRST_CHANNEL_MODE
-    );
+    return message.controller >= FIRST_CHANNEL_MODE;
 }
 
 function lastWritesAtOrBefore(input: ChaseInput): Map<string, LastWrite> {
@@ -116,7 +113,7 @@ function lastWritesAtOrBefore(input: ChaseInput): Map<string, LastWrite> {
     return lastWrites;
 }
 
-/** Channels the stream bends anywhere, mapped to whether a bend lies at or before the position. */
+/** The channels the stream bends only after the position, in first-bend order: no bend at or before it holds them off centre. */
 function centredBendChannels(input: ChaseInput, lastWrites: ReadonlyMap<string, LastWrite>): number[] {
     const channels: number[] = [];
     for (const event of input.stream) {

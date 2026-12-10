@@ -61,6 +61,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: () => 0,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
+        findMidiTransformDevice: actual.findMidiTransformDevice,
         sendNativeLiveMidiChannel: async () => true,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
@@ -1219,6 +1220,25 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
         });
 
         fn(0, 1, 90);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when the track holds a MIDI transform device, whose notes never reach the hosted instrument', () => {
+        hosted_handler({
+            getTrackStoreState: () => ({
+                tracks: [
+                    {
+                        id: 'track-1',
+                        devices: [
+                            { id: 'yeast-1', type: 'yeast' },
+                            { id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' },
+                        ],
+                    },
+                ],
+                selectedTrackId: 'track-1',
+            }),
+        })(0, 1, 90);
 
         expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });

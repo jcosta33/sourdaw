@@ -1,4 +1,4 @@
-import { type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
+import { findMidiTransformDevice, type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 
@@ -23,7 +23,9 @@ export type LiveChannelForwardDependencies = NativeNoteSinkDependencies &
  *
  * The sink is resolved exactly as a live note-on resolves it, and only a hosted
  * one takes the message: a built-in body voices keys alone and has its own
- * routes for the pedals and controllers it reads.
+ * routes for the pedals and controllers it reads. A track holding a MIDI
+ * transform device sends its notes through that device and never to the sink,
+ * so a message the notes do not accompany is not sent there either.
  */
 export function forwardLiveChannelMessageToHostedSink(
     deps: LiveChannelForwardDependencies,
@@ -34,6 +36,9 @@ export function forwardLiveChannelMessageToHostedSink(
         return;
     }
     const instrumentTrack = resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId)?.instrumentTrack;
+    if (instrumentTrack && findMidiTransformDevice(instrumentTrack.devices)) {
+        return;
+    }
     const sink = instrumentTrack ? resolveNativeNoteSink(instrumentTrack, deps) : null;
     if (!instrumentTrack || !sink || sink.externalInstanceId === undefined) {
         return;

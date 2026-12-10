@@ -79,4 +79,28 @@ describe('sendNativeLiveMidiChannel', () => {
 
         expect(apply).not.toHaveBeenCalled();
     });
+
+    it('waits behind what the session already has queued', async () => {
+        const apply = armedSession();
+        let releaseQueued = (): void => {};
+        nativeLiveGraphSession.pending = new Promise<void>((resolve) => {
+            releaseQueued = () => resolve();
+        });
+
+        const sent = sendNativeLiveMidiChannel({
+            trackId: 'track-1',
+            deviceId: 'device-a',
+            channel: 0,
+            message: { kind: 'control-change', controller: 1, value: 20 },
+        });
+
+        // One turn of the microtask queue: enough for an unqueued send to have
+        // reached the backend already.
+        await Promise.resolve();
+        expect(apply).not.toHaveBeenCalled();
+
+        releaseQueued();
+        await expect(sent).resolves.toBe(true);
+        expect(apply).toHaveBeenCalledTimes(1);
+    });
 });

@@ -210,6 +210,7 @@ describe('native obligations behind a matching persistent Web Audio chain', () =
             carriedStripIds: new Set([TRACK_ID]),
             sampleRate: 48_000,
             positionSeconds: 0,
+            chase: false,
         });
         expect(nativeLiveMidiWriter.pass?.targets.map((slot) => slot.target.deviceId)).toEqual([fermenter.id]);
         const addition = await getArrangementHandlers().addDevice.execute({
@@ -236,7 +237,7 @@ describe('native obligations behind a matching persistent Web Audio chain', () =
             throw new Error('Expected the reordered track');
         }
         await nativeLiveGraphSession.pending;
-        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: 0 });
+        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: 0, chase: false });
 
         expect(resolveNoteReceivingInstrument(reordered.devices, () => false)?.device.id).toBe(drum.id);
         expect(nativeLiveMidiWriter.pass?.targets.map((slot) => slot.target.deviceId)).toEqual([fermenter.id]);

@@ -307,6 +307,7 @@ describe('compensated material across a loop seam', () => {
             carriedStripIds: new Set(['lead']),
             sampleRate: SAMPLE_RATE,
             positionSeconds: entrySeconds,
+            chase: false,
         });
         const heard: string[][] = [[]];
         let position = entrySeconds;

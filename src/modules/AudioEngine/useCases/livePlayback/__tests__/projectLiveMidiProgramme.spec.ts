@@ -552,6 +552,35 @@ describe('projectLiveMidiProgramme', () => {
             takeLaneStore.set(before ?? { lanes: [] });
         }
     });
+    it('folds a hosted target’s chase at the note time the engine position names, behind the strip’s compensation delay', () => {
+        const DELAY_SECONDS = 0.25;
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+        const programme = projectProgramme({
+            stripTracks: [voicedTrack([clip])],
+            notesByClipId: { 'clip-1': [] },
+            hostedChannelMessages: {
+                ccByClipId: { 'clip-1': [{ id: 'press', controller: 64, value: 127, beat: 2, channel: 0 }] },
+                pitchBendByClipId: {},
+                projectClipControllers: () => [{ beat: 2, channel: 0, controller: 64, value: 127, closesClip: false }],
+                projectChannelBend: null,
+                projectChasedRegisteredParameters: null,
+            },
+            chaseForStrip: () => ({
+                entrySeconds: null,
+                loopStartSeconds: null,
+                compensationDelaySeconds: DELAY_SECONDS,
+            }),
+        });
+        const chaseAt = programme.targets[0]?.chaseAt;
+        const pressed = [
+            { time: seconds(2), channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } },
+        ];
+
+        expect(chaseAt).toBeDefined();
+        expect(chaseAt?.(seconds(2) + DELAY_SECONDS - 0.01)).toEqual([]);
+        expect(chaseAt?.(seconds(2) + DELAY_SECONDS)).toEqual(pressed.map((event) => ({ ...event, time: seconds(2) })));
+    });
+
     it('addresses a voiced strip’s notes to its attached instrument as on/off pairs', () => {
         const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
         const programme = projectProgramme({

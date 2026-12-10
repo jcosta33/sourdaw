@@ -61,4 +61,51 @@ describe('projectChasedRegisteredParameters', () => {
             ])
         ).toEqual([cc(101, 0, 0), cc(100, 0, 0), cc(6, 12, 0), cc(101, 0, 1), cc(100, 0, 1), cc(6, 24, 1)]);
     });
+
+    it('lets a Data Entry MSB supersede the pending LSB, as the machine does', () => {
+        expect(projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(6, 1), cc(38, 50), cc(6, 2)])).toEqual([
+            cc(101, 0),
+            cc(100, 0),
+            cc(6, 2),
+        ]);
+    });
+
+    it('restores an increment on the bend range behind the data it stepped from', () => {
+        expect(projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(6, 2), cc(96, 0), cc(96, 0)])).toEqual([
+            cc(101, 0),
+            cc(100, 0),
+            cc(6, 2),
+            cc(96, 0),
+            cc(96, 0),
+        ]);
+    });
+
+    it('restores an increment on a range no Data Entry set', () => {
+        expect(projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(97, 0)])).toEqual([
+            cc(101, 0),
+            cc(100, 0),
+            cc(97, 0),
+        ]);
+    });
+
+    it('drops an increment a fresh Data Entry follows', () => {
+        expect(projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(6, 2), cc(96, 0), cc(6, 5)])).toEqual([
+            cc(101, 0),
+            cc(100, 0),
+            cc(6, 5),
+        ]);
+    });
+
+    it('keeps an increment across a reselect of its parameter, which the machine keeps the value for', () => {
+        expect(
+            projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(6, 2), cc(96, 0), cc(101, 0), cc(100, 0)])
+        ).toEqual([cc(101, 0), cc(100, 0), cc(6, 2), cc(96, 0)]);
+    });
+
+    it('ignores an increment while no parameter is selected or the null one is', () => {
+        expect(projectChasedRegisteredParameters([cc(96, 0), cc(101, 127), cc(100, 127), cc(96, 0)])).toEqual([
+            cc(101, 127),
+            cc(100, 127),
+        ]);
+    });
 });

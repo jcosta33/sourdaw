@@ -78,16 +78,13 @@ import { type OfflinePpqEndpointProjector } from '../../repositories/offlineSche
 import { getSourceOccurrenceOffset } from '../offlineRender/getSourceOccurrenceOffset';
 import { resolveTrackClipsWithComping, type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
+import { channelMessagesInSpan } from './channelMessagesInSpan';
 import { chaseHostedChannelState } from './chaseHostedChannelState';
 import { type ResolutionTempoTimeline } from './liveTempoTimeline';
 import { mergeChannelMessages } from './mergeChannelMessages';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeMidiNoteSink } from './nativeMidiNoteSink';
-import {
-    channelMessagesInSpan,
-    projectHostedChannelStream,
-    type HostedChannelMessageSource,
-} from './projectHostedChannelMessages';
+import { projectHostedChannelStream, type HostedChannelMessageSource } from './projectHostedChannelStream';
 
 /** The lowest velocity a sounding note may carry; `0` is a release on the wire. */
 const MIN_NOTE_ON_VELOCITY = 1;

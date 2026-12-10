@@ -25,7 +25,7 @@ import {
 import { type AudioGraphMidiChannelEvent, type AudioGraphMidiChannelMessage } from '../../../models/AudioGraphBackend';
 import { type ResolvedClip } from '../../offlineRender/resolveTrackClipsWithComping';
 import { chaseHostedChannelState } from '../chaseHostedChannelState';
-import { projectHostedChannelStream } from '../projectHostedChannelMessages';
+import { projectHostedChannelStream } from '../projectHostedChannelStream';
 
 const SAMPLE_RATE = 48_000;
 const SECONDS_PER_BEAT = 0.5;
@@ -171,7 +171,7 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         expect(chased).toEqual([cc(4, 1, 90)]);
     });
 
-    it('chases no data increment or decrement', () => {
+    it('chases no data increment or decrement as a controller, with no parameter selected', () => {
         expect(chase([cc(1, 96, 0), cc(2, 97, 0)], 3)).toEqual([]);
     });
 
@@ -201,6 +201,18 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
             { kind: 'control-change', controller: 100, value: 1 },
             { kind: 'control-change', controller: 6, value: 50 },
             { kind: 'control-change', controller: 38, value: 7 },
+        ]);
+    });
+
+    it('restores a data increment as part of the registered parameter it stepped, not as a controller', () => {
+        const chased = chase([cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 2), cc(3, 96, 0), cc(3, 1, 9)], 4);
+
+        expect(chased.map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 1, value: 9 },
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 2 },
+            { kind: 'control-change', controller: 96, value: 0 },
         ]);
     });
 

@@ -9,6 +9,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioGraphCommand, type AudioGraphMidiChannelEvent } from '../../models/AudioGraphBackend';
 
+import { chaseCommandsOf } from './chaseCommandsOf';
 import { type LoopPassScope } from './delayedLoopPassPlacement';
 import { isMidiNoteEvent } from './isMidiNoteEvent';
 import {
@@ -290,19 +291,6 @@ function retainTrail(
         clearedBefore = Math.min(clearedBefore, group.frame / sampleRate);
     }
     return clearedBefore;
-}
-
-/** One `chase-midi-channel` command per value of a target's restored state, in order. */
-export function chaseCommandsOf(
-    target: LiveMidiWriterTarget['target'],
-    events: readonly AudioGraphMidiChannelEvent[]
-): AudioGraphCommand[] {
-    return events.map((event): AudioGraphCommand => ({
-        kind: 'chase-midi-channel',
-        target,
-        channel: event.channel,
-        message: event.message,
-    }));
 }
 
 export function loopMidiWindowBatch(
