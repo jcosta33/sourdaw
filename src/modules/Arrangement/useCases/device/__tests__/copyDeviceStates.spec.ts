@@ -61,7 +61,13 @@ describe('copyDeviceStates', () => {
         ]);
         const failure = new Error('copy failed');
         setDeviceStateCopiers({
-            yeast: (sourceId) => rollbacks.get(sourceId) ?? null,
+            yeast: (sourceId) => {
+                const rollback = rollbacks.get(sourceId);
+                if (!rollback) {
+                    throw new Error(`No rollback prepared for ${sourceId}`);
+                }
+                return rollback;
+            },
             bacteria: () => {
                 throw failure;
             },

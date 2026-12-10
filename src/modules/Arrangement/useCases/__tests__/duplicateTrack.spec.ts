@@ -529,7 +529,7 @@ describe('duplicateTrack', () => {
                     if (failurePoint === 'device') {
                         throw originalFailure;
                     }
-                    return null;
+                    return () => undefined;
                 },
             });
             const arrangementSnapshot: TrackState = {

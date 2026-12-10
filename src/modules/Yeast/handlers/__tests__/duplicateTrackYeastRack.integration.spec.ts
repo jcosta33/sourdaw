@@ -50,20 +50,21 @@ function copyYeastDeviceId(): string {
 
 /** The processor types the shared document stores for a device's rack, read from the raw slot. */
 function storedProcessorTypes(document: Doc<RootDocument>, deviceId: string): string[] {
-    const slot: unknown = JSON.parse(JSON.stringify(document.yeast ?? null));
+    const slot: unknown = document.yeast ?? null;
     if (typeof slot !== 'object' || slot === null || !('racks' in slot)) {
         return [];
     }
-    const rack =
-        typeof slot.racks === 'object' && slot.racks !== null
-            ? Object.entries(slot.racks).find(([id]) => id === deviceId)?.[1]
-            : undefined;
+    if (typeof slot.racks !== 'object' || slot.racks === null) {
+        return [];
+    }
+    const rack = Object.entries(slot.racks).find(([id]) => id === deviceId)?.[1];
     if (typeof rack !== 'object' || rack === null || !('processors' in rack)) {
         return [];
     }
-    const processors =
-        typeof rack.processors === 'object' && rack.processors !== null ? Object.values(rack.processors) : [];
-    return processors.flatMap((entity) => {
+    if (typeof rack.processors !== 'object' || rack.processors === null) {
+        return [];
+    }
+    return Object.values(rack.processors).flatMap((entity) => {
         if (
             typeof entity !== 'object' ||
             entity === null ||
@@ -73,9 +74,10 @@ function storedProcessorTypes(document: Doc<RootDocument>, deviceId: string): st
             return [];
         }
         const { value } = entity;
-        return typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string'
-            ? [value.type]
-            : [];
+        if (typeof value !== 'object' || value === null || !('type' in value) || typeof value.type !== 'string') {
+            return [];
+        }
+        return [value.type];
     });
 }
 
