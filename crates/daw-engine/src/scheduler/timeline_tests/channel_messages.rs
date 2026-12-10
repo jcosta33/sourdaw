@@ -528,6 +528,39 @@ fn a_stop_lifts_a_stored_press_after_a_live_press_a_bypass_in_its_drain_discarde
     );
 }
 
+/// The player's lift, queued and then discarded by a bypass in the same
+/// drain, still ends their claim: they let go, so a stored press after the
+/// un-bypass is the arrangement's and the stop lifts it.
+#[test]
+fn a_stop_lifts_a_stored_press_after_a_live_lift_a_bypass_in_its_drain_discarded() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([live_control(64, 0), GraphCommand::SetBypass(7, true)]);
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+    harness.send(schedule(7, vec![timed_message(220, 0, control(64, 127))]));
+    harness.render(BLOCK * 2);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the un-bypass pays the discarded lift, and the stop lifts the stored press after it"
+    );
+}
+
 fn message_recorder() -> (
     Box<MessageRecordingInstrument>,
     Arc<Mutex<Vec<ReceivedMessage>>>,
@@ -601,6 +634,85 @@ fn a_live_press_a_track_effect_bypass_discarded_claims_nothing() {
     ));
     harness.send(insert_track_device(1, effect(7), 0));
     assert_a_live_press_discarded_by_claims_nothing(
+        &mut harness,
+        &received,
+        GraphCommand::SetBypass(7, true),
+        GraphCommand::SetBypass(7, false),
+    );
+}
+
+fn live_bend(value: u16) -> GraphCommand {
+    GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(0, MidiChannelMessage::PitchBend { value }),
+    )
+}
+
+/// The player's lift and bend, queued in the drain that ends with `discard`,
+/// are discarded unread at the site `discard` sends the device to and owed
+/// as refused ones: the first block `restore` hands the device pays both.
+fn assert_a_live_lift_and_bend_discarded_by_are_paid_after(
+    harness: &mut Harness,
+    received: &Arc<Mutex<Vec<ReceivedMessage>>>,
+    discard: GraphCommand,
+    restore: GraphCommand,
+) {
+    const BLOCK: usize = 64;
+
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.send(live_bend(12_000));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([live_control(64, 0), live_bend(3_000), discard]);
+    harness.render(BLOCK);
+    harness.send(restore);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(received),
+        vec![Delivered::Control(64, 127), Delivered::Control(64, 0)],
+        "the discarded lift is paid in the first block after the restore"
+    );
+    assert_eq!(
+        bends_delivered(received),
+        vec![12_000, 3_000],
+        "the discarded bend is paid in the first block after the restore"
+    );
+}
+
+/// The master insert chain's bypass discards the player's lift and bend, and
+/// owes them.
+#[test]
+fn a_live_lift_and_bend_a_master_insert_bypass_discarded_are_paid_after_the_un_bypass() {
+    let mut harness = Harness::new(32);
+    let (instrument, received) = message_recorder();
+    harness.send(GraphCommand::AddPlugin(
+        7,
+        instrument,
+        Some(MidiNoteStore::new()),
+    ));
+    assert_a_live_lift_and_bend_discarded_by_are_paid_after(
+        &mut harness,
+        &received,
+        GraphCommand::SetBypass(7, true),
+        GraphCommand::SetBypass(7, false),
+    );
+}
+
+/// A track chain's bypass of a device placed as an effect discards the
+/// player's lift and bend, and owes them.
+#[test]
+fn a_live_lift_and_bend_a_track_effect_bypass_discarded_are_paid_after_the_un_bypass() {
+    let mut harness = Harness::new(32);
+    track_with_constant_clip(&mut harness, 1, 101, 1.0, 8_192);
+    let (instrument, received) = message_recorder();
+    harness.send(GraphCommand::AddHostedPlugin(
+        7,
+        instrument,
+        MidiNoteStore::new(),
+    ));
+    harness.send(insert_track_device(1, effect(7), 0));
+    assert_a_live_lift_and_bend_discarded_by_are_paid_after(
         &mut harness,
         &received,
         GraphCommand::SetBypass(7, true),
@@ -755,6 +867,36 @@ fn a_live_lift_a_bypassed_device_refused_is_paid_after_the_un_bypass_over_a_stor
             Delivered::Control(64, 0),
         ],
         "the un-bypass lifts the pedal once, and the stop owes nothing more"
+    );
+}
+
+/// The player's lift a bypassed device refused is owed over a stored press,
+/// and a stop arriving in the un-bypass's drain owes the stored press's lift
+/// too: the drain's end pays the player's lift first, and that one lift
+/// answers the stop's, so the instrument is lifted exactly once.
+#[test]
+fn a_stop_in_the_un_bypass_drain_lifts_once_over_a_refused_live_lift() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(20, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([
+        GraphCommand::SetBypass(7, false),
+        GraphCommand::SetTransport(TransportState::default()),
+    ]);
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(64, 127), Delivered::Control(64, 0)],
+        "the stored press, then one lift for both the player's lift and the stop"
     );
 }
 
