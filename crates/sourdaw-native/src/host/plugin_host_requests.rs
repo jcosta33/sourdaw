@@ -405,7 +405,7 @@ fn rescan_parameters(
         // The event follows the merge so the frontend's first re-read has text.
         cache_parameters(engine_plugins, instance_id, parameters.clone());
         runtime.fill_parameter_text(&mut parameters, PARAMETER_TEXT_BUDGET);
-        cache_parameter_text(engine_plugins, instance_id, &parameters);
+        cache_parameter_text(engine_plugins, instance_id, runtime, &parameters);
         events.emit(
             PLUGIN_PARAMETERS_RESCANNED_EVENT,
             PluginParametersRescanned {
@@ -464,9 +464,13 @@ fn cache_parameters(
 
 /// Merge the text a pass read into the cached list, where the cached value is
 /// still the one the text was read for. See [`merge_parameter_text`].
+///
+/// An unload+reload during the text pass leaves a different runtime under the
+/// same id; text read from the runtime that is gone is not that record's text.
 fn cache_parameter_text(
     engine_plugins: &EnginePlugins,
     instance_id: &str,
+    runtime: &SharedHostedPlugin,
     texted: &[daw_plugin_host::PluginParameter],
 ) {
     let Ok(mut guard) = engine_plugins.lock() else {
@@ -476,7 +480,9 @@ fn cache_parameter_text(
         return;
     };
     if let Some(instance) = guard.get_mut(instance_id) {
-        merge_parameter_text(&mut instance.parameters, texted);
+        if std::ptr::eq(&*instance.runtime, runtime) {
+            merge_parameter_text(&mut instance.parameters, texted);
+        }
     }
 }
 
@@ -1368,6 +1374,94 @@ mod tests {
             cached,
             vec![(0.9, None)],
             "a write during the text pass keeps its value and takes no text read for the old one"
+        );
+    }
+
+    /// The rescan's text pass blocks inside its first text read, the instance
+    /// is unloaded and reloaded under the same id, and the pass is released.
+    /// The new record holds a different runtime, so text read from the old one
+    /// must not land on it even though the parameter id and value match.
+    #[test]
+    fn a_rescan_text_pass_does_not_text_a_record_reloaded_under_the_same_id() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(&runtime, "inst-1", &engine_plugins, sink.as_ref())
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        let mut reloaded_wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Reloaded Fixture", vec![], false);
+        reloaded_wrapper.set_engine_owned_command_fixture_parameters(vec![fixture_parameter(3)]);
+        let reloaded_parameters = reloaded_wrapper.get_parameters();
+        let reloaded_runtime = Arc::new(SharedHostedPlugin::new(reloaded_wrapper.into()));
+        {
+            let mut guard = engine_plugins.lock().expect("engine_plugins lock");
+            go.send(()).expect("the text read awaits its release");
+            guard.remove("inst-1");
+            guard.insert(
+                "inst-1".to_string(),
+                EnginePluginInstanceData {
+                    engine_plugin_id: 12,
+                    runtime: Arc::clone(&reloaded_runtime),
+                    name: "Reloaded Fixture".to_string(),
+                    parameters: reloaded_parameters,
+                    has_gui: false,
+                    chain_kind: DeviceKind::Effect,
+                    parameter_events: None,
+                    load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
+                },
+            );
+        }
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        let guard = engine_plugins.lock().expect("engine_plugins lock");
+        let record = guard.get("inst-1").expect("the instance is in the map");
+        assert!(Arc::ptr_eq(&record.runtime, &reloaded_runtime));
+        let cached_text: Vec<Option<String>> = record
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        assert_eq!(
+            cached_text,
+            vec![None],
+            "text read from the unloaded runtime must not land on the reloaded record"
         );
     }
 

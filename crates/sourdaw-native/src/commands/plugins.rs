@@ -2787,8 +2787,9 @@ async fn load_plugin_under_runtime_gate(
         ));
     }
     let mut params = wrapper.get_parameters();
-    // The wrapper is still this function's alone, so no gate has a waiter to
-    // hold up; the pass is still bounded, as every other text pass is.
+    // The runtime gate's read guard is held here, so a queued unload writer
+    // waits for this loop: for at most `PARAMETER_TEXT_BUDGET` plus the one text
+    // read already under way when the budget runs out.
     let text_started = Instant::now();
     for parameter in &mut params {
         if text_started.elapsed() >= PARAMETER_TEXT_BUDGET {
@@ -5688,6 +5689,150 @@ mod tests {
             parameters.first().map(|parameter| parameter.value),
             Some(0.9),
             "a write that landed during the text pass is not overwritten by the snapshot"
+        );
+    }
+
+    /// An engine-owned fixture whose vendor call number `parked_call` (counted
+    /// from after construction) parks until released. Returns the receiver that
+    /// signals the call was reached and the sender that releases it.
+    fn insert_fixture_parked_at_vendor_call(
+        state: &AppState,
+        instance_id: &str,
+        parked_call: usize,
+    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Engine Owned Fixture", Vec::new(), true);
+        wrapper.set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+            7, 0.3, "300 Hz",
+        )]);
+        let vendor_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&vendor_calls);
+        let (started, reached) = std::sync::mpsc::channel::<()>();
+        let (go, released) = std::sync::mpsc::channel::<()>();
+        let started = std::sync::Mutex::new(started);
+        let released = std::sync::Mutex::new(released);
+        wrapper.observe_engine_owned_command_fixture_vendor_calls(Box::new(move || {
+            if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != parked_call {
+                return;
+            }
+            started
+                .lock()
+                .expect("the started channel is free")
+                .send(())
+                .expect("the test thread awaits the parked call");
+            released
+                .lock()
+                .expect("the go channel is free")
+                .recv()
+                .expect("the test thread releases the parked call");
+        }));
+        insert_engine_owned_wrapper(state, instance_id, wrapper);
+        vendor_calls.store(0, std::sync::atomic::Ordering::SeqCst);
+        (reached, go)
+    }
+
+    /// Swap the record under `instance_id` for a reloaded one while `go`
+    /// releases the parked text pass, and return the new record's runtime.
+    fn reload_while_releasing_the_text_pass(
+        state: &AppState,
+        instance_id: &str,
+        go: &std::sync::mpsc::Sender<()>,
+    ) -> Arc<SharedHostedPlugin> {
+        let reloaded = reloaded_engine_owned_record(0.3);
+        let reloaded_runtime = Arc::clone(&reloaded.runtime);
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        go.send(()).expect("the text read awaits its release");
+        reload_engine_owned_record(&mut engine_plugins, instance_id, reloaded);
+        reloaded_runtime
+    }
+
+    fn cached_texts_of(state: &AppState, instance_id: &str) -> Vec<Option<String>> {
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        engine_plugins
+            .get(instance_id)
+            .expect("the reloaded record stays loaded")
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect()
+    }
+
+    /// The text pass of a parameter read blocks inside its first text read, the
+    /// instance is unloaded and reloaded under the same id, and the pass is
+    /// released. The text belongs to the runtime that is gone.
+    #[test]
+    fn get_plugin_parameters_does_not_text_a_record_reloaded_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is the poll's enumeration, 1 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-read-reload", 1);
+
+        let reading = Arc::clone(&state);
+        let read = std::thread::spawn(move || {
+            read_plugin_parameters(
+                PluginInstanceId("instance-read-reload".to_string()),
+                &reading,
+            )
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read reaches its text pass");
+        let reloaded_runtime =
+            reload_while_releasing_the_text_pass(&state, "instance-read-reload", &go);
+        let answered = read
+            .join()
+            .expect("the read thread must not panic")
+            .expect("the read succeeds");
+
+        assert_eq!(texts_of(&answered), vec![None]);
+        assert!(Arc::ptr_eq(
+            &engine_fixture_runtime(&state, "instance-read-reload"),
+            &reloaded_runtime
+        ));
+        assert_eq!(
+            cached_texts_of(&state, "instance-read-reload"),
+            vec![None],
+            "text read from the unloaded runtime must not land on the reloaded record"
+        );
+    }
+
+    /// The restore's text pass blocks inside its first text read, the instance
+    /// is unloaded and reloaded under the same id, and the pass is released.
+    #[test]
+    fn write_plugin_state_chunk_does_not_text_a_record_reloaded_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is set_state, 1 the enumeration, 2 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-restore-reload", 2);
+
+        let restoring = Arc::clone(&state);
+        let restore = std::thread::spawn(move || {
+            write_plugin_state_chunk("instance-restore-reload", &[1, 2, 3], &restoring)
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore reaches its text pass");
+        let reloaded_runtime =
+            reload_while_releasing_the_text_pass(&state, "instance-restore-reload", &go);
+        restore
+            .join()
+            .expect("the restore thread must not panic")
+            .expect("the restore succeeds");
+
+        assert!(Arc::ptr_eq(
+            &engine_fixture_runtime(&state, "instance-restore-reload"),
+            &reloaded_runtime
+        ));
+        assert_eq!(
+            cached_texts_of(&state, "instance-restore-reload"),
+            vec![None],
+            "text read from the unloaded runtime must not land on the reloaded record"
         );
     }
 
