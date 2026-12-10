@@ -8,6 +8,7 @@ import { automationStore } from '#/modules/Automation/stores';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { chordTrackStore, midiStore } from '#/modules/MIDI/stores';
+import { sidechainStore } from '#/modules/Routing/stores';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
@@ -36,14 +37,37 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     expect(transportStore.value).toMatchObject({ tempo: 132, loopEnd: 320, isLooping: true });
 
     const tracks = trackStore.value?.tracks ?? [];
+    expect(tracks.map((track) => track.name)).toEqual([
+        'Master',
+        'Concrete Hall',
+        'Dotted Delay',
+        'Drum Pressure',
+        'Drums',
+        'Kick',
+        'Clap',
+        'Closed Hat',
+        'Open Hat',
+        'Ride',
+        'Rim & Shaker',
+        'Rolling Bass',
+        'Sequences & Chords',
+        'Hypnotic Sequence',
+        'Dub Chords',
+        'Atmosphere & Metal',
+        'Warehouse Atmosphere',
+        'Metal Dialogue',
+    ]);
+
     const kick = tracks.find((track) => track.name === 'Kick');
     const bass = tracks.find((track) => track.name === 'Rolling Bass');
     const sequence = tracks.find((track) => track.name === 'Hypnotic Sequence');
     const dubChords = tracks.find((track) => track.name === 'Dub Chords');
+    const metal = tracks.find((track) => track.name === 'Metal Dialogue');
     assert.isDefined(kick);
     assert.isDefined(bass);
     assert.isDefined(sequence);
     assert.isDefined(dubChords);
+    assert.isDefined(metal);
 
     const absoluteNotes = (track: NonNullable<typeof kick>) =>
         track.clips.flatMap((clip) => {
@@ -75,6 +99,23 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [1.25, 72],
     ]);
 
+    const metalNotes = absoluteNotes(metal);
+    expect(metalNotes.slice(0, 3).map((note) => [note.absoluteStart, note.pitch])).toEqual([
+        [64.75, 77],
+        [66.25, 72],
+        [67.5, 75],
+    ]);
+    expect(
+        metalNotes
+            .filter((note) => note.absoluteStart >= 128 && note.absoluteStart < 160)
+            .map((note) => [note.absoluteStart, note.pitch])
+    ).toEqual([
+        [130.5, 77],
+        [138.5, 75],
+        [146.5, 77],
+        [154.5, 75],
+    ]);
+
     expect(
         chordTrackStore.value?.events
             .slice(0, 4)
@@ -93,6 +134,32 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     expect(chordPitchesAt(144)).toEqual([49, 53, 56, 60]);
     expect(chordPitchesAt(160)).toEqual([56, 60, 63, 68]);
     expect(chordPitchesAt(177.5)).toEqual([51, 55, 58, 63]);
+
+    const bassSidechain = bass.devices.find((device) => device.type === 'builtin-sidechain-compressor');
+    const chordSidechain = dubChords.devices.find((device) => device.type === 'builtin-sidechain-compressor');
+    assert.isDefined(bassSidechain);
+    assert.isDefined(chordSidechain);
+    expect(
+        sidechainStore.value?.routes.map((route) => ({
+            sourceTrackId: route.sourceTrackId,
+            targetTrackId: route.targetTrackId,
+            targetDeviceId: route.targetDeviceId,
+            targetParameterId: route.targetParameterId,
+        }))
+    ).toEqual([
+        {
+            sourceTrackId: kick.id,
+            targetTrackId: bass.id,
+            targetDeviceId: bassSidechain.id,
+            targetParameterId: 'sc-comp-threshold',
+        },
+        {
+            sourceTrackId: kick.id,
+            targetTrackId: dubChords.id,
+            targetDeviceId: chordSidechain.id,
+            targetParameterId: 'sc-comp-threshold',
+        },
+    ]);
 
     for (const track of tracks) {
         for (const clip of track.clips) {
