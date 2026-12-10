@@ -397,36 +397,73 @@ function held(deviceId: string, target: FakeDevice): string[] {
 // The refusal contract, row by row from the shared fixture.
 // ---------------------------------------------------------------------------
 
-const REFUSAL_EVENTS = [
-    'press64',
-    'lift64',
-    'bend+',
-    'bendC',
-    'cc121',
-    'cc123',
-    'bypass',
-    'unbypass',
-    'remove',
-    'reinsert',
-    'buffer-full',
-    'block',
-] as const;
-type RefusalEvent = (typeof REFUSAL_EVENTS)[number];
-const DELIVERED_NAMES = ['press64', 'lift64', 'bend+', 'bendC', 'cc121', 'cc123'] as const;
-const END_STATE_VALUES: Readonly<Record<string, (value: string) => boolean>> = {
-    held: (value) => value === 'none' || value === '64',
-    wheel: (value) => value === 'centre' || value === 'off',
-    delivered: (value) =>
-        value === 'none' || value.split(',').every((name) => DELIVERED_NAMES.some((known) => known === name)),
-    owed: (value) => value === 'yes' || value === 'no',
-    'owed-bend': (value) => value === 'yes' || value === 'no',
-};
+/** The rows the fixture holds at least, so a row lost in an edit fails the run instead of shrinking it. */
+const MIN_REFUSAL_CASES = 35;
+/** The live channel messages a row sends, each on channel 0 or on the channel an `@<channel>` suffix names. */
+const CHANNEL_MESSAGES = {
+    press64: { kind: 'control-change', controller: 64, value: 127 },
+    lift64: { kind: 'control-change', controller: 64, value: 0 },
+    press66: { kind: 'control-change', controller: 66, value: 127 },
+    lift66: { kind: 'control-change', controller: 66, value: 0 },
+    press67: { kind: 'control-change', controller: 67, value: 127 },
+    lift67: { kind: 'control-change', controller: 67, value: 0 },
+    'bend+': { kind: 'pitch-bend', value: BENT },
+    bendC: { kind: 'pitch-bend', value: PITCH_BEND_CENTER },
+    cc121: { kind: 'control-change', controller: CC_RESET_ALL_CONTROLLERS, value: 0 },
+    cc123: { kind: 'control-change', controller: 123, value: 0 },
+} as const satisfies Record<string, LiveMessage>;
+type ChannelMessageName = keyof typeof CHANNEL_MESSAGES;
+const CHANNEL_MESSAGE_NAMES = Object.keys(CHANNEL_MESSAGES);
+const DEVICE_EVENTS = ['bypass', 'unbypass', 'remove', 'reinsert', 'buffer-full', 'block'] as const;
+type DeviceEvent = (typeof DEVICE_EVENTS)[number];
+type RefusalEvent = DeviceEvent | Readonly<{ name: ChannelMessageName; channel: number }>;
 const END_STATE_KEYS = ['held', 'wheel', 'delivered', 'owed', 'owed-bend'] as const;
 
 type RefusalCase = Readonly<{ id: string; events: readonly RefusalEvent[]; expected: string }>;
 
-function isRefusalEvent(token: string): token is RefusalEvent {
-    return REFUSAL_EVENTS.some((event) => event === token);
+/** A fixture name and the channel its `@<channel>` suffix names (1 to 15, without a leading zero), or channel 0 without one. */
+function splitChannel(token: string): Readonly<{ name: string; channel: number }> | null {
+    const [name = '', channelText, ...rest] = token.split('@');
+    if (channelText === undefined) {
+        return { name, channel: 0 };
+    }
+    const channel = Number(channelText);
+    const spelled = rest.length === 0 && Number.isInteger(channel) && String(channel) === channelText;
+    return spelled && channel >= 1 && channel <= 15 ? { name, channel } : null;
+}
+
+function namesOneOf(token: string, names: readonly string[]): boolean {
+    const split = splitChannel(token);
+    return split !== null && names.includes(split.name);
+}
+
+/** `none`, or a `,`-separated list of `names`, each with an optional channel. */
+function listsOnly(value: string, names: readonly string[]): boolean {
+    return value === 'none' || value.split(',').every((token) => namesOneOf(token, names));
+}
+
+const END_STATE_VALUES: Readonly<Record<string, (value: string) => boolean>> = {
+    held: (value) => listsOnly(value, ['64', '66', '67']),
+    wheel: (value) => value === 'centre' || value.split(',').every((token) => namesOneOf(token, ['off'])),
+    delivered: (value) => listsOnly(value, CHANNEL_MESSAGE_NAMES),
+    owed: (value) => value === 'yes' || value === 'no',
+    'owed-bend': (value) => value === 'yes' || value === 'no',
+};
+
+function isChannelMessageName(name: string): name is ChannelMessageName {
+    return CHANNEL_MESSAGE_NAMES.includes(name);
+}
+
+function parseRefusalEvent(token: string, line: string): RefusalEvent {
+    const deviceEvent = DEVICE_EVENTS.find((event) => event === token);
+    if (deviceEvent !== undefined) {
+        return deviceEvent;
+    }
+    const split = splitChannel(token);
+    if (split === null || !isChannelMessageName(split.name)) {
+        throw new Error(`unknown event \`${token}\` in \`${line}\``);
+    }
+    return { name: split.name, channel: split.channel };
 }
 
 function caseLines(): string[] {
@@ -436,25 +473,23 @@ function caseLines(): string[] {
         .filter((line) => line !== '' && !line.startsWith('#'));
 }
 
-/** One fixture row, refusing any token outside the fixture's vocabulary. */
+/** One fixture row, refusing any token outside the fixture's vocabulary and any end-state key named twice. */
 function parseRefusalCase(line: string): RefusalCase {
     const fields = line.split('|').map((field) => field.trim());
     const [id, events, expected] = fields;
     if (fields.length !== 3 || id === undefined || events === undefined || expected === undefined) {
         throw new Error(`a case line has three \`|\`-separated fields: \`${line}\``);
     }
-    const parsedEvents = events.split(/\s+/).map((token) => {
-        if (!isRefusalEvent(token)) {
-            throw new Error(`unknown event \`${token}\` in \`${line}\``);
-        }
-        return token;
-    });
+    const parsedEvents = events.split(/\s+/).map((token) => parseRefusalEvent(token, line));
     const endState = new Map<string, string>();
     for (const token of expected.split(/\s+/)) {
         const [key = '', value = ''] = token.split('=');
         const accepts = END_STATE_VALUES[key];
-        if (accepts === undefined || !accepts(value) || endState.has(key)) {
+        if (accepts === undefined || !accepts(value)) {
             throw new Error(`unknown end-state token \`${token}\` in \`${line}\``);
+        }
+        if (endState.has(key)) {
+            throw new Error(`duplicate end-state key \`${key}\` in \`${line}\``);
         }
         endState.set(key, value);
     }
@@ -468,7 +503,16 @@ function parseRefusalCase(line: string): RefusalCase {
     return { id, events: parsedEvents, expected: expectedTokens.join(' ') };
 }
 
-function deliveredName({ message }: ChannelMessage): string {
+/** A fixture name on `channel`: bare on channel 0, `name@<channel>` otherwise. */
+function onChannel(name: string, channel: number): string {
+    return channel === 0 ? name : `${name}@${channel}`;
+}
+
+function listOrNone(names: readonly string[], none: string): string {
+    return names.length === 0 ? none : names.join(',');
+}
+
+function messageName(message: LiveMessage): string {
     if (message.kind === 'pitch-bend') {
         if (message.value === BENT) {
             return 'bend+';
@@ -478,8 +522,8 @@ function deliveredName({ message }: ChannelMessage): string {
         }
     }
     if (message.kind === 'control-change') {
-        if (message.controller === 64) {
-            return message.value === 0 ? 'lift64' : 'press64';
+        if (isHeldPedal(message.controller)) {
+            return `${message.value === 0 ? 'lift' : 'press'}${message.controller}`;
         }
         if (message.controller === CC_RESET_ALL_CONTROLLERS || message.controller === 123) {
             return `cc${message.controller}`;
@@ -488,21 +532,35 @@ function deliveredName({ message }: ChannelMessage): string {
     throw new Error(`the fixture names no delivery ${JSON.stringify(message)}`);
 }
 
+function deliveredName({ channel, message }: ChannelMessage): string {
+    return onChannel(messageName(message), channel);
+}
+
+const MIDI_CHANNEL_NUMBERS = Array.from({ length: 16 }, (_, channel) => channel);
+
+/** The pedals the instrument still has down, channel by channel, in the fixture's words. */
+function heldNames(device: FakeDevice): string {
+    const names = MIDI_CHANNEL_NUMBERS.flatMap((channel) =>
+        PEDALS.filter((pedal) => device.pedalsDown.has(pedalKey(channel, pedal))).map((pedal) =>
+            onChannel(String(pedal), channel)
+        )
+    );
+    return listOrNone(names, 'none');
+}
+
+/** The channels whose wheel is off centre, in the fixture's words. */
+function wheelNames(device: FakeDevice): string {
+    const names = MIDI_CHANNEL_NUMBERS.filter(
+        (channel) => (device.wheels.get(channel) ?? PITCH_BEND_CENTER) !== PITCH_BEND_CENTER
+    ).map((channel) => onChannel('off', channel));
+    return listOrNone(names, 'centre');
+}
+
 function yesOrNo(answer: boolean): string {
     return answer ? 'yes' : 'no';
 }
 
-function sendToFake(message: LiveMessage): void {
-    engine.receive({ trackId: 'track-1', deviceId: 'plugin-1', channel: 0, message });
-}
-
-const REFUSAL_EVENT_ACTIONS: Record<RefusalEvent, () => void> = {
-    press64: () => sendToFake({ kind: 'control-change', controller: 64, value: 127 }),
-    lift64: () => sendToFake({ kind: 'control-change', controller: 64, value: 0 }),
-    'bend+': () => sendToFake({ kind: 'pitch-bend', value: BENT }),
-    bendC: () => sendToFake({ kind: 'pitch-bend', value: PITCH_BEND_CENTER }),
-    cc121: () => sendToFake({ kind: 'control-change', controller: CC_RESET_ALL_CONTROLLERS, value: 0 }),
-    cc123: () => sendToFake({ kind: 'control-change', controller: 123, value: 0 }),
+const DEVICE_EVENT_ACTIONS: Record<DeviceEvent, () => void> = {
     bypass: () => engine.setBypassed('plugin-1', true),
     unbypass: () => engine.setBypassed('plugin-1', false),
     remove: () => engine.setPlacedNowhere('plugin-1', true),
@@ -512,7 +570,16 @@ const REFUSAL_EVENT_ACTIONS: Record<RefusalEvent, () => void> = {
 };
 
 function runRefusalEvent(event: RefusalEvent): void {
-    REFUSAL_EVENT_ACTIONS[event]();
+    if (typeof event === 'string') {
+        DEVICE_EVENT_ACTIONS[event]();
+        return;
+    }
+    engine.receive({
+        trackId: 'track-1',
+        deviceId: 'plugin-1',
+        channel: event.channel,
+        message: CHANNEL_MESSAGES[event.name],
+    });
 }
 
 /** The end state one case leaves, in the fixture's own words. */
@@ -522,11 +589,10 @@ function runRefusalCase(refusalCase: RefusalCase): string {
         runRefusalEvent(event);
     }
     const device = engine.device('plugin-1');
-    const delivered = device.delivered.map(deliveredName);
     return [
-        `held=${device.pedalsDown.has(pedalKey(0, 64)) ? '64' : 'none'}`,
-        `wheel=${(device.wheels.get(0) ?? PITCH_BEND_CENTER) === PITCH_BEND_CENTER ? 'centre' : 'off'}`,
-        `delivered=${delivered.length === 0 ? 'none' : delivered.join(',')}`,
+        `held=${heldNames(device)}`,
+        `wheel=${wheelNames(device)}`,
+        `delivered=${listOrNone(device.delivered.map(deliveredName), 'none')}`,
         `owed=${yesOrNo(device.owedLifts.size > 0)}`,
         `owed-bend=${yesOrNo(device.owedBends.size > 0)}`,
     ].join(' ');
@@ -546,18 +612,26 @@ describe('the fake engine keeps the refusal contract the engine keeps (#7685)', 
         }
 
         expect(cases.length, 'every row of the fixture ran').toBe(lines.length);
-        expect(cases.length, 'the fixture holds cases').toBeGreaterThan(0);
+        expect(cases.length, 'the fixture holds at least the rows it held').toBeGreaterThanOrEqual(MIN_REFUSAL_CASES);
         expect(mismatches).toEqual([]);
     });
 
     it('refuses an event or an end-state token outside the fixture’s vocabulary', () => {
         expect(() => parseRefusalCase('x | press64 stomp | held=none')).toThrow('unknown event `stomp`');
+        expect(() => parseRefusalCase('x | press64@0 | held=none')).toThrow('unknown event `press64@0`');
+        expect(() => parseRefusalCase('x | press64@16 | held=none')).toThrow('unknown event `press64@16`');
         expect(() =>
             parseRefusalCase('x | press64 | held=none wheel=centre delivered=none owed=no owed-bend=no pedal=up')
         ).toThrow('unknown end-state token `pedal=up`');
         expect(() => parseRefusalCase('x | press64 | held=none wheel=centre delivered=none owed=no')).toThrow(
             'no `owed-bend`'
         );
+    });
+
+    it('refuses an end-state key named twice', () => {
+        expect(() =>
+            parseRefusalCase('x | press64 | held=none held=64 wheel=centre delivered=none owed=no owed-bend=no')
+        ).toThrow('duplicate end-state key `held`');
     });
 });
 

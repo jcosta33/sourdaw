@@ -82,6 +82,29 @@ impl InstrumentModel {
         }
         stranded
     }
+
+    /// The pedals still down, channel by channel, in the fixture's words.
+    fn held_names(&self) -> String {
+        let mut names = Vec::new();
+        for (channel, pedals) in (0i16..).zip(self.pedals) {
+            for (pedal, down) in PEDALS.iter().zip(pedals) {
+                if down {
+                    names.push(on_channel(&pedal.to_string(), channel));
+                }
+            }
+        }
+        list_or_none(names, "none")
+    }
+
+    /// The channels whose wheel is off centre, in the fixture's words.
+    fn wheel_names(&self) -> String {
+        let names = (0i16..)
+            .zip(self.wheel)
+            .filter(|(_, value)| *value != PITCH_BEND_CENTRE)
+            .map(|(channel, _)| on_channel("off", channel))
+            .collect();
+        list_or_none(names, "centre")
+    }
 }
 
 /// A recording instrument on track 1 as device 7, whose log has room for the
@@ -149,13 +172,16 @@ fn render_and_release_flood(harness: &mut Harness) {
 }
 
 const REFUSAL_CASES: &str = include_str!("../../../midi/fixtures/live_hold_refusal_cases.txt");
-const REFUSAL_EVENTS: [&str; 12] = [
-    "press64",
-    "lift64",
-    "bend+",
-    "bendC",
-    "cc121",
+/// The rows the fixture holds at least, so a row lost in an edit fails the
+/// run instead of shrinking it.
+const MIN_REFUSAL_CASES: usize = 35;
+/// The live channel messages a row sends, each on channel 0 or on the channel
+/// an `@<channel>` suffix names.
+const CHANNEL_MESSAGE_NAMES: [&str; 10] = [
+    "press64", "lift64", "press66", "lift66", "press67", "lift67", "bend+", "bendC", "cc121",
     "cc123",
+];
+const DEVICE_EVENTS: [&str; 6] = [
     "bypass",
     "unbypass",
     "remove",
@@ -163,7 +189,7 @@ const REFUSAL_EVENTS: [&str; 12] = [
     "buffer-full",
     "block",
 ];
-const DELIVERED_NAMES: [&str; 6] = ["press64", "lift64", "bend+", "bendC", "cc121", "cc123"];
+const END_STATE_KEYS: [&str; 5] = ["held", "wheel", "delivered", "owed", "owed-bend"];
 
 struct RefusalCase {
     id: &'static str,
@@ -175,7 +201,36 @@ fn is_case_line(line: &str) -> bool {
     !line.is_empty() && !line.starts_with('#')
 }
 
-/// One fixture row, refusing any token outside the fixture's vocabulary.
+/// A fixture name and the channel its `@<channel>` suffix names (1 to 15,
+/// spelled without a leading zero), or channel 0 when it has none.
+fn split_channel(token: &str) -> Option<(&str, i16)> {
+    let Some((name, text)) = token.split_once('@') else {
+        return Some((token, 0));
+    };
+    let channel: i16 = text.parse().ok()?;
+    ((1..16).contains(&channel) && channel.to_string() == text).then_some((name, channel))
+}
+
+fn names_one_of(token: &str, names: &[&str]) -> bool {
+    split_channel(token).is_some_and(|(name, _)| names.contains(&name))
+}
+
+/// `none`, or a `,`-separated list of `names`, each with an optional channel.
+fn lists_only(value: &str, names: &[&str]) -> bool {
+    value == "none" || value.split(',').all(|token| names_one_of(token, names))
+}
+
+fn is_end_state_value(key: &str, value: &str) -> bool {
+    match key {
+        "held" => lists_only(value, &["64", "66", "67"]),
+        "wheel" => value == "centre" || value.split(',').all(|token| names_one_of(token, &["off"])),
+        "delivered" => lists_only(value, &CHANNEL_MESSAGE_NAMES),
+        _ => matches!(value, "yes" | "no"),
+    }
+}
+
+/// One fixture row, refusing any token outside the fixture's vocabulary and
+/// any end-state key named twice.
 fn parse_refusal_case(line: &'static str) -> RefusalCase {
     let fields: Vec<&str> = line.split('|').map(str::trim).collect();
     let [id, events, expected] = fields[..] else {
@@ -184,75 +239,105 @@ fn parse_refusal_case(line: &'static str) -> RefusalCase {
     let events: Vec<&str> = events.split_whitespace().collect();
     for event in &events {
         assert!(
-            REFUSAL_EVENTS.contains(event),
+            DEVICE_EVENTS.contains(event) || names_one_of(event, &CHANNEL_MESSAGE_NAMES),
             "unknown event `{event}` in `{line}`"
         );
     }
-    let mut held = None;
-    let mut wheel = None;
-    let mut delivered = None;
-    let mut owed = None;
-    let mut owed_bend = None;
+    let mut values: [Option<&str>; END_STATE_KEYS.len()] = [None; END_STATE_KEYS.len()];
     for token in expected.split_whitespace() {
-        match token.split_once('=') {
-            Some(("held", value @ ("none" | "64"))) => held = Some(value),
-            Some(("wheel", value @ ("centre" | "off"))) => wheel = Some(value),
-            Some(("delivered", value))
-                if value == "none"
-                    || value.split(',').all(|name| DELIVERED_NAMES.contains(&name)) =>
-            {
-                delivered = Some(value);
-            }
-            Some(("owed", value @ ("yes" | "no"))) => owed = Some(value),
-            Some(("owed-bend", value @ ("yes" | "no"))) => owed_bend = Some(value),
-            _ => panic!("unknown end-state token `{token}` in `{line}`"),
-        }
+        let (key, value) = token
+            .split_once('=')
+            .unwrap_or_else(|| panic!("unknown end-state token `{token}` in `{line}`"));
+        let slot = END_STATE_KEYS
+            .iter()
+            .position(|known| *known == key)
+            .filter(|_| is_end_state_value(key, value))
+            .unwrap_or_else(|| panic!("unknown end-state token `{token}` in `{line}`"));
+        assert!(
+            values[slot].replace(value).is_none(),
+            "duplicate end-state key `{key}` in `{line}`"
+        );
     }
-    let missing = |key: &str| panic!("no `{key}` in `{line}`");
-    let held = held.unwrap_or_else(|| missing("held"));
-    let wheel = wheel.unwrap_or_else(|| missing("wheel"));
-    let delivered = delivered.unwrap_or_else(|| missing("delivered"));
-    let owed = owed.unwrap_or_else(|| missing("owed"));
-    let owed_bend = owed_bend.unwrap_or_else(|| missing("owed-bend"));
+    let tokens: Vec<String> = END_STATE_KEYS
+        .iter()
+        .zip(values)
+        .map(|(key, value)| {
+            let value = value.unwrap_or_else(|| panic!("no `{key}` in `{line}`"));
+            format!("{key}={value}")
+        })
+        .collect();
     RefusalCase {
         id,
         events,
-        expected: end_state(held, wheel, delivered, owed, owed_bend),
+        expected: tokens.join(" "),
     }
 }
 
-fn end_state(held: &str, wheel: &str, delivered: &str, owed: &str, owed_bend: &str) -> String {
-    format!("held={held} wheel={wheel} delivered={delivered} owed={owed} owed-bend={owed_bend}")
+/// A fixture name on `channel`: bare on channel 0, `name@<channel>` otherwise.
+fn on_channel(name: &str, channel: i16) -> String {
+    if channel == 0 {
+        return name.to_owned();
+    }
+    format!("{name}@{channel}")
+}
+
+fn list_or_none(names: Vec<String>, none: &str) -> String {
+    if names.is_empty() {
+        return none.to_owned();
+    }
+    names.join(",")
 }
 
 /// The pedal, bend and mode messages the instrument received, named as the
 /// fixture names them.
 fn delivered_names(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> String {
-    let names: Vec<&str> = messages(received)
+    let names = messages(received)
         .into_iter()
-        .map(|(_, _, message)| match message {
-            MidiChannelMessage::ControlChange {
-                controller: 64,
-                value: 0,
-            } => "lift64",
-            MidiChannelMessage::ControlChange { controller: 64, .. } => "press64",
-            MidiChannelMessage::ControlChange {
-                controller: 121, ..
-            } => "cc121",
-            MidiChannelMessage::ControlChange {
-                controller: 123, ..
-            } => "cc123",
-            MidiChannelMessage::PitchBend { value: BENT } => "bend+",
-            MidiChannelMessage::PitchBend {
-                value: PITCH_BEND_CENTRE,
-            } => "bendC",
-            other => panic!("the fixture names no delivery {other:?}"),
+        .map(|(_, channel, message)| {
+            let name = match message {
+                MidiChannelMessage::ControlChange {
+                    controller: pedal @ (64 | 66 | 67),
+                    value: 0,
+                } => format!("lift{pedal}"),
+                MidiChannelMessage::ControlChange {
+                    controller: pedal @ (64 | 66 | 67),
+                    ..
+                } => format!("press{pedal}"),
+                MidiChannelMessage::ControlChange {
+                    controller: mode @ (121 | 123),
+                    ..
+                } => format!("cc{mode}"),
+                MidiChannelMessage::PitchBend { value: BENT } => "bend+".to_owned(),
+                MidiChannelMessage::PitchBend {
+                    value: PITCH_BEND_CENTRE,
+                } => "bendC".to_owned(),
+                other => panic!("the fixture names no delivery {other:?}"),
+            };
+            on_channel(&name, channel)
         })
         .collect();
-    if names.is_empty() {
-        return "none".to_owned();
-    }
-    names.join(",")
+    list_or_none(names, "none")
+}
+
+/// The live channel message a fixture event names, sent to the device.
+fn live_message(event: &str) -> GraphCommand {
+    let (name, channel) = split_channel(event).expect("a parsed event");
+    let message = match name {
+        "press64" => control(64, 127),
+        "lift64" => control(64, 0),
+        "press66" => control(66, 127),
+        "lift66" => control(66, 0),
+        "press67" => control(67, 127),
+        "lift67" => control(67, 0),
+        "bend+" => MidiChannelMessage::PitchBend { value: BENT },
+        "bendC" => MidiChannelMessage::PitchBend {
+            value: PITCH_BEND_CENTRE,
+        },
+        "cc121" => control(121, 0),
+        "cc123" => control(123, 0),
+        other => panic!("unknown event `{other}`"),
+    };
+    GraphCommand::SendMidiNote(7, MidiNoteEvent::channel_message(channel, message))
 }
 
 fn yes_or_no(answer: bool) -> &'static str {
@@ -290,12 +375,6 @@ fn run_refusal_case(case: &RefusalCase) -> String {
     let mut flooded = false;
     for event in case.events.iter().copied().chain(["block"]) {
         match event {
-            "press64" => send_unallocating(harness, live_control(64, 127)),
-            "lift64" => send_unallocating(harness, live_control(64, 0)),
-            "bend+" => send_unallocating(harness, live_bend(BENT)),
-            "bendC" => send_unallocating(harness, live_bend(PITCH_BEND_CENTRE)),
-            "cc121" => send_unallocating(harness, live_control(121, 0)),
-            "cc123" => send_unallocating(harness, live_control(123, 0)),
             "bypass" => send_unallocating(harness, GraphCommand::SetBypass(7, true)),
             "unbypass" => send_unallocating(harness, GraphCommand::SetBypass(7, false)),
             "remove" => send_unallocating(harness, remove_instrument()),
@@ -311,26 +390,21 @@ fn run_refusal_case(case: &RefusalCase) -> String {
                 flooded = false;
             }
             "block" => callback_unallocating(harness, &mut left, &mut right),
-            other => panic!("unknown event `{other}`"),
+            message => send_unallocating(harness, live_message(message)),
         }
     }
     let model = InstrumentModel::from_received(&received);
-    let held = if model.pedals[0][0] { "64" } else { "none" };
-    let wheel = if model.wheel[0] == PITCH_BEND_CENTRE {
-        "centre"
-    } else {
-        "off"
-    };
     let slot = harness
         .scheduler
         .effect_index
         .lookup(7)
         .expect("the device stays in the table");
     let stored_pedals = &harness.scheduler.effects[slot].stored_pedals;
-    end_state(
-        held,
-        wheel,
-        &delivered_names(&received),
+    format!(
+        "held={} wheel={} delivered={} owed={} owed-bend={}",
+        model.held_names(),
+        model.wheel_names(),
+        delivered_names(&received),
         yes_or_no(stored_pedals.owes_live_lifts()),
         yes_or_no(stored_pedals.owes_live_bends()),
     )
@@ -361,8 +435,28 @@ fn a_refused_live_pedal_or_bend_does_what_the_shared_fixture_says() {
         .collect();
 
     assert_eq!(cases.len(), lines.len(), "every row of the fixture ran");
-    assert!(!cases.is_empty(), "the fixture holds cases");
+    assert!(
+        cases.len() >= MIN_REFUSAL_CASES,
+        "the fixture holds {} rows, fewer than {MIN_REFUSAL_CASES}",
+        cases.len()
+    );
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+#[test]
+#[should_panic(expected = "duplicate end-state key `held`")]
+fn a_fixture_row_naming_an_end_state_key_twice_is_refused() {
+    parse_refusal_case(
+        "x | press64 | held=none held=64 wheel=centre delivered=none owed=no owed-bend=no",
+    );
+}
+
+#[test]
+#[should_panic(expected = "unknown event `press64@0`")]
+fn a_fixture_event_spelling_channel_0_is_refused() {
+    parse_refusal_case(
+        "x | press64@0 | held=none wheel=centre delivered=none owed=no owed-bend=no",
+    );
 }
 
 /// When input stops reaching a device, the renderer sends it a value-0 pedal

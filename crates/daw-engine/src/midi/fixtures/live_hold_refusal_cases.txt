@@ -4,15 +4,20 @@
 #     (crates/daw-engine/src/scheduler/timeline_tests/channel_messages/live_hold_sequences.rs)
 #   - the renderer test's fake engine
 #     (src/modules/MIDI/useCases/webMidiInput/__tests__/liveHoldSequences.spec.ts)
-# A runner runs every row, refuses an unknown token, and ends each case with
-# one more `block`.
+# A runner runs every row, refuses an unknown token or an end-state key named
+# twice, fails when the file holds fewer rows than it expects, and ends each
+# case with one more `block`.
 #
 # Format: case id | events | expected end state
 #
-# Events, each on MIDI channel 0:
+# Channel messages are on MIDI channel 0, or on the channel an `@<channel>`
+# suffix names (1 to 15, as in `press64@1`); deliveries are named the same way.
 #   press64 lift64   sustain 127 / 0, sent live
+#   press66 lift66   sostenuto 127 / 0, sent live
+#   press67 lift67   soft pedal 127 / 0, sent live
 #   bend+ bendC      pitch bend 12000 / 8192 (centre), sent live
 #   cc121 cc123      Reset All Controllers / All Notes Off, sent live
+# Device events:
 #   bypass unbypass  the device stops / resumes receiving blocks
 #   remove reinsert  the device is taken off its chain, placed nowhere / put
 #                    back on it
@@ -25,9 +30,11 @@
 # A message the device takes is delivered by the next block it is handed. A
 # bypass or a removal before that block has the block discard it instead.
 #
-# End state, every key on every row:
-#   held=none|64           pedals the instrument still has down
-#   wheel=centre|off       where the instrument's wheel sits
+# End state, every key once on every row:
+#   held=none|<list>       pedals the instrument still has down, channel by
+#                          channel, as 64, 66 and 67 (`64,66@2`)
+#   wheel=centre|<list>    `centre` when every wheel is, otherwise `off` for
+#                          each channel whose wheel is not (`off,off@1`)
 #   delivered=none|<list>  pedal, bend and mode messages the instrument
 #                          received, in order, named as the events are
 #   owed=yes|no            whether the engine still owes a lift
@@ -73,3 +80,9 @@ bend-refused-after-a-discarded-one-is-the-one-paid | bendC remove bend+ block re
 lift-and-recentre-a-bypass-discards-are-paid-on-unbypass | press64 bend+ block lift64 bendC bypass block unbypass | held=none wheel=centre delivered=press64,bend+,lift64,bendC owed=no owed-bend=no
 discarded-lift-and-recentre-are-paid-when-put-back-before-a-block | press64 bend+ block lift64 bendC remove reinsert | held=none wheel=centre delivered=press64,bend+,lift64,bendC owed=no owed-bend=no
 queued-recentre-shed-by-keys-is-owed-and-paid-next-block | bend+ block bendC buffer-full block | held=none wheel=centre delivered=bend+,bendC owed=no owed-bend=no
+refused-sostenuto-and-soft-lifts-are-paid-on-unbypass | press66 press67 block bypass lift66 lift67 unbypass | held=none wheel=centre delivered=press66,press67,lift66,lift67 owed=no owed-bend=no
+refused-soft-lift-stays-owed-while-bypassed | press67 block bypass lift67 | held=67 wheel=centre delivered=press67 owed=yes owed-bend=no
+refused-lifts-on-two-channels-stay-owed-while-bypassed | press64 press66@2 block bypass lift64 lift66@2 | held=64,66@2 wheel=centre delivered=press64,press66@2 owed=yes owed-bend=no
+refused-reset-all-controllers-on-channel-1-owes-its-pedals-and-a-centred-bend | press64@1 press66@1 bend+@1 block bypass cc121@1 unbypass | held=none wheel=centre delivered=press64@1,press66@1,bend+@1,lift64@1,lift66@1,bendC@1 owed=no owed-bend=no
+refused-reset-all-controllers-on-channel-1-leaves-channel-0-held | press64 bend+ press64@1 block bypass cc121@1 unbypass | held=64 wheel=off delivered=press64,bend+,press64@1,lift64@1,bendC@1 owed=no owed-bend=no
+discarded-sostenuto-lift-on-channel-1-is-paid-on-reinsert | press66@1 block lift66@1 remove block reinsert | held=none wheel=centre delivered=press66@1,lift66@1 owed=no owed-bend=no
