@@ -9766,7 +9766,7 @@
     },
     "src/modules/AudioEngine/workers/recordingWorker.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/AudioEngine/worklets/__tests__/bacteriaProcessor.spec.ts": {
