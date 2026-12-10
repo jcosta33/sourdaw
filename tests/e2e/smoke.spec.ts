@@ -35,7 +35,7 @@ const test = baseTest.extend<{ exit: ReturnType<typeof createSmokeExitEvidence> 
     exit: async ({}, use, testInfo) => {
         const evidence = createSmokeExitEvidence();
         await use(evidence);
-        if (testInfo.status !== testInfo.expectedStatus) evidence.receipt();
+        if (testInfo.status !== testInfo.expectedStatus) await evidence.receipt();
     },
 });
 
@@ -292,16 +292,15 @@ function createSmokeExitEvidence() {
             cleanupStarted = true;
             this.record('fixture-cleanup-start');
         },
-        receipt() {
+        async receipt() {
             if (emitted) return;
             emitted = true;
-            try {
-                process.stderr.write(
-                    `SOURDAW_SMOKE_EXIT_EVIDENCE ${JSON.stringify({ cleanup: cleanupStarted ? 'started' : 'not-started', events })}\n`
-                );
-            } catch {
-                // A receipt must never replace the test failure.
-            }
+            const snapshot = { cleanup: cleanupStarted ? 'started' : 'not-started', events: [...events] };
+            await Promise.allSettled([
+                Promise.resolve().then(() => {
+                    process.stderr.write(`SOURDAW_SMOKE_EXIT_EVIDENCE ${JSON.stringify(snapshot)}\n`);
+                }),
+            ]);
         },
     };
 }
@@ -400,10 +399,10 @@ async function withExternalProjectPage(
             try {
                 if (browser) await waitForBrowserDisconnect(browser);
             } catch {
-                // An unobserved disconnect must not replace the original failure.
+                record('disconnect-observer-failed');
             }
         }
-        evidence.receipt();
+        await evidence.receipt();
         throw error;
     } finally {
         evidence.startCleanup();
@@ -411,7 +410,7 @@ async function withExternalProjectPage(
             await context.close();
         } catch (error) {
             if (!failed) {
-                evidence.receipt();
+                await evidence.receipt();
                 throw error;
             }
         }
@@ -954,15 +953,12 @@ test.describe('Offline project smoke', () => {
             const previousBefore = await readFile(join(savedFolder, 'manifest.previous.json'));
             await page.evaluate(
                 async ({ hash, tail }) => {
+                    const deliver = async (token: string) => {
+                        const binding = Reflect.get(window, '__sourdawSmokeExitProgress');
+                        if (typeof binding === 'function') await binding(token);
+                    };
                     const report = (token: string) => {
-                        try {
-                            const binding = Reflect.get(window, '__sourdawSmokeExitProgress');
-                            if (typeof binding === 'function') {
-                                void Promise.resolve(binding(token)).catch(() => {});
-                            }
-                        } catch {
-                            // The observation bridge is best effort.
-                        }
+                        void Promise.allSettled([deliver(token)]);
                     };
                     await new Promise<void>((resolve, reject) => {
                         report('open-start');
