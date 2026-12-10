@@ -18,7 +18,9 @@ import { resolveEligibleDeviceWriteTarget } from '../stores/resolveEligibleDevic
 import { getTrackEligibility, shouldCreateLiveTrackStrip } from '../stores/trackEligibility';
 import { trackStore } from '../stores/trackStore';
 
+import { captureHostedPluginReloadIdentity } from './captureHostedPluginReloadIdentity';
 import { compileTrackStripInitializationSnapshot } from './compileTrackStripInitializationSnapshot';
+import { hostedPluginProjectIdentity } from './hostedPluginProjectIdentity';
 import { applySoloLogic } from './toggleTrackState/applySoloLogic';
 
 import type { Device, Track } from '../stores/trackStore';
@@ -47,9 +49,23 @@ type ProjectTrackSendsInput = {
 
 type ProjectTrackSendsResult = { status: 'projected' } | { status: 'rejected'; reason: string };
 
+function hasHostedPluginIdentity(
+    device: Device
+): device is Device & { externalPluginId: string; externalInstanceId: string } {
+    return device.type === 'external-plugin' && !!device.externalPluginId && !!device.externalInstanceId;
+}
+
+function readProjectIdForHostedReplay(enabled: boolean, devices: readonly Device[]): string | undefined {
+    if (!enabled || !devices.some(hasHostedPluginIdentity)) {
+        return undefined;
+    }
+    return hostedPluginProjectIdentity.read();
+}
+
 type ReplayDeviceToLiveStripInput = {
     trackId: string;
     device: Device;
+    projectId: string | undefined;
     activateDormantExternalPlugins?: boolean;
     onExternalPluginActivation?: ProjectTrackToLiveStripInput['onExternalPluginActivation'];
 };
@@ -59,22 +75,20 @@ type ReplayDeviceToLiveStripInput = {
 function replayDeviceToLiveStrip({
     trackId,
     device,
+    projectId,
     activateDormantExternalPlugins = false,
     onExternalPluginActivation,
 }: ReplayDeviceToLiveStripInput): void {
-    let instanceId: string | undefined;
-    if (activateDormantExternalPlugins && device.type === 'external-plugin' && device.externalInstanceId) {
-        instanceId = device.externalInstanceId;
-    }
-    const pluginId = device.externalPluginId;
-    if (instanceId && pluginId) {
+    if (activateDormantExternalPlugins && hasHostedPluginIdentity(device)) {
         // Idempotent load + state restore; skips if the instance is already live,
         // so the project-open rebuild and every Play/record rebuild stay cheap.
         // The native engine activates it at its own negotiated rate.
+        const reloadIdentity = captureHostedPluginReloadIdentity(projectId, trackId, device);
         const activation = activateExternalPlugin({
-            pluginId,
-            instanceId,
+            pluginId: device.externalPluginId,
+            instanceId: device.externalInstanceId,
             stateChunk: device.externalStateChunk,
+            reloadIdentity,
             onLatencyMs: (latencyMs) => reportLatency(device.id, latencyMs),
         });
         onExternalPluginActivation?.(activation);
@@ -202,7 +216,14 @@ export function projectTrackToLiveStrip(
         ) {
             return undefined;
         }
-        replayDeviceToLiveStrip({ trackId, device, activateDormantExternalPlugins, onExternalPluginActivation });
+        const projectId = readProjectIdForHostedReplay(activateDormantExternalPlugins, [device]);
+        replayDeviceToLiveStrip({
+            trackId,
+            device,
+            projectId,
+            activateDormantExternalPlugins,
+            onExternalPluginActivation,
+        });
         return undefined;
     }
     const { deferSidechainWiring = false, deferSends = false } = input;
@@ -221,6 +242,7 @@ export function projectTrackToLiveStrip(
     if (!snapshot) {
         return undefined;
     }
+    const projectId = readProjectIdForHostedReplay(activateDormantExternalPlugins, audioDevices);
     const initialization = initializeTrackStripFromSnapshot(snapshot);
     if (initialization.acceptance === 'rejected' || initialization.application === 'needs-reconcile') {
         return initialization;
@@ -234,6 +256,7 @@ export function projectTrackToLiveStrip(
         replayDeviceToLiveStrip({
             trackId: track.id,
             device,
+            projectId,
             activateDormantExternalPlugins,
             onExternalPluginActivation,
         });

@@ -31,6 +31,7 @@ export type PluginParameter = {
 };
 
 export type PluginInstance = {
+    disposition?: 'loaded' | 'adopted';
     instance_id: string;
     plugin_id: string;
     name: string;

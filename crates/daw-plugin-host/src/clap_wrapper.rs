@@ -4226,6 +4226,17 @@ impl ClapWrapper {
         &self.host_state
     }
 
+    /// Whether this instance can actually receive bytes through `clap.state.load`.
+    pub(crate) fn supports_state_restore(&self) -> bool {
+        #[cfg(feature = "engine-owned-command-fixture")]
+        if self.command_fixture.is_some() {
+            return true;
+        }
+        // SAFETY: the extension pointer belongs to this still-live instance.
+        !self.plugin.is_null()
+            && unsafe { self.state_ext.as_ref() }.is_some_and(|state| state.load.is_some())
+    }
+
     /// Hand the plugin a saved state through `clap.state`'s `load`.
     fn load_state(&mut self, state_data: &[u8]) -> Result<(), PluginError> {
         #[cfg(feature = "engine-owned-command-fixture")]

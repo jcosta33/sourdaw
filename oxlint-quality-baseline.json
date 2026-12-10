@@ -5390,11 +5390,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/device/handleLoadExternalPlugin.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/device/handleRemoveDevice.ts": {
         "eslint/complexity": {
             "count": 2
@@ -15210,14 +15205,6 @@
     },
     "src/modules/PluginHost/useCases/pluginLifecycle/__tests__/projectSessionPluginRetirement.integration.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
-    "src/modules/PluginHost/useCases/pluginLifecycle/activateExternalPlugin.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },

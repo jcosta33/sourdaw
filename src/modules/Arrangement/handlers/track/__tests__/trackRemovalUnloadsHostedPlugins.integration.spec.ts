@@ -24,6 +24,7 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Track, trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -130,6 +131,7 @@ const routes: ReadonlyArray<{ name: string; action: AppAction; removedTrackIds: 
 // until the project was replaced.
 describe('track removal releases its hosted plugin instances', () => {
     beforeEach(() => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         fillAudioEngineToken();
         // Restoring a removed track rearms its committed input monitoring.
         initInputMonitoringProjectAccess();

@@ -29,6 +29,7 @@ use zeroize::Zeroizing;
 
 use crate::commands;
 use crate::events::{EventSink, EventStream, EventStreamError};
+use crate::host::hosted_reload::HostedPluginDocument;
 use crate::host::plugin_window::{NoWindowHost, PluginWindowHost};
 use crate::host::runtime_scope::{RuntimeScope, RuntimeScopeRefusal};
 use crate::NativeSingletons;
@@ -749,12 +750,30 @@ impl SourdawNative {
     }
 
     #[napi]
-    pub async fn load_plugin(&self, plugin_id: String, instance_id: String) -> Result<Value> {
+    pub async fn load_plugin(
+        &self,
+        hosted_window_id: String,
+        hosted_document_id: String,
+        plugin_id: String,
+        instance_id: String,
+        reload: Option<Value>,
+    ) -> Result<Value> {
+        let reload = reload
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|error| {
+                Error::from_reason(format!("Invalid hosted plugin identity: {error}"))
+            })?;
         let windows = self.window_host();
         json(reason(
             commands::plugins::load_plugin(
                 PluginId(plugin_id),
                 PluginInstanceId(instance_id),
+                HostedPluginDocument {
+                    window_id: hosted_window_id,
+                    document_id: hosted_document_id,
+                },
+                reload,
                 windows.as_ref(),
                 &self.singletons.app_state,
             )
@@ -853,6 +872,8 @@ impl SourdawNative {
     #[napi]
     pub async fn set_plugin_state_bytes(
         &self,
+        hosted_window_id: String,
+        hosted_document_id: String,
         instance_id: String,
         plugin_state: Buffer,
     ) -> Result<()> {
@@ -860,6 +881,10 @@ impl SourdawNative {
             commands::plugins::set_plugin_state_bytes(
                 instance_id,
                 &plugin_state,
+                HostedPluginDocument {
+                    window_id: hosted_window_id,
+                    document_id: hosted_document_id,
+                },
                 &self.singletons.app_state,
             )
             .await,
@@ -1151,6 +1176,24 @@ impl SourdawNative {
                 &self.singletons.app_state,
             )
             .await,
+        )
+    }
+
+    /// Publish the shell's current document for hosted plugin commands. Only
+    /// the shell can call this; renderer requests carry the witness it supplied.
+    #[napi]
+    pub fn set_hosted_plugin_document(
+        &self,
+        window_id: String,
+        document_id: Option<String>,
+    ) -> Result<()> {
+        reason(
+            self.singletons
+                .app_state
+                .set_hosted_plugin_document(document_id.map(|document_id| HostedPluginDocument {
+                    window_id,
+                    document_id,
+                })),
         )
     }
 

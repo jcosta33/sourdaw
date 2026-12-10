@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 import { handleLoadExternalPlugin } from '../handleLoadExternalPlugin';
 
 const mocks = vi.hoisted(() => ({
@@ -45,6 +46,7 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
 
 describe('handleLoadExternalPlugin', () => {
     beforeEach(() => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         vi.clearAllMocks();
         mocks.findSupportedPlugin.mockReturnValue({ id: 'plugin-1', name: 'Compressor', category: 'Effect' });
         mocks.activateExternalPlugin.mockResolvedValue({ status: 'active' });

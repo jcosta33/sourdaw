@@ -52,6 +52,14 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    /// True when a CLAP runtime has its own state restore callback.
+    pub fn supports_clap_state_restore(&self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.supports_state_restore(),
+            Self::Vst3(_) => false,
+        }
+    }
+
     pub fn resolve_clap_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
         match self {
             Self::Clap(plugin) => plugin.resolve_detector_input(port_id),
