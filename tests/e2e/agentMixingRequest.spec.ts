@@ -191,10 +191,11 @@ async function fixtureState(page: Page, subjects: FixtureSubjects) {
     }, subjects);
 }
 
-type ProbeBlock = { frame: number; selected: number[]; upstream: number[] };
+type ProbeBlock = { frame: number; selected: number[]; upstream: number[]; markerFrame: number | null };
 type SourceStart = {
     side: 'baseline' | 'preview';
     frame: number;
+    audioFrame: number | null;
     gain: number;
     expectedGain: number;
     offset: number;
@@ -203,6 +204,7 @@ type SourceStart = {
     expectedFrames: number;
 };
 declare global {
+    var __auditionStartLagFrames: number | undefined;
     var measuredAuditionProbe:
         | {
               blocks: ProbeBlock[];
@@ -216,6 +218,8 @@ declare global {
               resumeCalls: () => { time: number; frame: number; calledAt: number; stack: string }[];
               residual: () => {
                   residual: number;
+                  bestShift: number;
+                  startLagFrames: number;
                   outputEnergy: number;
                   upstreamEnergy: number;
                   count: number;
@@ -317,8 +321,18 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         const module = new Blob(
             [
                 `class AuditionTap extends AudioWorkletProcessor {
+            previousMarker = 0;
             process(inputs) {
-                this.port.postMessage({ frame: currentFrame, selected: Array.from(inputs[0]?.[0] ?? []), upstream: Array.from(inputs[1]?.[0] ?? []) });
+                // The first sample where the start marker rises is the frame a source started on the audio thread.
+                let markerFrame = null;
+                const marker = inputs[2]?.[0] ?? [];
+                for (let index = 0; index < marker.length; index++) {
+                    if (markerFrame === null && marker[index] > this.previousMarker) {
+                        markerFrame = currentFrame + index;
+                    }
+                    this.previousMarker = marker[index];
+                }
+                this.port.postMessage({ frame: currentFrame, selected: Array.from(inputs[0]?.[0] ?? []), upstream: Array.from(inputs[1]?.[0] ?? []), markerFrame });
                 return true;
             }
         } registerProcessor('measured-audition-tap', AuditionTap);`,
@@ -332,7 +346,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             URL.revokeObjectURL(url);
         }
         const tap = new AudioWorkletNode(context, 'measured-audition-tap', {
-            numberOfInputs: 2,
+            numberOfInputs: 3,
             numberOfOutputs: 1,
             outputChannelCount: [1],
         });
@@ -347,6 +361,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 blocks.push(event.data);
             }
         };
+        const markers: ConstantSourceNode[] = [];
         const originalFactory = context.createBufferSource;
         context.createBufferSource = new Proxy(originalFactory, {
             apply(factory, receiver, args) {
@@ -368,10 +383,21 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         } else if (source.buffer === proposal.buffer) {
                             side = 'preview';
                         }
+                        const lag = window.__auditionStartLagFrames;
+                        const when =
+                            side !== null && typeof lag === 'number' && lag > 0
+                                ? context.currentTime + lag / context.sampleRate
+                                : undefined;
                         if (side !== null) {
+                            // A marker started in the same call with the same `when` begins on the source's frame.
+                            const marker = new ConstantSourceNode(context, { offset: 1 });
+                            marker.connect(tap, 0, 2);
+                            marker.start(...(when === undefined ? [] : [when]));
+                            markers.push(marker);
                             starts.push({
                                 side,
                                 frame: Math.round(context.currentTime * context.sampleRate),
+                                audioFrame: null,
                                 gain,
                                 expectedGain: expectedGains[side],
                                 offset: typeof startArgs[1] === 'number' ? startArgs[1] : 0,
@@ -380,7 +406,11 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                                 expectedFrames: (side === 'baseline' ? baseline : proposal).frameCount,
                             });
                         }
-                        return Reflect.apply(start, node, startArgs);
+                        return Reflect.apply(
+                            start,
+                            node,
+                            when === undefined ? startArgs : [when, ...startArgs.slice(1)]
+                        );
                     },
                 });
                 return source;
@@ -452,6 +482,10 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 releaseGateObserver();
                 releaseResume();
                 context.createBufferSource = originalFactory;
+                for (const marker of markers) {
+                    marker.stop();
+                    marker.disconnect();
+                }
                 audio.audioEngine.audioPreviewOutput.disconnect(tap);
                 audio.audioEngine.masterAnalyser.disconnect(tap);
                 tap.disconnect();
@@ -463,27 +497,38 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 if (start === undefined) {
                     return null;
                 }
-                const selectedBlocks = blocks.filter((block) => block.frame >= start.frame + 512).slice(0, 8);
+                start.audioFrame ??= blocks.find((block) => block.markerFrame !== null)?.markerFrame ?? null;
+                if (start.audioFrame === null) {
+                    return null;
+                }
+                const audioFrame = start.audioFrame;
+                const selectedBlocks = blocks.filter((block) => block.frame >= audioFrame + 512).slice(0, 8);
                 if (selectedBlocks.length !== 8) {
                     return null;
                 }
                 const expected = (start.side === 'baseline' ? baseline : proposal).buffer.getChannelData(0);
                 let residual = Infinity;
+                let bestShift = 0;
                 for (let shift = -256; shift <= 256; shift++) {
                     let maximum = 0;
                     for (const block of selectedBlocks) {
                         for (let index = 0; index < block.selected.length; index++) {
-                            const expectedIndex = block.frame - start.frame + index + shift;
+                            const expectedIndex = block.frame - audioFrame + index + shift;
                             maximum = Math.max(
                                 maximum,
                                 Math.abs(block.selected[index] - (expected[expectedIndex] ?? 0) * start.expectedGain)
                             );
                         }
                     }
-                    residual = Math.min(residual, maximum);
+                    if (maximum < residual || (maximum === residual && Math.abs(shift) < Math.abs(bestShift))) {
+                        residual = maximum;
+                        bestShift = shift;
+                    }
                 }
                 return {
                     residual,
+                    bestShift,
+                    startLagFrames: audioFrame - start.frame,
                     count: 1024,
                     // One render quantum past the last block read.
                     windowEndFrame: selectedBlocks.at(-1)!.frame + 128,
@@ -777,7 +822,12 @@ test('auditions one genuine retained measured request before Confirm without pro
                 await import('/src/modules/Transport/stores/index.ts');
             return { beat: transport.playheadPositionRef.current, wraps: transport.playheadWrapCountRef.current };
         });
-        for (const side of ['Baseline', 'Proposal', 'Baseline'] as const) {
+        for (const [passIndex, side] of (['Baseline', 'Proposal', 'Baseline'] as const).entries()) {
+            // A start the audio thread picks up late must still align.
+            const injectedLag = passIndex === 2 ? 1500 : 0;
+            await page.evaluate((lag) => {
+                window.__auditionStartLagFrames = lag;
+            }, injectedLag);
             const seamFrame = await awaitSoundingPassFirstHalf(page);
             await page.evaluate(() => window.measuredAuditionProbe?.reset());
             await comparison.getByRole('button', { name: side, exact: true }).click();
@@ -805,6 +855,10 @@ test('auditions one genuine retained measured request before Confirm without pro
             expect(observed.result?.windowEndFrame).toBeLessThanOrEqual(seamFrame);
             expect(observed.result?.upstreamEnergy).toBeGreaterThan(0);
             expect(observed.result?.residual).toBeLessThan(0.00001);
+            expect(observed.result?.bestShift).toBe(0);
+            if (injectedLag > 0) {
+                expect(observed.result?.startLagFrames).toBeGreaterThanOrEqual(injectedLag);
+            }
             expect(await projectTruth(page)).toEqual(beforeAudition);
         }
         const groups = comparison.locator('..').getByRole('checkbox', { name: /^Include group / });
