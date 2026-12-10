@@ -130,7 +130,7 @@ Each module may expose **up to five** independently-importable contract surfaces
 | `presentations/views/` | composable UI entry points                                                           | `#/modules/<M>/presentations/views`                                                                                                    |
 | `ports/`               | registered-port fills (ADR 0065, ADR 0070)                                           | `#/modules/<M>/ports` — from `src/app/` and test helpers only (`ports-barrel-composition-root-only`)                                   |
 
-A port's fill lives in `ports/`; a port other modules read exposes its reader through a `useCases/` function that calls it, and code inside the module reads it through a relative import of the `ports/` file. No file outside a `ports/` folder re-exports from it (`no-port-reexports-outside-ports` in `scripts/check-dependency-boundaries.mjs`).
+A port's fill lives in `ports/`; a port other modules read exposes its reader through a `useCases/` function that calls it, and code inside the module reads it through a relative import of the `ports/` file. No module file outside a `ports/` folder, other than a test helper, re-exports from it (`no-port-reexports-outside-ports` in `scripts/check-dependency-boundaries.mjs`).
 
 A module needs an `events/index.ts` only when its `events/` holds something another module consumes: an event payload, an app-action variant or a snapshot. Modules with no cross-module views do not need a `presentations/views/index.ts`.
 

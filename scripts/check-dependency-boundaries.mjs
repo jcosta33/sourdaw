@@ -1600,22 +1600,31 @@ const contractReexportRule = {
     name: 'no-models-repos-transformers-in-contract-folders',
 };
 // A ports/ file holds a registered-port fill that only the composition root may reach (ADR 0070).
-// Re-exported from any other contract file, the fill would ride that folder's barrel to every
-// importer, so only the module's own ports/ folder may re-export it.
+// Re-exported from any other production file, the fill could be relayed onto a contract barrel
+// and reach every importer, so only the module's own ports/ folder and test helpers may re-export it.
 const portsFolderPath = /^src\/modules\/[^/]+\/ports\//;
+const testHelperPath = /\/(?:__tests__|testing)\//;
 const portReexportRule = {
     severity: 'error',
     name: 'no-port-reexports-outside-ports',
 };
+
+function isReexportScanned(repoPath) {
+    return contractFolderPath.test(repoPath) || !testHelperPath.test(repoPath);
+}
 
 function contractReexportRuleFor(repoPath, targetPath) {
     if (!targetPath?.startsWith('src/')) {
         return null;
     }
     if (privateSurfaceSegmentPath.test(targetPath)) {
-        return contractReexportRule;
+        return contractFolderPath.test(repoPath) ? contractReexportRule : null;
     }
-    if (portsFolderPath.test(targetPath) && !sharesPortsFolder(repoPath, targetPath)) {
+    if (
+        portsFolderPath.test(targetPath) &&
+        !sharesPortsFolder(repoPath, targetPath) &&
+        !testHelperPath.test(repoPath)
+    ) {
         return portReexportRule;
     }
     return null;
@@ -1628,7 +1637,7 @@ function sharesPortsFolder(repoPath, targetPath) {
 function collectContractReexportRows({ files, repositoryRoot, sourceFilesByPath, options, compilerHost }) {
     const rowsByKey = new Map();
     for (const { absolutePath, repoPath } of files) {
-        if (!contractFolderPath.test(repoPath)) {
+        if (!isReexportScanned(repoPath)) {
             continue;
         }
         const sourceFile = sourceFilesByPath.get(normalizeFileName(absolutePath));

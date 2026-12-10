@@ -1956,8 +1956,12 @@ describe('check-dependency-boundaries', () => {
             const moduleDirectory = join(repositoryRoot, 'src/modules/Foo');
             const portsDirectory = join(moduleDirectory, 'ports');
             const useCasesDirectory = join(moduleDirectory, 'useCases');
+            const handlersDirectory = join(moduleDirectory, 'handlers');
+            const testHelpersDirectory = join(moduleDirectory, '__tests__');
             mkdirSync(portsDirectory, { recursive: true });
             mkdirSync(useCasesDirectory, { recursive: true });
+            mkdirSync(handlersDirectory, { recursive: true });
+            mkdirSync(testHelpersDirectory, { recursive: true });
 
             writeFixtureFiles(portsDirectory, {
                 'scalePort.ts': [
@@ -1982,11 +1986,21 @@ describe('check-dependency-boundaries', () => {
                     "import { readConfiguredScaleSteps } from '../ports/scalePort';",
                     'export const readScaleSteps = (): readonly number[] => readConfiguredScaleSteps();',
                 ],
+                // A useCases file relaying a private-folder carrier passes the fill on unchanged.
+                'scaleRelay.ts': "export { relayedScaleSteps } from '../handlers/scaleFillRelay';\n",
                 'index.ts': [
                     "export { configureScaleSteps } from './scaleFillCarrier';",
                     "export { fillScaleSteps } from './scaleBoundFillCarrier';",
                     "export { readScaleSteps } from './readScaleSteps';",
+                    "export { relayedScaleSteps } from './scaleRelay';",
                 ],
+            });
+            writeFixtureFiles(handlersDirectory, {
+                'scaleFillRelay.ts': "export { configureScaleSteps as relayedScaleSteps } from '../ports/scalePort';\n",
+            });
+            writeFixtureFiles(testHelpersDirectory, {
+                // A test helper may hand a spec the fill, as the ports barrel does for src/app.
+                'scaleFillHelper.ts': "export { configureScaleSteps } from '../ports/scalePort';\n",
             });
 
             const rows = findContractReexportFindings(repositoryRoot);
@@ -1996,6 +2010,7 @@ describe('check-dependency-boundaries', () => {
                         `${rule.name}: ${from} -> ${to}`
                 )
             ).toEqual([
+                'no-port-reexports-outside-ports: src/modules/Foo/handlers/scaleFillRelay.ts -> src/modules/Foo/ports/scalePort.ts',
                 'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleBoundFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
                 'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
             ]);

@@ -36,8 +36,8 @@ Being in `ports/` is what makes an export a fill, so no list of names is kept.
 - `contract-barrel-scope` keeps every barrel to its own folder, so `useCases/index.ts` cannot
   re-export a fill from `ports/` directly. The static re-export guard in
   `scripts/check-dependency-boundaries.mjs` (`no-port-reexports-outside-ports`) refuses a re-export
-  of a `ports/` file from any file outside that folder, so no carrier file can pass a fill on to
-  another barrel either.
+  of a `ports/` file from any module file outside that folder except test helpers, so no carrier
+  file can relay a fill onto another barrel either.
 - Code inside the module reads a port through a relative import of the `ports/` file, as it does
   for any of its own files.
 - A port that foreign modules read keeps its fill in `ports/` and exposes its reader through a

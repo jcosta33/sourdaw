@@ -313,6 +313,7 @@
             // files under these folders are not business-layer code.
             "files": [
                 "src/**/useCases/**/*.ts",
+                "src/**/ports/**/*.ts",
                 "src/**/repositories/**/*.ts",
                 "src/**/transformers/**/*.ts",
                 "src/**/models/**/*.ts",
@@ -358,6 +359,7 @@
             // Domain-layer import restrictions.
             "files": [
                 "src/**/useCases/**/*.{ts,tsx}",
+                "src/**/ports/**/*.{ts,tsx}",
                 "src/**/services/**/*.{ts,tsx}",
                 "src/**/validators/**/*.{ts,tsx}",
                 "src/**/transformers/**/*.{ts,tsx}",
@@ -1158,7 +1160,6 @@
                 "src/modules/Fermenter/useCases/prepareFermenterPatchWrite.ts",
                 "src/modules/Fermenter/useCases/randomizeFermenterPatch.ts",
                 "src/modules/Levain/repositories/sampleLoader/createDecodedBankResource.ts",
-                "src/modules/Levain/useCases/configureLevainZoneTableBuilder.ts",
                 "src/modules/Levain/useCases/coordinateLevainDeviceState.ts",
                 "src/modules/Levain/useCases/levainParamBridge/applyPatchToEngine.ts",
                 "src/modules/Levain/useCases/levainParamBridge/sendMicParamToEngine.ts",
