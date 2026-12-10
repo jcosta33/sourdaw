@@ -172,6 +172,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
