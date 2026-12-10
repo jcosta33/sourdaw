@@ -173,6 +173,23 @@ describe('handleWebMidiChannelPressure passing pressure through to a hosted inst
         });
     });
 
+    it('sends the pressure on the channel the keyboard sent it on', () => {
+        mpe_enabled.value = false;
+
+        handler({ id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' })(9, 41);
+
+        expect(send_native_live_midi_channel.mock.calls).toEqual([
+            [
+                {
+                    trackId: 'track-1',
+                    deviceId: 'plugin-1',
+                    channel: 9,
+                    message: { kind: 'channel-pressure', value: 41 },
+                },
+            ],
+        ]);
+    });
+
     it('sends nothing to a built-in instrument sink', () => {
         handler({ id: 'fermenter-1', type: 'fermenter' }, true)(0, 77);
 

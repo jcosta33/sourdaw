@@ -20,8 +20,18 @@ const HOSTED_PLUGIN = { id: 'plugin-1', type: 'external-plugin', externalInstanc
 const MOD_WHEEL = { kind: 'control-change', controller: 1, value: 40 } as const;
 const SUSTAIN_PRESS = { kind: 'control-change', controller: 64, value: 127 } as const;
 
-function track_state(devices: ReadonlyArray<Readonly<{ id: string; type: string; externalInstanceId?: string }>>) {
-    return { tracks: [{ id: 'track-1', devices }], selectedTrackId: 'track-1' } as unknown as TrackStoreState;
+type TrackFixture = Readonly<{
+    id: string;
+    parentId?: string;
+    devices: ReadonlyArray<Readonly<{ id: string; type: string; externalInstanceId?: string }>>;
+}>;
+
+function tracks_state(tracks: readonly TrackFixture[]) {
+    return { tracks, selectedTrackId: tracks[0]?.id ?? null } as unknown as TrackStoreState;
+}
+
+function track_state(devices: TrackFixture['devices']) {
+    return tracks_state([{ id: 'track-1', devices }]);
 }
 
 function make_dependencies(
@@ -107,6 +117,26 @@ describe('forwardLiveChannelMessageToHostedSink', () => {
             [{ trackId: 'track-1', deviceId: 'plugin-1', channel: 0, message: MOD_WHEEL }],
         ]);
         expect(logger_warn).toHaveBeenCalledTimes(1);
+    });
+
+    // A pad child's notes sound on its parent, so the forward names the parent's track.
+    it('sends the message from a pad child to the hosted instrument on its parent track', async () => {
+        target_track_id.value = 'pad-child';
+        const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => true);
+        const deps = make_dependencies(send, {
+            getTrackStoreState: () =>
+                tracks_state([
+                    { id: 'pad-parent', devices: [{ id: 'toaster-1', type: 'toaster' }, HOSTED_PLUGIN] },
+                    { id: 'pad-child', parentId: 'pad-parent', devices: [] },
+                ]),
+        });
+
+        forwardLiveChannelMessageToHostedSink(deps, { channel: 2, message: MOD_WHEEL });
+        await settle_sends(send);
+
+        expect(send.mock.calls).toEqual([
+            [{ trackId: 'pad-parent', deviceId: 'plugin-1', channel: 2, message: MOD_WHEEL }],
+        ]);
     });
 
     it('sends nothing with no target track', async () => {
