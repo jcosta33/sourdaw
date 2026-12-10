@@ -26,8 +26,7 @@ function ensureEventId(action: AddChordEventAction): string {
 
 export const handleAddChordEvent = createHandler<'addChordEvent'>({
     execute: (alpha) => {
-        // Lone dispatches validate too (a no-op returns first). `execute` keeps this refusal since
-        // single undo, redo, revert and macro playback replay recorded actions without `validate`.
+        // A lone dispatch is not validated first, so refuse here rather than store a value the track rejects.
         const refusal = findChordEventArgumentRefusal(alpha.payload);
         const { quality } = alpha.payload;
         if (refusal !== null || !isChordType(quality)) {

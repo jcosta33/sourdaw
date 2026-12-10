@@ -25,7 +25,7 @@ const MALFORMED_SLOT_REASON = 'Section slot must be a non-negative integer index
 export const handleAddSection = createHandler<'addSection'>({
     // Singleton keeps addSection out of multi-action batches, as it was before it gained a validator.
     batchExecution: 'singleton',
-    // Undo, redo and macro replay through executeAppAction never call validate, so execute enforces the same rule.
+    // executeAppAction (undo/redo replay included) never calls validate, so execute enforces the same rule.
     validate: (action) => isValidListRestoreSlot(action.payload),
     execute: (action) => {
         if (!isValidListRestoreSlot(action.payload)) {

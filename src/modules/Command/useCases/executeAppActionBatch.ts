@@ -42,7 +42,6 @@ import { commitRedoInverseCapture } from './commitRedoInverseCapture';
 import { commitUndoEntries } from './commitUndoEntries';
 import { compensateAbortedActions } from './compensateAbortedActions';
 import { createExecutionCommandEnvelope } from './createExecutionCommandEnvelope';
-import { createHandlerValidationContext } from './createHandlerValidationContext';
 import { createUndoEntry } from './createUndoEntry';
 import { createVersionedCommandReceipt } from './createVersionedCommandReceipt';
 import { findSingletonBatchAction } from './findSingletonBatchAction';
@@ -979,12 +978,13 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
 
             const validationActions = preparedActions.map((prepared) => prepared.action);
             for (const [actionIndex, prepared] of preparedActions.entries()) {
-                const validationContext = createHandlerValidationContext(
-                    validationActions,
+                const validationContext: HandlerValidationContext = {
+                    actions: validationActions,
                     actionIndex,
-                    options?.signal,
-                    options?.undoEntryIds
-                );
+                    signal: options?.signal,
+                    // Only the undo and redo replays pass the history identities of the steps they replay.
+                    replaysRecordedHistory: options?.undoEntryIds !== undefined,
+                };
                 if (prepared.handler.validate && !prepared.handler.validate(prepared.action, validationContext)) {
                     return {
                         status: 'conflicted',

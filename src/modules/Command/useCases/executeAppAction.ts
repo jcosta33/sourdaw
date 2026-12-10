@@ -22,7 +22,7 @@ import {
     AppActionCommittedError,
     AppActionConflictError,
     AppActionNotDispatchedError,
-    AppActionValidationRefusedError,
+    AppActionProtectionRefusedError,
 } from '../errors/AppActionExecutionError';
 import { isActionEntry } from '../models/UndoEntry';
 import { undoEntryStoresCommandIdByActionType } from '../models/UndoEntryCommandIdPolicy';
@@ -44,7 +44,6 @@ import { commitRedoInverseCapture } from './commitRedoInverseCapture';
 import { commitUndoEntry } from './commitUndoEntry';
 import { type AbortCompensation, compensateAbortedActions } from './compensateAbortedActions';
 import { createExecutionCommandEnvelope } from './createExecutionCommandEnvelope';
-import { createHandlerValidationContext } from './createHandlerValidationContext';
 import { createUndoEntry } from './createUndoEntry';
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
@@ -76,7 +75,7 @@ export type ExecuteAppActionOptions = ExecuteOptions & {
     shouldCommit?: () => boolean;
     /**
      * Set by undo, redo, revert and macro replay, which re-run an action already recorded. They keep the
-     * replay behaviour they always had and skip the handler's `validate`, which judges a new request.
+     * replay behaviour they always had and skip the forward-dispatch protection admission, which judges a new request.
      */
     replaysRecordedAction?: boolean;
 };
@@ -178,30 +177,22 @@ function coalesceTargetsMatch(previous: AppAction, next: AppAction): boolean {
 }
 
 /**
- * Refuses a new request its handler's `validate` rejects, before it is described or written, judging it
- * as the batch route judges a one-action batch, marked as dispatched alone so a precondition that guards
- * only batch co-execution stands aside. A request the handler reports as a no-op is not judged: it writes
- * nothing and returns as silently as it always did.
+ * Refuses a new request that would write a locked clip, a clip on a frozen track or another protected
+ * target its handler declares, before it is described or written. A request the handler reports as a
+ * no-op writes nothing and returns as silently as it always did; a replay of recorded history is exempt.
  */
-function assertHandlerAdmitsRequest(
+function assertHandlerAdmitsForwardDispatch(
     action: AppAction,
     handler: ActionHandler,
     options: ExecuteAppActionOptions | undefined
 ): void {
-    if (options?.replaysRecordedAction === true || !handler.validate || handler.isNoop?.(action)) {
+    if (options?.replaysRecordedAction === true || !handler.admitForwardDispatch || handler.isNoop?.(action)) {
         return;
     }
-    const context: HandlerValidationContext = {
-        ...createHandlerValidationContext([action], 0, options?.signal, options?.undoEntryId),
-        dispatchedAlone: true,
-    };
-    if (handler.validate(action, context)) {
-        return;
+    const refusal = handler.admitForwardDispatch(action);
+    if (refusal !== null) {
+        throw new AppActionProtectionRefusedError(action.type, refusal);
     }
-    throw new AppActionValidationRefusedError(
-        action.type,
-        handler.validationRefusalReason?.(action, context) ?? undefined
-    );
 }
 
 export const executeAppAction: ExecuteAppAction = inject({ logger })(
@@ -268,7 +259,6 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                     return;
                 }
 
-                assertHandlerAdmitsRequest(action, handler, options);
                 options?.observeMaterializedAction?.(structuredClone(action));
                 if (handler.isNoop?.(action)) {
                     return;
@@ -360,7 +350,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             // The commit re-asks the footprint captured at this preflight.
             const production_brief_admission = { allowsCurrent: admission.briefAllowsCurrent };
 
-            assertHandlerAdmitsRequest(action, handler, options);
+            assertHandlerAdmitsForwardDispatch(action, handler, options);
             options?.observeMaterializedAction?.(structuredClone(action));
             if (handler.isNoop?.(action)) {
                 return;

@@ -13,8 +13,8 @@ export const handleSetTrackPan = createHandler<'setTrackPan'>({
     canReapplyAfterDivergence: () => true,
     validate: (action, context) => {
         const currentPan = getPlannedTrackState(context, action.payload.trackId)?.pan;
-        // A NaN pan would be stored, and its inverse's `expectedPan` could never match it. Lone
-        // dispatches validate too (a no-op returns first); `execute` refuses too, as replays skip it.
+        // A NaN pan would be stored, and its inverse's `expectedPan` could never match it.
+        // Batches refuse here; a single dispatch skips `validate`, so `execute` refuses too.
         return Number.isFinite(action.payload.pan) && currentPan === action.payload.expectedPan;
     },
     // A suppressed edit cannot reach the recording maps, so snapshotting and

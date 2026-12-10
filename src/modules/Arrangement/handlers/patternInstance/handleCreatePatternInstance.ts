@@ -7,6 +7,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { createPatternInstance } from '../../useCases/patternInstance/createPatternInstance';
 import { prepareCreatedClipRedoGuard } from '../clip/prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from '../clip/stampCreatedClipStateGuard';
+import { admitWriteTargets } from '../clip/writeProtection';
 
 import { isCreatePatternInstanceSessionEntry } from './isCreatePatternInstanceSessionEntry';
 
@@ -92,6 +93,7 @@ export const handleCreatePatternInstance = createHandler<'createPatternInstance'
     batchExecution: 'singleton',
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
+    admitForwardDispatch: admitWriteTargets((action: CreateAction) => ({ trackIds: [action.payload.targetTrackId] })),
     validateSessionEntry: isCreatePatternInstanceSessionEntry,
     materializeCommandArguments: (action) => {
         getState(action);

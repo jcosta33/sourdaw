@@ -119,17 +119,6 @@ function capturePreparedSplitSource(
     return source;
 }
 
-/** Names a refused split's cause when it is a split point outside the clip; any other refusal stays generic. */
-function findSplitRefusal(action: SplitClipAction, context: HandlerValidationContext): string | null {
-    const { clipId, beat } = action.payload;
-    const prefix = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex));
-    const clip = prefix?.clips.find((candidate) => candidate.clip.id === clipId)?.clip;
-    if (!clip || (beat > clip.startBeat && beat < clip.endBeat)) {
-        return null;
-    }
-    return `Split point is outside clip "${clipId}"`;
-}
-
 export const handleSplitClip = createHandler<'splitClip'>({
     validateSessionEntry: (entry) => {
         if (!isSplitClipSessionEntry(entry)) {
@@ -173,7 +162,6 @@ export const handleSplitClip = createHandler<'splitClip'>({
             reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes)
         );
     },
-    validationRefusalReason: findSplitRefusal,
     materializeCommandArgumentsAt: 'admission',
     materializeCommandArguments: (action, context) => {
         prepareAction(action, context);

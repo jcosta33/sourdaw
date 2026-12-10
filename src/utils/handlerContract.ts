@@ -101,12 +101,6 @@ export type HandlerValidationContext = {
      * entry identity, never from an action payload.
      */
     readonly replaysRecordedHistory?: boolean;
-    /**
-     * Set only when `executeAppAction` validates a new request dispatched on its own, never by a batch route.
-     * A precondition that protects batch co-execution alone, which a lone dispatch has never had to meet,
-     * reads it and stands aside.
-     */
-    readonly dispatchedAlone?: true;
     /** Command-owned pending history identity, never an action argument or persisted capability. */
     readonly recordedRedo?: {
         readonly inverseAction: AppAction | null;
@@ -176,21 +170,23 @@ export type HandlerDeferredEffectAttempt =
  *  handler map by each `get<Module>Handlers` factory. */
 type ActionHandlerCommon<Action extends AppAction> = {
     describe: (action: Action, context?: HandlerValidationContext) => HandlerDescribeResult;
-    /**
-     * Side-effect-free authoritative domain validation run for the whole batch before its first effect, and by
-     * `executeAppAction` for a new request before it is described or written. Single-action undo, single redo,
-     * revert and macro playback re-run recorded actions through `executeAppAction` and skip it. Grouped undo and
-     * grouped redo run through the batch route, which still validates.
-     */
+    /** Side-effect-free authoritative domain validation run for the whole batch before its first effect. */
     validate?: (action: Action, context: HandlerValidationContext) => boolean;
-    /** Why `validate` refused, read only after it has, so the conflict names the owner's reason rather than the bare operation. */
+    /** Why `validate` refused, read only after it has, so the batch conflict names the owner's reason rather than the bare operation. */
     validationRefusalReason?: (action: Action, context: HandlerValidationContext) => string | null;
+    /**
+     * Why a new forward dispatch of this action must not write the clips and tracks it targets (a locked clip,
+     * a frozen track), or null when it may. `executeAppAction` asks it once, after admission and before
+     * `describe`; undo, redo, revert and macro replay skip it. It is a protection check only: `validate`
+     * is still never consulted on a lone dispatch.
+     */
+    admitForwardDispatch?: (action: Action) => string | null;
     /** Explicit action-specific proof that authoritative validation can safely reapply this action after target divergence. */
     canReapplyAfterDivergence?: (action: Action, context?: HandlerValidationContext) => boolean;
     /**
      * Whether this handler's `execute` can genuinely refuse to write against a diverged
      * document — some path returns `{ status: 'conflict' }` or throws `AppActionConflictError`.
-     * An undo or redo replayed through `executeAppAction` never calls `validate`, so conflict capability is only
+     * `executeAppAction` never calls `validate` at dispatch, so conflict capability is only
      * knowable from the handler that will actually run: many undoable handlers route through
      * `toHandlerExecutionResult` (`no-write | written`) and can never refuse. Undo step-over
      * (#2881) may advance onto an entry only when its inverse resolves to a flagged handler;

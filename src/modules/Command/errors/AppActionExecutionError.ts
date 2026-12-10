@@ -45,7 +45,8 @@ export class AppActionBlockedError extends AppActionConflictError {}
 export class AppActionAdmissionRefusedError extends AppActionConflictError {}
 
 /**
- * The handler's own `validate` refused a newly requested action before anything ran, so nothing was written
- * and no history recorded. `reason` is the handler's `validationRefusalReason` when it states one.
+ * A newly requested action would write a locked clip, a clip on a frozen track or another target its handler
+ * declares protected, so it was refused before anything ran: nothing was written and no history recorded.
+ * `reason` names the protected target and why.
  */
-export class AppActionValidationRefusedError extends AppActionConflictError {}
+export class AppActionProtectionRefusedError extends AppActionConflictError {}

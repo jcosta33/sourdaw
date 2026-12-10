@@ -178,7 +178,7 @@ function isStepOverCapableMember(entry: UndoEntry): boolean {
 /**
  * Whether undo may step over one conflicted unit onto the candidate beneath it
  * (#2881). Guardedness is a property of the HANDLER an inverse will run, not of
- * the undo entry: an undo replayed through `executeAppAction` never calls `handler.validate`, and many
+ * the undo entry: `executeAppAction` never calls `handler.validate`, and many
  * undoable handlers route through `toHandlerExecutionResult` (`no-write` |
  * `written`) and can never refuse. So the step is admitted only when EVERY
  * member is an action entry whose `inverseAction` resolves to a handler that

@@ -18,11 +18,6 @@ export type GrooveApplicationPlan = {
     assignment: GrooveTemplateAssignment | null;
     /** Why the application must not run, or null when it may. */
     refusal: string | null;
-    /**
-     * Why a batch must not run the application, or null when it may. A lone dispatch, such as the piano
-     * roll's, has always been allowed to assign a groove to an empty clip, so only a batch reads this.
-     */
-    batchRefusal: string | null;
 };
 
 function hasNotes(clipId: string, earlierActions: readonly AppAction[]): boolean {
@@ -50,29 +45,23 @@ export function planGrooveApplication(
     });
     const liveState = grooveTemplateStore.value;
     if (!liveState) {
-        return { priorAssignment: null, assignment, refusal: 'The groove pool is unavailable', batchRefusal: null };
+        return { priorAssignment: null, assignment, refusal: 'The groove pool is unavailable' };
     }
     const state = projectGrooveTemplateState(liveState, earlierActions);
     const priorAssignment = getGrooveAssignment({ consumerType: 'clip', consumerId: payload.clipId }, state) ?? null;
     if (assignment === null) {
-        return {
-            priorAssignment,
-            assignment,
-            refusal: `Clip "${payload.clipId}" cannot take a groove assignment`,
-            batchRefusal: null,
-        };
+        return { priorAssignment, assignment, refusal: `Clip "${payload.clipId}" cannot take a groove assignment` };
     }
     if (!getGrooveTemplate(assignment.templateId, state)) {
         return {
             priorAssignment,
             assignment,
             refusal: `Groove template "${payload.grooveId}" is not in the groove pool`,
-            batchRefusal: null,
         };
     }
     // A groove moves and shapes notes; on a clip without any it changes nothing audible.
-    const batchRefusal = hasNotes(payload.clipId, earlierActions)
+    const refusal = hasNotes(payload.clipId, earlierActions)
         ? null
         : `Clip "${payload.clipId}" has no notes for a groove to shape`;
-    return { priorAssignment, assignment, refusal: null, batchRefusal };
+    return { priorAssignment, assignment, refusal };
 }

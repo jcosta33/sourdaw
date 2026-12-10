@@ -26,7 +26,7 @@ export const handleAddMarker = createHandler<'addMarker'>({
     batchExecution: 'singleton',
     validate: (action) => isValidListRestoreSlot(action.payload),
     execute: (action) => {
-        // Undo, redo and macro replay through executeAppAction never call validate, so execute enforces the same rule.
+        // executeAppAction (undo/redo replay included) never calls validate, so execute enforces the same rule.
         if (!isValidListRestoreSlot(action.payload)) {
             return { status: 'conflict', reason: MALFORMED_SLOT_REASON };
         }

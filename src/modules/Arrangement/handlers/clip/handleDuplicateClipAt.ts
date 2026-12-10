@@ -3,13 +3,13 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type GeneratedMidiStateGuard } from '../../events/arrangementClipSnapshots';
+import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { duplicateClipCore } from '../../useCases/clip/duplicateClipCore';
 import { prepareDuplicateClipTargetId } from '../../useCases/clip/prepareDuplicateClipTargetId';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isDuplicateClipAtSessionEntry } from '../validateCreationSessionEntries';
 
 import { createdClipMidiCapture } from './createdClipMidiCapture';
-import { findClipCopyRefusal } from './findClipCopyRefusal';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
 
@@ -74,22 +74,27 @@ function batchMembersAreIndependent(action: DuplicateClipAtAction, context: Hand
     );
 }
 
-function findDuplicateClipAtRefusal(action: DuplicateClipAtAction): string | null {
-    return findClipCopyRefusal({
-        clipId: action.payload.clipId,
-        destinationTrackId: action.payload.destinationTrackId,
-        targetClipId: getDuplicateClipAtState(action).targetClipId,
-    });
-}
-
 export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
-    // Every route refuses a copy that cannot be made (source present and on a
-    // track that holds clips, destination track holds clips, copy id fresh) and
-    // names the cause; a batch (grouped per-clip duplicates, grouped redo) also
-    // refuses members that are not independent of each other.
-    validate: (action, context) =>
-        findDuplicateClipAtRefusal(action) === null && batchMembersAreIndependent(action, context),
-    validationRefusalReason: findDuplicateClipAtRefusal,
+    // Batch co-execution (grouped per-clip duplicate dispatches, grouped redo)
+    // preflights the state the action assumes — source present and eligible,
+    // destination track eligible, copy id still fresh — and refuses the whole
+    // batch on a hazard. Single-action dispatch never calls validate.
+    validate: (action, context) => {
+        const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
+        if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
+            return false;
+        }
+        if (resolveEligibleClipWriteTarget({ trackId: action.payload.destinationTrackId }).status !== 'eligible') {
+            return false;
+        }
+        if (
+            resolveEligibleClipWriteTarget({ clipId: getDuplicateClipAtState(action).targetClipId }).status !==
+            'missing'
+        ) {
+            return false;
+        }
+        return batchMembersAreIndependent(action, context);
+    },
     materializeCommandArguments: (action) => {
         ensureTargetClipId(action);
     },

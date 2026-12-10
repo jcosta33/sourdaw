@@ -5,8 +5,9 @@ import { type TimeOperationRestorePlanSnapshot } from '../../events/arrangementC
 import { insertTime } from '../../useCases/timeOperations/insertTime';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
 
-import { findInsertionRefusal, findTimeOperationProtectionRefusal } from './findTimeOperationRefusal';
+import { findInsertionRefusal } from './findTimeOperationRefusal';
 import { isInsertTimeSessionEntry } from './validateClipEditSessionEntries';
+import { admitWriteTargets, findWriteProtectionRefusal, type WriteTargets } from './writeProtection';
 
 type RestoreTimeOperationStateAction = {
     type: 'restoreTimeOperationState';
@@ -45,9 +46,13 @@ function toRestorePlanSnapshot(plan: unknown): TimeOperationRestorePlanSnapshot 
 
 type InsertTimeAction = Extract<AppAction, { type: 'insertTime' }>;
 
+function declareWriteTargets(action: InsertTimeAction): WriteTargets {
+    return { movesClipsEndingAfterBeat: action.payload.atBeat };
+}
+
 function findRefusal(action: InsertTimeAction): string | null {
     const { atBeat, durationBeats } = action.payload;
-    return findInsertionRefusal(atBeat, durationBeats) ?? findTimeOperationProtectionRefusal({ fromBeat: atBeat });
+    return findInsertionRefusal(atBeat, durationBeats) ?? findWriteProtectionRefusal(declareWriteTargets(action));
 }
 
 export const handleInsertTime = createHandler<'insertTime'>({
@@ -55,6 +60,7 @@ export const handleInsertTime = createHandler<'insertTime'>({
     batchExecution: 'singleton',
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
+    admitForwardDispatch: admitWriteTargets(declareWriteTargets),
     validateSessionEntry: isInsertTimeSessionEntry,
     execute: (action) => {
         const result = insertTime(action.payload.atBeat, action.payload.durationBeats);

@@ -5,8 +5,9 @@ import { type TimeOperationRestorePlanSnapshot } from '../../events/arrangementC
 import { deleteTime } from '../../useCases/timeOperations/deleteTime';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
 
-import { findBeatRangeRefusal, findTimeOperationProtectionRefusal } from './findTimeOperationRefusal';
+import { findBeatRangeRefusal } from './findTimeOperationRefusal';
 import { isDeleteTimeSessionEntry } from './validateClipEditSessionEntries';
+import { admitWriteTargets, findWriteProtectionRefusal, type WriteTargets } from './writeProtection';
 
 type RestoreTimeOperationStateAction = {
     type: 'restoreTimeOperationState';
@@ -45,9 +46,13 @@ function toRestorePlanSnapshot(plan: unknown): TimeOperationRestorePlanSnapshot 
 
 type DeleteTimeAction = Extract<AppAction, { type: 'deleteTime' }>;
 
+function declareWriteTargets(action: DeleteTimeAction): WriteTargets {
+    return { movesClipsEndingAfterBeat: action.payload.startBeat };
+}
+
 function findRefusal(action: DeleteTimeAction): string | null {
     const { startBeat, endBeat } = action.payload;
-    return findBeatRangeRefusal(startBeat, endBeat) ?? findTimeOperationProtectionRefusal({ fromBeat: startBeat });
+    return findBeatRangeRefusal(startBeat, endBeat) ?? findWriteProtectionRefusal(declareWriteTargets(action));
 }
 
 export const handleDeleteTime = createHandler<'deleteTime'>({
@@ -56,6 +61,7 @@ export const handleDeleteTime = createHandler<'deleteTime'>({
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
     validateSessionEntry: isDeleteTimeSessionEntry,
+    admitForwardDispatch: admitWriteTargets(declareWriteTargets),
     execute: (action) => {
         const result = deleteTime(action.payload.startBeat, action.payload.endBeat);
         const pending = pendingDescriptions.get(action);
