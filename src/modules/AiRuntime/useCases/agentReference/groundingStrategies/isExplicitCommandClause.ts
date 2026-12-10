@@ -1,4 +1,7 @@
-import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
+import {
+    getExecutableAppActionGroundingRules,
+    type getExecutableAppActionGroundingCatalog,
+} from '#/modules/Command/useCases';
 
 import { findGappedIntentPhrase, type IntentPhraseGaps } from './findGappedIntentPhrase';
 import { findReferencedIntentPhrase } from './findReferencedIntentPhrase';
@@ -6,6 +9,7 @@ import { getClauseIntentVocabulary, type CreationProposal } from './getClauseInt
 import { getPoliteCommandPrefixLength } from './getPoliteCommandPrefixLength';
 import { getStatedDecibelLevelForms } from './getStatedDecibelLevelForms';
 import { normalizePromptText } from './normalizePromptText';
+import { stripSectionRangeLeadIn } from './stripSectionRangeLeadIn';
 
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
 
@@ -36,6 +40,21 @@ function stripPoliteCommandPrefix(text: string): string {
     return text.slice(getPoliteCommandPrefixLength(text)).trim();
 }
 
+function namesSectionByRange(actionType: string): boolean {
+    const kinds = getExecutableAppActionGroundingRules(actionType)?.valueRules.map((rule) => rule.kind) ?? [];
+    return kinds.includes('section-reference') && kinds.includes('section-start-beat');
+}
+
+/** Whether the text after a leading beat range opens on the command of an action that names an existing section by it. */
+function startsWithSectionRangeCommand(rangeRemainder: string, catalog: GroundingCatalog): boolean {
+    const remainderText = normalizePromptText(rangeRemainder);
+    return catalog.some(
+        (entry) =>
+            namesSectionByRange(entry.actionType) &&
+            entry.intentPhrases.some((phrase) => startsWithPhrase(remainderText, phrase))
+    );
+}
+
 export function isExplicitCommandClause(
     maskedText: string,
     catalog: GroundingCatalog,
@@ -44,6 +63,10 @@ export function isExplicitCommandClause(
     const commandSource = stripPoliteCommandPrefix(maskedText);
     if (/^["'“”‘’]/u.test(commandSource)) {
         return false;
+    }
+    const rangeRemainder = stripSectionRangeLeadIn(commandSource);
+    if (rangeRemainder !== null && startsWithSectionRangeCommand(rangeRemainder, catalog)) {
+        return true;
     }
     const commandText = normalizePromptText(commandSource);
     if (commandText.startsWith('make ')) {

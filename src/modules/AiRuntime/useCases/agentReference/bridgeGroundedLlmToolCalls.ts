@@ -123,6 +123,7 @@ import {
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
+import { blankQuotedLabels } from './groundingStrategies/blankQuotedLabels';
 import {
     classifyPromptDecibelFigures,
     type PromptDecibelFigure,
@@ -172,6 +173,7 @@ import { groundPostTargetScopeAdmission } from './groundingStrategies/postTarget
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
+import { readSectionRange } from './groundingStrategies/readSectionRange';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
@@ -2865,7 +2867,8 @@ function getWholeSectionReferenceName(
     if (slot === null) {
         return null;
     }
-    const name = normalizePromptText(getLabeledSectionName(slot) ?? slot);
+    const span = getLabeledSectionName(slot.text) ?? slot.text;
+    const name = normalizePromptText(slot.holdsNewName ? (splitRenameSpan(span)?.oldName ?? '') : span);
     if (name.length === 0) {
         return null;
     }
@@ -3153,39 +3156,6 @@ function getMarkerBeatFromPrompt(promptText: string): number | null {
     return getMarkerBeatReference(promptText)?.beat ?? null;
 }
 
-type SectionRange = {
-    endBeat: number;
-    endIndex: number;
-    startBeat: number;
-    startIndex: number;
-};
-
-function getSectionRangeFromPrompt(promptText: string): SectionRange | null {
-    const withoutQuotedLabels = promptText.replaceAll(/"[^"]*"|'[^']*'|“[^”]*”|‘[^’]*’/gu, (quotedLabel) =>
-        ' '.repeat(quotedLabel.length)
-    );
-    const matches = [
-        ...withoutQuotedLabels.matchAll(
-            /\bfrom\s+beat\s+([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s+(?:to|through)\s+beat\s+([+-]?(?:\d+(?:\.\d+)?|\.\d+))\b/giu
-        ),
-    ];
-    const match = matches.at(0);
-    if (!match || matches.length !== 1) {
-        return null;
-    }
-    const startBeat = Number(match[1]);
-    const endBeat = Number(match[2]);
-    if (!Number.isFinite(startBeat) || !Number.isFinite(endBeat) || startBeat < 0 || endBeat <= startBeat) {
-        return null;
-    }
-    return {
-        startBeat,
-        endBeat,
-        startIndex: match.index,
-        endIndex: match.index + match[0].length,
-    };
-}
-
 function parseExplicitSectionName(value: string): string | null {
     const trimmed = value.trim();
     const quoted = /^(?:"([^"]+)"|'([^']+)'|“([^”]+)”|‘([^’]+)’)$/u.exec(trimmed);
@@ -3199,17 +3169,40 @@ function parseExplicitSectionName(value: string): string | null {
     return trimmed.replace(/[,:;.?!]+$/u, '').trim() || null;
 }
 
+type SectionNameSlot = {
+    /** Whether the slot also holds the new name of a rename, as "Chorus to Hook". */
+    holdsNewName: boolean;
+    text: string;
+};
+
+const SECTION_INTENT_PATTERN = /\b(?:add|create|remove|delete|rename)(?:\s+the|\s+a)?\s+section\b/iu;
+
 /**
- * The text after the first section intent in the clause, up to the beat range; null when the range
- * comes before that intent.
+ * The text that names the section the command's own section intent acts on, read beside its beat range:
+ * between the intent and the range, or, when the range comes first, after the intent; or, when the
+ * intent leaves the first empty, a "named" or "called" label after the range. A section intent inside a
+ * quoted name is no intent. Null when the clause holds no intent or range, or the range overlaps the intent.
  */
-function getSectionNameSlot(promptText: string): string | null {
-    const intent = /\b(?:add|create|remove|delete|rename)(?:\s+the|\s+a)?\s+section\b/iu.exec(promptText);
-    const range = getSectionRangeFromPrompt(promptText);
-    if (!intent || !range || range.startIndex <= intent.index + intent[0].length) {
+function getSectionNameSlot(promptText: string): SectionNameSlot | null {
+    const intent = SECTION_INTENT_PATTERN.exec(blankQuotedLabels(promptText));
+    const range = readSectionRange(promptText);
+    if (!intent || !range) {
         return null;
     }
-    return promptText.slice(intent.index + intent[0].length, range.startIndex).trim();
+    const intentEnd = intent.index + intent[0].length;
+    const renames = /^rename/iu.test(intent[0]);
+    if (range.endIndex <= intent.index) {
+        return { holdsNewName: renames, text: promptText.slice(intentEnd).trim() };
+    }
+    if (range.startIndex <= intentEnd) {
+        return null;
+    }
+    const between = promptText.slice(intentEnd, range.startIndex).trim();
+    if (between.length > 0) {
+        return { holdsNewName: false, text: between };
+    }
+    const label = /^\s+((?:named|called)\s+.+)$/iu.exec(promptText.slice(range.endIndex));
+    return { holdsNewName: label !== null && renames, text: label?.[1]?.trim() ?? '' };
 }
 
 /** The text after a leading "named" or "called" label in a section name slot, or null without one. */
@@ -3217,14 +3210,60 @@ function getLabeledSectionName(slot: string): string | null {
     return /^(?:named|called)\s+(.+)$/iu.exec(slot)?.[1] ?? null;
 }
 
-function getSectionNameFromPrompt(promptText: string): string | null {
-    const assertedName = getSectionNameSlot(promptText);
-    if (assertedName === null) {
+const QUOTED_SECTION_NAME_PATTERN = /^(?:"[^"]*"|'[^']*'|“[^”]*”|‘[^’]*’)/u;
+
+type RenameSpan = {
+    newName: string;
+    oldName: string;
+};
+
+function toRenameSpan(oldText: string, newText: string): RenameSpan | null {
+    const oldName = parseExplicitSectionName(oldText);
+    const newName = parseExplicitSectionName(newText);
+    return oldName !== null && newName !== null ? { oldName, newName } : null;
+}
+
+function splitQuotedRenameSpan(quotedOldName: string, rest: string): RenameSpan | null {
+    const replacement = /^\s+(?:to|as)\s+(.+)$/iu.exec(rest);
+    return toRenameSpan(quotedOldName, replacement?.[1] ?? '');
+}
+
+function splitUnquotedRenameSpan(text: string, blankedText: string): RenameSpan | null {
+    const separators = [...blankedText.matchAll(/(?<=\s)(?:to|as)(?=\s)/giu)];
+    const separator = separators.at(0);
+    if (!separator || separators.length !== 1) {
         return null;
     }
-    const rawName = getLabeledSectionName(assertedName);
+    return toRenameSpan(text.slice(0, separator.index), text.slice(separator.index + separator[0].length));
+}
+
+/**
+ * The old and new names in the one span "OLD to NEW" or "OLD as NEW". A quoted old name is read whole and
+ * the rest must be its "to" or "as" and the new name; an unquoted span must hold exactly one word-bounded
+ * "to" or "as" outside quotes, so a name holding that word is never split. Null otherwise.
+ */
+function splitRenameSpan(span: string): RenameSpan | null {
+    const blanked = blankQuotedLabels(span);
+    const rationale = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu.exec(blanked);
+    const text = span.slice(0, rationale?.index ?? span.length).trim();
+    const quotedOldName = QUOTED_SECTION_NAME_PATTERN.exec(text)?.[0];
+    if (quotedOldName !== undefined) {
+        return splitQuotedRenameSpan(quotedOldName, text.slice(quotedOldName.length));
+    }
+    return splitUnquotedRenameSpan(text, blanked.slice(0, text.length));
+}
+
+function getSectionNameFromPrompt(promptText: string): string | null {
+    const slot = getSectionNameSlot(promptText);
+    if (slot === null) {
+        return null;
+    }
+    const rawName = getLabeledSectionName(slot.text);
     if (rawName === null) {
         return null;
+    }
+    if (slot.holdsNewName) {
+        return splitRenameSpan(rawName)?.oldName ?? null;
     }
     if (/^(?:"|'|“|‘)/u.test(rawName.trim())) {
         return parseExplicitSectionName(rawName);
@@ -3237,7 +3276,11 @@ function getSectionNewNameFromPrompt(promptText: string): string | null {
     if (!/\brename(?:\s+the)?\s+section\b/iu.test(promptText)) {
         return null;
     }
-    const range = getSectionRangeFromPrompt(promptText);
+    const slot = getSectionNameSlot(promptText);
+    if (slot?.holdsNewName) {
+        return splitRenameSpan(getLabeledSectionName(slot.text) ?? slot.text)?.newName ?? null;
+    }
+    const range = readSectionRange(promptText);
     if (!range) {
         return null;
     }
@@ -3912,7 +3955,7 @@ function validateGroundedValue(
         }
         case 'section-start-beat':
         case 'section-end-beat': {
-            const range = getSectionRangeFromPrompt(actionScope.text);
+            const range = readSectionRange(actionScope.text);
             const expectedBeat = valueRule.kind === 'section-start-beat' ? range?.startBeat : range?.endBeat;
             return assertedValue === expectedBeat ? null : getValueMismatchReason(valueRule.argument);
         }
