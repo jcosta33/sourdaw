@@ -110,6 +110,21 @@ function readRecordingLeadIn(transportState: typeof transportStore.value) {
     };
 }
 
+/** The meter the project starts in and every change the time-signature map holds after it. */
+function readProjectMeter(
+    transportState: typeof transportStore.value,
+    timeSignatureMapState: typeof timeSignatureMapStore.value
+): Pick<ProjectContext, 'timeSignature' | 'timeSignatureChanges'> {
+    return {
+        timeSignature: [transportState?.timeSignatureNumerator ?? 4, transportState?.timeSignatureDenominator ?? 4],
+        timeSignatureChanges: (timeSignatureMapState?.changes ?? []).map(({ beat, numerator, denominator }) => ({
+            beat,
+            numerator,
+            denominator,
+        })),
+    };
+}
+
 export function getProjectContext(): ProjectContext {
     if (agentProjectRepairStateStore.value) {
         throw new AiProposalInvalidatedError(
@@ -160,12 +175,7 @@ export function getProjectContext(): ProjectContext {
     const built: ProjectContext = {
         ...(projectState ? { productionBrief: structuredClone(projectState.productionBrief) } : {}),
         tempo: transportState?.tempo ?? DEFAULT_TEMPO_BPM,
-        timeSignature: [transportState?.timeSignatureNumerator ?? 4, transportState?.timeSignatureDenominator ?? 4],
-        timeSignatureChanges: (timeSignatureMapState?.changes ?? []).map(({ beat, numerator, denominator }) => ({
-            beat,
-            numerator,
-            denominator,
-        })),
+        ...readProjectMeter(transportState, timeSignatureMapState),
         isPlaying: transportState?.isPlaying ?? false,
         isRecording: transportState?.isRecording ?? false,
         isLooping: transportState?.isLooping ?? false,

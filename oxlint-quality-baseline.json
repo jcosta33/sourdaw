@@ -3388,7 +3388,7 @@
             "count": 3
         },
         "typescript/no-non-null-assertion": {
-            "count": 28
+            "count": 26
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeSharedVocalFxBusesPlan.ts": {

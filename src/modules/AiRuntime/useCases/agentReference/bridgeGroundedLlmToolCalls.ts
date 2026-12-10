@@ -158,12 +158,16 @@ import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailing
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
+import { maskActionPrompt } from './groundingStrategies/maskActionPrompt';
+import { maskGlueClipPairConjunction } from './groundingStrategies/maskGlueClipPairConjunction';
+import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels';
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
+import { omitsUnstatedNumber } from './groundingStrategies/omitsUnstatedNumber';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
 import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissionStrategy';
 import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTargetEvidenceAdmissionStrategy';
@@ -179,12 +183,14 @@ import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelRef
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
 import { validateChordLengthValue } from './groundingStrategies/validateChordLengthValue';
 import { validateChordQualityValue } from './groundingStrategies/validateChordQualityValue';
 import { validatePitchClassValue } from './groundingStrategies/validatePitchClassValue';
+import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withActionClause } from './groundingStrategies/withActionClause';
 import { withoutCarriedTimelineEditFigures } from './groundingStrategies/withoutCarriedTimelineEditFigures';
@@ -698,26 +704,6 @@ function stripBatchLocalBinding(call: ToolCallResult): ToolCallResult {
     const args = { ...call.arguments };
     delete args.binding;
     return { ...call, arguments: args };
-}
-
-function restoreClipRenameIntentCarrier(prompt: string, maskedPrompt: string): string {
-    const quoteScan = scanPromptQuotedText(prompt);
-    if (!quoteScan.complete) {
-        return maskedPrompt;
-    }
-
-    let restoredPrompt = maskedPrompt;
-    for (const clause of getPromptClauses(prompt, quoteScan.maskedText)) {
-        const carrier = /^\s*rename\s+(?:the\s+)?clip(?=\s|$)/iu.exec(clause.masked);
-        if (!carrier) {
-            continue;
-        }
-        const carrierClipOffset = carrier[0].toLocaleLowerCase().lastIndexOf('clip');
-        const start = clause.start + carrierClipOffset;
-        const end = start + 'clip'.length;
-        restoredPrompt = `${restoredPrompt.slice(0, start)}${prompt.slice(start, end)}${restoredPrompt.slice(end)}`;
-    }
-    return restoredPrompt;
 }
 
 function getPromptActionSpans(
@@ -1756,22 +1742,12 @@ function resolveActionPromptScope({
     if (override.status === 'denied') {
         return null;
     }
-    let projectMaskedPrompt = prompt;
-    if (groundingRules.targetRules.length > 0) {
-        projectMaskedPrompt = maskProjectReferences(prompt, context, {
-            includeQualifiedBusNames: actionName === 'setTrackGain',
-        });
-    }
-    if (actionName === 'renameClip') {
-        projectMaskedPrompt = restoreClipRenameIntentCarrier(prompt, projectMaskedPrompt);
-    }
-    if (actionName === 'glueClips') {
-        projectMaskedPrompt = restoreGlueCommandIntents(prompt, projectMaskedPrompt);
-    }
-    let maskedPrompt = maskQuotedLabels(projectMaskedPrompt);
-    if (actionName === 'glueClips') {
-        maskedPrompt = maskGlueClipPairConjunction(maskedPrompt);
-    }
+    const maskedPrompt = maskActionPrompt({
+        actionName,
+        prompt,
+        context,
+        masksProjectReferences: groundingRules.targetRules.length > 0,
+    });
     const proposedNames = getProposedCreationNames(actionName, sameActionAssertedArguments);
     const decibelLevelForms = catalog.find((entry) => entry.actionType === actionName)?.decibelLevelForms ?? [];
     const clauses = splitAttachedSourceClauses(getPromptClauses(prompt, maskedPrompt), catalog);
@@ -2520,44 +2496,6 @@ function getPostTargetScope(
 
 function hasClearSolosRestriction(prompt: string): boolean {
     return collectClearSolosRestrictionClauses(prompt).length > 0;
-}
-
-function maskGlueQuotedLabels(text: string): string {
-    const quotePattern = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<![\p{L}\p{N}])'[^'\n]*'(?![\p{L}\p{N}])/gu;
-    return text.replaceAll(quotePattern, (label) => {
-        const innerLabel = label.slice(1, -1).trim();
-        const containsOnlyMaskedProjectReferences = /^(?:□+|clip□*)(?:\s+(?:□+|clip□*))*$/u.test(innerLabel);
-        if (innerLabel.length === 0 || containsOnlyMaskedProjectReferences) {
-            return label;
-        }
-        return `${label[0]!}${' '.repeat(label.length - 2)}${label.at(-1)!}`;
-    });
-}
-
-function maskGlueClipPairConjunction(text: string): string {
-    const maskedReference = String.raw`(?:clip\s+)?(?:clip□*|□+)`;
-    const pattern = new RegExp(
-        `["'“‘]?${maskedReference}["'”’]?(?:\\s+clips?)?\\s+and\\s+(?=["'“‘]?${maskedReference})`,
-        'giu'
-    );
-    return text.replaceAll(pattern, (pairPrefix) => pairPrefix.replace(/\band\b/iu, '   '));
-}
-
-function restoreGlueCommandIntents(prompt: string, maskedPrompt: string): string {
-    const searchablePrompt = maskGlueQuotedLabels(prompt);
-    const intentPattern =
-        /(?:^|[;,\n.]|\b(?:then|and then|but)\b)\s*(?:(?:please\s+)?(?:can|could|would|will)\s+you(?:\s+please)?\s+|please\s+|(?:actually\s+)?(?:do\s+not|don['’]?t|don\s+t|dont|never)\s+)?(glue|join)\b/giu;
-    let restoredPrompt = maskedPrompt;
-    for (const match of searchablePrompt.matchAll(intentPattern)) {
-        const intent = match[1];
-        if (!intent) {
-            continue;
-        }
-        const relativeIntentStart = match[0].toLocaleLowerCase().lastIndexOf(intent.toLocaleLowerCase());
-        const intentStart = match.index + relativeIntentStart;
-        restoredPrompt = `${restoredPrompt.slice(0, intentStart)}${prompt.slice(intentStart, intentStart + intent.length)}${restoredPrompt.slice(intentStart + intent.length)}`;
-    }
-    return restoredPrompt;
 }
 
 type GluePromptAnalysis =
@@ -3715,17 +3653,7 @@ function validateNumberValue(
         expectedValueOverride === undefined
             ? getExpectedNumbers(actionScope, valueRule, automationLane, referenceBoundFigures)
             : [expectedValueOverride];
-    // A phrase-bound figure the request leaves unbound is not stated here only when every figure it
-    // does state belongs to a sibling argument; any figure left over could be this one.
-    const leavesFigureUnbound =
-        expectedNumbers === null &&
-        (valueRule.keywords || valueRule.connector) !== undefined &&
-        unclaimedFigureCount === 0;
-    if (
-        assertedValue === undefined &&
-        valueRule.mayOmitWhenUnmentioned === true &&
-        (leavesFigureUnbound || expectedNumbers?.length === 0)
-    ) {
+    if (omitsUnstatedNumber(valueRule, assertedValue, expectedNumbers, unclaimedFigureCount)) {
         return null;
     }
     if (expectedNumbers === null) {
@@ -4062,28 +3990,14 @@ function validateGroundedValue(
             return validateChordQualityValue(valueRule, assertedValue, actionScope.actionClause);
         case 'text-after-keyword-if-present':
             return validateTextAfterKeywordValue(valueRule, assertedValue, actionScope);
-        case 'marker-name': {
-            const expectedValue = getMarkerNameFromPrompt(actionScope.text);
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== normalizePromptText(expectedValue)
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
-        }
-        case 'marker-reference': {
-            const expectedValue = getMarkerReferenceNameFromPrompt(actionScope.text);
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== normalizePromptText(expectedValue)
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
-        }
+        case 'marker-name':
+            return validateStatedName(valueRule.argument, assertedValue, getMarkerNameFromPrompt(actionScope.text));
+        case 'marker-reference':
+            return validateStatedName(
+                valueRule.argument,
+                assertedValue,
+                getMarkerReferenceNameFromPrompt(actionScope.text)
+            );
         case 'marker-color': {
             const expectedValue = getMarkerColorFromPrompt(actionScope.text, valueRule.values);
             if (
@@ -4101,26 +4015,10 @@ function validateGroundedValue(
             if (expectedValue === null && valueRule.kind === 'section-reference') {
                 expectedValue = getWholeSectionReferenceName(actionScope.text, context.sections ?? []);
             }
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== normalizePromptText(expectedValue)
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
+            return validateStatedName(valueRule.argument, assertedValue, expectedValue);
         }
-        case 'section-new-name': {
-            const expectedValue = getSectionNewNameFromPrompt(actionScope.text);
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== normalizePromptText(expectedValue)
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
-        }
+        case 'section-new-name':
+            return validateStatedName(valueRule.argument, assertedValue, getSectionNewNameFromPrompt(actionScope.text));
         case 'text-after-connector':
             return validateTextAfterConnectorValue(valueRule, assertedValue, actionScope);
         default:
