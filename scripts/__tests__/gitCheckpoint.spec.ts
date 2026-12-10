@@ -550,11 +550,13 @@ exit 23
     ])('refuses same-mount home $layout primary before receipt creation or Git writes', async ({ relativeHome }) => {
         const { root, env, primary, primaryMount, writerLog } = discoveryFixture();
         const home = resolve(primary, relativeHome);
+        mkdirSync(home, { recursive: true });
         env.HOME = home;
         env.CHECKPOINT_TEST_HOME = home;
         env.CHECKPOINT_TEST_HOME_MOUNT = primaryMount;
         const result = await run(root, env, 'add', '--', 'song.txt');
         expectDiscoveryRefusal(result, home, primary, writerLog);
+        expect(result.stderr).toContain('artifact workspace would land inside the primary checkout');
     });
     it.each([
         { layout: 'a symlink to', target: (primary: string) => primary },
@@ -570,6 +572,7 @@ exit 23
         env.CHECKPOINT_TEST_HOME_MOUNT = primaryMount;
         const result = await run(root, env, 'add', '--', 'song.txt');
         expectDiscoveryRefusal(result, home, primary, writerLog);
+        expect(result.stderr).toContain('artifact workspace would land inside the primary checkout');
     });
     it.each([
         { layout: 'equal to', relativeHome: '' },
@@ -626,6 +629,18 @@ exit 23
     it('preserves spaces in discovered primary mount points', async () => {
         const { root, env, sandbox } = discoveryFixture();
         const primaryMount = join(sandbox, 'mount with spaces');
+        mkdirSync(primaryMount);
+        env.CHECKPOINT_TEST_PRIMARY_MOUNT = primaryMount;
+        writeFileSync(join(root, 'song.txt'), 'source');
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expect(result.code, result.stderr).toBe(0);
+        expect(receipt(result.stderr).path).toContain(
+            join(primaryMount, '.agents', 'artifacts', 'sourdaw', 'git-checkpoints', 'checkpoint-')
+        );
+    });
+    it('preserves trailing spaces in a discovered primary mount point', async () => {
+        const { root, env, sandbox } = discoveryFixture();
+        const primaryMount = join(sandbox, 'mount with trailing space ');
         mkdirSync(primaryMount);
         env.CHECKPOINT_TEST_PRIMARY_MOUNT = primaryMount;
         writeFileSync(join(root, 'song.txt'), 'source');

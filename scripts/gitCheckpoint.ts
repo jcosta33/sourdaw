@@ -439,6 +439,9 @@ function checkpointWriterExit(child: ChildProcess) {
         child.on('close', (code, signal) => resolve({ code, signal }));
     });
 }
+function discoveryCommand(executable: string, args: string[], raw = false) {
+    return command(executable, args, diagnosticEnv, 750, raw);
+}
 async function main(args: string[]) {
     if (args[0] !== 'add' && args[0] !== 'commit') {
         console.error('Usage: node scripts/gitCheckpoint.ts add|commit [git arguments]');
@@ -447,7 +450,7 @@ async function main(args: string[]) {
     }
     let root: string;
     try {
-        root = checkpointReceiptRoot(process.env.SOURDAW_CHECKPOINT_DIR, homedir(), command);
+        root = checkpointReceiptRoot(process.env.SOURDAW_CHECKPOINT_DIR, homedir(), discoveryCommand);
     } catch (error) {
         console.error(`checkpoint: ${error instanceof Error ? error.message : 'artifact discovery failed'}`);
         process.exitCode = 1;

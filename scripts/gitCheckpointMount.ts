@@ -2,7 +2,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 
 import { artifactStorageRootIfOutsideCheckout, type StorageRootFilesystem } from './resourceGuardDisk.ts';
 
-type CheckpointDiscoveryCommand = (executable: string, args: string[]) => string | null;
+type CheckpointDiscoveryCommand = (executable: string, args: string[], raw?: boolean) => string | null;
 type CheckpointDfTarget = { filesystem: string; mountPoint: string };
 
 function checkpointDfTarget(df: string | null): CheckpointDfTarget | null {
@@ -10,6 +10,9 @@ function checkpointDfTarget(df: string | null): CheckpointDfTarget | null {
         return null;
     }
     const lines = df.split('\n');
+    if (df.endsWith('\n')) {
+        lines.pop();
+    }
     const header = lines[0];
     const rowText = lines[1];
     if (lines.length !== 2 || header === undefined || rowText === undefined) {
@@ -19,7 +22,7 @@ function checkpointDfTarget(df: string | null): CheckpointDfTarget | null {
         return null;
     }
     // The capacity column is the final fixed-width field; the mount point may contain spaces.
-    const row = rowText.match(/^(\S+)[ \t]+\d+[ \t]+\d+[ \t]+\d+[ \t]+\d+%[ \t]+(.+?)[ \t]*$/);
+    const row = rowText.match(/^(\S+)[ \t]+\d+[ \t]+\d+[ \t]+\d+[ \t]+\d+%[ \t]+(.+)$/);
     const filesystem = row?.[1];
     const mountPoint = row?.[2];
     if (!filesystem || !mountPoint || !isAbsolute(mountPoint)) {
@@ -42,14 +45,14 @@ export function checkpointReceiptRoot(
         throw new Error('cannot discover the primary checkout; set SOURDAW_CHECKPOINT_DIR explicitly');
     }
     const primary = dirname(resolve(common));
-    const primaryTarget = checkpointDfTarget(command('df', ['-P', primary]));
+    const primaryTarget = checkpointDfTarget(command('df', ['-P', primary], true));
     if (!primaryTarget) {
         throw new Error('cannot discover the primary checkout mount; set SOURDAW_CHECKPOINT_DIR explicitly');
     }
     if (resolve(primaryTarget.mountPoint) === primary) {
         throw new Error('primary checkout is its filesystem mount point; set SOURDAW_CHECKPOINT_DIR explicitly');
     }
-    const homeTarget = checkpointDfTarget(command('df', ['-P', home]));
+    const homeTarget = checkpointDfTarget(command('df', ['-P', home], true));
     if (!homeTarget) {
         throw new Error('cannot discover the home mount; set SOURDAW_CHECKPOINT_DIR explicitly');
     }
