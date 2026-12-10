@@ -168,6 +168,20 @@ async function addOfflineClip(clipId: string, bufferId: string, name: string, st
     );
 }
 
+/** A clip on a buffer cached with exactly these samples, one per frame. */
+async function addStoredClip(
+    clipId: string,
+    bufferId: string,
+    name: string,
+    startBeat: number,
+    samples: readonly number[]
+): Promise<void> {
+    const buffer = new TestAudioBuffer({ length: samples.length, numberOfChannels: 1, sampleRate: 48_000 });
+    buffer.getChannelData(0).set(samples);
+    cacheAudioBuffer({ buffer, bufferId });
+    await addOfflineClip(clipId, bufferId, name, startBeat);
+}
+
 function removeClip(clipId = 'take-clip'): Promise<unknown> {
     return executeAppAction({ type: 'removeClip', payload: { clipId } }, { source: 'manual' });
 }
@@ -271,6 +285,24 @@ function failNextAudioStorageRead(): { mockRestore: () => void } {
         }
         return objectStore.call(this, name);
     });
+}
+
+/**
+ * Until restored, rebuilding a buffer of this many frames from its stored
+ * record throws, as Chromium does when a stored blob can no longer be read
+ * back. Storage itself stays readable.
+ */
+function breakStoredAudioOfLength(length: number): { mockRestore: () => void } {
+    class UnreadableAudioBuffer extends TestAudioBuffer {
+        constructor(options: AudioBufferOptions) {
+            if (options.length === length) {
+                throw new DOMException('The stored audio cannot be read', 'NotReadableError');
+            }
+            super(options);
+        }
+    }
+    vi.stubGlobal('AudioBuffer', UnreadableAudioBuffer);
+    return { mockRestore: () => vi.stubGlobal('AudioBuffer', TestAudioBuffer) };
 }
 
 /** Holds the storage lock so every cache write made meanwhile stays not yet durable. */
@@ -642,6 +674,37 @@ describe('undo history audio buffer residency (#6003)', () => {
         await expect(undo()).resolves.toEqual({ headConsumed: true });
         expect(liveBufferIds()).toEqual(['import-unreadable']);
         expect(residentSample('import-unreadable')).toBe(0.625);
+    });
+
+    it('restores a clip whose stored audio cannot be read back after a reload as missing media and keeps undo going (#8002)', async () => {
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: { id: 'midi-clip', trackId: TRACK_ID, startBeat: 8, endBeat: 12, name: 'MIDI', type: 'midi' },
+            },
+            { source: 'manual' }
+        );
+        await addStoredClip('unreadable-clip', 'import-unreadable-pcm', 'Unreadable', 0, [0.25, 0.5, 0.75]);
+        await removeClip('unreadable-clip');
+        await simulateReload();
+        vi.mocked(notifyUser).mockClear();
+        const unreadable = breakStoredAudioOfLength(3);
+
+        try {
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+            expect(liveClipIds()).toEqual(['midi-clip', 'unreadable-clip']);
+            expect(audioBufferCache.has('import-unreadable-pcm')).toBe(false);
+            expect(missingMediaStore.value?.items.map((item) => item.clipId)).toEqual(['unreadable-clip']);
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Unreadable'), 'warning');
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            expect(liveClipIds()).toEqual([]);
+            expect(pastEntryTypes()).toEqual([]);
+        } finally {
+            unreadable.mockRestore();
+        }
     });
 
     it('brings back a deleted offline clip after a reload and lists it as missing media (#8002)', async () => {
