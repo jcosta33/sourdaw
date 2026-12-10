@@ -428,8 +428,7 @@ function settleLoadFailure(
     const reason = String(error);
     const holdsInstance = attempt.holdsInstance();
     if (holdsInstance) {
-        // Failed loads leave no native runtime. If the rebuild also fails,
-        // the still-owned slot must show the load error instead of loading.
+        // A still-owned slot needs a load error if rebuild cleanup also fails.
         dropUnpublishedLoad(instanceId);
         setActivationStatus(instanceId, 'error', reason);
     }
