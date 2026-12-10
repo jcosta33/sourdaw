@@ -18259,9 +18259,6 @@
     "src/modules/WorkspaceShell/presentations/hooks/useActiveDevicePanel.ts": {
         "eslint/max-lines-per-function": {
             "count": 2
-        },
-        "typescript/no-unnecessary-type-parameters": {
-            "count": 1
         }
     },
     "src/modules/WorkspaceShell/presentations/hooks/useAppInitialization.ts": {
