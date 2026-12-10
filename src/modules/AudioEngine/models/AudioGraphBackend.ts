@@ -870,10 +870,14 @@ export type AudioGraphSendMidiChannelCommand = Readonly<{
  * Queued at the head of the next block like {@link AudioGraphSendMidiChannelCommand},
  * but it is stored material, not the player's hands: a pedal it presses is owed
  * a lift by the next stop, locate or loop wrap, as one a stored message pressed
- * is. It rides the opening batch of an arm made for a play start or a locate,
- * after the target's `schedule-midi`, because a stored entry on the entry frame
- * would be behind a playhead the backend already rolls and counted late, never
- * delivered. Refused for a device that is not a hosted plugin.
+ * is. It rides the batch that moves the transport, right after its
+ * `set-transport`: a play start's roll (`rollNativeSessionTransport`, folded at
+ * the position the roll's final admission lands on) or a locate's own batch
+ * (`repositionNativeLiveGraphSession`), both from `entryChaseCommands`. The
+ * engine banks it in the drain that moves the playhead, behind the lifts that
+ * move owes, so a stored message the store delivers from the new position
+ * afterwards is not overwritten by it; the note arm that follows chases
+ * nothing. Refused for a device that is not a hosted plugin.
  */
 export type AudioGraphChaseMidiChannelCommand = Readonly<{
     kind: 'chase-midi-channel';
