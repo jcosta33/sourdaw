@@ -97,9 +97,9 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   player's foot until then, so the edge lifts for stored presses on that channel stay settled.
   The engine-owned release slice of #7685 closes this. Apart from that claim, the engine follows
   each pedal the instrument has down through every pedal event it receives, in order, live or
-  stored: a press holds it, and only a lift or Reset All Controllers the instrument receives (the player's,
-  stored playback's, an owed one or an edge's) lets it go, so All Notes Off ends the claim but not
-  that. A player's lift (by the engaged reading) or Reset All Controllers that the device refuses
+  stored: a press holds it, and only a lift or Reset All Controllers the instrument receives (the
+  player's, stored playback's, an owed one or an edge's) lets it go, so All Notes Off ends the
+  claim but not that. A player's lift (by the engaged reading) or Reset All Controllers that the device refuses
   at the door, bypassed, placed nowhere, or behind a buffer full of held events, still ends the
   claim on its pedal and channel (every pedal of the channel for Reset All Controllers), and owes
   a lift (value 0) for each pedal it covered that the instrument has down, however it went down
@@ -117,8 +117,10 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   Owed lifts, then owed bends, are queued at the head of the first block the device is next
   handed, ahead of anything else queued for it, and each stays owed until the instrument receives
   it: one the buffer refuses, a bypass discards or a full buffer sheds is queued again at the next
-  block. A refused All Notes Off changes nothing, because it would not have lifted the
-  pedal and the player's foot may still be down. A refused live controller that is neither a pedal
+  block. A live press of the pedal that the instrument receives settles its owed lift, because the
+  pedal is down again under the player's foot and their own lift will lift it. A refused All Notes
+  Off changes nothing, because it would not have lifted the pedal and the player's foot may still
+  be down. A refused live controller that is neither a pedal
   nor Reset All Controllers, or refused channel pressure, is not owed: the instrument keeps the
   value it last received until the player moves that control again. No edge moves the player's
   other controls either: a bend, pressure or controller played live stays where the player left

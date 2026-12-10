@@ -264,7 +264,10 @@ impl StoredPedals {
     /// in the order it is handed them ([`Self::follow_instrument`]).
     ///
     /// An owed lift is settled by any lift of its pedal the instrument
-    /// receives, and an owed bend by any bend on its channel: payment queues
+    /// receives, and by a live press of it: the pedal is down again under the
+    /// player's foot, and their own lift will lift it, so paying the old lift
+    /// would lift the pedal they hold. An owed bend is settled by any bend on
+    /// its channel: payment queues
     /// the owed bend ahead of the player's later ones, and the buffer sheds a
     /// superseded bend before a standing one, so a bend that arrives is never
     /// older than the one owed. One payment queued and the instrument did not
@@ -319,7 +322,8 @@ impl StoredPedals {
             let lifted_last = self.queued_live_lift[pedal] & !live_press_delivered;
             self.live[pedal] &= !((queued & !down) | lifted_last);
             self.live[pedal] |= live_press_delivered;
-            self.owed_live[pedal] &= !(self.paying_live[pedal] & delivered_up[pedal]);
+            self.owed_live[pedal] &=
+                !((self.paying_live[pedal] & delivered_up[pedal]) | live_press_delivered);
         }
         self.owed_bends &= !(self.paying_bends & delivered_bends);
         self.owe_queued_bends(self.queued_bends & !delivered_bends);
@@ -1088,5 +1092,25 @@ mod tests {
             vec![(0, sustain_lift())],
             "the stored press is lifted: the player's foot is off"
         );
+    }
+
+    /// A lift owed for a refused live lift, whose payment the buffer refuses,
+    /// and then the player presses that pedal again and the instrument takes
+    /// it. The instrument has the pedal down under the player's foot, so the
+    /// old lift is settled: paid now, it would lift the pedal the player holds.
+    #[test]
+    fn a_delivered_live_press_settles_the_lift_owed_for_that_pedal() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(0, 64, 127));
+        pedals.refuse_live(&control(0, 64, 0));
+        assert!(!pedals.pay_owed_live_releases(|_| false));
+
+        deliver_live(&mut pedals, control(0, 64, 127));
+
+        assert!(
+            pay_owed_live(&mut pedals).is_empty(),
+            "no lift under the player's foot"
+        );
+        assert!(!pedals.owes_live_lifts());
     }
 }
