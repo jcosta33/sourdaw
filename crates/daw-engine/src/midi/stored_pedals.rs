@@ -3035,4 +3035,97 @@ mod tests {
             assert!(!pedals.owes_lifts(), "{label}: the stored press is settled");
         });
     }
+
+    /// A player's lift a discard took ends the claim of its own pedal, so the
+    /// stored press after it is lifted at the next edge, for each pedal and
+    /// channel.
+    #[test]
+    fn a_discarded_live_lift_ends_the_claim_of_its_own_pedal_for_each_pedal_and_channel() {
+        for_each_pedal_and_channel(|controller, channel, label| {
+            let mut pedals = StoredPedals::default();
+            let stored_press = control(channel, controller, 100);
+            deliver_live(&mut pedals, control(channel, controller, 127));
+            pedals.queue_live(&control(channel, controller, 0));
+            pedals.forget_queued_live();
+            pedals.track(&stored_press);
+            pedals.confirm_queued_live(&[stored_press]);
+            pedals.owe_lifts();
+
+            assert_eq!(
+                lifts(&mut pedals),
+                vec![lift_on(channel, controller)],
+                "{label}: the claim ended with the discarded lift"
+            );
+        });
+    }
+
+    /// A pedal a later stored event lifted before payment is owed nothing, and
+    /// its debt is struck off, for each pedal and channel.
+    #[test]
+    fn a_pedal_lifted_before_payment_is_struck_off_for_each_pedal_and_channel() {
+        for_each_pedal_and_channel(|controller, channel, label| {
+            let mut pedals = StoredPedals::default();
+            pedals.track(&control(channel, controller, 100));
+            pedals.owe_lifts();
+            pedals.track(&control(channel, controller, 0));
+
+            assert!(
+                pay_edges(&mut pedals, &mut MidiEventBuffer::new()).is_empty(),
+                "{label}: nothing is paid"
+            );
+            assert!(!pedals.owes_lifts(), "{label}: the debt is struck off");
+        });
+    }
+
+    /// A lift queued ahead of the edge answers the debt of its own pedal once
+    /// it arrives: nothing is paid and nothing stays owed, for each pedal and
+    /// channel.
+    #[test]
+    fn a_lift_queued_ahead_of_the_edge_settles_its_own_pedals_debt_when_it_arrives() {
+        for_each_pedal_and_channel(|controller, channel, label| {
+            let mut pedals = StoredPedals::default();
+            let lift = control(channel, controller, 0);
+            pedals.track(&control(channel, controller, 100));
+            pedals.owe_lifts();
+            pedals.queue_live(&lift);
+
+            assert!(
+                pay_edges(&mut pedals, &mut queue_of(&[lift])).is_empty(),
+                "{label}: the queued lift answers the edge"
+            );
+            pedals.confirm_queued_live(&[lift]);
+
+            assert!(!pedals.owes_lifts(), "{label}: the lift arrived");
+        });
+    }
+
+    /// A standing claim settles the edge debt of its own pedal at once, even
+    /// while another pedal's press waits in the queue: only a press of the
+    /// pedal itself makes the edge wait for the queue.
+    #[test]
+    fn a_standing_claim_settles_its_debt_at_once_beside_another_pedals_queued_press() {
+        for_each_pedal_and_channel(|controller, channel, label| {
+            let other = if controller == CC_SUSTAIN {
+                CC_SOSTENUTO
+            } else {
+                CC_SUSTAIN
+            };
+            let other_press = control(channel, other, 127);
+            let mut pedals = StoredPedals::default();
+            deliver_live(&mut pedals, control(channel, controller, 127));
+            pedals.track(&control(channel, controller, 100));
+            pedals.owe_lifts();
+            pedals.queue_live(&other_press);
+
+            assert!(
+                pay_edges(&mut pedals, &mut queue_of(&[other_press])).is_empty(),
+                "{label}: the player's foot spares the lift"
+            );
+
+            assert!(
+                !pedals.owes_lifts(),
+                "{label}: the standing claim settled the debt without the queue"
+            );
+        });
+    }
 }
