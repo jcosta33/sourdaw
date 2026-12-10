@@ -23,6 +23,8 @@ export const midiActionNames = [
     'quantizeNoteLengths',
     'scaleAllVelocities',
     'setAllVelocities',
+    'clearChordTrack',
+    'toggleChordTrack',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
 
 export type MidiCallName = (typeof midiActionNames)[number];
@@ -375,6 +377,25 @@ const midiStrategyDefinitions = [
                 );
             }
             return { type: 'setAllVelocities', payload: { clipId: target.clip.id, velocity: args.velocity } };
+        },
+    },
+    {
+        name: 'clearChordTrack',
+        transform: ({ call, index }) => {
+            if (!hasExactKeys(call.arguments, [])) {
+                return rejection(index, call.name, 'Expected no arguments');
+            }
+            return { type: 'clearChordTrack' };
+        },
+    },
+    {
+        name: 'toggleChordTrack',
+        transform: ({ call, index }) => {
+            const args = call.arguments;
+            if (!hasExactKeys(args, ['enabled']) || typeof args.enabled !== 'boolean') {
+                return rejection(index, call.name, 'Expected a boolean enabled');
+            }
+            return { type: 'toggleChordTrack', payload: { enabled: args.enabled } };
         },
     },
 ] as const satisfies readonly MidiStrategyDefinition<MidiCallName>[];

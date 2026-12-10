@@ -16,13 +16,12 @@ import { parseVersionedCommandEnvelope } from '../parseVersionedCommandEnvelope'
 import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
 
 /**
- * The chord-track toggle has no executable descriptor (#7980), so the versioned command route an agent's
- * command takes refuses every stored one before any handler runs: arguments stating no wanted state as not
- * allowlisted, and a stated state as an operation with no deterministic serialized form. Nothing is written.
+ * A stored chord-track toggle states the wanted state. Only a payload-less action flips, and that form never
+ * reaches the versioned command route an agent's command takes, so arguments stating no state are refused as
+ * not allowlisted before any handler runs, while a stated state parses and sets exactly that state.
  */
 
 const NOT_ALLOWLISTED = 'Command operation or arguments are not allowlisted';
-const NOT_DETERMINISTIC = 'Command operation is not deterministic at the serialized boundary';
 
 const BASE_CHORDS = {
     enabled: true,
@@ -74,8 +73,14 @@ describe('chord-track toggle envelope arguments', () => {
         expect(chordTrackStore.value).toEqual(BASE_CHORDS);
     });
 
-    it('refuses a stated wanted state as an unregistered operation and sets nothing', async () => {
-        await expectRefused(store({ enabled: false }), NOT_DETERMINISTIC);
-        expect(chordTrackStore.value).toEqual(BASE_CHORDS);
+    it('parses and executes a stated wanted state', async () => {
+        const serialized = store({ enabled: false });
+
+        expect(parseVersionedCommandEnvelope(serialized)).toMatchObject({ status: 'valid' });
+        await expect(executeVersionedCommandBatch({ commands: [serialized] })).resolves.toMatchObject({
+            status: 'committed',
+        });
+        expect(chordTrackStore.value).toEqual({ ...BASE_CHORDS, enabled: false });
+        expect(undoStore.value?.past).toHaveLength(1);
     });
 });

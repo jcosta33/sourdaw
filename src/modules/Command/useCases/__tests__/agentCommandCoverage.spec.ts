@@ -6,7 +6,7 @@ import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
@@ -47,6 +47,7 @@ function buildActionTypeOwnerMap(): Map<string, RegisteringFactory> {
         ],
         ['MIDI', 'getMidiNoteTransformHandlers', getMidiNoteTransformHandlers()],
         ['MIDI', 'getMidiGrooveHandlers', getMidiGrooveHandlers()],
+        ['MIDI', 'getChordTrackHandlers', getChordTrackHandlers()],
         ['Project', 'getProjectHandlers', getProjectHandlers()],
         ['Transport', 'getTransportHandlers', getTransportHandlers()],
         ['Yeast', 'getYeastHandlers', getYeastHandlers()],
@@ -213,30 +214,19 @@ describe('runtime action census', () => {
         }
     });
 
-    it('holds exactly the edits that wait on value and time-phrase grounding as interim', () => {
+    it('holds exactly the edits that wait on value grounding as interim', () => {
         const interim = getLiveAccounting()
             .filter((record) => record.kind === 'interim-unsupported')
             .flatMap((record) => record.actionTypes);
 
         expect([...interim].sort()).toEqual([
             'addChordEvent',
-            'addTimeSignatureChange',
-            'clearChordTrack',
-            'createPatternInstance',
-            'deleteTime',
-            'detachPatternInstance',
-            'duplicateTimeRange',
             'humanizeNotes',
-            'insertTime',
-            'removeTimeSignatureChange',
-            'reverseClip',
             'scaleVelocities',
             'setCountInBars',
             'setPreRollBars',
-            'toggleChordTrack',
             'toggleCountIn',
             'togglePreRoll',
-            'unfreezeTrack',
         ]);
     });
 });
@@ -251,6 +241,7 @@ describe('agent command ledger coverage', () => {
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
             getMidiGrooveHandlers(),
+            getChordTrackHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
             getYeastHandlers(),

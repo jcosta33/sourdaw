@@ -209,6 +209,31 @@ describe('midiStrategy', () => {
         ).toEqual({ type: 'setAllVelocities', payload: { clipId: 'clip-midi-a', velocity: 100 } });
     });
 
+    describe('chord track arguments', () => {
+        function bridge(name: string, args: Record<string, unknown>) {
+            return bridgeMidiToolCall({ call: { name, arguments: args }, context: projectContext, index: 13 });
+        }
+
+        it('admits clearChordTrack without arguments and refuses any argument', () => {
+            expect(bridge('clearChordTrack', {})).toEqual({ type: 'clearChordTrack' });
+            expect(bridge('clearChordTrack', { all: true })).toMatchObject({
+                name: 'clearChordTrack',
+                reason: expect.stringContaining('Expected no arguments'),
+            });
+        });
+
+        it('admits toggleChordTrack with a boolean and refuses anything else', () => {
+            expect(bridge('toggleChordTrack', { enabled: false })).toEqual({
+                type: 'toggleChordTrack',
+                payload: { enabled: false },
+            });
+            expect(bridge('toggleChordTrack', { enabled: 'yes' })).toMatchObject({
+                name: 'toggleChordTrack',
+                reason: expect.stringContaining('Expected a boolean enabled'),
+            });
+        });
+    });
+
     it('addNotes validates against the anchored loop window of a trimmed looped clip', () => {
         // A clip looped at 0 (region media [0, 4)) and start-trimmed to 3:
         // the trim advanced the offset to 3, so the scheduler's window in

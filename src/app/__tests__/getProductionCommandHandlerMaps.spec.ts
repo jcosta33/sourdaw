@@ -131,12 +131,23 @@ describe('getProductionCommandHandlerMaps', () => {
         expect(undoStore.value?.past.map((entry) => entry.label)).toEqual(['Current action']);
 
         const registrations = getExecutableCommandRegistrations();
-        expect(registrations).toHaveLength(123);
+        expect(registrations).toHaveLength(134);
         expect(registrations.map(({ actionType }) => actionType)).toContain('editMidiNotes');
         expect(registrations.map(({ actionType }) => actionType)).toContain('stripSilence');
         expect(registrations.map(({ actionType }) => actionType)).toContain('extractGroove');
         expect(registrations.map(({ actionType }) => actionType)).toContain('applyGroove');
-        for (const actionType of ['hideTrack', 'disableTrack', 'setTrackNotes', 'foldTrack', 'setTrackHeight']) {
+        for (const actionType of [
+            'hideTrack',
+            'disableTrack',
+            'setTrackNotes',
+            'foldTrack',
+            'setTrackHeight',
+            'createPatternInstance',
+            'detachPatternInstance',
+            'reverseClip',
+            'clearChordTrack',
+            'toggleChordTrack',
+        ]) {
             expect(registrations.map((registration) => registration.actionType)).toContain(actionType);
         }
         expect(registrations.map(({ actionType }) => actionType)).toContain('setCompRegion');

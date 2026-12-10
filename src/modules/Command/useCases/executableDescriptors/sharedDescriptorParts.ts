@@ -11,6 +11,7 @@ export type ExecutableAppActionTargetCapability =
     | 'removable-track'
     | 'hideable-track'
     | 'disableable-track'
+    | 'frozen-track'
     | 'routable-source'
     | 'bus'
     | 'output'
@@ -96,7 +97,7 @@ export type ExecutableAppActionValueRule =
           levelForm?: 'linear' | 'absolute-decibel' | 'relative-decibel';
           direction?: 'pan';
           qualitativeDirection?: 'track-gain' | 'track-pan' | 'device-parameter';
-          unit?: 'beat-duration' | 'stretch-ratio';
+          unit?: 'beat-duration' | 'stretch-ratio' | 'bar-count';
           descriptorUnitSource?: {
               deviceIdArgument: string;
               paramIdArgument: string;
@@ -129,6 +130,13 @@ export type ExecutableAppActionValueRule =
           terminators?: readonly string[];
       }
     | { argument: string; denominatorArgument: string; kind: 'time-signature' };
+
+/**
+ * A kind of time phrase a request may state in an action's clause: a beat or a bar it lands at, a range of
+ * beats or bars it covers, a count of beats or bars, or a section or marker it names.
+ */
+export type ExecutableAppActionTimeQualifier =
+    'beat-position' | 'bar-position' | 'beat-range' | 'bar-range' | 'beat-count' | 'bar-count' | 'section';
 
 export type ExecutableAppActionDirectionalIntent = {
     carrierPhrases: readonly string[];
@@ -164,6 +172,16 @@ export type ExecutableAppActionDescriptor = {
     directionalIntent?: ExecutableAppActionDirectionalIntent;
     targetRules: readonly ExecutableAppActionTargetRule[];
     valueRules?: readonly ExecutableAppActionValueRule[];
+    /**
+     * The time phrases this action's arguments can honour. Declaring the list opts the action into grounding's
+     * time guard, which refuses a call whose clause states any other kind of time phrase rather than letting
+     * the action ignore it; an empty list refuses every one. An action declaring nothing is not guarded. No action
+     * can declare a time stated in words, in clock units or as a portion of its target, so the guard refuses those
+     * for every action it guards.
+     */
+    timeQualifiers?: readonly ExecutableAppActionTimeQualifier[];
+    /** The argument the declared time phrases bind to, which the guard's refusal names. Set only beside `timeQualifiers`. */
+    timeArgument?: string;
     materializedArgumentsValidation?: 'owner-required';
     parameters: {
         properties: Record<string, unknown>;

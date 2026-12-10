@@ -166,6 +166,34 @@ describe('trackStrategy', () => {
             });
         });
 
+        const frozenVoxContext = {
+            ...folderContext,
+            tracks: folderContext.tracks.map((track) =>
+                track.id === 'track-vox' ? { ...track, frozen: true } : track
+            ),
+        };
+
+        it('bridges an unfreeze of a frozen track to its payload', () => {
+            expect(bridge('unfreezeTrack', { trackId: 'track-vox' }, frozenVoxContext)).toEqual({
+                type: 'unfreezeTrack',
+                payload: { trackId: 'track-vox' },
+            });
+        });
+
+        const UNFREEZE_REASON = 'Expected the trackId of a frozen track';
+
+        it.each([
+            ['a track that is not frozen', { trackId: 'track-vox' }, folderContext],
+            ['a track that does not exist', { trackId: 'ghost' }, frozenVoxContext],
+            ['an extra key', { trackId: 'track-vox', extra: 1 }, frozenVoxContext],
+        ])('rejects an unfreeze of %s', (_name, args, context) => {
+            expect(bridge('unfreezeTrack', args, context)).toEqual({
+                index: 0,
+                name: 'unfreezeTrack',
+                reason: UNFREEZE_REASON,
+            });
+        });
+
         const FOLD_REASON = 'Expected an available folder trackId and boolean folded value';
         const HIDE_REASON = 'Expected an available trackId and boolean hidden value';
         const HEIGHT_REASON = 'Expected an available trackId and a height from 30 through 300';

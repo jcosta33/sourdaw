@@ -15,6 +15,7 @@ import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#
 
 import { editMidiNotesCommand } from '../models/EditMidiNotesCommand';
 
+import { chordTrackDescriptors } from './executableDescriptors/chordTrackDescriptors';
 import {
     type ExecutableAppActionDescriptor,
     type ExecutableAppActionMutationIdentityRule,
@@ -26,15 +27,30 @@ import {
     trackTargetRules,
 } from './executableDescriptors/sharedDescriptorParts';
 import {
+    timelineEditDescriptors,
+    timelineEditMutationIdempotenceByType,
+    timelineEditMutationIdentityRulesByType,
+} from './executableDescriptors/timelineEditDescriptors';
+import {
     trackDisplayDescriptors,
     trackDisplayMutationIdempotenceByType,
     trackDisplayMutationIdentityRulesByType,
 } from './executableDescriptors/trackDisplayDescriptors';
 import {
+    trackFreezeDescriptors,
+    trackFreezeMutationIdempotenceByType,
+    trackFreezeMutationIdentityRulesByType,
+} from './executableDescriptors/trackFreezeDescriptors';
+import {
     trackStateDescriptors,
     trackStateMutationIdempotenceByType,
     trackStateMutationIdentityRulesByType,
 } from './executableDescriptors/trackStateDescriptors';
+import {
+    yeastProcessorDescriptors,
+    yeastProcessorMutationIdempotenceByType,
+    yeastProcessorMutationIdentityRulesByType,
+} from './executableDescriptors/yeastProcessorDescriptors';
 
 export type {
     ExecutableAppActionDerivedMutationIdentityArgument,
@@ -46,6 +62,7 @@ export type {
     ExecutableAppActionRisk,
     ExecutableAppActionTargetCapability,
     ExecutableAppActionTargetRule,
+    ExecutableAppActionTimeQualifier,
     ExecutableAppActionValueRule,
 } from './executableDescriptors/sharedDescriptorParts';
 
@@ -491,6 +508,62 @@ export const executableAppActionDescriptors = [
                 startBeat: { type: 'number', minimum: 0, description: 'Non-negative absolute start beat' },
             },
             required: ['clipId', 'destinationTrackId', 'startBeat'],
+        },
+    },
+    {
+        actionType: 'createPatternInstance',
+        risk: 'bounded-reversible',
+        description:
+            'Place a linked instance of an existing MIDI clip on an existing unfrozen MIDI track at an absolute start beat; the instance starts with the source clip notes and stays linked to it.',
+        intentPhrases: ['pattern instance', 'instance of the pattern', 'linked copy', 'linked instance'],
+        targetRules: [
+            { argument: 'sourceClipId', capability: 'clip', allowBatchLocal: false },
+            { argument: 'targetTrackId', capability: 'track', allowBatchLocal: false },
+        ],
+        valueRules: [
+            {
+                argument: 'startBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                connector: 'beat',
+                match: 'exact',
+            },
+        ],
+        timeQualifiers: ['beat-position'],
+        timeArgument: 'startBeat',
+        parameters: {
+            properties: {
+                sourceClipId: { type: 'string', description: 'Existing MIDI clip ID to instance' },
+                targetTrackId: { type: 'string', description: 'Existing unfrozen MIDI track ID to host the instance' },
+                startBeat: { type: 'number', minimum: 0, description: 'Non-negative absolute start beat' },
+            },
+            required: ['sourceClipId', 'targetTrackId', 'startBeat'],
+        },
+    },
+    {
+        actionType: 'detachPatternInstance',
+        risk: 'bounded-reversible',
+        description:
+            'Break the link between a pattern instance and its parent pattern so the clip becomes an independent MIDI clip; a clip with no link is left as it is.',
+        intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
+        targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
+        timeQualifiers: [],
+        parameters: {
+            properties: { clipId: { type: 'string', description: 'Existing unlocked pattern instance clip ID' } },
+            required: ['clipId'],
+        },
+    },
+    {
+        actionType: 'reverseClip',
+        risk: 'destructive-reversible',
+        description:
+            'Reverse one unlocked audio clip so it plays back to front, mirroring its fades and offset; undo restores the original audio.',
+        intentPhrases: ['reverse clip', 'reverse the clip', 'reverse'],
+        targetRules: editableAudioClipTargetRules,
+        timeQualifiers: [],
+        parameters: {
+            properties: { clipId: { type: 'string', description: 'Existing unlocked audio clip ID' } },
+            required: ['clipId'],
         },
     },
     {
@@ -1346,6 +1419,7 @@ export const executableAppActionDescriptors = [
             required: ['clipId', 'velocity'],
         },
     },
+    ...chordTrackDescriptors,
     {
         actionType: 'renameTrack',
         risk: 'bounded-reversible',
@@ -2894,154 +2968,11 @@ export const executableAppActionDescriptors = [
             required: ['laneId', 'gridSize'],
         },
     },
-    {
-        actionType: 'setYeastProcessorParam',
-        risk: 'bounded-reversible',
-        description: 'Set one parameter of one Yeast MIDI effect processor.',
-        intentPhrases: ['set yeast parameter', 'turn yeast knob', 'set midi effect parameter'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-                paramId: { type: 'string', description: 'Parameter name on that processor' },
-                value: { type: 'number', description: 'New parameter value' },
-            },
-            required: ['processorId', 'paramId', 'value'],
-        },
-    },
-    {
-        actionType: 'setYeastArpPattern',
-        risk: 'bounded-reversible',
-        description: "Replace one Yeast arpeggiator's custom step pattern.",
-        intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast arpeggiator processor ID' },
-                steps: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            active: { type: 'boolean' },
-                            stepType: { type: 'string', enum: ['note', 'rest', 'tie', 'chord', 'random'] },
-                            noteSelector: {
-                                type: 'object',
-                                properties: {
-                                    type: {
-                                        type: 'string',
-                                        enum: ['next', 'previous', 'index', 'random', 'lowest', 'highest'],
-                                    },
-                                    index: { type: 'number' },
-                                },
-                                required: ['type'],
-                            },
-                            velocity: { type: 'number' },
-                            velocityOverride: { type: 'boolean' },
-                            gateMul: { type: 'number' },
-                            octaveOffset: { type: 'number' },
-                            semitoneOffset: { type: 'number' },
-                            probability: { type: 'number' },
-                            ratchet: { type: 'number' },
-                        },
-                        required: [
-                            'active',
-                            'stepType',
-                            'noteSelector',
-                            'velocity',
-                            'velocityOverride',
-                            'gateMul',
-                            'octaveOffset',
-                            'semitoneOffset',
-                            'probability',
-                            'ratchet',
-                        ],
-                    },
-                    minItems: 1,
-                    description: 'Full step list, one object per step',
-                },
-            },
-            required: ['processorId', 'steps'],
-        },
-    },
-    {
-        actionType: 'setYeastProcessorBypass',
-        risk: 'bounded-reversible',
-        description: 'Bypass or re-enable one Yeast MIDI effect processor.',
-        intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-                bypassed: { type: 'boolean', description: 'true=bypass, false=enable' },
-            },
-            required: ['processorId', 'bypassed'],
-        },
-    },
-    {
-        actionType: 'addYeastProcessor',
-        risk: 'broad-reversible',
-        description: 'Add one Yeast MIDI effect processor to the rack.',
-        intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'New processor ID' },
-                type: {
-                    type: 'string',
-                    enum: [
-                        'arpeggiator',
-                        'chord',
-                        'chordMemory',
-                        'scale',
-                        'harmonizer',
-                        'repeater',
-                        'velocity',
-                        'humanizer',
-                        'filter',
-                        'transposer',
-                        'groove',
-                        'ccGenerator',
-                        'euclidean',
-                        'markov',
-                        'mutation',
-                    ],
-                    description: 'Processor kind from the Yeast catalog',
-                },
-                name: { type: 'string', description: 'Display name for the new processor' },
-            },
-            required: ['processorId', 'type', 'name'],
-        },
-    },
-    {
-        actionType: 'removeYeastProcessor',
-        risk: 'destructive-reversible',
-        description: 'Remove one Yeast MIDI effect processor from the rack.',
-        intentPhrases: ['remove yeast processor', 'delete midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-            },
-            required: ['processorId'],
-        },
-    },
-    {
-        actionType: 'reorderYeastProcessor',
-        risk: 'bounded-reversible',
-        description: 'Move one Yeast MIDI effect processor to a new chain position.',
-        intentPhrases: ['reorder yeast processor', 'move midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-                toIndex: { type: 'integer', description: 'Zero-based chain position to move it to' },
-            },
-            required: ['processorId', 'toIndex'],
-        },
-    },
+    ...yeastProcessorDescriptors,
     ...trackDisplayDescriptors,
     ...trackStateDescriptors,
+    ...timelineEditDescriptors,
+    ...trackFreezeDescriptors,
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
 type Simplify<Value> = { [Key in keyof Value]: Value[Key] };
@@ -3268,6 +3199,11 @@ export const executableAppActionMutationIdentityRulesByType = {
     slipClipContent: CLIP_MUTATION_IDENTITY,
     drawClip: TRACK_RESOURCE_REFERENCE_IDENTITY,
     duplicateClipAt: CLIP_MUTATION_IDENTITY,
+    createPatternInstance: [
+        { arguments: [{ argument: 'targetTrackId' }], resourceFamily: 'track', resourceReferenceOnly: true },
+    ],
+    detachPatternInstance: CLIP_MUTATION_IDENTITY,
+    reverseClip: CLIP_MUTATION_IDENTITY,
     moveClips: MANY_CLIP_PLACEMENTS_MUTATION_IDENTITY,
     setClipGain: CLIP_MUTATION_IDENTITY,
     muteClip: CLIP_MUTATION_IDENTITY,
@@ -3299,6 +3235,8 @@ export const executableAppActionMutationIdentityRulesByType = {
     quantizeNoteLengths: CLIP_MUTATION_IDENTITY,
     scaleAllVelocities: CLIP_MUTATION_IDENTITY,
     setAllVelocities: CLIP_MUTATION_IDENTITY,
+    clearChordTrack: SINGLETON_MUTATION_IDENTITY,
+    toggleChordTrack: SINGLETON_MUTATION_IDENTITY,
     renameTrack: TRACK_MUTATION_IDENTITY,
     muteTrack: TRACK_MUTATION_IDENTITY,
     soloTrack: TRACK_MUTATION_IDENTITY,
@@ -3363,16 +3301,11 @@ export const executableAppActionMutationIdentityRulesByType = {
     reverseAutomation: AUTOMATION_LANE_MUTATION_IDENTITY,
     thinAutomation: AUTOMATION_LANE_MUTATION_IDENTITY,
     quantizeAutomation: AUTOMATION_LANE_MUTATION_IDENTITY,
-    setYeastProcessorParam: [
-        { arguments: [{ argument: 'processorId' }, { argument: 'paramId' }], resourceFamily: 'yeast-processor' },
-    ],
-    setYeastArpPattern: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
-    setYeastProcessorBypass: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
-    addYeastProcessor: NO_MUTATION_IDENTITY,
-    removeYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
-    reorderYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
+    ...yeastProcessorMutationIdentityRulesByType,
     ...trackDisplayMutationIdentityRulesByType,
     ...trackStateMutationIdentityRulesByType,
+    ...timelineEditMutationIdentityRulesByType,
+    ...trackFreezeMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
 
 export const executableAppActionMutationIdempotenceByType = {
@@ -3393,6 +3326,9 @@ export const executableAppActionMutationIdempotenceByType = {
     slipClipContent: false,
     drawClip: false,
     duplicateClipAt: false,
+    createPatternInstance: false,
+    detachPatternInstance: true,
+    reverseClip: false,
     moveClips: false,
     setClipGain: true,
     muteClip: true,
@@ -3424,6 +3360,8 @@ export const executableAppActionMutationIdempotenceByType = {
     quantizeNoteLengths: false,
     scaleAllVelocities: false,
     setAllVelocities: true,
+    clearChordTrack: false,
+    toggleChordTrack: true,
     renameTrack: false,
     muteTrack: true,
     soloTrack: true,
@@ -3488,14 +3426,11 @@ export const executableAppActionMutationIdempotenceByType = {
     reverseAutomation: false,
     thinAutomation: false,
     quantizeAutomation: false,
-    setYeastProcessorParam: true,
-    setYeastArpPattern: true,
-    setYeastProcessorBypass: true,
-    addYeastProcessor: false,
-    removeYeastProcessor: false,
-    reorderYeastProcessor: false,
+    ...yeastProcessorMutationIdempotenceByType,
     ...trackDisplayMutationIdempotenceByType,
     ...trackStateMutationIdempotenceByType,
+    ...timelineEditMutationIdempotenceByType,
+    ...trackFreezeMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;
 
 export const executableAppActionDescriptorByType: ReadonlyMap<string, (typeof executableAppActionDescriptors)[number]> =

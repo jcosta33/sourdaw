@@ -3,6 +3,7 @@ import {
     type ExecutableAppActionDirectionalIntent,
     type ExecutableAppActionMutationIdentityRule,
     type ExecutableAppActionTargetRule,
+    type ExecutableAppActionTimeQualifier,
     type ExecutableAppActionValueRule,
 } from './executableAppActionRegistry';
 import { getExecutableCommandRegistration } from './getExecutableCommandRegistration';
@@ -16,6 +17,10 @@ type ExecutableAppActionGroundingRules = {
     mutationIdempotent: boolean;
     mutationIdentityRules: readonly ExecutableAppActionMutationIdentityRule[];
     valueRules: readonly ExecutableAppActionValueRule[];
+    /** Set only for an action that declares the time phrases it can honour. */
+    timeQualifiers?: readonly ExecutableAppActionTimeQualifier[];
+    /** Set only for an action that names the argument its declared time phrases bind to. */
+    timeArgument?: string;
 };
 
 export function getExecutableAppActionGroundingRules(actionType: string): ExecutableAppActionGroundingRules | null {
@@ -36,6 +41,12 @@ export function getExecutableAppActionGroundingRules(actionType: string): Execut
     }
     if (registration.directionalIntent) {
         groundingRules.directionalIntent = registration.directionalIntent;
+    }
+    if (registration.timeQualifiers) {
+        groundingRules.timeQualifiers = registration.timeQualifiers;
+    }
+    if (registration.timeArgument) {
+        groundingRules.timeArgument = registration.timeArgument;
     }
     return structuredClone(groundingRules);
 }
