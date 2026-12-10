@@ -16,7 +16,8 @@ const RULE_NAME = 'production-code-no-composition-root';
 
 // The fixture resolves `#/*` the way the repository's tsconfig does, so the
 // issue's edge is cruised in the alias form production code writes. The same
-// store's import of src/utils is a legal edge the rule must leave alone.
+// store's import of src/utils, and the router root's import of src/app, are
+// legal edges the rule must leave alone.
 const FIXTURE_FILES: Record<string, string> = {
     'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '#/*': ['./src/*'] } } }),
     'src/app/registerLiveMidiInputPorts.ts': 'export function registerLiveMidiInputPorts(): void {}\n',
@@ -32,6 +33,8 @@ const FIXTURE_FILES: Record<string, string> = {
         "import { registerLiveMidiInputPorts } from '../app/registerLiveMidiInputPorts';\nexport const store = registerLiveMidiInputPorts;\n",
     'src/utils/clock.ts':
         "import { registerLiveMidiInputPorts } from '../app/registerLiveMidiInputPorts';\nexport const clock = registerLiveMidiInputPorts;\n",
+    'src/routes/root.ts':
+        "import { registerLiveMidiInputPorts } from '#/app/registerLiveMidiInputPorts';\nexport const root = registerLiveMidiInputPorts;\n",
     'src/helpers/shape.ts':
         "import type { AppShape } from '../app/appTypes';\nexport function isReady(shape: AppShape): boolean {\n    return shape.ready;\n}\n",
     'src/modules/Transport/__tests__/transportFixture.ts':
