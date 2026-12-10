@@ -16,11 +16,13 @@ import { parseVersionedCommandEnvelope } from '../parseVersionedCommandEnvelope'
 import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
 
 /**
- * A stored chord-track toggle states the wanted state. Only a payload-less action flips, and that form never
- * reaches the versioned command route, so arguments stating no state are refused before any handler runs.
+ * The chord-track toggle has no executable descriptor (#7980), so the versioned command route an agent's
+ * command takes refuses every stored one before any handler runs: arguments stating no wanted state as not
+ * allowlisted, and a stated state as an operation with no deterministic serialized form. Nothing is written.
  */
 
 const NOT_ALLOWLISTED = 'Command operation or arguments are not allowlisted';
+const NOT_DETERMINISTIC = 'Command operation is not deterministic at the serialized boundary';
 
 const BASE_CHORDS = {
     enabled: true,
@@ -42,6 +44,17 @@ function store(args: Record<string, unknown>): string {
     );
 }
 
+/** Expects the stored command refused at the parse boundary and by the batch route, recording no undo entry. */
+async function expectRefused(serialized: string, reason: string): Promise<void> {
+    expect(parseVersionedCommandEnvelope(serialized)).toEqual({ status: 'invalid', reason });
+    await expect(executeVersionedCommandBatch({ commands: [serialized] })).resolves.toEqual({
+        status: 'rejected',
+        reason,
+        actions: [],
+    });
+    expect(undoStore.value?.past).toEqual([]);
+}
+
 describe('chord-track toggle envelope arguments', () => {
     beforeEach(() => {
         fillCommandRegisteredPorts();
@@ -57,26 +70,12 @@ describe('chord-track toggle envelope arguments', () => {
     });
 
     it('refuses arguments that state no wanted state as not allowlisted and flips nothing', async () => {
-        const serialized = store({});
-
-        expect(parseVersionedCommandEnvelope(serialized)).toEqual({ status: 'invalid', reason: NOT_ALLOWLISTED });
-        await expect(executeVersionedCommandBatch({ commands: [serialized] })).resolves.toEqual({
-            status: 'rejected',
-            reason: NOT_ALLOWLISTED,
-            actions: [],
-        });
-        expect(undoStore.value?.past).toEqual([]);
+        await expectRefused(store({}), NOT_ALLOWLISTED);
         expect(chordTrackStore.value).toEqual(BASE_CHORDS);
     });
 
-    it('parses and executes a stated wanted state', async () => {
-        const serialized = store({ enabled: false });
-
-        expect(parseVersionedCommandEnvelope(serialized)).toMatchObject({ status: 'valid' });
-        await expect(executeVersionedCommandBatch({ commands: [serialized] })).resolves.toMatchObject({
-            status: 'committed',
-        });
-        expect(chordTrackStore.value).toEqual({ ...BASE_CHORDS, enabled: false });
-        expect(undoStore.value?.past).toHaveLength(1);
+    it('refuses a stated wanted state as an unregistered operation and sets nothing', async () => {
+        await expectRefused(store({ enabled: false }), NOT_DETERMINISTIC);
+        expect(chordTrackStore.value).toEqual(BASE_CHORDS);
     });
 });

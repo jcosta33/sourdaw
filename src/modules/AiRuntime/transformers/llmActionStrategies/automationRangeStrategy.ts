@@ -43,7 +43,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The range exactly as the call stated it, in one form, or null when it states none or several. */
-export function readStatedRange(value: unknown): ParameterRangePayload['range'] | null {
+function readStatedRange(value: unknown): ParameterRangePayload['range'] | null {
     if (!isRecord(value)) {
         return null;
     }

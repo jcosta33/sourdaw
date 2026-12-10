@@ -1,6 +1,5 @@
 import { type ExecutableAppActionEffect } from '../models/ExecutableAppActionEffect';
 
-import { automationAndYeastEffectsByType } from './automationAndYeastEffects';
 import { type ExecutableAppActionType, isExecutableAppActionType } from './executableAppActionRegistry';
 
 export const executableAppActionEffectsByType = {
@@ -90,21 +89,6 @@ export const executableAppActionEffectsByType = {
         conditional: [{ dimension: 'midi-content', when: 'midi-clip' }],
         scope: 'target',
         creates: ['clip', 'notes', 'automation-lane'],
-    },
-    createPatternInstance: {
-        dimensions: ['arrangement', 'midi-content'],
-        scope: 'target',
-        creates: ['clip', 'notes'],
-    },
-    // Detaching drops the parent link and override flags; the clip's notes and placement are untouched.
-    detachPatternInstance: {
-        dimensions: ['arrangement'],
-        scope: 'target',
-    },
-    // The mirrored audio replaces the clip's buffer, swaps its fades, remaps its offset and drops its pitch analysis.
-    reverseClip: {
-        dimensions: ['clip-audio'],
-        scope: 'target',
     },
     moveClips: {
         dimensions: ['arrangement', 'automation'],
@@ -258,15 +242,6 @@ export const executableAppActionEffectsByType = {
         scope: 'target',
         noteFields: ['velocity'],
     },
-    // The chord track is one project-wide harmony lane; it sounds nothing itself but steers chord-follow tracks.
-    clearChordTrack: {
-        dimensions: ['midi-content'],
-        scope: 'project',
-    },
-    toggleChordTrack: {
-        dimensions: ['midi-content'],
-        scope: 'project',
-    },
     renameTrack: {
         dimensions: ['arrangement'],
         scope: 'target',
@@ -349,11 +324,6 @@ export const executableAppActionEffectsByType = {
         dimensions: ['cosmetic'],
         scope: 'target',
     },
-    // Unfreezing returns the track from its rendered take to its live clips and devices.
-    unfreezeTrack: {
-        dimensions: ['processing', 'clip-audio'],
-        scope: 'target',
-    },
     setTempo: {
         dimensions: ['project-timing', 'arrangement', 'clip-audio'],
         scope: 'project',
@@ -366,30 +336,6 @@ export const executableAppActionEffectsByType = {
     setTimeSignature: {
         dimensions: ['project-timing'],
         scope: 'project',
-    },
-    addTimeSignatureChange: {
-        dimensions: ['project-timing'],
-        scope: 'project',
-    },
-    removeTimeSignatureChange: {
-        dimensions: ['project-timing'],
-        scope: 'project',
-    },
-    // Global time edits shift or cut every track's clips, notes, automation and markers together.
-    deleteTime: {
-        dimensions: ['project-timing', 'arrangement', 'clip-audio', 'midi-content', 'automation'],
-        scope: 'project',
-        removes: ['clip', 'notes', 'marker', 'section'],
-    },
-    insertTime: {
-        dimensions: ['project-timing', 'arrangement', 'clip-audio', 'midi-content', 'automation'],
-        scope: 'project',
-        creates: ['clip', 'notes'],
-    },
-    duplicateTimeRange: {
-        dimensions: ['project-timing', 'arrangement', 'clip-audio', 'midi-content', 'automation'],
-        scope: 'project',
-        creates: ['clip', 'notes'],
     },
     setPlayback: {
         dimensions: ['transport'],
@@ -551,12 +497,107 @@ export const executableAppActionEffectsByType = {
         scope: 'descendants',
         creates: ['adjustment-region'],
     },
+    automateSendRange: {
+        dimensions: ['automation'],
+        scope: 'target',
+        creates: ['automation-lane', 'automation-point'],
+    },
+    automateTrackGainRange: {
+        dimensions: ['automation'],
+        scope: 'target',
+        creates: ['automation-lane', 'automation-point'],
+    },
+    automateSendRanges: {
+        dimensions: ['automation'],
+        scope: 'target',
+        creates: ['automation-lane', 'automation-point'],
+    },
+    // The lane is created only when the track does not automate the parameter yet, and the points
+    // already inside the range are replaced.
+    automateParameterRange: {
+        dimensions: ['automation'],
+        scope: 'target',
+        creates: ['automation-lane', 'automation-point'],
+        removes: ['automation-point'],
+    },
     renderProjectSections: {
         dimensions: ['external'],
         scope: 'target',
         creates: ['render-artifact'],
     },
-    ...automationAndYeastEffectsByType,
+    addAutomationLane: {
+        dimensions: ['automation'],
+        scope: 'target',
+        creates: ['automation-lane'],
+    },
+    addAutomationPoint: {
+        dimensions: ['automation'],
+        scope: 'target',
+        creates: ['automation-point'],
+    },
+    setAutomationLaneEnabled: {
+        dimensions: ['automation'],
+        scope: 'target',
+    },
+    setAutomationMode: {
+        dimensions: ['automation'],
+        scope: 'target',
+    },
+    scaleAutomation: {
+        dimensions: ['automation'],
+        scope: 'dependents',
+    },
+    stretchAutomation: {
+        dimensions: ['automation'],
+        scope: 'dependents',
+    },
+    invertAutomation: {
+        dimensions: ['automation'],
+        scope: 'dependents',
+    },
+    reverseAutomation: {
+        dimensions: ['automation'],
+        scope: 'dependents',
+    },
+    thinAutomation: {
+        dimensions: ['automation'],
+        scope: 'dependents',
+        removes: ['automation-point'],
+    },
+    quantizeAutomation: {
+        dimensions: ['automation'],
+        scope: 'dependents',
+        removes: ['automation-point'],
+    },
+    // The Yeast rack (#2111): every action writes only the named processor row
+    // (per-key guards), so the write never reaches past the target. The worker
+    // projection those writes feed is the MIDI processing surface.
+    addYeastProcessor: {
+        dimensions: ['processing'],
+        scope: 'target',
+        creates: ['device'],
+    },
+    removeYeastProcessor: {
+        dimensions: ['processing'],
+        scope: 'target',
+        removes: ['device'],
+    },
+    reorderYeastProcessor: {
+        dimensions: ['processing'],
+        scope: 'target',
+    },
+    setYeastArpPattern: {
+        dimensions: ['processing'],
+        scope: 'target',
+    },
+    setYeastProcessorBypass: {
+        dimensions: ['processing'],
+        scope: 'target',
+    },
+    setYeastProcessorParam: {
+        dimensions: ['processing'],
+        scope: 'target',
+    },
 } as const satisfies Record<ExecutableAppActionType, ExecutableAppActionEffect>;
 
 export function getExecutableAppActionEffect(actionType: string): ExecutableAppActionEffect | null {

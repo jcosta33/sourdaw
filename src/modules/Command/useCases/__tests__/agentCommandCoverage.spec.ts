@@ -213,19 +213,30 @@ describe('runtime action census', () => {
         }
     });
 
-    it('holds exactly the chord, count-in, pre-roll and velocity edits as interim', () => {
+    it('holds exactly the edits that wait on value and time-phrase grounding as interim', () => {
         const interim = getLiveAccounting()
             .filter((record) => record.kind === 'interim-unsupported')
             .flatMap((record) => record.actionTypes);
 
         expect([...interim].sort()).toEqual([
             'addChordEvent',
+            'addTimeSignatureChange',
+            'clearChordTrack',
+            'createPatternInstance',
+            'deleteTime',
+            'detachPatternInstance',
+            'duplicateTimeRange',
             'humanizeNotes',
+            'insertTime',
+            'removeTimeSignatureChange',
+            'reverseClip',
             'scaleVelocities',
             'setCountInBars',
             'setPreRollBars',
+            'toggleChordTrack',
             'toggleCountIn',
             'togglePreRoll',
+            'unfreezeTrack',
         ]);
     });
 });

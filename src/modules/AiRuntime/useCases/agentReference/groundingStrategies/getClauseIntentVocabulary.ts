@@ -33,11 +33,7 @@ export function getClauseIntentVocabulary(
 ): ClauseIntentVocabulary {
     const statesDeclaredLevel = (entry.decibelLevelForms ?? []).some((form) => statedLevelForms.has(form));
     const proposedNames = creationProposal?.actionType === entry.actionType ? creationProposal.proposedNames : [];
-    const gaps = {
-        maskedReference: statesDeclaredLevel,
-        statedCount: entry.statedCountIntentGap === true,
-        proposedNames,
-    };
+    const gaps = { maskedReference: statesDeclaredLevel, proposedNames };
     if (!statesDeclaredLevel || entry.levelIntentPhrases === undefined) {
         return { gaps, phrases: entry.intentPhrases, referencedPhrases: [], statesDeclaredLevel };
     }

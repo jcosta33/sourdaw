@@ -29,9 +29,9 @@ const RETIRED: readonly RetiredAction[] = [
     { type: 'createAdjustmentLayer', payload: { name: 'EQ Layer', effectType: 'eq' } },
 ];
 
-const EXECUTABLE_CONTROL: Extract<AppAction, { type: 'unfreezeTrack' }> = {
-    type: 'unfreezeTrack',
-    payload: { trackId: 'track-1' },
+const EXECUTABLE_CONTROL: Extract<AppAction, { type: 'disableTrack' }> = {
+    type: 'disableTrack',
+    payload: { trackId: 'track-1', disabled: true },
 };
 
 function serialize(action: RetiredAction | typeof EXECUTABLE_CONTROL): string {

@@ -381,7 +381,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
     });
 
     it('persists a real Delete Time entry across fresh projection reset and replays all owners', async () => {
-        expect(isExecutableAppActionType('deleteTime')).toBe(true);
+        expect(isExecutableAppActionType('deleteTime')).toBe(false);
         hydrateProductionContracts();
         arrangeJoinedOwners();
         setWarpState('gone', {

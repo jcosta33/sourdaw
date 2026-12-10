@@ -45,7 +45,7 @@ beforeEach(() => {
     mockValue = structuredClone(THREE_CHORDS);
 });
 
-describe('clearChordTrack as an agent command', () => {
+describe('clearChordTrack on the command route', () => {
     it('restores every removed event exactly through its inverse, and redoes through the forward action', () => {
         const action: AppAction = { type: 'clearChordTrack' };
         const inverse = requireRestore(handleClearChordTrack.describe({ type: 'clearChordTrack' }).inverseAction);
@@ -146,7 +146,7 @@ describe('addChordEvent on the command route', () => {
     });
 });
 
-describe('toggleChordTrack as an agent command', () => {
+describe('toggleChordTrack with a stated state on the command route', () => {
     it('is a no-op when the chord track is already in the requested state and restores the prior state otherwise', () => {
         expect(handleToggleChordTrack.isNoop?.({ type: 'toggleChordTrack', payload: { enabled: true } })).toBe(true);
 

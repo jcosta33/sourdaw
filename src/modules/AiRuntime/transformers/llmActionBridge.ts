@@ -56,7 +56,6 @@ import { bridgeMarkerSectionToolCall } from './llmActionStrategies/markerSection
 import { bridgeMasterVcaToolCall } from './llmActionStrategies/masterVcaStrategy';
 import { bridgeMidiToolCall } from './llmActionStrategies/midiStrategy';
 import { bridgeRoutingToolCall } from './llmActionStrategies/routingStrategy';
-import { bridgeTimelineEditToolCall, type TimelineEditPorts } from './llmActionStrategies/timelineEditStrategy';
 import { bridgeTrackToolCall } from './llmActionStrategies/trackStrategy';
 import { bridgeTransportTimelineToolCall } from './llmActionStrategies/transportTimelineStrategy';
 import { getAutomationPointLaneId } from './llmAutomationPointLaneId';
@@ -87,7 +86,6 @@ type BridgeLlmToolCallsInput = {
     projectPunchRegion: ProjectPunchRegion;
     sectionSignatures?: readonly SectionPlanningSignature[];
     sidechainRouteDeviceAdmissions?: readonly SidechainRouteDeviceAdmission[];
-    timelineEditPorts?: TimelineEditPorts;
 };
 
 type PunchRegion = Pick<ProjectContext, 'punchInBeat' | 'punchOutBeat'>;
@@ -110,7 +108,6 @@ function bridgeToolCall({
     projectPunchRegion,
     sectionSignatures,
     sidechainRouteDeviceAdmissions,
-    timelineEditPorts,
 }: {
     acceptsSidechainInput: (deviceType: string) => boolean;
     call: ToolCallResult;
@@ -120,7 +117,6 @@ function bridgeToolCall({
     projectPunchRegion: ProjectPunchRegion;
     sectionSignatures: readonly SectionPlanningSignature[];
     sidechainRouteDeviceAdmissions: readonly SidechainRouteDeviceAdmission[];
-    timelineEditPorts: TimelineEditPorts | undefined;
 }): RuntimeAction | LlmActionRejection {
     const transportTimelineResult = bridgeTransportTimelineToolCall({ call, context, index, projectPunchRegion });
     if (transportTimelineResult !== null) {
@@ -178,11 +174,6 @@ function bridgeToolCall({
         return automationRangeResult;
     }
 
-    const timelineEditResult = bridgeTimelineEditToolCall({ call, context, index, timelineEditPorts });
-    if (timelineEditResult !== null) {
-        return timelineEditResult;
-    }
-
     return rejection(index, call.name, 'Tool is not in the executable LLM allowlist');
 }
 
@@ -228,7 +219,6 @@ export function bridgeLlmToolCalls({
     projectPunchRegion,
     sectionSignatures = [],
     sidechainRouteDeviceAdmissions = [],
-    timelineEditPorts,
 }: BridgeLlmToolCallsInput): LlmActionBridgeResult {
     if (calls.length > MAX_LLM_ACTIONS_PER_BATCH) {
         return {
@@ -347,7 +337,6 @@ export function bridgeLlmToolCalls({
             projectPunchRegion,
             sectionSignatures,
             sidechainRouteDeviceAdmissions,
-            timelineEditPorts,
         });
         if ('type' in result) {
             const actionClipTargetIds = getClipTargetIds(result);

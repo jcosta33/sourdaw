@@ -140,7 +140,6 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['hideTrack', 'track', 'Arrangement'],
     ['disableTrack', 'track', 'Arrangement'],
     ['setTrackNotes', 'track', 'Arrangement'],
-    ['unfreezeTrack', 'track', 'Arrangement'],
     ['foldTrack', 'track', 'Arrangement'],
     ['setTrackHeight', 'track', 'Arrangement'],
     ['clearSolos', 'track', 'Arrangement'],
@@ -173,8 +172,6 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['slipClipContent', 'clip', 'Arrangement'],
     ['drawClip', 'clip', 'Arrangement'],
     ['duplicateClipAt', 'clip', 'Arrangement'],
-    ['createPatternInstance', 'clip', 'Arrangement'],
-    ['detachPatternInstance', 'clip', 'Arrangement'],
     ['moveClips', 'clip', 'Arrangement'],
     ['setClipGain', 'clip', 'Arrangement'],
     ['muteClip', 'clip', 'Arrangement'],
@@ -189,7 +186,6 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['stripSilence', 'audio-editing', 'Arrangement'],
     ['crossfadeClips', 'audio-editing', 'Arrangement'],
     ['normalizeClip', 'audio-editing', 'Arrangement'],
-    ['reverseClip', 'audio-editing', 'Arrangement'],
     ['setClipStretchMode', 'audio-editing', 'Arrangement'],
     ['setClipStretchRatio', 'audio-editing', 'Arrangement'],
     ['fitClipToBeats', 'audio-editing', 'Arrangement'],
@@ -207,9 +203,6 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['addSection', 'project-timeline', 'Arrangement'],
     ['removeSection', 'project-timeline', 'Arrangement'],
     ['renameSection', 'project-timeline', 'Arrangement'],
-    ['deleteTime', 'project-timeline', 'Arrangement'],
-    ['insertTime', 'project-timeline', 'Arrangement'],
-    ['duplicateTimeRange', 'project-timeline', 'Arrangement'],
     // Arrangement — automation (adjustment regions and per-track automation mode)
     ['addAdjustmentRegion', 'automation', 'Arrangement'],
     ['setAutomationMode', 'automation', 'Arrangement'],
@@ -247,16 +240,12 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['quantizeNoteLengths', 'midi', 'MIDI'],
     ['scaleAllVelocities', 'midi', 'MIDI'],
     ['setAllVelocities', 'midi', 'MIDI'],
-    ['clearChordTrack', 'midi', 'MIDI'],
-    ['toggleChordTrack', 'midi', 'MIDI'],
     ['extractGroove', 'midi', 'MIDI', 'getMidiGrooveHandlers'],
     ['applyGroove', 'midi', 'MIDI', 'getMidiGrooveHandlers'],
 
     // Transport — project-timeline
     ['setTempo', 'project-timeline', 'Transport'],
     ['setTimeSignature', 'project-timeline', 'Transport'],
-    ['addTimeSignatureChange', 'project-timeline', 'Transport'],
-    ['removeTimeSignatureChange', 'project-timeline', 'Transport'],
     ['setPlayback', 'project-timeline', 'Transport'],
     ['stopPlayback', 'project-timeline', 'Transport'],
     ['seekPlayhead', 'project-timeline', 'Transport'],
@@ -359,8 +348,15 @@ export type AgentRuntimeActionAccountingRecord =
           actionTypes: readonly string[];
       };
 
-/** The tracker packet that grounds chord, count-in, pre-roll and velocity values before registering them. */
+/**
+ * The tracker packet that grounds the values and time phrases a request states before registering the
+ * edits that read them.
+ */
 const VALUE_GROUNDING_PACKET = '#7980';
+
+/** Why an edit that places nothing in time stays unregistered until its time phrases are grounded. */
+const TIME_PHRASE_REASON =
+    'but the agent cannot yet refuse a time phrase the request states that the command does not consume, such as a section, a run of bars or a clock time in a clause before the command, so the packet registers them once that time guard holds.';
 
 /**
  * The accounting for every AI runtime action type (`RUNTIME_ACTION_TYPES`) that no executable
@@ -381,6 +377,47 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
         packet: VALUE_GROUNDING_PACKET,
         reason: 'MIDI edits whose handlers refuse invalid arguments and undo exactly, but the agent cannot yet ground the chord root, quality and length or the velocity bounds and humanize amounts a request states, so the packet registers them once that grounding holds.',
         actionTypes: ['addChordEvent', 'humanizeNotes', 'scaleVelocities'],
+    },
+    {
+        kind: 'interim-unsupported',
+        category: 'project-timeline',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: `Global time edits and meter changes whose handlers refuse what they cannot apply and undo exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: [
+            'deleteTime',
+            'insertTime',
+            'duplicateTimeRange',
+            'addTimeSignatureChange',
+            'removeTimeSignatureChange',
+        ],
+    },
+    {
+        kind: 'interim-unsupported',
+        category: 'render-freeze-export',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: `Unfreezing a track, whose handler refuses a track that is not frozen and undoes exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['unfreezeTrack'],
+    },
+    {
+        kind: 'interim-unsupported',
+        category: 'clip',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: `Pattern instance edits whose handlers refuse a frozen track and undo exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['createPatternInstance', 'detachPatternInstance'],
+    },
+    {
+        kind: 'interim-unsupported',
+        category: 'audio-editing',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: `Reversing an audio clip, whose handler refuses a reversed buffer already in use and undoes exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['reverseClip'],
+    },
+    {
+        kind: 'interim-unsupported',
+        category: 'midi',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: `Chord-track edits whose handlers refuse arguments they cannot apply and undo exactly, ${TIME_PHRASE_REASON}`,
+        actionTypes: ['clearChordTrack', 'toggleChordTrack'],
     },
     {
         kind: 'outside-agent-scope',

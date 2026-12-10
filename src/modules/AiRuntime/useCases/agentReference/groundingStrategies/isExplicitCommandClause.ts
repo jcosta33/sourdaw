@@ -55,11 +55,7 @@ export function isExplicitCommandClause(
     const statedLevelForms = getStatedDecibelLevelForms(commandSource);
     return catalog.some((entry) => {
         const vocabulary = getClauseIntentVocabulary(entry, statedLevelForms, creationProposal);
-        if (
-            !vocabulary.statesDeclaredLevel &&
-            vocabulary.gaps.proposedNames.length === 0 &&
-            !vocabulary.gaps.statedCount
-        ) {
+        if (!vocabulary.statesDeclaredLevel && vocabulary.gaps.proposedNames.length === 0) {
             return false;
         }
         return (

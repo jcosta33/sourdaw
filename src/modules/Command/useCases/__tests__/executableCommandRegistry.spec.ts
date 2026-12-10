@@ -39,25 +39,6 @@ function expectedCommand(...args: ExpectedCommandArgs) {
     return [name, description, properties, required, false, 'explicit', risk, requiresConfirmation] as const;
 }
 
-const TIME_RANGE_PROPERTY = {
-    type: 'object',
-    additionalProperties: false,
-    description:
-        'Exactly one form: section (barsBefore: bars ending where it starts); startBar with endBar; or startBeat with endBeat. Bars count from 1 through the project meter.',
-    properties: {
-        section: {
-            type: 'string',
-            description:
-                'Existing section name, optionally with an ordinal among sections of that name: "Chorus", "Chorus 2", "the second chorus", "the last verse"',
-        },
-        barsBefore: { type: 'integer', minimum: 1 },
-        startBar: { type: 'integer', minimum: 1, description: 'First bar of the range' },
-        endBar: { type: 'integer', minimum: 1, description: 'Last bar of the range, inclusive' },
-        startBeat: { type: 'number', minimum: 0, description: 'Range start, in beats' },
-        endBeat: { type: 'number', exclusiveMinimum: 0, description: 'Range end, in beats, exclusive' },
-    },
-} as const;
-
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -298,34 +279,6 @@ const EXPECTED_COMMANDS = [
         ['clipId', 'destinationTrackId', 'startBeat'],
         'bounded-reversible',
         false
-    ),
-    expectedCommand(
-        'createPatternInstance',
-        'Place a linked instance of an existing MIDI clip on an existing unfrozen MIDI track at an absolute start beat; the instance starts with the source clip notes and stays linked to it.',
-        {
-            sourceClipId: { type: 'string', description: 'Existing MIDI clip ID to instance' },
-            targetTrackId: { type: 'string', description: 'Existing unfrozen MIDI track ID to host the instance' },
-            startBeat: { type: 'number', minimum: 0, description: 'Non-negative absolute start beat' },
-        },
-        ['sourceClipId', 'targetTrackId', 'startBeat'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'detachPatternInstance',
-        'Break the link between a pattern instance and its parent pattern so the clip becomes an independent MIDI clip; a clip with no link is left as it is.',
-        { clipId: { type: 'string', description: 'Existing unlocked pattern instance clip ID' } },
-        ['clipId'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'reverseClip',
-        'Reverse one unlocked audio clip so it plays back to front, mirroring its fades and offset; undo restores the original audio.',
-        { clipId: { type: 'string', description: 'Existing unlocked audio clip ID' } },
-        ['clipId'],
-        'destructive-reversible',
-        true
     ),
     expectedCommand(
         'moveClips',
@@ -880,22 +833,6 @@ const EXPECTED_COMMANDS = [
         ['clipId', 'velocity'],
         'destructive-reversible',
         true
-    ),
-    expectedCommand(
-        'clearChordTrack',
-        'Remove every chord from the project chord track.',
-        {},
-        [],
-        'destructive-reversible',
-        true
-    ),
-    expectedCommand(
-        'toggleChordTrack',
-        'Turn the project chord track on or off without changing its chords.',
-        { enabled: { type: 'boolean', description: 'true=enable the chord track, false=disable it' } },
-        ['enabled'],
-        'bounded-reversible',
-        false
     ),
     expectedCommand(
         'renameTrack',
@@ -1827,82 +1764,6 @@ const EXPECTED_COMMANDS = [
         'bounded-reversible',
         false
     ),
-    expectedCommand(
-        'deleteTime',
-        'Delete a range of time from the whole project: every track, marker, automation lane and tempo or meter change inside the range is removed and everything after it moves earlier by the range length. Clips on a locked clip or a frozen track refuse the edit.',
-        { range: TIME_RANGE_PROPERTY },
-        ['range'],
-        'destructive-reversible',
-        true
-    ),
-    expectedCommand(
-        'insertTime',
-        'Insert empty bars into the whole project at a bar: everything from that bar on moves later by the inserted length, and tempo and meter in force there carry across the gap.',
-        {
-            range: {
-                ...TIME_RANGE_PROPERTY,
-                description:
-                    'The one bar the gap opens at, as startBar equal to endBar, or a section whose start it opens at. Bars count from 1 through the project meter.',
-            },
-            durationBars: {
-                type: 'integer',
-                minimum: 1,
-                maximum: 256,
-                description: 'Whole bars to insert, counted in the meter in force at the insertion point',
-            },
-        },
-        ['range', 'durationBars'],
-        'broad-reversible',
-        true
-    ),
-    expectedCommand(
-        'duplicateTimeRange',
-        'Duplicate a range of time across the whole project: the range is copied right after itself and everything after it moves later by the range length.',
-        { range: TIME_RANGE_PROPERTY },
-        ['range'],
-        'broad-reversible',
-        true
-    ),
-    expectedCommand(
-        'addTimeSignatureChange',
-        'Change the meter from one bar on, leaving the bars before it alone. The bar must open a bar line; a meter already in force there is refused.',
-        {
-            range: {
-                ...TIME_RANGE_PROPERTY,
-                description:
-                    'The one bar the new meter starts at, as startBar equal to endBar, or a section whose start it starts at. Bars count from 1 through the project meter.',
-            },
-            numerator: { type: 'integer', minimum: 1, maximum: 32, description: 'Beats per bar' },
-            denominator: { type: 'integer', enum: [2, 4, 8, 16], description: 'Beat unit' },
-        },
-        ['range', 'numerator', 'denominator'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'removeTimeSignatureChange',
-        'Remove the meter change that starts at a bar, so the previous meter runs on. The project time signature at the start is not a change and cannot be removed.',
-        {
-            range: {
-                ...TIME_RANGE_PROPERTY,
-                description:
-                    'The one bar the meter change starts at, as startBar equal to endBar. Bars count from 1 through the project meter.',
-            },
-        },
-        ['range'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'unfreezeTrack',
-        'Unfreeze a frozen track so it plays its own clips and devices again instead of its rendered take.',
-        {
-            trackId: { type: 'string', description: 'Existing frozen track ID' },
-        },
-        ['trackId'],
-        'broad-reversible',
-        true
-    ),
 ];
 
 const EXPECTED_GROUNDING = [
@@ -2102,39 +1963,6 @@ const EXPECTED_GROUNDING = [
             { argument: 'destinationTrackId', capability: 'track', allowBatchLocal: false, promptRole: 'destination' },
         ],
         valueRules: [{ argument: 'startBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'to' }],
-    },
-    {
-        actionType: 'createPatternInstance',
-        intentPhrases: ['pattern instance', 'instance of the pattern', 'linked copy', 'linked instance'],
-        targetRules: [
-            { argument: 'sourceClipId', capability: 'clip', allowBatchLocal: false },
-            { argument: 'targetTrackId', capability: 'track', allowBatchLocal: false },
-        ],
-        timeQualifiers: ['beat-position'],
-        timeArgument: 'startBeat',
-        valueRules: [
-            {
-                argument: 'startBeat',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                connector: 'beat',
-                match: 'exact',
-            },
-        ],
-    },
-    {
-        actionType: 'detachPatternInstance',
-        intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
-        targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
-        timeQualifiers: [],
-        valueRules: [],
-    },
-    {
-        actionType: 'reverseClip',
-        intentPhrases: ['reverse clip', 'reverse the clip', 'reverse'],
-        targetRules: [{ argument: 'clipId', capability: 'editable-audio-clip' }],
-        timeQualifiers: [],
-        valueRules: [],
     },
     {
         actionType: 'moveClips',
@@ -2538,27 +2366,6 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['set midi velocities', 'set note velocities', 'set all velocities'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
         valueRules: [{ argument: 'velocity', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
-    },
-    {
-        actionType: 'clearChordTrack',
-        intentPhrases: ['clear chord track', 'clear the chord track', 'remove all chords', 'delete all chords'],
-        targetRules: [],
-        timeQualifiers: [],
-        valueRules: [],
-    },
-    {
-        actionType: 'toggleChordTrack',
-        intentPhrases: ['enable chord track', 'disable chord track', 'turn on chord track', 'turn off chord track'],
-        targetRules: [],
-        timeQualifiers: [],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable chord track', 'turn on chord track'],
-                falsePhrases: ['disable chord track', 'turn off chord track'],
-            },
-        ],
     },
     {
         actionType: 'renameTrack',
@@ -3415,80 +3222,6 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['set track notes', 'set the track notes', 'set notes', 'set the notes'],
         targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
         valueRules: [{ argument: 'notes', kind: 'text-after-connector', connector: 'to' }],
-    },
-    {
-        actionType: 'deleteTime',
-        intentPhrases: [
-            'delete time',
-            'delete the time',
-            'delete bars',
-            'delete the bars',
-            'remove time',
-            'remove the time',
-            'ripple delete',
-        ],
-        targetRules: [],
-        timeQualifiers: ['bar-position', 'bar-range', 'beat-range', 'bar-count', 'section'],
-        valueRules: [],
-    },
-    {
-        actionType: 'insertTime',
-        intentPhrases: ['insert time', 'insert bars', 'insert empty bars', 'insert space', 'insert silence'],
-        targetRules: [],
-        timeQualifiers: ['bar-position', 'section', 'bar-count'],
-        valueRules: [
-            { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
-        ],
-    },
-    {
-        actionType: 'duplicateTimeRange',
-        intentPhrases: [
-            'duplicate time range',
-            'duplicate bars',
-            'duplicate the bars',
-            'repeat bars',
-            'repeat the bars',
-        ],
-        targetRules: [],
-        timeQualifiers: ['bar-position', 'bar-range', 'beat-range', 'bar-count', 'section'],
-        valueRules: [],
-    },
-    {
-        actionType: 'addTimeSignatureChange',
-        intentPhrases: [
-            'add time signature change',
-            'add a time signature change',
-            'add meter change',
-            'add a meter change',
-            'insert time signature change',
-            'time signature change at',
-            'meter change at',
-        ],
-        targetRules: [],
-        timeQualifiers: ['bar-position', 'section'],
-        valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
-    },
-    {
-        actionType: 'removeTimeSignatureChange',
-        intentPhrases: [
-            'remove time signature change',
-            'remove the time signature change',
-            'remove meter change',
-            'remove the meter change',
-            'delete time signature change',
-            'delete the time signature change',
-            'delete the meter change',
-        ],
-        targetRules: [],
-        timeQualifiers: ['bar-position', 'section'],
-        valueRules: [],
-    },
-    {
-        actionType: 'unfreezeTrack',
-        intentPhrases: ['unfreeze track', 'unfreeze the track', 'unfreeze'],
-        targetRules: [{ argument: 'trackId', capability: 'frozen-track', allowBatchLocal: false }],
-        timeQualifiers: [],
-        valueRules: [],
     },
 ] as const;
 

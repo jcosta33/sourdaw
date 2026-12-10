@@ -1,5 +1,3 @@
-import { type StatedQuantity } from './readStatedQuantities';
-
 export type PromptClause = {
     masked: string;
     text: string;
@@ -11,15 +9,7 @@ export type PromptRoleTexts = {
     source: string;
 };
 
-/** What one action's own clause states: every quantity with its unit. Spans refer to `text`. */
-export type ActionClause = {
-    text: string;
-    quantities: readonly StatedQuantity[];
-};
-
 export type ActionPromptScope = PromptClause & {
-    /** Set for a command whose values are read from its own clause: what that clause states (see `readActionClause`). */
-    actionClause?: ActionClause;
     directional: boolean;
     matchedIntentPhrase: string;
     /** Set when a referenced level phrase named the scope's action: the text of the reference in its slot. */

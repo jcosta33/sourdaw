@@ -10,12 +10,8 @@ import {
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
-    commandBatchPreflightPort,
-    commandProjectRevisionPort,
-    configureCommandBatchIdempotency,
     compileVersionedCommandBatchEnvelope,
-    executeVersionedCommandBatchEnvelope,
-    issueCommandApprovalBinding,
+    executeAppActionBatch,
     migrateLegacyAppActionToVersionedCommandEnvelope,
     resetActionReplayAuthority,
     serializeVersionedCommandEnvelope,
@@ -41,6 +37,8 @@ const noActionHistoryMetadataPort = {
     clear: () => undefined,
 };
 
+const NOT_DETERMINISTIC = 'Command operation is not deterministic at the serialized boundary';
+
 function readClip(clipId: string) {
     return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
 }
@@ -49,55 +47,36 @@ function clipCount(): number {
     return trackStore.value?.tracks.flatMap((track) => track.clips).length ?? 0;
 }
 
-/** A target has a fingerprint only while the project holds it, as in production preflight. */
-function existsInProject(id: string): boolean {
-    return (
-        trackStore.value?.tracks.some((track) => track.id === id || track.clips.some((clip) => clip.id === id)) ?? false
-    );
+/** The action batch route runs the handler's own validation before anything is written. */
+function runThroughBatch(action: AppAction) {
+    return executeAppActionBatch([action]);
 }
 
-async function runThroughEnvelope(action: AppAction, key: string) {
+/**
+ * The pattern instance edits have no executable descriptor (#7980), so an agent's versioned command batch
+ * naming one cannot compile.
+ */
+function compileThroughEnvelope(action: AppAction) {
     const baseRevision = captureProjectRevision();
-    commandProjectRevisionPort.setProvider(() => baseRevision);
-    commandBatchPreflightPort.setProvider(({ targetIds }) => ({
-        audioGraphValid: true,
-        availableAssetHashes: [],
-        availableAudioBufferIds: [],
-        lockedRanges: [],
-        projectId: `project-${key}`,
-        projectInvariantsValid: true,
-        targetFingerprints: Object.fromEntries(
-            targetIds.filter(existsInProject).map((targetId) => [targetId, `present:${targetId}`])
-        ),
-    }));
-    const command = migrateLegacyAppActionToVersionedCommandEnvelope({
-        action,
-        normalizedProjectRevision: baseRevision,
-    });
-    const batch = compileVersionedCommandBatchEnvelope({
+    return compileVersionedCommandBatchEnvelope({
         baseRevision,
-        batchId: `batch-${key}`,
-        commands: [serializeVersionedCommandEnvelope(command)],
+        batchId: 'batch-envelope',
+        commands: [
+            serializeVersionedCommandEnvelope(
+                migrateLegacyAppActionToVersionedCommandEnvelope({ action, normalizedProjectRevision: baseRevision })
+            ),
+        ],
         intent: 'Edit a pattern instance',
         mode: 'commit',
-        projectId: `project-${key}`,
-        runId: `run-${key}`,
-    });
-    return executeVersionedCommandBatchEnvelope({
-        approvalBinding: issueCommandApprovalBinding({
-            authority: batch.authority,
-            serialized: batch.serialized,
-            validate: () => ({ status: 'valid' }),
-        }),
-        authority: batch.authority,
-        serialized: batch.serialized,
+        projectId: 'project-envelope',
+        runId: 'run-envelope',
     });
 }
 
-type EnvelopeResult = Awaited<ReturnType<typeof runThroughEnvelope>>;
+type BatchResult = Awaited<ReturnType<typeof runThroughBatch>>;
 
-/** The status, and the refusal reason when the route gave one, without the receipt around them. */
-function outcomeOf(result: EnvelopeResult): { status: string; reason?: string } {
+/** The status, and the refusal reason when the route gave one, without the executed actions around them. */
+function outcomeOf(result: BatchResult): { status: string; reason?: string } {
     return 'reason' in result ? { status: result.status, reason: result.reason } : { status: result.status };
 }
 
@@ -156,7 +135,7 @@ function seedProject(): void {
     flushAutomergeStorageWrites();
 }
 
-describe('pattern instance commands through the versioned envelope route', () => {
+describe('pattern instance commands through the action batch route', () => {
     beforeEach(() => {
         Container.clear();
         vi.stubGlobal('navigator', {
@@ -165,9 +144,8 @@ describe('pattern instance commands through the versioned envelope route', () =>
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        configureCommandBatchIdempotency({ canExecute: () => true });
         configureAutomergeStoragePort(null);
-        resetCrdtProjectAuthority('pattern instance envelope route');
+        resetCrdtProjectAuthority('pattern instance batch route');
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
@@ -182,7 +160,6 @@ describe('pattern instance commands through the versioned envelope route', () =>
     });
 
     afterEach(() => {
-        localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         clearUndoHistory();
         resetActionReplayAuthority();
@@ -194,93 +171,74 @@ describe('pattern instance commands through the versioned envelope route', () =>
         Container.clear();
     });
 
+    it.each<[string, AppAction]>([
+        ['a detach', { type: 'detachPatternInstance', payload: { clipId: 'instance' } }],
+        [
+            'an instance',
+            {
+                type: 'createPatternInstance',
+                payload: { sourceClipId: 'pattern', targetTrackId: 'midi-1', startBeat: 8 },
+            },
+        ],
+    ])('is refused by the versioned envelope route for %s, writing nothing', (_name, action) => {
+        const before = JSON.stringify(trackStore.value);
+
+        expect(() => compileThroughEnvelope(action)).toThrow(NOT_DETERMINISTIC);
+        expect(JSON.stringify(trackStore.value)).toBe(before);
+    });
+
     it('detaches a linked instance', async () => {
-        const result = await runThroughEnvelope(
-            { type: 'detachPatternInstance', payload: { clipId: 'instance' } },
-            'd'
-        );
+        const result = await runThroughBatch({ type: 'detachPatternInstance', payload: { clipId: 'instance' } });
 
         expect(outcomeOf(result)).toEqual({ status: 'committed' });
         expect(readClip('instance')?.parentClipId).toBeUndefined();
     });
 
     it.each([
-        ['a clip that does not exist', 'ghost', 'rejected', 'Command batch target does not exist: ghost'],
-        ['a locked clip', 'locked-instance', 'conflicted', 'Clip "locked-instance" is locked'],
-        ['a clip on a frozen track', 'frozen-instance', 'conflicted', 'Track "frozen-midi" is frozen'],
-    ])('refuses to detach %s and writes nothing', async (_name, clipId, status, reason) => {
-        const result = await runThroughEnvelope({ type: 'detachPatternInstance', payload: { clipId } }, `d-${clipId}`);
+        ['a clip that does not exist', 'ghost', 'Clip "ghost" does not exist'],
+        ['a locked clip', 'locked-instance', 'Clip "locked-instance" is locked'],
+        ['a clip on a frozen track', 'frozen-instance', 'Track "frozen-midi" is frozen'],
+    ])('refuses to detach %s and writes nothing', async (_name, clipId, reason) => {
+        const result = await runThroughBatch({ type: 'detachPatternInstance', payload: { clipId } });
 
-        expect(outcomeOf(result)).toEqual({ status, reason: expect.stringContaining(reason) });
+        expect(outcomeOf(result)).toEqual({ status: 'conflicted', reason: expect.stringContaining(reason) });
         expect(readClip('locked-instance')?.parentClipId).toBe('pattern');
         expect(readClip('frozen-instance')?.parentClipId).toBe('pattern');
         expect(readClip('instance')?.parentClipId).toBe('pattern');
     });
 
     it.each([
-        [
-            'a source clip that does not exist',
-            { sourceClipId: 'ghost' },
-            'rejected',
-            'Command batch target does not exist: ghost',
-        ],
+        ['a source clip that does not exist', { sourceClipId: 'ghost' }, 'Clip "ghost" does not exist'],
         [
             'an audio source clip',
             { sourceClipId: 'sample' },
-            'conflicted',
             'Clip "sample" is not a MIDI clip, so it has no pattern to instance',
         ],
         [
             'an audio destination track',
             { targetTrackId: 'audio-1' },
-            'conflicted',
             'Track "audio-1" is not a MIDI track, so it cannot host a pattern instance',
         ],
-        ['a frozen destination track', { targetTrackId: 'frozen-midi' }, 'conflicted', 'Track "frozen-midi" is frozen'],
-        [
-            'a destination track that does not exist',
-            { targetTrackId: 'ghost' },
-            'rejected',
-            'Command batch target does not exist: ghost',
-        ],
-    ])('refuses to instance %s and writes nothing', async (_name, overrides, status, reason) => {
+        ['a frozen destination track', { targetTrackId: 'frozen-midi' }, 'Track "frozen-midi" is frozen'],
+        ['a destination track that does not exist', { targetTrackId: 'ghost' }, 'Track "ghost" does not exist'],
+        ['a negative start beat', { startBeat: -4 }, 'The start beat must be a finite, non-negative beat'],
+    ])('refuses to instance %s and writes nothing', async (_name, overrides, reason) => {
         const before = clipCount();
-        const result = await runThroughEnvelope(
-            {
-                type: 'createPatternInstance',
-                payload: { sourceClipId: 'pattern', targetTrackId: 'midi-1', startBeat: 8, ...overrides },
-            },
-            `c-${reason.length}`
-        );
+        const result = await runThroughBatch({
+            type: 'createPatternInstance',
+            payload: { sourceClipId: 'pattern', targetTrackId: 'midi-1', startBeat: 8, ...overrides },
+        });
 
-        expect(outcomeOf(result)).toEqual({ status, reason: expect.stringContaining(reason) });
-        expect(clipCount()).toBe(before);
-    });
-
-    it('refuses a negative start beat before it compiles, writing nothing', async () => {
-        const before = clipCount();
-
-        await expect(
-            runThroughEnvelope(
-                {
-                    type: 'createPatternInstance',
-                    payload: { sourceClipId: 'pattern', targetTrackId: 'midi-1', startBeat: -4 },
-                },
-                'c-negative'
-            )
-        ).rejects.toThrow('Command batch scope is malformed');
+        expect(outcomeOf(result)).toEqual({ status: 'conflicted', reason: expect.stringContaining(reason) });
         expect(clipCount()).toBe(before);
     });
 
     it('instances a MIDI clip onto a MIDI track under a minted id', async () => {
         const before = clipCount();
-        const result = await runThroughEnvelope(
-            {
-                type: 'createPatternInstance',
-                payload: { sourceClipId: 'pattern', targetTrackId: 'midi-1', startBeat: 8 },
-            },
-            'c-ok'
-        );
+        const result = await runThroughBatch({
+            type: 'createPatternInstance',
+            payload: { sourceClipId: 'pattern', targetTrackId: 'midi-1', startBeat: 8 },
+        });
 
         expect(outcomeOf(result)).toEqual({ status: 'committed' });
         expect(clipCount()).toBe(before + 1);
