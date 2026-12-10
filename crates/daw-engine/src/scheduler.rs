@@ -644,9 +644,10 @@ pub enum GraphCommand {
     ///
     /// A channel message sent this way is the player's own controller, bend or
     /// pressure. A pedal it presses is the player's foot: noted apart from the
-    /// stored pedals, once the device has queued it, so no stop, locate or
-    /// wrap lifts it; the player's lift, Reset All Controllers and All Notes
-    /// Off end the claim ([`StoredPedals::track_live`]).
+    /// stored pedals, once the instrument has been handed it, so no stop,
+    /// locate or wrap lifts it; the player's lift, Reset All Controllers and
+    /// All Notes Off end the claim ([`StoredPedals::queue_live`]). A press a
+    /// bypass discarded or a full buffer shed claims nothing.
     SendMidiNote(usize, MidiNoteEvent),
     /// Address a Grand Boule preview to the exact registered effect ID.
     /// Preview events land in graph command order at the head of the body's
@@ -6046,6 +6047,14 @@ impl ActiveEffect {
         self.bypassed || self.runs_nowhere()
     }
 
+    /// Discard the queued MIDI unread, and with it the live pedal moves the
+    /// queue carried: the instrument never received them.
+    #[inline]
+    fn discard_pending_midi(&mut self) {
+        self.pending_midi.clear();
+        self.stored_pedals.forget_queued_live();
+    }
+
     /// Where a span's first frame sits in the block this device is handed,
     /// which every event stamp for the span is measured from.
     #[inline]
@@ -7317,7 +7326,7 @@ impl AudioScheduler {
                     if let Some(slot) = self.effect_index.lookup(id) {
                         if let Some(effect) = self.effects.get_mut(slot) {
                             if effect.enqueue_midi(event, &mut self.midi_rt_diagnostics) {
-                                effect.stored_pedals.track_live(&event);
+                                effect.stored_pedals.queue_live(&event);
                             }
                             self.pending_midi_work.insert(slot);
                         }
@@ -9065,7 +9074,7 @@ impl AudioScheduler {
                 // Unless the discard pass below is going to hand it this very
                 // block, in which case its queue is that pass's to drain.
                 if !effect.runs_discarded() {
-                    effect.pending_midi.clear();
+                    effect.discard_pending_midi();
                 }
                 continue;
             }
@@ -9152,7 +9161,7 @@ impl AudioScheduler {
             }
             let effect = &mut self.effects[slot];
             if effect.runs_nowhere() {
-                effect.pending_midi.clear();
+                effect.discard_pending_midi();
                 self.pending_midi_work.remove(slot);
             } else {
                 pending_index += 1;
@@ -9317,6 +9326,9 @@ fn process_device(
             midi_rt_diagnostics,
         );
     }
+    effect
+        .stored_pedals
+        .confirm_queued_live(effect.pending_midi.as_slice());
 
     match &mut effect.instance {
         PluginCore::TransientShaper(body) => {
@@ -9467,7 +9479,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
             // queue is read there rather than dropped here.
             run_dry_delay(effect, left, right, frames);
             if !effect.runs_discarded() {
-                effect.pending_midi.clear();
+                effect.discard_pending_midi();
             }
             return;
         }
@@ -9525,7 +9537,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
             // body the callback's discard pass runs, whose queue that pass
             // reads on the block it is handed.
             if !effect.runs_discarded() {
-                effect.pending_midi.clear();
+                effect.discard_pending_midi();
             }
         } else {
             process_device(
@@ -11801,8 +11813,9 @@ mod tests {
         /// A live channel message is queued at the block head and the pedal it
         /// presses is noted as the player's, all on the callback: the buffer
         /// and the pedal bits are inline, so neither the drain arm nor the
-        /// block that delivers them may take the heap. The count says the
-        /// guarded pass really carried both messages to the body.
+        /// block that delivers them may take the heap. The counts say the
+        /// guarded pass really carried both messages to the body and noted the
+        /// pedal: the guarded stop that follows lifts nothing under it.
         #[test]
         fn a_live_channel_message_reaches_a_chained_body_without_allocating() {
             let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
@@ -11838,11 +11851,29 @@ mod tests {
                     ..TransportState::default()
                 }))
                 .unwrap();
+            // A stored sustain press for the stop below to owe a lift.
+            command_tx
+                .push(GraphCommand::ScheduleMidiNotes {
+                    plugin_id: 7,
+                    notes: vec![TimedMidiNote {
+                        at_frame: 2,
+                        event: MidiNoteEvent::channel_message(
+                            0,
+                            MidiChannelMessage::ControlChange {
+                                controller: 64,
+                                value: 127,
+                            },
+                        ),
+                    }]
+                    .into(),
+                })
+                .unwrap();
             scheduler.update_graph();
             let mut left = [0.0; 8];
             let mut right = [0.0; 8];
             scheduler.process_block(&mut left, &mut right, 8);
             let delivered_before = midi_events.load(Ordering::Relaxed);
+            assert_eq!(delivered_before, 1, "the stored press reached the body");
 
             command_tx
                 .push(GraphCommand::SendMidiNote(
@@ -11874,6 +11905,24 @@ mod tests {
                 midi_events.load(Ordering::Relaxed) - delivered_before,
                 2,
                 "the guarded pass handed the body both messages"
+            );
+
+            // The pedal the guarded pass delivered is the player's, so a stop
+            // spares the stored press under it: the guarded stop block hands
+            // the body nothing.
+            let delivered_before_stop = midi_events.load(Ordering::Relaxed);
+            command_tx
+                .push(GraphCommand::SetTransport(TransportState::default()))
+                .unwrap();
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 8);
+            });
+
+            assert_eq!(
+                midi_events.load(Ordering::Relaxed),
+                delivered_before_stop,
+                "no lift reaches a pedal the player holds"
             );
         }
 

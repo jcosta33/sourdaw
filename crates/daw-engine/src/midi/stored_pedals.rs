@@ -52,6 +52,13 @@ pub struct StoredPedals {
     /// the device was handed and never from stored ones. A lift an edge owes
     /// is not paid for a pedal the player holds: the foot is theirs.
     live: [u16; 3],
+    /// Pedals a live message still waiting in the device's queue moves, and
+    /// which way (`queued_live_down`). The claim follows only once the queue
+    /// reaches the instrument: a bypass can discard it and a full buffer can
+    /// shed a press, and a mark for a press the instrument never received
+    /// would spare the next stored press its lift.
+    queued_live: [u16; 3],
+    queued_live_down: [u16; 3],
 }
 
 impl StoredPedals {
@@ -72,40 +79,77 @@ impl StoredPedals {
         }
     }
 
-    /// Record what one live channel message does to the pedals the player
-    /// holds, with the same engaged reading a stored event gets. A stored
-    /// press on a channel the player also holds is not lifted by an edge.
+    /// Note one live channel message queued for the device, with the same
+    /// engaged reading a stored event gets. It moves the pedals the player
+    /// holds only once [`Self::confirm_queued_live`] finds it delivered; a
+    /// stored press on a channel the player holds is not lifted by an edge.
     ///
     /// Reset All Controllers lifts the channel's pedals on the instrument, and
     /// All Notes Off does not (MIDI 1.0: it releases notes, and a note the
     /// sustain holds goes on sounding). Both end the player's claim on the
     /// channel's pedals for the transport's edges, so a stored press after
     /// either is lifted at the next edge.
-    pub fn track_live(&mut self, event: &MidiNoteEvent) {
+    pub fn queue_live(&mut self, event: &MidiNoteEvent) {
         if let MidiChannelMessage::ControlChange { controller, .. } = event.message {
             if controller == CC_RESET_ALL_CONTROLLERS || controller == CC_ALL_NOTES_OFF {
-                self.clear_live_channel(event.channel);
+                self.queue_live_channel_release(event.channel);
                 return;
             }
         }
         let Some((pedal, bit, engaged)) = pedal_reading(event) else {
             return;
         };
+        self.queued_live[pedal] |= bit;
         if engaged {
-            self.live[pedal] |= bit;
+            self.queued_live_down[pedal] |= bit;
         } else {
-            self.live[pedal] &= !bit;
+            self.queued_live_down[pedal] &= !bit;
         }
     }
 
-    fn clear_live_channel(&mut self, channel: i16) {
+    fn queue_live_channel_release(&mut self, channel: i16) {
         if !(0..MIDI_CHANNELS).contains(&channel) {
             return;
         }
         let bit = 1u16 << channel;
-        for live in &mut self.live {
-            *live &= !bit;
+        for queued in &mut self.queued_live {
+            *queued |= bit;
         }
+        for down in &mut self.queued_live_down {
+            *down &= !bit;
+        }
+    }
+
+    /// Settle the queued live messages against the events the instrument was
+    /// handed. A queued lift ends the claim: no full buffer sheds a lift or a
+    /// channel mode message. A queued press claims the pedal only if a press
+    /// of it on that channel is among `delivered`; a press the buffer shed
+    /// leaves the claim as it was.
+    pub fn confirm_queued_live(&mut self, delivered: &[MidiNoteEvent]) {
+        if self.queued_live == [0; 3] {
+            return;
+        }
+        let mut delivered_down = [0u16; 3];
+        for event in delivered {
+            if let Some((pedal, bit, true)) = pedal_reading(event) {
+                delivered_down[pedal] |= bit;
+            }
+        }
+        for (pedal, live) in self.live.iter_mut().enumerate() {
+            let queued = self.queued_live[pedal];
+            let down = self.queued_live_down[pedal];
+            *live &= !(queued & !down);
+            *live |= queued & down & delivered_down[pedal];
+        }
+        self.forget_queued_live();
+    }
+
+    /// Forget the queued live messages, discarded unread with the queue that
+    /// held them: the instrument never received them, so the claim stands as
+    /// it was.
+    pub fn forget_queued_live(&mut self) {
+        self.queued_live = [0; 3];
+        self.queued_live_down = [0; 3];
     }
 
     /// Owe a lift for every pedal stored playback holds down now.
@@ -132,6 +176,12 @@ impl StoredPedals {
                 }
                 if self.engaged[pedal] & bit == 0 {
                     self.owed[pedal] &= !bit;
+                    continue;
+                }
+                if self.queued_live[pedal] & bit != 0 {
+                    // The player moved it in a message still queued: decided
+                    // by the first payment after that queue is delivered or
+                    // discarded.
                     continue;
                 }
                 if self.live[pedal] & bit != 0 {
@@ -270,5 +320,65 @@ mod tests {
         assert!(!pedals.pay_owed(|_| false));
         assert!(pedals.owes_lifts());
         assert_eq!(lifts(&mut pedals).len(), 1);
+    }
+
+    fn deliver_live(pedals: &mut StoredPedals, event: MidiNoteEvent) {
+        pedals.queue_live(&event);
+        pedals.confirm_queued_live(&[event]);
+    }
+
+    /// Reset All Controllers ends the player's claim on its own channel and
+    /// no other.
+    #[test]
+    fn a_reset_on_one_channel_ends_the_players_claim_there_and_leaves_channel_0s() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(0, 64, 127));
+        deliver_live(&mut pedals, control(3, 64, 127));
+        deliver_live(&mut pedals, control(3, CC_RESET_ALL_CONTROLLERS, 0));
+        pedals.track(&control(0, 64, 127));
+        pedals.track(&control(3, 64, 127));
+
+        pedals.owe_lifts();
+
+        assert_eq!(
+            lifts(&mut pedals),
+            vec![(
+                3,
+                MidiChannelMessage::ControlChange {
+                    controller: 64,
+                    value: 0
+                }
+            )],
+            "channel 3's stored press is lifted; channel 0's stays under the player's foot"
+        );
+    }
+
+    /// A lift owed while the player's press is still queued waits for that
+    /// queue: delivered, the press is the player's and the lift is settled
+    /// without reaching the instrument; shed, the lift is paid.
+    #[test]
+    fn a_lift_owed_under_a_queued_live_press_waits_for_its_delivery() {
+        for (delivered, expected_lifts) in [(true, 0), (false, 1)] {
+            let mut pedals = StoredPedals::default();
+            pedals.track(&control(0, 64, 127));
+            pedals.queue_live(&control(0, 64, 127));
+            pedals.owe_lifts();
+
+            assert!(
+                lifts(&mut pedals).is_empty(),
+                "nothing is paid while queued"
+            );
+            assert!(pedals.owes_lifts());
+
+            let survivors = if delivered {
+                vec![control(0, 64, 127)]
+            } else {
+                Vec::new()
+            };
+            pedals.confirm_queued_live(&survivors);
+
+            assert_eq!(lifts(&mut pedals).len(), expected_lifts);
+            assert!(!pedals.owes_lifts());
+        }
     }
 }

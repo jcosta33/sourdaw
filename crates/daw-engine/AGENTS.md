@@ -80,15 +80,18 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   with its lift past the loop end, would stay down through a pass where the arrangement has it up.
   The wrap pays on the seam, as its note-offs are paid; a pass that presses the pedal again
   presses it after the lift. A pedal played live is the player's foot and no trigger moves it:
-  the live channel messages a device queued are noted per channel and pedal, and a lift an edge
+  the live channel messages a device is handed are noted per channel and pedal, and a lift an edge
   owes for a stored press on a channel the player holds is settled without reaching the
-  instrument, while the player's own lift still passes through. A live message the device refused
-  never reached the instrument and is no foot of the player's. The foot is the player's only while
-  input reaches the device: the player's lift, and Reset All Controllers (which lifts the channel's
-  pedals on the instrument) or All Notes Off (which leaves a pedal down but ends the player's claim
-  for the transport's edges) on the channel, clear the note, and the renderer sends a lift when a
-  target switch, an input reset or an unplug, or a teardown stops input reaching the device, so a
-  mark is never stranded. No edge moves the player's other controls either: a bend, pressure or
+  instrument, while the player's own lift still passes through. The note follows delivery, not the
+  queue: a live press the device refused, a bypass discarded unread, or a full buffer shed never
+  reached the instrument and is no foot of the player's, while a pedal the instrument already took
+  stays the player's through a bypass. A lift owed while a live move is still queued waits for
+  that queue to be delivered or discarded. The foot is the player's only while input reaches the
+  device: the player's lift, and Reset All Controllers (which lifts the channel's pedals on the
+  instrument) or All Notes Off (which leaves a pedal down but ends the player's claim for the
+  transport's edges) on the channel, clear the note, and the renderer sends a lift when a target
+  switch, a sink move, an input reset or an unplug, or a teardown stops input reaching the device,
+  so a mark is never stranded. No edge moves the player's other controls either: a bend, pressure or
   controller played live stays where the player left it through a stop, a locate and a wrap.
   Built-in bodies voice keys alone and pass every channel message by.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
