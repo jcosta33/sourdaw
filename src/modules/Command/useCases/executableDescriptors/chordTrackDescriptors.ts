@@ -12,6 +12,13 @@ export const chordTrackDescriptors = [
         targetRules: [],
         valueRules: [
             { argument: 'beat', kind: 'number-if-present', requiredInPrompt: true, match: 'exact', connector: 'beat' },
+            {
+                argument: 'duration',
+                kind: 'number-if-present',
+                mayOmitWhenUnmentioned: true,
+                match: 'exact',
+                unit: 'beat-length',
+            },
             { argument: 'root', kind: 'pitch-class', names: PITCH_CLASS_NAMES },
             { argument: 'quality', kind: 'chord-quality', phrases: CHORD_QUALITY_PHRASES },
         ],

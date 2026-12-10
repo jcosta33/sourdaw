@@ -105,6 +105,35 @@ describe('chord names grounded in the request', () => {
         expect(result.actions).toMatchObject([{ type: 'addChordEvent', payload: { beat: 8, root, quality } }]);
     });
 
+    describe('duration', () => {
+        const C_MAJOR = 'add a chord at beat 8, C major';
+        const base = { beat: 8, root: 0, quality: 'major' };
+
+        it.each([
+            ['a stated length', { duration: 2 }, `${C_MAJOR}, 2 beats long`],
+            ['a length stated after "for"', { duration: 2 }, `${C_MAJOR} for 2 beats`],
+            ['a length stated after "lasting"', { duration: 2 }, `${C_MAJOR} lasting 2 beats`],
+            ['an omitted duration when no length is stated', {}, C_MAJOR],
+        ])('grounds %s', (_label, extra, prompt) => {
+            const result = ground('addChordEvent', { ...base, ...extra }, prompt);
+
+            expect(result.rejections.map((rejection) => rejection.reason)).toEqual([]);
+            expect(result.actions).toMatchObject([{ type: 'addChordEvent', payload: { ...base, ...extra } }]);
+        });
+
+        it.each([
+            ['a duration that contradicts the stated length', { duration: 16 }, `${C_MAJOR}, 2 beats long`],
+            ['a duration the request leaves unstated', { duration: 16 }, C_MAJOR],
+            ['the beat figure read as a duration', { duration: 8 }, C_MAJOR],
+            ['an omitted duration when the stated length is not bound', {}, `${C_MAJOR}, 2 beats`],
+        ])('refuses %s', (_label, extra, prompt) => {
+            const result = ground('addChordEvent', { ...base, ...extra }, prompt);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).not.toEqual([]);
+        });
+    });
+
     it('refuses the plain minor when the request states a minor seventh', () => {
         const result = ground(
             'addChordEvent',

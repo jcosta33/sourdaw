@@ -3001,6 +3001,36 @@ function getStatedBarCounts(
     return getSoleNormalizedNumber(actionScope, barCounts, valueRule, automationLane);
 }
 
+/** Whether the request words the beat count as a length: "2 beats long", "for 2 beats", "lasting 2 beats". */
+function isBoundBeatLength(maskedScope: string, number: PromptNumber): boolean {
+    return (
+        /^\s*beats?\s+(?:long|in length)\b/iu.test(maskedScope.slice(number.end)) ||
+        /\b(?:for|lasting|lasts|spanning)\s*$/iu.test(maskedScope.slice(0, number.index))
+    );
+}
+
+/**
+ * The one beat count the request words as a length; a beat count worded any other way is left unbound.
+ * A chord's length is stated after the clause that carries the command, so it is read from the
+ * scope that also names the chord.
+ */
+function getStatedBeatLengths(
+    actionScope: ActionPromptScope,
+    valueRule: Extract<GroundingValueRule, { kind: 'number-if-present' }>,
+    automationLane: AutomationLaneValueRange | undefined
+): number[] | null {
+    const lengthScope = actionScope.chordNameText ?? actionScope.masked;
+    const beatCounts = findBeatDurationNumbers(lengthScope, findPromptNumbers(lengthScope));
+    const [only] = beatCounts;
+    if (only === undefined) {
+        return [];
+    }
+    if (beatCounts.length !== 1 || !isBoundBeatLength(lengthScope, only)) {
+        return null;
+    }
+    return [normalizePromptNumber(only, actionScope, valueRule, automationLane)];
+}
+
 function getExpectedNumbers(
     actionScope: ActionPromptScope,
     valueRule: GroundingValueRule,
@@ -3009,6 +3039,9 @@ function getExpectedNumbers(
 ): number[] | null {
     if (valueRule.kind !== 'number-if-present') {
         return [];
+    }
+    if (valueRule.unit === 'beat-length') {
+        return getStatedBeatLengths(actionScope, valueRule, automationLane);
     }
     const numbers = findPromptNumbers(actionScope.masked).filter((number) => {
         if (valueRule.descriptorUnitSource === undefined) {
