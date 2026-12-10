@@ -1167,6 +1167,8 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
         mpe_enabled.value = false;
         target_track_id.value = 'track-1';
         send_native_live_midi_channel.mockClear();
+        set_track_gain.mockClear();
+        set_track_pan.mockClear();
     });
 
     it('sends the controller as the raw message the keyboard sent, on its channel', () => {
@@ -1244,11 +1246,36 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
             ]);
         });
 
+        it('withholds the LSB of a controller a mapping owns, which drives the same mapped parameter', () => {
+            const fn = mappedHandler(mapping(0, 1));
+
+            fn(0, 1, 64);
+            fn(0, 33, 20);
+
+            expect(sentMessages()).toEqual([]);
+        });
+
         it('still sends a channel mode message where a mapping names the number', () => {
             mappedHandler(mapping(0, 121))(0, 121, 0);
 
             expect(sentMessages()).toEqual([[0, { kind: 'control-change', controller: 121, value: 0 }]]);
         });
+    });
+
+    it('keeps Channel Volume and Pan, their LSBs included, on the track strip they drive and off the instrument', () => {
+        const fn = hosted_handler();
+
+        fn(0, 7, 100);
+        fn(0, 39, 43);
+        fn(0, 10, 32);
+        fn(0, 42, 5);
+        fn(0, 11, 90);
+
+        expect(set_track_gain).toHaveBeenCalled();
+        expect(set_track_pan).toHaveBeenCalled();
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => sent.message)).toEqual([
+            { kind: 'control-change', controller: 11, value: 90 },
+        ]);
     });
 
     it('sends an RPN select and its data entry raw although the decoder consumes them', () => {

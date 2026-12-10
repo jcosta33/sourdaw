@@ -15,6 +15,7 @@ import { registerLiveHoldRelease } from './registerLiveHoldRelease';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveYeastNoteOffReceiver } from './resolveYeastNoteOffReceiver';
 import { setMidiInputTrack } from './setMidiInputTrack';
+import { subscribeToHostedSinkMoves } from './subscribeToHostedSinkMoves';
 import { subscribeToRecordedControllerTake } from './subscribeToRecordedControllerTake';
 import { webMidiSubscriptionState } from './webMidiSubscriptionState';
 
@@ -111,6 +112,7 @@ export function initWebMidi(): ReturnType<typeof initializeWebMidi> {
     subscribeToTrackSelection();
     subscribeToYeastNotesOff();
     subscribeToRecordedControllerTake();
+    subscribeToHostedSinkMoves();
     registerLiveHoldRelease();
     return initializeWebMidi({
         onMidiMessage: (event) => {

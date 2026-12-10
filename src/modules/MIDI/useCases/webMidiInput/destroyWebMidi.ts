@@ -2,17 +2,17 @@ import { audioEngine } from '#/modules/AudioEngine/useCases';
 
 import { destroyWebMidi as teardownWebMidi } from '../../repositories/webMidi/lifecycle/destroyWebMidi';
 
-import { registerLiveHoldRelease } from './registerLiveHoldRelease';
 import { releaseNativeLiveNote } from './releaseNativeLiveNote';
 
 /**
  * Tear the live MIDI input down, with the strip access and the native-note
  * release this module owns injected into the repository teardown. The shell's
  * quit path calls this so release events route while the audio and Yeast
- * runtimes are still alive.
+ * runtimes are still alive. The pedals and wheels held on hosted instruments
+ * are released by the listener `initWebMidi` registered, which the teardown's
+ * input reset notifies.
  */
 export function destroyWebMidi(): void {
-    registerLiveHoldRelease();
     teardownWebMidi({
         getTrackStrip: (trackId) => audioEngine.getTrackStrip(trackId),
         releaseNativeNote: releaseNativeLiveNote,

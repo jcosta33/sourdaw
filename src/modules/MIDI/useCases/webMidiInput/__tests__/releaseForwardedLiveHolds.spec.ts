@@ -7,8 +7,9 @@
  * so nothing is left to release; All Notes Off leaves them where they are.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { trackStore } from '#/modules/Arrangement/stores';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import type { Device, Track } from '#/modules/Arrangement/stores';
@@ -42,6 +43,7 @@ const { setWebMidiEventBus } = await import('../../../repositories/webMidi/webMi
 const { initWebMidi } = await import('../initWebMidi');
 const { disposeWebMidiSubscriptions } = await import('../disposeWebMidiSubscriptions');
 const { registerLiveHoldRelease } = await import('../registerLiveHoldRelease');
+const { subscribeToHostedSinkMoves } = await import('../subscribeToHostedSinkMoves');
 const { setMidiInputTrack } = await import('../setMidiInputTrack');
 const { destroyWebMidi } = await import('../destroyWebMidi');
 const { forwardedLiveHoldState } = await import('../../../repositories/webMidi/forwardedLiveHoldState');
@@ -150,8 +152,6 @@ function sentBy(trigger: () => void) {
     return send_native_live_midi_channel.mock.calls.map(([sent]) => sent);
 }
 
-let disposeLiveHoldRelease: () => void = () => {};
-
 describe('releasing the pedals and wheels the player holds on a hosted instrument (#7685)', () => {
     beforeEach(() => {
         forwardedLiveHoldState.clear();
@@ -159,7 +159,11 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
         setActiveInput(null);
         setTargetTrackId('track-1');
         trackDevices = [hostedDevice('plugin-1', 'i-1')];
-        disposeLiveHoldRelease = registerLiveHoldRelease();
+        registerLiveHoldRelease();
+    });
+
+    afterEach(() => {
+        disposeWebMidiSubscriptions();
     });
 
     it('lifts the pedal on the old device when the target track switches', () => {
@@ -187,12 +191,27 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
         expect(sentBy(destroyWebMidi)).toEqual([lift(64)]);
     });
 
-    it('lifts the pedal and recentres the wheel on teardown through the listener destroyWebMidi registers, with none registered by the spec', () => {
-        disposeLiveHoldRelease();
+    it('lifts the pedal and recentres the wheel on teardown through the listener the production initWebMidi registers, with none registered by the spec', () => {
+        disposeWebMidiSubscriptions();
         pedal(64, 127);
         bend(12000);
+        setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
+        void initWebMidi();
 
         expect(sentBy(destroyWebMidi)).toEqual([lift(64), recentre()]);
+    });
+
+    it('registers the listener once however often the input initializes, and the subscriptions’ disposal removes it', () => {
+        disposeWebMidiSubscriptions();
+        setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
+        void initWebMidi();
+        void initWebMidi();
+        registerLiveHoldRelease();
+
+        disposeWebMidiSubscriptions();
+        pedal(64, 127);
+
+        expect(sentBy(resetInputDeviceControllerState)).toEqual([]);
     });
 
     it('lifts each pedal and channel it holds, once, and not the one the player already lifted', () => {
@@ -234,7 +253,7 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
     });
 
     it('releases through the listener the production initWebMidi registers, with none registered by the spec', () => {
-        disposeLiveHoldRelease();
+        disposeWebMidiSubscriptions();
         pedal(64, 127);
         expect(sentBy(resetInputDeviceControllerState)).toEqual([]);
         pedal(64, 127);
@@ -242,11 +261,49 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
         setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
         void initWebMidi();
 
-        try {
-            expect(sentBy(resetInputDeviceControllerState)).toEqual([lift(64)]);
-        } finally {
-            disposeWebMidiSubscriptions();
-        }
+        expect(sentBy(resetInputDeviceControllerState)).toEqual([lift(64)]);
+    });
+
+    describe('when the track’s hosted sink moves, with no further input', () => {
+        let notifyTracks: () => void = () => {};
+
+        beforeEach(() => {
+            const subscribe = vi.spyOn(trackStore, 'subscribe').mockImplementation((callback) => {
+                notifyTracks = () => callback(deps.getTrackStoreState());
+                return () => {};
+            });
+            subscribeToHostedSinkMoves._factory(deps)();
+            subscribe.mockRestore();
+        });
+
+        it.each([
+            [
+                'an instrument is inserted ahead of it',
+                (): Device[] => [hostedDevice('plugin-0', 'i-0'), hostedDevice('plugin-1', 'i-1')],
+            ],
+            ['the sink is removed', (): Device[] => []],
+            [
+                'a MIDI transform device takes the notes',
+                (): Device[] => [
+                    { id: 'yeast-1', name: 'yeast-1', type: 'yeast', bypassed: false, parameterValues: {} },
+                    hostedDevice('plugin-1', 'i-1'),
+                ],
+            ],
+        ])('lifts the pedal and recentres the wheel on the old sink when %s', (_change, devices) => {
+            pedal(64, 127);
+            bend(12000);
+            trackDevices = devices();
+
+            expect(sentBy(notifyTracks)).toEqual([lift(64), recentre()]);
+            expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([]);
+        });
+
+        it('sends nothing while the sink stays where it is', () => {
+            pedal(64, 127);
+            trackDevices = [hostedDevice('plugin-1', 'i-1'), hostedDevice('plugin-2', 'i-2')];
+
+            expect(sentBy(notifyTracks)).toEqual([]);
+        });
     });
 
     it('lifts the pedals held on the old sink when the track’s hosted sink moves to another device', () => {
@@ -315,6 +372,42 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
         pedal(121, 0, 1);
 
         expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([]);
+    });
+
+    it('lifts the pedal a pad child held on its parent’s hosted sink when that sink moves', () => {
+        const toaster: Device = {
+            id: 'toaster-1',
+            name: 'toaster-1',
+            type: 'toaster',
+            bypassed: false,
+            parameterValues: {},
+        };
+        let parentDevices: Device[] = [toaster, hostedDevice('plugin-1', 'i-1')];
+        const padDeps: LiveChannelForwardDependencies = {
+            ...deps,
+            getTrackStoreState: () => ({
+                tracks: [instrumentTrack(parentDevices), { ...instrumentTrack([]), id: 'pad-1', parentId: 'track-1' }],
+                selectedTrackId: 'pad-1',
+            }),
+        };
+        const padPedal = (controller: number, value: number) =>
+            forwardLiveChannelMessageToHostedSink(padDeps, {
+                channel: 0,
+                message: { kind: 'control-change', controller, value },
+            });
+        setTargetTrackId('pad-1');
+        padPedal(64, 127);
+        parentDevices = [toaster, hostedDevice('plugin-0', 'i-0'), hostedDevice('plugin-1', 'i-1')];
+
+        expect(sentBy(() => padPedal(1, 40))).toEqual([
+            lift(64, 0, 'plugin-1'),
+            {
+                trackId: 'track-1',
+                deviceId: 'plugin-0',
+                channel: 0,
+                message: { kind: 'control-change', controller: 1, value: 40 },
+            },
+        ]);
     });
 
     it('still recentres the wheel after All Notes Off, which leaves it bent on the instrument', () => {

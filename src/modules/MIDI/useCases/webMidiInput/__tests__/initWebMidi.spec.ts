@@ -142,6 +142,12 @@ vi.mock('../getMidiInputTrackOwnerId', () => ({
     getMidiInputTrackOwnerId: getMidiInputTrackOwnerIdMock,
 }));
 
+// The track store subscription that releases holds on a moved hosted sink is
+// releaseForwardedLiveHolds.spec's subject; the track selection subscription is this spec's.
+vi.mock('../subscribeToHostedSinkMoves', () => ({
+    subscribeToHostedSinkMoves: vi.fn(),
+}));
+
 import { pendingYeastRelease } from '../../../repositories/webMidi/pendingYeastRelease';
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import * as subject from '../initWebMidi';
