@@ -1958,11 +1958,18 @@ describe('check-dependency-boundaries', () => {
             const useCasesDirectory = join(moduleDirectory, 'useCases');
             const handlersDirectory = join(moduleDirectory, 'handlers');
             const testHelpersDirectory = join(moduleDirectory, '__tests__');
+            const useCasesTestHelpersDirectory = join(useCasesDirectory, '__tests__');
+            const modelsDirectory = join(moduleDirectory, 'models');
             mkdirSync(portsDirectory, { recursive: true });
             mkdirSync(useCasesDirectory, { recursive: true });
             mkdirSync(handlersDirectory, { recursive: true });
             mkdirSync(testHelpersDirectory, { recursive: true });
+            mkdirSync(useCasesTestHelpersDirectory, { recursive: true });
+            mkdirSync(modelsDirectory, { recursive: true });
 
+            writeFixtureFiles(modelsDirectory, {
+                'ScaleSteps.ts': 'export type ScaleSteps = readonly number[];\n',
+            });
             writeFixtureFiles(portsDirectory, {
                 'scalePort.ts': [
                     'let configuredSteps: readonly number[] = [];',
@@ -1971,6 +1978,8 @@ describe('check-dependency-boundaries', () => {
                     '}',
                     'export const readConfiguredScaleSteps = (): readonly number[] => configuredSteps;',
                 ],
+                // A ports file is a contract folder, so it may not re-export a private model.
+                'scaleStepsModel.ts': "export type { ScaleSteps } from '../models/ScaleSteps';\n",
                 // The ports barrel re-exports its own folder; that is the composition root's surface.
                 'index.ts': "export { configureScaleSteps } from './scalePort';\n",
             });
@@ -2007,6 +2016,10 @@ describe('check-dependency-boundaries', () => {
                 // A test helper may hand a spec the fill, as the ports barrel does for src/app.
                 'scaleFillHelper.ts': "export { configureScaleSteps } from '../ports/scalePort';\n",
             });
+            writeFixtureFiles(useCasesTestHelpersDirectory, {
+                // A helper inside a contract folder is scanned, and the test-helper exemption keeps it clean.
+                'scaleSpecFillHelper.ts': "export { configureScaleSteps } from '../../ports/scalePort';\n",
+            });
 
             const rows = findContractReexportFindings(repositoryRoot);
             expect(
@@ -2016,6 +2029,7 @@ describe('check-dependency-boundaries', () => {
                 )
             ).toEqual([
                 'no-port-reexports-outside-ports: src/modules/Foo/handlers/scaleFillRelay.ts -> src/modules/Foo/ports/scalePort.ts',
+                'no-models-repos-transformers-in-contract-folders: src/modules/Foo/ports/scaleStepsModel.ts -> src/modules/Foo/models/ScaleSteps.ts',
                 'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleAliasedFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
                 'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleBoundFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
                 'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
