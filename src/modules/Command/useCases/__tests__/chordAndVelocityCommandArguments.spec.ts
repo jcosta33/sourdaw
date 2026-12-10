@@ -5,7 +5,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 import { defaultTrackState } from '#/modules/Arrangement/stores';
 import { addClip, createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { chordTrackStore, midiStore } from '#/modules/MIDI/stores';
-import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
@@ -51,7 +51,7 @@ describe('chord-track and velocity commands refuse invalid arguments on the batc
         fillCommandRegisteredPorts();
         setArrangementEventBus({ emit: async () => undefined });
         clearHandlerRegistry();
-        registerHandlerMap(getMidiNoteTransformHandlers());
+        registerHandlerMap({ ...getMidiNoteTransformHandlers(), ...getChordTrackHandlers() });
         createMidiClipFixture();
         chordTrackStore.set(structuredClone(BASE_CHORDS));
     });

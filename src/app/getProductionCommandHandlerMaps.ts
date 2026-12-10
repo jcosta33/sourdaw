@@ -21,7 +21,12 @@ import { getGrandBouleHandlers } from '#/modules/GrandBoule/useCases';
 import { getGrinderHandlers } from '#/modules/Grinder/useCases';
 import { getPitchHandlers } from '#/modules/Knead/useCases';
 import { getLevainHandlers } from '#/modules/Levain/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers, getWebMidiInputHandlers } from '#/modules/MIDI/useCases';
+import {
+    getChordTrackHandlers,
+    getMidiGrooveHandlers,
+    getMidiNoteTransformHandlers,
+    getWebMidiInputHandlers,
+} from '#/modules/MIDI/useCases';
 import { getPluginHostHandlers } from '#/modules/PluginHost/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getVersionControlHandlers } from '#/modules/ProjectVersioning/useCases';
@@ -64,6 +69,7 @@ export function getProductionCommandHandlerMaps(input: { canMutateBranchMetadata
         getPluginHostHandlers(),
         getAiMidiHandlers(),
         getAiOrganizationHandlers(),
+        getChordTrackHandlers(),
         getMidiNoteTransformHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: input.canMutateBranchMetadata }),
         getMidiGrooveHandlers(),
