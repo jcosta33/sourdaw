@@ -31,7 +31,11 @@ import { defaultTransportState, recordingStartStore, transportStore } from '#/mo
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type ClapAuxReturn } from '../../events/routingAppActions';
-import { clapAuxReturnStore, readPersistedClapAuxReturn } from '../../stores/clapAuxReturnStore';
+import {
+    clapAuxReturnStore,
+    readClapAuxReturnRowIds,
+    readPersistedClapAuxReturn,
+} from '../../stores/clapAuxReturnStore';
 import { readClapAuxReturnWitness } from '../../stores/clapAuxReturnWitnessStore';
 import { getClapAuxReturn } from '../clapAuxReturn/getClapAuxReturn';
 import { rememberClapAuxReturnWitness } from '../clapAuxReturn/rememberClapAuxReturnWitness';
@@ -261,32 +265,44 @@ describe('CLAP auxiliary return history', () => {
         expect(clapAuxReturnStore.value).toEqual(both);
     });
 
-    it('undoes and redoes the winning Bus disconnect without authorizing a fresh duplicate', async () => {
-        const competing = { ...second, portId: route.portId };
-        const shared = currentRouteDocument();
-        const first = await selectInPeer(shared, firstActor, route);
-        const other = await selectInPeer(shared, secondActor, competing);
-        hydratePeer(merge(clone(first), other));
-        const original = { routesByBusId: { [route.busId]: route, [competing.busId]: competing } };
-        expect(clapAuxReturnStore.value).toEqual(original);
-        expect(readPersistedClapAuxReturn()).toEqual(route);
+    it.each([
+        ['disconnect', null],
+        ['replacement', { ...route, portId: second.portId }],
+    ] as const)(
+        'undoes and redoes the winning Bus %s without authorizing a fresh duplicate',
+        async (_, replacement) => {
+            const competing = { ...second, portId: route.portId };
+            const shared = currentRouteDocument();
+            const first = await selectInPeer(shared, firstActor, route);
+            const other = await selectInPeer(shared, secondActor, competing);
+            hydratePeer(merge(clone(first), other));
+            const original = { routesByBusId: { [route.busId]: route, [competing.busId]: competing } };
+            const siblingRowIds = readClapAuxReturnRowIds(currentRouteDocument(), competing);
+            expect(siblingRowIds).toHaveLength(1);
+            expect(clapAuxReturnStore.value).toEqual(original);
+            expect(readPersistedClapAuxReturn()).toEqual(route);
 
-        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } });
-        expect(readPersistedClapAuxReturn()).toEqual(competing);
-        const recorded = undoHistoryStore.value?.past.at(-1);
-        if (recorded?.kind !== 'action' || !recorded.inverseAction) {
-            throw new Error('Expected the recorded disconnect inverse');
+            await executeAppAction({ type: 'setClapAuxReturn', payload: { route: replacement, expectedRoute: route } });
+            const changedSelection = replacement ? [replacement, competing] : competing;
+            expect(readPersistedClapAuxReturn()).toEqual(changedSelection);
+            expect(readClapAuxReturnRowIds(currentRouteDocument(), competing)).toEqual(siblingRowIds);
+            const recorded = undoHistoryStore.value?.past.at(-1);
+            if (recorded?.kind !== 'action' || !recorded.inverseAction) {
+                throw new Error('Expected the recorded winning Bus inverse');
+            }
+            await expect(executeAppAction(recorded.inverseAction)).rejects.toThrow();
+
+            await undo();
+            expect(readPersistedClapAuxReturn()).toEqual(route);
+            expect(clapAuxReturnStore.value).toEqual(original);
+            expect(readClapAuxReturnRowIds(currentRouteDocument(), competing)).toEqual(siblingRowIds);
+            expect(readClapAuxReturnWitness(competing)).toBeUndefined();
+
+            await redo();
+            expect(readPersistedClapAuxReturn()).toEqual(changedSelection);
+            expect(readClapAuxReturnRowIds(currentRouteDocument(), competing)).toEqual(siblingRowIds);
         }
-        await expect(executeAppAction(recorded.inverseAction)).rejects.toThrow();
-
-        await undo();
-        expect(readPersistedClapAuxReturn()).toEqual(route);
-        expect(clapAuxReturnStore.value).toEqual(original);
-        expect(readClapAuxReturnWitness(competing)).toBeUndefined();
-        await redo();
-        expect(readPersistedClapAuxReturn()).toEqual(competing);
-        expect(clapAuxReturnStore.value).toEqual({ routesByBusId: { [competing.busId]: competing } });
-    });
+    );
 
     it('replays the winning Bus disconnect in a real grouped Undo and Redo', async () => {
         const competing = { ...second, portId: route.portId };

@@ -30,6 +30,7 @@ type RoutesByBusId = NonNullable<typeof clapAuxReturnStore.value>['routesByBusId
 type PromotionWitness = {
     project: string;
     restoredKey: string;
+    writtenKey: string;
     promoted: ClapAuxReturn;
     rowIds: readonly string[];
     liveWitness: ReturnType<typeof readClapAuxReturnWitness>;
@@ -45,6 +46,10 @@ function omitBus(routes: RoutesByBusId, busId: string): RoutesByBusId {
     return Object.fromEntries(Object.entries(routes).filter(([id]) => id !== busId));
 }
 
+function rawReturnKey(routes: RoutesByBusId, busId: string): string {
+    return clapAuxReturnKey(Object.hasOwn(routes, busId) ? routes[busId] : undefined);
+}
+
 function readRowIds(route: ClapAuxReturn): string[] {
     const doc = getCrdtDoc('root');
     return doc ? readClapAuxReturnRowIds(doc, route) : [];
@@ -52,15 +57,23 @@ function readRowIds(route: ClapAuxReturn): string[] {
 
 function capturePromotion(action: ReturnAction, routes: RoutesByBusId): PromotionWitness | undefined {
     const { route, expectedRoute } = action.payload;
-    if (
-        route ||
-        !expectedRoute ||
-        clapAuxReturnKey(readClapAuxReturn(expectedRoute.busId, routes)) !== clapAuxReturnKey(expectedRoute)
-    ) {
+    if (!expectedRoute || (route && route.busId !== expectedRoute.busId)) {
         return undefined;
     }
-    const promoted = getClapAuxReturns(omitBus(routes, expectedRoute.busId)).find(
-        (candidate) => clapAuxReturnKey(candidate) === clapAuxReturnKey({ ...expectedRoute, busId: candidate.busId })
+    const { busId } = expectedRoute;
+    const restoredKey = rawReturnKey(routes, busId);
+    if (restoredKey !== clapAuxReturnKey(expectedRoute)) {
+        return undefined;
+    }
+    const edited = projectEdit(routes, action).routes;
+    const writtenKey = clapAuxReturnKey(route);
+    if (!edited || clapAuxReturnKey(readClapAuxReturn(busId, edited)) !== writtenKey) {
+        return undefined;
+    }
+    const promoted = getClapAuxReturns(edited).find(
+        (candidate) =>
+            !readClapAuxReturn(candidate.busId, routes) &&
+            clapAuxReturnKey(candidate) === clapAuxReturnKey({ ...expectedRoute, busId: candidate.busId })
     );
     if (!promoted) {
         return undefined;
@@ -71,7 +84,8 @@ function capturePromotion(action: ReturnAction, routes: RoutesByBusId): Promotio
     }
     return {
         project: captureProjectRootIdentity(),
-        restoredKey: clapAuxReturnKey(expectedRoute),
+        restoredKey,
+        writtenKey,
         promoted,
         rowIds,
         liveWitness: readClapAuxReturnWitness(promoted),
@@ -97,10 +111,14 @@ function replayPromotion(
     }
     const witness = promotionByInverse.get(action);
     const { route, expectedRoute } = action.payload;
-    if (!witness || !route || expectedRoute || Object.hasOwn(routes, route.busId)) {
+    if (!witness || !route) {
         return undefined;
     }
-    if (clapAuxReturnKey(route) !== witness.restoredKey) {
+    if (
+        clapAuxReturnKey(route) !== witness.restoredKey ||
+        clapAuxReturnKey(expectedRoute) !== witness.writtenKey ||
+        rawReturnKey(routes, route.busId) !== witness.writtenKey
+    ) {
         return undefined;
     }
     const promotedKey = clapAuxReturnKey(witness.promoted);
