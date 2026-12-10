@@ -30,6 +30,14 @@ function dropRecordedCopyId(action: ActionOf<'duplicateClipAt'>): AppAction {
     return action;
 }
 
+// The recorded reversed buffer id names audio the first reversed clip, its copies and its undo
+// history still point at: replaying it would re-cache different audio under that id. Clearing it
+// lets the command layer mint a fresh buffer id for the replay.
+function dropRecordedReversedBufferId(action: ActionOf<'reverseClip'>): AppAction {
+    delete action.payload.reversedBufferId;
+    return action;
+}
+
 // The recorded plan names the ids the recorded gesture created and the project it read; the
 // handler keeps a carried plan and refuses it once stale. A replay is a new gesture, so clear the
 // plan and let the handler plan it against the project as it now is.
@@ -238,7 +246,7 @@ export const macroReplayPayloadResetByActionType: {
     importMidiFile: keepRecordedPayload,
     normalizeClip: keepRecordedPayload,
     relinkClipAudioSources: keepRecordedPayload,
-    reverseClip: keepRecordedPayload,
+    reverseClip: dropRecordedReversedBufferId,
     restoreReversedClip: keepRecordedPayload,
     glueClips: dropGluePlan,
     restoreClipGlueState: keepRecordedPayload,
