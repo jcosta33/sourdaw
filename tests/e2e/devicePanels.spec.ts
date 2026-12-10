@@ -34,11 +34,10 @@ test.describe('Device Panels & Inspector', () => {
         const grinderBypass = page.getByRole('button', { name: 'Bypass Grinder' });
         await expect(grinderBypass).toBeVisible();
 
-        // Double-click the device card to open its expanded panel. The card opens
-        // on click; a double-click fires the same handler, matching how a user
-        // expands a device from the chain.
-        const grinderCard = page.getByText('Grinder', { exact: true });
-        await grinderCard.dblclick();
+        // Click the device card to open its expanded panel.
+        const inspector = page.getByRole('complementary', { name: 'Inspector panel', exact: true });
+        const grinderCard = inspector.getByText('Grinder', { exact: true });
+        await grinderCard.click();
 
         // The expanded panel mounts inside the floating device editor, which exposes a
         // "Close Grinder" control — a stable hook that the panel is open.

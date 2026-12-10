@@ -2,7 +2,7 @@ import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 // Opens the Grinder panel from the inspector: add an Audio track, insert a
-// Grinder device through the Add-device menu, then double-click the device
+// Grinder device through the Add-device menu, then click the device
 // card to expand its panel (path mirrored from devicePanels.spec.ts).
 async function openGrinderPanel(page: import('@playwright/test').Page): Promise<void> {
     const addAudioButton = page.locator('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record or import' });
@@ -20,8 +20,9 @@ async function openGrinderPanel(page: import('@playwright/test').Page): Promise<
     const grinderBypass = page.getByRole('button', { name: 'Bypass Grinder' });
     await expect(grinderBypass).toBeVisible();
 
-    const grinderCard = page.getByText('Grinder', { exact: true });
-    await grinderCard.dblclick();
+    const inspector = page.getByRole('complementary', { name: 'Inspector panel', exact: true });
+    const grinderCard = inspector.getByText('Grinder', { exact: true });
+    await grinderCard.click();
 
     const closePanel = page.getByRole('button', { name: 'Close Grinder' });
     await expect(closePanel).toBeVisible({ timeout: 10_000 });
@@ -74,6 +75,7 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
     test('named sections preserve an edited tone through navigation and reopen', async ({ page }) => {
         const sections = page.getByRole('group', { name: 'Grinder sections' });
         const gain = page.getByRole('slider', { name: 'Gain', exact: true });
+        await expect(gain).toHaveAttribute('aria-valuenow', '5');
         const original = Number(await gain.getAttribute('aria-valuenow'));
         await gain.focus();
         await gain.press('ArrowRight');
@@ -86,8 +88,13 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
             await sections.getByRole('button', { name, exact: true }).click();
             await expect(gain).toHaveAttribute('aria-valuenow', edited);
         }
-        await page.getByRole('button', { name: 'Close Grinder', exact: true }).click();
-        await page.getByText('Grinder', { exact: true }).dblclick();
+        const closePanel = page.getByRole('button', { name: 'Close Grinder', exact: true });
+        await closePanel.click();
+        await expect(closePanel).not.toBeVisible();
+        await page
+            .getByRole('complementary', { name: 'Inspector panel', exact: true })
+            .getByText('Grinder', { exact: true })
+            .click();
         await expect(gain).toHaveAttribute('aria-valuenow', edited);
     });
 });
