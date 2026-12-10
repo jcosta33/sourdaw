@@ -34,6 +34,7 @@ import {
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
@@ -89,6 +90,7 @@ function hydrateProductionContracts(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),

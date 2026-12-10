@@ -41,6 +41,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
@@ -120,6 +121,7 @@ function hydrateProductionContracts(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -381,7 +383,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
     });
 
     it('persists a real Delete Time entry across fresh projection reset and replays all owners', async () => {
-        expect(isExecutableAppActionType('deleteTime')).toBe(false);
+        expect(isExecutableAppActionType('deleteTime')).toBe(true);
         hydrateProductionContracts();
         arrangeJoinedOwners();
         setWarpState('gone', {
@@ -1027,6 +1029,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -1057,6 +1060,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
