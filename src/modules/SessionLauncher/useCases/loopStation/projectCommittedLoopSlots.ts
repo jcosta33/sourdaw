@@ -6,7 +6,7 @@ import { committedLoopStationStore } from '../../stores/committedLoopStationStor
 import { loopStationRuntimeRoot } from '../../stores/loopStationRuntimeRoot';
 import { loopStationStore } from '../../stores/loopStationStore';
 
-import { createEmptyLoopSlot } from './createEmptyLoopSlot';
+import { clearLoopSlotContent } from './clearLoopSlotContent';
 import { describeCommittedLoopSlot } from './describeCommittedLoopSlot';
 import { stopLoopSlotAudio } from './stopLoopSlotAudio';
 
@@ -45,7 +45,7 @@ export function projectCommittedLoopSlots(options?: StorageHydrateOptions): void
         }
         if (live.audioBufferId) {
             stopLoopSlotAudio(live.id, true);
-            return [createEmptyLoopSlot(live)];
+            return [clearLoopSlotContent(live)];
         }
         return [live];
     });

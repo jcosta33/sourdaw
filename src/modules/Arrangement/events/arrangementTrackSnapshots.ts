@@ -1,6 +1,6 @@
-import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 import { type IncomingModulationMappingSnapshot, type ModulatorSnapshot } from '#/modules/Automation/events';
 import { type MidiCcSnapshot, type MidiNotesSnapshot, type MidiPitchBendSnapshot } from '#/modules/MIDI/events';
+import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 
 import { type DeviceSnapshot } from '../models/DeviceSnapshot';
 

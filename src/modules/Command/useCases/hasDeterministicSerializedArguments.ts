@@ -16,8 +16,6 @@ function neverDeterministic(): boolean {
  * What a serialized envelope's arguments must already carry for an action with no owner-supplied
  * validator, because the application cannot mint them afterwards. `null` accepts any arguments.
  */
-const refusePortableLoopSlotEdit = (): boolean => false;
-
 const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: SerializedArgumentsCheck | null } = {
     importStemSet: anyArguments,
     discardImportedStemSet: anyArguments,
@@ -373,7 +371,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     searchSamples: anyArguments,
     createCompGroup: anyArguments,
     togglePunchRecording: anyArguments,
-    editLoopStationSlot: refusePortableLoopSlotEdit,
+    editLoopStationSlot: neverDeterministic,
     toggleLoopRecord: anyArguments,
     triggerScene: anyArguments,
     nextSetlistItem: anyArguments,

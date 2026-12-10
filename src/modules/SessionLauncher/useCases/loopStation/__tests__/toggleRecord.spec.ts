@@ -808,6 +808,39 @@ describe('Loop Station first-pass Record', () => {
         }
     );
 
+    it('preserves a pad’s controls through Clear and its inverse', async () => {
+        playBase();
+        const current = committedLoopStationStore.value?.slots[0];
+        const pad = readSlot('slot-a');
+        if (!current || !pad || !loopStationStore.value) {
+            throw new Error('Missing committed pad fixture');
+        }
+        const controls = { volume: 0.6, quantize: false, fadeBeats: 0.25 };
+        committedLoopStationStore.set({ slots: [{ ...current, ...controls }] });
+        loopStationStore.set({ ...loopStationStore.value, slots: [{ ...pad, ...controls }] });
+        const clear = {
+            type: 'editLoopStationSlot',
+            payload: { kind: 'clear', slotId: pad.id, expectedBufferId: current.audioBufferId },
+        } as const;
+        const { inverseAction } = handleEditLoopStationSlot.describe(clear);
+        if (inverseAction?.type !== 'editLoopStationSlot') {
+            throw new Error('Clear did not describe its slot inverse');
+        }
+
+        await clearSlot(pad.id);
+        expect(readSlot(pad.id)).toMatchObject({ ...controls, state: 'empty', layers: [], lengthBeats: 0 });
+        expect(committedLoopStationStore.value?.slots).toEqual([]);
+
+        const restoration = await handleEditLoopStationSlot.execute(inverseAction, {
+            actions: [inverseAction],
+            actionIndex: 0,
+            replaysRecordedHistory: true,
+        });
+        expect(restoration?.status).toBe('written');
+        await restoration?.afterCommit?.();
+        expect(readSlot(pad.id)).toMatchObject({ ...controls, state: 'stopped', audioBufferId: current.audioBufferId });
+    });
+
     it('keeps the existing loop playing when overdub feedback is outside its range', () => {
         playBase();
         const startCapture = vi.fn(() => capture().handle);

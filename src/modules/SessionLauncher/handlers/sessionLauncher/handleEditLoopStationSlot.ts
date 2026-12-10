@@ -9,6 +9,7 @@ import { committedLoopStationStore } from '../../stores/committedLoopStationStor
 import { loopStationProjectRevisionStore } from '../../stores/loopStationProjectRevisionStore';
 import { loopStationStore, type LoopSlot } from '../../stores/loopStationStore';
 import { loopStationTakePublications } from '../../stores/loopStationTakePublications';
+import { clearLoopSlotContent } from '../../useCases/loopStation/clearLoopSlotContent';
 import { createEmptyLoopSlot } from '../../useCases/loopStation/createEmptyLoopSlot';
 import { projectCommittedLoopSlots } from '../../useCases/loopStation/projectCommittedLoopSlots';
 import { replaceCommittedLoopSlot } from '../../useCases/loopStation/replaceCommittedLoopSlot';
@@ -214,7 +215,7 @@ export const handleEditLoopStationSlot = createHandler<'editLoopStationSlot'>({
         }
         return stageSlotEdit(slotId, undefined, () => {
             if (readPad(slotId) && hasActiveTrack(pad.trackId)) {
-                padEffect(slotId, payload.kind === 'clear' ? createEmptyLoopSlot(pad) : undefined);
+                padEffect(slotId, payload.kind === 'clear' ? clearLoopSlotContent(pad) : undefined);
             }
         });
     },

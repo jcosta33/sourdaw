@@ -16,7 +16,7 @@ import { levainStore } from '#/modules/Levain/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences, updatePreferences } from '#/modules/Preferences/useCases';
 import { proofStore } from '#/modules/Proof/stores';
-import { loopStationStore } from '#/modules/SessionLauncher/stores';
+import { committedLoopStationStore, loopStationStore } from '#/modules/SessionLauncher/stores';
 import { defaultToasterState, toasterStore } from '#/modules/Toaster/stores';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
@@ -391,6 +391,25 @@ const MIDI_LEARN_SNAPSHOT = {
     learningTarget: null,
 };
 
+const LOOP_STATION_SNAPSHOT: NonNullable<HydratableProjectData['loopStation']> = {
+    slots: [
+        {
+            id: 'saved-pad',
+            trackId: 'saved-audio-track',
+            row: 1,
+            column: 1,
+            lengthBeats: 4,
+            audioBufferId: 'saved-layer',
+            layers: [
+                { id: 'saved-layer', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 },
+            ],
+            volume: 0.75,
+            quantize: false,
+            fadeBeats: 0.25,
+        },
+    ],
+};
+
 function createProjectData(): HydratableProjectData {
     return {
         version: 1,
@@ -402,7 +421,8 @@ function createProjectData(): HydratableProjectData {
             scaleName: 'Major',
             tuning: { name: 'Equal temperament', frequencies: [] },
         },
-        arrangement: { tracks: [] },
+        arrangement: { tracks: [{ id: 'saved-audio-track', kind: 'audio', name: 'Saved track', clips: [] }] },
+        loopStation: LOOP_STATION_SNAPSHOT,
         transport: { ...defaultTransportState, tempo: 128 },
         adjustmentLayers: { layers: [] },
         chordTrack: { enabled: true, events: [] },
@@ -434,10 +454,15 @@ function createProjectData(): HydratableProjectData {
 }
 
 /**
- * What the pre-registry `hydrateModuleStoresFromProjectData` did with each
- * field of a loaded file, keyed by the module that owns it.
+ * Expected hydration for each loaded field, keyed by the module that owns it.
  */
 const HYDRATE_EXPECTATIONS: Record<string, (data: HydratableProjectData) => void> = {
+    SessionLauncher: () => {
+        expect(committedLoopStationStore.value).toEqual(LOOP_STATION_SNAPSHOT);
+        expect(loopStationStore.value?.slots).toEqual(
+            LOOP_STATION_SNAPSHOT.slots.map((slot) => ({ ...slot, state: 'stopped', loopCount: 0 }))
+        );
+    },
     Transport: (data) => expect(owners.restoreTransportSnapshot).toHaveBeenCalledExactlyOnceWith(data.transport),
     Arrangement: (data) => {
         expect(owners.restoreAdjustmentLayerSnapshot).toHaveBeenCalledExactlyOnceWith(data.adjustmentLayers);
@@ -482,7 +507,7 @@ describe('project lifecycle preservation', () => {
         expect(registeredModules('resetForProject')).toEqual(new Set(Object.keys(RESET_EXPECTATIONS)));
     });
 
-    it('registers a hydrate for exactly the modules a project load hydrated before the registry', () => {
+    it('registers exactly the expected project hydration owners', () => {
         expect(registeredModules('hydrateFromProjectData')).toEqual(new Set(Object.keys(HYDRATE_EXPECTATIONS)));
     });
 
@@ -514,7 +539,7 @@ describe('project lifecycle preservation', () => {
         });
     });
 
-    it('hands every loaded field to the module that hydrated it before the registry', () => {
+    it('hands every loaded field to its owning module', () => {
         const data = createProjectData();
         midiLearnStore.set({ mappingsSchemaVersion: 1, mappings: [], isLearning: false, learningTarget: null });
 

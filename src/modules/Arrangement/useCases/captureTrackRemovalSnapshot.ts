@@ -12,6 +12,7 @@ import { takeLaneStore } from '../stores/takeLaneStore';
 
 import { compRegionInterval } from './comping/compRegionInterval';
 import { getTrackStoreState } from './getTrackStoreState';
+import { trackLoopOwnership } from './trackLoopOwnership';
 
 // Local structural shapes (AGENTS.md model isolation). These match the minimum
 // guarantees of MIDI's store entries — used purely to produce inverse-action snapshots.
@@ -39,8 +40,6 @@ function captureTakeLaneSnapshots(
     }
     return structuredClone(projected.lanes.filter((lane) => lane.trackId === trackId));
 }
-
-import { trackLoopOwnership } from './trackLoopOwnership';
 
 /**
  * Snapshot everything `removeTrack` deletes for one track, so the inverse action

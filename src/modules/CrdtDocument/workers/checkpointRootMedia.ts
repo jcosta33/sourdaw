@@ -1,6 +1,7 @@
 import { type Doc, free, load } from '@automerge/automerge';
 
 import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
+
 type UnknownRecord = Record<string, unknown>;
 
 function isRecord(value: unknown): value is UnknownRecord {
