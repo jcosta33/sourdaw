@@ -797,18 +797,10 @@ const DISRUPTIONS: ReadonlyArray<readonly [string, Disruption]> = [
         },
     ],
     [
-        'stop',
+        'stop, pause or locate while playing',
         {
-            apply: () => {
-                resetMidiState();
-                engine.block();
-            },
-            settle: nothingToSettle,
-        },
-    ],
-    [
-        'locate',
-        {
+            // `resetMidiState` is all that a stop, a pause or a seek while
+            // playing (`executePlayheadSeek`) does to the input.
             apply: () => {
                 resetMidiState();
                 engine.block();
@@ -928,6 +920,37 @@ describe('no disruption strands the pedal or the wheel the player holds on a hos
 
     it('runs each disruption alone and with the next in the table', () => {
         expect(disruptionSequences()).toHaveLength(DISRUPTIONS.length * 2 - 1);
+    });
+
+    it('a stop, pause or locate sends the instrument nothing while the foot is down and the wheel bent, and the player’s own lift and recentre still arrive', async () => {
+        await holdSustainAndBend();
+        send_native_live_midi_channel.mockClear();
+
+        resetMidiState();
+        engine.block();
+
+        expect(send_native_live_midi_channel, 'no lift and no recentre the player did not send').not.toHaveBeenCalled();
+        expect(heldOnAChain()).toEqual(['plugin-1 pedal 0:64 down', 'plugin-1 channel 0 wheel at 12000']);
+
+        await play(LIFT_SUSTAIN);
+        await play(BEND_CENTRE);
+        engine.block();
+
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => sent)).toEqual([
+            {
+                trackId: 'track-1',
+                deviceId: 'plugin-1',
+                channel: 0,
+                message: { kind: 'control-change', controller: 64, value: 0 },
+            },
+            {
+                trackId: 'track-1',
+                deviceId: 'plugin-1',
+                channel: 0,
+                message: { kind: 'pitch-bend', value: PITCH_BEND_CENTER },
+            },
+        ]);
+        expect(heldOnAChain()).toEqual([]);
     });
 
     it('a stop or a locate with a note-on pending does not swallow the lift and recentre queued behind it', async () => {
