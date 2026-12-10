@@ -15,7 +15,8 @@ const typeConfig: CruiserConfig = require('../../.dependency-cruiser.types.cjs')
 const RULE_NAME = 'production-code-no-composition-root';
 
 // The fixture resolves `#/*` the way the repository's tsconfig does, so the
-// issue's edge is cruised in the alias form production code writes.
+// issue's edge is cruised in the alias form production code writes. The same
+// store's import of src/utils is a legal edge the rule must leave alone.
 const FIXTURE_FILES: Record<string, string> = {
     'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '#/*': ['./src/*'] } } }),
     'src/app/registerLiveMidiInputPorts.ts': 'export function registerLiveMidiInputPorts(): void {}\n',
@@ -24,7 +25,7 @@ const FIXTURE_FILES: Record<string, string> = {
     'src/app/bootstrap.ts':
         "import { captureGestureBeat } from '../modules/Transport/stores/captureGestureBeat';\nvoid captureGestureBeat;\n",
     'src/modules/Transport/stores/captureGestureBeat.ts':
-        "import { registerLiveMidiInputPorts } from '#/app/registerLiveMidiInputPorts';\nexport const captureGestureBeat = registerLiveMidiInputPorts;\n",
+        "import { registerLiveMidiInputPorts } from '#/app/registerLiveMidiInputPorts';\nimport { clock } from '#/utils/clock';\nexport const captureGestureBeat = [registerLiveMidiInputPorts, clock];\n",
     'src/components/SharedControl.ts':
         "import { registerLiveMidiInputPorts } from '../app/registerLiveMidiInputPorts';\nexport const control = registerLiveMidiInputPorts;\n",
     'src/infra/store.ts':
