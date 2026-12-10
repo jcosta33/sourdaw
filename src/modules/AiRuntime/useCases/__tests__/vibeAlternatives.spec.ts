@@ -566,6 +566,28 @@ describe('a single selection whose characters oppose', () => {
         expect(result.mixIntent?.requestedDescriptors).toEqual([]);
     });
 
+    it('omits a derived reading no authored recipe plans and offers the reading that plans', async () => {
+        const schedule = await import('../vibeRun/prepareVibeRunSchedule');
+        const prepare = schedule.prepareVibeRunSchedule;
+        vi.spyOn(schedule, 'prepareVibeRunSchedule').mockImplementation((input) => {
+            if (
+                input.mixIntent.requestedDescriptors.length === 1 &&
+                input.mixIntent.requestedDescriptors[0] === 'warm'
+            ) {
+                return { status: 'none' };
+            }
+            return prepare(input);
+        });
+
+        const result = compileOpposing(OPPOSING_CHARACTERS, OPPOSING_PROMPT, createLiveRun());
+
+        expect(result.receipt.status).toBe('success');
+        expect(
+            result.mixAlternatives?.map(({ name, requestedDescriptors }) => ({ name, requestedDescriptors }))
+        ).toEqual([{ name: 'tight', requestedDescriptors: ['tight'] }]);
+        expect(result.mixIntent?.requestedDescriptors).toEqual([]);
+    });
+
     it('refuses the run, naming the pair, when no reading fits the run', () => {
         const runId = createLiveRun({ maxRenderJobs: 1 });
         const result = compileOpposing(OPPOSING_CHARACTERS, OPPOSING_PROMPT, runId);
