@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { type Clip, createTrack, type Track } from '../../../models/Track';
+import { planStartTrim } from '../planStartTrim';
 import { projectClipFields } from '../projectClipFields';
 import { slippedMidiOffset } from '../slippedMidiOffset';
 import { trimmedLoopOriginBeat } from '../trimmedLoopOriginBeat';
@@ -283,6 +284,36 @@ describe('projectClipFields', () => {
 
         expect(projected.clips.map((clip) => clip.loopOriginBeat)).toEqual([0.75, 0, 0.25, undefined]);
         expect(projected.clips.map((clip) => Object.hasOwn(clip, 'loopOriginBeat'))).toEqual([true, true, true, false]);
+    });
+
+    it('projects the same null-aware offset restoration as the trim plan', () => {
+        const midi = ClipDummy.create({
+            id: 'm',
+            type: 'midi',
+            startBeat: 2,
+            endBeat: 8,
+            audioOffsetBeats: 2,
+            midiOffsetBeats: 2,
+        });
+        const projected = trackWith(midi);
+        const action = {
+            type: 'trimClipStart' as const,
+            payload: {
+                clipId: 'm',
+                newStartBeat: 0,
+                audioOffsetBeats: null,
+                midiOffsetBeats: null,
+            },
+        };
+        const plan = planStartTrim(structuredClone(midi), 0, undefined, null, null);
+
+        projectClipFields(action, projected);
+
+        expect(plan).not.toBeNull();
+        expect(plan).not.toBe('refused');
+        expect(projected.clips[0]).toEqual(plan !== null && plan !== 'refused' ? plan.clip : undefined);
+        expect(Object.hasOwn(projected.clips[0]!, 'audioOffsetBeats')).toBe(false);
+        expect(Object.hasOwn(projected.clips[0]!, 'midiOffsetBeats')).toBe(false);
     });
 
     it('leaves a MIDI clip alone when its start trim is refused or plans nothing', () => {

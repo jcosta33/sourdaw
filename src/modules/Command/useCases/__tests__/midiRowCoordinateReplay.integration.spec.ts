@@ -342,6 +342,39 @@ describe('exact row captures through real Command history and persistence (#5695
         }
     );
 
+    it('restores a keyless MIDI clip through null-aware row replay after reload', async () => {
+        seed();
+        mutateCrdtDoc<{ tracks: TrackStoreState }>({
+            id: 'root',
+            changeFn: (document) => {
+                const clip = document.tracks.tracks[0]!.clips[0]!;
+                delete clip.audioOffsetBeats;
+                delete clip.midiOffsetBeats;
+            },
+        });
+        projectCrdtToStores({ resetProjections: true });
+        const readCoordinates = () => {
+            const rows = readRows();
+            const projectedClip = readClip();
+            const rawClip = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks[0]?.clips.find(
+                (candidate) => candidate.id === CLIP_ID
+            );
+            expect(rawClip).toEqual(projectedClip);
+            return { clip: structuredClone(projectedClip), rows };
+        };
+        const original = readCoordinates();
+
+        await executeAppAction(trim());
+        const trimmed = readCoordinates();
+        await saveAndReload();
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(readCoordinates()).toEqual(original);
+        await saveAndReload();
+        await redo();
+        expect(readCoordinates()).toEqual(trimmed);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
     it.each(['slip', 'trim'] as const)(
         'keeps peer additions, deletions, moves and properties before both directions of %s',
         async (kind) => {

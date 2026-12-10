@@ -17,6 +17,7 @@ export function startTrimShiftsStoredRows(action: Extract<AppAction, { type: 'tr
         clip,
         action.payload.newStartBeat,
         action.payload.loopOriginBeat,
+        action.payload.audioOffsetBeats,
         action.payload.midiOffsetBeats
     );
     if (plan === null || plan === 'refused') {

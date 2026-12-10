@@ -27,6 +27,9 @@ function withoutExpectedState(payload: object): Record<string, unknown> {
 function isFiniteBeat(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
 }
+function isCapturedOffset(value: unknown): value is number | null {
+    return value === null || isFiniteBeat(value);
+}
 function reverseCapture(capture: Capture): Capture {
     return {
         beatDelta: -capture.beatDelta,
@@ -61,19 +64,24 @@ function isTrimPairCoherent(pair: Pair, inverseCapture: Capture): boolean {
     if (action.type === 'trimClipStart' && inverse.type === 'trimClipStart') {
         const startDelta = Math.max(0, action.payload.newStartBeat) - inverse.payload.newStartBeat;
         const previousOffset = inverse.payload.midiOffsetBeats;
+        const previousOffsetValue = previousOffset ?? 0;
         return (
             isFiniteBeat(action.payload.newStartBeat) &&
             isFiniteBeat(inverse.payload.newStartBeat) &&
             inverse.payload.newStartBeat >= 0 &&
             Object.hasOwn(inverse.payload, 'loopOriginBeat') &&
             (inverse.payload.loopOriginBeat === null || isFiniteBeat(inverse.payload.loopOriginBeat)) &&
-            isFiniteBeat(previousOffset) &&
+            (!Object.hasOwn(inverse.payload, 'audioOffsetBeats') ||
+                isCapturedOffset(inverse.payload.audioOffsetBeats)) &&
+            isCapturedOffset(previousOffset) &&
             isFiniteBeat(startDelta) &&
             (!hasCapture(action) ||
-                (isFiniteBeat(action.payload.midiOffsetBeats) &&
+                ((!Object.hasOwn(action.payload, 'audioOffsetBeats') ||
+                    isCapturedOffset(action.payload.audioOffsetBeats)) &&
+                    isCapturedOffset(action.payload.midiOffsetBeats) &&
                     Object.hasOwn(action.payload, 'loopOriginBeat') &&
                     (action.payload.loopOriginBeat === null || isFiniteBeat(action.payload.loopOriginBeat)))) &&
-            isFiniteBeat(previousOffset + startDelta + inverseCapture.beatDelta)
+            isFiniteBeat(previousOffsetValue + startDelta + inverseCapture.beatDelta)
         );
     }
     return false;

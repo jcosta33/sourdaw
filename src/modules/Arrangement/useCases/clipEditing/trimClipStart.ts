@@ -62,16 +62,16 @@ function trimAudioSource(context: Clip, newStartBeat: number, restoreAnchorBeat:
  * records a clip that carried none and removes any key the action minted (an
  * extension-undo replaying a rightward trim must stay anchorless, not mint at
  * the extension start). Absent — a fresh trim, or a legacy entry — keeps the
- * mint law below exactly as it always was. `restoredMidiOffsetBeats` is the
- * restore leg's exact-offset form (#5512): the pre-action stored offset a
- * recorded inverse captures, restored verbatim — see the midi branch below
- * for the arithmetic that demands it. Absent keeps the re-wrapping law.
+ * mint law below exactly as it always was. The offset arguments are the restore
+ * leg's exact own-key state: a number restores that key, `null` deletes it, and
+ * absent keeps the derivation and re-wrapping law.
  */
 export function trimClipStart(
     clipId: string,
     newStartBeat: number,
     anchorBeat?: number | null,
-    restoredMidiOffsetBeats?: number,
+    restoredAudioOffsetBeats?: number | null,
+    restoredMidiOffsetBeats?: number | null,
     rowCoordinates?: {
         restore?: unknown;
         refused?: boolean;
@@ -91,8 +91,16 @@ export function trimClipStart(
     // restoring it verbatim writes Infinity into clip state and shifts every
     // stored row by it. Drop it to the absent form — exactly the behavior a
     // payload without the field gets.
+    const restoreAudioOffsetBeats =
+        restoredAudioOffsetBeats !== null &&
+        restoredAudioOffsetBeats !== undefined &&
+        !Number.isFinite(restoredAudioOffsetBeats)
+            ? undefined
+            : restoredAudioOffsetBeats;
     const restoreMidiOffsetBeats =
-        restoredMidiOffsetBeats !== undefined && !Number.isFinite(restoredMidiOffsetBeats)
+        restoredMidiOffsetBeats !== null &&
+        restoredMidiOffsetBeats !== undefined &&
+        !Number.isFinite(restoredMidiOffsetBeats)
             ? undefined
             : restoredMidiOffsetBeats;
 
@@ -115,7 +123,13 @@ export function trimClipStart(
             if (requiresAudioSourceTrim(context, restoreAnchorBeat)) {
                 return trimAudioSource(context, newStartBeat, restoreAnchorBeat);
             }
-            const plan = planStartTrim(context, newStartBeat, restoreAnchorBeat, restoreMidiOffsetBeats);
+            const plan = planStartTrim(
+                context,
+                newStartBeat,
+                restoreAnchorBeat,
+                restoreAudioOffsetBeats,
+                restoreMidiOffsetBeats
+            );
             if (plan === null) {
                 return context;
             }

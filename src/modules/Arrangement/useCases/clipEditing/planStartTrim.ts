@@ -26,7 +26,12 @@ export type StartTrimPlan = {
 };
 
 /** The clip with its head at `startBeat`, carrying the anchor the trim leaves it. */
-function withTrimmedHead(context: Clip, startBeat: number, restoreAnchorBeat: number | null | undefined): Clip {
+function withTrimmedHead(
+    context: Clip,
+    startBeat: number,
+    restoreAnchorBeat: number | null | undefined,
+    restoreAudioOffsetBeats: number | null | undefined
+): Clip {
     const delta = startBeat - context.startBeat;
     // A trim advances the content offset but never the loop anchor:
     // the loop window and the pass count stay anchored to the source
@@ -51,7 +56,10 @@ function withTrimmedHead(context: Clip, startBeat: number, restoreAnchorBeat: nu
     const updated = {
         ...context,
         startBeat,
-        audioOffsetBeats: (context.audioOffsetBeats ?? 0) + delta,
+        audioOffsetBeats:
+            restoreAudioOffsetBeats === undefined
+                ? (context.audioOffsetBeats ?? 0) + delta
+                : (restoreAudioOffsetBeats ?? 0),
         ...loopOriginEntry(restoredAnchorBeat === null ? undefined : restoredAnchorBeat),
     };
     if (restoredAnchorBeat === null) {
@@ -68,7 +76,7 @@ function planMidiOffset(
     context: Clip,
     updated: Clip,
     delta: number,
-    restoreMidiOffsetBeats: number | undefined
+    restoreMidiOffsetBeats: number | null | undefined
 ): StartTrimPlan | 'refused' {
     if (!Number.isFinite(delta) || !Number.isFinite(updated.audioOffsetBeats)) {
         return 'refused';
@@ -104,8 +112,13 @@ function planMidiOffset(
         // recorded before the field existed take the re-wrapping
         // leg below exactly as they always did.
         const currentOffsetBeats = context.midiOffsetBeats ?? 0;
-        const rowShiftBeats = restoreMidiOffsetBeats - delta - currentOffsetBeats;
-        return { clip: { ...updated, midiOffsetBeats: restoreMidiOffsetBeats }, rowShiftBeats };
+        const restoredOffsetBeats = restoreMidiOffsetBeats ?? 0;
+        const rowShiftBeats = restoredOffsetBeats - delta - currentOffsetBeats;
+        const clip: Clip = { ...updated, midiOffsetBeats: restoredOffsetBeats };
+        if (restoreMidiOffsetBeats === null) {
+            delete clip.midiOffsetBeats;
+        }
+        return { clip, rowShiftBeats };
     }
     const rawOffsetBeats = (context.midiOffsetBeats ?? 0) + delta;
     const midiOffsetBeats = loopedMidiOffsetBeats(updated, rawOffsetBeats);
@@ -125,21 +138,34 @@ export function planStartTrim(
     context: Clip,
     newStartBeat: number,
     anchorBeat: number | null | undefined,
-    restoredMidiOffsetBeats: number | undefined
+    restoredAudioOffsetBeats: number | null | undefined,
+    restoredMidiOffsetBeats: number | null | undefined
 ): StartTrimPlan | 'refused' | null {
     if (!(newStartBeat < context.endBeat)) {
         return null;
     }
     // Non-finite figures are corrupted data, dropped to the absent form (#5198, #5512).
     const restoreAnchorBeat = anchorBeat !== null && !Number.isFinite(anchorBeat) ? undefined : anchorBeat;
+    const restoreAudioOffsetBeats =
+        restoredAudioOffsetBeats !== null &&
+        restoredAudioOffsetBeats !== undefined &&
+        !Number.isFinite(restoredAudioOffsetBeats)
+            ? undefined
+            : restoredAudioOffsetBeats;
     const restoreMidiOffsetBeats =
-        restoredMidiOffsetBeats !== undefined && !Number.isFinite(restoredMidiOffsetBeats)
+        restoredMidiOffsetBeats !== null &&
+        restoredMidiOffsetBeats !== undefined &&
+        !Number.isFinite(restoredMidiOffsetBeats)
             ? undefined
             : restoredMidiOffsetBeats;
     const startBeat = Math.max(0, newStartBeat);
-    const updated = withTrimmedHead(context, startBeat, restoreAnchorBeat);
-    if (context.type !== 'midi') {
-        return { clip: updated, rowShiftBeats: null };
+    const updated = withTrimmedHead(context, startBeat, restoreAnchorBeat, restoreAudioOffsetBeats);
+    const plan =
+        context.type !== 'midi'
+            ? { clip: updated, rowShiftBeats: null }
+            : planMidiOffset(context, updated, startBeat - context.startBeat, restoreMidiOffsetBeats);
+    if (plan !== 'refused' && restoreAudioOffsetBeats === null) {
+        delete plan.clip.audioOffsetBeats;
     }
-    return planMidiOffset(context, updated, startBeat - context.startBeat, restoreMidiOffsetBeats);
+    return plan;
 }

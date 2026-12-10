@@ -104,7 +104,13 @@ function projectMidiClipStart(action: ActionOf<'trimClipStart'>, projected: Trac
         action.payload.appliedLoopOriginBeat === undefined
             ? action.payload.loopOriginBeat
             : action.payload.appliedLoopOriginBeat;
-    const plan = planStartTrim(clip, action.payload.newStartBeat, loopOriginBeat, action.payload.midiOffsetBeats);
+    const plan = planStartTrim(
+        clip,
+        action.payload.newStartBeat,
+        loopOriginBeat,
+        action.payload.audioOffsetBeats,
+        action.payload.midiOffsetBeats
+    );
     if (plan !== null && plan !== 'refused') {
         projected.clips[index] = plan.clip;
     }
