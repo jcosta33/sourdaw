@@ -48,14 +48,14 @@ function findCycleCutTrackIds(tracks: readonly ParentLinked[]): Set<string> {
 
 /**
  * Returns the tracks with every parent cycle broken by clearing the `parentId`
- * of the cycle's member with the smallest id. Project hydration, the saved
- * arrangements store and the CRDT sanitizer all run it, because no in-app
- * action can create a cycle but a hand-edited or foreign project can carry
- * one, and the parent walks (folder reveal, folder visibility, pad ordering)
- * assume a forest. Tracks outside a cycle keep their identity, and the input
- * array is returned when there is nothing to break.
+ * of the cycle's member with the smallest id. Project hydration and the track
+ * store's sanitizer, which also repairs a restored saved arrangement, both run
+ * it, because no in-app action can create a cycle but a hand-edited or foreign
+ * project can carry one, and the parent walks (folder reveal, folder
+ * visibility, pad ordering) assume a forest. Tracks outside a cycle keep their
+ * identity, and the input array is returned when there is nothing to break.
  */
-export function breakTrackParentCycles<T extends ParentLinked>(tracks: T[]): T[] {
+export function breakTrackParentCycles<TTrack extends ParentLinked>(tracks: TTrack[]): TTrack[] {
     const cuts = findCycleCutTrackIds(tracks);
     if (cuts.size === 0) {
         return tracks;
