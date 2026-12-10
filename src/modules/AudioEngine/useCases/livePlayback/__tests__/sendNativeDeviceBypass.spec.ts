@@ -2,10 +2,8 @@
  * The renderer's one route for a live bypass write to a native-carried
  * built-in (#3946).
  *
- * Two things decide whether the write lands. A session has to be open to queue
- * it on, and the command has to cross with the toggle's direction intact —
- * both directions are real writes, because taking a device out of bypass is as
- * audible as putting it in.
+ * The session must hold the device when the queued write runs. Both toggle
+ * directions must reach that device, because releasing bypass is a real write.
  */
 
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -29,6 +27,7 @@ const APPLIED: AudioGraphApplyResult = {
 /** Arms the session on a backend whose every batch is recorded and accepted. */
 function armedSession(): Mock<AudioGraphBackend['apply']> {
     const apply = vi.fn<AudioGraphBackend['apply']>(async () => APPLIED);
+    nativeLiveGraphSession.nativeChainByStripId = new Map([['track-1', ['device-a']]]);
     nativeLiveGraphSession.backend = { backendId: 'stub-backend', apply, dispose: () => {} };
     return apply;
 }
@@ -43,6 +42,7 @@ describe('sendNativeDeviceBypass', () => {
     afterEach(() => {
         nativeLiveGraphSession.backend = null;
         nativeLiveGraphSession.pending = Promise.resolve();
+        nativeLiveGraphSession.nativeChainByStripId = new Map();
     });
 
     it('sends one command carrying the stated direction while a session is armed', async () => {
