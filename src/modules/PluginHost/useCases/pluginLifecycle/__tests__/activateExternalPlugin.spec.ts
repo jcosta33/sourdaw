@@ -182,23 +182,65 @@ describe('activateExternalPlugin', () => {
         const nativeLoad = Promise.withResolvers<unknown>();
         onTestFinished(() => nativeLoad.resolve({}));
         mocks.loadPluginRepo.mockReturnValueOnce(nativeLoad.promise);
+        const outgoingLatencyMs = vi.fn<(latencyMs: number) => void>();
         const reloadIdentity = { projectId: 'project', deviceId: 'device', isCurrent: () => true };
         const activation = activateExternalPlugin({
             pluginId: 'p',
             instanceId: 'inst-1',
             reloadIdentity,
             stateChunk: SAVED_CHUNK,
+            onLatencyMs: outgoingLatencyMs,
         });
         await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledOnce());
 
         mocks.unloadPluginRepo.mockRejectedValueOnce(new Error('rebuild unload refused'));
         const rebuild = expect(resetExternalPluginRuntimeForGraphRebuild()).rejects.toThrow(/rebuild unload refused/u);
+        const publishedStores: string[] = [];
+        onTestFinished(
+            externalPluginActivationStore.subscribe((state) => {
+                if (state?.byInstanceId['inst-1']?.status === 'active') {
+                    publishedStores.push('active slot');
+                }
+            })
+        );
+        onTestFinished(
+            externalPluginParameterStore.subscribe((state) => {
+                if (state?.byInstanceId['inst-1'] !== undefined) {
+                    publishedStores.push('parameter snapshot');
+                }
+            })
+        );
+        onTestFinished(
+            externalPluginTailStore.subscribe((state) => {
+                if (state?.tailSamplesByInstanceId['inst-1'] !== undefined) {
+                    publishedStores.push('tail snapshot');
+                }
+            })
+        );
         nativeLoad.resolve({
             instance_id: 'inst-1',
             plugin_id: 'p',
             disposition: 'adopted',
             engine_plugin_id: 19,
-            parameters: [],
+            parameters: [
+                {
+                    id: 57,
+                    name: 'Resonance',
+                    value: 0.82,
+                    default_value: 0.25,
+                    min_value: 0,
+                    max_value: 1,
+                    unit: null,
+                    is_automatable: true,
+                    display_text: '82%',
+                    step_count: 0,
+                    is_list: false,
+                    is_read_only: false,
+                },
+            ],
+            tail_samples: 2400,
+            tail_sequence: 17,
+            latency_ms: 19.75,
         });
         await expect(activation).resolves.toMatchObject({ status: 'failed', stage: 'attach' });
         await rebuild;
@@ -212,6 +254,10 @@ describe('activateExternalPlugin', () => {
             })
         ).resolves.toMatchObject({ status: 'failed', stage: 'load' });
         expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toMatchObject({ status: 'error' });
+        expect({ publishedStores, latencyReports: outgoingLatencyMs.mock.calls }).toEqual({
+            publishedStores: [],
+            latencyReports: [],
+        });
         expect(mocks.setPluginStateRepo).not.toHaveBeenCalled();
     });
 
