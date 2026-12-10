@@ -73,6 +73,14 @@ describe('buildExternalPluginParameterRows', () => {
         expect(rows.map((row) => row.step)).toEqual([0.001, 0.001, 0.001, 0.001]);
     });
 
+    it('builds the row of a continuous parameter whose current value is NaN without throwing', () => {
+        const rows = buildExternalPluginParameterRows([parameter({ id: 1, value: Number.NaN })]);
+
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.value).toBeNaN();
+        expect(rows[0]?.valueText).toBe('NaN');
+    });
+
     it('lets a 0..1 list with no step count reach values between its ends', () => {
         const [row] = buildExternalPluginParameterRows([parameter({ id: 1, isList: true })]);
 
