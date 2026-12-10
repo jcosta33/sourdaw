@@ -138,21 +138,45 @@ test.describe('Tuner (Scoring device panel)', () => {
         await expect.poll(() => Promise.all(core.map(isFullyReachable))).toEqual([true, true, true, true, true]);
 
         const details = editor.getByRole('region', { name: 'Tuner display and settings' });
-        const history = details.getByRole('img', { name: 'Pitch history graph' });
-        const initialHistoryTop = await history.evaluate((element) => element.getBoundingClientRect().top);
+        await expect(details.getByRole('img', { name: 'Pitch history graph' })).toBeAttached();
         await reference.focus();
         await page.keyboard.press('Tab');
         await expect(details).toBeFocused();
+
+        const scrolling = await details.evaluateHandle((viewport) => {
+            const observed = { moved: false, settledAfterFocus: false };
+            viewport.addEventListener(
+                'scroll',
+                () => {
+                    observed.moved = true;
+                },
+                { once: true }
+            );
+            viewport.addEventListener('scrollend', function onScrollEnd() {
+                const focused = viewport.ownerDocument.activeElement;
+                if (focused !== viewport && viewport.contains(focused)) {
+                    observed.settledAfterFocus = true;
+                    viewport.removeEventListener('scrollend', onScrollEnd);
+                }
+            });
+            return observed;
+        });
         await page.keyboard.press('PageDown');
-        await expect
-            .poll(() => history.evaluate((element) => element.getBoundingClientRect().top))
-            .toBeLessThan(initialHistoryTop);
+        await page.waitForFunction((observed) => observed.moved, scrolling, { timeout: 5000 });
 
         await page.keyboard.press('Tab');
         const importScale = details.getByRole('button', { name: 'Import Scale (.scl, .tun)' });
         await expect(importScale).toBeFocused();
-        await expect.poll(() => isFullyReachable(importScale)).toBe(true);
+        // A native page scroll can keep moving after Tab initially reveals the button.
+        await expect.poll(() => scrolling.evaluate((observed) => observed.settledAfterFocus)).toBe(true);
+        expect(await isFullyReachable(importScale)).toBe(true);
         await expect.poll(() => Promise.all(core.map(isFullyReachable))).toEqual([true, true, true, true, true]);
+
+        await page.keyboard.press('Shift+Tab');
+        await expect(details).toBeFocused();
+        const beforePageUp = await details.evaluate((viewport) => viewport.scrollTop);
+        await page.keyboard.press('PageUp');
+        await expect.poll(() => details.evaluate((viewport) => viewport.scrollTop)).toBeLessThan(beforePageUp);
     });
 
     test('Can adjust the A4 reference pitch via keyboard and the displayed value updates', async ({ page }) => {

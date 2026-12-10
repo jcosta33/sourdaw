@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { Activity, FileUp, Waves } from 'lucide-react';
 
@@ -92,6 +92,27 @@ function SectionCard({
             {children}
         </DawPluginSectionCard>
     );
+}
+
+function handleDisplayPageScroll(event: KeyboardEvent<HTMLElement>): void {
+    const { currentTarget: viewport, key } = event;
+    if (
+        event.defaultPrevented ||
+        event.target !== viewport ||
+        (key !== 'PageDown' && key !== 'PageUp') ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        viewport.scrollHeight <= viewport.clientHeight
+    ) {
+        return;
+    }
+
+    // Finish paging before Tab reveals the next control. An animated page scroll can bury it again.
+    event.preventDefault();
+    const pageHeight = viewport.clientHeight;
+    viewport.scrollBy({ top: key === 'PageDown' ? pageHeight : -pageHeight, behavior: 'instant' });
 }
 
 export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
@@ -242,6 +263,7 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     as="section"
                     aria-label="Tuner display and settings"
                     tabIndex={0}
+                    onKeyDown={handleDisplayPageScroll}
                     grow
                     className="overflow-y-auto overscroll-y-contain outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus"
                 >
