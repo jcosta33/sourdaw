@@ -35,16 +35,17 @@ function findUnrunnableOperations(
     knownActionTypes: ReadonlySet<string>,
     runnable: ReadonlySet<string>
 ): readonly string[] {
-    return manifest.flatMap((contract) =>
-        contract.operations
-            .filter(({ availability }) => availability === 'available')
-            .filter(({ name }) => ACTION_TYPE_CONTRACTS.includes(contract.id) || knownActionTypes.has(name))
-            .filter(({ name }) => !runnable.has(name))
-            .map(
-                ({ name }) =>
-                    `contract "${contract.id}" publishes operation "${name}" as available, but the agent cannot run it`
-            )
-    );
+    return manifest.flatMap((contract) => {
+        const namesActionTypes = ACTION_TYPE_CONTRACTS.includes(contract.id);
+        const unrunnable = contract.operations.filter(
+            ({ name, availability }) =>
+                availability === 'available' && (namesActionTypes || knownActionTypes.has(name)) && !runnable.has(name)
+        );
+        return unrunnable.map(
+            ({ name }) =>
+                `contract "${contract.id}" publishes operation "${name}" as available, but the agent cannot run it`
+        );
+    });
 }
 
 describe('agent protocol catalog operations the agent can run', () => {
