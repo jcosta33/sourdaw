@@ -1349,11 +1349,18 @@ fn a_chased_bend_and_pressure_are_delivered_in_order_at_a_play_start_and_a_locat
     locate.send_in_one_drain(commands);
     locate.render(BLOCK);
 
-    let delivered_messages: Vec<_> = messages(&located)
-        .into_iter()
-        .map(|(_, channel, message)| (0, channel, message))
+    // The recorder counts the frames the instrument has processed, so the head
+    // of the first block after the seek is frame `BLOCK`, wherever the seek
+    // put the playhead.
+    let at_the_head_of_the_block_after_the_seek: Vec<_> = expected
+        .iter()
+        .map(|&(_, channel, message)| (BLOCK as u64, channel, message))
         .collect();
-    assert_eq!(delivered_messages, expected, "a locate");
+    assert_eq!(
+        messages(&located),
+        at_the_head_of_the_block_after_the_seek,
+        "a locate"
+    );
 }
 
 fn lift_channels(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<i16> {
