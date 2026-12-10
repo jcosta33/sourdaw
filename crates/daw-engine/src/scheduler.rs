@@ -8630,8 +8630,9 @@ impl AudioScheduler {
             let Some(effect) = self.effects.get_mut(slot) else {
                 continue;
             };
-            effect.enqueue_chase(event, &mut self.midi_rt_diagnostics);
-            self.pending_midi_work.insert(slot);
+            if effect.enqueue_chase(event, &mut self.midi_rt_diagnostics) {
+                self.pending_midi_work.insert(slot);
+            }
         }
         self.chase_queue.len = 0;
     }
