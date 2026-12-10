@@ -22,6 +22,7 @@ import {
     openLane,
     parseOpenLaneArgs,
     runCli,
+    runSharedConfigWrite,
     shellCli,
     shellPort,
     type OpenLaneCli,
@@ -1029,6 +1030,54 @@ describe('lane open', () => {
         expect(cwds.every((cwd) => cwd === '/repo/.agents/worktrees/fix--cleanup')).toBe(true);
     });
 
+    it('reads an enabled shared extension instead of rewriting it', () => {
+        const f = creationFixture();
+        openLane('fix', undefined, 'first', 'glm-5.3', f.port);
+        f.writes.length = 0;
+
+        openLane('fix', undefined, 'second', 'glm-5.3', f.port);
+
+        expect(f.git('config', '--get', 'extensions.worktreeConfig')).toBe('true');
+        expect(f.writes).not.toContainEqual(['config', 'extensions.worktreeConfig', 'true']);
+        expect(f.writes).toContainEqual(['config', '--worktree', 'user.name', 'hplovecraft208[bot]']);
+    });
+
+    it('writes the shared extension when the primary config has it off', () => {
+        const f = creationFixture();
+        f.git('config', 'extensions.worktreeConfig', 'false');
+
+        openLane('fix', undefined, 'solo', 'glm-5.3', f.port);
+
+        expect(f.writes).toContainEqual(['config', 'extensions.worktreeConfig', 'true']);
+        expect(f.git('config', '--get', 'extensions.worktreeConfig')).toBe('true');
+    });
+
+    it('finishes the open when another writer briefly holds the shared config lock', () => {
+        const lockPath = (root: string) => join(root, '.git', 'config.lock');
+        let attempts = 0;
+        const f = creationFixture((args, git) => {
+            if (!args.some((arg) => arg.endsWith('.sourdaw-author-model'))) {
+                return;
+            }
+            attempts += 1;
+            const root = git('rev-parse', '--show-toplevel');
+            if (attempts === 1) {
+                writeFileSync(lockPath(root), '');
+            } else {
+                rmSync(lockPath(root));
+            }
+        });
+
+        const lanePath = openLane('fix', undefined, 'solo', 'glm-5.3', f.port);
+
+        expect(attempts).toBe(2);
+        expect(f.git('config', '--get', 'branch.fix/solo.sourdaw-author-model')).toBe('glm-5.3');
+        const lane = parseWorktrees(f.git('worktree', 'list', '--porcelain', '-z')).find(
+            (tree) => tree.path === lanePath
+        );
+        expect(lane?.lockReason).toBe('active:sourdaw-author');
+    });
+
     it('stamps values real git reads back in the opened lane', () => {
         const f = creationFixture();
 
@@ -1339,5 +1388,62 @@ describe('lane open refuses a node_modules symlinked outside the lane', () => {
         openLane('fix', 12, 'work', 'glm-5.3', port);
 
         expect(calls).toContain('lock:/repo/.agents/worktrees/fix-12-work');
+    });
+});
+
+describe('shared git config writes', () => {
+    const contended = () =>
+        new Error('git failed with exit 255: error: could not lock config file /repo/.git/config: File exists');
+
+    it('retries a write whose config lock another writer holds, then stops once it lands', () => {
+        const waits: number[] = [];
+        let attempts = 0;
+
+        runSharedConfigWrite(
+            () => {
+                attempts += 1;
+                if (attempts < 3) {
+                    throw contended();
+                }
+            },
+            (milliseconds) => waits.push(milliseconds)
+        );
+
+        expect(attempts).toBe(3);
+        expect(waits).toEqual([50, 100]);
+    });
+
+    it('gives up after its bounded waits and surfaces the contended error', () => {
+        const waits: number[] = [];
+        let attempts = 0;
+
+        expect(() =>
+            runSharedConfigWrite(
+                () => {
+                    attempts += 1;
+                    throw contended();
+                },
+                (milliseconds) => waits.push(milliseconds)
+            )
+        ).toThrow('could not lock config file');
+        expect(attempts).toBe(8);
+        expect(waits).toEqual([50, 100, 200, 400, 800, 1600, 3200]);
+    });
+
+    it('throws any other failure at once without waiting', () => {
+        const waits: number[] = [];
+        let attempts = 0;
+
+        expect(() =>
+            runSharedConfigWrite(
+                () => {
+                    attempts += 1;
+                    throw new Error('git failed with exit 128: fatal: not a git repository');
+                },
+                (milliseconds) => waits.push(milliseconds)
+            )
+        ).toThrow('not a git repository');
+        expect(attempts).toBe(1);
+        expect(waits).toEqual([]);
     });
 });

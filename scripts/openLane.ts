@@ -75,12 +75,57 @@ export function authorIdentityWorktreeArgs(): string[][] {
     ];
 }
 
-/** Applies the whole stamp to one lane through the caller's runner. */
+/** Reads the shared extension as git's own boolean, `false` when unset. */
+export function authorIdentityExtensionReadArgs(): string[] {
+    return ['config', '--type=bool', '--default=false', '--get', 'extensions.worktreeConfig'];
+}
+
+// Git's words when another process holds a config file's `.lock` (#7606). Concurrent lane opens,
+// author-model records and branch tracking writes all take the shared `.git/config` lock, each
+// for milliseconds, so a write that meets one waits and tries again instead of failing.
+const CONFIG_LOCK_CONTENDED = 'could not lock config file';
+const CONFIG_LOCK_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600, 3200];
+
+function waitMilliseconds(milliseconds: number): void {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+function isConfigLockContended(error: unknown): boolean {
+    return error instanceof Error && error.message.includes(CONFIG_LOCK_CONTENDED);
+}
+
+/**
+ * Runs one write to the shared git config, retrying while another writer holds its lock: about
+ * six seconds in all, then the last attempt's error stands. Any other failure throws at once.
+ */
+export function runSharedConfigWrite(write: () => void, wait: (milliseconds: number) => void = waitMilliseconds): void {
+    for (const delay of CONFIG_LOCK_RETRY_DELAYS_MS) {
+        try {
+            write();
+            return;
+        } catch (error) {
+            if (!isConfigLockContended(error)) {
+                throw error;
+            }
+            wait(delay);
+        }
+    }
+    write();
+}
+
+/**
+ * Applies the whole stamp to one lane through the caller's runner. The shared extension is read
+ * first and written only when it is off, because every write takes the lock all lanes share.
+ */
 export function runAuthorIdentityStamp(
     lanePath: string,
-    run: (command: string, args: string[], options: { cwd: string }) => void
+    run: (command: string, args: string[], options: { cwd: string }) => void,
+    capture: (command: string, args: string[], options: { cwd: string }) => string,
+    wait?: (milliseconds: number) => void
 ): void {
-    run('git', authorIdentityExtensionArgs(), { cwd: lanePath });
+    if (capture('git', authorIdentityExtensionReadArgs(), { cwd: lanePath }) !== 'true') {
+        runSharedConfigWrite(() => run('git', authorIdentityExtensionArgs(), { cwd: lanePath }), wait);
+    }
     for (const args of authorIdentityWorktreeArgs()) {
         run('git', args, { cwd: lanePath });
     }
@@ -475,10 +520,12 @@ export function shellPort(
             }
         },
         stampAuthorIdentity: (path) => {
-            runAuthorIdentityStamp(path, run);
+            runAuthorIdentityStamp(path, run, capture);
         },
         saveAuthorModel: (branch, model) => {
-            run('git', ['config', `branch.${branch}.sourdaw-author-model`, model], { cwd: primaryRoot });
+            runSharedConfigWrite(() =>
+                run('git', ['config', `branch.${branch}.sourdaw-author-model`, model], { cwd: primaryRoot })
+            );
         },
         reserveStackBranch: (branch, head) => {
             run('git', ['branch', branch, head], { cwd: primaryRoot });
@@ -486,9 +533,11 @@ export function shellPort(
         stackParent: (path, childBranch) => inspectStackParent(path, childBranch, primaryRoot, capture),
         saveStack: (descriptor) => {
             writeLaneStack(primaryRoot, descriptor);
-            run('git', ['config', `branch.${descriptor.childBranch}.sourdaw-stack-fork`, descriptor.forkHead], {
-                cwd: primaryRoot,
-            });
+            runSharedConfigWrite(() =>
+                run('git', ['config', `branch.${descriptor.childBranch}.sourdaw-stack-fork`, descriptor.forkHead], {
+                    cwd: primaryRoot,
+                })
+            );
         },
         nodeModulesLinkTarget: (path) => resolveNodeModulesLinkTarget(path),
         lock: (path) => {
