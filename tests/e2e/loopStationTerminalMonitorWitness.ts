@@ -7,6 +7,7 @@ const CALLBACK_CAPACITY = 16_384;
 const MISMATCH_CAPACITY = 2_048;
 const NATIVE_FRAME_SCALE = 2 ** 22;
 const NATIVE_FRAME_SPAN = NATIVE_FRAME_SCALE / 2;
+const MAX_NATIVE_FRAME = 0x7fff_ffff;
 const RENDER_QUANTUM = 128;
 const FRAME_RAMP_LOOKAHEAD = 2_048;
 const FRAME_PARAM = 'terminalNativeFrame';
@@ -99,12 +100,12 @@ const workletSource = `
             return [{ name: '${FRAME_PARAM}', defaultValue: 0, automationRate: 'a-rate' }];
         }
 
-        constructor({ processorOptions: { pcm, stamps, ledger, nativeStart, mismatchPcm, mismatchOrdinals } }) {
+        constructor({ processorOptions: { pcm, stamps, ledger, nativeAnchor, mismatchPcm, mismatchOrdinals } }) {
             super();
             this.pcm = pcm;
             this.stamps = stamps;
             this.callbacks = new LoopStationTerminalTapCallbacks(ledger);
-            this.nativeStart = nativeStart;
+            this.nativeAnchor = nativeAnchor;
             this.mismatchPcm = mismatchPcm;
             this.mismatchOrdinals = mismatchOrdinals;
         }
@@ -116,10 +117,11 @@ const workletSource = `
             const phase = parameters.${FRAME_PARAM};
             const middle = Math.floor(quantum / 2);
             const last = quantum - 1;
-            const inRamp = phase?.length === quantum && phase[0] > 0 && phase[last] < 0.5;
-            const nativeFirst = inRamp ? Math.round(phase[0] * ${NATIVE_FRAME_SCALE}) + this.nativeStart : -1;
-            const nativeMiddle = inRamp ? Math.round(phase[middle] * ${NATIVE_FRAME_SCALE}) + this.nativeStart : -1;
-            const nativeLast = inRamp ? Math.round(phase[last] * ${NATIVE_FRAME_SCALE}) + this.nativeStart : -1;
+            const nativeStart = Atomics.load(this.nativeAnchor, 0);
+            const inRamp = nativeStart > 0 && phase?.length === quantum && phase[0] > 0 && phase[last] < 0.5;
+            const nativeFirst = inRamp ? Math.round(phase[0] * ${NATIVE_FRAME_SCALE}) + nativeStart : -1;
+            const nativeMiddle = inRamp ? Math.round(phase[middle] * ${NATIVE_FRAME_SCALE}) + nativeStart : -1;
+            const nativeLast = inRamp ? Math.round(phase[last] * ${NATIVE_FRAME_SCALE}) + nativeStart : -1;
             const writes = left?.length === quantum && right?.length === quantum;
             const nativeMismatch = writes && nativeFirst >= 0 && nativeFirst !== currentFrame &&
                 nativeMiddle === nativeFirst + middle && nativeLast === nativeFirst + last;
@@ -439,9 +441,7 @@ export function createTerminalMonitorWitness(capacity: number) {
     return { workletSource, primaryCallbacks, connect };
 
     function connect(context: AudioContext, monitor: AudioNode, primary: PcmTap) {
-        const nativeStart =
-            Math.ceil((context.currentTime * context.sampleRate) / RENDER_QUANTUM) * RENDER_QUANTUM +
-            FRAME_RAMP_LOOKAHEAD;
+        const nativeAnchor = sharedInts(1);
         const node = new AudioWorkletNode(context, 'loop-station-terminal-monitor', {
             numberOfInputs: 1,
             numberOfOutputs: 1,
@@ -451,24 +451,35 @@ export function createTerminalMonitorWitness(capacity: number) {
             processorOptions: {
                 ...independent,
                 ledger: independentCallbacks,
-                nativeStart,
+                nativeAnchor,
                 mismatchPcm,
                 mismatchOrdinals,
             },
         });
         const phase = node.parameters.get(FRAME_PARAM);
         if (phase) {
-            phase.setValueAtTime(0, nativeStart / context.sampleRate);
-            phase.linearRampToValueAtTime(0.5, (nativeStart + NATIVE_FRAME_SPAN) / context.sampleRate);
+            const rate = context.sampleRate;
+            const firstFrame =
+                Math.ceil((context.currentTime * rate) / RENDER_QUANTUM) * RENDER_QUANTUM + FRAME_RAMP_LOOKAHEAD;
+            const lastFrame = firstFrame + NATIVE_FRAME_SPAN;
+            if (Number.isSafeInteger(firstFrame) && firstFrame > 0 && lastFrame <= MAX_NATIVE_FRAME) {
+                const startTime = firstFrame / rate;
+                phase.setValueAtTime(0, startTime);
+                phase.linearRampToValueAtTime(0.5, lastFrame / rate);
+                // Web Audio can clamp automation scheduled in the past to its current clock.
+                if (context.currentTime < startTime) {
+                    Atomics.store(nativeAnchor, 0, firstFrame);
+                }
+            }
         }
         const monitorPull = context.createGain();
         monitorPull.gain.value = 0;
         node.connect(monitorPull).connect(context.destination);
         monitor.connect(node, 0, 0);
-        return monitorReader(primary, nativeStart);
+        return monitorReader(primary, nativeAnchor);
     }
 
-    function monitorReader(primary: PcmTap, nativeStart: number) {
+    function monitorReader(primary: PcmTap, nativeAnchor: Int32Array) {
         const fallback: { count: number; first: MonitorRead | null; last: MonitorRead | null } = {
             count: 0,
             first: null,
@@ -686,6 +697,7 @@ export function createTerminalMonitorWitness(capacity: number) {
             ) {
                 diagnosis = 'missing-observer-callback';
             }
+            const nativeStart = Atomics.load(nativeAnchor, 0);
             return {
                 frame,
                 channel,
@@ -697,8 +709,9 @@ export function createTerminalMonitorWitness(capacity: number) {
                 original: { expectedStamp: frame + 1, primaryStamp, independentStamp, independentStampAfter },
                 olderSamePhase: olderReference(comparedWindows.first.start + phase, channel),
                 nativeClock: {
-                    start: nativeStart,
-                    end: nativeStart + NATIVE_FRAME_SPAN,
+                    status: nativeStart > 0 ? 'calibrated' : 'unavailable',
+                    start: nativeStart > 0 ? nativeStart : null,
+                    end: nativeStart > 0 ? nativeStart + NATIVE_FRAME_SPAN : null,
                     mismatchCapacity: MISMATCH_CAPACITY,
                 },
                 primary: { bounds: primaryBounds, callbacks: primaryRows, samples: primarySamples },
