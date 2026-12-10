@@ -19,6 +19,7 @@ const audio = vi.hoisted(() => {
         audioEngine: { context, getTrackStrip: () => strip, isAudioAvailable: () => true },
     };
 });
+const loopEngine = audio.audioEngine as unknown as Parameters<typeof scheduleLoopStationBuffer>[1];
 
 const preview = vi.hoisted(() => ({
     prepare: vi.fn(),
@@ -58,7 +59,7 @@ describe('Loop Station playback replacement', () => {
             audio.context.currentTime = 0.01;
         });
         audio.context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(layer);
-        const loop = scheduleLoopStationBuffer({ trackId: 'track', buffer: pcm(), volume: 0.7 }, audio.audioEngine);
+        const loop = scheduleLoopStationBuffer({ trackId: 'track', buffer: pcm(), volume: 0.7 }, loopEngine);
         expect(loop.startFrame).toBe(20);
         expect(base.start).toHaveBeenCalledExactlyOnceWith(0.02, 0);
         expect(loop.isSounding()).toBe(false);
@@ -90,7 +91,7 @@ describe('Loop Station playback replacement', () => {
         const source2 = source();
         audio.context.createBufferSource.mockReturnValueOnce(source1).mockReturnValueOnce(source2);
         const base = pcm();
-        const loop = scheduleLoopStationBuffer({ trackId: 'track', buffer: base, volume: 1 }, audio.audioEngine);
+        const loop = scheduleLoopStationBuffer({ trackId: 'track', buffer: base, volume: 1 }, loopEngine);
         loop.openOverdubPreview({
             snapshot: base,
             playbackDelay: 0,
@@ -119,7 +120,7 @@ describe('Loop Station playback replacement', () => {
             throw new Error('Replacement start failed');
         });
         audio.context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(rejected);
-        const loop = scheduleLoopStationBuffer({ trackId: 'track', buffer: pcm(), volume: 1 }, audio.audioEngine);
+        const loop = scheduleLoopStationBuffer({ trackId: 'track', buffer: pcm(), volume: 1 }, loopEngine);
         audio.context.currentTime = 0.25;
         expect(() => loop.replaceBuffer(pcm(101))).toThrow('does not match');
         expect(() => loop.replaceBuffer(pcm(100, 900))).toThrow('does not match');

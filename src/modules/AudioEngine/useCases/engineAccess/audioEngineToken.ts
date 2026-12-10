@@ -1,6 +1,6 @@
 import { Container } from '#/infra/di/Container';
 
-import { AudioEngineToken } from '../../models/AudioEngineToken';
+import { AudioEngineToken } from '../../stores/audioEngineToken';
 
 import type { AudioEngine } from '../../models/AudioEngineState';
 

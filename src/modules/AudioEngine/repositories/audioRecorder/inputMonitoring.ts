@@ -2,7 +2,7 @@ import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioEngine } from '../../models/AudioEngineState';
-import { AudioEngineToken } from '../../models/AudioEngineToken';
+import { AudioEngineToken } from '../../stores/audioEngineToken';
 
 import {
     inputMonitoringAdmissionChecks,
