@@ -2,13 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
-import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
-
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 
 import { normalizeTrack, type Clip, type Track } from '../../../models/Track';
 import { trackStore, type TrackStoreState } from '../../../stores/trackStore';
