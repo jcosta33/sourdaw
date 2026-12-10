@@ -1,0 +1,26 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { copyDeviceStates } from '../copyDeviceStates';
+import { setDeviceStateCopiers } from '../deviceStateCopiers';
+
+describe('copyDeviceStates', () => {
+    it('copies state between the devices at the same position and returns the rollbacks of those that had state', () => {
+        const yeastRollback = vi.fn();
+        const yeastCopier = vi.fn(() => yeastRollback);
+        setDeviceStateCopiers({ yeast: yeastCopier });
+
+        const rollbacks = copyDeviceStates(
+            [
+                { id: 'synth-a', type: 'synth' },
+                { id: 'yeast-a', type: 'yeast' },
+            ],
+            [
+                { id: 'synth-b', type: 'synth' },
+                { id: 'yeast-b', type: 'yeast' },
+            ]
+        );
+
+        expect(rollbacks).toEqual([yeastRollback]);
+        expect(yeastCopier).toHaveBeenCalledExactlyOnceWith('yeast-a', 'yeast-b');
+    });
+});

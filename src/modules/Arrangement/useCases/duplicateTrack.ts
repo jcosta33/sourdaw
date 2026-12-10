@@ -12,7 +12,7 @@ import { setTrackState } from '../repositories/track/setTrackState';
 import { updateTrack } from '../repositories/track/updateTrack';
 
 import { addTrack } from './addTrack';
-import { copyDeviceState } from './device/copyDeviceState';
+import { copyDeviceStates } from './device/copyDeviceStates';
 import { copyExternalInstanceId } from './device/copyExternalInstanceId';
 
 type ClipCopy = { sourceClipId: string; targetClipId: string };
@@ -136,13 +136,7 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
         );
 
         // Device state a module keeps under the device id does not travel with the device row.
-        for (const [index, device] of source.devices.entries()) {
-            const copy = copiedDevices[index];
-            const rollback = copy ? copyDeviceState(device, copy) : null;
-            if (rollback) {
-                rollbacks.push(rollback);
-            }
-        }
+        rollbacks.push(...copyDeviceStates(source.devices, copiedDevices));
         if (midiClipCopies.length > 0) {
             rollbacks.push(duplicateMidiClipData({ copies: midiClipCopies }));
         }

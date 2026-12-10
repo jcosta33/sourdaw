@@ -168,7 +168,7 @@ export function readYeastRack(deviceId: string): YeastState {
 export function writeYeastRackForDevice(deviceId: string, processors: readonly YeastProcessorInfo[]): void {
     const state = yeastStore.value;
     if (!state) {
-        return;
+        throw new Error('writeYeastRackForDevice: the Yeast store holds no state to write a rack through');
     }
     yeastStorageView.withRackWrittenForDevice(deviceId, processors, () => {
         yeastStore.set(state);
