@@ -238,10 +238,12 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         </div>
                     </dl>
                 </header>
-                <section
+                <Stack
+                    as="section"
                     aria-label="Tuner display and settings"
                     tabIndex={0}
-                    className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus"
+                    grow
+                    className="overflow-y-auto overscroll-y-contain outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus"
                 >
                     <div className="mx-auto grid w-full max-w-5xl items-start gap-2 px-2 pb-2 @[570px]:grid-cols-[minmax(0,1fr)_minmax(14rem,0.55fr)]">
                         <div className="grid min-w-0 gap-2">
@@ -329,7 +331,7 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                             </SectionCard>
                         </div>
                     </div>
-                </section>
+                </Stack>
             </section>
         </div>
     );
