@@ -4273,6 +4273,44 @@ function groundSectionNameClauseEnd(input: {
     return startsCommand ? null : getValueMismatchReason('name');
 }
 
+type GroundedValueRefusalInput = {
+    actionName: string;
+    actionScope: ActionPromptScope;
+    admitsCreativeCall: boolean;
+    admitsPlanCreatedObject: boolean;
+    catalog: GroundingCatalog;
+    clipRenameCarrier: ValidClipRenameCarrier | null;
+    context: ProjectContext;
+    groundedArguments: Record<string, unknown>;
+    groundingRules: GroundingRules;
+    prompt: string;
+    scopeStart: number | undefined;
+};
+
+function getGroundedValueRefusal(input: GroundedValueRefusalInput): string | null {
+    const valueRejection = input.admitsPlanCreatedObject
+        ? null
+        : validateGroundedValues(
+              input.actionName,
+              input.groundingRules,
+              input.groundedArguments,
+              input.actionScope,
+              input.context,
+              input.clipRenameCarrier,
+              input.admitsCreativeCall
+          );
+    if (valueRejection || !namesSectionByRange(input.actionName)) {
+        return valueRejection;
+    }
+    return groundSectionNameClauseEnd({
+        catalog: input.catalog,
+        context: input.context,
+        prompt: input.prompt,
+        scopeStart: input.scopeStart,
+        scopeText: input.actionScope.text,
+    });
+}
+
 /**
  * The refusal for a range call whose range is not the one the request states, or null when the
  * range resolves to the same beats as the request's one range phrase. The range is read in the
@@ -5399,31 +5437,21 @@ function groundToolCall({
     if (descriptorValueRejection) {
         return rejection(index, call.name, descriptorValueRejection);
     }
-    const valueRejection = admitsPlanCreatedObject
-        ? null
-        : validateGroundedValues(
-              call.name,
-              groundingRules,
-              groundedArguments,
-              actionScope,
-              context,
-              clipRenameCarrier,
-              admitsCreativeCall
-          );
+    const valueRejection = getGroundedValueRefusal({
+        actionName: call.name,
+        actionScope,
+        admitsCreativeCall,
+        admitsPlanCreatedObject,
+        catalog,
+        clipRenameCarrier,
+        context,
+        groundedArguments,
+        groundingRules,
+        prompt,
+        scopeStart: resolvedActionScope?.start,
+    });
     if (valueRejection) {
         return rejection(index, call.name, valueRejection);
-    }
-    if (namesSectionByRange(call.name)) {
-        const clauseEndRejection = groundSectionNameClauseEnd({
-            catalog,
-            context,
-            prompt,
-            scopeStart: resolvedActionScope?.start,
-            scopeText: actionScope.text,
-        });
-        if (clauseEndRejection !== null) {
-            return rejection(index, call.name, clauseEndRejection);
-        }
     }
     if (declaresRange(call.name) && !admitsPlanCreatedObject && !admitsCreativeCall) {
         const rangeRejection = groundStatedRange(
