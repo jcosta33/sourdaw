@@ -3361,7 +3361,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
         "eslint/complexity": {
-            "count": 34
+            "count": 33
         },
         "eslint/max-depth": {
             "count": 9
@@ -3370,7 +3370,7 @@
             "count": 13
         },
         "eslint/max-params": {
-            "count": 15
+            "count": 14
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 29
@@ -3388,7 +3388,7 @@
             "count": 3
         },
         "typescript/no-non-null-assertion": {
-            "count": 28
+            "count": 26
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeSharedVocalFxBusesPlan.ts": {
@@ -5687,12 +5687,6 @@
         }
     },
     "src/modules/Arrangement/handlers/track/restoreFreezeState.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
@@ -14007,14 +14001,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/MIDI/handlers/chordTrack/handleRestoreChordTrackState.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 3
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

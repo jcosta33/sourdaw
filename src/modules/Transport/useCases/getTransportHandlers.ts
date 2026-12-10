@@ -11,6 +11,7 @@ import {
     createRestoreTempoMapEditHandler,
     handleRestoreTempoMapEdit,
 } from '../handlers/transport/handleRestoreTempoMapEdit';
+import { handleRestoreTimeSignatureChanges } from '../handlers/transport/handleRestoreTimeSignatureChanges';
 import { handleSeekPlayhead } from '../handlers/transport/handleSeekPlayhead';
 import { handleSetCountInBars } from '../handlers/transport/handleSetCountInBars';
 import { handleSetLoopEnabled } from '../handlers/transport/handleSetLoopEnabled';
@@ -39,6 +40,7 @@ export type TransportHandlersMap = {
     removeTimeSignatureChange: typeof handleRemoveTimeSignatureChange;
     restorePunchRegion: typeof handleRestorePunchRegion;
     restoreLoopRegion: typeof handleRestoreLoopRegion;
+    restoreTimeSignatureChanges: typeof handleRestoreTimeSignatureChanges;
     restoreMasterGain: typeof handleRestoreMasterGain;
     navigateSection: typeof handleNavigateSection;
     rehearseSection: typeof handleRehearseSection;
@@ -90,6 +92,7 @@ export function getTransportHandlers(isCaptureActive?: () => boolean): Transport
         setLoopEnabled: handleSetLoopEnabled,
         setMetronomeEnabled: handleSetMetronomeEnabled,
         restoreLoopRegion: handleRestoreLoopRegion,
+        restoreTimeSignatureChanges: handleRestoreTimeSignatureChanges,
         restoreMasterGain: handleRestoreMasterGain,
         setMasterGain: handleSetMasterGain,
         setMetronomeVolume: handleSetMetronomeVolume,

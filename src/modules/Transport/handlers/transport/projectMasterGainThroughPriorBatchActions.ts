@@ -82,6 +82,7 @@ export const masterGainProjectionByActionType: {
     setLoopEnabled: keepMasterPercent,
     setMetronomeEnabled: keepMasterPercent,
     restoreLoopRegion: keepMasterPercent,
+    restoreTimeSignatureChanges: keepMasterPercent,
     addClip: keepMasterPercent,
     moveClip: keepMasterPercent,
     restoreClipPlacement: keepMasterPercent,

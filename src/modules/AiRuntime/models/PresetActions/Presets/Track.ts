@@ -131,14 +131,6 @@ export const trackPresets: readonly PresetAction[] = [
         },
     },
     {
-        id: 'freeze-track',
-        label: 'Freeze Track',
-        keywords: ['freeze', 'freeze track', 'render track'],
-        category: 'Track',
-        requiresSelection: 'track',
-        buildAction: trackAction('freezeTrack', (id) => ({ trackId: id })),
-    },
-    {
         id: 'unfreeze-track',
         label: 'Unfreeze Track',
         keywords: ['unfreeze', 'unfreeze track', 'thaw'],
