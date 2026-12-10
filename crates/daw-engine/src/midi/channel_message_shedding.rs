@@ -20,6 +20,12 @@
 //! A buffer holding nothing but held events still refuses, and its caller
 //! keeps what it owes (a key stays in the sounding set, a lift stays owed).
 //!
+//! A push may also name a prefix of the queue whose pedal presses it must not
+//! shed ([`push_sparing_pedal_presses`]): a transport edge decides the
+//! player's claim on a pedal from the press queued ahead of it, and no later
+//! push may falsify that decision. With nothing else to shed, the push is
+//! refused.
+//!
 //! Allocation-free: one fixed mark array on the stack and bounded loops over
 //! at most [`MIDI_EVENT_BUFFER_CAPACITY`] events.
 
@@ -159,11 +165,23 @@ fn superseded_events(
     superseded
 }
 
+/// Whether `event` presses a pedal (sustain, sostenuto or soft at 64 or
+/// above), which is a sheddable value rather than a held lift.
+fn is_pedal_press(event: &MidiNoteEvent) -> bool {
+    matches!(
+        event.message,
+        MidiChannelMessage::ControlChange { controller, value }
+            if PEDALS.contains(&controller) && value >= PEDAL_ENGAGED
+    )
+}
+
 /// Mark sheddable channel messages, oldest first, until `wanted` are marked
-/// or none `admits` remain. Returns how many it marked.
+/// or none `admits` remain. A pedal press among the first `spared_prefix`
+/// events is never marked. Returns how many it marked.
 fn mark_oldest(
     events: &[MidiNoteEvent],
     marks: &mut [bool; MIDI_EVENT_BUFFER_CAPACITY],
+    spared_prefix: usize,
     wanted: usize,
     admits: impl Fn(usize, SupersedeKey) -> bool,
 ) -> usize {
@@ -175,6 +193,9 @@ fn mark_oldest(
         let Some(key) = sheddable_key(event) else {
             continue;
         };
+        if index < spared_prefix && is_pedal_press(event) {
+            continue;
+        }
         if !marks[index] && admits(index, key) {
             marks[index] = true;
             marked += 1;
@@ -184,11 +205,13 @@ fn mark_oldest(
 }
 
 /// Free up to `needed` slots, `incoming` being the event that will take the
-/// first of them (it counts as the latest value of its own key). Answers how
-/// many it shed.
+/// first of them (it counts as the latest value of its own key). A pedal
+/// press among the first `spared_prefix` events is not shed for it. Answers
+/// how many it shed.
 fn shed_for(
     events: &mut MidiEventBuffer,
     needed: usize,
+    spared_prefix: usize,
     incoming: Option<&MidiNoteEvent>,
 ) -> usize {
     let free = events.capacity() - events.len();
@@ -199,11 +222,13 @@ fn shed_for(
     let mut marks = [false; MIDI_EVENT_BUFFER_CAPACITY];
     let slice = events.as_slice();
     let superseded = superseded_events(slice, incoming);
-    let mut shed = mark_oldest(slice, &mut marks, wanted, |index, _| superseded[index]);
-    shed += mark_oldest(slice, &mut marks, wanted - shed, |_, key| {
+    let mut shed = mark_oldest(slice, &mut marks, spared_prefix, wanted, |index, _| {
+        superseded[index]
+    });
+    shed += mark_oldest(slice, &mut marks, spared_prefix, wanted - shed, |_, key| {
         !matches!(key, SupersedeKey::Bend { .. })
     });
-    shed += mark_oldest(slice, &mut marks, wanted - shed, |_, _| true);
+    shed += mark_oldest(slice, &mut marks, spared_prefix, wanted - shed, |_, _| true);
 
     let mut index = 0;
     events.retain_mut(|_| {
@@ -218,7 +243,7 @@ fn shed_for(
 /// channel messages it shed. Held events are never shed, so a buffer of them
 /// alone may stay short of room.
 pub fn shed_channel_messages_for_room(events: &mut MidiEventBuffer, needed: usize) -> usize {
-    shed_for(events, needed, None)
+    shed_for(events, needed, 0, None)
 }
 
 /// What one [`push_keeping_held_events`] did.
@@ -242,13 +267,26 @@ impl PushOutcome {
 /// first. A sheddable channel message is itself shed rather than pushing out
 /// a held event: with nothing sheddable queued, it is refused.
 pub fn push_keeping_held_events(events: &mut MidiEventBuffer, event: MidiNoteEvent) -> PushOutcome {
+    push_sparing_pedal_presses(events, event, 0)
+}
+
+/// [`push_keeping_held_events`] that never sheds a pedal press among the
+/// first `spared_prefix` queued events. A transport edge decides the
+/// player's claim on a pedal from the press queued ahead of it, so a later
+/// push must not take that press away: with nothing else to shed, `event` is
+/// refused.
+pub(crate) fn push_sparing_pedal_presses(
+    events: &mut MidiEventBuffer,
+    event: MidiNoteEvent,
+    spared_prefix: usize,
+) -> PushOutcome {
     if events.try_push(event) {
         return PushOutcome {
             pushed: true,
             shed: 0,
         };
     }
-    let shed = shed_for(events, 1, Some(&event));
+    let shed = shed_for(events, 1, spared_prefix, Some(&event));
     PushOutcome {
         pushed: events.try_push(event),
         shed,
@@ -263,7 +301,18 @@ pub fn queue_keeping_held_events(
     event: MidiNoteEvent,
     diagnostics: &mut ActiveMidiRtDiagnostics,
 ) -> bool {
-    let outcome = push_keeping_held_events(events, event);
+    queue_sparing_pedal_presses(events, event, 0, diagnostics)
+}
+
+/// [`push_sparing_pedal_presses`], counting every event the push lost as
+/// scheduler buffer overflow. Answers whether `event` was queued.
+pub(crate) fn queue_sparing_pedal_presses(
+    events: &mut MidiEventBuffer,
+    event: MidiNoteEvent,
+    spared_prefix: usize,
+    diagnostics: &mut ActiveMidiRtDiagnostics,
+) -> bool {
+    let outcome = push_sparing_pedal_presses(events, event, spared_prefix);
     diagnostics.record_scheduler_event_buffer_overflow(outcome.lost());
     outcome.pushed
 }
@@ -556,6 +605,189 @@ mod tests {
             }
         );
         assert_eq!(visited_events() - visited_before, 0);
+    }
+
+    /// A full buffer of keys behind a protected live press: nothing else is
+    /// sheddable, so the push is refused and the press stays; unprotected, the
+    /// same push takes the press's slot.
+    #[test]
+    fn a_push_is_refused_rather_than_shedding_a_protected_press() {
+        let press = control(64, 127);
+        let fill = |events: &mut MidiEventBuffer| {
+            assert!(events.try_push(press));
+            for note in 1..MIDI_EVENT_BUFFER_CAPACITY as u8 {
+                assert!(events.try_push(key(note, true)));
+            }
+        };
+        let mut unprotected = MidiEventBuffer::new();
+        fill(&mut unprotected);
+        let mut protected = MidiEventBuffer::new();
+        fill(&mut protected);
+
+        let shed = push_sparing_pedal_presses(&mut unprotected, key(0, false), 0);
+        let refused = push_sparing_pedal_presses(&mut protected, key(0, false), 1);
+
+        assert_eq!(
+            shed,
+            PushOutcome {
+                pushed: true,
+                shed: 1
+            }
+        );
+        assert_eq!(
+            refused,
+            PushOutcome {
+                pushed: false,
+                shed: 0
+            }
+        );
+        assert_eq!(protected.as_slice()[0].message, press.message);
+        assert_eq!(protected.len(), MIDI_EVENT_BUFFER_CAPACITY);
+    }
+
+    /// With a protected press queued, the push sheds another sheddable value
+    /// instead, and the press stays.
+    #[test]
+    fn a_push_sheds_another_value_before_a_protected_press() {
+        let press = control(64, 127);
+        let mut events = MidiEventBuffer::new();
+        assert!(events.try_push(press));
+        assert!(events.try_push(control(1, 10)));
+        for note in 2..MIDI_EVENT_BUFFER_CAPACITY as u8 {
+            assert!(events.try_push(key(note, true)));
+        }
+
+        let outcome = push_sparing_pedal_presses(&mut events, key(0, false), 1);
+
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: true,
+                shed: 1
+            }
+        );
+        assert_eq!(events.as_slice()[0].message, press.message);
+        assert!(
+            !messages(&events).contains(&MidiChannelMessage::ControlChange {
+                controller: 1,
+                value: 10
+            })
+        );
+    }
+
+    /// A press the incoming one would supersede is still protected.
+    #[test]
+    fn a_protected_press_is_not_shed_for_the_press_that_supersedes_it() {
+        let press = control(64, 127);
+        let mut events = MidiEventBuffer::new();
+        assert!(events.try_push(press));
+        for note in 1..MIDI_EVENT_BUFFER_CAPACITY as u8 {
+            assert!(events.try_push(key(note, true)));
+        }
+
+        let outcome = push_sparing_pedal_presses(&mut events, control(64, 100), 1);
+
+        assert!(!outcome.pushed);
+        assert_eq!(events.as_slice()[0].message, press.message);
+    }
+
+    /// The prefix is a count of queued events: a press at the prefix itself is
+    /// not protected, so the older press stays and the younger goes.
+    #[test]
+    fn a_press_at_the_prefix_boundary_is_shed_and_the_one_before_it_stays() {
+        let protected = control(64, 127);
+        let unprotected = control(66, 127);
+        let mut events = MidiEventBuffer::new();
+        assert!(events.try_push(protected));
+        assert!(events.try_push(unprotected));
+        for note in 2..MIDI_EVENT_BUFFER_CAPACITY as u8 {
+            assert!(events.try_push(key(note, true)));
+        }
+
+        let outcome = push_sparing_pedal_presses(&mut events, key(0, false), 1);
+
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: true,
+                shed: 1
+            }
+        );
+        assert_eq!(events.as_slice()[0].message, protected.message);
+        assert!(!messages(&events).contains(&unprotected.message));
+    }
+
+    /// A full buffer: `first`, then keys.
+    fn full_buffer_with_first(first: MidiNoteEvent) -> MidiEventBuffer {
+        let mut events = MidiEventBuffer::new();
+        assert!(events.try_push(first));
+        for note in 1..MIDI_EVENT_BUFFER_CAPACITY as u8 {
+            assert!(events.try_push(key(note, true)));
+        }
+        events
+    }
+
+    /// A full buffer of keys behind one queued `first` event, pushed into
+    /// with a key under a one-event spared prefix.
+    fn push_a_key_behind(first: MidiNoteEvent) -> (PushOutcome, MidiEventBuffer) {
+        let mut events = full_buffer_with_first(first);
+        let outcome = push_sparing_pedal_presses(&mut events, key(0, false), 1);
+        (outcome, events)
+    }
+
+    /// Room made for a caller with no spared prefix (the arpeggiator) takes a
+    /// pedal press like any other sheddable value, and so does a plain push.
+    #[test]
+    fn room_and_plain_pushes_shed_a_pedal_press_like_any_other_value() {
+        let press = control(64, 127);
+        let mut room = full_buffer_with_first(press);
+        assert_eq!(shed_channel_messages_for_room(&mut room, 1), 1);
+        assert!(!messages(&room).contains(&press.message));
+
+        let mut plain = full_buffer_with_first(press);
+        let outcome = push_keeping_held_events(&mut plain, key(0, false));
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: true,
+                shed: 1
+            }
+        );
+        assert!(!messages(&plain).contains(&press.message));
+    }
+
+    /// Only a pedal press is spared: any other controller, even at the top of
+    /// its range, is an ordinary sheddable value inside the prefix.
+    #[test]
+    fn a_controller_that_is_no_pedal_in_the_spared_prefix_is_shed() {
+        let wheel = control(1, 127);
+
+        let (outcome, events) = push_a_key_behind(wheel);
+
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: true,
+                shed: 1
+            }
+        );
+        assert!(!messages(&events).contains(&wheel.message));
+    }
+
+    /// All three pedals are spared, from the 64 that engages a switch pedal:
+    /// the first value above a half press.
+    #[test]
+    fn every_pedal_press_from_64_up_is_spared_in_the_prefix() {
+        for controller in [64, 66, 67] {
+            for value in [64, 127] {
+                let press = control(controller, value);
+
+                let (outcome, events) = push_a_key_behind(press);
+
+                assert!(!outcome.pushed, "pedal {controller} at {value}");
+                assert_eq!(events.as_slice()[0].message, press.message);
+            }
+        }
     }
 
     /// The counter above observes the scan: a full buffer with one sheddable

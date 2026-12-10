@@ -6,7 +6,7 @@ import { checkCandidateFiles, openRegularFile, readFileChunks } from './desktopR
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 import { verifyManifestAssets } from './verifyDesktopReleaseAssets.ts';
 
-const MAX_EXPORT_BYTES = 64 * 1024 * 1024;
+export const MAX_EXPORT_BYTES = 64 * 1024 * 1024;
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -80,16 +80,14 @@ function assertExportIdentity(
         fail('export identity mismatch');
     }
 }
-async function readPackage(exports: string, asset: VerifiedAsset, revision: string, budget: { total: number }) {
-    const value = await readExport(exports, `legal-${asset.target.format}-${asset.sha256}.json`);
-    assertExportIdentity(value, asset, revision);
+function validateFiles(value: unknown[], asset: VerifiedAsset, budget: { total: number }) {
     if (asset.legalFiles === undefined) {
         fail('strict legal verification required');
     }
     const expected = new Map(asset.legalFiles);
     const seen = new Set<string>();
     const files = [];
-    for (const file of value.files) {
+    for (const file of value) {
         if (
             !exact(file, ['path', 'sha256', 'data']) ||
             typeof file.path !== 'string' ||
@@ -130,6 +128,9 @@ async function readPackage(exports: string, asset: VerifiedAsset, revision: stri
         }
         return 0;
     });
+    return files;
+}
+function packageBlock(files: ReturnType<typeof validateFiles>, asset: VerifiedAsset) {
     return {
         format: asset.target.format,
         platform: asset.target.platform,
@@ -138,6 +139,63 @@ async function readPackage(exports: string, asset: VerifiedAsset, revision: stri
         files,
     };
 }
+function serializeBundle(packages: ReturnType<typeof packageBlock>[], version: string, revision: string): string {
+    const bundle = { version: 1, releaseVersion: version, sourceRevision: revision, packages };
+    const serializedBundle = JSON.stringify(bundle);
+    const identity = {
+        version: 1,
+        releaseVersion: version,
+        sourceRevision: revision,
+        formats: packages.map((item) => item.format),
+        bundleSha256: digest(serializedBundle),
+    };
+    return `{"bundle":${serializedBundle},"identity":${JSON.stringify(identity)}}\n`;
+}
+
+export function validateCombinedLegalBundle(
+    bytes: Buffer,
+    assets: VerifiedAsset[],
+    version: string,
+    revision: string
+): string {
+    const wholeDigest = digest(bytes);
+    // The canonical whole-file comparison below rejects duplicate keys and alternate encodings.
+    const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (
+        !exact(value, ['bundle', 'identity']) ||
+        !exact(value.bundle, ['version', 'releaseVersion', 'sourceRevision', 'packages']) ||
+        !Array.isArray(value.bundle.packages)
+    ) {
+        fail('invalid combined legal bundle wrapper');
+    }
+    const bundlePackages: unknown[] = value.bundle.packages;
+    const sorted = [...assets].sort((a, b) => a.target.format.localeCompare(b.target.format, 'en'));
+    if (value.bundle.packages.length !== sorted.length) {
+        fail('combined legal bundle package set mismatch');
+    }
+    const budget = { total: 0 };
+    const packages = sorted.map((asset, index) => {
+        const item: unknown = bundlePackages[index];
+        if (
+            !exact(item, ['format', 'platform', 'arch', 'artifact', 'files']) ||
+            item.format !== asset.target.format ||
+            item.platform !== asset.target.platform ||
+            item.arch !== asset.target.arch ||
+            !exact(item.artifact, ['name', 'sha256']) ||
+            item.artifact.name !== asset.name ||
+            item.artifact.sha256 !== asset.sha256 ||
+            !Array.isArray(item.files)
+        ) {
+            fail('combined legal bundle package identity mismatch');
+        }
+        return packageBlock(validateFiles(item.files, asset, budget), asset);
+    });
+    if (digest(serializeBundle(packages, version, revision)) !== wholeDigest) {
+        fail('combined legal bundle wrapper identity or canonical bytes mismatch');
+    }
+    return wholeDigest;
+}
+
 async function main(args: readonly string[]): Promise<void> {
     const [candidate, version, revision, exports, output, ...formats] = args;
     if (!candidate || !version || !revision || !exports || !output || formats.length === 0) {
@@ -156,22 +214,14 @@ async function main(args: readonly string[]): Promise<void> {
     const budget = { total: 0 };
     const packages = [];
     for (const asset of assets.sort((a, b) => a.target.format.localeCompare(b.target.format, 'en'))) {
-        packages.push(await readPackage(exports, asset, revision, budget));
+        const value = await readExport(exports, `legal-${asset.target.format}-${asset.sha256}.json`);
+        assertExportIdentity(value, asset, revision);
+        packages.push(packageBlock(validateFiles(value.files, asset, budget), asset));
     }
-    const bundle = { version: 1, releaseVersion: version, sourceRevision: revision, packages };
-    const serializedBundle = JSON.stringify(bundle);
-    // The digest covers the UTF-8 bytes of compact JSON.stringify(bundle), without a newline.
-    const identity = {
-        version: 1,
-        releaseVersion: version,
-        sourceRevision: revision,
-        formats: packages.map((item) => item.format),
-        bundleSha256: digest(serializedBundle),
-    };
     const stage = await mkdtemp(join(dirname(output), '.legal-notices-'));
     try {
         const temporary = join(stage, 'bundle.json');
-        await writeFile(temporary, `{"bundle":${serializedBundle},"identity":${JSON.stringify(identity)}}\n`, {
+        await writeFile(temporary, serializeBundle(packages, version, revision), {
             mode: 0o600,
             flag: 'wx',
         });

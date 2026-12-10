@@ -48,6 +48,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getDefaultBendRangeSemitones: () => 48,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
     };

@@ -136,6 +136,12 @@ jobs:
               - '!playwright.config.ts'
               - '!tsconfig*.json'
 
+      # A retry fired at once lands inside the same upstream outage as the
+      # first attempt and fails with it (#8045), so it waits first.
+      - name: Wait before retrying the changed-paths filter
+        if: steps.filter.outcome == 'failure'
+        run: sleep 60
+
       # On a pull request the filter lists the changed files
       # through the GitHub REST API, which intermittently answers 500; that one
       # transient answer used to fail the whole job and block Gate (#3592). The

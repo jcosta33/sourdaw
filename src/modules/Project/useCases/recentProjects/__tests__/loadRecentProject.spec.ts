@@ -135,6 +135,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getDefaultBendRangeSemitones: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
         // Reached transitively through the load graph but never invoked by these

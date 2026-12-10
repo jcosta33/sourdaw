@@ -1647,6 +1647,7 @@
                 "src/modules/AiRuntime/useCases/agentReference/readFamilyStatement.ts",
                 "src/modules/AiRuntime/useCases/perceptualConstraints/constraintClauseWords.ts",
                 "src/modules/Arrangement/models/DeviceParameter.ts",
+                "src/modules/Arrangement/models/DevicePatchOwnerTrackingByDeviceType.ts",
                 "src/modules/Arrangement/models/DeviceStateSignatureByDeviceType.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptors.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptorsGuidance.ts",
@@ -2826,6 +2827,7 @@
             "paths": [
                 "src/modules/AiRuntime/models/PerceptualDimensionByDeviceType.ts",
                 "src/modules/Arrangement/models/DeviceParameter.ts",
+                "src/modules/Arrangement/models/DevicePatchOwnerTrackingByDeviceType.ts",
                 "src/modules/Arrangement/models/DeviceStateSignatureByDeviceType.ts",
                 "src/modules/AudioEngine/models/DeviceRolesByDeviceType.ts",
                 "src/modules/AudioEngine/models/LiveNoteControlsByDeviceType.ts",

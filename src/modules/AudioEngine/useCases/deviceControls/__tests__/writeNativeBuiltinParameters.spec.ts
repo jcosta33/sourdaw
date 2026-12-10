@@ -53,11 +53,14 @@ describe('writeNativeBuiltinParameters', () => {
         writeNativeBuiltinParameters('t', 'd', { master_gain: 0.4 });
 
         expect(sendNativeDeviceParameters).toHaveBeenCalledTimes(1);
-        expect(sendNativeDeviceParameters).toHaveBeenCalledWith({
-            trackId: 't',
-            deviceId: 'd',
-            values: { master_gain: 0.4 },
-        });
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't',
+                deviceId: 'd',
+                values: { master_gain: 0.4 },
+            },
+            expect.any(Function)
+        );
         expect(nativeBuiltinWriteTarget).toHaveBeenCalledWith('t', 'd');
         expect(nativeBuiltinWriteTarget).toHaveBeenCalledTimes(1);
     });

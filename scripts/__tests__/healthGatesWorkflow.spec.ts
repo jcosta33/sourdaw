@@ -435,6 +435,8 @@ const PATHS_FILTER_ACTION = 'dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec37
 const PATHS_FILTER_FIRST_ATTEMPT_STEP = 'Filter changed paths';
 const PATHS_FILTER_RETRY_STEP = 'Retry changed-paths filter after a transient API failure';
 const PATHS_FILTER_RETRY_CONDITION = "steps.filter.outcome == 'failure'";
+const PATHS_FILTER_BACKOFF_STEP = 'Wait before retrying the changed-paths filter';
+const PATHS_FILTER_BACKOFF_RUN = 'sleep 60';
 // The split's two gate scripts must stay claimed by the decide scopes. The
 // rust filter's claim of the server script dates from the combined gate; the
 // split added the rust script beside it. A gate script no scope claims is
@@ -803,11 +805,19 @@ function assertRepositoryIndependentScope(
     const steps = arrayAt(decide, 'steps').map((step) => asRecord(step, 'scope step'));
     if (
         JSON.stringify(steps.map((step) => step.name)) !==
-        JSON.stringify([PATHS_FILTER_FIRST_ATTEMPT_STEP, PATHS_FILTER_RETRY_STEP, 'Resolve scope'])
+        JSON.stringify([
+            PATHS_FILTER_FIRST_ATTEMPT_STEP,
+            PATHS_FILTER_BACKOFF_STEP,
+            PATHS_FILTER_RETRY_STEP,
+            'Resolve scope',
+        ])
     ) {
         throw new Error('API-only scope must not acquire a repository checkout or extra step');
     }
-    for (const step of steps.slice(0, 2)) {
+    for (const step of [
+        stepNamed(decide, PATHS_FILTER_FIRST_ATTEMPT_STEP),
+        stepNamed(decide, PATHS_FILTER_RETRY_STEP),
+    ]) {
         const options = recordAt(step, 'with');
         if (
             step.uses !== PATHS_FILTER_ACTION ||
@@ -888,7 +898,18 @@ function assertDecideFilterRetryContract(candidate: UnknownRecord): void {
     if (firstAttempt.uses !== PATHS_FILTER_ACTION) {
         throw new Error('the first paths-filter attempt must stay on its pinned action revision');
     }
+    const backoff = stepNamed(decide, PATHS_FILTER_BACKOFF_STEP);
+    if (backoff.if !== PATHS_FILTER_RETRY_CONDITION) {
+        throw new Error('the retry backoff must wait exactly when the first paths-filter attempt failed');
+    }
+    if (backoff.uses !== undefined || backoff.run !== PATHS_FILTER_BACKOFF_RUN) {
+        throw new Error('the retry backoff must only wait long enough to outlast a short API outage');
+    }
     const retry = stepNamed(decide, PATHS_FILTER_RETRY_STEP);
+    const steps = arrayAt(decide, 'steps');
+    if (steps.indexOf(retry) !== steps.indexOf(backoff) + 1) {
+        throw new Error('the retry must run directly after its backoff');
+    }
     if (retry.id !== 'filter-retry') {
         throw new Error(
             'the retry paths-filter attempt must retain the filter-retry step id the scope coalescing reads'
@@ -4592,6 +4613,34 @@ describe('health gates workflow contract', () => {
         stepNamed(jobAt(widenedRetry, 'decide'), PATHS_FILTER_RETRY_STEP).if = '${{ !cancelled() }}';
         expect(() => assertDecideFilterRetryContract(widenedRetry)).toThrow(
             'the retry must run exactly when the first paths-filter attempt failed'
+        );
+
+        // Mutation-kill: a retry fired at once lands inside the same upstream
+        // outage as the first attempt and fails with it (#8045).
+        const removedBackoff = asRecord(structuredClone(validationWorkflow), 'removed retry backoff');
+        const removedBackoffSteps = arrayAt(jobAt(removedBackoff, 'decide'), 'steps');
+        const removedStep = stepNamed(jobAt(removedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP);
+        removedBackoffSteps.splice(removedBackoffSteps.indexOf(removedStep), 1);
+        expect(() => assertDecideFilterRetryContract(removedBackoff)).toThrow(
+            `missing workflow step: ${PATHS_FILTER_BACKOFF_STEP}`
+        );
+        const instantBackoff = asRecord(structuredClone(validationWorkflow), 'instant retry backoff');
+        stepNamed(jobAt(instantBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP).run = 'sleep 0';
+        expect(() => assertDecideFilterRetryContract(instantBackoff)).toThrow(
+            'the retry backoff must only wait long enough to outlast a short API outage'
+        );
+        const ungatedBackoff = asRecord(structuredClone(validationWorkflow), 'ungated retry backoff');
+        stepNamed(jobAt(ungatedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP).if = '${{ !cancelled() }}';
+        expect(() => assertDecideFilterRetryContract(ungatedBackoff)).toThrow(
+            'the retry backoff must wait exactly when the first paths-filter attempt failed'
+        );
+        const reorderedBackoff = asRecord(structuredClone(validationWorkflow), 'reordered retry backoff');
+        const reorderedSteps = arrayAt(jobAt(reorderedBackoff, 'decide'), 'steps');
+        const movedStep = stepNamed(jobAt(reorderedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP);
+        reorderedSteps.splice(reorderedSteps.indexOf(movedStep), 1);
+        reorderedSteps.push(movedStep);
+        expect(() => assertDecideFilterRetryContract(reorderedBackoff)).toThrow(
+            'the retry must run directly after its backoff'
         );
 
         // Mutation-kill: a retry from a different action revision is an

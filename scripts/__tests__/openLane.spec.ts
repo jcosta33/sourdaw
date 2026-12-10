@@ -21,7 +21,9 @@ import {
     laneDirectoryName,
     openLane,
     parseOpenLaneArgs,
+    runAuthorIdentityStamp,
     runCli,
+    runSharedConfigWrite,
     shellCli,
     shellPort,
     type OpenLaneCli,
@@ -946,6 +948,7 @@ describe('lane open', () => {
             'git',
             'worktree',
             'add',
+            '--no-track',
             '-b',
             'fix/cleanup',
             '/repo/.agents/worktrees/fix--cleanup',
@@ -1027,6 +1030,167 @@ describe('lane open', () => {
             ['git', 'config', '--worktree', 'commit.gpgsign', 'false'],
         ]);
         expect(cwds.every((cwd) => cwd === '/repo/.agents/worktrees/fix--cleanup')).toBe(true);
+    });
+
+    it('reads an enabled shared extension instead of rewriting it', () => {
+        const f = creationFixture();
+        openLane('fix', undefined, 'first', 'glm-5.3', f.port);
+        f.writes.length = 0;
+
+        openLane('fix', undefined, 'second', 'glm-5.3', f.port);
+
+        expect(f.git('config', '--get', 'extensions.worktreeConfig')).toBe('true');
+        expect(f.writes).not.toContainEqual(['config', 'extensions.worktreeConfig', 'true']);
+        expect(f.writes).toContainEqual(['config', '--worktree', 'user.name', 'hplovecraft208[bot]']);
+    });
+
+    it('writes the shared extension when the primary config has it off', () => {
+        const f = creationFixture();
+        f.git('config', 'extensions.worktreeConfig', 'false');
+
+        openLane('fix', undefined, 'solo', 'glm-5.3', f.port);
+
+        expect(f.writes).toContainEqual(['config', 'extensions.worktreeConfig', 'true']);
+        expect(f.git('config', '--get', 'extensions.worktreeConfig')).toBe('true');
+    });
+
+    it('finishes the open when another writer briefly holds the shared config lock', () => {
+        const lockPath = (root: string) => join(root, '.git', 'config.lock');
+        let attempts = 0;
+        const f = creationFixture((args, git) => {
+            if (!args.some((arg) => arg.endsWith('.sourdaw-author-model'))) {
+                return;
+            }
+            attempts += 1;
+            const root = git('rev-parse', '--show-toplevel');
+            if (attempts === 1) {
+                writeFileSync(lockPath(root), '');
+            } else {
+                rmSync(lockPath(root));
+            }
+        });
+
+        const lanePath = openLane('fix', undefined, 'solo', 'glm-5.3', f.port);
+
+        expect(attempts).toBe(2);
+        expect(f.git('config', '--get', 'branch.fix/solo.sourdaw-author-model')).toBe('glm-5.3');
+        const lane = parseWorktrees(f.git('worktree', 'list', '--porcelain', '-z')).find(
+            (tree) => tree.path === lanePath
+        );
+        expect(lane?.lockReason).toBe('active:sourdaw-author');
+    });
+
+    it('writes the shared extension when only an include enables it, because git ignores that value', () => {
+        const f = creationFixture();
+        const included = join(f.root, '.git', 'extension.cfg');
+        writeFileSync(included, '[extensions]\n\tworktreeConfig = true\n');
+        f.git('config', '--local', 'include.path', included);
+
+        const lanePath = openLane('fix', undefined, 'solo', 'glm-5.3', f.port);
+
+        expect(f.writes).toContainEqual(['config', 'extensions.worktreeConfig', 'true']);
+        expect(f.git('config', '--local', '--get', 'extensions.worktreeConfig')).toBe('true');
+        expect(f.gitAt(lanePath, ['config', '--worktree', '--get', 'user.name'])).toBe('hplovecraft208[bot]');
+    });
+
+    it('creates the worktree without taking the shared config lock for branch tracking', () => {
+        let held = false;
+        const f = creationFixture((args, git) => {
+            const lock = join(git('rev-parse', '--show-toplevel'), '.git', 'config.lock');
+            if (args[0] === 'worktree' && args[1] === 'add') {
+                writeFileSync(lock, '');
+                held = true;
+            } else if (held) {
+                rmSync(lock);
+                held = false;
+            }
+        });
+        f.git('remote', 'add', 'origin', f.root);
+
+        const lanePath = openLane('fix', undefined, 'solo', 'glm-5.3', f.port);
+
+        expect(f.git('config', '--get', '--default', '', 'branch.fix/solo.remote')).toBe('');
+        expect(f.git('config', '--get', '--default', '', 'branch.fix/solo.merge')).toBe('');
+        expect(f.gitAt(lanePath, ['config', '--worktree', '--get', 'user.name'])).toBe('hplovecraft208[bot]');
+    });
+
+    it('retries the shared extension write while another writer holds the config lock', () => {
+        const f = creationFixture();
+        const lock = join(f.root, '.git', 'config.lock');
+        const waits: number[] = [];
+        let attempts = 0;
+
+        runAuthorIdentityStamp(
+            f.parentPath,
+            (_command, args, options) => {
+                if (args[1] === 'extensions.worktreeConfig') {
+                    attempts += 1;
+                    if (attempts === 1) {
+                        writeFileSync(lock, '');
+                    } else {
+                        rmSync(lock);
+                    }
+                }
+                f.gitAt(options.cwd, args);
+            },
+            (_command, args, options) => f.gitAt(options.cwd, args),
+            (milliseconds) => waits.push(milliseconds)
+        );
+
+        expect(attempts).toBe(2);
+        expect(waits).toEqual([50]);
+        expect(f.git('config', '--local', '--get', 'extensions.worktreeConfig')).toBe('true');
+        expect(f.gitAt(f.parentPath, ['config', '--worktree', '--get', 'user.name'])).toBe('hplovecraft208[bot]');
+    });
+
+    it('records a stacked lane fork while another writer briefly holds the shared config lock', () => {
+        let attempts = 0;
+        const f = creationFixture((args, git) => {
+            if (!args.some((arg) => arg.endsWith('.sourdaw-stack-fork'))) {
+                return;
+            }
+            attempts += 1;
+            const lock = join(git('rev-parse', '--show-toplevel'), '.git', 'config.lock');
+            if (attempts === 1) {
+                writeFileSync(lock, '');
+            } else {
+                rmSync(lock);
+            }
+        });
+
+        openLane('fix', undefined, 'child', 'glm-5.3', f.port, f.parentPath);
+
+        expect(attempts).toBe(2);
+        expect(f.git('config', '--get', 'branch.fix/child.sourdaw-stack-fork')).toBe(f.head);
+    });
+
+    it('runs every shared config write in the C locale, whose lock error words the retry recognises', () => {
+        const f = creationFixture();
+        const locales = new Map<string, string | undefined>();
+        const port = shellPort(
+            (_command, args, options) => f.gitAt(options?.cwd ?? f.root, args),
+            (_command, args, options) => {
+                if (args[0] === 'fetch') {
+                    return;
+                }
+                if (args[0] === 'config' && !args.includes('--worktree')) {
+                    locales.set(args[1] ?? '', options?.env?.LC_ALL);
+                }
+                f.gitAt(options?.cwd ?? f.root, args);
+            },
+            f.root
+        );
+        port.log = () => undefined;
+
+        openLane('fix', undefined, 'child', 'glm-5.3', port, f.parentPath);
+
+        expect(locales).toEqual(
+            new Map([
+                ['branch.fix/child.sourdaw-stack-fork', 'C'],
+                ['extensions.worktreeConfig', 'C'],
+                ['branch.fix/child.sourdaw-author-model', 'C'],
+            ])
+        );
     });
 
     it('stamps values real git reads back in the opened lane', () => {
@@ -1339,5 +1503,62 @@ describe('lane open refuses a node_modules symlinked outside the lane', () => {
         openLane('fix', 12, 'work', 'glm-5.3', port);
 
         expect(calls).toContain('lock:/repo/.agents/worktrees/fix-12-work');
+    });
+});
+
+describe('shared git config writes', () => {
+    const contended = () =>
+        new Error('git failed with exit 255: error: could not lock config file /repo/.git/config: File exists');
+
+    it('retries a write whose config lock another writer holds, then stops once it lands', () => {
+        const waits: number[] = [];
+        let attempts = 0;
+
+        runSharedConfigWrite(
+            () => {
+                attempts += 1;
+                if (attempts < 3) {
+                    throw contended();
+                }
+            },
+            (milliseconds) => waits.push(milliseconds)
+        );
+
+        expect(attempts).toBe(3);
+        expect(waits).toEqual([50, 100]);
+    });
+
+    it('gives up after its bounded waits and surfaces the contended error', () => {
+        const waits: number[] = [];
+        let attempts = 0;
+
+        expect(() =>
+            runSharedConfigWrite(
+                () => {
+                    attempts += 1;
+                    throw contended();
+                },
+                (milliseconds) => waits.push(milliseconds)
+            )
+        ).toThrow('could not lock config file');
+        expect(attempts).toBe(8);
+        expect(waits).toEqual([50, 100, 200, 400, 800, 1600, 3200]);
+    });
+
+    it('throws any other failure at once without waiting', () => {
+        const waits: number[] = [];
+        let attempts = 0;
+
+        expect(() =>
+            runSharedConfigWrite(
+                () => {
+                    attempts += 1;
+                    throw new Error('git failed with exit 128: fatal: not a git repository');
+                },
+                (milliseconds) => waits.push(milliseconds)
+            )
+        ).toThrow('not a git repository');
+        expect(attempts).toBe(1);
+        expect(waits).toEqual([]);
     });
 });

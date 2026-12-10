@@ -739,7 +739,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                 throw error;
             }
             const { frame, stamp, channel, from, until, message } = error;
-            const taps = snapshot(frame);
+            const { primary, mirror, nativeFrameClock } = snapshot(frame);
             const actual = capture.readFrames();
             const { tempFile: _, ...finalized } = witness.finalized;
             const path = { 0: 'monitor', 2: 'recorder-inlet', 4: 'stimulus-reference' };
@@ -757,7 +757,9 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                     finalized,
                     launch,
                     offset: witness.offsetFrames,
-                    ...taps,
+                    primary,
+                    mirror,
+                    nativeFrameClock,
                 },
             };
         }

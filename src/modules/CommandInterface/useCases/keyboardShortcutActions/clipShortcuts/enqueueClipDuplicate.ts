@@ -1,9 +1,9 @@
 import { logger } from '#/infra/logger/appLogger';
 import { clipSelectionStore } from '#/modules/Arrangement/stores';
+import { duplicateSelectedClipsForward } from '#/modules/Arrangement/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/stores';
 
 import { duplicateClipSelectingCopy } from './duplicateClipSelectingCopy';
-import { duplicateSelectedClipsForward } from './duplicateSelectedClipsForward';
 
 type DuplicateType = 'duplicateClip' | 'duplicateClipToNextBar';
 type DuplicateChain = {

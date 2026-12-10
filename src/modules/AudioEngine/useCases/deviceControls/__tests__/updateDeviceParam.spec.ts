@@ -106,11 +106,14 @@ describe('updateDeviceParam', () => {
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledTimes(1);
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'oscEngine', 0.75);
         expect(sendNativeDeviceParameters).toHaveBeenCalledTimes(1);
-        expect(sendNativeDeviceParameters).toHaveBeenCalledWith({
-            trackId: 't1',
-            deviceId: 'd1',
-            values: { engine: 0.75 },
-        });
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { engine: 0.75 },
+            },
+            expect.any(Function)
+        );
     });
 
     it('sends the carried native body the value the law allowed, not the value the caller asked for', () => {
@@ -122,11 +125,14 @@ describe('updateDeviceParam', () => {
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledTimes(1);
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'oscEngine', 1);
         expect(sendNativeDeviceParameters).toHaveBeenCalledTimes(1);
-        expect(sendNativeDeviceParameters).toHaveBeenCalledWith({
-            trackId: 't1',
-            deviceId: 'd1',
-            values: { engine: 1 },
-        });
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { engine: 1 },
+            },
+            expect.any(Function)
+        );
     });
 
     // A built-in whose ids are already the engine's names still goes over the
@@ -140,11 +146,14 @@ describe('updateDeviceParam', () => {
         updateDeviceParam('t1', 'd1', 'shift_semitones', 3);
 
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'shift_semitones', 3);
-        expect(sendNativeDeviceParameters).toHaveBeenCalledWith({
-            trackId: 't1',
-            deviceId: 'd1',
-            values: { shift_semitones: 3 },
-        });
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { shift_semitones: 3 },
+            },
+            expect.any(Function)
+        );
     });
 
     it('writes the same stock EQ value under the Web Audio and carried native parameter names', () => {
@@ -155,11 +164,14 @@ describe('updateDeviceParam', () => {
         updateDeviceParam('t1', 'd1', 'eq-high-gain', 30);
 
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'eq-high-gain', 24);
-        expect(sendNativeDeviceParameters).toHaveBeenCalledWith({
-            trackId: 't1',
-            deviceId: 'd1',
-            values: { high_gain: 24 },
-        });
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { high_gain: 24 },
+            },
+            expect.any(Function)
+        );
     });
 
     it('writes stock Gain decibels under the project and carried native parameter names', () => {
@@ -169,11 +181,14 @@ describe('updateDeviceParam', () => {
         updateDeviceParam('t1', 'd1', 'gain-level', -20);
 
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'gain-level', -20);
-        expect(sendNativeDeviceParameters).toHaveBeenCalledWith({
-            trackId: 't1',
-            deviceId: 'd1',
-            values: { gain_db: -20 },
-        });
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { gain_db: -20 },
+            },
+            expect.any(Function)
+        );
     });
 
     // A device the session is not carrying is still Web Audio's to sound, and
@@ -246,11 +261,14 @@ describe('updateDeviceParameters', () => {
             ['t1', 'd1', 'algorithm', 4],
             ['t1', 'd1', 'attackAuto', 1],
         ]);
-        expect(sendNativeDeviceParameters).toHaveBeenCalledExactlyOnceWith({
-            trackId: 't1',
-            deviceId: 'd1',
-            values: { style: 1, algorithm: 4, attack_auto: 1 },
-        });
+        expect(sendNativeDeviceParameters).toHaveBeenCalledExactlyOnceWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { style: 1, algorithm: 4, attack_auto: 1 },
+            },
+            expect.any(Function)
+        );
     });
 
     it('propagates a Web Audio failure without sending an incomplete native command', () => {
