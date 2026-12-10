@@ -187,6 +187,9 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
      * writes closure state that outlives one call. The preview scope swaps
      * this state in for the preview and back out afterwards, so a read inside
      * the scope never changes what the live document decodes or writes.
+     * The authority decode a `mutateCrdtWithMetadata` write runs before its
+     * hook is likewise a read: it runs between `capture` and `restore`, so it
+     * leaves this state as it found it.
      */
     decoderState?: AutomergeStorageDecoderState<unknown>;
     /** Optional function to strip ephemeral fields before writing to CRDT. */
@@ -227,6 +230,10 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     /**
      * Explicit metadata-aware mutation path. Unlike the legacy `mutateCrdt`
      * hook, this receives whole-slot clears and fresh decoded authority.
+     * Decoding that authority is a read, not a projection: an adapter that
+     * declares `decoderState` finds its decoder state unchanged when the hook
+     * runs, so the hook routes by what the write recorded, never by state the
+     * decode may have moved.
      */
     mutateCrdtWithMetadata?: (input: {
         doc: AutomergeStorageMutableDoc;
@@ -1876,7 +1883,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             changeFn: (doc) => {
                 validateBeforeMutation?.({ doc, key, metadata });
                 if (mutateCrdtWithMetadata) {
-                    const authorityValue = decodeDocumentValue(doc) ?? null;
+                    const authorityValue = decodeAuthorityWithoutMovingDecoderState(doc) ?? null;
                     mutateCrdtWithMetadata({
                         doc,
                         key,
@@ -1966,6 +1973,20 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             return resolveConflicts(normalizedValues);
         }
         return firstValue;
+    };
+
+    /** The authority read a metadata mutation takes is not a projection, so it leaves decoder state as it found it. */
+    const decodeAuthorityWithoutMovingDecoderState = (document: AutomergeStorageReadableDoc): TData | undefined => {
+        const decoderState = options?.decoderState;
+        if (!decoderState) {
+            return decodeDocumentValue(document);
+        }
+        const captured = decoderState.capture();
+        try {
+            return decodeDocumentValue(document);
+        } finally {
+            decoderState.restore(captured);
+        }
     };
 
     const decodeDocumentValue = (document: AutomergeStorageReadableDoc): TData | undefined => {

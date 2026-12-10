@@ -47,7 +47,42 @@ function copyYeastDeviceId(): string {
     return device.id;
 }
 
-describe('duplicating a track that holds a Yeast device', () => {
+/** The processor types the shared document stores for a device's rack, read from the raw slot. */
+function storedProcessorTypes(document: Doc<RootDocument>, deviceId: string): string[] {
+    const slot: unknown = JSON.parse(JSON.stringify(document.yeast ?? null));
+    if (typeof slot !== 'object' || slot === null || !('racks' in slot)) {
+        return [];
+    }
+    const rack =
+        typeof slot.racks === 'object' && slot.racks !== null
+            ? Object.entries(slot.racks).find(([id]) => id === deviceId)?.[1]
+            : undefined;
+    if (typeof rack !== 'object' || rack === null || !('processors' in rack)) {
+        return [];
+    }
+    const processors =
+        typeof rack.processors === 'object' && rack.processors !== null ? Object.values(rack.processors) : [];
+    return processors.flatMap((entity) => {
+        if (
+            typeof entity !== 'object' ||
+            entity === null ||
+            !('value' in entity) ||
+            ('deleted' in entity && entity.deleted)
+        ) {
+            return [];
+        }
+        const { value } = entity;
+        return typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string'
+            ? [value.type]
+            : [];
+    });
+}
+
+type PinMode = 'unpinned' | 'pinned';
+
+// Unpinned is the default state, with no Yeast panel open: the visible rack follows the selected
+// track, so duplicating (which selects the copy) moves the projection onto the copy's device.
+describe.each<PinMode>(['unpinned', 'pinned'])('duplicating a track that holds a Yeast device (%s)', (pinMode) => {
     let document: Doc<RootDocument>;
     const sourceTrack: ReturnType<typeof createTrack> = {
         ...createTrack({
@@ -83,7 +118,7 @@ describe('duplicating a track that holds a Yeast device', () => {
             subscribe: (listener) => trackStore.subscribe(listener),
         });
         yeastStore.hydrate();
-        setActiveYeastDevice(SOURCE_DEVICE_ID);
+        setActiveYeastDevice(pinMode === 'pinned' ? SOURCE_DEVICE_ID : null);
         clearHandlerRegistry();
         registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
         await executeAppAction({
@@ -116,6 +151,7 @@ describe('duplicating a track that holds a Yeast device', () => {
         expect(copy.processors[0]?.params?.rate_denom).toBe(14);
         expect(copy.processors[0]?.id).not.toBe(ARP_ID);
         expect(source.processors.map((processor) => processor.id)).toEqual([ARP_ID]);
+        expect(storedProcessorTypes(document, copyYeastDeviceId())).toEqual(['arpeggiator']);
     });
 
     it('keeps the copy and the source independent', async () => {
@@ -124,7 +160,11 @@ describe('duplicating a track that holds a Yeast device', () => {
         const copyDeviceId = copyYeastDeviceId();
         const copyProcessorId = readYeastRack(copyDeviceId).processors[0]?.id ?? '';
 
-        setActiveYeastDevice(copyDeviceId);
+        if (pinMode === 'pinned') {
+            setActiveYeastDevice(copyDeviceId);
+        } else {
+            await executeAppAction({ type: 'selectTrack', payload: { trackId: copyTrack().id } });
+        }
         await executeAppAction({
             type: 'setYeastProcessorParam',
             payload: { processorId: copyProcessorId, paramId: 'rate_denom', value: 4 },
@@ -154,5 +194,6 @@ describe('duplicating a track that holds a Yeast device', () => {
         flushAutomergeStorageWrites();
         expect(copyYeastDeviceId()).toBe(copyDeviceId);
         expect(readYeastRack(copyDeviceId).processors).toEqual(copiedProcessors);
+        expect(storedProcessorTypes(document, copyDeviceId)).toEqual(['arpeggiator']);
     });
 });
