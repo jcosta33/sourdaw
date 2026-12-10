@@ -3180,11 +3180,11 @@ const SECTION_INTENT_PATTERN = /\b(?:add|create|remove|delete|rename)(?:\s+the|\
 /**
  * The text that names the section the command's own section intent acts on, read beside its beat range:
  * between the intent and the range, or, when the range comes first, after the intent; or, when the
- * intent leaves the first empty, a "named" or "called" label after the range. A section intent inside a
- * quoted name is no intent. Null when the clause holds no intent or range, or the range overlaps the intent.
+ * intent leaves the first empty, a "named" or "called" label after the range. Null when the clause holds
+ * no intent or range, or the range overlaps the intent.
  */
 function getSectionNameSlot(promptText: string): SectionNameSlot | null {
-    const intent = SECTION_INTENT_PATTERN.exec(blankQuotedLabels(promptText));
+    const intent = SECTION_INTENT_PATTERN.exec(promptText);
     const range = readSectionRange(promptText);
     if (!intent || !range) {
         return null;
