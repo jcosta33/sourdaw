@@ -6,6 +6,7 @@ import { createTrack } from '#/modules/Arrangement/useCases';
 import { nativeClapAuxReturnStatusStore } from '#/modules/AudioEngine/stores';
 import { executeAppAction, executeUserAppAction } from '#/modules/Command/useCases';
 import { listClapAuxOutputs } from '#/modules/PluginHost/useCases';
+import { readClapAuxReturnWitness } from '#/modules/Routing/stores';
 import {
     rememberClapAuxReturnWitness,
     resetClapAuxReturnWitnesses,
@@ -108,21 +109,27 @@ describe('IOSection', () => {
         trackStore.set(null);
         resetClapAuxReturnWitnesses();
         restoreClapAuxReturnFromProject(null);
-        nativeClapAuxReturnStatusStore.set({ route: null, active: false, reason: null });
+        nativeClapAuxReturnStatusStore.set({});
         transportStore.set(defaultTransportState);
     });
 
-    it('selects a named auxiliary output from the Bus In control by keyboard', async () => {
+    it.each([
+        { portId: 12, name: 'Return A', channelCount: 1, label: '1 channel' },
+        { portId: 19, name: 'Return B', channelCount: 2, label: '2 channels' },
+    ])('selects $name from the Bus In control by keyboard', async ({ portId, name, label }) => {
         const { bus } = seedAuxReturnTracks();
         vi.mocked(listClapAuxOutputs).mockResolvedValue({
-            outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57' }],
+            outputs: [
+                { portId: 12, name: 'Return A', layoutWitness: '57', channelCount: 1 },
+                { portId: 19, name: 'Return B', layoutWitness: '57', channelCount: 2 },
+            ],
             reason: null,
         });
 
         render(<IOSection track={bus} />);
         const input = screen.getByRole('button', { name: 'Bus input routing' });
         fireEvent.keyDown(input, { key: 'Enter' });
-        const output = await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A' });
+        const output = await screen.findByRole('menuitem', { name: `Keys / Harness / ${name} (${label})` });
         await act(async () => fireEvent.keyDown(output, { key: 'Enter' }));
         await vi.waitFor(() =>
             expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
@@ -134,12 +141,22 @@ describe('IOSection', () => {
                         deviceId: 'instrument',
                         pluginId: 'clap-harness',
                         direction: 'output',
-                        portId: 12,
+                        portId,
                     },
                     expectedRoute: null,
                 },
             })
         );
+        expect(
+            readClapAuxReturnWitness({
+                busId: 'bus-1',
+                sourceTrackId: 'keys',
+                deviceId: 'instrument',
+                pluginId: 'clap-harness',
+                direction: 'output',
+                portId,
+            })
+        ).toEqual({ instanceId: 'loaded', layoutWitness: '57', name });
     });
 
     it('shows the current return invalidation on the Bus while playback keeps running', () => {
@@ -160,10 +177,12 @@ describe('IOSection', () => {
 
         act(() => {
             nativeClapAuxReturnStatusStore.set({
-                route,
-                active: false,
-                layoutWitness: '57',
-                reason: 'The CLAP instrument restarted. Select an available output while stopped.',
+                [bus.id]: {
+                    route,
+                    active: false,
+                    witness: readClapAuxReturnWitness(route),
+                    reason: 'The CLAP instrument restarted. Select an available output while stopped.',
+                },
             });
         });
 
@@ -174,7 +193,10 @@ describe('IOSection', () => {
 
     it('shows why an output from a replaced instance cannot be selected', async () => {
         const { bus, loadSource } = seedAuxReturnTracks();
-        const live = { outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57' }], reason: null };
+        const live = {
+            outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57', channelCount: 1 as const }],
+            reason: null,
+        };
         const read = Promise.withResolvers<Awaited<ReturnType<typeof listClapAuxOutputs>>>();
         const reading = Promise.withResolvers<void>();
         vi.mocked(listClapAuxOutputs)
@@ -186,7 +208,7 @@ describe('IOSection', () => {
 
         render(<IOSection track={bus} />);
         fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
-        const output = await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A' });
+        const output = await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A (1 channel)' });
         fireEvent.click(output);
         await reading.promise;
         loadSource('same-class-replacement');
@@ -195,6 +217,29 @@ describe('IOSection', () => {
         expect(await screen.findByRole('status')).toHaveTextContent('The selected CLAP output changed');
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
+
+    it.each(['layout witness', 'project generation'])(
+        'refuses a selection after the %s changes during recheck',
+        async (changed) => {
+            const { bus } = seedAuxReturnTracks();
+            const port = { portId: 12, name: 'Return A', layoutWitness: '57', channelCount: 1 as const };
+            const live = { outputs: [port], reason: null };
+            const recheck = Promise.withResolvers<Awaited<ReturnType<typeof listClapAuxOutputs>>>();
+            vi.mocked(listClapAuxOutputs).mockResolvedValueOnce(live).mockReturnValueOnce(recheck.promise);
+            render(<IOSection track={bus} />);
+            fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+            fireEvent.click(await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A (1 channel)' }));
+            expect(listClapAuxOutputs).toHaveBeenNthCalledWith(2, 'loaded');
+            if (changed === 'project generation') {
+                act(() => resetClapAuxReturnWitnesses());
+            }
+            const result =
+                changed === 'layout witness' ? { ...live, outputs: [{ ...port, layoutWitness: '58' }] } : live;
+            await act(async () => recheck.resolve(result));
+            expect(await screen.findByRole('status')).toHaveTextContent('The selected CLAP output changed');
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        }
+    );
 
     it('disconnects only the selected receiving Bus through the reversible action', async () => {
         const { bus } = seedAuxReturnTracks();
@@ -247,13 +292,16 @@ describe('IOSection', () => {
         { name: 'the receiving Bus is removed', reason: 'The receiving Bus is unavailable.' },
     ])('refuses a selection if $name during the live output recheck', async ({ name, reason }) => {
         const { bus } = seedAuxReturnTracks();
-        const live = { outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57' }], reason: null };
+        const live = {
+            outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57', channelCount: 1 as const }],
+            reason: null,
+        };
         const recheck = Promise.withResolvers<Awaited<ReturnType<typeof listClapAuxOutputs>>>();
         vi.mocked(listClapAuxOutputs).mockResolvedValueOnce(live).mockReturnValueOnce(recheck.promise);
 
         render(<IOSection track={bus} />);
         fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
-        fireEvent.click(await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A (1 channel)' }));
         expect(listClapAuxOutputs).toHaveBeenNthCalledWith(2, 'loaded');
 
         act(() => {
@@ -291,7 +339,7 @@ describe('IOSection', () => {
     it('keeps the Bus input and displays the command refusal after selection', async () => {
         const { bus } = seedAuxReturnTracks();
         vi.mocked(listClapAuxOutputs).mockResolvedValue({
-            outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57' }],
+            outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57', channelCount: 1 }],
             reason: null,
         });
         vi.mocked(executeUserAppAction).mockRejectedValueOnce(
@@ -301,7 +349,7 @@ describe('IOSection', () => {
         render(<IOSection track={bus} />);
         const input = screen.getByRole('button', { name: 'Bus input routing' });
         fireEvent.keyDown(input, { key: 'Enter' });
-        fireEvent.click(await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A (1 channel)' }));
 
         expect(await screen.findByRole('status')).toHaveTextContent(
             'This auxiliary return would create a routing cycle.'

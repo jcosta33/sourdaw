@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     registerKernelPorts: vi.fn<() => void>(),
     registerLiveMidiInputPorts: vi.fn<() => void>(),
     initAudioBufferCacheAccess: vi.fn<() => void>(),
+    configureDeviceRuntimeSink: vi.fn<() => void>(),
     registerSupportingServicePorts: vi.fn<() => void>(),
     rejectBootstrap: vi.fn(),
     reload: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock('../registerLiveMidiInputPorts', () => ({
     registerLiveMidiInputPorts: mocks.registerLiveMidiInputPorts,
 }));
 vi.mock('../initAudioBufferCacheAccess', () => ({ initAudioBufferCacheAccess: mocks.initAudioBufferCacheAccess }));
+vi.mock('../configureDeviceRuntimeSink', () => ({ configureDeviceRuntimeSink: mocks.configureDeviceRuntimeSink }));
 vi.mock('../clearInheritedRetrospectiveCaptureArm', () => ({ clearInheritedRetrospectiveCaptureArm: vi.fn() }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     resetDisplayScaleForStartup: vi.fn().mockResolvedValue(undefined),
@@ -147,6 +149,7 @@ function expectPortsFilledOnceBeforeAppRender(): void {
         mocks.registerKernelPorts,
         mocks.registerLiveMidiInputPorts,
         mocks.initAudioBufferCacheAccess,
+        mocks.configureDeviceRuntimeSink,
     ];
     for (const registrar of registrars) {
         expect(registrar).toHaveBeenCalledExactlyOnceWith();
@@ -157,7 +160,8 @@ function expectPortsFilledOnceBeforeAppRender(): void {
     expect(firstCall(mocks.registerSupportingServicePorts)).toBeLessThan(firstCall(mocks.registerKernelPorts));
     expect(firstCall(mocks.registerKernelPorts)).toBeLessThan(firstCall(mocks.registerLiveMidiInputPorts));
     expect(firstCall(mocks.registerLiveMidiInputPorts)).toBeLessThan(firstCall(mocks.initAudioBufferCacheAccess));
-    expect(firstCall(mocks.initAudioBufferCacheAccess)).toBeLessThan(appRenderOrder);
+    expect(firstCall(mocks.initAudioBufferCacheAccess)).toBeLessThan(firstCall(mocks.configureDeviceRuntimeSink));
+    expect(firstCall(mocks.configureDeviceRuntimeSink)).toBeLessThan(appRenderOrder);
 }
 function expectTerminalReport(firstReason: unknown, secondReason: unknown): void {
     expect(mocks.logError).toHaveBeenCalledOnce();
@@ -238,6 +242,7 @@ describe('initial App import recovery through main', () => {
         expect(appWasIssued()).toBe(false);
         expect(mocks.registerDeviceEnginePorts).not.toHaveBeenCalled();
         expect(mocks.initAudioBufferCacheAccess).not.toHaveBeenCalled();
+        expect(mocks.configureDeviceRuntimeSink).not.toHaveBeenCalled();
         expect(mocks.reportError).not.toHaveBeenCalled();
         app.resolve({ App });
         await vi.waitFor(() => expect(appWasIssued()).toBe(true));

@@ -256,6 +256,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         audioEngine: vi.fn(),
+        readAudioEngine: vi.fn(),
         garbageCollectCachedAudioBuffersByAge: vi.fn(),
         garbageCollectCachedAudioBuffersBySize: vi.fn(),
         garbageCollectFreezeAudioBuffers: vi.fn(),

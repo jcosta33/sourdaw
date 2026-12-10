@@ -540,7 +540,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // the handler commits through the existing device patch action boundary.
         'src/modules/Toaster/models/ToasterMasterGainPatch.ts': 1,
         'src/modules/Toaster/handlers/handleSetToasterMasterGain.ts': 2,
-        'src/app/bootstrap.ts': 1,
+        // Count provenance: moved from bootstrap.ts with the runtime sink fill,
+        // measured 1 — the sink forwards the engine's `audioDevice.loaded`
+        // announcement to the event bus and writes no device state.
+        'src/app/configureDeviceRuntimeSink.ts': 1,
         // Count provenance: the AC-011 preflight calls the pure topology
         // compiler for the live and isolated project projections. These three
         // references are one import and two calls; the file holds no device or

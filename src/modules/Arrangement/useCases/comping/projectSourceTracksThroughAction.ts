@@ -85,6 +85,7 @@ const sourceTrackStepByActionType: {
     setLoopEnabled: keepTracks,
     setMetronomeEnabled: keepTracks,
     restoreLoopRegion: keepTracks,
+    restoreTimeSignatureChanges: keepTracks,
     addClip: keepTracks,
     moveClip: keepTracks,
     restoreClipPlacement: keepTracks,

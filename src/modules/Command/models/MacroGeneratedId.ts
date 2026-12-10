@@ -105,6 +105,7 @@ export const macroGeneratedIdByActionType: {
     setLoopEnabled: noGeneratedId,
     setMetronomeEnabled: noGeneratedId,
     restoreLoopRegion: noGeneratedId,
+    restoreTimeSignatureChanges: noGeneratedId,
     addClip: noGeneratedId,
     moveClip: noGeneratedId,
     restoreClipPlacement: noGeneratedId,

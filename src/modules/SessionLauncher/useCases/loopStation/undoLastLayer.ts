@@ -13,6 +13,9 @@ export function undoLastLayer(slotId: string): void {
             if (state1.id !== slotId || state1.layers.length === 0) {
                 return state1;
             }
+            if (state1.layers.at(-1)?.mixedOverdub) {
+                return state1;
+            }
             const layers = state1.layers.slice(0, -1);
             if (layers.length > 0) {
                 return { ...state1, layers };

@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, type MockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { defaultTrackState } from '#/modules/Arrangement/stores';
 import { createTrack, setTrackState } from '#/modules/Arrangement/useCases';
@@ -479,6 +480,7 @@ describe('live Levain content progress', () => {
             ],
         });
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             registerLevainDevice: ({ deviceId, device, port, onProgress }) =>
                 registerLevainDevice(deviceId, device, port, (epoch, progress) => {
                     progressEvents.push({ deviceId, epoch, progress, atMs: Date.now() });
@@ -490,8 +492,7 @@ describe('live Levain content progress', () => {
     });
 
     afterEach(() => {
-        configureLevainZoneTableBuilder(null);
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         setTrackState(defaultTrackState);
         vi.unstubAllGlobals();
         vi.useRealTimers();

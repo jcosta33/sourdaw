@@ -1,6 +1,6 @@
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { listClapAuxOutputs } from '#/modules/PluginHost/useCases';
-import { readClapAuxReturnInstance } from '#/modules/Routing/stores';
+import { clapAuxReturnKey, readClapAuxReturnInstance } from '#/modules/Routing/stores';
 import {
     describeClapAuxReturnEndpointRefusal,
     getClapAuxReturn,
@@ -30,9 +30,10 @@ export async function commitClapAuxReturnChoice(choice: Choice | null, busId: st
     if (!isTransportIdle()) {
         return stoppedClapAuxReturnReason;
     }
-    const expectedRoute = getClapAuxReturn();
+    const options = { replaceMissingSingleton: choice !== null };
+    const expectedRoute = getClapAuxReturn(busId, options);
     if (!choice) {
-        if (expectedRoute?.busId === busId) {
+        if (expectedRoute) {
             await executeUserAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute } });
         }
         return null;
@@ -48,6 +49,9 @@ export async function commitClapAuxReturnChoice(choice: Choice | null, busId: st
     }
     if (!isSelectionCurrent(selection, outputs)) {
         return reason ?? 'The selected CLAP output changed. Open the Bus input and select it again.';
+    }
+    if (clapAuxReturnKey(getClapAuxReturn(busId, options)) !== clapAuxReturnKey(expectedRoute)) {
+        return 'The selected CLAP auxiliary return changed. Open the Bus input again.';
     }
     const invalid = describeClapAuxReturnEndpointRefusal(route);
     if (invalid) {

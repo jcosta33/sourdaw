@@ -43,7 +43,7 @@ credentials after the check. When the primary check fails, report the blocker.
 
 1. Check `git worktree list` and `gh pr list --state open --json number,headRefName,files` for an
    existing claim or overlap. Inspect live diffs and trace changed inputs to generated fields.
-   Apply root [lane limits and overlap rules](../../../AGENTS.md#delivery).
+   Apply root [lane overlap rules](../../../AGENTS.md#delivery).
 2. Open `pnpm lane:open [issue] [slug] --type <type> --model <model>` with the
    author's actual model. For a host-selected location, add `--path <absolute-checkout-path>`
    and attach the printed checkout. Omitting the option uses `.agents/worktrees/`. The command
@@ -184,6 +184,9 @@ If a check reveals a defect in the change, hold delivery and return to review an
 Repeat manual validation after the revised head passes review.
 
 #### Deliver the approved head
+
+Before submitting the report, compare it with the approved PR diff. For each user-visible behavior
+the PR changes, record what you tried and what happened, or explain why you could not test it.
 
 Confirm the whole `Health gates` workflow succeeded on the exact approved head. From the primary,
 run `pnpm deliver <pr> --manual-test-report '<json>'`. Supply the approved head SHA and the

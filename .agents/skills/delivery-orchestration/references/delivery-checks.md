@@ -130,7 +130,8 @@ failure or timeout of that refresh is reported on one line and never fails a com
 ### Manual test report
 
 Supply the report after final approval. Use the full commit SHA from the build or checkout you
-exercised. Under `tested`, record the action and observed result of each passing check. Under
+exercised. Before submitting, check the report against each user-visible behavior changed by the PR.
+Under `tested`, record the action and observed result of each passing check. Under
 `untested`, name each behavior you could not exercise and give its concrete reason. Use an
 empty array for the category with no entries. When every check is unavailable, explain each
 limitation. A failed check returns the change to repair and fresh review.

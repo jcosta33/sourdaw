@@ -424,9 +424,10 @@ release inventory rewrites when triggered. [Affected generators](./.agents/skill
 recorded authorization, with every thread resolved, and squash-merges as the immutable author App.
 [Validation, admission and retry semantics](./.agents/skills/delivery-orchestration/references/delivery-checks.md#validation-order)
 
-Keep at most five live lanes. Keep batches small and merge each once CI and review permit.
-Waits on CI or review leave room for independent work. If reviewers cannot attack the whole diff,
-reassess scope under [Delegation](#delegation).
+Keep batches small and merge each once CI and review permit.
+Open a lane for independent work as soon as its dependencies are ready, regardless of how many
+other authors are active. If reviewers cannot attack the whole diff, reassess scope under
+[Delegation](#delegation).
 
 Independent lanes may change the same files in their own worktrees, including handwritten files,
 generator inputs and outputs, hand-curated records, and measured baselines. Coordinate genuine

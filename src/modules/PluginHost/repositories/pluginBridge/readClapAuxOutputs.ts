@@ -1,18 +1,21 @@
 import { desktopInvoke } from '#/utils/desktopBridge';
 
-type Output = Readonly<{ portId: number; name: string; layoutWitness: string }>;
+type Output = Readonly<{ portId: number; name: string; layoutWitness: string; channelCount: 1 | 2 }>;
+
+function isClapPortId(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 0xffffffff;
+}
 
 function isOutput(value: unknown): value is Output {
     return (
         typeof value === 'object' &&
         value !== null &&
         'portId' in value &&
-        typeof value.portId === 'number' &&
-        Number.isInteger(value.portId) &&
-        value.portId >= 0 &&
-        value.portId < 0xffffffff &&
+        isClapPortId(value.portId) &&
         'name' in value &&
         typeof value.name === 'string' &&
+        'channelCount' in value &&
+        (value.channelCount === 1 || value.channelCount === 2) &&
         'layoutWitness' in value &&
         typeof value.layoutWitness === 'string' &&
         /^[1-9][0-9]{0,19}$/.test(value.layoutWitness)

@@ -242,7 +242,6 @@ function render(processor: Processor): Float32Array[][] {
 }
 
 afterEach(() => {
-    configureLevainZoneTableBuilder(null);
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.resetModules();

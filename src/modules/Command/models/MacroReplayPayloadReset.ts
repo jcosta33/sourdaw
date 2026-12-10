@@ -24,9 +24,18 @@ function dropTrimRestorationHints(action: ActionOf<'trimClipStart'>): AppAction 
 
 // The recorded copy id was consumed by the recorded gesture's undo: on replay the copy still
 // exists, so the pinned id would make the handler no-write and the step would silently vanish.
-// Clearing it lets the handler mint a fresh copy, like every create.
-function dropRecordedCopyId(action: ActionOf<'duplicateClipAt'>): AppAction {
+// Clearing it lets the handler mint a fresh copy, like every create. A pattern instance pins its
+// clip id the same way and refuses an id that still exists.
+function dropRecordedCopyId(action: ActionOf<'duplicateClipAt'> | ActionOf<'createPatternInstance'>): AppAction {
     delete action.payload.targetClipId;
+    return action;
+}
+
+// The recorded reversed buffer id names audio the first reversed clip, its copies and its undo
+// history still point at: replaying it would re-cache different audio under that id. Clearing it
+// lets the command layer mint a fresh buffer id for the replay.
+function dropRecordedReversedBufferId(action: ActionOf<'reverseClip'>): AppAction {
+    delete action.payload.reversedBufferId;
     return action;
 }
 
@@ -121,6 +130,7 @@ export const macroReplayPayloadResetByActionType: {
     setLoopEnabled: keepRecordedPayload,
     setMetronomeEnabled: keepRecordedPayload,
     restoreLoopRegion: keepRecordedPayload,
+    restoreTimeSignatureChanges: keepRecordedPayload,
     addClip: keepRecordedPayload,
     moveClip: keepRecordedPayload,
     restoreClipPlacement: keepRecordedPayload,
@@ -238,7 +248,7 @@ export const macroReplayPayloadResetByActionType: {
     importMidiFile: keepRecordedPayload,
     normalizeClip: keepRecordedPayload,
     relinkClipAudioSources: keepRecordedPayload,
-    reverseClip: keepRecordedPayload,
+    reverseClip: dropRecordedReversedBufferId,
     restoreReversedClip: keepRecordedPayload,
     glueClips: dropGluePlan,
     restoreClipGlueState: keepRecordedPayload,
@@ -394,7 +404,7 @@ export const macroReplayPayloadResetByActionType: {
     renameScratchPadSection: keepRecordedPayload,
     reorderScratchPadSection: keepRecordedPayload,
     setScratchPadSectionColor: keepRecordedPayload,
-    createPatternInstance: keepRecordedPayload,
+    createPatternInstance: dropRecordedCopyId,
     detachPatternInstance: keepRecordedPayload,
     restorePatternInstanceLink: keepRecordedPayload,
     startMacroRecording: keepRecordedPayload,

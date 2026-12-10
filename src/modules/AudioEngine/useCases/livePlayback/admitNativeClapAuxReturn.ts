@@ -1,15 +1,22 @@
-import { clapAuxReturnStore, readClapAuxReturnWitness } from '#/modules/Routing/stores';
+import { type ClapAuxReturn } from '#/modules/Routing/events';
+import {
+    clapAuxReturnKey,
+    getClapAuxReturns,
+    readClapAuxReturn,
+    readClapAuxReturnWitness,
+} from '#/modules/Routing/stores';
 
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../models/AudioGraphBackend';
-import { type EngineTransportPosition } from '../../models/EngineTransportPosition';
+import { type ClapAuxReturnReadiness } from '../../models/EngineTransportPosition';
 import {
     invalidatedClapAuxReturnReason,
     nativeClapAuxReturnStatusStore,
+    setNativeClapAuxReturnStatus,
 } from '../../stores/nativeClapAuxReturnStatusStore';
 
 import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 
-function refusalForReadiness(readiness: EngineTransportPosition['clapAuxReturnReadiness']): string {
+function refusalForReadiness(readiness: ClapAuxReturnReadiness | undefined): string {
     if (readiness === 'activation-invalidated') {
         return invalidatedClapAuxReturnReason;
     }
@@ -19,21 +26,33 @@ function refusalForReadiness(readiness: EngineTransportPosition['clapAuxReturnRe
     return 'The native return did not settle while stopped.';
 }
 
-export async function admitNativeClapAuxReturn(backend: AudioGraphBackend, topology: AudioGraphApplyResult) {
-    const selection = clapAuxReturnStore.value?.route;
-    if (!selection) {
-        nativeClapAuxReturnStatusStore.set({ route: null, active: false, reason: null });
-        return;
+function stillOwnsReturn(route: ClapAuxReturn, witness: ReturnType<typeof readClapAuxReturnWitness>): boolean {
+    return (
+        clapAuxReturnKey(readClapAuxReturn(route.busId)) === clapAuxReturnKey(route) &&
+        readClapAuxReturnWitness(route) === witness
+    );
+}
+
+async function detachStagedReturn(backend: AudioGraphBackend, busId: string, engineIncarnation: string): Promise<void> {
+    const result = await backend.apply({
+        schemaVersion: 1,
+        commands: [{ kind: 'disconnect-clap-aux-return', busId, engineIncarnation }],
+    });
+    if (result.application !== 'applied') {
+        throw new Error(`The staged CLAP return could not be released. ${result.reason}`);
     }
-    const route = selection;
+}
+
+async function admitReturn(backend: AudioGraphBackend, topology: AudioGraphApplyResult, route: ClapAuxReturn) {
+    const { busId } = route;
     const witness = readClapAuxReturnWitness(route);
     function ownsSelection() {
-        return clapAuxReturnStore.value?.route === route;
+        return stillOwnsReturn(route, witness);
     }
 
     function refuse(reason: string) {
         if (ownsSelection()) {
-            nativeClapAuxReturnStatusStore.set({ route, active: false, reason, layoutWitness: witness?.layoutWitness });
+            setNativeClapAuxReturnStatus(busId, { route, active: false, reason, witness });
         }
     }
 
@@ -66,16 +85,43 @@ export async function admitNativeClapAuxReturn(backend: AudioGraphBackend, topol
         return;
     }
     const settled = await waitForNativeMonitorFence(result, ownsSelection, (position) => !position.playing);
-    if (settled?.engineIncarnation && settled.clapAuxReturnReadiness === 'ready' && ownsSelection()) {
-        nativeClapAuxReturnStatusStore.set({
+    const readiness = settled?.clapAuxReturnReadiness?.[busId];
+    if (settled?.engineIncarnation && readiness === 'ready' && ownsSelection()) {
+        setNativeClapAuxReturnStatus(busId, {
             route,
             active: true,
             reason: null,
-            layoutWitness: witness.layoutWitness,
+            witness,
             admission: { engineIncarnation: settled.engineIncarnation, batchesApplied: settled.batchesApplied },
         });
         return;
     }
-    await backend.apply({ schemaVersion: 1, commands: [{ kind: 'disconnect-clap-aux-return' }] });
-    refuse(refusalForReadiness(settled?.clapAuxReturnReadiness));
+    // Start owns the session queue through this cleanup. A newer project
+    // selection can suppress status publication but cannot take this edge.
+    if (result.engineIncarnation) {
+        await detachStagedReturn(backend, busId, result.engineIncarnation);
+    }
+    refuse(refusalForReadiness(readiness));
+}
+
+export async function admitNativeClapAuxReturn(
+    backend: AudioGraphBackend,
+    topology: AudioGraphApplyResult
+): Promise<void> {
+    nativeClapAuxReturnStatusStore.set({});
+    for (const route of getClapAuxReturns()) {
+        await admitReturn(backend, topology, route);
+    }
+    // A settled return can lose its selection while its sibling is still awaiting its callback.
+    const settledCount = Object.keys(nativeClapAuxReturnStatusStore.value ?? {}).length;
+    for (let checked = 0; checked < settledCount; checked += 1) {
+        const stale = Object.values(nativeClapAuxReturnStatusStore.value ?? {}).find(
+            (status) => status?.admission && !stillOwnsReturn(status.route, status.witness)
+        );
+        if (!stale?.admission) {
+            return;
+        }
+        setNativeClapAuxReturnStatus(stale.route.busId, undefined);
+        await detachStagedReturn(backend, stale.route.busId, stale.admission.engineIncarnation);
+    }
 }

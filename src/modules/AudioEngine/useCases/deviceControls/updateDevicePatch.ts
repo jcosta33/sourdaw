@@ -2,7 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { extractBacteriaModAssignments } from '../../engine/BacteriaNode';
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 import { sendNativeDeviceParameters } from '../livePlayback/sendNativeDeviceParameters';
 import { sendNativeGrinderNeuralPatch } from '../livePlayback/sendNativeGrinderNeuralPatch';
 
@@ -40,7 +40,7 @@ function reportNativeGrinderRefusal(error: unknown): void {
 }
 
 export function updateDevicePatch(trackId: string, deviceId: string, patch: Record<string, unknown>): void {
-    audioEngine.updateDevicePatch(trackId, deviceId, patch);
+    readAudioEngine().updateDevicePatch(trackId, deviceId, patch);
     const body = nativeBuiltinWriteTarget(trackId, deviceId);
     if (!body) {
         return;

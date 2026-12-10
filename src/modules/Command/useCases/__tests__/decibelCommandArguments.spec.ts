@@ -1,6 +1,7 @@
 import { getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -149,6 +150,7 @@ function seedProject({ trackGain: gain = 0.8, withSend = true }: { trackGain?: n
 describe('decibel arguments on level-bearing commands', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         setNotificationEventBus(createEventBus<NotificationEvents>());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('decibel command arguments');

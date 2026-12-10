@@ -126,6 +126,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     setLoopEnabled: NONE,
     setMetronomeEnabled: NONE,
     restoreLoopRegion: NONE,
+    restoreTimeSignatureChanges: NONE,
     addClip: { create: true },
     moveClip: NONE,
     restoreClipPlacement: NONE,
