@@ -22,8 +22,11 @@ function hasAmbiguousBusOwner(tracks: NonNullable<typeof trackStore.value>['trac
 
 type StripProjectionInput = Parameters<typeof projectTrackToLiveStrip>[0];
 // Rebuild consumers share only status/reason; native failure stages stay internal.
-type ExternalPluginActivation = Parameters<NonNullable<StripProjectionInput['onExternalPluginActivation']>>[0];
-type HostedEffectActivation = { instanceId: string; activation: ExternalPluginActivation };
+type ExternalPluginActivation = Promise<{ status: 'active' } | { status: 'failed'; reason: string }>;
+type HostedEffectActivation = {
+    instanceId: string;
+    activation: Parameters<NonNullable<StripProjectionInput['onExternalPluginActivation']>>[0];
+};
 
 export type EnsureTrackStripsResult =
     | {
