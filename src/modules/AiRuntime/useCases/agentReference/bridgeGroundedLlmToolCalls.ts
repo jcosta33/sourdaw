@@ -4182,7 +4182,7 @@ function readStatedRangeForAction({
     context: ProjectContext;
 }): ReturnType<typeof readStatedRangeBeats> {
     if (timelineEditActionNames.some((name) => name === actionName)) {
-        return readStatedTimelineEditRange(readTimelineEditStatement(scopeStart, prompt, catalog, context), context);
+        return readStatedTimelineEditRange(readTimelineEditStatement(scopeStart, prompt, context), context);
     }
     const entry = catalog.find((candidate) => candidate.actionType === actionName);
     const actionPhrases = [...(entry?.intentPhrases ?? []), ...(entry?.levelIntentPhrases ?? [])];
