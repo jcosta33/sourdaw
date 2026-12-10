@@ -4983,7 +4983,9 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
     });
 
     it('accepts a locate and keeps every other strip’s MIDI flowing after a note-sink instrument with no lanes is removed during playback', async () => {
-        mocks.midiNoteSeconds = [13];
+        // One note past the opening window, which only a pump before the locate
+        // can deliver, and one past the locate.
+        mocks.midiNoteSeconds = [6, 13];
         const instrumentTrack = createTrack({
             id: 'midi-1',
             kind: 'midi',
@@ -5038,6 +5040,20 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
         trackStore.set({ tracks: [withoutInstrument, otherTrack], selectedTrackId: null, ghostClips: [] });
 
         await mirrorDeviceChainDelta({ before: instrumentTrack, after: withoutInstrument });
+        mocks.applyGraphCommands.mockClear();
+        nativeEnginePlayheadFeed.reading = rollingReading(3);
+        await pumpNativeLiveMidiWriter({ positionSeconds: 3, loopWraps: 0, writerEpoch: nativeLiveMidiWriter.epoch });
+
+        const beforeLocate = wireBatches().flat();
+        expect(refusals).toBe(0);
+        expect(
+            beforeLocate.flatMap((command) =>
+                command.kind === 'schedule-midi' && command.trackId === 'midi-2'
+                    ? command.notes.map((note) => note.time)
+                    : []
+            )
+        ).toEqual([6]);
+
         mocks.applyGraphCommands.mockClear();
         await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
         await pumpNativeLiveMidiWriter({
