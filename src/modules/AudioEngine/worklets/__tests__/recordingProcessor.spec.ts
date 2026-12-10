@@ -256,7 +256,7 @@ describe('RecordingWorkletProcessor (real instance)', () => {
             if (
                 array.buffer === control.buffer &&
                 index === RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX &&
-                value === -1
+                Object.is(value, -1)
             ) {
                 reasonAtTerminalStore = Atomics.load(sideband, 0);
             }
