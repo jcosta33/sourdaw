@@ -195,6 +195,7 @@ type ProbeBlock = { frame: number; selected: number[]; upstream: number[]; marke
 type SourceStart = {
     side: 'baseline' | 'preview';
     frame: number;
+    scheduledFrame: number;
     audioFrame: number | null;
     gain: number;
     expectedGain: number;
@@ -219,6 +220,8 @@ declare global {
               residual: () => {
                   residual: number;
                   bestShift: number;
+                  scheduledFrame: number;
+                  audioFrame: number;
                   startLagFrames: number;
                   outputEnergy: number;
                   upstreamEnergy: number;
@@ -362,6 +365,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             }
         };
         const markers: ConstantSourceNode[] = [];
+        // Gives the source's and the marker's start messages time to arrive before their shared `when`.
+        const START_MARGIN_FRAMES = 4096;
         const originalFactory = context.createBufferSource;
         context.createBufferSource = new Proxy(originalFactory, {
             apply(factory, receiver, args) {
@@ -383,34 +388,31 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         } else if (source.buffer === proposal.buffer) {
                             side = 'preview';
                         }
-                        const lag = window.__auditionStartLagFrames;
-                        const when =
-                            side !== null && typeof lag === 'number' && lag > 0
-                                ? context.currentTime + lag / context.sampleRate
-                                : undefined;
-                        if (side !== null) {
-                            // A marker started in the same call with the same `when` begins on the source's frame.
-                            const marker = new ConstantSourceNode(context, { offset: 1 });
-                            marker.connect(tap, 0, 2);
-                            marker.start(when);
-                            markers.push(marker);
-                            starts.push({
-                                side,
-                                frame: Math.round(context.currentTime * context.sampleRate),
-                                audioFrame: null,
-                                gain,
-                                expectedGain: expectedGains[side],
-                                offset: typeof startArgs[1] === 'number' ? startArgs[1] : 0,
-                                duration: typeof startArgs[2] === 'number' ? startArgs[2] : null,
-                                frames: source.buffer!.length,
-                                expectedFrames: (side === 'baseline' ? baseline : proposal).frameCount,
-                            });
+                        if (side === null) {
+                            return Reflect.apply(start, node, startArgs);
                         }
-                        return Reflect.apply(
-                            start,
-                            node,
-                            when === undefined ? startArgs : [when, ...startArgs.slice(1)]
-                        );
+                        const now = context.currentTime;
+                        const when =
+                            now + (START_MARGIN_FRAMES + (window.__auditionStartLagFrames ?? 0)) / context.sampleRate;
+                        starts.push({
+                            side,
+                            frame: Math.round(now * context.sampleRate),
+                            scheduledFrame: Math.round(when * context.sampleRate),
+                            audioFrame: null,
+                            gain,
+                            expectedGain: expectedGains[side],
+                            offset: typeof startArgs[1] === 'number' ? startArgs[1] : 0,
+                            duration: typeof startArgs[2] === 'number' ? startArgs[2] : null,
+                            frames: source.buffer!.length,
+                            expectedFrames: (side === 'baseline' ? baseline : proposal).frameCount,
+                        });
+                        // Starts apply in call order, so a marker that starts on `when` shows the source did too.
+                        const started = Reflect.apply(start, node, [when, ...startArgs.slice(1)]);
+                        const marker = new ConstantSourceNode(context, { offset: 1 });
+                        marker.connect(tap, 0, 2);
+                        marker.start(when);
+                        markers.push(marker);
+                        return started;
                     },
                 });
                 return source;
@@ -528,6 +530,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 return {
                     residual,
                     bestShift,
+                    scheduledFrame: start.scheduledFrame,
+                    audioFrame,
                     startLagFrames: audioFrame - start.frame,
                     count: 1024,
                     // One render quantum past the last block read.
@@ -822,44 +826,56 @@ test('auditions one genuine retained measured request before Confirm without pro
                 await import('/src/modules/Transport/stores/index.ts');
             return { beat: transport.playheadPositionRef.current, wraps: transport.playheadWrapCountRef.current };
         });
-        for (const [passIndex, side] of (['Baseline', 'Proposal', 'Baseline'] as const).entries()) {
-            // A start the audio thread picks up late must still align.
-            const injectedLag = passIndex === 2 ? 1500 : 0;
-            await page.evaluate((lag) => {
-                window.__auditionStartLagFrames = lag;
-            }, injectedLag);
-            const seamFrame = await awaitSoundingPassFirstHalf(page);
-            await page.evaluate(() => window.measuredAuditionProbe?.reset());
-            await comparison.getByRole('button', { name: side, exact: true }).click();
-            await expect(comparison.getByRole('status')).toHaveText(
-                side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
-            );
-            await expect
-                .poll(() => page.evaluate(() => window.measuredAuditionProbe?.residual() ?? null))
-                .not.toBeNull();
-            const observed = await page.evaluate(() => ({
-                result: window.measuredAuditionProbe?.residual(),
-                starts: window.measuredAuditionProbe?.starts,
-            }));
-            expect(observed.starts).toHaveLength(1);
-            expect(observed.starts?.[0]?.side).toBe(side === 'Baseline' ? 'baseline' : 'preview');
-            expect(observed.starts?.[0]?.gain).toBe(Math.fround(observed.starts?.[0]?.expectedGain ?? Number.NaN));
-            expect(observed.starts?.[0]?.offset).toBe(0);
-            expect(observed.starts?.[0]?.duration).toBeNull();
-            expect(observed.starts?.[0]?.frames).toBe(observed.starts?.[0]?.expectedFrames);
-            expect(observed.starts?.[0]?.frames).toBeGreaterThan(0);
-            expect(observed.starts?.[0]?.gain).toBeGreaterThan(0);
-            expect(observed.starts?.[0]?.gain).toBeLessThanOrEqual(1);
-            expect(observed.result?.outputEnergy).toBeGreaterThan(0);
-            // The programme window was read inside the pass already scheduled before the click.
-            expect(observed.result?.windowEndFrame).toBeLessThanOrEqual(seamFrame);
-            expect(observed.result?.upstreamEnergy).toBeGreaterThan(0);
-            expect(observed.result?.residual).toBeLessThan(0.00001);
-            expect(observed.result?.bestShift).toBe(0);
-            if (injectedLag > 0) {
-                expect(observed.result?.startLagFrames).toBeGreaterThanOrEqual(injectedLag);
+        try {
+            for (const [passIndex, side] of (['Baseline', 'Proposal', 'Baseline'] as const).entries()) {
+                // A start the audio thread picks up late must still align.
+                const injectedLag = passIndex === 2 ? 1500 : 0;
+                await page.evaluate((lag) => {
+                    window.__auditionStartLagFrames = lag;
+                }, injectedLag);
+                const seamFrame = await awaitSoundingPassFirstHalf(page);
+                await page.evaluate(() => window.measuredAuditionProbe?.reset());
+                await comparison.getByRole('button', { name: side, exact: true }).click();
+                await expect(comparison.getByRole('status')).toHaveText(
+                    side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
+                );
+                await expect
+                    .poll(() => page.evaluate(() => window.measuredAuditionProbe?.residual() ?? null))
+                    .not.toBeNull();
+                const observed = await page.evaluate(() => ({
+                    result: window.measuredAuditionProbe?.residual(),
+                    starts: window.measuredAuditionProbe?.starts,
+                }));
+                expect(observed.starts).toHaveLength(1);
+                expect(observed.starts?.[0]?.side).toBe(side === 'Baseline' ? 'baseline' : 'preview');
+                expect(observed.starts?.[0]?.gain).toBe(Math.fround(observed.starts?.[0]?.expectedGain ?? Number.NaN));
+                expect(observed.starts?.[0]?.offset).toBe(0);
+                expect(observed.starts?.[0]?.duration).toBeNull();
+                expect(observed.starts?.[0]?.frames).toBe(observed.starts?.[0]?.expectedFrames);
+                expect(observed.starts?.[0]?.frames).toBeGreaterThan(0);
+                expect(observed.starts?.[0]?.gain).toBeGreaterThan(0);
+                expect(observed.starts?.[0]?.gain).toBeLessThanOrEqual(1);
+                expect(observed.result?.outputEnergy).toBeGreaterThan(0);
+                // The programme window was read inside the pass already scheduled before the click.
+                expect(observed.result?.windowEndFrame).toBeLessThanOrEqual(seamFrame);
+                expect(observed.result?.upstreamEnergy).toBeGreaterThan(0);
+                expect(
+                    Math.abs(
+                        (observed.result?.audioFrame ?? Number.NaN) - (observed.result?.scheduledFrame ?? Number.NaN)
+                    ),
+                    'the probe started its marker late'
+                ).toBeLessThanOrEqual(1);
+                expect(observed.result?.residual).toBeLessThan(0.00001);
+                expect(observed.result?.bestShift).toBe(0);
+                if (injectedLag > 0) {
+                    expect(observed.result?.startLagFrames).toBeGreaterThanOrEqual(injectedLag);
+                }
+                expect(await projectTruth(page)).toEqual(beforeAudition);
             }
-            expect(await projectTruth(page)).toEqual(beforeAudition);
+        } finally {
+            await page.evaluate(() => {
+                window.__auditionStartLagFrames = 0;
+            });
         }
         const groups = comparison.locator('..').getByRole('checkbox', { name: /^Include group / });
         await expect(groups).toHaveCount(2);
