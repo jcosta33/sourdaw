@@ -37,7 +37,9 @@ Being in `ports/` is what makes an export a fill, so no list of names is kept.
   re-export a fill from `ports/` directly. The static re-export guard in
   `scripts/check-dependency-boundaries.mjs` (`no-port-reexports-outside-ports`) refuses a re-export
   of a `ports/` file from any module file outside that folder except test helpers, so no carrier
-  file can relay a fill onto another barrel either.
+  can re-export a fill onto another barrel either. A file that hands a fill on as a value
+  (`export const relay = fill`, or a wrapper that calls it) imports the `ports/` file as a reader
+  does, so no edge or export syntax tells the two apart; review holds that line.
 - Code inside the module reads a port through a relative import of the `ports/` file, as it does
   for any of its own files.
 - A port that foreign modules read keeps its fill in `ports/` and exposes its reader through a
@@ -76,9 +78,10 @@ These symbols that `src/app` calls are not registered ports and stay where they 
 
 A non-test import of a ports barrel from outside `src/app` fails the boundary check, naming the
 importer and the barrel. Another module cannot reach a `ports/` file except through that barrel
-(`cross-module-index-only`), and no other contract folder may re-export one. Code inside the
-module may still import its own `ports/` file to read a port, and the edge does not show whether it
-reads or fills, so a module refilling its own port is held by review, not by a check. The fills
+(`cross-module-index-only`), and no other module file may re-export one. Code inside the module may
+still import its own `ports/` file to read a port, and the edge does not show whether it reads,
+fills or hands the fill on as a value, so a module refilling its own port or passing the fill to its
+own barrel is held by review, not by a check. The fills
 migrate module by module; until a module's fills have moved, they
 remain on its `useCases/` or `stores/` barrel and the rule does not see them. A fill written in
 `useCases/` instead of `ports/` is not caught mechanically, because telling a port slot from a
