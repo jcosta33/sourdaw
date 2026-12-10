@@ -71,58 +71,21 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         await expect(presetButtons.filter({ hasText: 'Clean Twin' })).toBeVisible();
     });
 
-    test('named tiers reveal cumulative sections and preserve an edited tone through panel reopen', async ({
-        page,
-    }) => {
-        const selector = page.getByRole('group', { name: 'Effect control detail' });
+    test('named sections preserve an edited tone through navigation and reopen', async ({ page }) => {
         const sections = page.getByRole('group', { name: 'Grinder sections' });
-        await expect(selector.getByRole('button', { name: 'play', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
         const gain = page.getByRole('slider', { name: 'Gain', exact: true });
-        await expect(gain).toBeVisible();
         const original = Number(await gain.getAttribute('aria-valuenow'));
         await gain.focus();
         await gain.press('ArrowRight');
         await expect.poll(async () => Number(await gain.getAttribute('aria-valuenow'))).toBeGreaterThan(original);
         const edited = await gain.getAttribute('aria-valuenow');
-        if (edited === null) {
-            throw new Error('Grinder Gain did not expose its edited value');
+        if (edited === null) throw new Error('Gain has no value');
+        for (const name of ['Presets', 'Amp', 'Pedals', 'Cabinet', 'Neural', 'Power & Gate']) {
+            await sections.getByRole('button', { name, exact: true }).click();
+            await expect(gain).toHaveAttribute('aria-valuenow', edited);
         }
-
-        for (const [index, tier] of ['play', 'shape', 'build', 'route', 'lab'].entries()) {
-            await selector.getByRole('button', { name: tier, exact: true }).click();
-            await expect(selector.getByRole('button', { name: tier, exact: true })).toHaveAttribute(
-                'aria-pressed',
-                'true'
-            );
-            for (const [name, floor] of [
-                ['Browse', 0],
-                ['Amp', 1],
-                ['Drive', 2],
-                ['Cab', 3],
-                ['Neural', 3],
-                ['Lab', 4],
-            ] as const) {
-                await expect(sections.getByRole('button', { name, exact: true })).toHaveCount(index >= floor ? 1 : 0);
-            }
-        }
-
-        await sections.getByRole('button', { name: 'Amp', exact: true }).click();
-        await expect(page.getByRole('slider', { name: 'Presence', exact: true })).toBeVisible();
-        await expect(gain).toHaveAttribute('aria-valuenow', edited);
-        await selector.getByRole('button', { name: 'play', exact: true }).click();
-        await expect(page.getByRole('slider', { name: 'Presence', exact: true })).toHaveCount(0);
-        await expect(gain).toHaveAttribute('aria-valuenow', edited);
         await page.getByRole('button', { name: 'Close Grinder', exact: true }).click();
         await page.getByText('Grinder', { exact: true }).dblclick();
-        await expect(selector.getByRole('button', { name: 'play', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
-        await selector.getByRole('button', { name: 'shape', exact: true }).click();
-        await expect(page.getByRole('slider', { name: 'Presence', exact: true })).toBeVisible();
         await expect(gain).toHaveAttribute('aria-valuenow', edited);
     });
 });

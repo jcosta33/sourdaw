@@ -23,14 +23,6 @@ vi.mock('../../../useCases/restoreGrinderNeuralLibrary', () => ({
     restoreGrinderNeuralLibrary: vi.fn(async () => undefined),
 }));
 
-// These pre-existing cases exercise the complete advanced surface. Project-backed
-// tier selection, admission and defaults are exercised without this fixture in
-// GrinderDisclosure.integration.spec.tsx.
-vi.mock('../../../models/GrinderDisclosure', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../models/GrinderDisclosure')>()),
-    grinderDisclosureLevelFromState: () => 5,
-}));
-
 describe('GrinderPanel', () => {
     const device_id = 'test-device';
 
@@ -596,18 +588,18 @@ describe('GrinderPanel', () => {
         await waitFor(() => expect(gain).toHaveAttribute('aria-valuenow', String(DEFAULT_PATCH.gain)));
     });
 
-    it('filters presets without hiding the amp lineup or changing the active section', () => {
+    it('keeps preset search and filters when switching to the amp lineup', () => {
         render(<GrinderPanel deviceId={device_id} />);
-        const browser = within(screen.getByRole('complementary'));
-        expect(browser.getByRole('button', { name: /Sparkle Clean/ })).toBeInTheDocument();
-
-        fireEvent.change(browser.getByRole('searchbox', { name: 'Search Grinder presets' }), {
-            target: { value: 'rectifier heavy' },
-        });
-
+        const search = screen.getByRole('searchbox', { name: 'Search Grinder presets' });
+        fireEvent.change(search, { target: { value: 'rectifier heavy' } });
+        const browser = within(screen.getByRole('complementary', { name: 'Grinder presets' }));
         expect(browser.getByRole('button', { name: /Rectifier Heavy/ })).toBeInTheDocument();
         expect(browser.queryByRole('button', { name: /Sparkle Clean/ })).not.toBeInTheDocument();
-        expect(browser.getByRole('button', { name: /Custom/ })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Lab' })).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Amp', exact: true }));
+        expect(screen.getByRole('button', { name: /Custom/ })).toBeInTheDocument();
+        expect(screen.getByRole('searchbox', { name: 'Search Grinder presets' })).toBe(search);
+        fireEvent.click(screen.getByRole('button', { name: 'Presets', exact: true }));
+        expect(search).toHaveValue('rectifier heavy');
+        expect(browser.getByRole('button', { name: /Rectifier Heavy/ })).toBeInTheDocument();
     });
 });

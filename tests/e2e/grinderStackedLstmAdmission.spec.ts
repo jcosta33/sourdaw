@@ -43,7 +43,6 @@ test('Import NAM reports the unsupported topology and retains the selected captu
     await expect(page.getByRole('button', { name: 'Bypass Grinder' })).toBeVisible();
     await page.getByText('Grinder', { exact: true }).dblclick();
     await expect(page.getByRole('button', { name: 'Close Grinder' })).toBeVisible();
-    await page.getByRole('group', { name: 'Effect control detail' }).getByRole('button', { name: 'route' }).click();
     await page.getByRole('group', { name: 'Grinder sections' }).getByRole('button', { name: 'Neural' }).click();
 
     await import_nam(page, 'single-layer.nam', single_layer);

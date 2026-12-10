@@ -51,12 +51,6 @@ test.describe('Device Panels & Inspector', () => {
         await gain.press('ArrowDown');
         await expect(gain).toHaveAttribute('aria-valuenow', '4.9');
 
-        const detail = page.getByRole('group', { name: 'Effect control detail' });
-        const shape = detail.getByRole('button', { name: 'shape', exact: true });
-        await shape.click();
-        await expect(shape).toHaveAttribute('aria-pressed', 'true');
-
-        // Shape reveals the Amp section and its tone-stack response.
         const ampTab = page.getByRole('button', { name: 'Amp', exact: true });
         await expect(ampTab).toBeVisible();
         await ampTab.click();
