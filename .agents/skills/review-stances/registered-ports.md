@@ -38,7 +38,9 @@ reader, and the `src/app` registrar together; a hunk shows the slot, not who rea
    unobserved; or a spec unfills the port in teardown, which ADR 0065 forbids. Probe: grep the
    diff's specs for the port; each must fill it through the same fill function production calls,
    in the case or its setup that needs it, and no spec may clear it.
-6. **The census stays at zero.** Failure: a later change reintroduces a nullable dependency slot
-   and nothing counts it. Probe: run the class-(a) census over the head with
+6. **Every nullable slot the diff adds is counted.** Failure: a later change adds a nullable
+   dependency slot and no reviewer lists it. Probe: run
    `git grep -nE '^(export )?let [A-Za-z_$][A-Za-z0-9_$]*(:[^=]*\| *(null|undefined)| = (null|undefined))' <sha> -- 'src/' ':!**/__tests__/**' ':!**/testing/**' ':!*.spec.*' ':!*.test.*'`
-   and classify every row the diff adds; a dependency slot must meet probes 2–5.
+   at the head and at the base. Most rows are lazy caches and runtime state and are expected; compare
+   the two lists and classify each row the diff adds by probe 1's rule (a slot a `src/app` registrar
+   fills is a dependency slot). Each such slot must meet probes 2–5.
