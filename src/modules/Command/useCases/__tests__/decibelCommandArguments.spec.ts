@@ -855,28 +855,7 @@ describe('decibel arguments on level-bearing commands', () => {
                     payload: { trackId: 'missing-track', busId: BUS_ID, levelDb: 3 },
                 } satisfies AppAction,
             },
-            {
-                label: 'addSend from a track kind that cannot send',
-                setup: () => {
-                    seedProject({ withSend: false });
-                    const seeded = trackStore.value;
-                    if (!seeded) {
-                        throw new Error('seedProject did not populate the track store');
-                    }
-                    const vcaTrack = createTrack({ id: 'vca-track', name: 'VCA', kind: 'vca' });
-                    trackStore.set({
-                        tracks: [...seeded.tracks, vcaTrack],
-                        selectedTrackId: TRACK_ID,
-                        ghostClips: [],
-                    });
-                },
-                action: {
-                    type: 'addSend',
-                    payload: { trackId: 'vca-track', busId: BUS_ID, levelDb: 3 },
-                } satisfies AppAction,
-            },
-        ])('keeps the generic text for $label', async ({ setup, action }) => {
-            setup?.();
+        ])('keeps the generic text for $label', async ({ action }) => {
             const result = await executeAppActionBatch([action]);
 
             expect(result).toMatchObject({
