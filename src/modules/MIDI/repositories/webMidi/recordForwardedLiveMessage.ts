@@ -6,7 +6,6 @@ const SOSTENUTO = 66;
 const UNA_CORDA = 67;
 const SWITCH_ENGAGED = 64;
 const RESET_ALL_CONTROLLERS = 121;
-const ALL_NOTES_OFF = 123;
 const PEDALS = [SUSTAIN, SOSTENUTO, UNA_CORDA];
 
 type ForwardedLiveMessage = Readonly<{
@@ -23,14 +22,16 @@ function isEngaged(controller: number, value: number): boolean {
 /**
  * Note what a live channel message just forwarded to a hosted device does to the
  * pedals the player holds there: a press sets the entry, a release clears it,
- * and Reset All Controllers or All Notes Off clear the channel's three.
+ * and Reset All Controllers clears the channel's three. All Notes Off does not:
+ * it releases notes but leaves a pedal down on the instrument, so the pedal is
+ * still the one to release when input stops reaching the device.
  */
 export function recordForwardedLiveMessage({ trackId, deviceId, channel, message }: ForwardedLiveMessage): void {
     if (message.kind !== 'control-change' || message.controller === undefined || message.value === undefined) {
         return;
     }
     const { controller, value } = message;
-    if (controller === RESET_ALL_CONTROLLERS || controller === ALL_NOTES_OFF) {
+    if (controller === RESET_ALL_CONTROLLERS) {
         for (const pedal of PEDALS) {
             forwardedLivePedalState.delete(forwardedLivePedalKey({ trackId, deviceId, channel, controller: pedal }));
         }

@@ -11,10 +11,12 @@
 //! channel message, never through the store. It is noted apart (`live`), only
 //! so an edge does not lift it: a stored press on a channel the player holds
 //! is settled without a lift reaching the instrument. The foot is the
-//! player's only while input reaches the device: Reset All Controllers and
-//! All Notes Off on a channel clear its live marks, and the renderer sends
-//! them (or a value-0 pedal) when input stops reaching a device. A controller that is not a pedal keeps
-//! the value it last applied, on both carriers.
+//! player's only while input reaches the device: Reset All Controllers lifts
+//! the channel's pedals on the instrument, and it and All Notes Off (which
+//! releases notes but leaves a pedal down, MIDI 1.0) both clear the channel's
+//! live marks so a later stored press is lifted at the next edge. The renderer
+//! sends a value-0 pedal when input stops reaching a device. A controller that
+//! is not a pedal keeps the value it last applied, on both carriers.
 
 use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent};
 
@@ -74,8 +76,11 @@ impl StoredPedals {
     /// holds, with the same engaged reading a stored event gets. A stored
     /// press on a channel the player also holds is not lifted by an edge.
     ///
-    /// Reset All Controllers and All Notes Off lift every pedal of their
-    /// channel on the instrument, so the player holds none of them after.
+    /// Reset All Controllers lifts the channel's pedals on the instrument, and
+    /// All Notes Off does not (MIDI 1.0: it releases notes, and a note the
+    /// sustain holds goes on sounding). Both end the player's claim on the
+    /// channel's pedals for the transport's edges, so a stored press after
+    /// either is lifted at the next edge.
     pub fn track_live(&mut self, event: &MidiNoteEvent) {
         if let MidiChannelMessage::ControlChange { controller, .. } = event.message {
             if controller == CC_RESET_ALL_CONTROLLERS || controller == CC_ALL_NOTES_OFF {

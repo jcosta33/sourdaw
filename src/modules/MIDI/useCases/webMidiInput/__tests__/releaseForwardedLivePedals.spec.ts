@@ -2,8 +2,8 @@
  * A pedal the player holds on a hosted instrument is theirs only while input
  * reaches that instrument (#7685). Each way input stops reaching it — a target
  * switch, an input reset, an unplug, a teardown — must send the lift the player
- * can no longer send, and Reset All Controllers or All Notes Off hand the pedals
- * back by themselves.
+ * can no longer send. Reset All Controllers lifts a channel's pedals on the
+ * instrument, so nothing is left to release; All Notes Off leaves them down.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -119,15 +119,21 @@ describe('releasing the pedals the player holds on a hosted instrument (#7685)',
         expect(sentBy(() => setMidiInputTrack('track-1'))).toEqual([]);
     });
 
-    it.each([121, 123])(
-        'hands the channel’s pedals back to the engine on controller %i, leaving nothing to release',
-        (controller) => {
-            pedal(64, 127, 0);
-            pedal(64, 127, 1);
+    it('forgets the channel’s pedals on Reset All Controllers, which lifts them on the instrument', () => {
+        pedal(64, 127, 0);
+        pedal(64, 127, 1);
 
-            pedal(controller, 0, 0);
+        pedal(121, 0, 0);
 
-            expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64, 1)]);
-        }
-    );
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64, 1)]);
+    });
+
+    it('still releases the channel’s pedals after All Notes Off, which leaves them down on the instrument', () => {
+        pedal(64, 127, 0);
+        pedal(64, 127, 1);
+
+        pedal(123, 0, 0);
+
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64, 0), lift(64, 1)]);
+    });
 });

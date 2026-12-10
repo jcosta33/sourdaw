@@ -30,10 +30,10 @@ describe('configureOfflineMidiEventProjection', () => {
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
-            createChordPitchProjector: () => () => 60,
+            createChordPitchProjector: () => (input) => input.pitch,
             evaluateAutomationValue: () => 0,
             projectChasedRegisteredParameters: fold,
-        } as unknown as Parameters<typeof configureOfflineMidiEventProjection>[0]);
+        });
 
         expect(
             offlineMidiEventProjectorState.projectChasedRegisteredParameters?.([
@@ -46,9 +46,9 @@ describe('configureOfflineMidiEventProjection', () => {
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
-            createChordPitchProjector: () => () => 60,
+            createChordPitchProjector: () => (input) => input.pitch,
             evaluateAutomationValue: () => 0,
-        } as unknown as Parameters<typeof configureOfflineMidiEventProjection>[0]);
+        });
 
         expect(offlineMidiEventProjectorState.projectChasedRegisteredParameters).toBeNull();
     });
