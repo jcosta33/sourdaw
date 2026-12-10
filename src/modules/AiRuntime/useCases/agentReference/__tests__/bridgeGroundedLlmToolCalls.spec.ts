@@ -1689,6 +1689,18 @@ describe('section references beside a section whose name the other contains', ()
                 sections: [CHORUS, CHORUS_TWO, VERSE],
                 action: renameOf('section-chorus', 'Back to Front'),
             },
+            {
+                prompt: 'rename the section from beat 16 to beat 32 named "From beat 1 to beat 2" to Hook',
+                call: rename('From beat 1 to beat 2', 'Hook'),
+                sections: [{ ...CHORUS, id: 'section-from-beat-1', name: 'From beat 1 to beat 2' }, VERSE],
+                action: renameOf('section-from-beat-1', 'Hook'),
+            },
+            {
+                prompt: 'rename the section from beat 16 to beat 32 named Chorus to "Hook so Good"',
+                call: rename('Chorus', 'Hook so Good'),
+                sections: [CHORUS, VERSE],
+                action: renameOf('section-chorus', 'Hook so Good'),
+            },
         ])('grounds "$prompt"', ({ prompt, call, sections, action }) => {
             expect(groundSectionCall(call, prompt, sections)).toEqual({ actions: [action], rejections: [] });
         });
