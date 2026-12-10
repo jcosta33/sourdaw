@@ -257,6 +257,13 @@ function redoTargetMatchesAtExecution(
     );
 }
 
+function findRemovedClipRefusal(action: RemoveClipAction, context: HandlerValidationContext): string | null {
+    const projected = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex));
+    return projected?.clips.some((owner) => owner.clip.id === action.payload.clipId)
+        ? null
+        : `Clip "${action.payload.clipId}" is not in the project`;
+}
+
 /**
  * Batch members of this handler must be mutually independent — no shared clip
  * target, no track removal inside a clip-member batch — because sequential
@@ -266,13 +273,6 @@ function redoTargetMatchesAtExecution(
  * owning track would leave that inverse pointing at a track that no longer
  * exists, wedging the grouped undo that replays it.
  */
-function findRemovedClipRefusal(action: RemoveClipAction, context: HandlerValidationContext): string | null {
-    const projected = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex));
-    return projected?.clips.some((owner) => owner.clip.id === action.payload.clipId)
-        ? null
-        : `Clip "${action.payload.clipId}" is not in the project`;
-}
-
 function batchMembersAreIndependent(action: RemoveClipAction, context: HandlerValidationContext): boolean {
     const otherMembers = context.actions.filter((_, index) => index !== context.actionIndex);
     if (otherMembers.length === 0) {
