@@ -227,6 +227,7 @@ export const handleEditLoopStationSlot = createHandler<'editLoopStationSlot'>({
     describe: describeSlotEdit,
     undoable: true,
     canReportConflict: true,
+    previewExecution: 'unsupported-external',
     requiresAbortCompensation: false,
     batchExecution: 'singleton',
 });

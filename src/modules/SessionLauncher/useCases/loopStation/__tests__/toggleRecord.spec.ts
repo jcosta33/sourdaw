@@ -6,7 +6,6 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { handleEditLoopStationSlot } from '../../../handlers/sessionLauncher/handleEditLoopStationSlot';
 import { committedLoopStationStore } from '../../../stores/committedLoopStationStore';
-
 import { loopStationProjectRevisionStore } from '../../../stores/loopStationProjectRevisionStore';
 import { loopStationStore, type LoopSlot } from '../../../stores/loopStationStore';
 import { beginLoopStationFirstPass } from '../beginLoopStationFirstPass';
@@ -759,6 +758,7 @@ describe('Loop Station first-pass Record', () => {
     it.each(['cancelled commit', 'outgoing root'])(
         'disposes a prepared overdub candidate without replacing authoritative PCM after %s',
         async (outcome) => {
+            const replacesRoot = outcome === 'outgoing root';
             const { live } = playBase();
             const base = committedLoopStationStore.value?.slots[0];
             const old = capture();
@@ -774,7 +774,7 @@ describe('Loop Station first-pass Record', () => {
             command.execute.mockImplementationOnce(async (...args) => {
                 readyToPublish.resolve();
                 await allowPublication.promise;
-                if (outcome === 'outgoing root') {
+                if (replacesRoot) {
                     await execute(...args);
                 }
                 settled.resolve();
@@ -788,7 +788,7 @@ describe('Loop Station first-pass Record', () => {
             old.complete(createBuffer(2, 40, SAMPLE_RATE), frame);
             await readyToPublish.promise;
 
-            if (outcome === 'outgoing root') {
+            if (replacesRoot) {
                 command.root = 'replacement-project';
                 resetLoopStationForProject();
                 committedLoopStationStore.set({ slots: [] });
@@ -798,13 +798,9 @@ describe('Loop Station first-pass Record', () => {
             await vi.waitFor(() => expect(candidate.cancel).toHaveBeenCalledExactlyOnceWith());
             expect(candidate.commit).not.toHaveBeenCalled();
             expect(loopStationProjectRevisionStore.value).toBe(0);
-            if (outcome === 'outgoing root') {
-                expect(committedLoopStationStore.value?.slots).toEqual([]);
-                expect(loopStationStore.value?.slots).toEqual([]);
-            } else {
-                expect(committedLoopStationStore.value?.slots).toEqual([base]);
-                expect(live.stop).not.toHaveBeenCalled();
-            }
+            expect(committedLoopStationStore.value?.slots).toEqual(replacesRoot ? [] : [base]);
+            expect(loopStationStore.value?.slots.map((pad) => pad.id)).toEqual(replacesRoot ? [] : ['slot-a']);
+            expect(live.stop).toHaveBeenCalledTimes(replacesRoot ? 1 : 0);
         }
     );
 

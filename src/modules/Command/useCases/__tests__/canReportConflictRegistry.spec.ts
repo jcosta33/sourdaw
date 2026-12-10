@@ -71,6 +71,7 @@ import { clearHandlerRegistry, getHandlerMap, registerHandlerMap } from '../../s
 import { undoStore } from '../../stores/undoStore';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { executeAppAction } from '../executeAppAction';
+import { getAppActionPreviewExecution } from '../getAppActionPreviewExecution';
 import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
@@ -1999,6 +2000,10 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
         // it can refuse (#2881). Shrinking the fixtures means the gate wedges
         // more than the set they name.
         expect(flagged).toEqual(FIXTURE_PROVEN_ACTION_TYPES);
+    });
+
+    it('declares live Loop Station edits unsupported for isolated project preview', () => {
+        expect(getAppActionPreviewExecution('editLoopStationSlot')).toBe('unsupported-external');
     });
 
     it('keeps the public MIDI/audio slip union out of safe stepping while its captured audio route refuses', async () => {

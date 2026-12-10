@@ -27,8 +27,8 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { loopStationStore } from '#/modules/SessionLauncher/stores';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { projectDirectory } from '../../../repositories/project/projectDirectory';
 import { openProjectDirectoryFromPicker } from '../openProjectDirectoryFromPicker';
