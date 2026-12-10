@@ -2142,11 +2142,17 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     const cleanupEvidence = (processState: GuardOriginalEvidence['process']): Omit<GuardOriginalEvidence, 'reason'> => {
         const evidence = storage.evidence();
         const owner = evidence.owner;
+        let storageState: GuardOriginalEvidence['storage'] = 'unknown';
+        if (evidence.removed) {
+            storageState = 'removed';
+        } else if (evidenceVerdict === 'alive') {
+            storageState = 'held';
+        }
         return {
             phase: owner.phase,
             run: { token: owner.token, supervisor: owner.owner, directoryIdentity: owner.directoryIdentity },
             process: processState,
-            storage: evidence.removed ? 'removed' : evidenceVerdict === 'alive' ? 'held' : 'unknown',
+            storage: storageState,
         };
     };
     const releaseBeforeSpawn = async (): Promise<boolean> => {
@@ -2587,6 +2593,12 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         );
     }
     const tail = output.result();
+    let processState: GuardOriginalEvidence['process'] = 'unknown';
+    if (child.pid === undefined) {
+        processState = 'not-started';
+    } else if (treeExitProved) {
+        processState = 'exited';
+    }
     const guarded: GuardedCommandResult = {
         ...completion.result,
         signal: interruptedSignal ?? completion.result.signal,
@@ -2597,9 +2609,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         peakRssBytes,
         maxRssBytes,
         durationMs: Date.now() - startedAt,
-        cleanupEvidence: cleanupEvidence(
-            child.pid === undefined ? 'not-started' : treeExitProved ? 'exited' : 'unknown'
-        ),
+        cleanupEvidence: cleanupEvidence(processState),
     };
     if (!storageRemoved || (child.pid !== undefined && !treeExitProved)) {
         guarded.cleanupUnproved = true;
@@ -2760,11 +2770,14 @@ function readReceiptSnapshot(path: string, exclusive = false): GuardReceiptSnaps
     let fd: number;
     try {
         const before = lstatSync(path);
-        if (!before.isFile() || before.isSymbolicLink() || (exclusive && before.nlink !== 1))
+        if (!before.isFile() || before.isSymbolicLink() || (exclusive && before.nlink !== 1)) {
             throw new Error('receipt is not an exclusive regular file');
+        }
         fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     } catch (error) {
-        if (isFileSystemError(error, 'ENOENT')) return undefined;
+        if (isFileSystemError(error, 'ENOENT')) {
+            return undefined;
+        }
         throw error;
     }
     try {
@@ -3011,7 +3024,9 @@ function readGuardFailureReceiptAdoptingOrphans(
     let claimedSnapshot: GuardReceiptSnapshot;
     try {
         const snapshot = readReceiptSnapshot(claimPath);
-        if (snapshot === undefined) throw new Error('claim disappeared');
+        if (snapshot === undefined) {
+            throw new Error('claim disappeared');
+        }
         claimedSnapshot = snapshot;
         claimed = snapshot.receipt;
     } catch (error) {
@@ -3701,23 +3716,21 @@ export async function main(
                     }
                 }
             } else if (isGuardFailureReason(result.reason) && result.refusedBeforeStart !== true) {
+                let original = existingReceipt?.original;
+                if (existingReceipt === undefined) {
+                    original = {
+                        reason: result.reason,
+                        ...(result.cleanupEvidence ?? {
+                            phase: 'unavailable',
+                            run: null,
+                            process: 'unknown',
+                            storage: 'unavailable',
+                        }),
+                    };
+                }
                 writeGuardFailureReceipt(lane.primaryRoot, {
                     version: 1,
-                    ...(existingReceipt === undefined
-                        ? {
-                              original: {
-                                  reason: result.reason,
-                                  ...(result.cleanupEvidence ?? {
-                                      phase: 'unavailable',
-                                      run: null,
-                                      process: 'unknown',
-                                      storage: 'unavailable',
-                                  }),
-                              },
-                          }
-                        : existingReceipt.original === undefined
-                          ? {}
-                          : { original: existingReceipt.original }),
+                    ...(original === undefined ? {} : { original }),
                     lane: lane.laneName,
                     branch: lane.branch,
                     headSha: lane.headSha,

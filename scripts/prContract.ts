@@ -729,7 +729,9 @@ export function isGuardFailureReason(value: unknown): value is GuardFailureReaso
 
 function parseGuardOriginalEvidence(value: unknown, label: string): GuardOriginalEvidence {
     const bad = (): never => fail(`${label} original evidence is invalid`);
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return bad();
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return bad();
+    }
     const item = value as Record<string, unknown>;
     const only = (record: Record<string, unknown>, keys: string[]) =>
         Object.keys(record).every((key) => keys.includes(key));
@@ -742,10 +744,13 @@ function parseGuardOriginalEvidence(value: unknown, label: string): GuardOrigina
         !['exited', 'unknown', 'not-started'].includes(item.process) ||
         typeof item.storage !== 'string' ||
         !['removed', 'held', 'unknown', 'unavailable'].includes(item.storage)
-    )
+    ) {
         return bad();
+    }
     if (item.run !== null) {
-        if (typeof item.run !== 'object' || item.run === null || Array.isArray(item.run)) return bad();
+        if (typeof item.run !== 'object' || Array.isArray(item.run)) {
+            return bad();
+        }
         const run = item.run as Record<string, unknown>;
         if (
             !only(run, ['token', 'supervisor', 'directoryIdentity']) ||
@@ -757,8 +762,9 @@ function parseGuardOriginalEvidence(value: unknown, label: string): GuardOrigina
             typeof run.supervisor !== 'object' ||
             run.supervisor === null ||
             Array.isArray(run.supervisor)
-        )
+        ) {
             return bad();
+        }
         const supervisor = run.supervisor as Record<string, unknown>;
         if (
             !only(supervisor, ['pid', 'startedAt', 'startTicks']) ||
@@ -772,11 +778,13 @@ function parseGuardOriginalEvidence(value: unknown, label: string): GuardOrigina
             /[\p{Cc}\p{Zl}\p{Zp}]/u.test(supervisor.startedAt) ||
             (supervisor.startTicks !== undefined &&
                 (!Number.isSafeInteger(supervisor.startTicks) || (supervisor.startTicks as number) < 0))
-        )
+        ) {
             return bad();
+        }
     }
-    if (item.run === null && (item.phase !== 'unavailable' || item.storage === 'removed' || item.storage === 'held'))
+    if (item.run === null && (item.phase !== 'unavailable' || item.storage === 'removed' || item.storage === 'held')) {
         return bad();
+    }
     return value as GuardOriginalEvidence;
 }
 
