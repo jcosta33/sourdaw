@@ -203,9 +203,7 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['addSection', 'project-timeline', 'Arrangement'],
     ['removeSection', 'project-timeline', 'Arrangement'],
     ['renameSection', 'project-timeline', 'Arrangement'],
-    ['deleteTime', 'project-timeline', 'Arrangement'],
     ['insertTime', 'project-timeline', 'Arrangement'],
-    ['duplicateTimeRange', 'project-timeline', 'Arrangement'],
     // Arrangement — automation (adjustment regions and per-track automation mode)
     ['addAdjustmentRegion', 'automation', 'Arrangement'],
     ['setAutomationMode', 'automation', 'Arrangement'],
@@ -382,6 +380,13 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
         packet: VALUE_GROUNDING_PACKET,
         reason: 'MIDI edits whose handlers refuse invalid arguments and undo exactly, but the agent cannot yet ground the chord root, quality and length or the velocity bounds and humanize amounts a request states, so the packet registers them once that grounding holds.',
         actionTypes: ['addChordEvent', 'humanizeNotes', 'scaleVelocities'],
+    },
+    {
+        kind: 'interim-unsupported',
+        category: 'project-timeline',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: 'Global time edits that cut or copy clips, whose handlers refuse what they cannot apply and undo exactly, but each run draws fresh ids for the clips it creates, so one serialized command run on two identical projects creates different clips; they stay unregistered until those ids are pinned in the command arguments at admission (#8043).',
+        actionTypes: ['deleteTime', 'duplicateTimeRange'],
     },
     {
         kind: 'interim-unsupported',

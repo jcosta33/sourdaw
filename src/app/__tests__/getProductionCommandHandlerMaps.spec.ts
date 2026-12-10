@@ -131,7 +131,7 @@ describe('getProductionCommandHandlerMaps', () => {
         expect(undoStore.value?.past.map((entry) => entry.label)).toEqual(['Current action']);
 
         const registrations = getExecutableCommandRegistrations();
-        expect(registrations).toHaveLength(128);
+        expect(registrations).toHaveLength(126);
         expect(registrations.map(({ actionType }) => actionType)).toContain('editMidiNotes');
         expect(registrations.map(({ actionType }) => actionType)).toContain('stripSilence');
         expect(registrations.map(({ actionType }) => actionType)).toContain('extractGroove');

@@ -8,9 +8,7 @@ import { hasExactKeys, isFiniteNumber, rejection } from './bridgeArgumentGuards'
 import { createLlmActionStrategyRegistry } from './createLlmActionStrategyRegistry';
 
 export const timelineEditActionNames = [
-    'deleteTime',
     'insertTime',
-    'duplicateTimeRange',
     'addTimeSignatureChange',
     'removeTimeSignatureChange',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
@@ -74,20 +72,6 @@ function isSinglePointRange(range: unknown): boolean {
         return !('barsBefore' in stated);
     }
     return 'startBar' in stated && stated.startBar === stated.endBar;
-}
-
-function transformRangeEdit(
-    type: 'deleteTime' | 'duplicateTimeRange',
-    { call, context, index, timelineEditPorts }: TimelineEditStrategyInput
-): TimelineEditResult {
-    if (!hasExactKeys(call.arguments, ['range'])) {
-        return rejection(index, call.name, 'Expected exactly one range');
-    }
-    const beats = resolveRange(call.arguments.range, context, timelineEditPorts);
-    if (typeof beats === 'string') {
-        return rejection(index, call.name, beats);
-    }
-    return { type, payload: { startBeat: beats.startBeat, endBeat: beats.endBeat } };
 }
 
 function transformInsertTime({
@@ -176,12 +160,7 @@ function transformRemoveTimeSignatureChange({
 }
 
 const timelineEditStrategyDefinitions = [
-    { name: 'deleteTime', transform: (input: TimelineEditStrategyInput) => transformRangeEdit('deleteTime', input) },
     { name: 'insertTime', transform: transformInsertTime },
-    {
-        name: 'duplicateTimeRange',
-        transform: (input: TimelineEditStrategyInput) => transformRangeEdit('duplicateTimeRange', input),
-    },
     { name: 'addTimeSignatureChange', transform: transformAddTimeSignatureChange },
     { name: 'removeTimeSignatureChange', transform: transformRemoveTimeSignatureChange },
 ] as const;

@@ -24,14 +24,6 @@ const RANGE_PARAMETER = {
     },
 } as const;
 
-/**
- * The time phrases a range form names: a single bar, a run of bars or beats, or a section, "the last N bars
- * before" one included.
- */
-const RANGE_TIME_PHRASES = [
-    { argument: 'range', kinds: ['bar-position', 'bar-range', 'beat-range', 'section'] },
-] as const satisfies readonly ExecutableAppActionTimePhraseBinding[];
-
 /** A single-point edit lands at one bar or at a section's start. */
 const SINGLE_POINT_TIME_PHRASES = [
     { argument: 'range', kinds: ['bar-position', 'section'] },
@@ -43,25 +35,6 @@ const SINGLE_POINT_TIME_PHRASES = [
  * from the state it actually moved.
  */
 export const timelineEditDescriptors = [
-    {
-        actionType: 'deleteTime',
-        risk: 'destructive-reversible',
-        description:
-            'Delete a range of time from the whole project: every track, marker, automation lane and tempo or meter change inside the range is removed and everything after it moves earlier by the range length. Clips on a locked clip or a frozen track refuse the edit.',
-        intentPhrases: [
-            'delete time',
-            'delete the time',
-            'delete bars',
-            'delete the bars',
-            'remove time',
-            'remove the time',
-            'ripple delete',
-        ],
-        targetRules: [],
-        timePhrases: RANGE_TIME_PHRASES,
-        figures: [],
-        parameters: { properties: { range: RANGE_PARAMETER }, required: ['range'] },
-    },
     {
         actionType: 'insertTime',
         risk: 'broad-reversible',
@@ -90,23 +63,6 @@ export const timelineEditDescriptors = [
             },
             required: ['range', 'durationBars'],
         },
-    },
-    {
-        actionType: 'duplicateTimeRange',
-        risk: 'broad-reversible',
-        description:
-            'Duplicate a range of time across the whole project: the range is copied right after itself and everything after it moves later by the range length.',
-        intentPhrases: [
-            'duplicate time range',
-            'duplicate bars',
-            'duplicate the bars',
-            'repeat bars',
-            'repeat the bars',
-        ],
-        targetRules: [],
-        timePhrases: RANGE_TIME_PHRASES,
-        figures: [],
-        parameters: { properties: { range: RANGE_PARAMETER }, required: ['range'] },
     },
     {
         actionType: 'addTimeSignatureChange',
@@ -172,18 +128,14 @@ export const timelineEditDescriptors = [
 const PROJECT_MUTATION_IDENTITY = [{ arguments: [] }] as const;
 
 export const timelineEditMutationIdentityRulesByType = {
-    deleteTime: PROJECT_MUTATION_IDENTITY,
     insertTime: PROJECT_MUTATION_IDENTITY,
-    duplicateTimeRange: PROJECT_MUTATION_IDENTITY,
     addTimeSignatureChange: PROJECT_MUTATION_IDENTITY,
     removeTimeSignatureChange: PROJECT_MUTATION_IDENTITY,
 } as const;
 
 /** Whether applying the same command twice leaves the state one application leaves. */
 export const timelineEditMutationIdempotenceByType = {
-    deleteTime: false,
     insertTime: false,
-    duplicateTimeRange: false,
     addTimeSignatureChange: true,
     removeTimeSignatureChange: true,
 } as const;

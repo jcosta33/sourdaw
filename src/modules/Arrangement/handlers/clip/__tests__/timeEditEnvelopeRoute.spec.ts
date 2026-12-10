@@ -59,6 +59,8 @@ const noActionHistoryMetadataPort = {
     clear: () => undefined,
 };
 
+const NOT_DETERMINISTIC = 'Command operation is not deterministic at the serialized boundary';
+
 function clipEnd(clipId: string): number | undefined {
     return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId)?.endBeat;
 }
@@ -105,6 +107,13 @@ async function runThroughEnvelope(actions: AppAction[], key: string) {
     });
 }
 
+/**
+ * A delete or duplicate draws fresh ids for the clips it creates, so it has no executable descriptor (#8043)
+ * and only the action batch route runs it; an insert or meter change runs through the envelope.
+ */
+const throughActionBatch = (actions: AppAction[]) => executeAppActionBatch(actions);
+const throughEnvelope = (actions: AppAction[]) => runThroughEnvelope(actions, 'route');
+
 function seedProject(options: { locked?: boolean; frozen?: boolean; tailClip?: boolean } = {}): void {
     const clips = [
         ClipDummy.create({
@@ -144,7 +153,7 @@ const DELETE: AppAction = { type: 'deleteTime', payload: { startBeat: 8, endBeat
 const INSERT: AppAction = { type: 'insertTime', payload: { atBeat: 8, durationBeats: 4 } };
 const DUPLICATE: AppAction = { type: 'duplicateTimeRange', payload: { startBeat: 8, endBeat: 16 } };
 
-describe('global time edits through the versioned envelope route', () => {
+describe('global time edits through the versioned envelope and action batch routes', () => {
     beforeEach(() => {
         Container.clear();
         vi.stubGlobal('navigator', {
@@ -195,8 +204,16 @@ describe('global time edits through the versioned envelope route', () => {
         Container.clear();
     });
 
+    it.each([
+        ['delete', DELETE],
+        ['duplicate', DUPLICATE],
+    ])('is refused by the versioned envelope route for a %s, writing nothing', async (_name, action) => {
+        await expect(runThroughEnvelope([structuredClone(action)], 'refused')).rejects.toThrow(NOT_DETERMINISTIC);
+        expect(clipEnd('clip-1')).toBe(32);
+    });
+
     it('commits a delete of eight beats, closing the gap so the clip ends eight beats earlier', async () => {
-        const result = await runThroughEnvelope([DELETE], 'delete');
+        const result = await executeAppActionBatch([DELETE]);
 
         expect(result).toMatchObject({ status: 'committed' });
         expect(projectEnd()).toBe(24);
@@ -210,7 +227,7 @@ describe('global time edits through the versioned envelope route', () => {
     });
 
     it('commits a duplicate of eight beats, moving the end of the project eight beats later', async () => {
-        const result = await runThroughEnvelope([DUPLICATE], 'duplicate');
+        const result = await executeAppActionBatch([DUPLICATE]);
 
         expect(result).toMatchObject({ status: 'committed' });
         expect(projectEnd()).toBe(40);
@@ -221,7 +238,15 @@ describe('global time edits through the versioned envelope route', () => {
         ['two deletes', [DELETE, { type: 'deleteTime', payload: { startBeat: 20, endBeat: 24 } }]],
         ['a duplicate and a delete', [DUPLICATE, DELETE]],
     ])('refuses %s in one batch as a singleton, writing nothing', async (_name, actions) => {
-        const result = await runThroughEnvelope(actions, 'singleton');
+        const result = await executeAppActionBatch(actions);
+
+        expect(result).toMatchObject({ status: 'rejected' });
+        expect(JSON.stringify(result)).toContain('singleton');
+        expect(clipEnd('clip-1')).toBe(32);
+    });
+
+    it('refuses two inserts in one envelope batch as a singleton, writing nothing', async () => {
+        const result = await runThroughEnvelope([INSERT, structuredClone(INSERT)], 'singleton');
 
         expect(result).toMatchObject({ status: 'rejected' });
         expect(JSON.stringify(result)).toContain('singleton');
@@ -236,12 +261,22 @@ describe('global time edits through the versioned envelope route', () => {
             { type: 'duplicateTimeRange', payload: { startBeat: 8, endBeat: 8 } },
             'empty or inverted',
         ],
-        ['a zero-length insert', { type: 'insertTime', payload: { atBeat: 8, durationBeats: 0 } }, 'longer than zero'],
     ] as const)('refuses %s, writing nothing', async (_name, action, fragment) => {
-        const result = await runThroughEnvelope([structuredClone(action)], 'range');
+        const result = await executeAppActionBatch([structuredClone(action)]);
 
         expect(result).toMatchObject({ status: 'conflicted' });
         expect(JSON.stringify(result)).toContain(fragment);
+        expect(clipEnd('clip-1')).toBe(32);
+    });
+
+    it('refuses a zero-length insert, writing nothing', async () => {
+        const result = await runThroughEnvelope(
+            [{ type: 'insertTime', payload: { atBeat: 8, durationBeats: 0 } }],
+            'range'
+        );
+
+        expect(result).toMatchObject({ status: 'conflicted' });
+        expect(JSON.stringify(result)).toContain('longer than zero');
         expect(clipEnd('clip-1')).toBe(32);
     });
 
@@ -261,13 +296,13 @@ describe('global time edits through the versioned envelope route', () => {
     });
 
     it.each([
-        ['delete', DELETE],
-        ['insert', INSERT],
-        ['duplicate', DUPLICATE],
-    ])('refuses a %s that would move a locked clip', async (_name, action) => {
+        ['delete', DELETE, throughActionBatch],
+        ['insert', INSERT, throughEnvelope],
+        ['duplicate', DUPLICATE, throughActionBatch],
+    ])('refuses a %s that would move a locked clip', async (_name, action, run) => {
         seedProject({ locked: true });
 
-        const result = await runThroughEnvelope([structuredClone(action)], 'locked');
+        const result = await run([structuredClone(action)]);
 
         expect(result).toMatchObject({ status: 'conflicted' });
         expect(JSON.stringify(result)).toContain('is locked');
@@ -275,13 +310,13 @@ describe('global time edits through the versioned envelope route', () => {
     });
 
     it.each([
-        ['delete', DELETE],
-        ['insert', INSERT],
-        ['duplicate', DUPLICATE],
-    ])('refuses a %s that would move a clip on a frozen track', async (_name, action) => {
+        ['delete', DELETE, throughActionBatch],
+        ['insert', INSERT, throughEnvelope],
+        ['duplicate', DUPLICATE, throughActionBatch],
+    ])('refuses a %s that would move a clip on a frozen track', async (_name, action, run) => {
         seedProject({ frozen: true });
 
-        const result = await runThroughEnvelope([structuredClone(action)], 'frozen');
+        const result = await run([structuredClone(action)]);
 
         expect(result).toMatchObject({ status: 'conflicted' });
         expect(JSON.stringify(result)).toContain('is frozen');
@@ -291,10 +326,7 @@ describe('global time edits through the versioned envelope route', () => {
     it('admits an edit that starts after a locked clip ends', async () => {
         seedProject({ locked: true, tailClip: true });
 
-        const result = await runThroughEnvelope(
-            [{ type: 'deleteTime', payload: { startBeat: 40, endBeat: 48 } }],
-            'after'
-        );
+        const result = await executeAppActionBatch([{ type: 'deleteTime', payload: { startBeat: 40, endBeat: 48 } }]);
 
         expect(result).toMatchObject({ status: 'committed' });
         expect(clipEnd('clip-1')).toBe(32);

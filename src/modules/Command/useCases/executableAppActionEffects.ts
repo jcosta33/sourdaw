@@ -346,18 +346,8 @@ export const executableAppActionEffectsByType = {
         dimensions: ['project-timing'],
         scope: 'project',
     },
-    // Global time edits shift or cut every track's clips, notes, automation and markers together.
-    deleteTime: {
-        dimensions: ['project-timing', 'arrangement', 'clip-audio', 'midi-content', 'automation'],
-        scope: 'project',
-        removes: ['clip', 'notes', 'marker', 'section'],
-    },
+    // Inserting time shifts every track's clips, notes, automation and markers together.
     insertTime: {
-        dimensions: ['project-timing', 'arrangement', 'clip-audio', 'midi-content', 'automation'],
-        scope: 'project',
-        creates: ['clip', 'notes'],
-    },
-    duplicateTimeRange: {
         dimensions: ['project-timing', 'arrangement', 'clip-audio', 'midi-content', 'automation'],
         scope: 'project',
         creates: ['clip', 'notes'],

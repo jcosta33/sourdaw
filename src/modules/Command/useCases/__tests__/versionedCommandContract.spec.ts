@@ -398,6 +398,8 @@ describe('versioned command contract', () => {
             { type: 'generateDrumPattern', payload: { style: 'rock' } },
             { type: 'generateMelody', payload: { style: 'ambient' } },
             { type: 'generateChordProgression', payload: { style: 'pop' } },
+            { type: 'deleteTime', payload: { startBeat: 4, endBeat: 8 } },
+            { type: 'duplicateTimeRange', payload: { startBeat: 4, endBeat: 8 } },
             {
                 type: 'createTrackAlternative',
                 payload: { trackId: 'track-1', name: 'Take 2', duplicateActive: true },
@@ -417,25 +419,6 @@ describe('versioned command contract', () => {
             expect(parseVersionedCommandEnvelope(serializeVersionedCommandEnvelope(command.envelope))).toEqual({
                 status: 'invalid',
                 reason: 'Command operation is not deterministic at the serialized boundary',
-            });
-        }
-    });
-
-    it('admits the registered time edits at the serialized boundary', () => {
-        const registeredActions: AppAction[] = [
-            { type: 'deleteTime', payload: { startBeat: 4, endBeat: 8 } },
-            { type: 'duplicateTimeRange', payload: { startBeat: 4, endBeat: 8 } },
-        ];
-
-        for (const action of registeredActions) {
-            const command = createExecutionCommandEnvelope({
-                action,
-                expectedEffect: action.type,
-                normalizedProjectRevision: 'revision-1',
-            });
-            expect(parseVersionedCommandEnvelope(serializeVersionedCommandEnvelope(command.envelope))).toMatchObject({
-                status: 'valid',
-                envelope: { operation: action.type },
             });
         }
     });

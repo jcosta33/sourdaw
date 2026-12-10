@@ -74,11 +74,10 @@ describe('single-point timeline edits', () => {
             expect(result).toMatchObject({ type: single.name });
         });
     });
+});
 
-    it.each(['deleteTime', 'duplicateTimeRange'])('%s keeps taking a spanned range', (name) => {
-        expect(bridge(name, { range: { startBar: 9, endBar: 12 } })).toEqual({
-            type: name,
-            payload: { startBeat: 32, endBeat: 48 },
-        });
+describe('time edits that create clips', () => {
+    it.each(['deleteTime', 'duplicateTimeRange'])('leaves %s to no timeline edit strategy', (name) => {
+        expect(bridge(name, { range: { startBar: 9, endBar: 12 } })).toBeNull();
     });
 });

@@ -32,13 +32,11 @@ operation command createBus 1 available
 operation command createDrumPreviewBranches 1 available
 operation command createVcaGroup 1 available
 operation command crossfadeClips 1 available
-operation command deleteTime 1 available
 operation command disableTrack 1 available
 operation command drawClip 1 available
 operation command duplicateClip 1 available
 operation command duplicateClipAt 1 available
 operation command duplicateClipToNextBar 1 available
-operation command duplicateTimeRange 1 available
 operation command duplicateTrack 1 available
 operation command editMidiNotes 1 available
 operation command extractGroove 1 available

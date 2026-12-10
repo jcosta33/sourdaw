@@ -100,10 +100,12 @@ function ground(calls: readonly Call[], prompt: string) {
 }
 
 const BAR_NINE = { startBar: 9, endBar: 9 };
-const BARS_FIVE_TO_EIGHT = { range: { startBar: 5, endBar: 8 } };
-const DELETED_BARS_FIVE_TO_EIGHT = { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } };
+const REMOVAL = 'removeTimeSignatureChange';
+const REMOVE = 'remove the time signature change at bar 9';
+const REMOVAL_AT_BAR_NINE = { range: BAR_NINE };
+const REMOVED_AT_BAR_NINE = { type: 'removeTimeSignatureChange', payload: { beat: 32 } };
+const INSERTED_AT_BAR_NINE = { type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } };
 
-const RANGE_FORMS = 'range takes only a bar position, a range of bars, a range of beats or a section or marker';
 const SINGLE_POINT_FORMS = 'range takes only a bar position or a section or marker';
 const FIGURE = 'a figure or number word';
 const WORDS = 'a time phrase in words';
@@ -114,9 +116,9 @@ function cannotHonour(phrase: string, label: string, takes?: string): string {
     return takes === undefined ? refusal : `${refusal}; ${takes}`;
 }
 
-/** A figure a delete of bars 5 to 8 leaves unconsumed, which its range cannot take. */
-function deleteCannotHonour(phrase: string, label = FIGURE): string {
-    return cannotHonour(phrase, label, RANGE_FORMS);
+/** A figure a removal of the meter change at bar 9 leaves unconsumed, which its range cannot take. */
+function removalCannotHonour(phrase: string, label = FIGURE): string {
+    return cannotHonour(phrase, label, SINGLE_POINT_FORMS);
 }
 
 function twoForOne(first: string, second: string, argument: string): string {
@@ -129,21 +131,19 @@ function unconsumed(phrase: string, label: string): string {
 
 // Issue #7980 rows 26-30: a time phrase in a clause before the command is the request's, never dropped.
 describe('the whole-request time-phrase guard', () => {
+    // Rows 26 and 27 name a delete and a duplicate, which stay off the agent until their created clip ids are
+    // pinned (#8043), so the provider call is refused before any time phrase is read.
     it.each([
-        [
-            26,
-            'In the chorus, delete bars 1 to 4',
-            'deleteTime',
-            { range: { startBar: 1, endBar: 4 } },
-            twoForOne('chorus', 'bars 1 to 4', 'range'),
-        ],
-        [
-            27,
-            'For 2 seconds, duplicate bars 5 to 8',
-            'duplicateTimeRange',
-            { range: { startBar: 5, endBar: 8 } },
-            cannotHonour('2 seconds', 'a clock time', RANGE_FORMS),
-        ],
+        [26, 'In the chorus, delete bars 1 to 4', 'deleteTime'],
+        [27, 'For 2 seconds, duplicate bars 5 to 8', 'duplicateTimeRange'],
+    ])('refuses row %i, "%s", as no agent command', (_row, prompt, name) => {
+        const result = ground([{ name, arguments: { range: { startBar: 1, endBar: 4 } } }], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toMatchObject([{ index: 0, name }]);
+    });
+
+    it.each([
         [
             28,
             'In the chorus, insert 2 bars at bar 9',
@@ -190,103 +190,55 @@ describe('the whole-request time-phrase guard', () => {
  * time, and the guard fails closed on the figure the command leaves unconsumed, quoting it.
  */
 const UNCONSUMED_FIGURE_ROWS = [
-    ['figure', 'delete bars 5 to 8 at 16', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('16')],
-    [
-        'figure',
-        'duplicate bars 5 to 8, 3 times',
-        'duplicateTimeRange',
-        BARS_FIVE_TO_EIGHT,
-        cannotHonour('3', FIGURE, RANGE_FORMS),
-    ],
-    ['clock', 'delete bars 5 to 8 at 1:30', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('1:30')],
-    [
-        'clock',
-        'delete bars 5 to 8 from 1:30 to 2:00',
-        'deleteTime',
-        BARS_FIVE_TO_EIGHT,
-        deleteCannotHonour('1:30 to 2:00'),
-    ],
-    ['clock', 'delete bars 5 to 8 after 0:45.5', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('0:45.5')],
-    ['position', 'delete bars 5 to 8 at 1.3.2', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('1.3.2')],
-    ['ratio', 'delete bars 5 to 8 in 3/4', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('3/4')],
+    ['figure', `${REMOVE} after 16`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('16')],
+    ['figure', `${REMOVE}, 3 times`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('3')],
+    ['clock', `${REMOVE} at 1:30`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('1:30')],
+    ['clock', `${REMOVE} from 1:30 to 2:00`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('1:30 to 2:00')],
+    ['clock', `${REMOVE} after 0:45.5`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('0:45.5')],
+    ['position', `${REMOVE} at 1.3.2`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('1.3.2')],
+    ['ratio', `${REMOVE} in 3/4`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('3/4')],
     [
         'unit',
-        'delete bars 5 to 8 at 90 seconds',
-        'deleteTime',
-        BARS_FIVE_TO_EIGHT,
-        deleteCannotHonour('90 seconds', 'a clock time'),
+        `${REMOVE} at 90 seconds`,
+        REMOVAL,
+        REMOVAL_AT_BAR_NINE,
+        removalCannotHonour('90 seconds', 'a clock time'),
     ],
-    ['ordinal', 'delete bars 5 to 8 after the 3rd', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('3rd')],
-    [
-        'ordinal-word',
-        'delete bars 5 to 8 from the third',
-        'deleteTime',
-        BARS_FIVE_TO_EIGHT,
-        deleteCannotHonour('third'),
-    ],
-    [
-        'ordinal-word',
-        'remove the time signature change at bar 9 on the second',
-        'removeTimeSignatureChange',
-        { range: BAR_NINE },
-        cannotHonour('second', FIGURE, SINGLE_POINT_FORMS),
-    ],
-    ['number-word', 'delete bars 5 to 8 after twelve', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('twelve')],
-    ['number-word', 'delete bars 5 to 8 from two', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('two')],
+    ['ordinal', `${REMOVE} after the 3rd`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('3rd')],
+    ['ordinal-word', `${REMOVE} from the third`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('third')],
+    ['ordinal-word', `${REMOVE} on the second`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('second')],
+    ['number-word', `${REMOVE} after twelve`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('twelve')],
+    ['number-word', `${REMOVE} from two`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('two')],
     [
         'fraction-word',
-        'delete bars 5 to 8 for the last quarter',
-        'deleteTime',
-        BARS_FIVE_TO_EIGHT,
-        deleteCannotHonour('the last quarter'),
+        `${REMOVE} for the last quarter`,
+        REMOVAL,
+        REMOVAL_AT_BAR_NINE,
+        removalCannotHonour('the last quarter'),
     ],
+    ['fraction', `${REMOVE} for half a bar`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('half a bar', WORDS)],
     [
         'fraction',
-        'delete bars 5 to 8 for half a bar',
-        'deleteTime',
-        BARS_FIVE_TO_EIGHT,
-        deleteCannotHonour('half a bar', WORDS),
+        `${REMOVE} a quarter note later`,
+        REMOVAL,
+        REMOVAL_AT_BAR_NINE,
+        removalCannotHonour('quarter note', WORDS),
     ],
-    [
-        'fraction',
-        'delete bars 5 to 8 a quarter note later',
-        'deleteTime',
-        BARS_FIVE_TO_EIGHT,
-        deleteCannotHonour('quarter note', WORDS),
-    ],
-    ['range', 'delete bars 5 to 8 from 12 to 16', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('12 to 16')],
-    ['range', 'delete bars 5 to 8 through 16', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('through 16')],
-    ['range', 'delete bars 5 to 8 until 20', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('until 20')],
-    ['range', 'delete bars 5 to 8 of the last 4', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('the last 4')],
-    [
-        'continuation',
-        'delete bars 5 to 8 and 12 to 16',
-        'deleteTime',
-        BARS_FIVE_TO_EIGHT,
-        twoForOne('bars 5 to 8', '12 to 16', 'range'),
-    ],
-    [
-        'continuation',
-        'duplicate bars 1 to 4, 9 to 12',
-        'duplicateTimeRange',
-        { range: { startBar: 1, endBar: 4 } },
-        twoForOne('bars 1 to 4', '9 to 12', 'range'),
-    ],
-    ['figure', 'delete bars 5 to 8 at ２１', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('２１')],
-    ['figure', 'delete bars 5 to 8 at ٣', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('٣')],
-    ['figure', 'delete bars 5 to 8 at 𝟏𝟐', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('𝟏𝟐')],
-    ['figure', 'delete bars 5 to 8 after 5²', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('5²')],
-    ['ratio', 'delete bars 5 to 8 at ⅓', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('⅓')],
-    ['ordinal', 'delete bars 5 to 8 from the ３rd', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('３rd')],
-    ['unit-figure', 'delete bars 5 to 8 at bar3', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('bar3')],
-    ['unit-figure', 'delete bars 5 to 8 from beat2', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('beat2')],
-    [
-        'unit',
-        'delete bars 5 to 8 for 3bars',
-        'deleteTime',
-        BARS_FIVE_TO_EIGHT,
-        deleteCannotHonour('3bars', 'a count of bars'),
-    ],
+    ['range', `${REMOVE} from 12 to 16`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('12 to 16')],
+    ['range', `Through 16, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('Through 16')],
+    ['range', `Until 20, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('Until 20')],
+    ['range', `${REMOVE} of the last 4`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('the last 4')],
+    ['continuation', `${REMOVE} and 12`, REMOVAL, REMOVAL_AT_BAR_NINE, twoForOne('bar 9', '12', 'range')],
+    ['continuation', `${REMOVE}, 12`, REMOVAL, REMOVAL_AT_BAR_NINE, twoForOne('bar 9', '12', 'range')],
+    ['figure', `${REMOVE} after ２１`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('２１')],
+    ['figure', `${REMOVE} after ٣`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('٣')],
+    ['figure', `${REMOVE} after 𝟏𝟐`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('𝟏𝟐')],
+    ['figure', `${REMOVE} after 5²`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('5²')],
+    ['ratio', `${REMOVE} at ⅓`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('⅓')],
+    ['ordinal', `${REMOVE} from the ３rd`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('３rd')],
+    ['unit-figure', `${REMOVE} after bar3`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('bar3')],
+    ['unit-figure', `${REMOVE} from beat2`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('beat2')],
+    ['unit', `${REMOVE} for 3bars`, REMOVAL, REMOVAL_AT_BAR_NINE, removalCannotHonour('3bars', 'a count of bars')],
 ] as const;
 
 describe('a figure the guarded command leaves unconsumed', () => {
@@ -306,31 +258,29 @@ describe('a figure the guarded command leaves unconsumed', () => {
 
 /** One row per family of the position-anchor lexicon: a place on the timeline stated in words. */
 const POSITION_ANCHOR_ROWS = [
-    ['playhead', 'delete bars 5 to 8 at the playhead', 'at the playhead'],
-    ['playhead', 'delete bars 5 to 8 at the cursor', 'at the cursor'],
-    ['here-and-now', 'delete bars 5 to 8 from here', 'from here'],
-    ['here-and-now', 'delete bars 5 to 8 from now on', 'from now on'],
-    ['selection', 'delete bars 5 to 8 in the selection', 'in the selection'],
-    ['selection', 'delete bars 5 to 8 in the selected range', 'in the selected range'],
-    ['loop', 'delete bars 5 to 8 on the loop', 'on the loop'],
-    ['loop', 'delete bars 5 to 8 within the loop region', 'within the loop region'],
-    ['song-boundary', 'delete bars 5 to 8 at the end', 'at the end'],
-    ['song-boundary', 'delete bars 5 to 8 from the top', 'from the top'],
-    ['song-boundary', 'delete bars 5 to 8 until the end', 'until the end'],
-    ['song-boundary', 'delete bars 5 to 8 for the rest of the song', 'for the rest of the song'],
-    ['marker', 'delete bars 5 to 8 after the next marker', 'after the next marker'],
-    ['marker', 'delete bars 5 to 8 at locator 2', 'at locator 2'],
-    ['musical-event', 'delete bars 5 to 8 after the fill', 'after the fill'],
+    ['playhead', `${REMOVE} at the playhead`, 'at the playhead'],
+    ['playhead', `${REMOVE} at the cursor`, 'at the cursor'],
+    ['here-and-now', `${REMOVE} from here`, 'from here'],
+    ['here-and-now', `${REMOVE} from now on`, 'from now on'],
+    ['selection', `${REMOVE} in the selection`, 'in the selection'],
+    ['selection', `${REMOVE} in the selected range`, 'in the selected range'],
+    ['loop', `${REMOVE} on the loop`, 'on the loop'],
+    ['loop', `${REMOVE} within the loop region`, 'within the loop region'],
+    ['song-boundary', `${REMOVE} at the end`, 'at the end'],
+    ['song-boundary', `${REMOVE} from the top`, 'from the top'],
+    ['song-boundary', `${REMOVE} until the end`, 'until the end'],
+    ['song-boundary', `${REMOVE} for the rest of the song`, 'for the rest of the song'],
+    ['marker', `${REMOVE} after the next marker`, 'after the next marker'],
+    ['marker', `${REMOVE} at locator 2`, 'at locator 2'],
+    ['musical-event', `${REMOVE} after the fill`, 'after the fill'],
 ] as const;
 
 describe('a position or stretch stated in words', () => {
     it.each(POSITION_ANCHOR_ROWS)('refuses a %s anchor in "%s", quoting it', (_family, prompt, phrase) => {
-        const result = ground([{ name: 'deleteTime', arguments: BARS_FIVE_TO_EIGHT }], prompt);
+        const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }], prompt);
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([
-            { index: 0, name: 'deleteTime', reason: cannotHonour(phrase, WORDS, RANGE_FORMS) },
-        ]);
+        expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason: removalCannotHonour(phrase, WORDS) }]);
     });
 
     it('has a row for every family of the position-anchor lexicon', () => {
@@ -344,21 +294,15 @@ describe('a position or stretch stated in words', () => {
 
 describe('a section or marker read with the ordinal before it', () => {
     it.each([
-        ['delete bars 5 to 8 in the second chorus', 'deleteTime', BARS_FIVE_TO_EIGHT, 'bars 5 to 8', 'second chorus'],
+        [`${REMOVE} in the second chorus`, REMOVAL, REMOVAL_AT_BAR_NINE, 'bar 9', 'second chorus'],
         [
-            'duplicate bars 5 to 8 in the 2nd chorus',
-            'duplicateTimeRange',
-            BARS_FIVE_TO_EIGHT,
-            'bars 5 to 8',
+            'insert 2 bars at bar 9 in the 2nd chorus',
+            'insertTime',
+            { range: BAR_NINE, durationBars: 2 },
+            'bar 9',
             '2nd chorus',
         ],
-        [
-            'delete bars 5 to 8 before the last Big Finish',
-            'deleteTime',
-            BARS_FIVE_TO_EIGHT,
-            'bars 5 to 8',
-            'last Big Finish',
-        ],
+        [`${REMOVE} before the last Big Finish`, REMOVAL, REMOVAL_AT_BAR_NINE, 'bar 9', 'last Big Finish'],
         [
             'remove the time signature change at bar 9 after the previous Verse 2',
             'removeTimeSignatureChange',
@@ -375,115 +319,58 @@ describe('a section or marker read with the ordinal before it', () => {
 
     it('leaves a second chorus the project does not hold to the range law, never grounding the one Chorus', () => {
         const result = ground(
-            [{ name: 'deleteTime', arguments: { range: { section: 'Chorus' } } }],
-            'Delete time in the second chorus'
+            [{ name: 'insertTime', arguments: { range: { section: 'Chorus' }, durationBars: 2 } }],
+            'Insert 2 bars in the second chorus'
         );
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([{ index: 0, name: 'deleteTime', reason: SECOND_CHORUS_REFUSAL }]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'insertTime', reason: SECOND_CHORUS_REFUSAL }]);
     });
 });
 
 describe('time phrases a command consumes, and object names holding a time word', () => {
     it.each([
-        ['delete bars 5 to 8', 'deleteTime', BARS_FIVE_TO_EIGHT, DELETED_BARS_FIVE_TO_EIGHT],
-        [
-            'delete time in the last 4 bars before Big Finish',
-            'deleteTime',
-            { range: { section: 'Big Finish', barsBefore: 4 } },
-            { type: 'deleteTime', payload: { startBeat: 48, endBeat: 64 } },
-        ],
-        [
-            'insert 2 bars at bar 9',
-            'insertTime',
-            { range: BAR_NINE, durationBars: 2 },
-            { type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } },
-        ],
+        ['insert 2 bars at bar 9', 'insertTime', { range: BAR_NINE, durationBars: 2 }, INSERTED_AT_BAR_NINE],
         [
             'add a time signature change to 3/4 at bar 9',
             'addTimeSignatureChange',
             { range: BAR_NINE, numerator: 3, denominator: 4 },
             { type: 'addTimeSignatureChange', payload: { beat: 32, numerator: 3, denominator: 4 } },
         ],
-        [
-            'remove the time signature change at bar 9',
-            'removeTimeSignatureChange',
-            { range: BAR_NINE },
-            { type: 'removeTimeSignatureChange', payload: { beat: 32 } },
-        ],
+        [REMOVE, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [
             'add a time signature change to 3/4 at bar 5',
             'addTimeSignatureChange',
             { range: { startBar: 5, endBar: 5 }, numerator: 3, denominator: 4 },
             { type: 'addTimeSignatureChange', payload: { beat: 16, numerator: 3, denominator: 4 } },
         ],
+        [`The Drum Beat clip is too busy, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`The Beats track is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`The Take 2 track is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`The Bounce 3 clip is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`The Over The Top clip is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [
-            'The Drum Beat clip is too busy, delete bars 5 to 8',
-            'deleteTime',
-            BARS_FIVE_TO_EIGHT,
-            DELETED_BARS_FIVE_TO_EIGHT,
+            'Insert 2 bars in the chorus',
+            'insertTime',
+            { range: { section: 'Chorus' }, durationBars: 2 },
+            { type: 'insertTime', payload: { atBeat: 0, durationBeats: 8 } },
         ],
         [
-            'The Beats track is too loud, delete bars 5 to 8',
-            'deleteTime',
-            BARS_FIVE_TO_EIGHT,
-            DELETED_BARS_FIVE_TO_EIGHT,
+            'Insert 2 bars in the first chorus',
+            'insertTime',
+            { range: { section: 'Chorus' }, durationBars: 2 },
+            { type: 'insertTime', payload: { atBeat: 0, durationBeats: 8 } },
         ],
+        [`The Reverb 2 device is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`The Big Finish Verb device is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`The Cutoff 4 lane is too busy, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`Import the MP3 file, then ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`${REMOVE}, it has a 4x4 feel`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [
-            'The Take 2 track is too loud, delete bars 5 to 8',
-            'deleteTime',
-            BARS_FIVE_TO_EIGHT,
-            DELETED_BARS_FIVE_TO_EIGHT,
-        ],
-        [
-            'The Bounce 3 clip is too loud, delete bars 5 to 8',
-            'deleteTime',
-            BARS_FIVE_TO_EIGHT,
-            DELETED_BARS_FIVE_TO_EIGHT,
-        ],
-        [
-            'The Over The Top clip is too loud, delete bars 5 to 8',
-            'deleteTime',
-            BARS_FIVE_TO_EIGHT,
-            DELETED_BARS_FIVE_TO_EIGHT,
-        ],
-        [
-            'Delete time in the chorus',
-            'deleteTime',
-            { range: { section: 'Chorus' } },
-            { type: 'deleteTime', payload: { startBeat: 0, endBeat: 32 } },
-        ],
-        [
-            'Delete time in the first chorus',
-            'deleteTime',
-            { range: { section: 'Chorus' } },
-            { type: 'deleteTime', payload: { startBeat: 0, endBeat: 32 } },
-        ],
-        [
-            'The Reverb 2 device is too loud, delete bars 5 to 8',
-            'deleteTime',
-            BARS_FIVE_TO_EIGHT,
-            DELETED_BARS_FIVE_TO_EIGHT,
-        ],
-        [
-            'The Big Finish Verb device is too loud, delete bars 5 to 8',
-            'deleteTime',
-            BARS_FIVE_TO_EIGHT,
-            DELETED_BARS_FIVE_TO_EIGHT,
-        ],
-        [
-            'The Cutoff 4 lane is too busy, delete bars 5 to 8',
-            'deleteTime',
-            BARS_FIVE_TO_EIGHT,
-            DELETED_BARS_FIVE_TO_EIGHT,
-        ],
-        ['Import the MP3 file, then delete bars 5 to 8', 'deleteTime', BARS_FIVE_TO_EIGHT, DELETED_BARS_FIVE_TO_EIGHT],
-        ['delete bars 5 to 8, it has a 4x4 feel', 'deleteTime', BARS_FIVE_TO_EIGHT, DELETED_BARS_FIVE_TO_EIGHT],
-        [
-            'delete time in Verse 2',
-            'deleteTime',
-            { range: { section: 'Verse 2' } },
-            { type: 'deleteTime', payload: { startBeat: 32, endBeat: 64 } },
+            'insert 2 bars in Verse 2',
+            'insertTime',
+            { range: { section: 'Verse 2' }, durationBars: 2 },
+            { type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } },
         ],
     ])('grounds "%s" as stated', (prompt, name, args, action) => {
         const result = ground([{ name, arguments: args }], prompt);
@@ -495,16 +382,16 @@ describe('time phrases a command consumes, and object names holding a time word'
     it('leaves the range another command in the request consumes with that command', () => {
         const result = ground(
             [
-                { name: 'deleteTime', arguments: BARS_FIVE_TO_EIGHT },
                 { name: 'insertTime', arguments: { range: BAR_NINE, durationBars: 2 } },
+                { name: REMOVAL, arguments: { range: { startBar: 5, endBar: 5 } } },
             ],
-            'delete bars 5 to 8 and insert 2 bars at bar 9'
+            'insert 2 bars at bar 9 and remove the time signature change at bar 5'
         );
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([
-            DELETED_BARS_FIVE_TO_EIGHT,
-            { type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } },
+            INSERTED_AT_BAR_NINE,
+            { type: 'removeTimeSignatureChange', payload: { beat: 16 } },
         ]);
     });
 });

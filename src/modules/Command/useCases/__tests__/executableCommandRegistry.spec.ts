@@ -1784,14 +1784,6 @@ const EXPECTED_COMMANDS = [
         false
     ),
     expectedCommand(
-        'deleteTime',
-        'Delete a range of time from the whole project: every track, marker, automation lane and tempo or meter change inside the range is removed and everything after it moves earlier by the range length. Clips on a locked clip or a frozen track refuse the edit.',
-        { range: TIME_RANGE_PROPERTY },
-        ['range'],
-        'destructive-reversible',
-        true
-    ),
-    expectedCommand(
         'insertTime',
         'Insert empty bars into the whole project at a bar: everything from that bar on moves later by the inserted length, and tempo and meter in force there carry across the gap.',
         {
@@ -1808,14 +1800,6 @@ const EXPECTED_COMMANDS = [
             },
         },
         ['range', 'durationBars'],
-        'broad-reversible',
-        true
-    ),
-    expectedCommand(
-        'duplicateTimeRange',
-        'Duplicate a range of time across the whole project: the range is copied right after itself and everything after it moves later by the range length.',
-        { range: TIME_RANGE_PROPERTY },
-        ['range'],
         'broad-reversible',
         true
     ),
@@ -3309,22 +3293,6 @@ const EXPECTED_GROUNDING = [
         valueRules: [{ argument: 'notes', kind: 'text-after-connector', connector: 'to' }],
     },
     {
-        actionType: 'deleteTime',
-        intentPhrases: [
-            'delete time',
-            'delete the time',
-            'delete bars',
-            'delete the bars',
-            'remove time',
-            'remove the time',
-            'ripple delete',
-        ],
-        targetRules: [],
-        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'bar-range', 'beat-range', 'section'] }],
-        figures: [],
-        valueRules: [],
-    },
-    {
         actionType: 'insertTime',
         intentPhrases: ['insert time', 'insert bars', 'insert empty bars', 'insert space', 'insert silence'],
         targetRules: [],
@@ -3336,20 +3304,6 @@ const EXPECTED_GROUNDING = [
         valueRules: [
             { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
         ],
-    },
-    {
-        actionType: 'duplicateTimeRange',
-        intentPhrases: [
-            'duplicate time range',
-            'duplicate bars',
-            'duplicate the bars',
-            'repeat bars',
-            'repeat the bars',
-        ],
-        targetRules: [],
-        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'bar-range', 'beat-range', 'section'] }],
-        figures: [],
-        valueRules: [],
     },
     {
         actionType: 'addTimeSignatureChange',
