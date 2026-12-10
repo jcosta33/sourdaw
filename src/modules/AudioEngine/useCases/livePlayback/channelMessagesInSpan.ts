@@ -1,6 +1,6 @@
 import { type AudioGraphMidiChannelEvent } from '../../models/AudioGraphBackend';
 
-import { frameAt } from './frameAt';
+import { secondsToFrames } from './secondsToFrames';
 
 /**
  * The messages of a stream that fall inside the half-open span, in posting
@@ -13,10 +13,10 @@ export function channelMessagesInSpan(
     span: Readonly<{ startSeconds: number; endSeconds: number }>,
     sampleRate: number
 ): AudioGraphMidiChannelEvent[] {
-    const startFrame = frameAt(span.startSeconds, sampleRate);
-    const endFrame = frameAt(span.endSeconds, sampleRate);
+    const startFrame = secondsToFrames(span.startSeconds, sampleRate);
+    const endFrame = secondsToFrames(span.endSeconds, sampleRate);
     return stream.filter((event) => {
-        const frame = frameAt(event.time, sampleRate);
+        const frame = secondsToFrames(event.time, sampleRate);
         return frame >= startFrame && frame < endFrame;
     });
 }

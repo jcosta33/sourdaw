@@ -42,6 +42,8 @@ const bend = (time: number, value: number, channel = 0): AudioGraphMidiChannelEv
     message: { kind: 'pitch-bend', value },
 });
 
+const frameOf = (seconds: number): number => Math.round(seconds * SAMPLE_RATE);
+
 function chase(
     stream: readonly AudioGraphMidiChannelEvent[],
     atSeconds: number,
@@ -49,7 +51,7 @@ function chase(
 ): AudioGraphMidiChannelEvent[] {
     return chaseHostedChannelState({
         stream,
-        atSeconds,
+        atFrame: frameOf(atSeconds),
         includesPositionFrameSteps,
         sampleRate: SAMPLE_RATE,
         projectRegisteredParameters: projectChasedRegisteredParameters,
@@ -144,6 +146,15 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
             ],
         },
         {
+            name: 'values come out in the order each was last written, not first written',
+            stream: [cc(0.5, 1, 90), cc(0.75, 64, 127), cc(0.9, 1, 40)],
+            at: 1,
+            expected: [
+                { kind: 'control-change', controller: 64, value: 127 },
+                { kind: 'control-change', controller: 1, value: 40 },
+            ],
+        },
+        {
             name: 'channel pressure restores its last value',
             stream: [
                 { time: 0.5, channel: 0, message: { kind: 'channel-pressure', value: 30 } },
@@ -227,7 +238,7 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         expect(
             chaseHostedChannelState({
                 stream,
-                atSeconds: 4,
+                atFrame: frameOf(4),
                 includesPositionFrameSteps: true,
                 sampleRate: SAMPLE_RATE,
                 projectRegisteredParameters: null,

@@ -18,6 +18,8 @@
  *   sounds on every pass after the first.
  */
 
+import { secondsToFrames } from './secondsToFrames';
+
 /** The passes a delayed piece of material sounds on. */
 export type LoopPassScope = 'every-pass' | 'entry-pass' | 'later-passes';
 
@@ -30,19 +32,24 @@ export type LoopPassRegion = Readonly<{ startSeconds: number; endSeconds: number
  * Place material written at `writtenSeconds` once `delaySeconds` of
  * compensation delays it, inside the passes of `loop` (or none).
  *
+ * Whether it was written ahead of the loop is decided on whole frames, so
+ * material on the loop start's own frame (a loop start chase and the stored
+ * messages it follows) is the loop's, whatever its sub-frame seconds.
+ *
  * The overshoot past the loop end is folded by the loop's length, so a delay
  * longer than the loop still lands on the pass grid.
  */
 export function placeDelayedInLoopPass(
     writtenSeconds: number,
     delaySeconds: number,
+    sampleRate: number,
     loop?: LoopPassRegion | null
 ): LoopPassPlacement {
     const delayed = writtenSeconds + delaySeconds;
     if (!loop || delaySeconds === 0) {
         return { time: delayed, scope: 'every-pass' };
     }
-    if (writtenSeconds < loop.startSeconds) {
+    if (secondsToFrames(writtenSeconds, sampleRate) < secondsToFrames(loop.startSeconds, sampleRate)) {
         return { time: delayed, scope: 'entry-pass' };
     }
     if (delayed < loop.endSeconds) {

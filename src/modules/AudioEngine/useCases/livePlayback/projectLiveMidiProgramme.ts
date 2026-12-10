@@ -85,6 +85,7 @@ import { mergeChannelMessages } from './mergeChannelMessages';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeMidiNoteSink } from './nativeMidiNoteSink';
 import { projectHostedChannelStream, type HostedChannelMessageSource } from './projectHostedChannelStream';
+import { secondsToFrames } from './secondsToFrames';
 
 /** The lowest velocity a sounding note may carry; `0` is a release on the wire. */
 const MIN_NOTE_ON_VELOCITY = 1;
@@ -93,7 +94,7 @@ const MAX_NOTE_VELOCITY = 127;
 export type LiveMidiProgrammeTarget = Readonly<{
     target: AudioGraphDeviceTarget;
     /**
-     * Ascending by time; at equal time note-offs, then a hosted instrument's
+     * Ascending by frame; on one frame note-offs, then a hosted instrument's
      * channel messages, then note-ons.
      */
     events: readonly AudioGraphScheduledMidiEvent[];
@@ -192,9 +193,15 @@ export type LiveMidiProgrammeInput = Readonly<{
     chaseForStrip?: (stripId: string) => ChasePositions;
 }>;
 
+/**
+ * Where a strip's chases fold, in seconds as the session holds them. Each
+ * becomes a whole frame once, with the rounding the stored messages are stamped
+ * with, and every chase comparison from there on is a frame comparison: the
+ * loop start, the delay, and the engine position an entry chase is asked at.
+ */
 export type ChasePositions = Readonly<{
     loopStartSeconds: number | null;
-    /** What the strip's compensation holds its material back by; engine time minus it is note time. */
+    /** What the strip's compensation holds its material back by; engine frame less its frames is note frame. */
     compensationDelaySeconds: number;
 }>;
 
@@ -571,28 +578,40 @@ function scheduledTarget(
         sampleRate: input.sampleRate,
     });
     const positions = input.chaseForStrip?.(target.stripId);
+    if (!positions) {
+        return {
+            events: mergeChannelMessages(
+                events,
+                channelMessagesInSpan(stream, span, input.sampleRate),
+                input.sampleRate
+            ),
+            storesChannelState: false,
+        };
+    }
     // An entry chase leaves out the relative steps on the position's own frame,
     // which the store plays itself; a wrap's chase is stored after that frame's
     // messages and includes them.
-    const chaseAt = (
-        atSeconds: number | null | undefined,
-        includesPositionFrameSteps: boolean
-    ): AudioGraphMidiChannelEvent[] =>
-        atSeconds === null || atSeconds === undefined
+    const chaseAtFrame = (atFrame: number, includesPositionFrameSteps: boolean): AudioGraphMidiChannelEvent[] =>
+        chaseHostedChannelState({
+            stream,
+            atFrame,
+            sampleRate: input.sampleRate,
+            includesPositionFrameSteps,
+            projectRegisteredParameters: input.hostedChannelMessages.projectChasedRegisteredParameters,
+        });
+    const wrapChase =
+        positions.loopStartSeconds === null
             ? []
-            : chaseHostedChannelState({
-                  stream,
-                  atSeconds,
-                  sampleRate: input.sampleRate,
-                  includesPositionFrameSteps,
-                  projectRegisteredParameters: input.hostedChannelMessages.projectChasedRegisteredParameters,
-              });
-    const wrapChase = chaseAt(positions?.loopStartSeconds, true);
-    const delay = positions?.compensationDelaySeconds ?? 0;
+            : chaseAtFrame(secondsToFrames(positions.loopStartSeconds, input.sampleRate), true);
+    const delayFrames = secondsToFrames(positions.compensationDelaySeconds, input.sampleRate);
     return {
-        events: mergeChannelMessages(events, [...channelMessagesInSpan(stream, span, input.sampleRate), ...wrapChase]),
-        chaseAt: positions ? (engineSeconds) => chaseAt(engineSeconds - delay, false) : undefined,
-        storesChannelState: positions !== undefined && stream.length > 0,
+        events: mergeChannelMessages(
+            events,
+            [...channelMessagesInSpan(stream, span, input.sampleRate), ...wrapChase],
+            input.sampleRate
+        ),
+        chaseAt: (engineSeconds) => chaseAtFrame(secondsToFrames(engineSeconds, input.sampleRate) - delayFrames, false),
+        storesChannelState: stream.length > 0,
     };
 }
 

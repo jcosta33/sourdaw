@@ -1771,12 +1771,6 @@ describe('the hosted chase entry table (#7685)', () => {
             wrapDelivered: [[96, 0], ...SELECTED, [96, 0]],
         },
         {
-            name: 'a fractional-frame data increment just before the loop start',
-            stored: [...SELECT_BEND_RANGE, [-0.00001, 96, 0]],
-            entryChase: SELECTED,
-            wrapDelivered: [[96, 0], ...SELECTED, [96, 0]],
-        },
-        {
             name: 'a data increment after the target',
             stored: [...SELECT_BEND_RANGE, [1, 96, 0]],
             entryChase: SELECTED,
@@ -1864,11 +1858,16 @@ describe('the hosted chase entry table (#7685)', () => {
         }
     );
 
+    /** A beat whose stored messages the projector puts a sub-frame before the target: the same frame. */
+    const SUB_FRAME_BEFORE = -0.00001;
+
     it('schedules a data increment a sub-frame before the loop start once, when played from exactly the loop start', () => {
-        const row = ROWS.find(({ name }) => name === 'a fractional-frame data increment just before the loop start');
-        if (!row) {
-            throw new Error('the table lost its fractional-frame row');
-        }
+        const row: Row = {
+            name: 'a sub-frame data increment just before the loop start',
+            stored: [...SELECT_BEND_RANGE, [SUB_FRAME_BEFORE, 96, 0]],
+            entryChase: SELECTED,
+            wrapDelivered: [],
+        };
         const sequence = programmeOf(row, { loopStartSeconds: null }).targets[0];
         expect(sequence).toBeDefined();
         const steps = (events: readonly { message?: { controller?: number } }[]) =>
@@ -1877,6 +1876,33 @@ describe('the hosted chase entry table (#7685)', () => {
         expect(steps(sequence?.events ?? [])).toHaveLength(1);
         expect(steps(sequence?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toHaveLength(0);
     });
+
+    /**
+     * The transport hands the loop start as the exact seconds its beat integrates
+     * to, while every stored message sits on a whole frame. A loop start in the
+     * upper half of its frame is a hair earlier in seconds than the message
+     * stored on that frame, and in the lower half a hair later; either way the
+     * chase is the frame's last word.
+     */
+    it.each([
+        ['upper', -0.4],
+        ['lower', 0.4],
+    ])(
+        'stores the loop start chase after a data increment on its frame, a loop start in the %s half of that frame',
+        (_half, subFrame) => {
+            const row = ROWS.find(({ name }) => name === 'a data increment on the target');
+            if (!row) {
+                throw new Error('the table lost its data increment on the target');
+            }
+            const target = programmeOf(row, {
+                loopStartSeconds: seconds(TARGET_BEAT) + subFrame / SAMPLE_RATE,
+            }).targets[0];
+            const messages = (target?.events ?? []).filter((event) => !isMidiNoteEvent(event));
+
+            expect(controlsOf(messages)).toEqual(row.wrapDelivered);
+            expect(messages.map((event) => event.time)).toEqual(messages.map(() => seconds(TARGET_BEAT)));
+        }
+    );
 
     it.each(ROWS)('$name: the loop start stores its chase after that frame’s own messages', (row) => {
         const target = programmeOf(row).targets[0];

@@ -7,7 +7,7 @@
  */
 import { logger } from '#/infra/logger/appLogger';
 
-import { type AudioGraphCommand, type AudioGraphMidiChannelEvent } from '../../models/AudioGraphBackend';
+import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
 import { type LoopPassScope } from './delayedLoopPassPlacement';
 import { isMidiNoteEvent } from './isMidiNoteEvent';

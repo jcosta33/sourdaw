@@ -660,3 +660,205 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         expect(projectChasedRegisteredParameters(third)).toEqual(stateAfterFirst);
     });
 });
+
+/**
+ * The loop region as the transport hands it (#7685): the exact seconds a beat
+ * integrates to at 140 BPM, which at 48 kHz fall between two frames, while every
+ * stored message sits on the whole frame the projector rounds it to. A Data
+ * Increment stored on the loop start's beat and the chase the loop start
+ * restores share that frame, and the instrument must end every pass on the
+ * bend range continuous play gives: select, Data Entry 2, then +1, once.
+ */
+describe('a loop start between two frames under a data increment stored on it', () => {
+    const TEMPO_BPM = 140;
+    const LOOP_BEATS = 4;
+    const PLAYHEAD_STEP_SECONDS = 0.125;
+    const APPLIED: AudioGraphApplyResult = {
+        acceptance: 'accepted',
+        application: 'applied',
+        runtimeRevision: 1,
+        reports: [],
+    };
+
+    type Control = Readonly<{ channel: number; controller: number; value: number }>;
+
+    const secondsAtBeat = (beat: number): number => (beat * 60) / TEMPO_BPM;
+    const frameOf = (seconds: number): number => Math.round(seconds * SAMPLE_RATE);
+
+    function controlOf(event: AudioGraphScheduledMidiEvent): Control[] {
+        if (isMidiNoteEvent(event) || event.message.kind !== 'control-change') {
+            return [];
+        }
+        return [{ channel: event.channel, controller: event.message.controller, value: event.message.value }];
+    }
+
+    /**
+     * A store with the engine's persistence: entries are addressed by frame, a
+     * frame's entries reach the instrument in the order they were scheduled, and
+     * a render delivers the entries its frames cover.
+     */
+    function engineStore(): { render: (from: number, to: number) => AudioGraphScheduledMidiEvent[] } {
+        let stored: AudioGraphScheduledMidiEvent[] = [];
+        nativeLiveGraphSession.backend = {
+            backendId: 'loop-start-between-frames-spec',
+            apply: (batch: AudioGraphCommandBatch) => {
+                for (const command of batch.commands) {
+                    if (command.kind === 'clear-midi') {
+                        const to = command.toTime === null ? Infinity : frameOf(command.toTime);
+                        stored = stored.filter(
+                            (event) => frameOf(event.time) < frameOf(command.fromTime) || frameOf(event.time) >= to
+                        );
+                    }
+                    if (command.kind === 'schedule-midi') {
+                        stored = [...stored, ...command.notes].sort(
+                            (left, right) => frameOf(left.time) - frameOf(right.time)
+                        );
+                    }
+                }
+                return Promise.resolve(APPLIED);
+            },
+            dispose: () => undefined,
+        };
+        return {
+            render: (from, to) =>
+                stored.filter((event) => frameOf(event.time) >= frameOf(from) && frameOf(event.time) < frameOf(to)),
+        };
+    }
+
+    /** RPN 0 selected and its Data Entry ahead of the loop, and a Data Increment on the loop start's beat. */
+    function writeBendRangeIncrementOn(loopStartBeat: number): void {
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {},
+            ccByClipId: {
+                'lead-clip': [
+                    { id: 'rpn-msb', controller: 101, value: 0, beat: loopStartBeat - 0.75, channel: 0 },
+                    { id: 'rpn-lsb', controller: 100, value: 0, beat: loopStartBeat - 0.75, channel: 0 },
+                    { id: 'data', controller: 6, value: 2, beat: loopStartBeat - 0.5, channel: 0 },
+                    { id: 'step', controller: 96, value: 0, beat: loopStartBeat, channel: 0 },
+                ],
+            },
+            pitchBendByClipId: {},
+        });
+    }
+
+    type Heard = Readonly<{ entry: readonly AudioGraphScheduledMidiEvent[]; passes: AudioGraphScheduledMidiEvent[][] }>;
+
+    /** What the instrument is handed: the entry chase, then each pass, entering at `entryBeat`. */
+    async function heardByPass(loopStartBeat: number, entryBeat: number, passes: number): Promise<Heard> {
+        const loopStartSeconds = secondsAtBeat(loopStartBeat);
+        const loopEndSeconds = secondsAtBeat(loopStartBeat + LOOP_BEATS);
+        const entrySeconds = secondsAtBeat(entryBeat);
+        nativeLiveGraphSession.loopRegion = {
+            enabled: true,
+            startSeconds: loopStartSeconds,
+            endSeconds: loopEndSeconds,
+        };
+        nativeLiveGraphSession.loopEnabled = true;
+        const store = engineStore();
+        await armNativeLiveMidiWriter({
+            stripTracks: [strip('lead', 'external-plugin')],
+            attachedInstanceIds: new Set([HOSTED_INSTANCE_ID]),
+            carriedStripIds: new Set(['lead']),
+            sampleRate: SAMPLE_RATE,
+            positionSeconds: entrySeconds,
+        });
+        const entry = nativeLiveMidiWriter.pass?.targets[0]?.chaseAt?.(entrySeconds) ?? [];
+        const heard: AudioGraphScheduledMidiEvent[][] = [[]];
+        let position = entrySeconds;
+        while (heard.length <= passes) {
+            const next = Math.min(position + PLAYHEAD_STEP_SECONDS, loopEndSeconds);
+            heard.at(-1)?.push(...store.render(position, next));
+            position = next >= loopEndSeconds ? loopStartSeconds : next;
+            if (next >= loopEndSeconds) {
+                heard.push([]);
+            }
+            await pumpNativeLiveMidiWriter({
+                positionSeconds: position,
+                loopWraps: heard.length - 1,
+                writerEpoch: nativeLiveMidiWriter.epoch,
+            });
+        }
+        return { entry, passes: heard.slice(0, passes) };
+    }
+
+    beforeEach(() => {
+        disarmNativeLiveMidiWriter();
+        offlinePpqEndpointProjectorState.project = ({ startPpq, endPpq, sampleRate }) => {
+            const startSamples = Math.round(secondsAtBeat(startPpq) * sampleRate);
+            const endSamples = Math.round(secondsAtBeat(endPpq) * sampleRate);
+            return {
+                startSamples,
+                endSamples,
+                durationSamples: endSamples - startSamples,
+                startSeconds: startSamples / sampleRate,
+                endSeconds: endSamples / sampleRate,
+                durationSeconds: (endSamples - startSamples) / sampleRate,
+            };
+        };
+        nativeLiveGraphSession.rolling = true;
+        nativeLiveGraphSession.pending = Promise.resolve();
+        nativeLiveGraphSession.nativeChainByStripId = new Map();
+        nativeLiveGraphSession.compensationDelaysByStripId = new Map();
+    });
+
+    afterEach(() => {
+        disarmNativeLiveMidiWriter();
+        nativeLiveGraphSession.backend = null;
+        nativeLiveGraphSession.loopRegion = null;
+        nativeLiveGraphSession.loopEnabled = false;
+    });
+
+    it.each([
+        ['upper', 2, 0.857],
+        ['lower', 1, 0.429],
+    ])(
+        'applies the increment once per pass across two wraps, a loop start in the %s half of its frame',
+        async (_half, loopStartBeat, frameFraction) => {
+            const exactFrame = secondsAtBeat(loopStartBeat) * SAMPLE_RATE;
+            expect(exactFrame - Math.floor(exactFrame)).toBeCloseTo(frameFraction, 3);
+            writeBendRangeIncrementOn(loopStartBeat);
+
+            const heard = await heardByPass(loopStartBeat, 0, 3);
+            const entry = heard.entry.flatMap(controlOf);
+            const passes = heard.passes.map((pass) => pass.flatMap(controlOf));
+            const continuousPlay = [
+                { channel: 0, controller: 101, value: 0 },
+                { channel: 0, controller: 100, value: 0 },
+                { channel: 0, controller: 6, value: 2 },
+                { channel: 0, controller: 96, value: 0 },
+            ];
+            const stateAfterEachPass = passes.map((_pass, index) =>
+                projectChasedRegisteredParameters([entry, ...passes.slice(0, index + 1)].flat())
+            );
+
+            expect(projectChasedRegisteredParameters(continuousPlay)).toEqual(continuousPlay);
+            expect(stateAfterEachPass).toEqual([continuousPlay, continuousPlay, continuousPlay]);
+        }
+    );
+
+    /**
+     * The engine wraps to the loop start's whole frame, and a note on that beat
+     * sits on that frame: the pass admits it, though the exact seconds of a loop
+     * start in the lower half of its frame are a hair later than the note's.
+     */
+    it('sounds a note on the loop start’s beat on every pass, a loop start in the lower half of its frame', async () => {
+        const loopStartBeat = 1;
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {
+                'lead-clip': [{ id: 'n0', pitch: 60, startBeat: loopStartBeat, duration: 0.5, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        const heard = await heardByPass(loopStartBeat, loopStartBeat + 1, 3);
+        const strikes = heard.passes.map((pass) =>
+            pass.flatMap((event) => (isMidiNoteEvent(event) && event.isNoteOn ? [frameOf(event.time)] : []))
+        );
+
+        const loopStartFrame = frameOf(secondsAtBeat(loopStartBeat));
+        expect(strikes).toEqual([[], [loopStartFrame], [loopStartFrame]]);
+    });
+});

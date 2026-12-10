@@ -5,8 +5,10 @@
  * A play start from a position, a locate and a loop wrap land the playhead where
  * the stored messages that set the state lie behind it. The state in force is a
  * fold of the target's whole stored stream over every message at or before the
- * position's frame, comparing frames rather than seconds, so a position and a
- * message the writer would index to one frame are one frame here too.
+ * position's frame. The caller hands the position as that whole frame, never as
+ * seconds, and the chase is stamped on it, so a position and a message the
+ * writer would index to one frame are one frame here too, and the merge that
+ * orders the chase among that frame's stored messages compares the same frame.
  *
  * Every absolute message on the position's own frame is in the fold: a
  * controller, a pedal, a bend, channel pressure, a registered-parameter select
@@ -76,8 +78,8 @@ import {
 
 import { type AudioGraphMidiChannelEvent, type AudioGraphMidiChannelMessage } from '../../models/AudioGraphBackend';
 
-import { frameAt } from './frameAt';
 import { type HostedChannelMessageSource } from './projectHostedChannelStream';
+import { secondsToFrames } from './secondsToFrames';
 
 const PEDALS: readonly number[] = [CC_SUSTAIN_PEDAL, CC_SOSTENUTO_PEDAL, CC_UNA_CORDA_PEDAL];
 
@@ -86,8 +88,8 @@ type RegisteredParameterProjector = NonNullable<HostedChannelMessageSource['proj
 type ChaseInput = Readonly<{
     /** The target's whole stored stream, unfiltered, in posting order. */
     stream: readonly AudioGraphMidiChannelEvent[];
-    /** The position, in the same note time the stream is in. */
-    atSeconds: number;
+    /** The position's whole frame, in the same note time the stream is in; the chase is stamped on it. */
+    atFrame: number;
     sampleRate: number;
     /** Whether a relative step on the position's own frame is in the fold: a wrap's chase, not an entry's. */
     includesPositionFrameSteps: boolean;
@@ -129,12 +131,15 @@ function isRelativeStep(message: AudioGraphMidiChannelMessage): boolean {
 }
 
 function isFolded(input: ChaseInput, event: AudioGraphMidiChannelEvent): boolean {
-    const eventFrame = frameAt(event.time, input.sampleRate);
-    const positionFrame = frameAt(input.atSeconds, input.sampleRate);
-    if (eventFrame !== positionFrame) {
-        return eventFrame < positionFrame;
+    const eventFrame = secondsToFrames(event.time, input.sampleRate);
+    if (eventFrame !== input.atFrame) {
+        return eventFrame < input.atFrame;
     }
     return input.includesPositionFrameSteps || !isRelativeStep(event.message);
+}
+
+function stampedOnPosition(input: ChaseInput): number {
+    return input.atFrame / input.sampleRate;
 }
 
 function lastWritesAtOrBefore(input: ChaseInput): Map<string, LastWrite> {
@@ -172,7 +177,7 @@ function registeredParameterEvents(input: ChaseInput): AudioGraphMidiChannelEven
             : []
     );
     return projectRegisteredParameters(messages).map(({ channel, controller, value }): AudioGraphMidiChannelEvent => ({
-        time: input.atSeconds,
+        time: stampedOnPosition(input),
         channel,
         message: { kind: 'control-change', controller, value },
     }));
@@ -181,13 +186,13 @@ function registeredParameterEvents(input: ChaseInput): AudioGraphMidiChannelEven
 export function chaseHostedChannelState(input: ChaseInput): AudioGraphMidiChannelEvent[] {
     const lastWrites = lastWritesAtOrBefore(input);
     const centred = centredBendChannels(input, lastWrites).map((channel): AudioGraphMidiChannelEvent => ({
-        time: input.atSeconds,
+        time: stampedOnPosition(input),
         channel,
         message: { kind: 'pitch-bend', value: PITCH_BEND_CENTER },
     }));
     const written = [...lastWrites.values()]
         .filter(({ event }) => !isReleasedPedal(event.message))
         .sort((left, right) => left.index - right.index)
-        .map(({ event }): AudioGraphMidiChannelEvent => ({ ...event, time: input.atSeconds }));
+        .map(({ event }): AudioGraphMidiChannelEvent => ({ ...event, time: stampedOnPosition(input) }));
     return [...centred, ...written, ...registeredParameterEvents(input)];
 }

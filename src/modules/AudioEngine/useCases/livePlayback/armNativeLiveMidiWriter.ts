@@ -56,10 +56,12 @@ import { logger } from '#/infra/logger/appLogger';
 import { type Track } from '#/modules/Arrangement/stores';
 
 import { type AudioGraphDeviceTarget, type AudioGraphScheduledMidiEvent } from '../../models/AudioGraphBackend';
+import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
 
 import { applyMidiBatch } from './applyMidiBatch';
 import { type LoopPassScope } from './delayedLoopPassPlacement';
 import { isMidiNoteEvent } from './isMidiNoteEvent';
+import { loopFrameSeconds } from './loopFrameSeconds';
 import { loopMidiWindowBatch } from './loopMidiWindowBatch';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import {
@@ -71,6 +73,7 @@ import {
 } from './nativeLiveMidiWriterState';
 import { type LiveMidiProgrammeExclusion, type LiveMidiSpan } from './projectLiveMidiProgramme';
 import { readLiveMidiProgramme } from './readLiveMidiProgramme';
+import { secondsToFrames } from './secondsToFrames';
 import { settleOwedMidiClears } from './settleOwedMidiClears';
 import { watchNativeLiveMidiEdits } from './watchNativeLiveMidiEdits';
 
@@ -152,15 +155,33 @@ function indexLoopMidiNotePartners(
     return partners;
 }
 
-function passSpan(input: ArmNativeLiveMidiWriterInput): PassSpan {
+/**
+ * The region the engine wraps, on its own whole frames (`loopFrameSeconds`).
+ *
+ * The session holds the region as the transport handed it, in exact seconds a
+ * loop beat integrates to, while every stored message and the engine itself sit
+ * on whole frames. Converted here, once, so every comparison downstream (the
+ * pass span, the admission span, the loop-start chase and its place among that
+ * frame's stored messages) is a frame comparison.
+ */
+function engineLoopRegion(sampleRate: number): EngineLoopRegion | null {
     const { loopRegion, loopEnabled } = nativeLiveGraphSession;
-    if (!loopEnabled || !loopRegion || input.positionSeconds >= loopRegion.endSeconds) {
+    if (!loopEnabled || !loopRegion) {
+        return null;
+    }
+    return { ...loopRegion, ...loopFrameSeconds(loopRegion, sampleRate) };
+}
+
+function passSpan(input: ArmNativeLiveMidiWriterInput, loopRegion: EngineLoopRegion | null): PassSpan {
+    const positionFrame = secondsToFrames(input.positionSeconds, input.sampleRate);
+    if (!loopRegion || positionFrame >= secondsToFrames(loopRegion.endSeconds, input.sampleRate)) {
         // Keep the source identity of already-sounding notes so a rewrite can
         // reserve their real releases. The window admits no past note-ons.
         return { startSeconds: 0, endSeconds: Number.POSITIVE_INFINITY, looping: false };
     }
+    const entersFromBefore = positionFrame < secondsToFrames(loopRegion.startSeconds, input.sampleRate);
     return {
-        startSeconds: Math.min(input.positionSeconds, loopRegion.startSeconds),
+        startSeconds: entersFromBefore ? input.positionSeconds : loopRegion.startSeconds,
         endSeconds: loopRegion.endSeconds,
         looping: true,
     };
@@ -255,8 +276,9 @@ function prepareLoopMidi(
 }
 
 export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInput): Promise<void> {
-    const span = passSpan(input);
-    const loopRegion = span.looping ? nativeLiveGraphSession.loopRegion : null;
+    const region = engineLoopRegion(input.sampleRate);
+    const span = passSpan(input, region);
+    const loopRegion = span.looping ? region : null;
     const programme = readLiveMidiProgramme({
         stripTracks: input.stripTracks,
         attachedInstanceIds: input.attachedInstanceIds,

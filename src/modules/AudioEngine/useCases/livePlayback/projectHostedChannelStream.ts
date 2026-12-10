@@ -16,7 +16,7 @@ import {
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
-import { frameAt } from './frameAt';
+import { secondsToFrames } from './secondsToFrames';
 
 export type HostedChannelMessageSource = Readonly<{
     ccByClipId: MidiStoreState['ccByClipId'];
@@ -78,7 +78,7 @@ function controllerMessages(input: ProjectHostedChannelStreamInput): AudioGraphM
     // has the last word. The sort is stable, so each clip keeps its own order.
     moves.sort(
         (left, right) =>
-            frameAt(left.time, input.sampleRate) - frameAt(right.time, input.sampleRate) ||
+            secondsToFrames(left.time, input.sampleRate) - secondsToFrames(right.time, input.sampleRate) ||
             Number(right.move.closesClip) - Number(left.move.closesClip)
     );
     return moves.map(({ move, time }) => ({
