@@ -28,6 +28,7 @@ import { stoppedEngineTransportPosition } from '../../../models/EngineTransportP
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
+import { resetAudioGraph } from '../../engineAccess/resetAudioGraph';
 import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
 import { nativeEnginePlayheadFeed } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter, type LiveAutomationWriterPass } from '../nativeLiveAutomationWriterState';
@@ -35,6 +36,7 @@ import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../native
 import { rearmNativeLiveAutomationWriterInPlace } from '../rearmNativeLiveAutomationWriterInPlace';
 import { rearmNativeLiveMidiWriterInPlace } from '../rearmNativeLiveMidiWriterInPlace';
 import { recordNativeChainReleases } from '../recordNativeChainReleases';
+import { stopNativeLiveGraphSession } from '../stopNativeLiveGraphSession';
 
 registerDeviceEnginePorts();
 
@@ -410,6 +412,36 @@ describe('mirrorDeviceChainDelta', () => {
             } finally {
                 reply.resolve(gainInserted);
                 await insert;
+            }
+        });
+
+        it('drops an outgoing project write when the graph resets before native stop reaches the queue', async () => {
+            const { auditionEpoch, rearmClaimed, downstreamStripIds } = nativeLiveGraphSession;
+            const positionSeconds = 2;
+            const { entered, reply, insert } = holdGainInsert();
+            try {
+                await entered;
+                writeGain(-6);
+                const stop = stopNativeLiveGraphSession({ positionSeconds });
+                resetAudioGraph();
+                const successorGain = { ...gain, parameterValues: { 'gain-level': -12 } };
+                setProjectTrack(track([tone, successorGain]));
+                expect(nativeLiveGraphSession.rearmEpoch).toBe(previousEpoch);
+                expect(apply).toHaveBeenCalledTimes(1);
+
+                reply.resolve(gainInserted);
+                expect(await insert).toEqual({ outcome: 'mirrored' });
+                expect(await stop).toEqual({ outcome: 'stopped' });
+                expect(nativeParameterWrites()).toEqual([]);
+                expect(apply.mock.calls.slice(1).flatMap(([batch]) => batch.commands)).toEqual([
+                    { kind: 'set-transport', playing: false, positionSeconds },
+                ]);
+            } finally {
+                reply.resolve(gainInserted);
+                await nativeLiveGraphSession.pending;
+                nativeLiveGraphSession.auditionEpoch = auditionEpoch;
+                nativeLiveGraphSession.rearmClaimed = rearmClaimed;
+                nativeLiveGraphSession.downstreamStripIds = downstreamStripIds;
             }
         });
 

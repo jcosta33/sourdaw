@@ -23,7 +23,16 @@ type PendingInsert = {
     lastWrite?: Promise<boolean>;
 };
 
-const insertsByBackend = new WeakMap<AudioGraphBackend, Map<string, Map<string, PendingInsert>>>();
+let insertsByBackend = new WeakMap<AudioGraphBackend, Map<string, Map<string, PendingInsert>>>();
+
+function reset(): void {
+    // Graph teardown can precede the queued native stop and its epoch change.
+    insertsByBackend = new WeakMap();
+}
+
+function pendingInsert(backend: AudioGraphBackend, trackId: string, deviceId: string): PendingInsert | undefined {
+    return insertsByBackend.get(backend)?.get(trackId)?.get(deviceId);
+}
 
 function sameDevice(before: Device, after: Device | undefined): boolean {
     return (
@@ -155,8 +164,7 @@ function writeParameter(trackId: string, deviceId: string, paramId: string, valu
     if (!backend || !rolling) {
         return false;
     }
-    const byDevice = insertsByBackend.get(backend)?.get(trackId);
-    const insert = byDevice?.get(deviceId);
+    const insert = pendingInsert(backend, trackId, deviceId);
     if (!insert || insert.epoch !== rearmEpoch) {
         return false;
     }
@@ -177,7 +185,7 @@ function writeParameter(trackId: string, deviceId: string, paramId: string, valu
         if (
             !insert.applied ||
             insert.invalidated ||
-            byDevice?.get(deviceId) !== insert ||
+            pendingInsert(backend, trackId, deviceId) !== insert ||
             nativeLiveGraphSession.backend !== backend ||
             nativeLiveGraphSession.rearmEpoch !== rearmEpoch ||
             !nativeLiveGraphSession.rolling ||
@@ -194,4 +202,4 @@ function writeParameter(trackId: string, deviceId: string, paramId: string, valu
     return true;
 }
 
-export const pendingNativeDeviceInserts = { begin, writeParameter };
+export const pendingNativeDeviceInserts = { begin, reset, writeParameter };
