@@ -1,0 +1,109 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { cruise, type IForbiddenRuleType } from 'dependency-cruiser';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+type CruiserConfig = { forbidden: IForbiddenRuleType[] };
+
+const require = createRequire(import.meta.url);
+const mainConfig: CruiserConfig = require('../../.dependency-cruiser.cjs');
+const typeConfig: CruiserConfig = require('../../.dependency-cruiser.types.cjs');
+
+const RULE_NAME = 'production-code-no-composition-root';
+
+const FIXTURE_FILES: Record<string, string> = {
+    'src/app/registerLiveMidiInputPorts.ts': 'export function registerLiveMidiInputPorts(): void {}\n',
+    'src/app/appTypes.ts': 'export type AppShape = { ready: boolean };\n',
+    'src/app/__tests__/fillTransportPorts.ts': 'export function fillTransportPorts(): void {}\n',
+    'src/app/bootstrap.ts':
+        "import { captureGestureBeat } from '../modules/Transport/stores/captureGestureBeat';\nvoid captureGestureBeat;\n",
+    'src/modules/Transport/stores/captureGestureBeat.ts':
+        "import { registerLiveMidiInputPorts } from '../../../app/registerLiveMidiInputPorts';\nexport const captureGestureBeat = registerLiveMidiInputPorts;\n",
+    'src/components/SharedControl.ts':
+        "import { registerLiveMidiInputPorts } from '../app/registerLiveMidiInputPorts';\nexport const control = registerLiveMidiInputPorts;\n",
+    'src/infra/store.ts':
+        "import { registerLiveMidiInputPorts } from '../app/registerLiveMidiInputPorts';\nexport const store = registerLiveMidiInputPorts;\n",
+    'src/utils/clock.ts':
+        "import { registerLiveMidiInputPorts } from '../app/registerLiveMidiInputPorts';\nexport const clock = registerLiveMidiInputPorts;\n",
+    'src/helpers/shape.ts':
+        "import type { AppShape } from '../app/appTypes';\nexport function isReady(shape: AppShape): boolean {\n    return shape.ready;\n}\n",
+    'src/modules/Transport/__tests__/transportFixture.ts':
+        "import { fillTransportPorts } from '../../../app/__tests__/fillTransportPorts';\nexport const fixture = fillTransportPorts;\n",
+    'src/modules/Transport/testing/transportHarness.ts':
+        "import { fillTransportPorts } from '../../../app/__tests__/fillTransportPorts';\nexport const harness = fillTransportPorts;\n",
+};
+
+function findRule(config: CruiserConfig, name: string): IForbiddenRuleType {
+    const rule = config.forbidden.find((candidate) => candidate.name === name);
+    if (!rule) {
+        throw new Error(`No dependency-cruiser rule named ${name}`);
+    }
+    return rule;
+}
+
+type Violation = { rule: { name: string }; from: string; to: string };
+
+function parseViolations(output: unknown): Violation[] {
+    if (typeof output !== 'string') {
+        throw new TypeError('Expected dependency-cruiser JSON');
+    }
+    const result: { summary: { violations: Violation[] } } = JSON.parse(output);
+    return result.summary.violations;
+}
+
+describe(RULE_NAME, () => {
+    let fixtureRoot = '';
+
+    beforeAll(() => {
+        fixtureRoot = mkdtempSync(join(tmpdir(), 'composition-root-direction-'));
+        for (const [path, source] of Object.entries(FIXTURE_FILES)) {
+            mkdirSync(join(fixtureRoot, dirname(path)), { recursive: true });
+            writeFileSync(join(fixtureRoot, path), source);
+        }
+    });
+
+    afterAll(() => {
+        rmSync(fixtureRoot, { recursive: true, force: true });
+    });
+
+    async function cruiseFixture(rules: IForbiddenRuleType[]): Promise<string[]> {
+        const result = await cruise(['src'], {
+            baseDir: fixtureRoot,
+            outputType: 'json',
+            validate: true,
+            ruleSet: { forbidden: rules },
+            tsPreCompilationDeps: 'specify',
+        });
+        return parseViolations(result.output)
+            .map((violation) => `${violation.rule.name}: ${violation.from} -> ${violation.to}`)
+            .sort();
+    }
+
+    it('is an error in the main cruise and has a type-only twin', () => {
+        const rule = findRule(mainConfig, RULE_NAME);
+        const typeOnly = findRule(typeConfig, `${RULE_NAME}-type-only`);
+        expect(rule.severity).toBe('error');
+        expect(typeOnly.severity).toBe('error');
+        expect(typeOnly.to.dependencyTypes).toEqual(['type-only']);
+        expect(typeOnly.to.path).toBe(rule.to.path);
+    });
+
+    it('rejects production module, shared UI and cross-cutting imports of src/app, and only those', async () => {
+        await expect(cruiseFixture([findRule(mainConfig, RULE_NAME)])).resolves.toEqual([
+            `${RULE_NAME}: src/components/SharedControl.ts -> src/app/registerLiveMidiInputPorts.ts`,
+            `${RULE_NAME}: src/helpers/shape.ts -> src/app/appTypes.ts`,
+            `${RULE_NAME}: src/infra/store.ts -> src/app/registerLiveMidiInputPorts.ts`,
+            `${RULE_NAME}: src/modules/Transport/stores/captureGestureBeat.ts -> src/app/registerLiveMidiInputPorts.ts`,
+            `${RULE_NAME}: src/utils/clock.ts -> src/app/registerLiveMidiInputPorts.ts`,
+        ]);
+    });
+
+    it('rejects a type-only import of src/app on the types cruise', async () => {
+        await expect(cruiseFixture([findRule(typeConfig, `${RULE_NAME}-type-only`)])).resolves.toEqual([
+            `${RULE_NAME}-type-only: src/helpers/shape.ts -> src/app/appTypes.ts`,
+        ]);
+    });
+});
