@@ -3,7 +3,8 @@
  * hosted instrument (#7685), driven through the production input use cases.
  *
  * Each case holds a sustain and an off-centre wheel, runs one disruption or an
- * adjacent pair of them, then sends the player's lift and recentre, hands the
+ * adjacent pair of them, then sends the player's lift and recentre (unless the
+ * input they would arrive on is gone: an unplug or an input reset), hands the
  * device back, and asserts that no instrument on a chain is left holding
  * anything. A device input no longer reaches must also be released as soon as
  * the disruption lands, without waiting for the player's next message.
@@ -398,7 +399,7 @@ function held(deviceId: string, target: FakeDevice): string[] {
 // ---------------------------------------------------------------------------
 
 /** The rows the fixture holds at least, so a row lost in an edit fails the run instead of shrinking it. */
-const MIN_REFUSAL_CASES = 35;
+const MIN_REFUSAL_CASES = 38;
 /** The live channel messages a row sends, each on channel 0 or on the channel an `@<channel>` suffix names. */
 const CHANNEL_MESSAGES = {
     press64: { kind: 'control-change', controller: 64, value: 127 },
@@ -747,6 +748,8 @@ type Disruption = Readonly<{
     apply: () => Promise<void> | void;
     /** Hands the device back, after the player's lift and recentre. */
     settle: () => void;
+    /** The input the player's lift and recentre would arrive on is gone, so they are never sent. */
+    endsInput?: true;
 }>;
 
 function nothingToSettle(): void {}
@@ -858,6 +861,7 @@ const DISRUPTIONS: ReadonlyArray<readonly [string, Disruption]> = [
                 engine.block();
             },
             settle: nothingToSettle,
+            endsInput: true,
         },
     ],
     [
@@ -868,6 +872,7 @@ const DISRUPTIONS: ReadonlyArray<readonly [string, Disruption]> = [
                 engine.block();
             },
             settle: nothingToSettle,
+            endsInput: true,
         },
     ],
     [
@@ -980,8 +985,10 @@ describe('no disruption strands the pedal or the wheel the player holds on a hos
             }
             expect(heldWhereInputNoLongerReaches(), 'released without waiting for the player').toEqual([]);
 
-            await play(LIFT_SUSTAIN);
-            await play(BEND_CENTRE);
+            if (!sequence.some(([, disruption]) => disruption.endsInput)) {
+                await play(LIFT_SUSTAIN);
+                await play(BEND_CENTRE);
+            }
             for (const [, disruption] of [...sequence].reverse()) {
                 disruption.settle();
             }

@@ -174,7 +174,7 @@ fn render_and_release_flood(harness: &mut Harness) {
 const REFUSAL_CASES: &str = include_str!("../../../midi/fixtures/live_hold_refusal_cases.txt");
 /// The rows the fixture holds at least, so a row lost in an edit fails the
 /// run instead of shrinking it.
-const MIN_REFUSAL_CASES: usize = 35;
+const MIN_REFUSAL_CASES: usize = 38;
 /// The live channel messages a row sends, each on channel 0 or on the channel
 /// an `@<channel>` suffix names.
 const CHANNEL_MESSAGE_NAMES: [&str; 10] = [

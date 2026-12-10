@@ -40,11 +40,13 @@
 #   owed=yes|no            whether the engine still owes a lift
 #   owed-bend=yes|no       whether the engine still owes a bend
 #
-# A refused press claims nothing. A refused lift or Reset All Controllers ends
-# the claim and owes a lift for each pedal the instrument has down from a live
-# press, which All Notes Off does not let go. A refused bend is owed as the
-# channel's latest refused position, and a refused Reset All Controllers owes
-# a centred one. Owed lifts, then owed bends, are paid when the device is next
+# A refused press claims nothing and owes nothing, even with the pedal already
+# down. A refused lift or Reset All Controllers ends the claim and owes a lift
+# for each pedal the instrument has down, however it went down, which All
+# Notes Off does not let go. The rows send live messages only; the engine's
+# channel_messages tests cover a pedal a stored press put down. A refused bend
+# is owed as the channel's latest refused position, and a refused Reset All
+# Controllers owes a centred one. Owed lifts, then owed bends, are paid when the device is next
 # handed a block, and stay owed until the instrument receives them. A refused
 # All Notes Off changes nothing. A queue the device discards unread owes what
 # it swallowed as a refusal would: its lifts, and its latest bend unless a
@@ -86,3 +88,6 @@ refused-lifts-on-two-channels-stay-owed-while-bypassed | press64 press66@2 block
 refused-reset-all-controllers-on-channel-1-owes-its-pedals-and-a-centred-bend | press64@1 press66@1 bend+@1 block bypass cc121@1 unbypass | held=none wheel=centre delivered=press64@1,press66@1,bend+@1,lift64@1,lift66@1,bendC@1 owed=no owed-bend=no
 refused-reset-all-controllers-on-channel-1-leaves-channel-0-held | press64 bend+ press64@1 block bypass cc121@1 unbypass | held=64 wheel=off delivered=press64,bend+,press64@1,lift64@1,bendC@1 owed=no owed-bend=no
 discarded-sostenuto-lift-on-channel-1-is-paid-on-reinsert | press66@1 block lift66@1 remove block reinsert | held=none wheel=centre delivered=press66@1,lift66@1 owed=no owed-bend=no
+refused-second-press-while-held-owes-nothing | press64 block bypass press64 unbypass | held=64 wheel=centre delivered=press64 owed=no owed-bend=no
+full-buffer-refused-second-press-while-held-owes-nothing | press64 block buffer-full press64 block | held=64 wheel=centre delivered=press64 owed=no owed-bend=no
+discarded-second-press-while-held-owes-nothing | press64 block press64 remove block reinsert | held=64 wheel=centre delivered=press64 owed=no owed-bend=no
