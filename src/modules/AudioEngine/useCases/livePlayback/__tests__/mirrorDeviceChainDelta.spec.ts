@@ -29,6 +29,7 @@ import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
 import { nativeEnginePlayheadFeed } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter, type LiveAutomationWriterPass } from '../nativeLiveAutomationWriterState';
+import { nativeLiveMidiWriter, type LiveMidiWriterPass } from '../nativeLiveMidiWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { rearmNativeLiveAutomationWriterInPlace } from '../rearmNativeLiveAutomationWriterInPlace';
 import { rearmNativeLiveMidiWriterInPlace } from '../rearmNativeLiveMidiWriterInPlace';
@@ -101,6 +102,32 @@ function passWritesParameterOf(deviceId: string): void {
             },
         ],
     } as unknown as LiveAutomationWriterPass;
+}
+
+/** A note pass in flight whose one target is the hosted sink `deviceId` on the mirrored track. */
+function midiPassTargeting(deviceId: string): LiveMidiWriterPass {
+    return {
+        stripTracks: [],
+        carriedStripIds: new Set(['audio-1']),
+        sampleRate: 48_000,
+        probabilitySeed: 0,
+        entrySeconds: 0,
+        looping: false,
+        loopRegion: null,
+        lastClearedBeforeSeconds: 0,
+        refusalReported: false,
+        targets: [
+            {
+                target: { trackId: 'audio-1', deviceId },
+                deviceName: deviceId,
+                trackName: 'Lead',
+                events: [],
+                cursor: 0,
+                held: 0,
+                saturationReported: false,
+            },
+        ],
+    };
 }
 
 const CC_SUSTAIN_PEDAL = 64;
@@ -698,6 +725,32 @@ describe('mirrorDeviceChainDelta', () => {
             provenAfterBatch: 21,
             positionSeconds: 2,
         });
+    });
+
+    // The note pass names a hosted sink the way the automation pass names a
+    // parameter: a removal it still targets would leave every MIDI pump batch
+    // naming a device the graph refuses whole.
+    it('re-reads the MIDI pass when the chain loses a device only that pass targets', async () => {
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['eq', 'plug']]]);
+        nativeLiveMidiWriter.pass = midiPassTargeting('plug');
+        nativeEnginePlayheadFeed.reading = {
+            ...stoppedEngineTransportPosition,
+            running: true,
+            playing: true,
+            positionSeconds: 2,
+        };
+        try {
+            await mirrorDeviceChainDelta({
+                before: track([device('eq'), device('plug')]),
+                after: track([device('eq')]),
+            });
+
+            expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
+                positionSeconds: 2,
+            });
+        } finally {
+            nativeLiveMidiWriter.pass = null;
+        }
     });
 
     // A device no lane drives is a device no pump can name, so removing it
