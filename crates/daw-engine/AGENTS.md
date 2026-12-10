@@ -79,7 +79,52 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   behind the frame the pedal's written lift was for, so without it a pedal pressed late in a loop,
   with its lift past the loop end, would stay down through a pass where the arrangement has it up.
   The wrap pays on the seam, as its note-offs are paid; a pass that presses the pedal again
-  presses it after the lift. A pedal played live is the player's foot and no trigger moves it.
+  presses it after the lift. A pedal played live is the player's foot and no trigger moves it:
+  the live channel messages a device is handed are noted per channel and pedal, and a lift an edge
+  owes for a stored press on a channel the player holds is settled without reaching the
+  instrument, while the player's own lift still passes through. The note follows delivery, not the
+  queue: a live press the device refused, a bypass discarded unread, or a full buffer shed never
+  reached the instrument and is no foot of the player's, while a pedal the instrument already took
+  stays the player's through a bypass. A lift owed while a live move is still queued waits for
+  that queue to be delivered or discarded. The player's lift, and Reset All Controllers (which
+  lifts the channel's pedals on the instrument) or All Notes Off (which leaves a pedal down but
+  ends the player's claim for the transport's edges) on the channel, clear the note. Nothing else
+  does: a pedal pressed or a wheel bent on a hosted instrument is not released when input stops
+  reaching that device (a target switch, a sink move, an unplug or input reset, a teardown, a
+  native Stop that parks the session, where a lift sent while parked is dropped, or MIDI Learn or
+  a mapping taking the controller). The old instrument stays sustained or bent until a lift,
+  recentre or Reset All Controllers reaches it, and the engine keeps treating that pedal as the
+  player's foot until then, so the edge lifts for stored presses on that channel stay settled.
+  The engine-owned release slice of #7685 closes this. Apart from that claim, the engine follows
+  each pedal the instrument has down through every pedal event it receives, in order, live or
+  stored: a press holds it, and only a lift or Reset All Controllers the instrument receives (the
+  player's, stored playback's, an owed one or an edge's) lets it go, so All Notes Off ends the
+  claim but not that. A player's lift (by the engaged reading) or Reset All Controllers that the device refuses
+  at the door, bypassed, placed nowhere, or behind a buffer full of held events, still ends the
+  claim on its pedal and channel (every pedal of the channel for Reset All Controllers), and owes
+  a lift (value 0) for each pedal it covered that the instrument has down, however it went down
+  (a stored press an edge spared under the player's foot included), and for a live press still
+  queued. A refused live bend is owed as the channel's latest
+  refused position, and a refused Reset All Controllers also owes a centred bend (8192, MIDI
+  RP-015). A queue a bypass or a removal discards before the device reads it owes what it
+  swallowed the same way: a live lift or Reset All Controllers in it ends the claim and owes a
+  lift for each pedal it covered that the instrument has down, and the latest bend in it (a
+  centred one for Reset All Controllers) is owed, unless a bend refused after it is owed
+  already; a press in it still claims nothing. A live bend the device took and a full buffer then
+  shed, with no bend on its channel reaching the instrument in that block, is owed the same way;
+  a Reset All Controllers the instrument receives centres the wheel, so it counts as the channel's
+  bend.
+  Owed lifts, then owed bends, are queued at the head of the first block the device is next
+  handed, ahead of anything else queued for it, and each stays owed until the instrument receives
+  it: one the buffer refuses, a bypass discards or a full buffer sheds is queued again at the next
+  block. A live press of the pedal that the instrument receives settles its owed lift, because the
+  pedal is down again under the player's foot and their own lift will lift it. A refused All Notes
+  Off changes nothing, because it would not have lifted the pedal and the player's foot may still
+  be down. A refused live controller that is neither a pedal
+  nor Reset All Controllers, or refused channel pressure, is not owed: the instrument keeps the
+  value it last received until the player moves that control again. No edge moves the player's
+  other controls either: a bend, pressure or controller played live stays where the player left
+  it through a stop, a locate and a wrap.
   Built-in bodies voice keys alone and pass every channel message by.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
   note-off found room, so the note stays in the sounding set and the next stop, locate, wrap or
