@@ -2873,6 +2873,25 @@ function getWholeSectionReferenceName(
     return getUniqueSectionName(slot.holdsNewName ? (splitRenameSpan(span)?.oldName ?? '') : span, sections);
 }
 
+/**
+ * The section name the request states for a name or reference value. A reference whose name is read to the
+ * clause end must also name exactly one section, and one that states no name is read whole from the clause.
+ */
+function getExpectedSectionName(
+    isReference: boolean,
+    scopeText: string,
+    sections: readonly { id: string; name: string }[]
+): string | null {
+    const statedName = getSectionNameFromPrompt(scopeText);
+    if (statedName === null) {
+        return isReference ? getWholeSectionReferenceName(scopeText, sections) : null;
+    }
+    if (isReference && getSectionNameSlot(scopeText)?.readsToClauseEnd === true) {
+        return getUniqueSectionName(statedName, sections) ?? getWholeSectionReferenceName(scopeText, sections);
+    }
+    return statedName;
+}
+
 /** The name of the one section whose whole name is `text`, or null when none or several bear it. */
 function getUniqueSectionName(text: string, sections: readonly { id: string; name: string }[]): string | null {
     const name = normalizePromptText(text);
@@ -4030,20 +4049,12 @@ function validateGroundedValue(
             return null;
         }
         case 'section-name':
-        case 'section-reference': {
-            let expectedValue = getSectionNameFromPrompt(actionScope.text);
-            if (
-                expectedValue !== null &&
-                valueRule.kind === 'section-reference' &&
-                getSectionNameSlot(actionScope.text)?.readsToClauseEnd === true
-            ) {
-                expectedValue = getUniqueSectionName(expectedValue, context.sections ?? []);
-            }
-            if (expectedValue === null && valueRule.kind === 'section-reference') {
-                expectedValue = getWholeSectionReferenceName(actionScope.text, context.sections ?? []);
-            }
-            return validateStatedName(valueRule.argument, assertedValue, expectedValue);
-        }
+        case 'section-reference':
+            return validateStatedName(
+                valueRule.argument,
+                assertedValue,
+                getExpectedSectionName(valueRule.kind === 'section-reference', actionScope.text, context.sections ?? [])
+            );
         case 'section-new-name':
             return validateStatedName(valueRule.argument, assertedValue, getSectionNewNameFromPrompt(actionScope.text));
         case 'text-after-connector':
