@@ -62,6 +62,7 @@ export type {
     ExecutableAppActionRisk,
     ExecutableAppActionTargetCapability,
     ExecutableAppActionTargetRule,
+    ExecutableAppActionTimePhraseBinding,
     ExecutableAppActionTimeQualifier,
     ExecutableAppActionValueRule,
 } from './executableDescriptors/sharedDescriptorParts';
@@ -529,8 +530,7 @@ export const executableAppActionDescriptors = [
                 match: 'exact',
             },
         ],
-        timeQualifiers: ['beat-position'],
-        timeArgument: 'startBeat',
+        timePhrases: [{ argument: 'startBeat', kinds: ['beat-position'] }],
         parameters: {
             properties: {
                 sourceClipId: { type: 'string', description: 'Existing MIDI clip ID to instance' },
@@ -547,7 +547,7 @@ export const executableAppActionDescriptors = [
             'Break the link between a pattern instance and its parent pattern so the clip becomes an independent MIDI clip; a clip with no link is left as it is.',
         intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
-        timeQualifiers: [],
+        timePhrases: [],
         parameters: {
             properties: { clipId: { type: 'string', description: 'Existing unlocked pattern instance clip ID' } },
             required: ['clipId'],
@@ -560,7 +560,7 @@ export const executableAppActionDescriptors = [
             'Reverse one unlocked audio clip so it plays back to front, mirroring its fades and offset; undo restores the original audio.',
         intentPhrases: ['reverse clip', 'reverse the clip', 'reverse'],
         targetRules: editableAudioClipTargetRules,
-        timeQualifiers: [],
+        timePhrases: [],
         parameters: {
             properties: { clipId: { type: 'string', description: 'Existing unlocked audio clip ID' } },
             required: ['clipId'],

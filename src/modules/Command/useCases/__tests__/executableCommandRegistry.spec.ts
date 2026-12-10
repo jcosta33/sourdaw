@@ -2110,8 +2110,7 @@ const EXPECTED_GROUNDING = [
             { argument: 'sourceClipId', capability: 'clip', allowBatchLocal: false },
             { argument: 'targetTrackId', capability: 'track', allowBatchLocal: false },
         ],
-        timeQualifiers: ['beat-position'],
-        timeArgument: 'startBeat',
+        timePhrases: [{ argument: 'startBeat', kinds: ['beat-position'] }],
         valueRules: [
             {
                 argument: 'startBeat',
@@ -2126,14 +2125,14 @@ const EXPECTED_GROUNDING = [
         actionType: 'detachPatternInstance',
         intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
-        timeQualifiers: [],
+        timePhrases: [],
         valueRules: [],
     },
     {
         actionType: 'reverseClip',
         intentPhrases: ['reverse clip', 'reverse the clip', 'reverse'],
         targetRules: [{ argument: 'clipId', capability: 'editable-audio-clip' }],
-        timeQualifiers: [],
+        timePhrases: [],
         valueRules: [],
     },
     {
@@ -2543,14 +2542,14 @@ const EXPECTED_GROUNDING = [
         actionType: 'clearChordTrack',
         intentPhrases: ['clear chord track', 'clear the chord track', 'remove all chords', 'delete all chords'],
         targetRules: [],
-        timeQualifiers: [],
+        timePhrases: [],
         valueRules: [],
     },
     {
         actionType: 'toggleChordTrack',
         intentPhrases: ['enable chord track', 'disable chord track', 'turn on chord track', 'turn off chord track'],
         targetRules: [],
-        timeQualifiers: [],
+        timePhrases: [],
         valueRules: [
             {
                 argument: 'enabled',
@@ -3428,14 +3427,17 @@ const EXPECTED_GROUNDING = [
             'ripple delete',
         ],
         targetRules: [],
-        timeQualifiers: ['bar-position', 'bar-range', 'beat-range', 'bar-count', 'section'],
+        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'bar-range', 'beat-range', 'section'] }],
         valueRules: [],
     },
     {
         actionType: 'insertTime',
         intentPhrases: ['insert time', 'insert bars', 'insert empty bars', 'insert space', 'insert silence'],
         targetRules: [],
-        timeQualifiers: ['bar-position', 'section', 'bar-count'],
+        timePhrases: [
+            { argument: 'range', kinds: ['bar-position', 'section'] },
+            { argument: 'durationBars', kinds: ['bar-count'] },
+        ],
         valueRules: [
             { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
         ],
@@ -3450,7 +3452,7 @@ const EXPECTED_GROUNDING = [
             'repeat the bars',
         ],
         targetRules: [],
-        timeQualifiers: ['bar-position', 'bar-range', 'beat-range', 'bar-count', 'section'],
+        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'bar-range', 'beat-range', 'section'] }],
         valueRules: [],
     },
     {
@@ -3465,7 +3467,7 @@ const EXPECTED_GROUNDING = [
             'meter change at',
         ],
         targetRules: [],
-        timeQualifiers: ['bar-position', 'section'],
+        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
         valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
     },
     {
@@ -3480,14 +3482,14 @@ const EXPECTED_GROUNDING = [
             'delete the meter change',
         ],
         targetRules: [],
-        timeQualifiers: ['bar-position', 'section'],
+        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
         valueRules: [],
     },
     {
         actionType: 'unfreezeTrack',
         intentPhrases: ['unfreeze track', 'unfreeze the track', 'unfreeze'],
         targetRules: [{ argument: 'trackId', capability: 'frozen-track', allowBatchLocal: false }],
-        timeQualifiers: [],
+        timePhrases: [],
         valueRules: [],
     },
 ] as const;

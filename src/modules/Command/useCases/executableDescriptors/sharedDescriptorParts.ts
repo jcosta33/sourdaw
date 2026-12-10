@@ -132,11 +132,17 @@ export type ExecutableAppActionValueRule =
     | { argument: string; denominatorArgument: string; kind: 'time-signature' };
 
 /**
- * A kind of time phrase a request may state in an action's clause: a beat or a bar it lands at, a range of
- * beats or bars it covers, a count of beats or bars, or a section or marker it names.
+ * A kind of time phrase a request may state: a beat or a bar something lands at, a range of beats or bars it
+ * covers, a count of beats or bars, or a section or marker it names ("the last 4 bars before the Chorus" too).
  */
 export type ExecutableAppActionTimeQualifier =
     'beat-position' | 'bar-position' | 'beat-range' | 'bar-range' | 'beat-count' | 'bar-count' | 'section';
+
+/** One argument a time phrase fills, and the kinds of time phrase it takes. */
+export type ExecutableAppActionTimePhraseBinding = {
+    argument: string;
+    kinds: readonly ExecutableAppActionTimeQualifier[];
+};
 
 export type ExecutableAppActionDirectionalIntent = {
     carrierPhrases: readonly string[];
@@ -173,15 +179,13 @@ export type ExecutableAppActionDescriptor = {
     targetRules: readonly ExecutableAppActionTargetRule[];
     valueRules?: readonly ExecutableAppActionValueRule[];
     /**
-     * The time phrases this action's arguments can honour. Declaring the list opts the action into grounding's
-     * time guard, which refuses a call whose clause states any other kind of time phrase rather than letting
-     * the action ignore it; an empty list refuses every one. An action declaring nothing is not guarded. No action
-     * can declare a time stated in words, in clock units or as a portion of its target, so the guard refuses those
-     * for every action it guards.
+     * The time phrases this action consumes, each with the argument it fills. Declaring the list opts the action
+     * into grounding's whole-request time-phrase guard, which refuses the call when the request states a time
+     * phrase no command in it consumes, one of a kind this action does not take, or two for one argument, rather
+     * than letting the action ignore it; an empty list consumes none. An action declaring nothing is not guarded.
+     * No action can declare a time stated in words, in clock units or as a portion of its target.
      */
-    timeQualifiers?: readonly ExecutableAppActionTimeQualifier[];
-    /** The argument the declared time phrases bind to, which the guard's refusal names. Set only beside `timeQualifiers`. */
-    timeArgument?: string;
+    timePhrases?: readonly ExecutableAppActionTimePhraseBinding[];
     materializedArgumentsValidation?: 'owner-required';
     parameters: {
         properties: Record<string, unknown>;

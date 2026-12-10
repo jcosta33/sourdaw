@@ -1,4 +1,4 @@
-import { type ExecutableAppActionDescriptor } from './sharedDescriptorParts';
+import { type ExecutableAppActionDescriptor, type ExecutableAppActionTimePhraseBinding } from './sharedDescriptorParts';
 
 /**
  * The one way a request names where a timeline edit lands: a section, the bars before a section, a
@@ -25,13 +25,17 @@ const RANGE_PARAMETER = {
 } as const;
 
 /**
- * The time phrases a range form names: a single bar, a run of bars or beats, a section, and the count in
- * "the last N bars before" one.
+ * The time phrases a range form names: a single bar, a run of bars or beats, or a section, "the last N bars
+ * before" one included.
  */
-const RANGE_TIME_QUALIFIERS = ['bar-position', 'bar-range', 'beat-range', 'bar-count', 'section'] as const;
+const RANGE_TIME_PHRASES = [
+    { argument: 'range', kinds: ['bar-position', 'bar-range', 'beat-range', 'section'] },
+] as const satisfies readonly ExecutableAppActionTimePhraseBinding[];
 
 /** A single-point edit lands at one bar or at a section's start. */
-const SINGLE_POINT_TIME_QUALIFIERS = ['bar-position', 'section'] as const;
+const SINGLE_POINT_TIME_PHRASES = [
+    { argument: 'range', kinds: ['bar-position', 'section'] },
+] as const satisfies readonly ExecutableAppActionTimePhraseBinding[];
 
 /**
  * Global timeline edits move or rewrite content on every track, the tempo and meter maps, markers and
@@ -54,7 +58,7 @@ export const timelineEditDescriptors = [
             'ripple delete',
         ],
         targetRules: [],
-        timeQualifiers: RANGE_TIME_QUALIFIERS,
+        timePhrases: RANGE_TIME_PHRASES,
         parameters: { properties: { range: RANGE_PARAMETER }, required: ['range'] },
     },
     {
@@ -67,7 +71,7 @@ export const timelineEditDescriptors = [
         valueRules: [
             { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
         ],
-        timeQualifiers: [...SINGLE_POINT_TIME_QUALIFIERS, 'bar-count'],
+        timePhrases: [...SINGLE_POINT_TIME_PHRASES, { argument: 'durationBars', kinds: ['bar-count'] }],
         parameters: {
             properties: {
                 range: {
@@ -98,7 +102,7 @@ export const timelineEditDescriptors = [
             'repeat the bars',
         ],
         targetRules: [],
-        timeQualifiers: RANGE_TIME_QUALIFIERS,
+        timePhrases: RANGE_TIME_PHRASES,
         parameters: { properties: { range: RANGE_PARAMETER }, required: ['range'] },
     },
     {
@@ -117,7 +121,7 @@ export const timelineEditDescriptors = [
         ],
         targetRules: [],
         valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
-        timeQualifiers: SINGLE_POINT_TIME_QUALIFIERS,
+        timePhrases: SINGLE_POINT_TIME_PHRASES,
         parameters: {
             properties: {
                 range: {
@@ -146,7 +150,7 @@ export const timelineEditDescriptors = [
             'delete the meter change',
         ],
         targetRules: [],
-        timeQualifiers: SINGLE_POINT_TIME_QUALIFIERS,
+        timePhrases: SINGLE_POINT_TIME_PHRASES,
         parameters: {
             properties: {
                 range: {

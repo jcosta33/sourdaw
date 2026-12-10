@@ -256,6 +256,12 @@ describe('time phrases a command consumes, and object names holding a time word'
             { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
         ],
         [
+            'delete time in the last 4 bars before Big Finish',
+            'deleteTime',
+            { range: { section: 'Big Finish', barsBefore: 4 } },
+            { type: 'deleteTime', payload: { startBeat: 48, endBeat: 64 } },
+        ],
+        [
             'insert 2 bars at bar 9',
             'insertTime',
             { range: BAR_NINE, durationBars: 2 },

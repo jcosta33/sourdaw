@@ -18,7 +18,7 @@ export const trackFreezeDescriptors = [
         intentPhrases: ['unfreeze track', 'unfreeze the track', 'unfreeze'],
         targetRules: existingFrozenTrackTargetRules,
         valueRules: [],
-        timeQualifiers: [],
+        timePhrases: [],
         parameters: {
             properties: {
                 trackId: { type: 'string', description: 'Existing frozen track ID' },

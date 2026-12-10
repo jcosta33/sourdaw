@@ -1,7 +1,11 @@
 import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
+import { type ProjectContext } from '../../../models/ProjectContext';
+
 import { PROMPT_CLAUSE_SEPARATOR } from './getPromptClauses';
+import { isCommandlessObjectClause } from './isCommandlessObjectClause';
 import { isExplicitCommandClause } from './isExplicitCommandClause';
+import { maskObjectNames } from './maskObjectNames';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { type ActionClause, type ActionPromptScope } from './promptScope';
 import { readStatedQuantities } from './readStatedQuantities';
@@ -12,16 +16,25 @@ type ReadActionClauseInput = {
     prompt: string;
     actionScope: ActionPromptScope;
     catalog: GroundingCatalog;
+    context: ProjectContext;
 };
 
 /** A full stop inside a figure ("2.5 beats") ends no sentence. */
 const SENTENCE_END = /[.;!?\n](?!\d)/u;
 
-/** Where the next clause opening on a command of any action starts. */
-function findNextCommandStart(sentence: string, catalog: GroundingCatalog): number {
-    for (const separator of sentence.matchAll(PROMPT_CLAUSE_SEPARATOR)) {
+/**
+ * Where the tail stops: before the next clause opening on a command of any action, which states its own values,
+ * or naming an object with no command of its own, whose values are that object's.
+ */
+function findTailEnd(sentence: string, catalog: GroundingCatalog): number {
+    const separators = [...sentence.matchAll(PROMPT_CLAUSE_SEPARATOR)];
+    for (const [index, separator] of separators.entries()) {
         const clauseStart = separator.index + separator[0].length;
-        if (isExplicitCommandClause(sentence.slice(clauseStart), catalog)) {
+        const clause = sentence.slice(clauseStart, separators[index + 1]?.index ?? sentence.length);
+        if (
+            isExplicitCommandClause(sentence.slice(clauseStart), catalog) ||
+            isCommandlessObjectClause(clause, catalog)
+        ) {
             return separator.index;
         }
     }
@@ -30,26 +43,27 @@ function findNextCommandStart(sentence: string, catalog: GroundingCatalog): numb
 
 function getTailEnd(tail: string, catalog: GroundingCatalog): number {
     const sentence = tail.slice(0, SENTENCE_END.exec(tail)?.index ?? tail.length);
-    return findNextCommandStart(sentence, catalog);
+    return findTailEnd(sentence, catalog);
 }
 
 /**
  * A request often states a value after the clause carrying its command ("insert time at bar 5, 2 bars"),
- * so the clause runs on to the sentence end or the next command, which states its own values. Quoted
- * labels are masked, so a figure inside a name never states a value.
+ * so the clause runs on to the sentence end, the next command or the next clause naming an object with no
+ * command. Object names and quoted labels are masked, so a figure inside a name never states a value.
  */
-function getActionClauseText(prompt: string, actionScope: ActionPromptScope, catalog: GroundingCatalog): string {
+function getActionClauseText(input: ReadActionClauseInput): string {
+    const { prompt, actionScope, catalog, context } = input;
     const ownText = maskQuotedLabels(actionScope.masked);
     const scopeStart = prompt.indexOf(actionScope.text);
     if (scopeStart < 0) {
         return ownText;
     }
-    const tail = maskQuotedLabels(prompt).slice(scopeStart + actionScope.text.length);
+    const tail = maskQuotedLabels(maskObjectNames(prompt, context, [])).slice(scopeStart + actionScope.text.length);
     return ownText + tail.slice(0, getTailEnd(tail, catalog));
 }
 
 /** The one reader of the quantities and units an action's own clause states. */
-export function readActionClause({ prompt, actionScope, catalog }: ReadActionClauseInput): ActionClause {
-    const text = getActionClauseText(prompt, actionScope, catalog);
+export function readActionClause(input: ReadActionClauseInput): ActionClause {
+    const text = getActionClauseText(input);
     return { text, quantities: readStatedQuantities(text) };
 }

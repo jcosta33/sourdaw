@@ -4807,7 +4807,12 @@ function groundToolCall({
     if (!wholeOrResolvedScope) {
         return rejection(index, call.name, readUngroundedReason(call.name, ranges));
     }
-    const actionScope = withActionClause(wholeOrResolvedScope, prompt, groundingRules.valueRules, catalog);
+    const actionScope = withActionClause(wholeOrResolvedScope, {
+        prompt,
+        valueRules: groundingRules.valueRules,
+        catalog,
+        context,
+    });
     const instruction = getInstructionRange(resolvedActionScope);
     const clipRenameCarrier = call.name === 'renameClip' ? getClipRenameCarrier(actionScope, context) : null;
     if (clipRenameCarrier?.kind === 'invalid') {
@@ -6597,7 +6602,12 @@ function validateBoundValue(
     }
     const wholeClause = buildWholePromptActionScope(bound.clause.text, context);
     const catalog = getExecutableAppActionGroundingCatalog();
-    const scope = withActionClause(wholeClause, bound.clause.text, groundingRules.valueRules, catalog);
+    const scope = withActionClause(wholeClause, {
+        prompt: bound.clause.text,
+        valueRules: groundingRules.valueRules,
+        catalog,
+        context,
+    });
     const groundedArguments = { ...call.arguments };
     const overrides = bound.expected === null ? undefined : new Map([[bound.argument, bound.expected]]);
     return (
