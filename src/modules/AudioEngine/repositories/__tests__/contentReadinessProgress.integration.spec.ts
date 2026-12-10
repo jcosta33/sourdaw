@@ -492,7 +492,6 @@ describe('live Levain content progress', () => {
     });
 
     afterEach(() => {
-        configureLevainZoneTableBuilder(null);
         setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         setTrackState(defaultTrackState);
         vi.unstubAllGlobals();
