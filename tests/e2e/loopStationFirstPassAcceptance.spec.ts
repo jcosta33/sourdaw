@@ -93,72 +93,69 @@ async function attachOverdubCaptureHeader(
     trackId: string,
     warnings: ConsoleMessage[]
 ): Promise<void> {
-    try {
-        const captureWarning =
-            /^\[DEV\]\[WARN\] Error: Loop Station capture (\S+) on track (\S+): Recording ring protocol became invalid; take abandoned$/;
-        const matchingWarnings = warnings.flatMap((message) => {
-            const line = message.text().split('\n', 1)[0] ?? '';
-            const match = captureWarning.exec(line);
-            return match?.[2] === trackId && message.worker() === null
-                ? [{ line, emittedAt: message.timestamp() }]
-                : [];
-        });
-        const warning = matchingWarnings[0];
-        if (matchingWarnings.length !== 1 || !warning) {
-            return;
+    const captureWarning =
+        /^\[DEV\]\[WARN\] Error: Loop Station capture (\S+) on track (\S+): Recording ring protocol became invalid; take abandoned$/;
+    const matchingWarnings = warnings.flatMap((message) => {
+        const line = message.text().split('\n', 1)[0] ?? '';
+        const match = captureWarning.exec(line);
+        if (match?.[2] !== trackId || message.worker() !== null) {
+            return [];
         }
-
-        const snapshot = await page.evaluate((warningEmittedAt) => {
-            const witness = (window as WitnessWindow).__firstPassWitness;
-            const admission = witness?.overdubAdmission;
-            // Console delivery can lag behind evaluation. Compare browser epoch timestamps.
-            const snapshotStartedAt = performance.timeOrigin + performance.now();
-            if (
-                !witness ||
-                !admission ||
-                !(admission.observedAt < warningEmittedAt && warningEmittedAt < snapshotStartedAt)
-            ) {
-                return null;
-            }
-            const sameCapture = witness.captures.length === 2 && witness.captures[1] === admission.probe;
-            const header = sameCapture ? admission.readHeader() : null;
-            return {
-                ordering: {
-                    admissionObservedAt: admission.observedAt,
-                    warningEmittedAt,
-                    snapshotStartedAt,
-                    snapshotCompletedAt: performance.timeOrigin + performance.now(),
-                },
-                sameCapture,
-                previous: admission.previous,
-                header,
-                stoppedSamples: sameCapture ? admission.probe.stoppedSamples : null,
-            };
-        }, warning.emittedAt);
-        if (!snapshot) {
-            return;
-        }
-        const { header } = snapshot;
-        const producerInvalidationObserved =
-            header !== null &&
-            header.sequenceBefore === header.sequenceAfter &&
-            (header.sequenceBefore & 1) === 0 &&
-            header.originPresent === -1;
-        await testInfo.attach('overdub-capture-header-on-failure', {
-            body: JSON.stringify(
-                {
-                    finding: producerInvalidationObserved ? 'producer-invalidation-observed' : 'unresolved',
-                    warning: warning.line,
-                    ...snapshot,
-                },
-                null,
-                2
-            ),
-            contentType: 'application/json',
-        });
-    } catch {
-        // A supplemental diagnostic must preserve the original Dub assertion failure.
+        return [{ line, emittedAt: message.timestamp() }];
+    });
+    if (matchingWarnings.length !== 1) {
+        return;
     }
+    const [warning] = matchingWarnings;
+
+    const snapshot = await page.evaluate((warningEmittedAt) => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        const admission = witness?.overdubAdmission;
+        // Console delivery can lag behind evaluation. Compare browser epoch timestamps.
+        const snapshotStartedAt = performance.timeOrigin + performance.now();
+        if (
+            !witness ||
+            !admission ||
+            !(admission.observedAt < warningEmittedAt && warningEmittedAt < snapshotStartedAt)
+        ) {
+            return null;
+        }
+        const sameCapture = witness.captures.length === 2 && witness.captures[1] === admission.probe;
+        const header = sameCapture ? admission.readHeader() : null;
+        return {
+            ordering: {
+                admissionObservedAt: admission.observedAt,
+                warningEmittedAt,
+                snapshotStartedAt,
+                snapshotCompletedAt: performance.timeOrigin + performance.now(),
+            },
+            sameCapture,
+            previous: admission.previous,
+            header,
+            stoppedSamples: sameCapture ? admission.probe.stoppedSamples : null,
+        };
+    }, warning.emittedAt);
+    if (!snapshot) {
+        return;
+    }
+    const { header } = snapshot;
+    const producerInvalidationObserved =
+        header !== null &&
+        header.sequenceBefore === header.sequenceAfter &&
+        (header.sequenceBefore & 1) === 0 &&
+        header.originPresent === -1;
+    await testInfo.attach('overdub-capture-header-on-failure', {
+        body: JSON.stringify(
+            {
+                finding: producerInvalidationObserved ? 'producer-invalidation-observed' : 'unresolved',
+                warning: warning.line,
+                ...snapshot,
+            },
+            null,
+            2
+        ),
+        contentType: 'application/json',
+    });
 }
 
 async function attachAudioWitness(
@@ -1458,7 +1455,11 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
     try {
         await expect(region.getByText('Dub', { exact: true })).toBeVisible();
     } catch (error) {
-        await attachOverdubCaptureHeader(page, testInfo, trackId, warnings);
+        try {
+            await attachOverdubCaptureHeader(page, testInfo, trackId, warnings);
+        } catch {
+            throw error;
+        }
         throw error;
     } finally {
         page.off('console', recordWarning);
