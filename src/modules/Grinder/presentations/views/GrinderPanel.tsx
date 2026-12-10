@@ -1088,7 +1088,7 @@ function SectionTabs({
             gap={1.5}
             role="group"
             aria-label="Grinder sections"
-            className="[&>button]:min-h-6 [&>button]:transform-none [&>button]:px-2 [&>button]:py-0.5 [&>button]:text-xs"
+            className="[&>button]:min-h-6 [&>button]:transform-none [&>button]:px-1 [&>button]:py-0.5 [&>button]:text-xs [&>button]:tracking-normal @[36rem]/grinder:[&>button]:px-2 @[36rem]/grinder:[&>button]:tracking-[0.24em]"
         >
             {SECTION_TABS.map((tab) => {
                 const active = section === tab.id;
