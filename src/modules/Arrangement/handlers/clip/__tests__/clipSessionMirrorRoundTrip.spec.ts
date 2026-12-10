@@ -104,6 +104,7 @@ import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { captureTrackRemovalSnapshot } from '../../../useCases/captureTrackRemovalSnapshot';
 import { projectClipReplayPrefix } from '../../../useCases/clipEditing/projectClipReplayPrefix';
 import { takeLaneSelection } from '../../../useCases/comping/takeLaneSelection';
+import { setDeviceStateCopiers } from '../../../useCases/device/deviceStateCopiers';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { resolveTakeMedia } from '../../../useCases/resolveTakeMedia';
 import { hitTestClipEdge } from '../../../useCases/timelineInteractions/hitTestClipEdge';
@@ -137,6 +138,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 beforeEach(() => {
     fillCommandRegisteredPorts();
     fillCrdtDocumentRegisteredPorts();
+    setDeviceStateCopiers({});
 });
 
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';

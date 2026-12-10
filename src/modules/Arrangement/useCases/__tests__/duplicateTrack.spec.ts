@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type Clip, type Track, type TrackKind } from '../../models/Track';
+import { setDeviceStateCopiers } from '../device/deviceStateCopiers';
 import { duplicateTrack } from '../duplicateTrack';
 
 import type { TrackState } from '../../repositories/track/getTrackState';
@@ -146,6 +147,7 @@ function returnCreatedTrack(): void {
 describe('duplicateTrack', () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        setDeviceStateCopiers({});
         injectedWithheldDeviceTypes.clear();
         mocks.callOrder.length = 0;
         mocks.getTrackById.mockReturnValue(undefined);

@@ -158,10 +158,12 @@ import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { setDeviceStateCopiers } from '../../../useCases/device/deviceStateCopiers';
 import { handleDuplicateTrack } from '../duplicateTrack';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    setDeviceStateCopiers({});
 });
 
 class NoopArrangementEventBus extends ArrangementEventBus {
