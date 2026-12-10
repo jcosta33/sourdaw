@@ -57,7 +57,9 @@ test('repeated Inspector opener click leaves overlapping editor control untouche
 
     // Alt+pointerdown resets this real rotary control before click, so a click-only
     // shield would still let the same-point press overwrite the keyboard edit.
-    await closeOverlap.evaluate((style) => style.remove());
+    await closeOverlap.evaluate((style) => {
+        style.parentNode?.removeChild(style);
+    });
     await page.addStyleTag({
         content: `[data-device-editor] [role="slider"][aria-label="Gain"] {
             position: fixed;
