@@ -480,6 +480,8 @@ const CONTINUE_ON_ERROR_STEP_PINS: readonly SoftenedStepPin[] = [
         GRAND_BOULE_COMPARISON_UPLOAD,
         'Observe Crumbs Sampler in the packaged app',
         'Upload the Crumbs Sampler record',
+        'Diagnose the Grand Boule reference across Core Audio',
+        'Upload the Grand Boule reference witness record',
     ].map((step) => ({
         workflow: 'nightly.yml',
         job: 'desktop-measure',
