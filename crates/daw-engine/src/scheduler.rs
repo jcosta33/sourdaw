@@ -2134,6 +2134,13 @@ pub fn precedence_first<'a, T: Copy>(
 /// refuses, and the same ones the note store will not take. Shared by every
 /// body that addresses its instrument per channel, so one reading of an
 /// unaddressable channel serves them all.
+fn member_channel(channel: i16) -> Option<u8> {
+    if !(0..MIDI_CHANNELS).contains(&channel) {
+        return None;
+    }
+    Some(channel as u8)
+}
+
 /// Whether two channel messages write the same state: the same controller, or
 /// both a bend, or both channel pressure.
 fn same_message_key(left: MidiChannelMessage, right: MidiChannelMessage) -> bool {
@@ -2149,13 +2156,6 @@ fn same_message_key(left: MidiChannelMessage, right: MidiChannelMessage) -> bool
         ) => true,
         _ => false,
     }
-}
-
-fn member_channel(channel: i16) -> Option<u8> {
-    if !(0..MIDI_CHANNELS).contains(&channel) {
-        return None;
-    }
-    Some(channel as u8)
 }
 
 /// Frames one hosted Grand Boule run renders.
