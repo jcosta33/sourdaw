@@ -1,12 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Container } from '#/infra/di/Container';
+import { createEventBus } from '#/infra/events/createEventBus';
+import {
+    setNotificationEventBus,
+    type NotifyPayload,
+    type ConfirmPayload,
+    type PromptPayload,
+} from '#/utils/Notification/notificationEventBus';
+
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, takeLaneStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, getHandlerMap, undoStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     configureCommandBatchIdempotency,
     clearUndoHistory,
+    undo,
+    redo,
     executeAppAction,
     registerProductionCommandHandlers,
     commandProjectRevisionPort,
@@ -36,6 +47,28 @@ import { fillCommandRegisteredPorts } from './fillCommandRegisteredPorts';
 
 const originalLoopStation = structuredClone(loopStationStore.value);
 
+function collectNotifications(): NotifyPayload[] {
+    const bus = createEventBus<{
+        'ui.notify': NotifyPayload;
+        'ui.confirm': ConfirmPayload;
+        'ui.prompt': PromptPayload;
+    }>();
+    const notifications: NotifyPayload[] = [];
+    bus.on('ui.notify', (payload) => {
+        notifications.push(payload);
+    });
+    setNotificationEventBus(bus);
+    return notifications;
+}
+
+async function replayHistory(direction: 'undo' | 'redo'): Promise<void> {
+    if (direction === 'undo') {
+        await undo();
+        return;
+    }
+    await redo();
+}
+
 function setSlotState(
     ...states: Array<'recording' | 'overdubbing' | 'queuedFinish' | 'finishing' | 'playing' | 'waiting'>
 ): void {
@@ -61,6 +94,7 @@ function setSlotState(
 
 describe('project tempo admission during Loop Station capture', () => {
     beforeEach(() => {
+        Container.clear();
         fillCommandRegisteredPorts();
         resetCrdtProjectAuthority('Loop Station tempo capture');
         removeCrdtDoc('root');
@@ -115,6 +149,133 @@ describe('project tempo admission during Loop Station capture', () => {
         await executeAppAction(action);
         expect(readTargetTempo()).toBe(136);
         expect(undoStore.value?.past).toHaveLength(1);
+    });
+    it.each([
+        { target: 'base', direction: 'undo' },
+        { target: 'base', direction: 'redo' },
+        { target: 'event', direction: 'undo' },
+        { target: 'event', direction: 'redo' },
+    ] as const)(
+        'retains $target BPM history on blocked $direction and retries after capture',
+        async ({ target, direction }) => {
+            const notifications = collectNotifications();
+            if (target === 'event') {
+                tempoMapStore.set({ changes: [{ id: 'governing-event', beat: 0, tempo: 120, curve: 'instant' }] });
+            }
+            flushAutomergeStorageWrites();
+            setSlotState('playing');
+            await executeAppAction({
+                type: 'setTempo',
+                payload: target === 'event' ? { bpm: 136, tempoChangeId: 'governing-event' } : { bpm: 136 },
+            });
+            expect(undoHistoryStore.value?.past.at(-1)).toMatchObject({
+                inverseAction: { type: 'restoreTempoEdit' },
+                redoAction: { type: 'restoreTempoEdit' },
+            });
+            if (direction === 'redo') {
+                await undo();
+            }
+            const readTempo = () =>
+                target === 'event' ? tempoMapStore.value?.changes[0]?.tempo : transportStore.value?.tempo;
+            const beforeTempo = readTempo();
+            const beforeDocument = structuredClone(getCrdtDoc('root'));
+            const beforeHistory = structuredClone(undoHistoryStore.value);
+            const entryId = (direction === 'undo' ? beforeHistory?.past : beforeHistory?.future)?.at(-1)?.id;
+            expect(entryId).toBeDefined();
+            setSlotState('playing', 'overdubbing');
+            await replayHistory(direction);
+            expect(readTempo()).toBe(beforeTempo);
+            expect(getCrdtDoc('root')).toEqual(beforeDocument);
+            expect(undoHistoryStore.value).toEqual(beforeHistory);
+            expect(notifications).toEqual([
+                { message: 'Stop Loop Station capture before changing tempo.', level: 'warning' },
+            ]);
+            setSlotState('playing', 'playing');
+            await replayHistory(direction);
+            expect(readTempo()).toBe(direction === 'undo' ? 120 : 136);
+            expect(
+                (direction === 'undo' ? undoHistoryStore.value?.future : undoHistoryStore.value?.past)?.at(-1)?.id
+            ).toBe(entryId);
+        }
+    );
+    it.each(['undo', 'redo'] as const)('warns and retains legacy scalar BPM history on %s', async (direction) => {
+        const notifications = collectNotifications();
+        setSlotState('playing');
+        await executeAppAction({ type: 'setTempo', payload: { bpm: 136 } });
+        const state = undoHistoryStore.value;
+        const entry = state?.past.at(-1);
+        if (!state || entry?.kind !== 'action') {
+            throw new Error('Expected tempo history');
+        }
+        undoHistoryStore.set({
+            ...state,
+            past: [
+                {
+                    ...entry,
+                    inverseAction: { type: 'setTempo', payload: { bpm: 120, tempoChangeId: null, expectedBpm: 136 } },
+                    redoAction: { type: 'setTempo', payload: { bpm: 136, tempoChangeId: null, expectedBpm: 120 } },
+                },
+            ],
+        });
+        if (direction === 'redo') {
+            await undo();
+        }
+        const before = structuredClone(undoHistoryStore.value);
+        const document = structuredClone(getCrdtDoc('root'));
+        const bpm = transportStore.value?.tempo;
+        setSlotState('overdubbing');
+        await replayHistory(direction);
+        expect(transportStore.value?.tempo).toBe(bpm);
+        expect(getCrdtDoc('root')).toEqual(document);
+        expect(undoHistoryStore.value).toEqual(before);
+        expect(notifications).toEqual([
+            { message: 'Stop Loop Station capture before changing tempo.', level: 'warning' },
+        ]);
+        setSlotState('playing');
+        await replayHistory(direction);
+        expect(transportStore.value?.tempo).toBe(direction === 'undo' ? 120 : 136);
+    });
+    it('keeps isolated replay refusal silent', async () => {
+        const notifications = collectNotifications();
+        setSlotState('playing');
+        await executeAppAction({ type: 'setTempo', payload: { bpm: 136 } });
+        const entry = undoHistoryStore.value?.past.at(-1);
+        if (entry?.kind !== 'action' || entry.inverseAction?.type !== 'restoreTempoEdit') {
+            throw new Error('Expected tempo inverse');
+        }
+        const inverse = entry.inverseAction;
+        const handler = getHandlerMap().restoreTempoEdit;
+        if (!handler) {
+            throw new Error('Expected restore tempo handler');
+        }
+        setSlotState('overdubbing');
+        flushAutomergeStorageWrites();
+        const workspace = createCommandPreviewWorkspace(captureProjectRevision());
+        try {
+            workspace.scope(() => {
+                expect(
+                    handler.execute(inverse, {
+                        actions: [inverse],
+                        actionIndex: 0,
+                        replaysRecordedHistory: true,
+                        executionMode: 'isolated-preview',
+                    })
+                ).toMatchObject({ status: 'conflict', blocked: true });
+            });
+            expect(notifications).toEqual([]);
+        } finally {
+            workspace.release();
+        }
+    });
+    it('allows unrelated project history during capture', async () => {
+        setSlotState('playing');
+        const initial = transportStore.value?.metronomeEnabled;
+        await executeAppAction({ type: 'setMetronomeEnabled', payload: { enabled: !initial } });
+        setSlotState('overdubbing');
+        await undo();
+        expect(transportStore.value?.metronomeEnabled).toBe(initial);
+        await redo();
+        expect(transportStore.value?.metronomeEnabled).toBe(!initial);
     });
     it('allows a genuine no-op during capture and an edit before capture starts', async () => {
         setSlotState('recording');

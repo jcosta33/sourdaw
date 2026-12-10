@@ -1,3 +1,4 @@
+import { notifyUser } from '#/utils/Notification/notifyUser';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerExecutionResult, type HandlerValidationContext } from '#/utils/handlerContract';
 
@@ -14,6 +15,8 @@ import {
     writeTempoEdit,
     tempoPrefixTarget,
 } from './tempoAudioSourceEdit';
+
+export const TEMPO_CAPTURE_BLOCKED_REASON = 'Stop Loop Station capture before changing tempo.';
 
 type SetTempoAction = Extract<AppAction, { type: 'setTempo' }>;
 
@@ -49,7 +52,10 @@ function executeSetTempo(
     if (target?.writable) {
         assertTempoWriteBpm(alpha.payload.bpm, target.tempoChangeId);
         if (target.tempo !== alpha.payload.bpm && isCaptureActive()) {
-            return { status: 'conflict', blocked: true, reason: 'Stop Loop Station capture before changing tempo.' };
+            if (context?.replaysRecordedHistory && context.executionMode !== 'isolated-preview') {
+                notifyUser(TEMPO_CAPTURE_BLOCKED_REASON, 'warning');
+            }
+            return { status: 'conflict', blocked: true, reason: TEMPO_CAPTURE_BLOCKED_REASON };
         }
         const action = structuredClone(alpha);
         if (!action.payload.audioSourcePromotion) {
