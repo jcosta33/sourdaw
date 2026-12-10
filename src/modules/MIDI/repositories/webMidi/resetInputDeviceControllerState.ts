@@ -1,6 +1,6 @@
 import { channelPitchBendState } from './channelPitchBendState';
 import { heldPedalState } from './heldPedalState';
-import { notifyLiveHostedHoldRelease } from './notifyLiveHostedHoldRelease';
+import { notifyInputReset } from './notifyInputReset';
 import { resetChannelControllerState } from './resetChannelControllerState';
 
 /**
@@ -12,11 +12,12 @@ import { resetChannelControllerState } from './resetChannelControllerState';
  * pedal or wheel held through a stop or a seek is still held when the next take
  * begins.
  *
- * Input no longer reaches the hosted devices it was forwarded to, so the pedals
- * and the wheel it holds there are released first (`notifyLiveHostedHoldRelease`).
+ * The reset is announced first (`notifyInputReset`), while the state it drops
+ * still stands, so the use case answering it can release what the input held
+ * on hosted devices it no longer reaches.
  */
 export function resetInputDeviceControllerState(): void {
-    notifyLiveHostedHoldRelease();
+    notifyInputReset();
     resetChannelControllerState();
     heldPedalState.clear();
     channelPitchBendState.clear();

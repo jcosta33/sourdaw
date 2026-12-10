@@ -14,7 +14,6 @@ import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import type { Device, Track } from '#/modules/Arrangement/stores';
 import type { sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
-
 import type { LiveChannelForwardDependencies } from '../forwardLiveChannelMessageToHostedSink';
 
 type LiveChannelSend = Parameters<typeof sendNativeLiveMidiChannel>[0];
@@ -33,6 +32,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     return {
         ...actual,
         sendNativeLiveMidiChannel: send_native_live_midi_channel,
+        // The production dependencies resolve the hosted sink as the spec's own do.
+        isDeviceCarriedByNativeSession: vi.fn(() => true),
+        takesCarriedNativeNotes: vi.fn(() => false),
         sendNativeLiveMidiNote: vi.fn(async () => true),
         sendNativeLiveMidiControl: vi.fn(async () => true),
     };
@@ -201,7 +203,7 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
         expect(sentBy(destroyWebMidi)).toEqual([lift(64), recentre()]);
     });
 
-    it('registers the listener once however often the input initializes, and the subscriptions’ disposal removes it', () => {
+    it('removes the listener with the subscriptions however often the input initialized', () => {
         disposeWebMidiSubscriptions();
         setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
         void initWebMidi();
@@ -304,6 +306,33 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
 
             expect(sentBy(notifyTracks)).toEqual([]);
         });
+    });
+
+    it('lifts a pedal a sink move strands through the subscription the production initWebMidi makes, until the subscriptions are disposed', () => {
+        const setTrackDevices = (devices: Device[]) =>
+            trackStore.set({ tracks: [instrumentTrack(devices)], selectedTrackId: 'track-1', ghostClips: [] });
+        const holdThePedalOnPlugin1 = () => {
+            setTrackDevices([hostedDevice('plugin-1', 'i-1')]);
+            pedal(64, 127);
+        };
+        const insertPlugin0Ahead = () =>
+            setTrackDevices([hostedDevice('plugin-0', 'i-0'), hostedDevice('plugin-1', 'i-1')]);
+        try {
+            disposeWebMidiSubscriptions();
+            setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
+            void initWebMidi();
+            holdThePedalOnPlugin1();
+
+            expect(sentBy(insertPlugin0Ahead)).toEqual([lift(64)]);
+
+            disposeWebMidiSubscriptions();
+            holdThePedalOnPlugin1();
+
+            expect(sentBy(insertPlugin0Ahead)).toEqual([]);
+        } finally {
+            disposeWebMidiSubscriptions();
+            trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        }
     });
 
     it('lifts the pedals held on the old sink when the track’s hosted sink moves to another device', () => {

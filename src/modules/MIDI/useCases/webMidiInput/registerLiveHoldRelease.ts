@@ -1,17 +1,13 @@
-import { setLiveHostedHoldReleaseListener } from '../../repositories/webMidi/setLiveHostedHoldReleaseListener';
+import { setInputResetListener } from '../../repositories/webMidi/setInputResetListener';
 
 import { releaseForwardedLiveHolds } from './releaseForwardedLiveHolds';
 import { webMidiSubscriptionState } from './webMidiSubscriptionState';
 
 /**
- * Let the input repositories release the held pedals and wheels when they
- * reset, unplug or tear down the input. Registered once with the other input
- * subscriptions and disposed with them.
+ * Release the held pedals and wheels when the input repositories reset, unplug
+ * or tear down the input. The listener slot holds one listener, so registering
+ * again replaces it; the subscriptions' disposal removes it.
  */
 export function registerLiveHoldRelease(): void {
-    if (webMidiSubscriptionState.disposeLiveHoldReleaseListener) {
-        return;
-    }
-    webMidiSubscriptionState.disposeLiveHoldReleaseListener =
-        setLiveHostedHoldReleaseListener(releaseForwardedLiveHolds);
+    webMidiSubscriptionState.disposeLiveHoldReleaseListener = setInputResetListener(releaseForwardedLiveHolds);
 }

@@ -1,8 +1,8 @@
 import { type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
-import { recordForwardedLiveMessage } from '../../repositories/webMidi/recordForwardedLiveMessage';
 
+import { recordForwardedLiveMessage } from './recordForwardedLiveMessage';
 import { releaseStrandedForwardedHolds } from './releaseStrandedForwardedHolds';
 import { resolveHostedLiveSink } from './resolveHostedLiveSink';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';

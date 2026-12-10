@@ -2,9 +2,8 @@ import { PITCH_BEND_CENTER } from '#/utils/midiData';
 import { isPedalControllerLift } from '#/utils/pianoPedalController';
 
 import { CC_RESET_ALL_CONTROLLERS, HELD_PEDAL_CONTROLLERS } from '../../models/MidiControllerState';
-
-import { forwardedLiveHoldKey } from './forwardedLiveHoldKey';
-import { forwardedLiveHoldState, type ForwardedLiveHold } from './forwardedLiveHoldState';
+import { forwardedLiveHoldKey } from '../../repositories/webMidi/forwardedLiveHoldKey';
+import { forwardedLiveHoldState, type ForwardedLiveHold } from '../../repositories/webMidi/forwardedLiveHoldState';
 
 type ForwardedLiveMessage = Readonly<{
     trackId: string;
@@ -37,12 +36,12 @@ function recordHold(hold: ForwardedLiveHold, held: boolean): void {
 
 /**
  * Note what a live channel message just forwarded to a hosted device does to
- * what the player holds there: a pedal press or an off-centre bend sets the
- * entry, a lift or a centred bend clears it, and Reset All Controllers, which
- * the instrument answers by lifting its pedals and centring its wheel, clears
- * the channel's. All Notes Off does not: it releases notes but leaves a pedal
- * down and the wheel where it is, so they are still the ones to release when
- * input stops reaching the device.
+ * what the player holds there (#7685): a pedal press or an off-centre bend sets
+ * the entry, a lift or a centred bend clears it, and Reset All Controllers,
+ * which the instrument answers by lifting its pedals and centring its wheel,
+ * clears the channel's. All Notes Off does not: it releases notes but leaves a
+ * pedal down and the wheel where it is, so they are still the ones to release
+ * when input stops reaching the device.
  */
 export function recordForwardedLiveMessage({ message, ...target }: ForwardedLiveMessage): void {
     if (message.kind === 'pitch-bend') {

@@ -12,7 +12,7 @@ import { webMidiSubscriptionState } from './webMidiSubscriptionState';
 /** Release the holds of every track whose hosted sink is no longer the device that holds them. */
 function releaseMovedHostedSinkHolds(deps: LiveChannelForwardDependencies): void {
     const tracks = deps.getTrackStoreState()?.tracks ?? [];
-    const heldTrackIds = new Set([...forwardedLiveHoldState.values()].map(({ trackId }) => trackId));
+    const heldTrackIds = new Set(Array.from(forwardedLiveHoldState.values(), ({ trackId }) => trackId));
     for (const trackId of heldTrackIds) {
         const track = tracks.find((candidate) => candidate.id === trackId);
         releaseStrandedForwardedHolds(deps.sendNativeLiveMidiChannel, {
