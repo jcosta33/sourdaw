@@ -246,6 +246,14 @@ describe('releasing the pedals the player holds on a hosted instrument (#7685)',
         expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([]);
     });
 
+    it('lifts the pedals held on the old sink when the track no longer resolves a hosted sink', () => {
+        pedal(64, 127);
+        trackDevices = [];
+
+        expect(sentBy(() => pedal(1, 40))).toEqual([lift(64)]);
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([]);
+    });
+
     it('holds a sustain at any value above zero and a switch pedal from 64, and lifts nothing below', () => {
         pedal(64, 1, 0);
         pedal(66, 63, 0);

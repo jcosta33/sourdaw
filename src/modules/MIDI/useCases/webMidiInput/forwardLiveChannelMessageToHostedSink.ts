@@ -2,8 +2,8 @@ import { findMidiTransformDevice, type sendNativeLiveMidiChannel } from '#/modul
 
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 import { recordForwardedLiveMessage } from '../../repositories/webMidi/recordForwardedLiveMessage';
-import { takeStrandedForwardedLivePedals } from '../../repositories/webMidi/takeStrandedForwardedLivePedals';
 
+import { liftStrandedForwardedPedals } from './liftStrandedForwardedPedals';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveNativeNoteSink, type NativeNoteSinkDependencies } from './resolveNativeNoteSink';
 
@@ -38,36 +38,28 @@ export function forwardLiveChannelMessageToHostedSink(
         return;
     }
     const instrumentTrack = resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId)?.instrumentTrack;
-    if (instrumentTrack && findMidiTransformDevice(instrumentTrack.devices)) {
+    const takesNotesThroughTransform = instrumentTrack && findMidiTransformDevice(instrumentTrack.devices);
+    const sink = instrumentTrack && !takesNotesThroughTransform ? resolveNativeNoteSink(instrumentTrack, deps) : null;
+    const hostedSink = sink?.externalInstanceId === undefined ? null : sink;
+    // The track's hosted sink can move, or stop being one, while a pedal is down
+    // (a device inserted ahead, a transform device, a built-in instrument): the
+    // lift would not reach the old device, so free its pedals before anything else.
+    liftStrandedForwardedPedals(deps.sendNativeLiveMidiChannel, {
+        trackId: instrumentTrack?.id ?? targetTrackId,
+        hostedSinkId: hostedSink?.id ?? null,
+    });
+    if (!instrumentTrack || !hostedSink) {
         return;
-    }
-    const sink = instrumentTrack ? resolveNativeNoteSink(instrumentTrack, deps) : null;
-    if (!instrumentTrack || !sink || sink.externalInstanceId === undefined) {
-        return;
-    }
-    // The track's hosted sink can move (a device inserted ahead, a chain edit)
-    // while a pedal is down: the lift would reach the new sink only, so free the
-    // old one's pedals through the same route first.
-    for (const { deviceId, channel, controller } of takeStrandedForwardedLivePedals({
-        trackId: instrumentTrack.id,
-        deviceId: sink.id,
-    })) {
-        void deps.sendNativeLiveMidiChannel({
-            trackId: instrumentTrack.id,
-            deviceId,
-            channel,
-            message: { kind: 'control-change', controller, value: 0 },
-        });
     }
     recordForwardedLiveMessage({
         trackId: instrumentTrack.id,
-        deviceId: sink.id,
+        deviceId: hostedSink.id,
         channel: input.channel,
         message: input.message,
     });
     void deps.sendNativeLiveMidiChannel({
         trackId: instrumentTrack.id,
-        deviceId: sink.id,
+        deviceId: hostedSink.id,
         channel: input.channel,
         message: input.message,
     });
