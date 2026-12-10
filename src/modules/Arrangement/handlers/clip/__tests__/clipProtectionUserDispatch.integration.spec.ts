@@ -5,6 +5,7 @@ import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
+    runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { cacheAudioBuffer } from '#/modules/AudioEngine/useCases';
 import {
@@ -23,6 +24,7 @@ import {
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    hasForeignPendingProjectWrites,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -42,6 +44,8 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { createTakeLane } from '../../../models/TakeLane';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
@@ -282,5 +286,58 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         expect(readClip('verse')).toMatchObject({ name: 'Verse', audioBufferId: 'loaded', locked: true });
         expect(undoDepth()).toBe(0);
         expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('keeps the delete refusal a pending write from another transaction always caused, and nothing more', async () => {
+        // Deleting under another transaction's unpublished project write was refused before handler
+        // validation reached single dispatches, with this generic warning and nothing written.
+        const foreign = runWithAutomergeStorageTransaction(undefined, () => {
+            takeLaneStore.set({ lanes: [createTakeLane('frozen-audio')] });
+        });
+        try {
+            expect(hasForeignPendingProjectWrites()).toBe(true);
+
+            await executeUserAppAction({ type: 'removeClip', payload: { clipId: 'verse' } });
+
+            expect(readClip('verse')).toMatchObject({ id: 'verse', startBeat: 0, endBeat: 4 });
+            expect(undoDepth()).toBe(0);
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+                "Remove clip was refused because the project can't be changed right now.",
+                'warning'
+            );
+        } finally {
+            foreign.abort();
+        }
+
+        await executeUserAppAction({ type: 'removeClip', payload: { clipId: 'verse' } });
+
+        expect(readClip('verse')).toBeUndefined();
+        expect(undoDepth()).toBe(1);
+    });
+
+    it('duplicates a locked clip from the menu, which the lock never prevented', async () => {
+        await executeUserAppAction({ type: 'duplicateClip', payload: { clipId: 'locked' } });
+
+        expect(trackStore.value?.tracks.find((track) => track.id === 'audio-1')?.clips).toHaveLength(3);
+        expect(undoDepth()).toBe(1);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['duplicateClip', { type: 'duplicateClip', payload: { clipId: 'gone' } }, 'Duplicate clip'],
+        [
+            'duplicateClipAt',
+            { type: 'duplicateClipAt', payload: { clipId: 'gone', destinationTrackId: 'audio-1', startBeat: 16 } },
+            'Duplicate clip at destination',
+        ],
+    ] as const)('names the missing source when %s arrives for a clip that is gone', async (_type, action, label) => {
+        await executeUserAppAction(structuredClone(action));
+
+        expect(trackStore.value?.tracks.find((track) => track.id === 'audio-1')?.clips).toHaveLength(2);
+        expect(undoDepth()).toBe(0);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            `${label} was refused: Clip "gone" is not in the project.`,
+            'warning'
+        );
     });
 });

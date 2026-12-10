@@ -266,6 +266,13 @@ function redoTargetMatchesAtExecution(
  * owning track would leave that inverse pointing at a track that no longer
  * exists, wedging the grouped undo that replays it.
  */
+function findRemovedClipRefusal(action: RemoveClipAction, context: HandlerValidationContext): string | null {
+    const projected = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex));
+    return projected?.clips.some((owner) => owner.clip.id === action.payload.clipId)
+        ? null
+        : `Clip "${action.payload.clipId}" is not in the project`;
+}
+
 function batchMembersAreIndependent(action: RemoveClipAction, context: HandlerValidationContext): boolean {
     const otherMembers = context.actions.filter((_, index) => index !== context.actionIndex);
     if (otherMembers.length === 0) {
@@ -377,18 +384,16 @@ export const handleRemoveClip: ActionHandler<RemoveClipAction> = createHandler<'
         return true;
     },
     validateSessionActionArguments: isRemoveClipSessionPayload,
-    // Batch co-execution (grouped redo, atomic batches) preflights the state the
-    // action assumes — the clip it names is still present — and refuses the whole
-    // batch once a target is gone. Single-action dispatch never calls validate;
-    // execute returns no-write before mutation when no track owns its target.
+    // Every route refuses a request whose clip is not in the project the earlier
+    // actions of its batch leave. A batch (grouped redo, atomic batches) is also
+    // refused up front while another transaction holds an unpublished project
+    // write; a lone dispatch meets that write in execute, which refuses it there.
     validate: (action, context) =>
-        (projectClipReplayPrefix(context.actions.slice(0, context.actionIndex))?.clips.some(
-            (owner) => owner.clip.id === action.payload.clipId
-        ) ??
-            false) &&
-        !hasForeignPendingProjectWrites() &&
+        findRemovedClipRefusal(action, context) === null &&
+        (context.dispatchedAlone === true || !hasForeignPendingProjectWrites()) &&
         admittedRedoTarget(action, context) &&
         batchMembersAreIndependent(action, context),
+    validationRefusalReason: findRemovedClipRefusal,
     execute: (alpha, context) => {
         const trackId = findOwningTrackId(alpha.payload.clipId);
         if (!trackId) {

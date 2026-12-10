@@ -2149,6 +2149,30 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             expect(clipAssignment()).toBeNull();
         });
 
+        it('assigns a groove to a clip with no notes from a lone dispatch, as the piano roll menu sends it', async () => {
+            seedNotes([]);
+
+            await executeUserAppAction(applyGroove('swing-light', 'clip-a', 0.5));
+
+            expect(clipAssignment()).toEqual({
+                consumerType: 'clip',
+                consumerId: 'clip-a',
+                templateId: 'swing-light',
+                amount: 0.5,
+            });
+        });
+
+        it('refuses a lone dispatch on a locked clip with its reason, writing nothing', async () => {
+            seedNotes();
+            setClipFields('clip-a', { locked: true });
+            flushAutomergeStorageWrites();
+
+            await expect(executeAppAction(applyGroove('swing-light', 'clip-a', 0.5))).rejects.toMatchObject({
+                reason: 'Clip "clip-a" is locked',
+            });
+            expect(clipAssignment()).toBeNull();
+        });
+
         it('applies the template an extraction earlier in the batch creates, and undoes both as one step after a reload', async () => {
             seedNotes(['clip-a', 'clip-b']);
             const result = await runAsAgent([

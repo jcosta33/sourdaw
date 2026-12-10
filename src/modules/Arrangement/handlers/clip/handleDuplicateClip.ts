@@ -3,12 +3,12 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type GeneratedMidiStateGuard } from '../../events/arrangementClipSnapshots';
-import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { duplicateClip } from '../../useCases/clip/duplicateClip';
 import { prepareDuplicateClipTargetId } from '../../useCases/clip/prepareDuplicateClipTargetId';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { findClipCopyRefusal } from './findClipCopyRefusal';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
 
@@ -44,26 +44,12 @@ function getDuplicateClipState(action: DuplicateClipAction): DuplicateClipState 
     return state;
 }
 
+function findDuplicateClipRefusal(action: DuplicateClipAction): string | null {
+    return findClipCopyRefusal({ clipId: action.payload.clipId, targetClipId: action.payload.targetClipId });
+}
+
 function isDuplicateClipNoop(action: DuplicateClipAction): boolean {
-    const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
-    if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
-        return true;
-    }
-
-    const destinationTarget = resolveEligibleClipWriteTarget({ trackId: sourceTarget.trackId });
-    if (destinationTarget.status !== 'eligible') {
-        return true;
-    }
-
-    const targetClipId = action.payload.targetClipId;
-    if (targetClipId === undefined) {
-        return false;
-    }
-    if (targetClipId.length === 0) {
-        return true;
-    }
-
-    return resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing';
+    return findDuplicateClipRefusal(action) !== null;
 }
 
 function findOwningTrackId(clipId: string): string | undefined {
@@ -95,11 +81,11 @@ function batchLeavesOwningTrackInPlace(action: DuplicateClipAction, context: Han
 }
 
 export const handleDuplicateClip = createHandler<'duplicateClip'>({
-    // Batch co-execution preflights the same applicability bar `isNoop` encodes
-    // for the single-action route (source and destination eligible, target id
-    // fresh) plus the owning-track independence rule above. Single-action
-    // dispatch never calls validate.
+    // Every route refuses a copy that cannot be made (source present and on a
+    // track that holds clips, copy id fresh) and names the cause; a batch also
+    // applies the owning-track independence rule above.
     validate: (action, context) => !isDuplicateClipNoop(action) && batchLeavesOwningTrackInPlace(action, context),
+    validationRefusalReason: findDuplicateClipRefusal,
     materializeCommandArguments: (action) => {
         ensureTargetClipId(action);
     },

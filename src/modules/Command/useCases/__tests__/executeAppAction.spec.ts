@@ -1245,7 +1245,12 @@ describe('executeAppAction', () => {
 
         await expect(refusal).rejects.toBeInstanceOf(AppActionValidationRefusedError);
         await expect(refusal).rejects.toMatchObject({ reason: 'The tool is locked' });
-        expect(validate).toHaveBeenCalledWith(action, { actions: [action], actionIndex: 0, signal: undefined });
+        expect(validate).toHaveBeenCalledWith(action, {
+            actions: [action],
+            actionIndex: 0,
+            signal: undefined,
+            dispatchedAlone: true,
+        });
         expect(handler.describe).not.toHaveBeenCalled();
         expect(handler.execute).not.toHaveBeenCalled();
         expect(mocks.commitUndoEntry).not.toHaveBeenCalled();

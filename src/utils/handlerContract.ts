@@ -101,6 +101,12 @@ export type HandlerValidationContext = {
      * entry identity, never from an action payload.
      */
     readonly replaysRecordedHistory?: boolean;
+    /**
+     * Set only when `executeAppAction` validates a new request dispatched on its own, never by a batch route.
+     * A precondition that protects batch co-execution alone, which a lone dispatch has never had to meet,
+     * reads it and stands aside.
+     */
+    readonly dispatchedAlone?: true;
     /** Command-owned pending history identity, never an action argument or persisted capability. */
     readonly recordedRedo?: {
         readonly inverseAction: AppAction | null;

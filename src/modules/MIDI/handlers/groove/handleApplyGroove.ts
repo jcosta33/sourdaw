@@ -37,7 +37,9 @@ function findTargetClipRefusal(clipId: string, context?: HandlerValidationContex
 }
 
 function findApplicationRefusal(action: ApplyGrooveAction, context: HandlerValidationContext): string | null {
-    return findTargetClipRefusal(action.payload.clipId, context) ?? planInBatch(action, context).refusal;
+    const plan = planInBatch(action, context);
+    const batchRefusal = context.dispatchedAlone === true ? null : plan.batchRefusal;
+    return findTargetClipRefusal(action.payload.clipId, context) ?? plan.refusal ?? batchRefusal;
 }
 
 export const handleApplyGroove = createHandler<'applyGroove'>({
@@ -57,7 +59,7 @@ export const handleApplyGroove = createHandler<'applyGroove'>({
     },
     execute: (action, context) => {
         // Batch validation ran before any action did; an earlier one may have removed the clip
-        // since, so the clip is read again as it is now. A lone dispatch keeps its unvalidated path.
+        // since, so the clip is read again as it is now. A lone dispatch was validated against the clip as it is.
         const ranAfterEarlierActions = (context?.actionIndex ?? 0) > 0;
         const targetRefusal = ranAfterEarlierActions ? findTargetClipRefusal(action.payload.clipId) : null;
         if (targetRefusal !== null) {
