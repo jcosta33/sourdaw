@@ -90,9 +90,10 @@ describe('sendNativeLiveMidiChannel', () => {
         const held = new Promise<void>((resolve) => {
             releaseQueued = () => resolve();
         });
-        nativeLiveGraphSession.pending = held.then(() => {
+        nativeLiveGraphSession.pending = (async () => {
+            await held;
             order.push('queued work finished');
-        });
+        })();
 
         const sent = sendNativeLiveMidiChannel({
             trackId: 'track-1',
@@ -149,9 +150,10 @@ describe('sendNativeLiveMidiChannel', () => {
         const held = new Promise<void>((resolve) => {
             releaseQueued = () => resolve();
         });
-        nativeLiveGraphSession.pending = held.then(() => {
+        nativeLiveGraphSession.pending = (async () => {
+            await held;
             nativeLiveGraphSession.backend = { backendId: 'incoming-backend', apply: incoming, dispose: () => {} };
-        });
+        })();
 
         const sent = sendNativeLiveMidiChannel({
             trackId: 'track-1',

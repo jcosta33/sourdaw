@@ -63,13 +63,13 @@ import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationW
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { isDeviceCarriedByNativeSession } from '../isDeviceCarriedByNativeSession';
 import { isDeviceHeldByNativeSession } from '../isDeviceHeldByNativeSession';
+import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
 import { nativeEnginePlayheadFeed } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
 import { parkOrphanedNativeEngine } from '../parkOrphanedNativeEngine';
 import { type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
-import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
-import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
 import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
 import { retireNativeInputMonitoring } from '../retireNativeInputMonitoring';
@@ -4874,11 +4874,12 @@ describe('a hosted note sink removed during playback (#7685)', () => {
     }
 
     function scheduledNoteTimesOn(trackId: string, commands: NativeGraphWireBatch['commands']): number[] {
-        return commands.flatMap((command) =>
-            command.kind === 'schedule-midi' && command.trackId === trackId
-                ? command.notes.map((note) => note.time)
-                : []
-        );
+        return commands.flatMap((command) => {
+            if (command.kind !== 'schedule-midi' || command.trackId !== trackId) {
+                return [];
+            }
+            return command.notes.map((note) => note.time);
+        });
     }
 
     it('accepts a locate and keeps every other strip’s MIDI flowing after a note-sink instrument with no lanes is removed', async () => {
@@ -4927,13 +4928,16 @@ describe('a hosted note sink removed during playback (#7685)', () => {
                 refusals += 1;
                 return { acceptance: 'rejected', application: 'not-applied', reason: 'unknown device' };
             }
-            const reports = removal
-                ? [
-                      { kind: 'track', id: 'midi-1', deviceIds: [] },
-                      { kind: 'track', id: 'midi-2', deviceIds: ['ferm-2'] },
-                  ]
-                : [];
-            return { ...APPLIED, reports };
+            if (!removal) {
+                return { ...APPLIED, reports: [] };
+            }
+            return {
+                ...APPLIED,
+                reports: [
+                    { kind: 'track', id: 'midi-1', deviceIds: [] },
+                    { kind: 'track', id: 'midi-2', deviceIds: ['ferm-2'] },
+                ],
+            };
         });
         const withoutInstrument = { ...instrumentTrack, devices: [] };
         trackStore.set({ tracks: [withoutInstrument, otherTrack], selectedTrackId: null, ghostClips: [] });

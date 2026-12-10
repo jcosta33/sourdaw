@@ -56,8 +56,8 @@ import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeInsertIndex } from './nativeChainIndex';
 import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
-import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { notifyDeferredChainChange } from './notifyDeferredChainChange';
 // A re-inserted chain reaches `map_device` under the strip's `contributes_audio`,
 // which refuses the whole batch by device and key over one camelCase id it does
