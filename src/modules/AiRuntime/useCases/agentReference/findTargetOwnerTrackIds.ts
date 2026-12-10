@@ -44,7 +44,6 @@ const OWNER_READERS: Readonly<Record<TargetCapability, OwnerReader>> = {
     'removable-track': ownsItself,
     'hideable-track': ownsItself,
     'disableable-track': ownsItself,
-    'frozen-track': ownsItself,
     'routable-source': ownsItself,
     bus: ownsItself,
     output: ownsItself,

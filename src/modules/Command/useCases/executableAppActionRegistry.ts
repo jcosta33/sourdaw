@@ -15,7 +15,6 @@ import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#
 
 import { editMidiNotesCommand } from '../models/EditMidiNotesCommand';
 
-import { chordTrackDescriptors } from './executableDescriptors/chordTrackDescriptors';
 import {
     type ExecutableAppActionDescriptor,
     type ExecutableAppActionMutationIdentityRule,
@@ -36,11 +35,6 @@ import {
     trackDisplayMutationIdempotenceByType,
     trackDisplayMutationIdentityRulesByType,
 } from './executableDescriptors/trackDisplayDescriptors';
-import {
-    trackFreezeDescriptors,
-    trackFreezeMutationIdempotenceByType,
-    trackFreezeMutationIdentityRulesByType,
-} from './executableDescriptors/trackFreezeDescriptors';
 import {
     trackStateDescriptors,
     trackStateMutationIdempotenceByType,
@@ -511,64 +505,6 @@ export const executableAppActionDescriptors = [
                 startBeat: { type: 'number', minimum: 0, description: 'Non-negative absolute start beat' },
             },
             required: ['clipId', 'destinationTrackId', 'startBeat'],
-        },
-    },
-    {
-        actionType: 'createPatternInstance',
-        risk: 'bounded-reversible',
-        description:
-            'Place a linked instance of an existing MIDI clip on an existing unfrozen MIDI track at an absolute start beat; the instance starts with the source clip notes and stays linked to it.',
-        intentPhrases: ['pattern instance', 'instance of the pattern', 'linked copy', 'linked instance'],
-        targetRules: [
-            { argument: 'sourceClipId', capability: 'clip', allowBatchLocal: false },
-            { argument: 'targetTrackId', capability: 'track', allowBatchLocal: false },
-        ],
-        valueRules: [
-            {
-                argument: 'startBeat',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                connector: 'beat',
-                match: 'exact',
-            },
-        ],
-        timePhrases: [{ argument: 'startBeat', kinds: ['beat-position'] }],
-        figures: [],
-        parameters: {
-            properties: {
-                sourceClipId: { type: 'string', description: 'Existing MIDI clip ID to instance' },
-                targetTrackId: { type: 'string', description: 'Existing unfrozen MIDI track ID to host the instance' },
-                startBeat: { type: 'number', minimum: 0, description: 'Non-negative absolute start beat' },
-            },
-            required: ['sourceClipId', 'targetTrackId', 'startBeat'],
-        },
-    },
-    {
-        actionType: 'detachPatternInstance',
-        risk: 'bounded-reversible',
-        description:
-            'Break the link between a pattern instance and its parent pattern so the clip becomes an independent MIDI clip; a clip with no link is left as it is.',
-        intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
-        targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
-        timePhrases: [],
-        figures: [],
-        parameters: {
-            properties: { clipId: { type: 'string', description: 'Existing unlocked pattern instance clip ID' } },
-            required: ['clipId'],
-        },
-    },
-    {
-        actionType: 'reverseClip',
-        risk: 'destructive-reversible',
-        description:
-            'Reverse one unlocked audio clip so it plays back to front, mirroring its fades and offset; undo restores the original audio.',
-        intentPhrases: ['reverse clip', 'reverse the clip', 'reverse'],
-        targetRules: editableAudioClipTargetRules,
-        timePhrases: [],
-        figures: [],
-        parameters: {
-            properties: { clipId: { type: 'string', description: 'Existing unlocked audio clip ID' } },
-            required: ['clipId'],
         },
     },
     {
@@ -1424,7 +1360,6 @@ export const executableAppActionDescriptors = [
             required: ['clipId', 'velocity'],
         },
     },
-    ...chordTrackDescriptors,
     {
         actionType: 'renameTrack',
         risk: 'bounded-reversible',
@@ -2977,7 +2912,6 @@ export const executableAppActionDescriptors = [
     ...trackDisplayDescriptors,
     ...trackStateDescriptors,
     ...timelineEditDescriptors,
-    ...trackFreezeDescriptors,
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
 type Simplify<Value> = { [Key in keyof Value]: Value[Key] };
@@ -3204,11 +3138,6 @@ export const executableAppActionMutationIdentityRulesByType = {
     slipClipContent: CLIP_MUTATION_IDENTITY,
     drawClip: TRACK_RESOURCE_REFERENCE_IDENTITY,
     duplicateClipAt: CLIP_MUTATION_IDENTITY,
-    createPatternInstance: [
-        { arguments: [{ argument: 'targetTrackId' }], resourceFamily: 'track', resourceReferenceOnly: true },
-    ],
-    detachPatternInstance: CLIP_MUTATION_IDENTITY,
-    reverseClip: CLIP_MUTATION_IDENTITY,
     moveClips: MANY_CLIP_PLACEMENTS_MUTATION_IDENTITY,
     setClipGain: CLIP_MUTATION_IDENTITY,
     muteClip: CLIP_MUTATION_IDENTITY,
@@ -3240,8 +3169,6 @@ export const executableAppActionMutationIdentityRulesByType = {
     quantizeNoteLengths: CLIP_MUTATION_IDENTITY,
     scaleAllVelocities: CLIP_MUTATION_IDENTITY,
     setAllVelocities: CLIP_MUTATION_IDENTITY,
-    clearChordTrack: SINGLETON_MUTATION_IDENTITY,
-    toggleChordTrack: SINGLETON_MUTATION_IDENTITY,
     renameTrack: TRACK_MUTATION_IDENTITY,
     muteTrack: TRACK_MUTATION_IDENTITY,
     soloTrack: TRACK_MUTATION_IDENTITY,
@@ -3310,7 +3237,6 @@ export const executableAppActionMutationIdentityRulesByType = {
     ...trackDisplayMutationIdentityRulesByType,
     ...trackStateMutationIdentityRulesByType,
     ...timelineEditMutationIdentityRulesByType,
-    ...trackFreezeMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
 
 export const executableAppActionMutationIdempotenceByType = {
@@ -3331,9 +3257,6 @@ export const executableAppActionMutationIdempotenceByType = {
     slipClipContent: false,
     drawClip: false,
     duplicateClipAt: false,
-    createPatternInstance: false,
-    detachPatternInstance: true,
-    reverseClip: false,
     moveClips: false,
     setClipGain: true,
     muteClip: true,
@@ -3365,8 +3288,6 @@ export const executableAppActionMutationIdempotenceByType = {
     quantizeNoteLengths: false,
     scaleAllVelocities: false,
     setAllVelocities: true,
-    clearChordTrack: false,
-    toggleChordTrack: true,
     renameTrack: false,
     muteTrack: true,
     soloTrack: true,
@@ -3435,7 +3356,6 @@ export const executableAppActionMutationIdempotenceByType = {
     ...trackDisplayMutationIdempotenceByType,
     ...trackStateMutationIdempotenceByType,
     ...timelineEditMutationIdempotenceByType,
-    ...trackFreezeMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;
 
 export const executableAppActionDescriptorByType: ReadonlyMap<string, (typeof executableAppActionDescriptors)[number]> =

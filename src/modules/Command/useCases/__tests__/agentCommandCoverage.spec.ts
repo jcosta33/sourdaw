@@ -214,19 +214,25 @@ describe('runtime action census', () => {
         }
     });
 
-    it('holds exactly the edits that wait on value grounding as interim', () => {
+    it('holds exactly the edits that wait on value and time-phrase grounding as interim', () => {
         const interim = getLiveAccounting()
             .filter((record) => record.kind === 'interim-unsupported')
             .flatMap((record) => record.actionTypes);
 
         expect([...interim].sort()).toEqual([
             'addChordEvent',
+            'clearChordTrack',
+            'createPatternInstance',
+            'detachPatternInstance',
             'humanizeNotes',
+            'reverseClip',
             'scaleVelocities',
             'setCountInBars',
             'setPreRollBars',
+            'toggleChordTrack',
             'toggleCountIn',
             'togglePreRoll',
+            'unfreezeTrack',
         ]);
     });
 });

@@ -15,8 +15,6 @@ function payloadClipId(
         | 'moveClip'
         | 'splitClip'
         | 'removeClip'
-        | 'reverseClip'
-        | 'detachPatternInstance'
         | 'renameClip'
         | 'trimClipStart'
         | 'trimClipEnd'
@@ -129,7 +127,7 @@ const clipTargetIdsByActionType: ClipTargetLookup = {
     scaleAllVelocities: payloadClipId,
     setAllVelocities: payloadClipId,
     normalizeClip: payloadClipId,
-    reverseClip: payloadClipId,
+    reverseClip: noClipTargets,
     glueClips: (action) => [...action.payload.clipIds],
     nudgeClip: payloadClipId,
     slipClipContent: payloadClipId,
@@ -204,11 +202,11 @@ const clipTargetIdsByActionType: ClipTargetLookup = {
     clearChordTrack: noClipTargets,
     connectPush: noClipTargets,
     addAdjustmentRegion: noClipTargets,
-    createPatternInstance: (action) => [action.payload.sourceClipId],
+    createPatternInstance: noClipTargets,
     createVcaGroup: noClipTargets,
     deleteMacro: noClipTargets,
     deleteTrackTemplate: noClipTargets,
-    detachPatternInstance: payloadClipId,
+    detachPatternInstance: noClipTargets,
     disconnectPush: noClipTargets,
     exportDawProject: noClipTargets,
     labelUndoBranch: noClipTargets,

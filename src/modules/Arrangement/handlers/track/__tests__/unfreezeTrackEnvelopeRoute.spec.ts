@@ -19,12 +19,8 @@ import {
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
-    commandBatchPreflightPort,
-    commandProjectRevisionPort,
-    configureCommandBatchIdempotency,
     compileVersionedCommandBatchEnvelope,
-    executeVersionedCommandBatchEnvelope,
-    issueCommandApprovalBinding,
+    executeAppActionBatch,
     migrateLegacyAppActionToVersionedCommandEnvelope,
     resetActionReplayAuthority,
     serializeVersionedCommandEnvelope,
@@ -48,51 +44,39 @@ const noActionHistoryMetadataPort = {
     clear: () => undefined,
 };
 
+const NOT_DETERMINISTIC = 'Command operation is not deterministic at the serialized boundary';
+
 function readTrack(trackId: string) {
     return trackStore.value?.tracks.find((track) => track.id === trackId);
 }
 
-async function runUnfreezeThroughEnvelope(trackIds: readonly string[], key: string) {
+/** The action batch route runs the handler's own validation before anything is written. */
+function runUnfreezeThroughBatch(trackIds: readonly string[]) {
+    return executeAppActionBatch(trackIds.map((trackId) => ({ type: 'unfreezeTrack', payload: { trackId } })));
+}
+
+/** Unfreeze has no executable descriptor (#7980), so an agent's versioned command batch naming it cannot compile. */
+function compileThroughEnvelope(trackId: string) {
     const baseRevision = captureProjectRevision();
-    commandProjectRevisionPort.setProvider(() => baseRevision);
-    commandBatchPreflightPort.setProvider(({ targetIds }) => ({
-        audioGraphValid: true,
-        availableAssetHashes: [],
-        availableAudioBufferIds: [],
-        lockedRanges: [],
-        projectId: `project-${key}`,
-        projectInvariantsValid: true,
-        targetFingerprints: Object.fromEntries(targetIds.map((targetId) => [targetId, `present:${targetId}`])),
-    }));
-    const commands = trackIds.map((trackId) =>
-        serializeVersionedCommandEnvelope(
-            migrateLegacyAppActionToVersionedCommandEnvelope({
-                action: { type: 'unfreezeTrack', payload: { trackId } },
-                normalizedProjectRevision: baseRevision,
-            })
-        )
-    );
-    const batch = compileVersionedCommandBatchEnvelope({
+    return compileVersionedCommandBatchEnvelope({
         baseRevision,
-        batchId: `batch-${key}`,
-        commands,
+        batchId: 'batch-envelope',
+        commands: [
+            serializeVersionedCommandEnvelope(
+                migrateLegacyAppActionToVersionedCommandEnvelope({
+                    action: { type: 'unfreezeTrack', payload: { trackId } },
+                    normalizedProjectRevision: baseRevision,
+                })
+            ),
+        ],
         intent: 'Unfreeze a track',
         mode: 'commit',
-        projectId: `project-${key}`,
-        runId: `run-${key}`,
-    });
-    return executeVersionedCommandBatchEnvelope({
-        approvalBinding: issueCommandApprovalBinding({
-            authority: batch.authority,
-            serialized: batch.serialized,
-            validate: () => ({ status: 'valid' }),
-        }),
-        authority: batch.authority,
-        serialized: batch.serialized,
+        projectId: 'project-envelope',
+        runId: 'run-envelope',
     });
 }
 
-describe('unfreezeTrack through the versioned envelope route', () => {
+describe('unfreezeTrack through the action batch route', () => {
     beforeEach(() => {
         Container.clear();
         vi.stubGlobal('navigator', {
@@ -101,9 +85,8 @@ describe('unfreezeTrack through the versioned envelope route', () => {
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        configureCommandBatchIdempotency({ canExecute: () => true });
         configureAutomergeStoragePort(null);
-        resetCrdtProjectAuthority('unfreeze track envelope route');
+        resetCrdtProjectAuthority('unfreeze track batch route');
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
@@ -132,7 +115,6 @@ describe('unfreezeTrack through the versioned envelope route', () => {
     });
 
     afterEach(() => {
-        localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         clearUndoHistory();
         resetActionReplayAuthority();
@@ -144,8 +126,15 @@ describe('unfreezeTrack through the versioned envelope route', () => {
         Container.clear();
     });
 
+    it('is refused by the versioned envelope route, writing nothing', () => {
+        const before = JSON.stringify(trackStore.value);
+
+        expect(() => compileThroughEnvelope('frozen-track')).toThrow(NOT_DETERMINISTIC);
+        expect(JSON.stringify(trackStore.value)).toBe(before);
+    });
+
     it('unfreezes a frozen track', async () => {
-        const result = await runUnfreezeThroughEnvelope(['frozen-track'], 'frozen');
+        const result = await runUnfreezeThroughBatch(['frozen-track']);
 
         expect(result).toMatchObject({ status: 'committed' });
         expect(readTrack('frozen-track')).toMatchObject({ frozen: false, freezeState: { status: 'unfrozen' } });
@@ -157,7 +146,7 @@ describe('unfreezeTrack through the versioned envelope route', () => {
     ])('refuses %s and writes nothing', async (_name, trackId, reason) => {
         const before = JSON.stringify(trackStore.value);
 
-        const result = await runUnfreezeThroughEnvelope([trackId], `refuse-${trackId}`);
+        const result = await runUnfreezeThroughBatch([trackId]);
 
         expect(result).toMatchObject({ status: 'conflicted' });
         expect(JSON.stringify(result)).toContain(reason);
@@ -167,7 +156,7 @@ describe('unfreezeTrack through the versioned envelope route', () => {
     it('rejects a track that does not exist at preflight and writes nothing', async () => {
         const before = JSON.stringify(trackStore.value);
 
-        const result = await runUnfreezeThroughEnvelope(['ghost-track'], 'refuse-ghost-track');
+        const result = await runUnfreezeThroughBatch(['ghost-track']);
 
         expect(result).toMatchObject({
             status: 'rejected',
@@ -177,7 +166,7 @@ describe('unfreezeTrack through the versioned envelope route', () => {
     });
 
     it('refuses a second unfreeze of one track in a batch, planning against what the first leaves', async () => {
-        const result = await runUnfreezeThroughEnvelope(['frozen-track', 'frozen-track'], 'twice');
+        const result = await runUnfreezeThroughBatch(['frozen-track', 'frozen-track']);
 
         expect(result).toMatchObject({ status: 'conflicted' });
         expect(JSON.stringify(result)).toContain('is not frozen');

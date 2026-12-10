@@ -18,7 +18,6 @@ describe('getClipDestinationTrackIds', () => {
         ['{"type":"addClip","payload":{"trackId":"t2"}}', ['t2']],
         ['{"type":"drawClip","payload":{"trackId":"t3"}}', ['t3']],
         ['{"type":"duplicateClipAt","payload":{"clipId":"c","destinationTrackId":"t4"}}', ['t4']],
-        ['{"type":"createPatternInstance","payload":{"sourceClipId":"c","targetTrackId":"t7"}}', ['t7']],
         [
             '{"type":"moveClips","payload":{"moves":[{"clipId":"a","trackId":"t5"},{"clipId":"b","trackId":"t6"}]}}',
             ['t5', 't6'],
@@ -41,13 +40,6 @@ describe('getClipDestinationTrackIds', () => {
         );
         const types = listed.map(([type]) => type).sort();
 
-        expect(types).toEqual([
-            'addClip',
-            'createPatternInstance',
-            'drawClip',
-            'duplicateClipAt',
-            'moveClip',
-            'moveClips',
-        ]);
+        expect(types).toEqual(['addClip', 'drawClip', 'duplicateClipAt', 'moveClip', 'moveClips']);
     });
 });

@@ -73,10 +73,16 @@ function createCapturedDeviceReplayContract(
 function createOwnerEntryReplayContract(
     actionType:
         | 'addChordEvent'
+        | 'clearChordTrack'
         | 'commitRecording'
+        | 'createPatternInstance'
+        | 'detachPatternInstance'
         | 'editTempoMap'
         | 'humanizeNotes'
+        | 'reverseClip'
         | 'scaleVelocities'
+        | 'toggleChordTrack'
+        | 'unfreezeTrack'
         | 'zoomTracksVertical'
 ): SessionActionContract {
     return {
@@ -178,6 +184,14 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('addChordEvent'),
         createOwnerEntryReplayContract('humanizeNotes'),
         createOwnerEntryReplayContract('scaleVelocities'),
+        // Not agent commands either: a person's chord-track edits, pattern instance edits, clip reversal and
+        // unfreeze undo across a reload through their own entry validators.
+        createOwnerEntryReplayContract('clearChordTrack'),
+        createOwnerEntryReplayContract('toggleChordTrack'),
+        createOwnerEntryReplayContract('createPatternInstance'),
+        createOwnerEntryReplayContract('detachPatternInstance'),
+        createOwnerEntryReplayContract('reverseClip'),
+        createOwnerEntryReplayContract('unfreezeTrack'),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),

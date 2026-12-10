@@ -207,23 +207,6 @@ describe('digestCommandBatchContent over ids a command draws while it compiles',
         expect(compileOnce(copyTo(8)).digest).not.toBe(compileOnce(copyTo(12)).digest);
     });
 
-    // Red when createPatternInstance's instance id leaves the assigned-id record: it then hashes verbatim.
-    it('hashes two compilations of a createPatternInstance alike though each draws its own instance id', () => {
-        const compilations = compileTwice(() => [
-            {
-                type: 'createPatternInstance',
-                payload: { sourceClipId: 'clip-source', targetTrackId: 'track-destination', startBeat: 8 },
-            },
-        ]);
-
-        const first = compilations.first.assignedIds['0.createPatternInstance.targetClipId'];
-        const second = compilations.second.assignedIds['0.createPatternInstance.targetClipId'];
-        expect(first).toBeDefined();
-        expect(second).toBeDefined();
-        expect(second).not.toBe(first);
-        expect(compilations.second.digest).toBe(compilations.first.digest);
-    });
-
     describe('glueClips', () => {
         beforeEach(() => {
             const first = createClip({

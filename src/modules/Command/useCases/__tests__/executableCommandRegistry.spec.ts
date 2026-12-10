@@ -300,34 +300,6 @@ const EXPECTED_COMMANDS = [
         false
     ),
     expectedCommand(
-        'createPatternInstance',
-        'Place a linked instance of an existing MIDI clip on an existing unfrozen MIDI track at an absolute start beat; the instance starts with the source clip notes and stays linked to it.',
-        {
-            sourceClipId: { type: 'string', description: 'Existing MIDI clip ID to instance' },
-            targetTrackId: { type: 'string', description: 'Existing unfrozen MIDI track ID to host the instance' },
-            startBeat: { type: 'number', minimum: 0, description: 'Non-negative absolute start beat' },
-        },
-        ['sourceClipId', 'targetTrackId', 'startBeat'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'detachPatternInstance',
-        'Break the link between a pattern instance and its parent pattern so the clip becomes an independent MIDI clip; a clip with no link is left as it is.',
-        { clipId: { type: 'string', description: 'Existing unlocked pattern instance clip ID' } },
-        ['clipId'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'reverseClip',
-        'Reverse one unlocked audio clip so it plays back to front, mirroring its fades and offset; undo restores the original audio.',
-        { clipId: { type: 'string', description: 'Existing unlocked audio clip ID' } },
-        ['clipId'],
-        'destructive-reversible',
-        true
-    ),
-    expectedCommand(
         'moveClips',
         'Move several existing clips to explicit tracks and absolute start beats in one step.',
         {
@@ -880,22 +852,6 @@ const EXPECTED_COMMANDS = [
         ['clipId', 'velocity'],
         'destructive-reversible',
         true
-    ),
-    expectedCommand(
-        'clearChordTrack',
-        'Remove every chord from the project chord track.',
-        {},
-        [],
-        'destructive-reversible',
-        true
-    ),
-    expectedCommand(
-        'toggleChordTrack',
-        'Turn the project chord track on or off without changing its chords.',
-        { enabled: { type: 'boolean', description: 'true=enable the chord track, false=disable it' } },
-        ['enabled'],
-        'bounded-reversible',
-        false
     ),
     expectedCommand(
         'renameTrack',
@@ -1893,16 +1849,6 @@ const EXPECTED_COMMANDS = [
         'authority-sensitive',
         true
     ),
-    expectedCommand(
-        'unfreezeTrack',
-        'Unfreeze a frozen track so it plays its own clips and devices again instead of its rendered take.',
-        {
-            trackId: { type: 'string', description: 'Existing frozen track ID' },
-        },
-        ['trackId'],
-        'broad-reversible',
-        true
-    ),
 ];
 
 const EXPECTED_GROUNDING = [
@@ -2102,41 +2048,6 @@ const EXPECTED_GROUNDING = [
             { argument: 'destinationTrackId', capability: 'track', allowBatchLocal: false, promptRole: 'destination' },
         ],
         valueRules: [{ argument: 'startBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'to' }],
-    },
-    {
-        actionType: 'createPatternInstance',
-        intentPhrases: ['pattern instance', 'instance of the pattern', 'linked copy', 'linked instance'],
-        targetRules: [
-            { argument: 'sourceClipId', capability: 'clip', allowBatchLocal: false },
-            { argument: 'targetTrackId', capability: 'track', allowBatchLocal: false },
-        ],
-        timePhrases: [{ argument: 'startBeat', kinds: ['beat-position'] }],
-        figures: [],
-        valueRules: [
-            {
-                argument: 'startBeat',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                connector: 'beat',
-                match: 'exact',
-            },
-        ],
-    },
-    {
-        actionType: 'detachPatternInstance',
-        intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
-        targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
-        timePhrases: [],
-        figures: [],
-        valueRules: [],
-    },
-    {
-        actionType: 'reverseClip',
-        intentPhrases: ['reverse clip', 'reverse the clip', 'reverse'],
-        targetRules: [{ argument: 'clipId', capability: 'editable-audio-clip' }],
-        timePhrases: [],
-        figures: [],
-        valueRules: [],
     },
     {
         actionType: 'moveClips',
@@ -2540,29 +2451,6 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['set midi velocities', 'set note velocities', 'set all velocities'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
         valueRules: [{ argument: 'velocity', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
-    },
-    {
-        actionType: 'clearChordTrack',
-        intentPhrases: ['clear chord track', 'clear the chord track', 'remove all chords', 'delete all chords'],
-        targetRules: [],
-        timePhrases: [],
-        figures: [],
-        valueRules: [],
-    },
-    {
-        actionType: 'toggleChordTrack',
-        intentPhrases: ['enable chord track', 'disable chord track', 'turn on chord track', 'turn off chord track'],
-        targetRules: [],
-        timePhrases: [],
-        figures: [],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable chord track', 'turn on chord track'],
-                falsePhrases: ['disable chord track', 'turn off chord track'],
-            },
-        ],
     },
     {
         actionType: 'renameTrack',
@@ -3492,14 +3380,6 @@ const EXPECTED_GROUNDING = [
         ],
         targetRules: [],
         timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
-        figures: [],
-        valueRules: [],
-    },
-    {
-        actionType: 'unfreezeTrack',
-        intentPhrases: ['unfreeze track', 'unfreeze the track', 'unfreeze'],
-        targetRules: [{ argument: 'trackId', capability: 'frozen-track', allowBatchLocal: false }],
-        timePhrases: [],
         figures: [],
         valueRules: [],
     },

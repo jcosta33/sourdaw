@@ -91,21 +91,6 @@ export const executableAppActionEffectsByType = {
         scope: 'target',
         creates: ['clip', 'notes', 'automation-lane'],
     },
-    createPatternInstance: {
-        dimensions: ['arrangement', 'midi-content'],
-        scope: 'target',
-        creates: ['clip', 'notes'],
-    },
-    // Detaching drops the parent link and override flags; the clip's notes and placement are untouched.
-    detachPatternInstance: {
-        dimensions: ['arrangement'],
-        scope: 'target',
-    },
-    // The mirrored audio replaces the clip's buffer, swaps its fades, remaps its offset and drops its pitch analysis.
-    reverseClip: {
-        dimensions: ['clip-audio'],
-        scope: 'target',
-    },
     moveClips: {
         dimensions: ['arrangement', 'automation'],
         scope: 'siblings',
@@ -258,15 +243,6 @@ export const executableAppActionEffectsByType = {
         scope: 'target',
         noteFields: ['velocity'],
     },
-    // The chord track is one project-wide harmony lane; it sounds nothing itself but steers chord-follow tracks.
-    clearChordTrack: {
-        dimensions: ['midi-content'],
-        scope: 'project',
-    },
-    toggleChordTrack: {
-        dimensions: ['midi-content'],
-        scope: 'project',
-    },
     renameTrack: {
         dimensions: ['arrangement'],
         scope: 'target',
@@ -347,11 +323,6 @@ export const executableAppActionEffectsByType = {
     },
     setTrackHeight: {
         dimensions: ['cosmetic'],
-        scope: 'target',
-    },
-    // Unfreezing returns the track from its rendered take to its live clips and devices.
-    unfreezeTrack: {
-        dimensions: ['processing', 'clip-audio'],
         scope: 'target',
     },
     setTempo: {

@@ -64,7 +64,6 @@ const context: ProjectContext = {
         },
     ],
     tracks: [
-        track('track-lead', 'Lead', 'midi', [clip('clip-hook', 'Hook', 'midi')]),
         track('track-keys', 'Keys', 'midi', []),
         {
             ...track('track-vocals', 'Vocals', 'audio', [{ ...clip('clip-verse', 'Verse', 'audio'), endBeat: 96 }]),
@@ -74,19 +73,18 @@ const context: ProjectContext = {
                 { id: 'device-finish-verb', name: 'Big Finish Verb', type: 'builtin-reverb', bypassed: false },
             ],
         },
-        { ...track('track-pads', 'Pads', 'audio', []), frozen: true },
         track('track-drums', 'Drums', 'audio', [
             clip('clip-drum-beat', 'Drum Beat', 'audio'),
             clip('clip-bounce-3', 'Bounce 3', 'audio'),
             clip('clip-over-top', 'Over The Top', 'audio'),
         ]),
-        { ...track('track-beats', 'Beats', 'audio', []), frozen: true },
-        { ...track('track-take-2', 'Take 2', 'audio', []), frozen: true },
+        track('track-beats', 'Beats', 'audio', []),
+        track('track-take-2', 'Take 2', 'audio', []),
         track('master', 'Master', 'master', []),
     ],
     selectedTrackId: null,
-    selectedClipId: 'clip-verse',
-    selectedClipIds: ['clip-verse'],
+    selectedClipId: null,
+    selectedClipIds: [],
     activeView: 'arrange',
     playheadPosition: 0,
 };
@@ -101,22 +99,24 @@ function ground(calls: readonly Call[], prompt: string) {
     });
 }
 
-const SELECTED_CLIP = { clipId: 'clip-verse' };
-const PADS = { trackId: 'track-pads' };
-const HOOK = { clipId: 'clip-hook' };
 const BAR_NINE = { startBar: 9, endBar: 9 };
+const BARS_FIVE_TO_EIGHT = { range: { startBar: 5, endBar: 8 } };
+const DELETED_BARS_FIVE_TO_EIGHT = { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } };
 
 const RANGE_FORMS = 'range takes only a bar position, a range of bars, a range of beats or a section or marker';
 const SINGLE_POINT_FORMS = 'range takes only a bar position or a section or marker';
 const FIGURE = 'a figure or number word';
 const WORDS = 'a time phrase in words';
-const SECTION = 'a section or marker';
-const OFF = { enabled: false };
 const SECOND_CHORUS_REFUSAL = 'Provider value range does not match the user request';
 
 function cannotHonour(phrase: string, label: string, takes?: string): string {
     const refusal = `The request states "${phrase}", ${label}, which this command cannot honour`;
     return takes === undefined ? refusal : `${refusal}; ${takes}`;
+}
+
+/** A figure a delete of bars 5 to 8 leaves unconsumed, which its range cannot take. */
+function deleteCannotHonour(phrase: string, label = FIGURE): string {
+    return cannotHonour(phrase, label, RANGE_FORMS);
 }
 
 function twoForOne(first: string, second: string, argument: string): string {
@@ -127,59 +127,9 @@ function unconsumed(phrase: string, label: string): string {
     return `The request states "${phrase}", ${label}, which no command in it consumes`;
 }
 
-// Issue #7980 rows 18-30: a time phrase in a clause before the command is the request's, never dropped.
+// Issue #7980 rows 26-30: a time phrase in a clause before the command is the request's, never dropped.
 describe('the whole-request time-phrase guard', () => {
     it.each([
-        [
-            18,
-            'In the chorus, reverse the selected clip',
-            'reverseClip',
-            SELECTED_CLIP,
-            cannotHonour('chorus', 'a section or marker'),
-        ],
-        [
-            19,
-            'For bars 5 to 8, reverse the selected clip',
-            'reverseClip',
-            SELECTED_CLIP,
-            cannotHonour('bars 5 to 8', 'a range of bars'),
-        ],
-        [20, 'After bar 8, unfreeze the Pads track', 'unfreezeTrack', PADS, cannotHonour('bar 8', 'a bar position')],
-        [
-            21,
-            'From bar 5 to bar 8, detach pattern instance Hook',
-            'detachPatternInstance',
-            HOOK,
-            cannotHonour('bar 5 to bar 8', 'a range of bars'),
-        ],
-        [
-            22,
-            'At bar 3, make a pattern instance of Hook onto the Keys track at beat 2',
-            'createPatternInstance',
-            { sourceClipId: 'clip-hook', targetTrackId: 'track-keys', startBeat: 2 },
-            cannotHonour('bar 3', 'a bar position', 'startBeat takes only a beat position'),
-        ],
-        [
-            23,
-            'In bars 1 to 8, clear the chord track',
-            'clearChordTrack',
-            {},
-            cannotHonour('bars 1 to 8', 'a range of bars'),
-        ],
-        [
-            24,
-            'Before Big Finish, clear the chord track',
-            'clearChordTrack',
-            {},
-            cannotHonour('Big Finish', 'a section or marker'),
-        ],
-        [
-            25,
-            'For the chorus, turn off chord track',
-            'toggleChordTrack',
-            { enabled: false },
-            cannotHonour('chorus', 'a section or marker'),
-        ],
         [
             26,
             'In the chorus, delete bars 1 to 4',
@@ -222,44 +172,6 @@ describe('the whole-request time-phrase guard', () => {
         expect(result.rejections).toEqual([{ index: 0, name, reason }]);
     });
 
-    it.each([
-        ['Clear the chord track except bars 1 to 8', 'bars 1 to 8', 'a range of bars'],
-        ['clear the chord track in bars 1 to 8', 'bars 1 to 8', 'a range of bars'],
-        ['clear the chord track for the chorus only', 'chorus', 'a section or marker'],
-    ])('refuses clearing the whole chord track for "%s"', (prompt, phrase, label) => {
-        const result = ground([{ name: 'clearChordTrack', arguments: {} }], prompt);
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([{ index: 0, name: 'clearChordTrack', reason: cannotHonour(phrase, label) }]);
-    });
-
-    it.each([
-        ['turn off chord track except bars 1 to 8', 'bars 1 to 8', 'a range of bars'],
-        ['turn off chord track in bars 1 to 8', 'bars 1 to 8', 'a range of bars'],
-        ['turn off chord track for the chorus only', 'chorus', 'a section or marker'],
-    ])('refuses toggling the whole chord track for "%s"', (prompt, phrase, label) => {
-        const result = ground([{ name: 'toggleChordTrack', arguments: { enabled: false } }], prompt);
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([
-            { index: 0, name: 'toggleChordTrack', reason: cannotHonour(phrase, label) },
-        ]);
-    });
-
-    it('refuses a chord-track toggle that states no on or off value', () => {
-        const result = ground([{ name: 'toggleChordTrack', arguments: {} }], 'turn off chord track');
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([{ index: 0, name: 'toggleChordTrack', reason: expect.any(String) }]);
-    });
-
-    it('refuses a chord-track toggle whose value the request contradicts', () => {
-        const result = ground([{ name: 'toggleChordTrack', arguments: { enabled: true } }], 'turn off chord track');
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toHaveLength(1);
-    });
-
     it('refuses an insert whose clause runs on to another object with no verb of its own', () => {
         const result = ground(
             [{ name: 'insertTime', arguments: { range: BAR_NINE, durationBars: 2 } }],
@@ -278,80 +190,79 @@ describe('the whole-request time-phrase guard', () => {
  * time, and the guard fails closed on the figure the command leaves unconsumed, quoting it.
  */
 const UNCONSUMED_FIGURE_ROWS = [
-    ['figure', 'unfreeze the Pads track at 16', 'unfreezeTrack', PADS, cannotHonour('16', FIGURE)],
+    ['figure', 'delete bars 5 to 8 at 16', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('16')],
     [
         'figure',
-        'make a pattern instance of Hook onto the Keys track at beat 2, 3 times',
-        'createPatternInstance',
-        { sourceClipId: 'clip-hook', targetTrackId: 'track-keys', startBeat: 2 },
-        cannotHonour('3', FIGURE, 'startBeat takes only a beat position'),
+        'duplicate bars 5 to 8, 3 times',
+        'duplicateTimeRange',
+        BARS_FIVE_TO_EIGHT,
+        cannotHonour('3', FIGURE, RANGE_FORMS),
     ],
-    ['clock', 'unfreeze the Pads track at 1:30', 'unfreezeTrack', PADS, cannotHonour('1:30', FIGURE)],
-    ['clock', 'unfreeze the Pads track from 1:30 to 2:00', 'unfreezeTrack', PADS, cannotHonour('1:30 to 2:00', FIGURE)],
-    ['clock', 'clear the chord track after 0:45.5', 'clearChordTrack', {}, cannotHonour('0:45.5', FIGURE)],
+    ['clock', 'delete bars 5 to 8 at 1:30', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('1:30')],
     [
         'clock',
-        'delete bars 5 to 8 at 1:30',
+        'delete bars 5 to 8 from 1:30 to 2:00',
         'deleteTime',
-        { range: { startBar: 5, endBar: 8 } },
-        cannotHonour('1:30', FIGURE, RANGE_FORMS),
+        BARS_FIVE_TO_EIGHT,
+        deleteCannotHonour('1:30 to 2:00'),
     ],
-    ['position', 'reverse the selected clip at 1.3.2', 'reverseClip', SELECTED_CLIP, cannotHonour('1.3.2', FIGURE)],
-    ['ratio', 'unfreeze the Pads track in 3/4', 'unfreezeTrack', PADS, cannotHonour('3/4', FIGURE)],
+    ['clock', 'delete bars 5 to 8 after 0:45.5', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('0:45.5')],
+    ['position', 'delete bars 5 to 8 at 1.3.2', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('1.3.2')],
+    ['ratio', 'delete bars 5 to 8 in 3/4', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('3/4')],
     [
         'unit',
-        'detach pattern instance Hook at 90 seconds',
-        'detachPatternInstance',
-        HOOK,
-        cannotHonour('90 seconds', 'a clock time'),
+        'delete bars 5 to 8 at 90 seconds',
+        'deleteTime',
+        BARS_FIVE_TO_EIGHT,
+        deleteCannotHonour('90 seconds', 'a clock time'),
     ],
-    ['ordinal', 'turn off chord track after the 3rd', 'toggleChordTrack', OFF, cannotHonour('3rd', FIGURE)],
+    ['ordinal', 'delete bars 5 to 8 after the 3rd', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('3rd')],
     [
         'ordinal-word',
-        'detach pattern instance Hook from the third',
-        'detachPatternInstance',
-        HOOK,
-        cannotHonour('third', FIGURE),
+        'delete bars 5 to 8 from the third',
+        'deleteTime',
+        BARS_FIVE_TO_EIGHT,
+        deleteCannotHonour('third'),
     ],
-    ['ordinal-word', 'unfreeze the Pads track on the second', 'unfreezeTrack', PADS, cannotHonour('second', FIGURE)],
-    ['number-word', 'clear the chord track after twelve', 'clearChordTrack', {}, cannotHonour('twelve', FIGURE)],
-    ['number-word', 'reverse the selected clip from two', 'reverseClip', SELECTED_CLIP, cannotHonour('two', FIGURE)],
+    [
+        'ordinal-word',
+        'remove the time signature change at bar 9 on the second',
+        'removeTimeSignatureChange',
+        { range: BAR_NINE },
+        cannotHonour('second', FIGURE, SINGLE_POINT_FORMS),
+    ],
+    ['number-word', 'delete bars 5 to 8 after twelve', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('twelve')],
+    ['number-word', 'delete bars 5 to 8 from two', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('two')],
     [
         'fraction-word',
-        'clear the chord track for the last quarter',
-        'clearChordTrack',
-        {},
-        cannotHonour('the last quarter', FIGURE),
+        'delete bars 5 to 8 for the last quarter',
+        'deleteTime',
+        BARS_FIVE_TO_EIGHT,
+        deleteCannotHonour('the last quarter'),
     ],
     [
         'fraction',
-        'unfreeze the Pads track for half a bar',
-        'unfreezeTrack',
-        PADS,
-        cannotHonour('half a bar', 'a time phrase in words'),
+        'delete bars 5 to 8 for half a bar',
+        'deleteTime',
+        BARS_FIVE_TO_EIGHT,
+        deleteCannotHonour('half a bar', WORDS),
     ],
     [
         'fraction',
-        'reverse the selected clip a quarter note later',
-        'reverseClip',
-        SELECTED_CLIP,
-        cannotHonour('quarter note', 'a time phrase in words'),
+        'delete bars 5 to 8 a quarter note later',
+        'deleteTime',
+        BARS_FIVE_TO_EIGHT,
+        deleteCannotHonour('quarter note', WORDS),
     ],
-    ['range', 'unfreeze the Pads track from 12 to 16', 'unfreezeTrack', PADS, cannotHonour('12 to 16', FIGURE)],
-    ['range', 'clear the chord track through 16', 'clearChordTrack', {}, cannotHonour('through 16', FIGURE)],
-    ['range', 'turn off chord track until 20', 'toggleChordTrack', OFF, cannotHonour('until 20', FIGURE)],
-    [
-        'range',
-        'reverse the last 4 of the selected clip',
-        'reverseClip',
-        SELECTED_CLIP,
-        cannotHonour('the last 4', FIGURE),
-    ],
+    ['range', 'delete bars 5 to 8 from 12 to 16', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('12 to 16')],
+    ['range', 'delete bars 5 to 8 through 16', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('through 16')],
+    ['range', 'delete bars 5 to 8 until 20', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('until 20')],
+    ['range', 'delete bars 5 to 8 of the last 4', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('the last 4')],
     [
         'continuation',
         'delete bars 5 to 8 and 12 to 16',
         'deleteTime',
-        { range: { startBar: 5, endBar: 8 } },
+        BARS_FIVE_TO_EIGHT,
         twoForOne('bars 5 to 8', '12 to 16', 'range'),
     ],
     [
@@ -361,21 +272,21 @@ const UNCONSUMED_FIGURE_ROWS = [
         { range: { startBar: 1, endBar: 4 } },
         twoForOne('bars 1 to 4', '9 to 12', 'range'),
     ],
-    ['figure', 'unfreeze the Pads track at ２１', 'unfreezeTrack', PADS, cannotHonour('２１', FIGURE)],
-    ['figure', 'unfreeze the Pads track at ٣', 'unfreezeTrack', PADS, cannotHonour('٣', FIGURE)],
-    ['figure', 'clear the chord track at 𝟏𝟐', 'clearChordTrack', {}, cannotHonour('𝟏𝟐', FIGURE)],
-    ['figure', 'turn off chord track after 5²', 'toggleChordTrack', OFF, cannotHonour('5²', FIGURE)],
-    ['ratio', 'clear the chord track at ⅓', 'clearChordTrack', {}, cannotHonour('⅓', FIGURE)],
+    ['figure', 'delete bars 5 to 8 at ２１', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('２１')],
+    ['figure', 'delete bars 5 to 8 at ٣', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('٣')],
+    ['figure', 'delete bars 5 to 8 at 𝟏𝟐', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('𝟏𝟐')],
+    ['figure', 'delete bars 5 to 8 after 5²', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('5²')],
+    ['ratio', 'delete bars 5 to 8 at ⅓', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('⅓')],
+    ['ordinal', 'delete bars 5 to 8 from the ３rd', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('３rd')],
+    ['unit-figure', 'delete bars 5 to 8 at bar3', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('bar3')],
+    ['unit-figure', 'delete bars 5 to 8 from beat2', 'deleteTime', BARS_FIVE_TO_EIGHT, deleteCannotHonour('beat2')],
     [
-        'ordinal',
-        'detach pattern instance Hook from the ３rd',
-        'detachPatternInstance',
-        HOOK,
-        cannotHonour('３rd', FIGURE),
+        'unit',
+        'delete bars 5 to 8 for 3bars',
+        'deleteTime',
+        BARS_FIVE_TO_EIGHT,
+        deleteCannotHonour('3bars', 'a count of bars'),
     ],
-    ['unit-figure', 'unfreeze the Pads track at bar3', 'unfreezeTrack', PADS, cannotHonour('bar3', FIGURE)],
-    ['unit-figure', 'clear the chord track from beat2', 'clearChordTrack', {}, cannotHonour('beat2', FIGURE)],
-    ['unit', 'unfreeze the Pads track for 3bars', 'unfreezeTrack', PADS, cannotHonour('3bars', 'a count of bars')],
 ] as const;
 
 describe('a figure the guarded command leaves unconsumed', () => {
@@ -395,41 +306,31 @@ describe('a figure the guarded command leaves unconsumed', () => {
 
 /** One row per family of the position-anchor lexicon: a place on the timeline stated in words. */
 const POSITION_ANCHOR_ROWS = [
-    ['playhead', 'turn off chord track at the playhead', 'toggleChordTrack', OFF, 'at the playhead'],
-    ['playhead', 'unfreeze the Pads track at the cursor', 'unfreezeTrack', PADS, 'at the cursor'],
-    ['here-and-now', 'unfreeze the Pads track from here', 'unfreezeTrack', PADS, 'from here'],
-    ['here-and-now', 'clear the chord track from now on', 'clearChordTrack', {}, 'from now on'],
-    ['selection', 'clear the chord track in the selection', 'clearChordTrack', {}, 'in the selection'],
-    [
-        'selection',
-        'reverse the selected clip in the selected range',
-        'reverseClip',
-        SELECTED_CLIP,
-        'in the selected range',
-    ],
-    ['loop', 'turn off chord track on the loop', 'toggleChordTrack', OFF, 'on the loop'],
-    ['loop', 'unfreeze the Pads track within the loop region', 'unfreezeTrack', PADS, 'within the loop region'],
-    ['song-boundary', 'unfreeze the Pads track at the end', 'unfreezeTrack', PADS, 'at the end'],
-    ['song-boundary', 'clear the chord track from the top', 'clearChordTrack', {}, 'from the top'],
-    ['song-boundary', 'detach pattern instance Hook until the end', 'detachPatternInstance', HOOK, 'until the end'],
-    [
-        'song-boundary',
-        'unfreeze the Pads track for the rest of the song',
-        'unfreezeTrack',
-        PADS,
-        'for the rest of the song',
-    ],
-    ['marker', 'clear the chord track after the next marker', 'clearChordTrack', {}, 'after the next marker'],
-    ['marker', 'unfreeze the Pads track at locator 2', 'unfreezeTrack', PADS, 'at locator 2'],
-    ['musical-event', 'unfreeze the Pads track after the fill', 'unfreezeTrack', PADS, 'after the fill'],
+    ['playhead', 'delete bars 5 to 8 at the playhead', 'at the playhead'],
+    ['playhead', 'delete bars 5 to 8 at the cursor', 'at the cursor'],
+    ['here-and-now', 'delete bars 5 to 8 from here', 'from here'],
+    ['here-and-now', 'delete bars 5 to 8 from now on', 'from now on'],
+    ['selection', 'delete bars 5 to 8 in the selection', 'in the selection'],
+    ['selection', 'delete bars 5 to 8 in the selected range', 'in the selected range'],
+    ['loop', 'delete bars 5 to 8 on the loop', 'on the loop'],
+    ['loop', 'delete bars 5 to 8 within the loop region', 'within the loop region'],
+    ['song-boundary', 'delete bars 5 to 8 at the end', 'at the end'],
+    ['song-boundary', 'delete bars 5 to 8 from the top', 'from the top'],
+    ['song-boundary', 'delete bars 5 to 8 until the end', 'until the end'],
+    ['song-boundary', 'delete bars 5 to 8 for the rest of the song', 'for the rest of the song'],
+    ['marker', 'delete bars 5 to 8 after the next marker', 'after the next marker'],
+    ['marker', 'delete bars 5 to 8 at locator 2', 'at locator 2'],
+    ['musical-event', 'delete bars 5 to 8 after the fill', 'after the fill'],
 ] as const;
 
 describe('a position or stretch stated in words', () => {
-    it.each(POSITION_ANCHOR_ROWS)('refuses a %s anchor in "%s", quoting it', (_family, prompt, name, args, phrase) => {
-        const result = ground([{ name, arguments: args }], prompt);
+    it.each(POSITION_ANCHOR_ROWS)('refuses a %s anchor in "%s", quoting it', (_family, prompt, phrase) => {
+        const result = ground([{ name: 'deleteTime', arguments: BARS_FIVE_TO_EIGHT }], prompt);
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([{ index: 0, name, reason: cannotHonour(phrase, WORDS) }]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'deleteTime', reason: cannotHonour(phrase, WORDS, RANGE_FORMS) },
+        ]);
     });
 
     it('has a row for every family of the position-anchor lexicon', () => {
@@ -443,15 +344,33 @@ describe('a position or stretch stated in words', () => {
 
 describe('a section or marker read with the ordinal before it', () => {
     it.each([
-        ['reverse the selected clip in the second chorus', 'reverseClip', SELECTED_CLIP, 'second chorus'],
-        ['reverse the selected clip in the 2nd chorus', 'reverseClip', SELECTED_CLIP, '2nd chorus'],
-        ['clear the chord track before the last Big Finish', 'clearChordTrack', {}, 'last Big Finish'],
-        ['unfreeze the Pads track after the previous Verse 2', 'unfreezeTrack', PADS, 'previous Verse 2'],
-    ])('refuses "%s" quoting the place with its ordinal', (prompt, name, args, phrase) => {
+        ['delete bars 5 to 8 in the second chorus', 'deleteTime', BARS_FIVE_TO_EIGHT, 'bars 5 to 8', 'second chorus'],
+        [
+            'duplicate bars 5 to 8 in the 2nd chorus',
+            'duplicateTimeRange',
+            BARS_FIVE_TO_EIGHT,
+            'bars 5 to 8',
+            '2nd chorus',
+        ],
+        [
+            'delete bars 5 to 8 before the last Big Finish',
+            'deleteTime',
+            BARS_FIVE_TO_EIGHT,
+            'bars 5 to 8',
+            'last Big Finish',
+        ],
+        [
+            'remove the time signature change at bar 9 after the previous Verse 2',
+            'removeTimeSignatureChange',
+            { range: BAR_NINE },
+            'bar 9',
+            'previous Verse 2',
+        ],
+    ])('refuses "%s" quoting the place with its ordinal', (prompt, name, args, stated, place) => {
         const result = ground([{ name, arguments: args }], prompt);
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([{ index: 0, name, reason: cannotHonour(phrase, SECTION) }]);
+        expect(result.rejections).toEqual([{ index: 0, name, reason: twoForOne(stated, place, 'range') }]);
     });
 
     it('leaves a second chorus the project does not hold to the range law, never grounding the one Chorus', () => {
@@ -467,21 +386,7 @@ describe('a section or marker read with the ordinal before it', () => {
 
 describe('time phrases a command consumes, and object names holding a time word', () => {
     it.each([
-        ['reverse the selected clip', 'reverseClip', SELECTED_CLIP, { type: 'reverseClip', payload: SELECTED_CLIP }],
-        ['unfreeze the Pads track', 'unfreezeTrack', PADS, { type: 'unfreezeTrack', payload: PADS }],
-        ['clear the chord track', 'clearChordTrack', {}, { type: 'clearChordTrack' }],
-        [
-            'turn off chord track',
-            'toggleChordTrack',
-            { enabled: false },
-            { type: 'toggleChordTrack', payload: { enabled: false } },
-        ],
-        [
-            'delete bars 5 to 8',
-            'deleteTime',
-            { range: { startBar: 5, endBar: 8 } },
-            { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
-        ],
+        ['delete bars 5 to 8', 'deleteTime', BARS_FIVE_TO_EIGHT, DELETED_BARS_FIVE_TO_EIGHT],
         [
             'delete time in the last 4 bars before Big Finish',
             'deleteTime',
@@ -507,49 +412,40 @@ describe('time phrases a command consumes, and object names holding a time word'
             { type: 'removeTimeSignatureChange', payload: { beat: 32 } },
         ],
         [
-            'make a pattern instance of Hook onto the Keys track at beat 16',
-            'createPatternInstance',
-            { sourceClipId: 'clip-hook', targetTrackId: 'track-keys', startBeat: 16 },
-            {
-                type: 'createPatternInstance',
-                payload: { sourceClipId: 'clip-hook', targetTrackId: 'track-keys', startBeat: 16 },
-            },
-        ],
-        [
-            'detach pattern instance Hook',
-            'detachPatternInstance',
-            HOOK,
-            { type: 'detachPatternInstance', payload: HOOK },
-        ],
-        [
-            'reverse the Drum Beat clip',
-            'reverseClip',
-            { clipId: 'clip-drum-beat' },
-            { type: 'reverseClip', payload: { clipId: 'clip-drum-beat' } },
-        ],
-        [
-            'unfreeze the Beats track',
-            'unfreezeTrack',
-            { trackId: 'track-beats' },
-            { type: 'unfreezeTrack', payload: { trackId: 'track-beats' } },
-        ],
-        [
             'add a time signature change to 3/4 at bar 5',
             'addTimeSignatureChange',
             { range: { startBar: 5, endBar: 5 }, numerator: 3, denominator: 4 },
             { type: 'addTimeSignatureChange', payload: { beat: 16, numerator: 3, denominator: 4 } },
         ],
         [
-            'unfreeze the Take 2 track',
-            'unfreezeTrack',
-            { trackId: 'track-take-2' },
-            { type: 'unfreezeTrack', payload: { trackId: 'track-take-2' } },
+            'The Drum Beat clip is too busy, delete bars 5 to 8',
+            'deleteTime',
+            BARS_FIVE_TO_EIGHT,
+            DELETED_BARS_FIVE_TO_EIGHT,
         ],
         [
-            'reverse the Bounce 3 clip',
-            'reverseClip',
-            { clipId: 'clip-bounce-3' },
-            { type: 'reverseClip', payload: { clipId: 'clip-bounce-3' } },
+            'The Beats track is too loud, delete bars 5 to 8',
+            'deleteTime',
+            BARS_FIVE_TO_EIGHT,
+            DELETED_BARS_FIVE_TO_EIGHT,
+        ],
+        [
+            'The Take 2 track is too loud, delete bars 5 to 8',
+            'deleteTime',
+            BARS_FIVE_TO_EIGHT,
+            DELETED_BARS_FIVE_TO_EIGHT,
+        ],
+        [
+            'The Bounce 3 clip is too loud, delete bars 5 to 8',
+            'deleteTime',
+            BARS_FIVE_TO_EIGHT,
+            DELETED_BARS_FIVE_TO_EIGHT,
+        ],
+        [
+            'The Over The Top clip is too loud, delete bars 5 to 8',
+            'deleteTime',
+            BARS_FIVE_TO_EIGHT,
+            DELETED_BARS_FIVE_TO_EIGHT,
         ],
         [
             'Delete time in the chorus',
@@ -566,45 +462,23 @@ describe('time phrases a command consumes, and object names holding a time word'
         [
             'The Reverb 2 device is too loud, delete bars 5 to 8',
             'deleteTime',
-            { range: { startBar: 5, endBar: 8 } },
-            { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
-        ],
-        [
-            'unfreeze the Pads track, the Reverb 2 device is too loud',
-            'unfreezeTrack',
-            PADS,
-            { type: 'unfreezeTrack', payload: PADS },
+            BARS_FIVE_TO_EIGHT,
+            DELETED_BARS_FIVE_TO_EIGHT,
         ],
         [
             'The Big Finish Verb device is too loud, delete bars 5 to 8',
             'deleteTime',
-            { range: { startBar: 5, endBar: 8 } },
-            { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
+            BARS_FIVE_TO_EIGHT,
+            DELETED_BARS_FIVE_TO_EIGHT,
         ],
         [
             'The Cutoff 4 lane is too busy, delete bars 5 to 8',
             'deleteTime',
-            { range: { startBar: 5, endBar: 8 } },
-            { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
+            BARS_FIVE_TO_EIGHT,
+            DELETED_BARS_FIVE_TO_EIGHT,
         ],
-        [
-            'Import the MP3 file, then delete bars 5 to 8',
-            'deleteTime',
-            { range: { startBar: 5, endBar: 8 } },
-            { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
-        ],
-        [
-            'reverse the selected clip, it has a 4x4 feel',
-            'reverseClip',
-            SELECTED_CLIP,
-            { type: 'reverseClip', payload: SELECTED_CLIP },
-        ],
-        [
-            'reverse the Over The Top clip',
-            'reverseClip',
-            { clipId: 'clip-over-top' },
-            { type: 'reverseClip', payload: { clipId: 'clip-over-top' } },
-        ],
+        ['Import the MP3 file, then delete bars 5 to 8', 'deleteTime', BARS_FIVE_TO_EIGHT, DELETED_BARS_FIVE_TO_EIGHT],
+        ['delete bars 5 to 8, it has a 4x4 feel', 'deleteTime', BARS_FIVE_TO_EIGHT, DELETED_BARS_FIVE_TO_EIGHT],
         [
             'delete time in Verse 2',
             'deleteTime',
@@ -621,16 +495,16 @@ describe('time phrases a command consumes, and object names holding a time word'
     it('leaves the range another command in the request consumes with that command', () => {
         const result = ground(
             [
-                { name: 'reverseClip', arguments: SELECTED_CLIP },
-                { name: 'deleteTime', arguments: { range: { startBar: 5, endBar: 8 } } },
+                { name: 'deleteTime', arguments: BARS_FIVE_TO_EIGHT },
+                { name: 'insertTime', arguments: { range: BAR_NINE, durationBars: 2 } },
             ],
-            'reverse the selected clip and delete bars 5 to 8'
+            'delete bars 5 to 8 and insert 2 bars at bar 9'
         );
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([
-            { type: 'reverseClip', payload: SELECTED_CLIP },
-            { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
+            DELETED_BARS_FIVE_TO_EIGHT,
+            { type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } },
         ]);
     });
 });

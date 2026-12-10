@@ -393,7 +393,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     renameScratchPadSection: noHandlerMintedIds,
     reorderScratchPadSection: noHandlerMintedIds,
     setScratchPadSectionColor: noHandlerMintedIds,
-    createPatternInstance: (argumentsValue) => readStringId(argumentsValue, 'targetClipId', 'targetClipId'),
+    createPatternInstance: noHandlerMintedIds,
     detachPatternInstance: noHandlerMintedIds,
     restorePatternInstanceLink: noHandlerMintedIds,
     startMacroRecording: noHandlerMintedIds,

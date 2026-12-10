@@ -26,7 +26,6 @@ const actionTypesWithHandlerMintedIds = [
     'quantizeTransients',
     'arpeggiate',
     'duplicateClipAt',
-    'createPatternInstance',
     'splitClip',
     'captureScratchPad',
 ];
@@ -60,9 +59,6 @@ describe('readHandlerMintedApplicationIds', () => {
             { argument: 'addedNotes[0].id', value: 'note-a' },
         ]);
         expect(readHandlerMintedApplicationIds('duplicateClipAt', richArguments)).toEqual([
-            { argument: 'targetClipId', value: 'clip-target' },
-        ]);
-        expect(readHandlerMintedApplicationIds('createPatternInstance', richArguments)).toEqual([
             { argument: 'targetClipId', value: 'clip-target' },
         ]);
         expect(readHandlerMintedApplicationIds('splitClip', richArguments)).toEqual([

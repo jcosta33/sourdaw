@@ -11,7 +11,6 @@ export type ExecutableAppActionTargetCapability =
     | 'removable-track'
     | 'hideable-track'
     | 'disableable-track'
-    | 'frozen-track'
     | 'routable-source'
     | 'bus'
     | 'output'

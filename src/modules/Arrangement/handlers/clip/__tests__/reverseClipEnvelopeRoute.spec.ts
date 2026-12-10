@@ -11,12 +11,8 @@ import { cacheAudioBuffer, getCachedAudioBuffer } from '#/modules/AudioEngine/us
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
-    commandBatchPreflightPort,
-    commandProjectRevisionPort,
-    configureCommandBatchIdempotency,
     compileVersionedCommandBatchEnvelope,
-    executeVersionedCommandBatchEnvelope,
-    issueCommandApprovalBinding,
+    executeAppActionBatch,
     migrateLegacyAppActionToVersionedCommandEnvelope,
     resetActionReplayAuthority,
     serializeVersionedCommandEnvelope,
@@ -42,6 +38,8 @@ const noActionHistoryMetadataPort = {
     clear: () => undefined,
 };
 
+const NOT_DETERMINISTIC = 'Command operation is not deterministic at the serialized boundary';
+
 const SAMPLE_RATE = 48_000;
 const FRAMES = 96_000;
 
@@ -61,63 +59,43 @@ function readClip(clipId: string) {
     return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
 }
 
-function existsInProject(id: string): boolean {
-    return (
-        trackStore.value?.tracks.some((track) => track.id === id || track.clips.some((clip) => clip.id === id)) ?? false
-    );
+function reverseAction(clipId: string, reversedBufferId?: string): AppAction {
+    return {
+        type: 'reverseClip',
+        payload: reversedBufferId === undefined ? { clipId } : { clipId, reversedBufferId },
+    };
 }
 
-/** Only buffers the cache holds are available, as in production preflight. */
-function cachedBufferIds(): string[] {
-    return ['loaded', 'foreign', 'unloaded'].filter((bufferId) => getCachedAudioBuffer({ bufferId }) !== null);
+/** The action batch route runs the handler's own validation before anything is written. */
+function reverseThroughBatch(clipId: string, reversedBufferId?: string) {
+    return executeAppActionBatch([reverseAction(clipId, reversedBufferId)]);
 }
 
-async function reverseThroughEnvelope(clipId: string, key: string, reversedBufferId?: string) {
+/** Reverse clip has no executable descriptor (#7980), so an agent's versioned command batch naming it cannot compile. */
+function compileThroughEnvelope(clipId: string) {
     const baseRevision = captureProjectRevision();
-    commandProjectRevisionPort.setProvider(() => baseRevision);
-    commandBatchPreflightPort.setProvider(({ targetIds }) => ({
-        audioGraphValid: true,
-        availableAssetHashes: [],
-        availableAudioBufferIds: cachedBufferIds(),
-        lockedRanges: [],
-        projectId: `project-${key}`,
-        projectInvariantsValid: true,
-        targetFingerprints: Object.fromEntries(
-            targetIds.filter(existsInProject).map((targetId) => [targetId, `present:${targetId}`])
-        ),
-    }));
-    const payload: { clipId: string; reversedBufferId?: string } = { clipId };
-    if (reversedBufferId !== undefined) {
-        payload.reversedBufferId = reversedBufferId;
-    }
-    const command = migrateLegacyAppActionToVersionedCommandEnvelope({
-        action: { type: 'reverseClip', payload },
-        normalizedProjectRevision: baseRevision,
-    });
-    const batch = compileVersionedCommandBatchEnvelope({
+    return compileVersionedCommandBatchEnvelope({
         baseRevision,
-        batchId: `batch-${key}`,
-        commands: [serializeVersionedCommandEnvelope(command)],
+        batchId: 'batch-envelope',
+        commands: [
+            serializeVersionedCommandEnvelope(
+                migrateLegacyAppActionToVersionedCommandEnvelope({
+                    action: reverseAction(clipId),
+                    normalizedProjectRevision: baseRevision,
+                })
+            ),
+        ],
         intent: 'Reverse a clip',
         mode: 'commit',
-        projectId: `project-${key}`,
-        runId: `run-${key}`,
-    });
-    return executeVersionedCommandBatchEnvelope({
-        approvalBinding: issueCommandApprovalBinding({
-            authority: batch.authority,
-            serialized: batch.serialized,
-            validate: () => ({ status: 'valid' }),
-        }),
-        authority: batch.authority,
-        serialized: batch.serialized,
+        projectId: 'project-envelope',
+        runId: 'run-envelope',
     });
 }
 
-type EnvelopeResult = Awaited<ReturnType<typeof reverseThroughEnvelope>>;
+type BatchResult = Awaited<ReturnType<typeof reverseThroughBatch>>;
 
-/** The status, and the refusal reason when the route gave one, without the receipt around them. */
-function outcomeOf(result: EnvelopeResult): { status: string; reason?: string } {
+/** The status, and the refusal reason when the route gave one, without the executed actions around them. */
+function outcomeOf(result: BatchResult): { status: string; reason?: string } {
     return 'reason' in result ? { status: result.status, reason: result.reason } : { status: result.status };
 }
 
@@ -167,7 +145,7 @@ function seedProject(): void {
     flushAutomergeStorageWrites();
 }
 
-describe('reverseClip through the versioned envelope route', () => {
+describe('reverseClip through the action batch route', () => {
     beforeEach(() => {
         Container.clear();
         vi.stubGlobal('navigator', {
@@ -184,9 +162,8 @@ describe('reverseClip through the versioned envelope route', () => {
                 }
             }
         );
-        configureCommandBatchIdempotency({ canExecute: () => true });
         configureAutomergeStoragePort(null);
-        resetCrdtProjectAuthority('reverse clip envelope route');
+        resetCrdtProjectAuthority('reverse clip batch route');
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
@@ -203,7 +180,6 @@ describe('reverseClip through the versioned envelope route', () => {
     });
 
     afterEach(() => {
-        localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         clearUndoHistory();
         resetActionReplayAuthority();
@@ -215,8 +191,15 @@ describe('reverseClip through the versioned envelope route', () => {
         Container.clear();
     });
 
+    it('is refused by the versioned envelope route, writing nothing', () => {
+        const before = JSON.stringify(trackStore.value);
+
+        expect(() => compileThroughEnvelope('verse')).toThrow(NOT_DETERMINISTIC);
+        expect(JSON.stringify(trackStore.value)).toBe(before);
+    });
+
     it('reverses an audio clip onto a buffer minted for the command', async () => {
-        const result = await reverseThroughEnvelope('verse', 'ok');
+        const result = await reverseThroughBatch('verse');
 
         expect(outcomeOf(result)).toEqual({ status: 'committed' });
         expect(readClip('verse')).toMatchObject({ name: 'Verse (reversed)' });
@@ -224,29 +207,18 @@ describe('reverseClip through the versioned envelope route', () => {
     });
 
     it.each([
-        ['a clip that does not exist', 'ghost', 'rejected', 'Command batch target does not exist: ghost'],
-        ['a locked clip', 'locked', 'conflicted', 'Clip "locked" is locked'],
-        ['a clip on a frozen track', 'frozen-clip', 'conflicted', 'Track "frozen-audio" is frozen'],
-        // Describe has no exact inverse for these, so the route refuses them before validation runs.
-        [
-            'a MIDI clip, which has no compensable inverse',
-            'notes',
-            'rejected',
-            'Action is not compensable inside an atomic batch: reverseClip',
-        ],
-        [
-            'a looping clip, which has no compensable inverse',
-            'looped',
-            'rejected',
-            'Action is not compensable inside an atomic batch: reverseClip',
-        ],
-        ['a clip whose audio is not loaded', 'unloaded', 'conflicted', 'The audio of clip "unloaded" is not loaded'],
-    ])('refuses to reverse %s and writes nothing', async (_name, clipId, status, reason) => {
+        ['a clip that does not exist', 'ghost', 'Clip "ghost" does not exist'],
+        ['a locked clip', 'locked', 'Clip "locked" is locked'],
+        ['a clip on a frozen track', 'frozen-clip', 'Track "frozen-audio" is frozen'],
+        ['a MIDI clip', 'notes', 'Clip "notes" is not an audio clip with audio to reverse'],
+        ['a looping clip', 'looped', 'Clip "looped" cannot be mirrored while it loops'],
+        ['a clip whose audio is not loaded', 'unloaded', 'The audio of clip "unloaded" is not loaded'],
+    ])('refuses to reverse %s and writes nothing', async (_name, clipId, reason) => {
         const before = JSON.stringify(trackStore.value);
 
-        const result = await reverseThroughEnvelope(clipId, `refuse-${clipId}`);
+        const result = await reverseThroughBatch(clipId);
 
-        expect(outcomeOf(result)).toEqual({ status, reason: expect.stringContaining(reason) });
+        expect(outcomeOf(result)).toEqual({ status: 'conflicted', reason: expect.stringContaining(reason) });
         expect(JSON.stringify(trackStore.value)).toBe(before);
     });
 
@@ -259,7 +231,7 @@ describe('reverseClip through the versioned envelope route', () => {
             const cachedBefore = getCachedAudioBuffer({ bufferId });
             const clipBefore = JSON.stringify(readClip(clipId));
 
-            const result = await reverseThroughEnvelope(clipId, `supplied-${bufferId}`, bufferId);
+            const result = await reverseThroughBatch(clipId, bufferId);
 
             expect(outcomeOf(result)).toEqual({
                 status: 'conflicted',
@@ -271,19 +243,22 @@ describe('reverseClip through the versioned envelope route', () => {
     );
 
     it('replaces an empty supplied reversed buffer id with a minted one, never caching audio under ""', async () => {
-        const result = await reverseThroughEnvelope('verse', 'supplied-empty', '');
+        const result = await reverseThroughBatch('verse', '');
 
         expect(outcomeOf(result)).toEqual({ status: 'committed' });
         expect(readClip('verse')?.audioBufferId).toMatch(/^reversed-command-/);
         expect(getCachedAudioBuffer({ bufferId: '' })).toBeNull();
     });
 
-    it('refuses a whitespace-only supplied reversed buffer id at compile, leaving the cache and clip unchanged', async () => {
+    it('refuses a whitespace-only supplied reversed buffer id, leaving the cache and clip unchanged', async () => {
         const clipBefore = JSON.stringify(readClip('verse'));
 
-        await expect(reverseThroughEnvelope('verse', 'supplied-blank', '   ')).rejects.toThrow(
-            'Command object references are invalid'
-        );
+        const result = await reverseThroughBatch('verse', '   ');
+
+        expect(outcomeOf(result)).toEqual({
+            status: 'conflicted',
+            reason: expect.stringContaining('The reversed buffer ID must not be blank'),
+        });
         expect(getCachedAudioBuffer({ bufferId: '   ' })).toBeNull();
         expect(JSON.stringify(readClip('verse'))).toBe(clipBefore);
     });
@@ -292,7 +267,7 @@ describe('reverseClip through the versioned envelope route', () => {
         expect(getCachedAudioBuffer({ bufferId: 'dangling' })).toBeNull();
         const clipBefore = JSON.stringify(readClip('verse'));
 
-        const result = await reverseThroughEnvelope('verse', 'supplied-dangling', 'dangling');
+        const result = await reverseThroughBatch('verse', 'dangling');
 
         expect(outcomeOf(result)).toEqual({
             status: 'conflicted',
@@ -325,7 +300,7 @@ describe('reverseClip through the versioned envelope route', () => {
         expect(getCachedAudioBuffer({ bufferId: 'history-only' })).toBeNull();
         const clipBefore = JSON.stringify(readClip('verse'));
 
-        const result = await reverseThroughEnvelope('verse', 'supplied-history', 'history-only');
+        const result = await reverseThroughBatch('verse', 'history-only');
 
         expect(outcomeOf(result)).toEqual({
             status: 'conflicted',

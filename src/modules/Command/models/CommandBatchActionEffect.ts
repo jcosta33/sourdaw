@@ -418,7 +418,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     renameScratchPadSection: NONE,
     reorderScratchPadSection: NONE,
     setScratchPadSectionColor: NONE,
-    createPatternInstance: { create: true },
+    createPatternInstance: NONE,
     detachPatternInstance: NONE,
     restorePatternInstanceLink: NONE,
     startMacroRecording: NONE,

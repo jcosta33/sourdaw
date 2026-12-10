@@ -10,7 +10,6 @@ export type AgentReferenceCapability =
     | 'removable-track'
     | 'hideable-track'
     | 'disableable-track'
-    | 'frozen-track'
     | 'routable-source'
     | 'bus'
     | 'output'
@@ -32,27 +31,24 @@ const duplicableTrackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus
 const routableTrackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus']);
 const vcaMemberTrackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'folder']);
 
-type ContextTrack = ProjectContext['tracks'][number];
-
-function isNotVca(track: ContextTrack): boolean {
-    return track.kind !== 'vca';
+function isNotVca(kind: string): boolean {
+    return kind !== 'vca';
 }
 
-/** Which tracks satisfy each track capability. */
-const trackRules: ReadonlyMap<string, (track: ContextTrack) => boolean> = new Map([
+/** Which track kinds satisfy each track capability. */
+const trackKindRules: ReadonlyMap<string, (kind: string) => boolean> = new Map([
     ['track', () => true],
-    ['removable-track', (track: ContextTrack) => track.kind !== 'master'],
-    ['hideable-track', (track: ContextTrack) => track.kind !== 'master'],
-    ['disableable-track', (track: ContextTrack) => track.kind !== 'master'],
-    ['frozen-track', (track: ContextTrack) => track.frozen === true],
-    ['folder-track', (track: ContextTrack) => track.kind === 'folder'],
+    ['removable-track', (kind: string) => kind !== 'master'],
+    ['hideable-track', (kind: string) => kind !== 'master'],
+    ['disableable-track', (kind: string) => kind !== 'master'],
+    ['folder-track', (kind: string) => kind === 'folder'],
     ['armable-track', isNotVca],
     ['device-host-track', isNotVca],
-    ['duplicable-track', (track: ContextTrack) => duplicableTrackKinds.has(track.kind)],
-    ['routable-source', (track: ContextTrack) => routableTrackKinds.has(track.kind)],
-    ['bus', (track: ContextTrack) => track.kind === 'bus'],
-    ['output', (track: ContextTrack) => track.kind === 'bus' || track.kind === 'master'],
-    ['vca-member-track', (track: ContextTrack) => vcaMemberTrackKinds.has(track.kind)],
+    ['duplicable-track', (kind: string) => duplicableTrackKinds.has(kind)],
+    ['routable-source', (kind: string) => routableTrackKinds.has(kind)],
+    ['bus', (kind: string) => kind === 'bus'],
+    ['output', (kind: string) => kind === 'bus' || kind === 'master'],
+    ['vca-member-track', (kind: string) => vcaMemberTrackKinds.has(kind)],
 ]);
 
 /** Applies the canonical target-capability contract to one immutable-context ID. */
@@ -62,10 +58,10 @@ export function isAgentReferenceCapabilityCandidate(input: {
     dependencyId?: string;
     id: string;
 }): boolean {
-    const trackRule = trackRules.get(input.capability);
+    const trackKindRule = trackKindRules.get(input.capability);
     const track = input.context.tracks.find((candidate) => candidate.id === input.id);
-    if (track && trackRule) {
-        return trackRule(track);
+    if (track && trackKindRule) {
+        return trackKindRule(track.kind);
     }
     if (input.capability === 'device') {
         return input.context.tracks.some(
