@@ -1160,8 +1160,10 @@ fn lift_channels(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<i16> {
 }
 
 /// Reset All Controllers on one channel ends the player's claim on that
-/// channel's pedals and no other's: a stop still lifts a stored press on a
-/// channel the reset did not name, and spares none it did.
+/// channel's pedals and no other's: a stop spares a stored press on a channel
+/// the reset did not name, and lifts one stored after the reset on the
+/// channel it did. A stored press ahead of the reset is answered by the reset
+/// itself, which lifted the pedal.
 #[test]
 fn a_reset_all_controllers_ends_the_players_claim_on_its_own_channel_only() {
     const BLOCK: usize = 64;
@@ -1185,10 +1187,11 @@ fn a_reset_all_controllers_ends_the_players_claim_on_its_own_channel_only() {
     let mut own = Harness::new(32);
     let reset = track_with_message_recorder(&mut own, 1, 7);
     own.playing();
-    own.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
-    own.render(BLOCK);
     own.send(live_control_on(0, 64, 127));
+    own.render(BLOCK);
     own.send(live_control_on(0, 121, 0));
+    own.render(BLOCK);
+    own.send(schedule(7, vec![timed_message(140, 0, control(64, 127))]));
     own.render(BLOCK);
     own.send(GraphCommand::SetTransport(TransportState::default()));
     own.render(BLOCK);
