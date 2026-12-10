@@ -25,6 +25,7 @@ import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeL
 import { notifyDeferredChainChange } from './notifyDeferredChainChange';
 import { projectDeviceForNativeBody } from './projectDeviceForNativeBody';
 import { readNativeChain } from './readNativeChain';
+import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { recordNativeChains } from './recordNativeChains';
 import { requestNativeLiveAutomationWriterRearm } from './requestNativeLiveAutomationWriterRearm';
 import { requestNativeLiveMidiWriterRearm } from './requestNativeLiveMidiWriterRearm';
@@ -32,6 +33,7 @@ import { requestNativeLiveMidiWriterRearm } from './requestNativeLiveMidiWriterR
 export type NativeLiveGraphSessionSpliceInput = Readonly<{
     /** The external plugin instance the engine has taken. */
     instanceId: string;
+    ownership?: { isCurrent: () => boolean; trackId: string; deviceId: string; pluginId: string };
 }>;
 
 export type NativeLiveGraphSessionSpliceResult =
@@ -62,6 +64,9 @@ export function nativeLiveGraphSessionSplice(
     input: NativeLiveGraphSessionSpliceInput
 ): Promise<NativeLiveGraphSessionSpliceResult> {
     return queueOnNativeLiveGraphSession(async (): Promise<NativeLiveGraphSessionSpliceResult> => {
+        if (input.ownership && !input.ownership.isCurrent()) {
+            return { outcome: 'skipped', reason: 'session superseded' };
+        }
         const backend = nativeLiveGraphSession.backend;
         if (!backend) {
             return { outcome: 'skipped', reason: 'no session' };
@@ -72,6 +77,15 @@ export function nativeLiveGraphSessionSplice(
         const placed = findDeviceHolding(input.instanceId);
         if (!placed) {
             return { outcome: 'skipped', reason: 'no device holds this instance' };
+        }
+        if (
+            input.ownership &&
+            (placed.track.id !== input.ownership.trackId ||
+                placed.device.id !== input.ownership.deviceId ||
+                placed.device.externalPluginId !== input.ownership.pluginId ||
+                !readAttachedEngineInstanceIds().has(input.instanceId))
+        ) {
+            return { outcome: 'skipped', reason: 'attachment or placement changed' };
         }
         const nativeChain = readNativeChain(placed.track.id);
         if (!nativeChain) {

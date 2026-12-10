@@ -499,6 +499,26 @@ describe('startPlayback', () => {
         );
     });
 
+    it('forwards the collected hosted-effect activation to the native Play without waiting for it', async () => {
+        const activation = Promise.withResolvers<{ status: 'active' }>();
+        const receipts = [{ instanceId: 'saved-instance', activation: activation.promise }];
+        vi.mocked(ensureTrackStrips).mockReturnValueOnce({
+            status: 'ready',
+            externalPluginActivations: [],
+            hostedEffectActivations: receipts,
+        });
+        vi.mocked(nativeLiveGraphSessionOffered).mockReturnValue(true);
+        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState, isPlaying: false });
+
+        await startPlayback();
+
+        expect(ensureTrackStrips).toHaveBeenCalledWith({ collectHostedEffectActivations: true });
+        expect(startNativeLiveGraphSession).toHaveBeenCalledWith(
+            expect.objectContaining({ hostedEffectActivations: receipts })
+        );
+        activation.resolve({ status: 'active' });
+    });
+
     it('gives the native session the arrangement maps the engine has to follow', async () => {
         vi.mocked(nativeLiveGraphSessionOffered).mockReturnValue(true);
         vi.mocked(getTransportState).mockReturnValue({
