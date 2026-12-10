@@ -187,6 +187,14 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
         expect(sentBy(destroyWebMidi)).toEqual([lift(64)]);
     });
 
+    it('lifts the pedal and recentres the wheel on teardown through the listener destroyWebMidi registers, with none registered by the spec', () => {
+        disposeLiveHoldRelease();
+        pedal(64, 127);
+        bend(12000);
+
+        expect(sentBy(destroyWebMidi)).toEqual([lift(64), recentre()]);
+    });
+
     it('lifts each pedal and channel it holds, once, and not the one the player already lifted', () => {
         pedal(64, 127, 0);
         pedal(66, 127, 0);

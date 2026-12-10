@@ -1759,6 +1759,12 @@ describe('the hosted chase entry table (#7685)', () => {
             ],
         },
         {
+            name: 'a data entry after the target',
+            stored: [...SELECT_BEND_RANGE, [1, 6, 12]],
+            entryChase: SELECTED,
+            wrapDelivered: [...SELECTED, [6, 12]],
+        },
+        {
             name: 'a data increment before the target',
             stored: [...SELECT_BEND_RANGE, [-1, 96, 0]],
             entryChase: [...SELECTED, [96, 0]],

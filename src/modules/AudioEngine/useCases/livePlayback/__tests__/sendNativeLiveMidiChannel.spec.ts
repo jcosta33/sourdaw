@@ -106,4 +106,34 @@ describe('sendNativeLiveMidiChannel', () => {
         await expect(sent).resolves.toBe(true);
         expect(order).toEqual(['queued work finished', 'apply']);
     });
+
+    it.each([
+        ['installed by work queued ahead of it, with none armed when it was sent', false],
+        ['that replaced the armed one in work queued ahead of it', true],
+    ])('sends to the backend %s', async (_name, armedWhenSent) => {
+        const outgoing = armedSession();
+        if (!armedWhenSent) {
+            nativeLiveGraphSession.backend = null;
+        }
+        const incoming = vi.fn<AudioGraphBackend['apply']>(async () => APPLIED);
+        let releaseQueued = (): void => {};
+        const held = new Promise<void>((resolve) => {
+            releaseQueued = () => resolve();
+        });
+        nativeLiveGraphSession.pending = held.then(() => {
+            nativeLiveGraphSession.backend = { backendId: 'incoming-backend', apply: incoming, dispose: () => {} };
+        });
+
+        const sent = sendNativeLiveMidiChannel({
+            trackId: 'track-1',
+            deviceId: 'device-a',
+            channel: 0,
+            message: { kind: 'control-change', controller: 1, value: 20 },
+        });
+        releaseQueued();
+
+        await expect(sent).resolves.toBe(true);
+        expect(incoming).toHaveBeenCalledTimes(1);
+        expect(outgoing).not.toHaveBeenCalled();
+    });
 });

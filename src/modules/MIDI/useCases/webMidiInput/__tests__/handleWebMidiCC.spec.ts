@@ -1209,7 +1209,7 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
             expect(sentMessages()).toEqual([]);
         });
 
-        it('still sends an unmapped controller, the same number on another channel and an RPN select', () => {
+        it('still sends an unmapped controller, a mapped number on a channel the mapping does not name, and an RPN select whose number a mapping names', () => {
             const fn = mappedHandler(mapping(0, 74), mapping(0, 101));
 
             fn(0, 1, 30);
@@ -1220,6 +1220,27 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
                 [0, { kind: 'control-change', controller: 1, value: 30 }],
                 [1, { kind: 'control-change', controller: 74, value: 50 }],
                 [0, { kind: 'control-change', controller: 101, value: 0 }],
+            ]);
+        });
+
+        // The decoder consumes a Data Entry only while a parameter is selected: after the Null
+        // RPN controller 6 is an ordinary controller again, and the mapping naming it owns it.
+        it('sends a Data Entry whose number a mapping names while a parameter is selected, and withholds it after the Null RPN', () => {
+            const fn = mappedHandler(mapping(3, 6));
+
+            fn(3, 101, 0);
+            fn(3, 100, 0);
+            fn(3, 6, 12);
+            fn(3, 101, 127);
+            fn(3, 100, 127);
+            fn(3, 6, 20);
+
+            expect(sentMessages()).toEqual([
+                [3, { kind: 'control-change', controller: 101, value: 0 }],
+                [3, { kind: 'control-change', controller: 100, value: 0 }],
+                [3, { kind: 'control-change', controller: 6, value: 12 }],
+                [3, { kind: 'control-change', controller: 101, value: 127 }],
+                [3, { kind: 'control-change', controller: 100, value: 127 }],
             ]);
         });
 

@@ -5065,9 +5065,16 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
         const afterLocate = wireBatches();
         expect(refusals).toBe(0);
         expect(afterLocate[0]).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: 12.5 }]);
+        // The note past the locate, once, and not the one the playhead passed.
         expect(
-            afterLocate.flat().some((command) => command.kind === 'schedule-midi' && command.trackId === 'midi-2')
-        ).toBe(true);
+            afterLocate
+                .flat()
+                .flatMap((command) =>
+                    command.kind === 'schedule-midi' && command.trackId === 'midi-2'
+                        ? command.notes.map((note) => note.time)
+                        : []
+                )
+        ).toEqual([13]);
     });
 
     it('chases nothing when a loop region edit re-arms the pass, because the playhead already holds the state', async () => {
