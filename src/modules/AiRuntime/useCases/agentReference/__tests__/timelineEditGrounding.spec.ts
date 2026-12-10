@@ -71,6 +71,86 @@ function groundCalls(calls: { name: string; arguments: Record<string, unknown> }
     return bridgeGroundedLlmToolCalls({ calls, prompt, context, markerSignatures: [], sectionSignatures: [] });
 }
 
+function groundIn(project: ProjectContext, name: string, args: Record<string, unknown>, prompt: string) {
+    return bridgeGroundedLlmToolCalls({
+        calls: [{ name, arguments: args }],
+        prompt,
+        context: project,
+        markerSignatures: [],
+        sectionSignatures: [],
+    });
+}
+
+/** The same song with a device whose name holds a figure, for a trailing clause that names it. */
+const reverbContext: ProjectContext = {
+    ...context,
+    tracks: [
+        {
+            ...track('track-lead', 'Lead', 'midi', [song]),
+            deviceCount: 1,
+            devices: [{ id: 'device-reverb', name: 'Reverb 2', type: 'builtin-reverb', bypassed: false }],
+        },
+        track('master', 'Master', 'master', []),
+    ],
+};
+
+/** Two sections share the name Chorus, so only an ordinal tells them apart. */
+const twoChorusContext: ProjectContext = {
+    ...context,
+    tracks: [track('track-lead', 'Lead', 'midi', [{ ...song, endBeat: 128 }]), track('master', 'Master', 'master', [])],
+    sections: [
+        { id: 'section-chorus-1', name: 'Chorus', startBeat: 0, endBeat: 32 },
+        { id: 'section-verse', name: 'Verse', startBeat: 32, endBeat: 64 },
+        { id: 'section-chorus-2', name: 'Chorus', startBeat: 64, endBeat: 96 },
+    ],
+};
+
+/** Each range command's request, the call stating its range, and the action it grounds to. */
+const RANGE_COMMAND_REQUESTS = [
+    [
+        'deleteTime',
+        'delete bars 5 to 8',
+        { range: { startBar: 5, endBar: 8 } },
+        { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
+    ],
+    [
+        'duplicateTimeRange',
+        'duplicate bars 5 to 8',
+        { range: { startBar: 5, endBar: 8 } },
+        { type: 'duplicateTimeRange', payload: { startBeat: 16, endBeat: 32 } },
+    ],
+    [
+        'insertTime',
+        'insert 2 bars at bar 9',
+        { range: { startBar: 9, endBar: 9 }, durationBars: 2 },
+        { type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } },
+    ],
+    [
+        'addTimeSignatureChange',
+        'add a time signature change to 3/4 at bar 9',
+        { range: { startBar: 9, endBar: 9 }, numerator: 3, denominator: 4 },
+        { type: 'addTimeSignatureChange', payload: { beat: 32, numerator: 3, denominator: 4 } },
+    ],
+    [
+        'removeTimeSignatureChange',
+        'remove the time signature change at bar 9',
+        { range: { startBar: 9, endBar: 9 } },
+        { type: 'removeTimeSignatureChange', payload: { beat: 32 } },
+    ],
+] as const;
+
+/** A clause after the command that states no action and no time, joined by each clause connector. */
+const TRAILING_CLAUSES = [
+    ['and', ' and import the MP3 file'],
+    ['comma', ', the Reverb 2 device is too loud'],
+    ['then', ' then import the MP3 file'],
+    ['courtesy', ', thanks'],
+] as const;
+
+const TRAILING_CLAUSE_ROWS = RANGE_COMMAND_REQUESTS.flatMap(([name, request, args, action]) =>
+    TRAILING_CLAUSES.map(([connector, clause]) => [name, connector, `${request}${clause}`, args, action] as const)
+);
+
 const TWO_METER_CHANGES_PROMPT =
     'add a time signature change to 2/4 at bar 5 and add a time signature change to 3/4 at bar 9';
 
@@ -268,4 +348,62 @@ describe('timeline edits grounded from their documented prompts', () => {
         expect(result.actions).toEqual([]);
         expect(result.rejections).toHaveLength(1);
     });
+});
+
+describe('a range read from its own command clause', () => {
+    it.each([
+        ['delete bars 5 to 8 and import the MP3 file'],
+        ['delete bars 5 to 8, the Reverb 2 device is too loud'],
+        ['delete bars 5 to 8, thanks'],
+    ])('grounds "%s" to bars 5 to 8', (prompt) => {
+        const result = groundIn(reverbContext, 'deleteTime', { range: { startBar: 5, endBar: 8 } }, prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } }]);
+    });
+
+    it.each(TRAILING_CLAUSE_ROWS)(
+        'grounds %s with a trailing %s clause, "%s"',
+        (name, _connector, prompt, args, action) => {
+            const result = groundIn(reverbContext, name, args, prompt);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([action]);
+        }
+    );
+
+    it('still refuses a trailing clause that states a time of its own', () => {
+        const result = groundIn(
+            reverbContext,
+            'deleteTime',
+            { range: { startBar: 5, endBar: 8 } },
+            'delete bars 5 to 8 and then at bar 12'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            {
+                index: 0,
+                name: 'deleteTime',
+                reason: 'The request states "bars 5 to 8" and "bar 12" for range, which takes exactly one',
+            },
+        ]);
+    });
+});
+
+describe('a section named by its ordinal among sections that share its name', () => {
+    it.each([['the second chorus'], ['Chorus 2']])(
+        'grounds "Delete time in the second chorus" stated as %s to the second Chorus',
+        (section) => {
+            const result = groundIn(
+                twoChorusContext,
+                'deleteTime',
+                { range: { section } },
+                'Delete time in the second chorus'
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([{ type: 'deleteTime', payload: { startBeat: 64, endBeat: 96 } }]);
+        }
+    );
 });

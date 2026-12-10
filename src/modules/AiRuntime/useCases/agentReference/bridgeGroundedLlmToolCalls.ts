@@ -177,6 +177,7 @@ import { readClauseLengthExpectation } from './groundingStrategies/readClauseLen
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
+import { readTimelineEditStatement } from './groundingStrategies/readTimelineEditStatement';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
@@ -188,7 +189,6 @@ import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
 import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withActionClause } from './groundingStrategies/withActionClause';
-import { withoutCarriedTimelineEditFigures } from './groundingStrategies/withoutCarriedTimelineEditFigures';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { hasCompiledSelectionNumericTrackConflict } from './hasCompiledSelectionNumericTrackConflict';
@@ -3260,13 +3260,6 @@ function getSectionNewNameFromPrompt(promptText: string): string | null {
     return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
 }
 
-function getRangeStatementForAction(actionName: string, statement: string): string {
-    if (timelineEditActionNames.some((name) => name === actionName)) {
-        return withoutCarriedTimelineEditFigures(statement);
-    }
-    return statement;
-}
-
 function validateBooleanIntentValue(
     valueRule: Extract<GroundingValueRule, { kind: 'boolean-intent' }>,
     assertedValue: unknown,
@@ -4169,6 +4162,30 @@ function getRangeStatementText(
 }
 
 /**
+ * The request text an action's range call is read against. A timeline edit reads its own command clause as the
+ * whole-request time-phrase guard attributes it, so the range check and the guard read one token stream; every
+ * other range call reads up to the next clause of its own (`getRangeStatementText`).
+ */
+function getRangeStatementForAction({
+    actionName,
+    scopeStart,
+    prompt,
+    catalog,
+    context,
+}: {
+    actionName: string;
+    scopeStart: number;
+    prompt: string;
+    catalog: GroundingCatalog;
+    context: ProjectContext;
+}): string {
+    if (timelineEditActionNames.some((name) => name === actionName)) {
+        return readTimelineEditStatement(scopeStart, prompt, catalog, context);
+    }
+    return getRangeStatementText(scopeStart, prompt, catalog, context);
+}
+
+/**
  * The refusal for a range call whose range is not the one the request states, or null when the
  * range resolves to the same beats as the request's one range phrase. The range is read in the
  * project the call writes to, so "Chorus 2", "the second chorus" and bars 9 to 12 agree when they
@@ -4190,8 +4207,8 @@ function groundStatedRange(
     }
     const entry = catalog.find((candidate) => candidate.actionType === actionName);
     const actionPhrases = [...(entry?.intentPhrases ?? []), ...(entry?.levelIntentPhrases ?? [])];
-    const statement = getRangeStatementText(scopeStart, prompt, catalog, context);
-    const stated = readStatedRangeBeats(getRangeStatementForAction(actionName, statement), context, actionPhrases);
+    const statement = getRangeStatementForAction({ actionName, scopeStart, prompt, catalog, context });
+    const stated = readStatedRangeBeats(statement, context, actionPhrases);
     if (stated !== null && 'refusal' in stated) {
         return stated.refusal;
     }
