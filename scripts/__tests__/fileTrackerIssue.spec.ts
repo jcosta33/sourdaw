@@ -16,6 +16,7 @@ import {
     runCli,
     spawnGh,
     titleSubject,
+    type IssueForm,
     type IssueSubmission,
 } from '../fileTrackerIssue';
 
@@ -169,6 +170,149 @@ describe('renderIssueSubmission', () => {
                 fields: { scope: 'workspace-shell / ui', priority: 'P3' },
             })
         ).toThrow(/intent/);
+    });
+});
+
+const SCOPE_TEMPLATES = [
+    ['audit.yml', 'audit'],
+    ['bug_report.yml', 'fix'],
+    ['change_plan.yml', 'change'],
+    ['feature_request.yml', 'feat'],
+    ['inventory.yml', 'inventory'],
+    ['research.yml', 'research'],
+    ['spec.yml', 'spec'],
+    ['task.yml', 'task'],
+] as const;
+
+const AI_FULL_LABEL = 'ai / airuntime (AI agentic tools, proposals, streaming)';
+const ARRANGEMENT_FULL_LABEL = 'arrangement (Timeline, clips, automation, composition)';
+
+const SUBSYSTEM_KEYS: Record<string, string> = {
+    'audio-engine': 'audio-engine',
+    'audio-engine (Realtime scheduling, offline render, buffers)': 'audio-engine',
+    'audio-engine (Realtime scheduling, offline render, backends)': 'audio-engine',
+    'daw-dsp': 'daw-dsp',
+    'daw-dsp (Synthesizers, filters, delay, reverbs, saturation)': 'daw-dsp',
+    'daw-dsp (Synthesizers, modular DSP, audio effects)': 'daw-dsp',
+    electron: 'electron',
+    'electron (Desktop shell, IPC, window management, native addon)': 'electron',
+    'electron (Desktop shell, IPC, window management)': 'electron',
+    native: 'native',
+    'native (crates/sourdaw-native, audio backends)': 'native',
+    'native (Rust native addons, platform audio device layers)': 'native',
+    'plugin-host': 'plugin-host',
+    'plugin-host (CLAP/VST3 hosting, scanning, isolation)': 'plugin-host',
+    midi: 'midi',
+    'midi (MPE, MIDI 2.0, routing, clock sync)': 'midi',
+    'midi (MPE, MIDI 2.0, controller mapping)': 'midi',
+    arrangement: 'arrangement',
+    'arrangement (Timeline, clips, tracks, automation, transport)': 'arrangement',
+    [ARRANGEMENT_FULL_LABEL]: 'arrangement',
+    transport: 'transport',
+    'yeast / bacteria / knead / levain / crumbs / grinder / grand-boule / fermenter': 'yeast',
+    'yeast / bacteria / knead / levain / crumbs (Instruments & processors)': 'yeast',
+    ai: 'ai',
+    [AI_FULL_LABEL]: 'ai',
+    'ai / airuntime (AI agentic workflows & tooling)': 'ai',
+    'workspace-shell / ui': 'workspace-shell',
+    'workspace-shell / ui (Presentation components, mixer, piano roll)': 'workspace-shell',
+    'workspace-shell / ui (Presentation components, mixer, meters)': 'workspace-shell',
+    security: 'security',
+    'security (CSP, sandbox, memory safety)': 'security',
+    build: 'build',
+    'build / ci (TypeScript, Rust, WASM, bundling)': 'build',
+    'build (Tooling, build scripts, packaging)': 'build',
+    'cross-cutting': 'cross-cutting',
+};
+
+function expectedKey(option: string): string {
+    const key = SUBSYSTEM_KEYS[option];
+    if (key === undefined) {
+        throw new Error(`Subsystem option missing from the expected-key table: ${option}`);
+    }
+    return key;
+}
+
+function minimalFields(form: IssueForm, scope: string): Record<string, string> {
+    const fields: Record<string, string> = { scope };
+    for (const field of form.fields) {
+        if (field.required && field.id !== 'scope') {
+            fields[field.id] = field.options?.[0] ?? 'x';
+        }
+    }
+    return fields;
+}
+
+describe('renderIssueSubmission title scope', () => {
+    it('lists every Subsystem option of every template in the expected-key table', () => {
+        const unlisted = SCOPE_TEMPLATES.flatMap(([name]) => {
+            const options = parseIssueForm(load(name)).fields.find((field) => field.id === 'scope')?.options ?? [];
+            return options.filter((option) => SUBSYSTEM_KEYS[option] === undefined);
+        });
+        expect(unlisted).toEqual([]);
+    });
+
+    for (const [name, type] of SCOPE_TEMPLATES) {
+        it(`titles ${name} from the Subsystem key for every whole option label`, () => {
+            const form = parseIssueForm(load(name));
+            const options = form.fields.find((field) => field.id === 'scope')?.options ?? [];
+            expect(options.length).toBeGreaterThan(0);
+            const titles = options.map(
+                (option) => renderIssueSubmission(form, { title: 'subject', fields: minimalFields(form, option) }).title
+            );
+            expect(titles).toEqual(options.map((option) => `${type}(${expectedKey(option)}): subject`));
+        });
+    }
+
+    it('derives the key from a scope given without its parenthetical', () => {
+        const form = parseIssueForm(load('bug_report.yml'));
+        for (const scope of ['ai / airuntime', AI_FULL_LABEL]) {
+            expect(
+                renderIssueSubmission(form, { title: 'stream abort', fields: minimalFields(form, scope) }).title
+            ).toBe('fix(ai): stream abort');
+        }
+    });
+
+    it('keeps an alias token as the caller chose it', () => {
+        const form = parseIssueForm(load('bug_report.yml'));
+        expect(renderIssueSubmission(form, { title: 'clip drift', fields: minimalFields(form, 'knead') }).title).toBe(
+            'fix(knead): clip drift'
+        );
+    });
+
+    it('passes a full type(scope) title through untouched', () => {
+        const aiForm = parseIssueForm(load('bug_report.yml'));
+        expect(
+            renderIssueSubmission(aiForm, {
+                title: 'fix(ai / airuntime): x',
+                fields: minimalFields(aiForm, AI_FULL_LABEL),
+            }).title
+        ).toBe('fix(ai / airuntime): x');
+        const featureForm = parseIssueForm(load('feature_request.yml'));
+        const whole = `feat(${ARRANGEMENT_FULL_LABEL}): x`;
+        expect(
+            renderIssueSubmission(featureForm, {
+                title: whole,
+                fields: minimalFields(featureForm, ARRANGEMENT_FULL_LABEL),
+            }).title
+        ).toBe(whole);
+    });
+
+    it('replaces a literal (scope) with the key', () => {
+        const form = parseIssueForm(load('bug_report.yml'));
+        expect(
+            renderIssueSubmission(form, { title: 'fix(scope): x', fields: minimalFields(form, AI_FULL_LABEL) }).title
+        ).toBe('fix(ai): x');
+    });
+
+    it('strips a leading key from the subject', () => {
+        const form = parseIssueForm(load('feature_request.yml'));
+        expect(
+            renderIssueSubmission(form, {
+                title: 'arrangement: mute groups',
+                fields: minimalFields(form, ARRANGEMENT_FULL_LABEL),
+            }).title
+        ).toBe('feat(arrangement): mute groups');
     });
 });
 

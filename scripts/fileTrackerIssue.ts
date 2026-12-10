@@ -144,6 +144,7 @@ export function renderIssueSubmission(
     assertKnownFields(form, input.fields);
     const sections: string[] = [];
     const labels = [...form.labels];
+    let scope: string | undefined;
     for (const field of form.fields) {
         const provided = input.fields[field.id];
         const raw = nonempty(provided) ?? nonempty(field.defaultValue);
@@ -155,13 +156,16 @@ export function renderIssueSubmission(
             continue;
         }
         const value = field.options !== undefined ? resolveOption(raw, field.options, field.id) : raw.trimEnd();
+        if (field.id === 'scope') {
+            scope = field.options !== undefined ? titleScope(raw, value) : raw.trim();
+        }
         if (field.id === 'priority' && /^P[0-3]$/.test(value)) {
             labels.push(`priority:${value}`);
         }
         sections.push(`### ${field.label}\n\n${value}`);
     }
     return {
-        title: composeIssueTitle(form.titlePrefix, input.title, nonempty(input.fields.scope)?.trim()),
+        title: composeIssueTitle(form.titlePrefix, input.title, scope),
         labels,
         body: `${sections.join('\n\n')}\n`,
     };
@@ -276,11 +280,22 @@ function optionMatchesToken(option: string, token: string): boolean {
     if (option === token || option.startsWith(`${token} `) || option.startsWith(`${token} (`)) {
         return true;
     }
-    const labels = option.replace(/ \([^)]*\)\s*$/, '');
-    return labels
+    return optionAliases(option).includes(token);
+}
+
+function optionAliases(option: string): string[] {
+    return option
+        .replace(/ \([^)]*\)\s*$/, '')
         .split(' / ')
-        .map((part) => part.trim())
-        .includes(token);
+        .map((part) => part.trim());
+}
+
+// A caller's own alias keeps its specificity (`knead`); anything else gets the option's key, so a whole
+// dropdown label never lands inside `type(scope)`.
+function titleScope(rawScope: string, option: string): string {
+    const token = rawScope.trim();
+    const aliases = optionAliases(option);
+    return aliases.includes(token) ? token : (aliases[0] ?? token);
 }
 
 function nonempty(value: string | undefined): string | undefined {
