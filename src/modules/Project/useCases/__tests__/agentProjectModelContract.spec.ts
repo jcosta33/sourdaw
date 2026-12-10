@@ -518,6 +518,26 @@ describe('agent project model contract', () => {
         expect(JSON.stringify(contract)).not.toContain('channelData');
     });
 
+    it('admits a canonical project with a version-3 paired CLAP return', async () => {
+        const first = {
+            busId: 'return-a',
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            pluginId: 'clap-harness',
+            direction: 'output',
+            portId: 42,
+        } as const;
+        const second = { ...first, busId: 'return-b', portId: 81 };
+        await expect(
+            getAgentProjectModelContract({
+                projectData: { ...projectData(), version: 3, clapAuxReturn: [first, second] },
+            })
+        ).resolves.toMatchObject({
+            projectSchemaVersion: 3,
+            identity: { projectId: EXPECTED_PROJECT_ID },
+        });
+    });
+
     it('refuses explicit version-1 data until the migration owner persists a canonical identity', async () => {
         await expect(getAgentProjectModelContract({ projectData: legacyProject() })).resolves.toBeNull();
         expect(buildProjectDataMock).not.toHaveBeenCalled();
@@ -554,6 +574,7 @@ describe('agent project model contract', () => {
         const first = migrateLegacy(legacyProject());
         const second = migrateLegacy(legacyProject());
 
+        expect(first.version).toBe(2);
         expect(isCanonicalProjectId(first.meta.projectId)).toBe(true);
         expect(isCanonicalProjectId(second.meta.projectId)).toBe(true);
         expect(first.meta.projectId).not.toBe(second.meta.projectId);

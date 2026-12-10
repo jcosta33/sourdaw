@@ -391,3 +391,13 @@ describe('stored automateParameterRange arguments', () => {
         ).toBe(false);
     });
 });
+
+describe('versioned Loop Station Record arguments', () => {
+    it('keeps slot-only Record payloads readable and admits optional numeric feedback', () => {
+        const oldPayload = { slotId: 'loop-1' };
+        expect(validateVersionedCommandArguments('toggleLoopRecord', oldPayload)).toBe(true);
+        expect(validateVersionedCommandArguments('toggleLoopRecord', { ...oldPayload, feedback: 50 })).toBe(true);
+        expect(validateVersionedCommandArguments('toggleLoopRecord', { ...oldPayload, feedback: '50' })).toBe(false);
+        expect(validateVersionedCommandArguments('toggleLoopRecord', { feedback: 50 })).toBe(false);
+    });
+});

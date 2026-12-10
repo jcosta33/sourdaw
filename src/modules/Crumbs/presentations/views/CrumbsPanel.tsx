@@ -40,7 +40,7 @@ import { triggerPadOn } from '../../useCases/triggerPad/triggerPadOn';
 import { debouncedUpdateMarkerPosition } from '../../useCases/updateSliceMarker/debouncedUpdateMarkerPosition';
 import { detectAndSetSlices } from '../../useCases/updateSliceMarker/detectAndSetSlices';
 import { updateVoiceStack } from '../../useCases/voiceStacking';
-import { CrumbsControls } from '../components/CrumbsControls';
+import { CrumbsControls, CrumbsModeStrip } from '../components/CrumbsControls';
 import { PadGrid } from '../components/PadGrid';
 import { SliceOverlay } from '../components/SliceOverlay';
 import { WaveformDisplay } from '../components/WaveformDisplay';
@@ -55,7 +55,8 @@ const SectionCard = ({
     children: ReactNode;
 }): ReactElement => (
     <DawPluginSectionCard
-        className="crumbs-window shrink-0"
+        aria-label={title}
+        className="crumbs-window min-w-0 shrink-0 gap-2 p-2.5 @2xl:p-3"
         title={title}
         detail={detail}
         titleClassName="text-[var(--color-accent-lavender)]/70"
@@ -156,7 +157,7 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         <div
             role="region"
             aria-label="Crumbs controls"
-            className="crumbs-faceplate relative h-full min-h-0 overflow-y-auto rounded-[26px] p-3"
+            className="crumbs-faceplate relative flex h-full min-h-0 flex-col rounded-[26px]"
             onDragOver={(e) => {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'copy';
@@ -176,9 +177,68 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     <span className="text-sm font-medium text-[var(--color-accent-lavender)]">Drop sample here</span>
                 </Row>
             ) : null}
-            <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[18rem_minmax(0,1fr)_17rem]">
-                {/* Left rail — Pad grid + selected pad info */}
-                <Stack as="aside" gap={3} className="min-w-0">
+            <Row justify="between" wrap gap={1} className="shrink-0 px-2.5 pt-1.5 pb-1 @2xl:px-3 @2xl:pt-2 @2xl:pb-1.5">
+                <CrumbsModeStrip mode={mode} onModeChange={(nextMode) => switchCrumbsMode(deviceId, nextMode)} />
+                <Row role="group" aria-label="Status" wrap gap={1}>
+                    <DawPluginLed tone="lavender" className="flex items-center gap-1 py-0.5">
+                        <Cpu aria-hidden="true" className="size-3" />
+                        {activeVoices} voices
+                    </DawPluginLed>
+                    <DawPluginLed
+                        role="status"
+                        tone={engineReady === false ? 'danger' : 'lavender'}
+                        className="flex items-center gap-1 py-0.5"
+                    >
+                        <Volume2 aria-hidden="true" className="size-3" />
+                        {statusLabel}
+                    </DawPluginLed>
+                </Row>
+            </Row>
+            <Stack
+                as="section"
+                aria-label="Sampler controls and sample details"
+                tabIndex={0}
+                grow
+                className="scroll-py-2 overflow-y-auto overscroll-y-contain rounded-b-[26px] px-2.5 pt-0.5 pb-2.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus @2xl:px-3 @2xl:pb-3"
+            >
+                <div className="grid shrink-0 grid-cols-1 gap-2 @2xl:grid-cols-2 @2xl:gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
+                    <section aria-label="Controls" className="crumbs-window min-w-0 shrink-0 p-2 @2xl:p-3">
+                        <CrumbsControls
+                            envelope={envelope}
+                            filterCutoff={filterCutoff}
+                            filterResonance={filterResonance}
+                            filterType={filterType}
+                            masterGain={masterGain}
+                            tune={tune}
+                            pan={pan}
+                            voiceStack={voiceStack}
+                            onParamChange={(paramId, value, isTransient) =>
+                                setCrumbsParamWithAudio(deviceId, paramId, value, isTransient)
+                            }
+                            onStackChange={(updates, isTransient) => updateVoiceStack(deviceId, updates, isTransient)}
+                        />
+                    </section>
+                    <SectionCard title="Waveform">
+                        <div className="relative">
+                            <WaveformDisplay
+                                instanceId={deviceId}
+                                peaks={state.waveformPeaks}
+                                totalFrames={activeSample?.frameCount ?? 0}
+                                onPositionSubscribe={subscribeToPosition}
+                                height={140}
+                            />
+                            {mode === 'slice' && slices && activeSample ? (
+                                <SliceOverlay
+                                    markers={slices.markers}
+                                    totalFrames={activeSample.frameCount}
+                                    activeSliceIndex={slices.activeSliceIndex}
+                                    height={140}
+                                    onMarkerDrag={(id, pos) => debouncedUpdateMarkerPosition(deviceId, id, pos)}
+                                    onSelectSlice={(index) => setActiveSlice(deviceId, index)}
+                                />
+                            ) : null}
+                        </div>
+                    </SectionCard>
                     <SectionCard title="Sample">
                         {activeSample ? (
                             <div className="min-w-0 wrap-anywhere text-[10px] text-foreground/70">
@@ -234,7 +294,6 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             )}
                         </Row>
                     </SectionCard>
-
                     {mode === 'drum' ? (
                         <SectionCard title="Pad bay" detail="Trigger pads to play samples">
                             <PadGrid
@@ -247,7 +306,6 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             />
                         </SectionCard>
                     ) : null}
-
                     {mode === 'record' ? (
                         <SectionCard title="Recorder" detail="SP-404 style threshold capture">
                             <Stack gap={2}>
@@ -299,48 +357,6 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             </Stack>
                         </SectionCard>
                     ) : null}
-
-                    <SectionCard title="Status">
-                        <Row gap={3}>
-                            <DawPluginLed tone="lavender" className="flex items-center gap-1">
-                                <Cpu className="size-3" />
-                                {activeVoices} voices
-                            </DawPluginLed>
-                            <DawPluginLed
-                                tone={engineReady === false ? 'danger' : 'lavender'}
-                                className="flex items-center gap-1"
-                            >
-                                <Volume2 className="size-3" />
-                                {statusLabel}
-                            </DawPluginLed>
-                        </Row>
-                    </SectionCard>
-                </Stack>
-
-                {/* Center — Waveform + slice overlay */}
-                <Stack as="section" gap={3} className="min-w-0">
-                    <SectionCard title="Waveform">
-                        <div className="relative">
-                            <WaveformDisplay
-                                instanceId={deviceId}
-                                peaks={state.waveformPeaks}
-                                totalFrames={activeSample?.frameCount ?? 0}
-                                onPositionSubscribe={subscribeToPosition}
-                                height={140}
-                            />
-                            {mode === 'slice' && slices && activeSample ? (
-                                <SliceOverlay
-                                    markers={slices.markers}
-                                    totalFrames={activeSample.frameCount}
-                                    activeSliceIndex={slices.activeSliceIndex}
-                                    height={140}
-                                    onMarkerDrag={(id, pos) => debouncedUpdateMarkerPosition(deviceId, id, pos)}
-                                    onSelectSlice={(index) => setActiveSlice(deviceId, index)}
-                                />
-                            ) : null}
-                        </div>
-                    </SectionCard>
-
                     {mode === 'slice' ? (
                         <SectionCard title="Slices" detail={`${slices?.markers.length ?? 0} markers`}>
                             <Button
@@ -354,7 +370,6 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             </Button>
                         </SectionCard>
                     ) : null}
-
                     {activeSample ? (
                         <SectionCard title="Loop" detail="Smart loop point detection">
                             <Button
@@ -368,30 +383,8 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             </Button>
                         </SectionCard>
                     ) : null}
-                </Stack>
-
-                {/* Right rail — Controls */}
-                <Stack as="aside" gap={3} className="min-w-0">
-                    <SectionCard title="Controls" detail="Mode, envelope, filter, and output parameters">
-                        <CrumbsControls
-                            mode={mode}
-                            envelope={envelope}
-                            filterCutoff={filterCutoff}
-                            filterResonance={filterResonance}
-                            filterType={filterType}
-                            masterGain={masterGain}
-                            tune={tune}
-                            pan={pan}
-                            voiceStack={voiceStack}
-                            onModeChange={(m) => switchCrumbsMode(deviceId, m)}
-                            onParamChange={(paramId, value, isTransient) =>
-                                setCrumbsParamWithAudio(deviceId, paramId, value, isTransient)
-                            }
-                            onStackChange={(updates, isTransient) => updateVoiceStack(deviceId, updates, isTransient)}
-                        />
-                    </SectionCard>
-                </Stack>
-            </div>
+                </div>
+            </Stack>
         </div>
     );
 
