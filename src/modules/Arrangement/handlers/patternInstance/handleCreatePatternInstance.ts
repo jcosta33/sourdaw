@@ -7,7 +7,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { createPatternInstance } from '../../useCases/patternInstance/createPatternInstance';
 import { prepareCreatedClipRedoGuard } from '../clip/prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from '../clip/stampCreatedClipStateGuard';
-import { admitWriteTargets } from '../clip/writeProtection';
+import { admitWriteTargets, findWriteProtectionRefusal } from '../clip/writeProtection';
 
 import { isCreatePatternInstanceSessionEntry } from './isCreatePatternInstanceSessionEntry';
 
@@ -80,8 +80,9 @@ function findRefusal(action: CreateAction): string | null {
     if (destination.kind !== 'midi') {
         return `Track "${targetTrackId}" is not a MIDI track, so it cannot host a pattern instance`;
     }
-    if (destination.frozen === true) {
-        return `Track "${targetTrackId}" is frozen`;
+    const protectionRefusal = findWriteProtectionRefusal({ trackIds: [targetTrackId] });
+    if (protectionRefusal !== null) {
+        return protectionRefusal;
     }
     if (targetClipId !== undefined && clipExists(targetClipId)) {
         return `Clip "${targetClipId}" already exists`;

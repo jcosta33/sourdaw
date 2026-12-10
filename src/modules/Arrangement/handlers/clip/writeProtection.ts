@@ -29,7 +29,9 @@ function findTrackProtectionRefusal(trackId: string): string | null {
 
 /**
  * Why a write to these targets is refused by their protection (a locked clip, a frozen track), or null.
- * The one law a handler's batch `validate` and its forward-dispatch admission both read.
+ * The one law a handler's forward-dispatch admission reads, and its batch `validate` too wherever it reads
+ * live store state. `handleAddClip` is the exception: its `validate` plans against the batch's own track state
+ * (a track an earlier step creates or freezes), so it keeps its own planned frozen check.
  */
 export function findWriteProtectionRefusal({
     clipIds = [],
