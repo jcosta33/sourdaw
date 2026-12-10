@@ -368,7 +368,10 @@ describe('exact row captures through real Command history and persistence (#5695
         const trimmed = readCoordinates();
         await saveAndReload();
         await expect(undo()).resolves.toEqual({ headConsumed: true });
-        expect(readCoordinates()).toEqual(original);
+        const restored = readCoordinates();
+        expect(restored).toStrictEqual(original);
+        expect(Object.hasOwn(restored.clip, 'audioOffsetBeats')).toBe(false);
+        expect(Object.hasOwn(restored.clip, 'midiOffsetBeats')).toBe(false);
         await saveAndReload();
         await redo();
         expect(readCoordinates()).toEqual(trimmed);
