@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { assertCollectedBrowserInventory } from './e2eCollectorInventory.ts';
 import { partitionByDuration, readSpecDurations, type SpecDurations } from './e2eShardPartition.ts';
+import { planPrLint } from './prLintScope.ts';
 import { TEST_FIXTURE_REASON, testSidePathSelection, testSideRoutes, type TestSideRoute } from './e2eTestSideRoute.ts';
 import {
     parseChangedPaths,
@@ -578,7 +579,8 @@ async function main(): Promise<void> {
     if (!base || !head || !/^[a-f0-9]{40}$/.test(base) || !/^[a-f0-9]{40}$/.test(head) || !output) {
         throw new Error('Plan requires immutable base/head SHAs and GITHUB_OUTPUT');
     }
-    const { checkout, firstParent, diff } = readCheckoutDiff(root, base, head);
+    const integration = readCheckoutDiff(root, base, head);
+    const { checkout, firstParent, diff } = integration;
     const specs = listSpecs(root);
     const { paths, packageScriptOnly, affected, coverage, testSide } = await affectedFromCheckout(
         root,
@@ -602,12 +604,14 @@ async function main(): Promise<void> {
             ...plan.matrix.include.flatMap((group) => group.specs),
         ]);
     }
-    writeFileSync('pr-validation-scope.json', `${JSON.stringify(plan, null, 2)}\n`);
+    const lint = planPrLint(root, head, integration);
+    const manifest = { ...plan, lint };
+    writeFileSync('pr-validation-scope.json', `${JSON.stringify(manifest, null, 2)}\n`);
     appendFileSync(
         output,
-        `profile=${plan.profile}\nbrowser=${plan.browser}\nbrowser-ai=${plan.browserAi}\ncodeql=${plan.codeql}\nmatrix=${JSON.stringify(plan.matrix)}\n`
+        `profile=${plan.profile}\nbrowser=${plan.browser}\nbrowser-ai=${plan.browserAi}\ncodeql=${plan.codeql}\nmatrix=${JSON.stringify(plan.matrix)}\nlint=${JSON.stringify(lint)}\n`
     );
-    console.log(JSON.stringify(plan, null, 2));
+    console.log(JSON.stringify(manifest, null, 2));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
