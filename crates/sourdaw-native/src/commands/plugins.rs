@@ -222,9 +222,12 @@ pub(crate) enum PluginCommandError {
     NoEngineInstance {
         instance_id: String,
     },
-    /// A renderer value that is not a number a plugin can be asked about or
-    /// given.
+    /// A renderer value that is not a number a plugin can be given.
     NonFiniteValue {
+        value: f64,
+    },
+    /// A renderer value that is not a number a plugin can be asked the text of.
+    NonFiniteTextQuery {
         value: f64,
     },
     /// An instance id the renderer would drop; see [`check_instance_id`].
@@ -360,6 +363,9 @@ impl fmt::Display for PluginCommandError {
             }
             Self::NonFiniteValue { value } => {
                 write!(f, "A plugin parameter cannot take a non-finite value: {value}")
+            }
+            Self::NonFiniteTextQuery { value } => {
+                write!(f, "Cannot ask a plugin for the text of a non-finite value: {value}")
             }
         }
     }
@@ -4503,7 +4509,7 @@ fn read_plugin_parameter_text(
     state: &AppState,
 ) -> Result<Option<String>, PluginCommandError> {
     if !value.is_finite() {
-        return Err(PluginCommandError::NonFiniteValue { value });
+        return Err(PluginCommandError::NonFiniteTextQuery { value });
     }
     if let Some(runtime) = dormant_plugin_runtime(state, instance_id)? {
         return try_parameter_text(&runtime, param_id, value);
@@ -5586,10 +5592,35 @@ mod tests {
             .expect_err("a non-finite value has no text to give");
 
             assert!(
-                error.contains("non-finite value"),
-                "the refusal names a non-finite value: {error}"
+                error.contains("Cannot ask a plugin for the text of a non-finite value"),
+                "the refusal names the text query, not a write: {error}"
             );
         }
+    }
+
+    /// Only a busy gate answers no text. A refusal the gate's wait cannot cure,
+    /// here a retired instance, must still reach the caller by name.
+    #[test]
+    fn format_plugin_parameter_value_reports_a_refusal_that_is_not_a_busy_gate() {
+        let state = AppState::default();
+        insert_dormant_call_counting_fixture(&state, "dormant-text-retired");
+        dormant_plugin_runtime(&state, "dormant-text-retired")
+            .expect("the plugins lock should be available")
+            .expect("the dormant fixture should exist")
+            .retire();
+
+        let error = crate::block_on_test(format_plugin_parameter_value(
+            PluginInstanceId("dormant-text-retired".to_string()),
+            7,
+            0.5,
+            &state,
+        ))
+        .expect_err("a retired instance has no text to give and must say so");
+
+        assert!(
+            error.contains("has been retired"),
+            "the refusal names the retired instance: {error}"
+        );
     }
 
     #[test]
@@ -5653,8 +5684,8 @@ mod tests {
             ))
             .expect_err("a non-finite value is not a parameter value");
             assert!(
-                dormant_error.contains("non-finite value"),
-                "the dormant refusal names a non-finite value: {dormant_error}"
+                dormant_error.contains("A plugin parameter cannot take a non-finite value"),
+                "the dormant refusal names a non-finite write: {dormant_error}"
             );
 
             let error = crate::block_on_test(set_plugin_parameter(
@@ -5666,8 +5697,8 @@ mod tests {
             .expect_err("a non-finite value is not a parameter value");
 
             assert!(
-                error.contains("non-finite value"),
-                "the refusal names a non-finite value: {error}"
+                error.contains("A plugin parameter cannot take a non-finite value"),
+                "the refusal names a non-finite write: {error}"
             );
         }
         let runtime = engine_fixture_runtime(&state, "instance-write-nan");

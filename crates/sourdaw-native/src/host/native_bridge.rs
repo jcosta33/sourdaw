@@ -1187,6 +1187,10 @@ pub struct SharedHostedPlugin<Runtime = HostedRuntime> {
     /// step it names.
     #[cfg(test)]
     recovery_interleaving: Mutex<Option<RecoveryInterleaving<Runtime>>>,
+    /// How many times a text pass found the control gate busy and paused to
+    /// poll it again. A test waits on it to know the pass has met a held gate.
+    #[cfg(test)]
+    text_pass_busy_gate_pauses: AtomicUsize,
 }
 
 /// A point inside a recovery at which a test runs the other side of a race.
@@ -1258,6 +1262,8 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             teardown_witness: OnceLock::new(),
             #[cfg(test)]
             recovery_interleaving: Mutex::new(None),
+            #[cfg(test)]
+            text_pass_busy_gate_pauses: AtomicUsize::new(0),
         }
     }
 
@@ -1711,10 +1717,11 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     ///
     /// Text is a plugin callback of unbounded latency, so it is read outside
     /// the enumeration that produced `parameters`, and the pass is the lowest
-    /// priority reader of the gate. It never takes the gate while a caller is
+    /// priority reader of the gate. It starts no read while it sees a caller
     /// registered as waiting for it: the gate is a polled try-lock, so a holder
     /// that released and retook it at once would never be seen free by that
-    /// waiter. A busy gate is waited for, but only until the one deadline of
+    /// waiter. A caller registering between that check and the try-lock can be
+    /// overtaken by one read. A busy gate is waited for, but only until the one deadline of
     /// `budget` from the call, computed once and monotonic.
     ///
     /// A parameter the deadline cuts off keeps `display_text` as it was (`None`
@@ -1746,6 +1753,9 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             match read {
                 Ok(text) => return Some(text),
                 Err(PluginControlError::Refused(PluginControlRefusal::GateBusy { .. })) => {
+                    #[cfg(test)]
+                    self.text_pass_busy_gate_pauses
+                        .fetch_add(1, Ordering::AcqRel);
                     Self::pause_between_gate_polls();
                 }
                 Err(_) => return None,
@@ -4129,8 +4139,8 @@ mod tests {
         );
     }
 
-    /// A busy gate is waited for, not given up on: the gate is taken before the
-    /// pass starts, so its first attempt must meet it busy.
+    /// A busy gate is waited for, not given up on: the gate is held until the
+    /// pass has observably met it busy, and only then released.
     #[test]
     fn a_text_pass_behind_a_busy_gate_reads_every_parameter_once_the_gate_frees() {
         const PARAMETERS: usize = 4;
@@ -4147,6 +4157,16 @@ mod tests {
             filling.fill_parameter_text(&mut parameters, Duration::from_secs(30));
             let _ = pass_done.send(parameters);
         });
+        // Release only once the pass has met the busy gate and paused on it, so
+        // the wait for a busy gate is what the pass is observed to survive.
+        let met_busy_gate_deadline = Instant::now() + Duration::from_secs(5);
+        while shared.text_pass_busy_gate_pauses.load(Ordering::Acquire) == 0 {
+            if Instant::now() >= met_busy_gate_deadline {
+                let _ = release.send(());
+                panic!("the text pass never met the busy gate");
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
         let _ = release.send(());
         holder
             .join()
@@ -4296,7 +4316,8 @@ mod tests {
             filling.fill_parameter_text(&mut parameters, budget);
             parameters
         });
-        // Also what lets a pass that ignored its deadline end.
+        // Only after the watchdog answered: the watchdog is what catches a pass
+        // that ignored its deadline; this releases the registration afterwards.
         shared.control_gate_waiters.fetch_sub(1, Ordering::AcqRel);
         let Some((parameters, _)) = fill else {
             panic!("a text pass behind a waiter that never took the gate outlived its deadline");
@@ -4327,26 +4348,33 @@ mod tests {
         });
         let (release, holder) = hold_control_gate_until_released(&shared);
 
-        // The watchdog only stops a hang; the observation is that the pass
-        // returned while the holder had not been released.
+        // The watchdog only stops a hang. The observation is the pass's own
+        // elapsed time against its budget, with the holder never released until
+        // the pass has returned. The bound sits far under the watchdog and far
+        // over the budget, and a deadline of 20 budgets (4 s) overshoots it.
+        let budget = Duration::from_millis(200);
+        let latest_return = Duration::from_secs(2);
         let filling = Arc::clone(&shared);
         let fill = answer_within(Duration::from_secs(5), move || {
-            filling.fill_parameter_text(&mut parameters, Duration::from_millis(100));
+            filling.fill_parameter_text(&mut parameters, budget);
             parameters
         });
-        let holder_released_before_pass_returned = holder.is_finished();
         let _ = release.send(());
         holder
             .join()
             .expect("the holding thread must not panic")
             .expect("the hold must succeed");
 
-        let Some((parameters, _)) = fill else {
+        let Some((parameters, elapsed)) = fill else {
             panic!("a text pass behind a held gate never answered");
         };
         assert!(
-            !holder_released_before_pass_returned,
-            "the pass outlasted its budget and returned only after the holder let go of the gate"
+            elapsed >= budget,
+            "the pass must wait out its budget behind a busy gate, returned after {elapsed:?}"
+        );
+        assert!(
+            elapsed < latest_return,
+            "the pass must give up near its budget, returned after {elapsed:?}"
         );
         assert_eq!(
             reads.load(Ordering::SeqCst),
@@ -4358,6 +4386,34 @@ mod tests {
                 .iter()
                 .all(|parameter| parameter.display_text.is_none()),
             "no parameter gets text from a gate that was busy for the whole pass"
+        );
+    }
+
+    /// Only a busy gate is waited for. An instance that refuses for a reason
+    /// waiting will not cure, here a retired one, ends the pass at once instead
+    /// of polling it until the deadline.
+    #[test]
+    fn a_text_pass_on_a_retired_instance_ends_at_once_without_text() {
+        let (shared, mut parameters) = instance_with_observed_text(3, || {});
+        shared.retire();
+
+        let filling = Arc::clone(&shared);
+        let fill = answer_within(Duration::from_secs(5), move || {
+            filling.fill_parameter_text(&mut parameters, Duration::from_secs(30));
+            parameters
+        });
+
+        // The watchdog is what a pass that keeps polling a refusal fails on.
+        let Some((parameters, _)) = fill else {
+            panic!(
+                "a text pass on a retired instance kept waiting for a refusal that will not clear"
+            );
+        };
+        assert!(
+            parameters
+                .iter()
+                .all(|parameter| parameter.display_text.is_none()),
+            "no parameter gets text from a retired instance"
         );
     }
 
