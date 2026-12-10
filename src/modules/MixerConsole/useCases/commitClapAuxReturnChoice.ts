@@ -39,11 +39,11 @@ async function disconnectDuringPlayback(live: LiveSelection): Promise<string | n
     if ('reason' in prepared) {
         return prepared.reason;
     }
-    let saved = false;
+    const publication = { committed: false };
     try {
         await executeUserAppAction(prepared.action, {
             onCommitted: () => {
-                saved = true;
+                publication.committed = true;
             },
         });
     } catch (error) {
@@ -51,7 +51,7 @@ async function disconnectDuringPlayback(live: LiveSelection): Promise<string | n
             throw error;
         }
     }
-    if (saved || readNativeClapAuxReturnStatus(busId)?.disconnectState === 'reconcile') {
+    if (publication.committed || readNativeClapAuxReturnStatus(busId)?.disconnectState === 'reconcile') {
         return null;
     }
     return prepared.refusal() ?? 'The Bus input could not be changed.';

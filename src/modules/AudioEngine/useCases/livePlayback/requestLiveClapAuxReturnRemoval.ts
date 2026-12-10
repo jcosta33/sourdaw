@@ -9,26 +9,16 @@ import {
     setNativeClapAuxReturnStatus,
 } from '../../stores/nativeClapAuxReturnStatusStore';
 
+import { liveClapAuxReturnRemovalAdmissions, staleRemoval } from './liveClapAuxReturnRemovalAdmissions';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 
 type Status = NonNullable<ReturnType<typeof readNativeClapAuxReturnStatus>>;
 
-const staleRemoval = 'The CLAP return changed. Open the Bus input again.';
 const unconfirmedRemoval =
     'The CLAP return disconnect could not be confirmed. Stop, then play again to restore the saved Bus input.';
 const unsavedRemoval =
     'The CLAP return disconnect could not be saved. Stop, then play again to restore the saved Bus input.';
-const pendingAdmissions = new WeakMap<AudioGraphCommandBatch, () => void>();
-
-export function readLiveClapAuxReturnRemovalAdmission(batch: AudioGraphCommandBatch): () => void {
-    return (
-        pendingAdmissions.get(batch) ??
-        (() => {
-            throw new Error(staleRemoval);
-        })
-    );
-}
 
 type Receipt = {
     isCurrent: () => boolean;
@@ -73,7 +63,9 @@ function receiptForSave(bound: BoundReturn, currentProject: () => boolean): Rece
     } = bound;
     const saving = { ...status, active: false, reason: 'Saving the Bus input…', disconnectState: 'saving' } as const;
     setNativeClapAuxReturnStatus(busId, saving);
-    const ownsSaving = () => ownsSession() && currentProject() && readNativeClapAuxReturnStatus(busId) === saving;
+    function ownsSaving(): boolean {
+        return ownsSession() && currentProject() && readNativeClapAuxReturnStatus(busId) === saving;
+    }
     return {
         isCurrent: () => ownsSaving() && ordinaryPlayback() && stillSelected(),
         saved: () => {
@@ -151,7 +143,7 @@ async function submitLiveRemoval(bound: BoundReturn, checkAdmission: () => strin
         ],
     } satisfies AudioGraphCommandBatch;
     const hold: { current?: ReturnType<typeof excludeRecordingForNativeClapAuxReturnRemoval> } = {};
-    pendingAdmissions.set(batch, () => {
+    liveClapAuxReturnRemovalAdmissions.set(batch, () => {
         const reason = checkAdmission();
         if (reason) {
             throw new Error(reason);
@@ -170,7 +162,7 @@ async function submitLiveRemoval(bound: BoundReturn, checkAdmission: () => strin
         hold.current?.markUnconfirmed();
         return { outcome: 'unconfirmed' };
     } finally {
-        pendingAdmissions.delete(batch);
+        liveClapAuxReturnRemovalAdmissions.delete(batch);
     }
 }
 
@@ -179,7 +171,9 @@ async function removeLiveReturn(
     currentProject: () => boolean,
     projectRefusal: () => string | null
 ): Promise<Removal> {
-    const refusal = () => (bound.ownsAdmission() ? projectRefusal() : staleRemoval);
+    function refusal(): string | null {
+        return bound.ownsAdmission() ? projectRefusal() : staleRemoval;
+    }
     const reason = refusal();
     if (reason) {
         return refused(reason);
@@ -211,11 +205,20 @@ export function captureLiveClapAuxReturnRemoval(route: ClapAuxReturn, status: St
     ) {
         return null;
     }
-    const ownsSession = () =>
-        nativeLiveGraphSession.backend === backend && nativeLiveGraphSession.rearmEpoch === rearmEpoch;
-    const stillSelected = () => readClapAuxReturnWitness(route) === witness;
-    const ownsAdmission = () =>
-        ownsSession() && ordinaryPlayback() && readNativeClapAuxReturnStatus(route.busId) === status && stillSelected();
+    function ownsSession(): boolean {
+        return nativeLiveGraphSession.backend === backend && nativeLiveGraphSession.rearmEpoch === rearmEpoch;
+    }
+    function stillSelected(): boolean {
+        return readClapAuxReturnWitness(route) === witness;
+    }
+    function ownsAdmission(): boolean {
+        return (
+            ownsSession() &&
+            ordinaryPlayback() &&
+            readNativeClapAuxReturnStatus(route.busId) === status &&
+            stillSelected()
+        );
+    }
     if (!ownsAdmission()) {
         return null;
     }

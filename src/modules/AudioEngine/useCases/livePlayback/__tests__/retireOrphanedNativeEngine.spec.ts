@@ -10,12 +10,12 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { defaultNativeEngineRearmState, nativeEngineRearmStore } from '../../../stores/nativeEngineRearmStore';
-import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import {
     excludeRecordingForNativeClapAuxReturnRemoval,
     readNativeClapAuxReturnRecordingRefusal,
 } from '../../../stores/nativeClapAuxReturnStatusStore';
+import { defaultNativeEngineRearmState, nativeEngineRearmStore } from '../../../stores/nativeEngineRearmStore';
+import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { retireOrphanedNativeEngine } from '../retireOrphanedNativeEngine';
 // Real, not mocked: the pending count a start raises is what this retire reads,
 // so only the live start can prove the two agree on when it is raised and when

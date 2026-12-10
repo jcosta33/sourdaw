@@ -3,7 +3,7 @@ import { captureLiveClapAuxReturnRemoval } from '#/modules/AudioEngine/useCases'
 import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { valuesEqual } from '#/utils/structuralEquality';
 
-import { type ClapAuxReturn, type RoutingAppAction } from '../../events/routingAppActions';
+import { type ClapAuxReturn } from '../../events/routingAppActions';
 import { clapAuxReturnKey } from '../../stores/clapAuxReturnKey';
 import {
     getClapAuxReturns,
@@ -11,30 +11,9 @@ import {
     readCommittedClapAuxReturnRoutes,
 } from '../../stores/clapAuxReturnStore';
 
-type SetAction = Extract<RoutingAppAction, { type: 'setClapAuxReturn' }>;
-type AudioRemoval = NonNullable<ReturnType<typeof captureLiveClapAuxReturnRemoval>>;
-type Receipt = Extract<Awaited<ReturnType<AudioRemoval>>, { outcome: 'disconnected' }>['receipt'];
+import { liveClapAuxReturnRemovalAttempts, type LiveRemoval, type SetAction } from './liveClapAuxReturnRemovalAttempts';
 
-type LiveRemoval = {
-    remove: AudioRemoval;
-    currentRoot: () => boolean;
-    projectRefusal: (document?: Readonly<Record<string, unknown>>) => string | null;
-    refusal: string | null;
-    receipt?: Receipt;
-};
-
-const attempts = new WeakMap<SetAction, LiveRemoval>();
 const staleProjectReturn = 'The selected CLAP return changed. Open the Bus input again.';
-
-export function readLiveClapAuxReturnRemoval(action: SetAction): LiveRemoval | undefined {
-    return attempts.get(action);
-}
-
-export function takeLiveClapAuxReturnRemoval(action: SetAction): LiveRemoval | undefined {
-    const attempt = attempts.get(action);
-    attempts.delete(action);
-    return attempt;
-}
 
 export function prepareLiveClapAuxReturnRemoval(
     route: ClapAuxReturn,
@@ -47,7 +26,9 @@ export function prepareLiveClapAuxReturnRemoval(
     if (!owners || !remove) {
         return { reason: staleProjectReturn };
     }
-    const currentRoot = () => captureProjectRootIdentity() === project;
+    function currentRoot(): boolean {
+        return captureProjectRootIdentity() === project;
+    }
     function projectRefusal(doc = getCrdtDoc('root')): string | null {
         if (!currentRoot() || !doc || !valuesEqual(readClapAuxReturnBusOwnership(doc, route), owners)) {
             return staleProjectReturn;
@@ -75,6 +56,6 @@ export function prepareLiveClapAuxReturnRemoval(
     }
     const action: SetAction = { type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } };
     const attempt: LiveRemoval = { remove, currentRoot, projectRefusal, refusal: null };
-    attempts.set(action, attempt);
+    liveClapAuxReturnRemovalAttempts.set(action, attempt);
     return { action, refusal: () => attempt.refusal };
 }

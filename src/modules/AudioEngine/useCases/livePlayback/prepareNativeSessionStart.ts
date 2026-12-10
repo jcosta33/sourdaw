@@ -16,6 +16,7 @@ import { type nativeTimelineMaterialLeases } from '../../repositories/nativeGrap
 import { getSelectedInputId } from '../audioDeviceSelection/getSelectedInputId';
 import { effectiveMasterGain } from '../engineAccess/masterGainState';
 
+import { readLiveClapAuxReturnRemovalAdmission } from './liveClapAuxReturnRemovalAdmissions';
 import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
@@ -26,7 +27,6 @@ import {
 } from './projectLiveGraphTopology';
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readLiveStripTracks } from './readLiveStripTracks';
-import { readLiveClapAuxReturnRemovalAdmission } from './requestLiveClapAuxReturnRemoval';
 import { readSessionProgramme } from './readSessionProgramme';
 
 /**

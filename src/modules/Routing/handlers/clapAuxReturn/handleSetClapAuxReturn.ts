@@ -24,9 +24,9 @@ import {
 import { readClapAuxReturnWitness } from '../../stores/clapAuxReturnWitnessStore';
 import { describeClapAuxReturnEndpointRefusal } from '../../useCases/clapAuxReturn/describeClapAuxReturnEndpointRefusal';
 import {
-    readLiveClapAuxReturnRemoval,
-    takeLiveClapAuxReturnRemoval,
-} from '../../useCases/clapAuxReturn/prepareLiveClapAuxReturnRemoval';
+    liveClapAuxReturnRemovalAttempts,
+    type LiveRemoval,
+} from '../../useCases/clapAuxReturn/liveClapAuxReturnRemovalAttempts';
 
 type ReturnAction = Extract<RoutingAppAction, { type: 'setClapAuxReturn' }>;
 type ReturnPayload = ReturnAction['payload'];
@@ -189,7 +189,7 @@ function routesBeforeAction(context?: HandlerValidationContext): RoutesByBusId {
 async function removeLiveReturn(
     action: ReturnAction,
     route: ClapAuxReturn,
-    attempt: NonNullable<ReturnType<typeof takeLiveClapAuxReturnRemoval>>
+    attempt: LiveRemoval
 ): Promise<HandlerExecutionResult> {
     const scope = captureAutomergeStorageTransactionScope();
     const refused = (reason: string): HandlerExecutionResult => {
@@ -235,7 +235,7 @@ async function removeLiveReturn(
 
 function admitRollingRemoval(
     action: ReturnAction,
-    attempt: NonNullable<ReturnType<typeof takeLiveClapAuxReturnRemoval>>,
+    attempt: LiveRemoval,
     context: HandlerValidationContext | undefined
 ): HandlerExecutionResult | Promise<HandlerExecutionResult> {
     const { route, expectedRoute } = action.payload;
@@ -261,13 +261,14 @@ export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
         hasStableRoutes(action.payload) &&
         projectEdit(routesBeforeAction(context), action, context).routes !== undefined,
     prepareAbort: (action) => {
-        const attempt = readLiveClapAuxReturnRemoval(action);
+        const attempt = liveClapAuxReturnRemovalAttempts.get(action);
         return () => attempt?.receipt?.unsaved();
     },
     execute: (action, context) => {
         const { payload } = action;
-        const rollingAttempt = takeLiveClapAuxReturnRemoval(action);
+        const rollingAttempt = liveClapAuxReturnRemovalAttempts.get(action);
         if (rollingAttempt) {
+            liveClapAuxReturnRemovalAttempts.delete(action);
             return admitRollingRemoval(action, rollingAttempt, context);
         }
         if (transportStore.value?.isPlaying || readRecordingEngaged()) {
