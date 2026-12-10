@@ -100,8 +100,13 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   and owes a lift (value 0) for each pedal it covered that the instrument has down from a live
   press, a press still queued included. A refused live bend is owed as the channel's latest
   refused position, and a refused Reset All Controllers also owes a centred bend (8192, MIDI
-  RP-015). Owed lifts, then owed bends, are queued at the head of the first block the device is
-  next handed, ahead of anything else queued for it, and each stays owed until the instrument
+  RP-015). A queue a bypass or a removal discards before the device reads it owes what it
+  swallowed the same way: a live lift or Reset All Controllers in it ends the claim and owes a
+  lift for each pedal it covered that the instrument has down, and the latest bend in it (a
+  centred one for Reset All Controllers) is owed, unless a bend refused after it is owed
+  already; a press in it still claims nothing. Owed lifts, then owed bends, are queued at the
+  head of the first block the device is next handed, ahead of anything else queued for it, and
+  each stays owed until the instrument
   receives it: one the buffer refuses, a bypass discards or a full buffer sheds is queued again
   at the next block. A refused All Notes Off changes nothing, because it would not have lifted the
   pedal and the player's foot may still be down. A refused live controller that is neither a pedal

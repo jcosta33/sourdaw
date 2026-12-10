@@ -653,7 +653,8 @@ pub enum GraphCommand {
     /// the head of the first block the device is next handed. A refused bend
     /// is owed the same way as the channel's latest refused position, and a
     /// refused Reset All Controllers owes a centred one
-    /// ([`StoredPedals::refuse_live`]).
+    /// ([`StoredPedals::refuse_live`]). A queue a bypass or a removal discards
+    /// before the device reads it owes the same.
     SendMidiNote(usize, MidiNoteEvent),
     /// Address a Grand Boule preview to the exact registered effect ID.
     /// Preview events land in graph command order at the head of the body's
@@ -6053,8 +6054,10 @@ impl ActiveEffect {
         self.bypassed || self.runs_nowhere()
     }
 
-    /// Discard the queued MIDI unread, and with it the live pedal moves the
-    /// queue carried: the instrument never received them.
+    /// Discard the queued MIDI unread. The instrument never received the live
+    /// pedal moves and bends the queue carried, so the lifts and the latest
+    /// bend it swallowed are owed as refused ones are
+    /// ([`StoredPedals::forget_queued_live`]).
     #[inline]
     fn discard_pending_midi(&mut self) {
         self.pending_midi.clear();

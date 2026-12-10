@@ -120,6 +120,19 @@ fn release_flood(harness: &mut Harness) {
     }
 }
 
+/// Take the instrument off track 1, leaving it registered and placed nowhere.
+fn remove_instrument() -> GraphCommand {
+    GraphCommand::RemoveTrackDevice {
+        track_id: 1,
+        effect_id: 7,
+    }
+}
+
+/// Put the instrument back at the head of track 1.
+fn reinsert_instrument() -> GraphCommand {
+    insert_track_device(1, generator(7), 0)
+}
+
 /// One audio callback: the drain, which pays what the last block could not,
 /// then the render (`audio_thread.rs` runs `update_graph` before every block).
 fn callback(harness: &mut Harness, frames: usize) {
@@ -136,7 +149,7 @@ fn render_and_release_flood(harness: &mut Harness) {
 }
 
 const REFUSAL_CASES: &str = include_str!("../../../midi/fixtures/live_hold_refusal_cases.txt");
-const REFUSAL_EVENTS: [&str; 10] = [
+const REFUSAL_EVENTS: [&str; 12] = [
     "press64",
     "lift64",
     "bend+",
@@ -145,6 +158,8 @@ const REFUSAL_EVENTS: [&str; 10] = [
     "cc123",
     "bypass",
     "unbypass",
+    "remove",
+    "reinsert",
     "buffer-full",
     "block",
 ];
@@ -283,6 +298,8 @@ fn run_refusal_case(case: &RefusalCase) -> String {
             "cc123" => send_unallocating(harness, live_control(123, 0)),
             "bypass" => send_unallocating(harness, GraphCommand::SetBypass(7, true)),
             "unbypass" => send_unallocating(harness, GraphCommand::SetBypass(7, false)),
+            "remove" => send_unallocating(harness, remove_instrument()),
+            "reinsert" => send_unallocating(harness, reinsert_instrument()),
             "buffer-full" => {
                 assert_no_alloc(|| flood_with_keys(harness));
                 flooded = true;
@@ -475,10 +492,7 @@ impl Disruption {
             }
             Self::Bypass => drop(harness.send(GraphCommand::SetBypass(7, true))),
             Self::FullBuffer => flood_with_keys(harness),
-            Self::PlacedNowhere => drop(harness.send(GraphCommand::RemoveTrackDevice {
-                track_id: 1,
-                effect_id: 7,
-            })),
+            Self::PlacedNowhere => drop(harness.send(remove_instrument())),
         }
     }
 
@@ -487,7 +501,7 @@ impl Disruption {
         match self {
             Self::Bypass => drop(harness.send(GraphCommand::SetBypass(7, false))),
             Self::FullBuffer => render_and_release_flood(harness),
-            Self::PlacedNowhere => drop(harness.send(insert_track_device(1, generator(7), 0))),
+            Self::PlacedNowhere => drop(harness.send(reinsert_instrument())),
             Self::Stop
             | Self::Locate
             | Self::LoopWrap

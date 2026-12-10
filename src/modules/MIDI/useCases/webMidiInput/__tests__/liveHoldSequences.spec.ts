@@ -105,15 +105,19 @@ type ChannelMessage = Readonly<{ channel: number; message: LiveMessage }>;
  * placed nowhere, or behind a buffer of keys alone) is not queued; a refused
  * lift or Reset All Controllers owes a lift for each pedal the instrument has
  * down, a refused bend owes the channel's latest refused position, and a
- * refused Reset All Controllers owes a centred one. Owed lifts, then owed bends,
- * are queued ahead of anything else whenever the device takes messages again,
- * and stay owed until the instrument receives them.
+ * refused Reset All Controllers owes a centred one. A queue a bypassed or
+ * placed-nowhere device discards owes the same for the lifts and the latest bend
+ * it swallowed (`queuedLifts`, `queuedBends`). Owed lifts, then owed bends, are
+ * queued ahead of anything else whenever the device takes messages again, and
+ * stay owed until the instrument receives them.
  */
 type FakeDevice = {
     bypassed: boolean;
     placedNowhere: boolean;
     bufferFull: boolean;
     queue: ChannelMessage[];
+    queuedLifts: Set<string>;
+    queuedBends: Map<number, number>;
     owedLifts: Set<string>;
     owedBends: Map<number, number>;
     payingLifts: Set<string>;
@@ -137,6 +141,8 @@ function createFakeDevice(): FakeDevice {
         placedNowhere: false,
         bufferFull: false,
         queue: [],
+        queuedLifts: new Set(),
+        queuedBends: new Map(),
         owedLifts: new Set(),
         owedBends: new Map(),
         payingLifts: new Set(),
@@ -167,9 +173,15 @@ function oweLift(device: FakeDevice, channel: number, pedal: number): void {
     }
 }
 
+/** Owe a bend, which is later than any still queued on its channel. */
+function oweBend(device: FakeDevice, channel: number, value: number): void {
+    device.owedBends.set(channel, value);
+    device.queuedBends.delete(channel);
+}
+
 function refuse(device: FakeDevice, { channel, message }: ChannelMessage): void {
     if (message.kind === 'pitch-bend') {
-        device.owedBends.set(channel, message.value);
+        oweBend(device, channel, message.value);
         return;
     }
     if (message.kind !== 'control-change') {
@@ -179,11 +191,44 @@ function refuse(device: FakeDevice, { channel, message }: ChannelMessage): void 
         for (const pedal of PEDALS) {
             oweLift(device, channel, pedal);
         }
-        device.owedBends.set(channel, PITCH_BEND_CENTER);
+        oweBend(device, channel, PITCH_BEND_CENTER);
         return;
     }
     if (isHeldPedal(message.controller) && isPedalControllerLift(message.controller, message.value)) {
         oweLift(device, channel, message.controller);
+    }
+}
+
+/** Note what one live message the device queued would lift or bend, should a discard swallow it. */
+function noteQueued(device: FakeDevice, { channel, message }: ChannelMessage): void {
+    if (message.kind === 'pitch-bend') {
+        device.queuedBends.set(channel, message.value);
+        return;
+    }
+    if (message.kind !== 'control-change') {
+        return;
+    }
+    if (message.controller === CC_RESET_ALL_CONTROLLERS) {
+        for (const pedal of PEDALS) {
+            device.queuedLifts.add(pedalKey(channel, pedal));
+        }
+        device.queuedBends.set(channel, PITCH_BEND_CENTER);
+        return;
+    }
+    if (isHeldPedal(message.controller) && isPedalControllerLift(message.controller, message.value)) {
+        device.queuedLifts.add(pedalKey(channel, message.controller));
+    }
+}
+
+/** Owe the lifts and the latest bends a discarded queue swallowed, as a refusal owes them. */
+function oweSwallowed(device: FakeDevice): void {
+    for (const key of device.queuedLifts) {
+        if (device.pedalsDown.has(key)) {
+            device.owedLifts.add(key);
+        }
+    }
+    for (const [channel, value] of device.queuedBends) {
+        device.owedBends.set(channel, value);
     }
 }
 
@@ -270,11 +315,13 @@ function createFakeEngine() {
             }
             payOwed(target);
             target.queue.push({ channel, message });
+            noteQueued(target, { channel, message });
         },
-        /** One audio callback: a device handed no block discards its queue unread. */
+        /** One audio callback: a device handed no block discards its queue unread, owing what it swallowed. */
         block(): void {
             for (const target of devices.values()) {
                 if (target.bypassed || target.placedNowhere) {
+                    oweSwallowed(target);
                     target.queue = [];
                 } else {
                     target.bufferFull = false;
@@ -284,6 +331,8 @@ function createFakeEngine() {
                     }
                     target.queue = [];
                 }
+                target.queuedLifts.clear();
+                target.queuedBends.clear();
                 target.payingLifts.clear();
                 target.payingBends.clear();
             }
@@ -326,6 +375,8 @@ const REFUSAL_EVENTS = [
     'cc123',
     'bypass',
     'unbypass',
+    'remove',
+    'reinsert',
     'buffer-full',
     'block',
 ] as const;
@@ -423,6 +474,8 @@ const REFUSAL_EVENT_ACTIONS: Record<RefusalEvent, () => void> = {
     cc123: () => sendToFake({ kind: 'control-change', controller: 123, value: 0 }),
     bypass: () => engine.setBypassed('plugin-1', true),
     unbypass: () => engine.setBypassed('plugin-1', false),
+    remove: () => engine.setPlacedNowhere('plugin-1', true),
+    reinsert: () => engine.setPlacedNowhere('plugin-1', false),
     'buffer-full': () => engine.fillBuffer('plugin-1'),
     block: () => engine.block(),
 };

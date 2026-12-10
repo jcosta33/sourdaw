@@ -14,12 +14,15 @@
 #   bend+ bendC      pitch bend 12000 / 8192 (centre), sent live
 #   cc121 cc123      Reset All Controllers / All Notes Off, sent live
 #   bypass unbypass  the device stops / resumes receiving blocks
+#   remove reinsert  the device is taken off its chain, placed nowhere / put
+#                    back on it
 #   buffer-full      the device's block buffer holds nothing but keys until
 #                    the next block
 #   block            one audio callback: the drain, then the device is handed
-#                    one block
-# A message the device takes is delivered by the next block; each row hands
-# it that block before it bypasses the device.
+#                    one block, or discards its queue unread when bypassed or
+#                    placed nowhere
+# A message the device takes is delivered by the next block it is handed. A
+# bypass or a removal before that block has the block discard it instead.
 #
 # End state, every key on every row:
 #   held=none|64           pedals the instrument still has down
@@ -35,7 +38,9 @@
 # channel's latest refused position, and a refused Reset All Controllers owes
 # a centred one. Owed lifts, then owed bends, are paid when the device is next
 # handed a block, and stay owed until the instrument receives them. A refused
-# All Notes Off changes nothing.
+# All Notes Off changes nothing. A queue the device discards unread owes what
+# it swallowed as a refusal would: its lifts, and its latest bend unless a
+# bend refused after it is owed already.
 
 refused-press-claims-nothing | bypass press64 unbypass | held=none wheel=centre delivered=none owed=no owed-bend=no
 refused-lift-is-paid-on-unbypass | press64 block bypass lift64 unbypass | held=none wheel=centre delivered=press64,lift64 owed=no owed-bend=no
@@ -56,3 +61,12 @@ full-buffer-refused-reset-all-controllers-owes-the-held-pedal-and-a-centred-bend
 full-buffer-refused-all-notes-off-changes-nothing | press64 block buffer-full cc123 block | held=64 wheel=centre delivered=press64 owed=no owed-bend=no
 full-buffer-refused-recentre-is-paid-next-block | bend+ block buffer-full bendC block | held=none wheel=centre delivered=bend+,bendC owed=no owed-bend=no
 all-notes-off-then-full-buffer-refused-lift-is-paid-next-block | press64 block cc123 block buffer-full lift64 block | held=none wheel=centre delivered=press64,cc123,lift64 owed=no owed-bend=no
+discarded-lift-and-recentre-are-paid-on-reinsert | press64 bend+ block lift64 bendC remove block reinsert | held=none wheel=centre delivered=press64,bend+,lift64,bendC owed=no owed-bend=no
+discarded-lift-and-recentre-stay-owed-while-removed | press64 bend+ block lift64 bendC remove block | held=64 wheel=off delivered=press64,bend+ owed=yes owed-bend=yes
+discarded-reset-all-controllers-owes-the-held-pedal-and-a-centred-bend | press64 bend+ block cc121 remove block reinsert | held=none wheel=centre delivered=press64,bend+,lift64,bendC owed=no owed-bend=no
+discarded-press-claims-nothing | press64 remove block reinsert | held=none wheel=centre delivered=none owed=no owed-bend=no
+discarded-all-notes-off-changes-nothing | press64 block cc123 remove block reinsert | held=64 wheel=centre delivered=press64 owed=no owed-bend=no
+latest-discarded-bend-is-the-one-paid | bend+ bendC remove block reinsert | held=none wheel=centre delivered=bendC owed=no owed-bend=no
+bend-refused-after-a-discarded-one-is-the-one-paid | bendC remove bend+ block reinsert | held=none wheel=off delivered=bend+ owed=no owed-bend=no
+lift-and-recentre-a-bypass-discards-are-paid-on-unbypass | press64 bend+ block lift64 bendC bypass block unbypass | held=none wheel=centre delivered=press64,bend+,lift64,bendC owed=no owed-bend=no
+discarded-lift-and-recentre-are-paid-when-put-back-before-a-block | press64 bend+ block lift64 bendC remove reinsert | held=none wheel=centre delivered=press64,bend+,lift64,bendC owed=no owed-bend=no
