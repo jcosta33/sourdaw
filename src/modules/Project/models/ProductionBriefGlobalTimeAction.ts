@@ -351,6 +351,7 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     searchSamples: false,
     createCompGroup: false,
     togglePunchRecording: false,
+    editLoopStationSlot: false,
     toggleLoopRecord: false,
     triggerScene: false,
     nextSetlistItem: false,

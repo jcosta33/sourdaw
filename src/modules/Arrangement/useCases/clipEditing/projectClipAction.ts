@@ -406,6 +406,7 @@ const projectClipActionByActionType: {
     searchSamples: keepState,
     createCompGroup: keepState,
     togglePunchRecording: keepState,
+    editLoopStationSlot: keepState,
     toggleLoopRecord: keepState,
     triggerScene: keepState,
     nextSetlistItem: keepState,

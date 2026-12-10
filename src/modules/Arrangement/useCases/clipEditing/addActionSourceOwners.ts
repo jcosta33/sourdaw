@@ -527,6 +527,7 @@ const addActionSourceOwnersByActionType: {
     searchSamples: addNoOwners,
     createCompGroup: addNoOwners,
     togglePunchRecording: addNoOwners,
+    editLoopStationSlot: addNoOwners,
     toggleLoopRecord: addNoOwners,
     triggerScene: addNoOwners,
     nextSetlistItem: addNoOwners,

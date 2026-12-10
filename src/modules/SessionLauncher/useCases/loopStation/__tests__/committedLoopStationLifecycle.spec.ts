@@ -1,0 +1,325 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type AppAction } from '#/utils/handlerContract';
+import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
+
+import { handleEditLoopStationSlot } from '../../../handlers/sessionLauncher/handleEditLoopStationSlot';
+import { committedLoopStationStore } from '../../../stores/committedLoopStationStore';
+import { loopStationProjectRevisionStore } from '../../../stores/loopStationProjectRevisionStore';
+import { loopStationStore, type LoopSlot } from '../../../stores/loopStationStore';
+import { loopStationTakePublications } from '../../../stores/loopStationTakePublications';
+import { createEmptyLoopSlot } from '../createEmptyLoopSlot';
+import { loopSlotAudio, type LoopSlotPlayback } from '../loopSlotAudio';
+import { projectCommittedLoopSlots } from '../projectCommittedLoopSlots';
+import { readCommittedTrackLoopSlots } from '../readCommittedTrackLoopSlots';
+import { resetLoopStationForProject } from '../resetLoopStationForProject';
+import { restoreCommittedLoopStationSnapshot } from '../restoreCommittedLoopStationSnapshot';
+import { stageTrackLoopRemoval } from '../stageTrackLoopRemoval';
+import { stageTrackLoopRestore } from '../stageTrackLoopRestore';
+
+const project = vi.hoisted(() => ({ root: 'root-a', trackIds: ['track-a', 'track-b'] }));
+vi.mock('#/modules/Arrangement/useCases', () => ({
+    getAllTracks: () => project.trackIds.map((id) => ({ id, kind: 'audio' })),
+}));
+vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    DOC_PREFIX_ROOT: 'root',
+    captureProjectRootIdentity: () => project.root,
+}));
+
+type Edit = Extract<AppAction, { type: 'editLoopStationSlot' }>;
+
+function take(id: string, trackId: string, row: number): CommittedLoopSlot {
+    const audioBufferId = `pcm-${id}`;
+    return {
+        id,
+        trackId,
+        row,
+        column: row + 1,
+        lengthBeats: 4,
+        audioBufferId,
+        layers: [{ id: audioBufferId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 }],
+        volume: 0.75,
+        quantize: false,
+        fadeBeats: 0.25,
+    };
+}
+
+function pad(slot: CommittedLoopSlot) {
+    const { id, trackId, row, column } = slot;
+    return { id, trackId, row, column };
+}
+
+function setPads(...slots: LoopSlot[]): void {
+    loopStationStore.set({
+        slots,
+        armed: false,
+        activeScene: 0,
+        sceneCount: 8,
+        fixedLoopLength: 0,
+        syncToTransport: true,
+    });
+}
+
+function stopped(slot: CommittedLoopSlot): LoopSlot {
+    return { ...slot, state: 'stopped', loopCount: 0 };
+}
+
+function activeVoice(slot: CommittedLoopSlot) {
+    const playing = {
+        startFrame: 1024,
+        sampleRate: 48000,
+        ready: Promise.resolve(),
+        isSounding: vi.fn(() => true),
+        replaceBuffer: vi.fn(),
+        prepareBufferReplacement: vi.fn(),
+        openOverdubPreview: vi.fn(),
+        stop: vi.fn(),
+    } satisfies NonNullable<LoopSlotPlayback['playing']>;
+    const cacheHold = { retain: vi.fn(), release: vi.fn() };
+    const owner: LoopSlotPlayback = { kind: 'loop', bufferId: slot.audioBufferId, playing, cacheHold };
+    loopSlotAudio.set(slot.id, owner);
+    return { owner, playing, cacheHold };
+}
+
+function history(action: Edit) {
+    return { actions: [action], actionIndex: 0, replaysRecordedHistory: true };
+}
+
+async function written(action: Edit, context?: ReturnType<typeof history>) {
+    const result = await handleEditLoopStationSlot.execute(action, context);
+    if (result?.status !== 'written' || !result.afterCommit) {
+        throw new Error('Expected the slot edit to stage an after-commit effect');
+    }
+    return result.afterCommit;
+}
+
+function inverse(action: Edit): Edit {
+    const { inverseAction } = handleEditLoopStationSlot.describe(action);
+    if (inverseAction?.type !== 'editLoopStationSlot') {
+        throw new Error('Expected an inverse loop edit');
+    }
+    return inverseAction;
+}
+
+describe('committed Loop Station ownership lifecycle', () => {
+    beforeEach(() => {
+        project.root = 'root-a';
+        project.trackIds = ['track-a', 'track-b'];
+        resetLoopStationForProject();
+        committedLoopStationStore.set({ slots: [] });
+        loopStationProjectRevisionStore.set(0);
+    });
+
+    afterEach(resetLoopStationForProject);
+
+    it('removes an audio track’s committed loops and restores the exact pads stopped from its history carry', () => {
+        const first = take('first', 'track-a', 0);
+        const second = take('second', 'track-a', 1);
+        const other = take('other', 'track-b', 0);
+        const capturePad = createEmptyLoopSlot({ id: 'pending', trackId: 'track-a', row: 2, column: 0 });
+        setPads(
+            { ...first, state: 'playing', loopCount: 4 },
+            stopped(second),
+            { ...capturePad, state: 'recording' },
+            stopped(other)
+        );
+        committedLoopStationStore.set({ slots: [first, second, other] });
+        const { playing, cacheHold } = activeVoice(first);
+        const capture = { kind: 'capture' as const, dispose: vi.fn(), finish: vi.fn() };
+        loopSlotAudio.set(capturePad.id, capture);
+        const carried = readCommittedTrackLoopSlots('track-a');
+
+        const finalizeRemoval = stageTrackLoopRemoval('track-a');
+        finalizeRemoval();
+        expect(committedLoopStationStore.value?.slots).toEqual([other]);
+        expect(loopStationStore.value?.slots).toHaveLength(4);
+        expect(playing.stop).not.toHaveBeenCalled();
+        project.trackIds = ['track-b'];
+        finalizeRemoval();
+        expect(loopStationStore.value?.slots).toEqual([capturePad, stopped(other)]);
+        expect(playing.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(cacheHold.release).toHaveBeenCalledExactlyOnceWith();
+        expect(capture.dispose).toHaveBeenCalledExactlyOnceWith();
+
+        project.trackIds = ['track-a', 'track-b'];
+        const finalizeRestore = stageTrackLoopRestore(carried);
+        expect(committedLoopStationStore.value?.slots).toEqual([other, first, second]);
+        expect(loopStationStore.value?.slots).toEqual([capturePad, stopped(other)]);
+        finalizeRestore();
+        expect(loopStationStore.value?.slots).toEqual([stopped(other), stopped(first), stopped(second), capturePad]);
+        expect([...loopSlotAudio.keys()]).toEqual([]);
+    });
+
+    it('keeps an identical live pad and retires only content removed or replaced by the same root', () => {
+        const retained = take('retain', 'track-a', 0);
+        const replaced = take('replace', 'track-a', 1);
+        const cleared = take('clear', 'track-a', 2);
+        const empty = createEmptyLoopSlot({ id: 'empty', trackId: 'track-a', row: 3, column: 0 });
+        const replacement = take('different-pad', 'track-a', 1);
+        const stillPlaying: LoopSlot = { ...retained, state: 'playing', loopCount: 9 };
+        setPads(stillPlaying, stopped(replaced), stopped(cleared), empty);
+        const live = activeVoice(retained);
+        const retired = activeVoice(replaced);
+        const removed = activeVoice(cleared);
+        committedLoopStationStore.set({ slots: [retained, replacement] });
+
+        projectCommittedLoopSlots();
+
+        const clearedShell = {
+            ...createEmptyLoopSlot(pad(cleared)),
+            volume: cleared.volume,
+            quantize: cleared.quantize,
+            fadeBeats: cleared.fadeBeats,
+        };
+        expect(loopStationStore.value?.slots).toEqual([stillPlaying, stopped(replacement), clearedShell, empty]);
+        expect(loopSlotAudio.get(retained.id)).toBe(live.owner);
+        expect(live.playing.stop).not.toHaveBeenCalled();
+        expect(retired.playing.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(retired.cacheHold.release).toHaveBeenCalledExactlyOnceWith();
+        expect(removed.playing.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(removed.cacheHold.release).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('ignores both old track effects after the incoming root projects its own committed pad', () => {
+        const outgoing = take('outgoing', 'track-a', 0);
+        committedLoopStationStore.set({ slots: [outgoing] });
+        setPads(stopped(outgoing));
+        const oldVoice = activeVoice(outgoing);
+        const pendingRemoval = stageTrackLoopRemoval('track-a');
+        const pendingRestore = stageTrackLoopRestore([outgoing]);
+        const incoming = take('incoming', 'track-a', 2);
+
+        project.root = 'root-b';
+        restoreCommittedLoopStationSnapshot({ slots: [incoming] });
+        const playingIncoming: LoopSlot = { ...incoming, state: 'playing', loopCount: 2 };
+        setPads(playingIncoming);
+        const newVoice = activeVoice(incoming);
+        project.trackIds = ['track-b'];
+        pendingRemoval();
+        pendingRestore();
+
+        expect(oldVoice.playing.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(oldVoice.cacheHold.release).toHaveBeenCalledExactlyOnceWith();
+        expect(committedLoopStationStore.value?.slots).toEqual([incoming]);
+        expect(loopStationStore.value?.slots).toEqual([playingIncoming]);
+        expect(loopSlotAudio.get(incoming.id)).toBe(newVoice.owner);
+        expect(newVoice.playing.stop).not.toHaveBeenCalled();
+    });
+
+    it('rejects retired history that collides with an occupied pad or borrows a live layer', () => {
+        const first = take('first', 'track-a', 0);
+        committedLoopStationStore.set({ slots: [first] });
+        setPads(stopped(first));
+        const { playing } = activeVoice(first);
+        const sameCell = take('different-pad', 'track-a', 0);
+        const reusedLayer = {
+            ...take('elsewhere', 'track-b', 0),
+            audioBufferId: first.audioBufferId,
+            layers: first.layers,
+        };
+
+        expect(() => stageTrackLoopRestore([sameCell])).toThrow(
+            'These restored loops conflict with live project slots'
+        );
+        expect(() => stageTrackLoopRestore([reusedLayer])).toThrow(
+            'These restored loops conflict with live project slots'
+        );
+        expect(() => restoreCommittedLoopStationSnapshot({ slots: [{ ...first, audioBufferId: 'unbound' }] })).toThrow(
+            'Invalid committed Loop Station project data'
+        );
+        expect(committedLoopStationStore.value?.slots).toEqual([first]);
+        expect(loopStationStore.value?.slots).toEqual([stopped(first)]);
+        expect(playing.stop).not.toHaveBeenCalled();
+    });
+
+    it('replays the create/remove history pair and refuses removal outside recorded history', async () => {
+        const content = take('created', 'track-a', 0);
+        const create: Edit = { type: 'editLoopStationSlot', payload: { kind: 'create', pad: pad(content) } };
+        const remove = inverse(create);
+        const publishCreate = await written(create);
+        await publishCreate();
+        const empty = createEmptyLoopSlot(pad(content));
+
+        expect(loopStationStore.value?.slots).toEqual([empty]);
+        expect(inverse(remove)).toEqual(create);
+        expect(await handleEditLoopStationSlot.execute(remove)).toEqual({
+            status: 'conflict',
+            reason: 'This loop slot edit belongs to project history.',
+        });
+        const publishRemove = await written(remove, history(remove));
+        await publishRemove();
+        expect(loopStationStore.value?.slots).toEqual([]);
+        expect(handleEditLoopStationSlot.describe(remove)).toEqual({ label: 'Remove loop slot' });
+
+        const publishRedo = await written(create, history(create));
+        await publishRedo();
+        expect(loopStationStore.value?.slots).toEqual([empty]);
+        expect(committedLoopStationStore.value?.slots).toEqual([]);
+    });
+
+    it('refuses a stale Clear and an inverse with a mismatched pad owner, then refuses late publication into a new root', async () => {
+        const content = take('pad', 'track-a', 0);
+        setPads(stopped(content));
+        committedLoopStationStore.set({ slots: [content] });
+        const clear: Edit = {
+            type: 'editLoopStationSlot',
+            payload: { kind: 'clear', slotId: content.id, expectedBufferId: content.audioBufferId },
+        };
+        const stale: Edit = {
+            type: 'editLoopStationSlot',
+            payload: { kind: 'clear', slotId: content.id, expectedBufferId: 'retired-pcm' },
+        };
+        expect(await handleEditLoopStationSlot.execute(stale)).toEqual({
+            status: 'conflict',
+            reason: 'The loop slot or its committed audio changed.',
+        });
+        const restore = inverse(clear);
+        const publishClear = await written(clear);
+        await publishClear();
+        const wrongOwner: Edit = {
+            type: 'editLoopStationSlot',
+            payload: { kind: 'restore', pad: pad(content), committed: { ...content, trackId: 'track-b' } },
+        };
+        expect(await handleEditLoopStationSlot.execute(wrongOwner, history(wrongOwner))).toEqual({
+            status: 'conflict',
+            reason: 'The saved loop does not belong to this slot.',
+        });
+        expect(handleEditLoopStationSlot.describe(clear)).toEqual({ label: 'Clear loop slot' });
+        expect(inverse(restore)).toEqual(clear);
+        const publishRestore = await written(restore, history(restore));
+
+        project.root = 'root-b';
+        const incoming = take('incoming', 'track-a', 1);
+        restoreCommittedLoopStationSnapshot({ slots: [incoming] });
+        await publishRestore();
+        expect(loopStationStore.value?.slots).toEqual([stopped(incoming)]);
+        expect(committedLoopStationStore.value?.slots).toEqual([incoming]);
+        expect(loopStationProjectRevisionStore.value).toBe(1);
+    });
+
+    it('projects committed content stopped when its admitted take loses runtime ownership before publication', async () => {
+        const content = take('pad', 'track-a', 0);
+        setPads({ ...createEmptyLoopSlot(pad(content)), state: 'finishing' });
+        const isCurrent = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
+        const install = vi.fn();
+        const action: Edit = {
+            type: 'editLoopStationSlot',
+            payload: { kind: 'completeTake', slotId: content.id, token: 'take' },
+        };
+
+        expect(await handleEditLoopStationSlot.execute(action)).toEqual({ status: 'no-write' });
+        expect(handleEditLoopStationSlot.describe(action)).toEqual({ label: 'Commit loop take' });
+        loopStationTakePublications.set('take', { slot: content, isCurrent, install });
+        try {
+            const publish = await written(action);
+            expect(loopStationStore.value?.slots[0]?.state).toBe('finishing');
+            await publish();
+            expect(install).not.toHaveBeenCalled();
+            expect(committedLoopStationStore.value?.slots).toEqual([content]);
+            expect(loopStationStore.value?.slots).toEqual([stopped(content)]);
+            expect(loopStationProjectRevisionStore.value).toBe(1);
+        } finally {
+            loopStationTakePublications.delete('take');
+        }
+    });
+});

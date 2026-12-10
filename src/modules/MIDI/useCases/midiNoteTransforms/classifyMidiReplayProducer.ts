@@ -373,6 +373,7 @@ const midiReplayProducerByActionType: {
     searchSamples: producesNothing,
     createCompGroup: producesNothing,
     togglePunchRecording: producesNothing,
+    editLoopStationSlot: producesNothing,
     toggleLoopRecord: producesNothing,
     triggerScene: producesNothing,
     nextSetlistItem: producesNothing,

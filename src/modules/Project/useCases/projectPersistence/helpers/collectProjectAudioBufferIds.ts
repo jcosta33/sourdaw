@@ -35,5 +35,8 @@ export function collectProjectAudioBufferIds({ data }: CollectProjectAudioBuffer
         ids,
         tracks: activeArrangement?.tracks?.tracks ?? data.arrangement.tracks,
     });
+    for (const slot of data.loopStation?.slots ?? []) {
+        ids.add(slot.audioBufferId);
+    }
     return [...ids];
 }

@@ -436,6 +436,7 @@ const plannedBusByActionType: {
     searchSamples: unchangedBus,
     createCompGroup: unchangedBus,
     togglePunchRecording: unchangedBus,
+    editLoopStationSlot: unchangedBus,
     toggleLoopRecord: unchangedBus,
     triggerScene: unchangedBus,
     nextSetlistItem: unchangedBus,

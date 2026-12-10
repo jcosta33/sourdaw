@@ -627,6 +627,38 @@ describe('handleRestoreTrack', () => {
         expect(mocks.restoreAutomationLanes).not.toHaveBeenCalled();
     });
 
+    it('refuses history carrying a valid committed loop that belongs to a different track', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        const action = createRestoreTrackAction({
+            committedLoopSlots: [
+                {
+                    id: 'carried-pad',
+                    trackId: 'other-track',
+                    row: 0,
+                    column: 0,
+                    lengthBeats: 4,
+                    audioBufferId: 'carried-pcm',
+                    layers: [
+                        {
+                            id: 'carried-pcm',
+                            layerIndex: 0,
+                            recordedAt: '2026-12-10T12:00:00.000Z',
+                            muted: false,
+                            volume: 1,
+                        },
+                    ],
+                    volume: 1,
+                    quantize: true,
+                    fadeBeats: 0,
+                },
+            ],
+        });
+
+        expect(handleRestoreTrack.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+        expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
+    });
+
     it('should provide a description and remain non-undoable', () => {
         expect(handleRestoreTrack.describe(createRestoreTrackAction())).toEqual({ label: 'Restore track' });
         expect(handleRestoreTrack.undoable).toBe(false);

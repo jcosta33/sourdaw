@@ -8,6 +8,7 @@
 
 import { type AudioSourceSnapshot, type AudioSourceTile } from '#/utils/audioSourceTime';
 import { type AppAction } from '#/utils/handlerContract';
+import { type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { type ProductionBrief } from './ProductionBrief';
 
@@ -150,6 +151,7 @@ export type ProjectData = {
      * to an empty table.
      */
     midiLearn?: ProjectMidiLearnState;
+    loopStation?: CommittedLoopStation;
     arrangements?: ProjectArrangementSnapshot[];
     activeArrangementId?: string;
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;

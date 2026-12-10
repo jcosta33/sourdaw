@@ -371,6 +371,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     searchSamples: anyArguments,
     createCompGroup: anyArguments,
     togglePunchRecording: anyArguments,
+    editLoopStationSlot: neverDeterministic,
     toggleLoopRecord: anyArguments,
     triggerScene: anyArguments,
     nextSetlistItem: anyArguments,

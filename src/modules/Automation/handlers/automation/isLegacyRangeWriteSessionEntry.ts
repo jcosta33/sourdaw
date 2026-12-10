@@ -378,6 +378,7 @@ export const legacyRangeRemovalByActionType: {
     searchSamples: notLegacyRangeWrite,
     createCompGroup: notLegacyRangeWrite,
     togglePunchRecording: notLegacyRangeWrite,
+    editLoopStationSlot: notLegacyRangeWrite,
     toggleLoopRecord: notLegacyRangeWrite,
     triggerScene: notLegacyRangeWrite,
     nextSetlistItem: notLegacyRangeWrite,

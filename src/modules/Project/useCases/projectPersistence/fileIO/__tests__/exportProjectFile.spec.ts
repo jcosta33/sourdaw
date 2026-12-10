@@ -50,6 +50,8 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectRevision: vi.fn(() => 'export-revision'),
+    DOC_PREFIX_ROOT: 'root',
+    getCrdtDoc: () => undefined,
 }));
 vi.mock('#/modules/Routing/useCases', () => ({ getAllSidechainRoutes: () => [] }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({

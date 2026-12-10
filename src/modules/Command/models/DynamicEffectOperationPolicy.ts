@@ -351,6 +351,7 @@ export const commandRequiresDynamicEffectsByActionType: { readonly [Type in AppA
     searchSamples: false,
     createCompGroup: false,
     togglePunchRecording: false,
+    editLoopStationSlot: false,
     toggleLoopRecord: false,
     triggerScene: false,
     nextSetlistItem: false,

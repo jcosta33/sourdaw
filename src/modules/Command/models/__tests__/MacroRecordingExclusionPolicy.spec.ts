@@ -22,6 +22,7 @@ const EXPECTED = new Set<string>([
     'setProofPatchSelection',
     'setAuditionOutput',
     'setClapAuxReturn',
+    'editLoopStationSlot',
 ]);
 
 describe('macroRecordingExcludesActionType', () => {

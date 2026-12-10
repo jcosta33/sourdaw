@@ -24,56 +24,66 @@ export function scheduleLoopStationBuffer({ trackId, buffer, volume }: ScheduleL
     const { length: period, sampleRate: bufferRate } = buffer;
     const gain = context.createGain();
     gain.gain.value = volume;
-    const sources = new Set<AudioBufferSourceNode>();
-    let stopped = false;
-    let current: ScheduledSource;
     const previews = ownLoopStationPlaybackPreviews();
-
-    try {
-        current = scheduleSource(buffer, () => {
-            gain.connect(strip.gainNode);
-            return frameWithLead();
-        });
-    } catch (error) {
-        gain.disconnect();
-        throw error;
-    }
+    const { startFirstSource, scheduleSource, detach, cancelSource, isStopped, stop } = ownScheduledLoopSources(
+        context,
+        gain,
+        previews
+    );
+    let current = startFirstSource(buffer, strip.gainNode, frameWithLead);
     const startFrame = current.frame;
 
     function frameWithLead(): number {
         return Math.ceil((context.currentTime + LAUNCH_LEAD_SECONDS) * sampleRate);
     }
 
-    function scheduleSource(pcm: AudioBuffer, nextFrame: () => number): ScheduledSource {
-        const launched = launchSource({
-            context,
-            gain,
-            pcm,
-            nextFrame,
-            ended: (source) => runAllEffects([() => detachSource(sources, source), () => previews.ended(source)]),
-        });
-        sources.add(launched.source);
-        return launched;
-    }
-
     function isSounding(): boolean {
-        return !stopped && context.state === 'running' && context.currentTime >= current.frame / sampleRate;
+        return !isStopped() && context.state === 'running' && context.currentTime >= current.frame / sampleRate;
     }
 
-    function replaceBuffer(pcm: AudioBuffer): void {
+    function requireReplacement(pcm: AudioBuffer): void {
         if (!isSounding() || bufferRate !== sampleRate || pcm.sampleRate !== sampleRate || pcm.length !== period) {
             throw new Error('The replacement loop does not match an active playback clock and period.');
         }
+    }
 
+    function nextWrapFrame(): number {
+        const repeats = Math.max(1, Math.ceil((frameWithLead() - startFrame) / period));
+        return startFrame + repeats * period;
+    }
+
+    function replaceBuffer(pcm: AudioBuffer): void {
+        requireReplacement(pcm);
         current = stageReplacement({
             pcm,
-            startFrame,
             context,
             outgoing: current.source,
             previews,
             scheduleSource,
-            detach: (source) => detachSource(sources, source),
+            detach,
+            nextWrapFrame,
         });
+    }
+
+    function prepareBufferReplacement(pcm: AudioBuffer) {
+        requireReplacement(pcm);
+        const outgoing = current;
+        const pending = stageMutedReplacement({
+            pcm,
+            context,
+            gain,
+            outgoing: outgoing.source,
+            previews,
+            scheduleSource,
+            cancelSource,
+            nextWrapFrame,
+        });
+        return {
+            cancel: pending.cancel,
+            commit: () => {
+                current = pending.commit(!isStopped() && current === outgoing);
+            },
+        };
     }
 
     return {
@@ -81,24 +91,142 @@ export function scheduleLoopStationBuffer({ trackId, buffer, volume }: ScheduleL
         sampleRate,
         isSounding,
         replaceBuffer,
+        prepareBufferReplacement,
         openOverdubPreview: (
             input: Omit<Parameters<PreviewOwner['open']>[0], 'context' | 'destination' | 'startFrame'>
         ) => previews.open({ ...input, context, destination: gain, startFrame }),
-        stop: () => {
-            if (stopped) {
-                return;
-            }
-            stopped = true;
-            runAllEffects([
-                ...Array.from(
-                    sources,
-                    (source) => () => runAllEffects([() => source.stop(), () => detachSource(sources, source)])
-                ),
-                previews.stop,
-                () => gain.disconnect(),
-            ]);
-        },
+        stop,
     };
+}
+
+function ownScheduledLoopSources(context: AudioContext, gain: GainNode, previews: PreviewOwner) {
+    const sources = new Set<AudioBufferSourceNode>();
+    const isolatedOutputs = new Map<AudioBufferSourceNode, GainNode>();
+    let stopped = false;
+
+    function isStopped(): boolean {
+        return stopped;
+    }
+
+    function detach(source: AudioBufferSourceNode): void {
+        const output = isolatedOutputs.get(source);
+        isolatedOutputs.delete(source);
+        runAllEffects([() => detachSource(sources, source), () => output?.disconnect()]);
+    }
+
+    function scheduleSource(pcm: AudioBuffer, nextFrame: () => number, output = gain): ScheduledSource {
+        const launched = launchSource({
+            context,
+            gain: output,
+            pcm,
+            nextFrame,
+            ended: (source) => runAllEffects([() => detach(source), () => previews.ended(source)]),
+        });
+        sources.add(launched.source);
+        if (output !== gain) {
+            isolatedOutputs.set(launched.source, output);
+        }
+        return launched;
+    }
+
+    function startFirstSource(pcm: AudioBuffer, destination: AudioNode, nextFrame: () => number): ScheduledSource {
+        try {
+            return scheduleSource(pcm, () => {
+                gain.connect(destination);
+                return nextFrame();
+            });
+        } catch (error) {
+            gain.disconnect();
+            throw error;
+        }
+    }
+
+    function stopSource(source: AudioBufferSourceNode): void {
+        runAllEffects([() => source.stop(), () => detach(source)]);
+    }
+
+    function cancelSource(source: AudioBufferSourceNode): void {
+        if (sources.has(source)) {
+            stopSource(source);
+        }
+    }
+
+    function stop(): void {
+        if (stopped) {
+            return;
+        }
+        stopped = true;
+        runAllEffects([
+            ...Array.from(sources, (source) => () => stopSource(source)),
+            previews.stop,
+            () => gain.disconnect(),
+        ]);
+    }
+
+    return { startFirstSource, scheduleSource, detach, cancelSource, isStopped, stop };
+}
+
+type MutedReplacementInput = {
+    pcm: AudioBuffer;
+    context: AudioContext;
+    gain: GainNode;
+    outgoing: AudioBufferSourceNode;
+    previews: PreviewOwner;
+    scheduleSource: (pcm: AudioBuffer, nextFrame: () => number, output: GainNode) => ScheduledSource;
+    cancelSource: (source: AudioBufferSourceNode) => void;
+    nextWrapFrame: () => number;
+};
+
+/** Start the new source silently on the incumbent phase, without retiring the audible voice. */
+function stageMutedReplacement({
+    pcm,
+    context,
+    gain,
+    outgoing,
+    previews,
+    scheduleSource,
+    cancelSource,
+    nextWrapFrame,
+}: MutedReplacementInput) {
+    const { sampleRate } = context;
+    const output = context.createGain();
+    output.gain.value = 0;
+    let candidate: ScheduledSource;
+    try {
+        output.connect(gain);
+        candidate = scheduleSource(pcm, nextWrapFrame, output);
+    } catch (error) {
+        output.disconnect();
+        throw error;
+    }
+    let pending = true;
+    function cancel(): void {
+        if (!pending) {
+            return;
+        }
+        pending = false;
+        cancelSource(candidate.source);
+    }
+    function commit(ownsOutgoing: boolean): ScheduledSource {
+        if (!pending || !ownsOutgoing) {
+            cancel();
+            throw new Error('The scheduled replacement no longer owns this loop.');
+        }
+        const seam = Math.max(candidate.frame, nextWrapFrame());
+        const when = seam / sampleRate;
+        try {
+            previews.silenceAt(seam);
+            output.gain.setValueAtTime(1, when);
+            outgoing.stop(when);
+        } catch (error) {
+            runAllEffects([() => previews.keepSoundingFrom(seam), cancel]);
+            throw error;
+        }
+        pending = false;
+        previews.releaseOnEnd(outgoing);
+        return { source: candidate.source, frame: seam };
+    }
+    return { commit, cancel };
 }
 
 type LaunchSourceInput = {
@@ -128,8 +256,8 @@ function launchSource({ context, gain, pcm, nextFrame, ended }: LaunchSourceInpu
 
 type ReplacementInput = {
     pcm: AudioBuffer;
-    startFrame: number;
     context: AudioContext;
+    nextWrapFrame: () => number;
     outgoing: AudioBufferSourceNode;
     previews: PreviewOwner;
     scheduleSource: (pcm: AudioBuffer, nextFrame: () => number) => ScheduledSource;
@@ -138,20 +266,18 @@ type ReplacementInput = {
 
 function stageReplacement({
     pcm,
-    startFrame,
     context,
     outgoing,
     previews,
     scheduleSource,
     detach,
+    nextWrapFrame,
 }: ReplacementInput): ScheduledSource {
     let swapFrame: number | undefined;
     let replacement: ScheduledSource | undefined;
     try {
         replacement = scheduleSource(pcm, () => {
-            const earliest = Math.ceil((context.currentTime + LAUNCH_LEAD_SECONDS) * context.sampleRate);
-            const repeat = Math.max(1, Math.ceil((earliest - startFrame) / pcm.length));
-            swapFrame = startFrame + repeat * pcm.length;
+            swapFrame = nextWrapFrame();
             // Mute the additive branch before arming the new source at the same boundary.
             previews.silenceAt(swapFrame);
             return swapFrame;

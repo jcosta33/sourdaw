@@ -383,6 +383,7 @@ export const masterGainProjectionByActionType: {
     searchSamples: keepMasterPercent,
     createCompGroup: keepMasterPercent,
     togglePunchRecording: keepMasterPercent,
+    editLoopStationSlot: keepMasterPercent,
     toggleLoopRecord: keepMasterPercent,
     triggerScene: keepMasterPercent,
     nextSetlistItem: keepMasterPercent,

@@ -405,6 +405,7 @@ const runtimeActionMembershipByActionType = {
     restoreRecording: false,
     appendOverdubControllers: false,
     removeOverdubControllers: false,
+    editLoopStationSlot: false,
 } as const satisfies { readonly [Type in AppActionType]: boolean };
 
 export type RuntimeActionType = {

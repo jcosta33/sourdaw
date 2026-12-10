@@ -393,6 +393,7 @@ const seedMaterializerByActionType: {
     searchSamples: leaveSeedUnminted,
     createCompGroup: leaveSeedUnminted,
     togglePunchRecording: leaveSeedUnminted,
+    editLoopStationSlot: leaveSeedUnminted,
     toggleLoopRecord: leaveSeedUnminted,
     triggerScene: leaveSeedUnminted,
     nextSetlistItem: leaveSeedUnminted,

@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { changesLinkedValuesByActionType } from '../ChangesLinkedValuesByActionType';
 
 describe('changesLinkedValuesByActionType', () => {
-    it('withholds lane creation, automation controls, audition output, and CLAP auxiliary returns from changing source points', () => {
+    it('withholds exactly lane creation, loop slot edits, automation controls, audition output, and CLAP auxiliary returns from changing source points', () => {
         const unchanged = Object.entries(changesLinkedValuesByActionType)
             .filter(([, changes]) => !changes)
             .map(([type]) => type);
 
         expect(unchanged.toSorted()).toEqual([
             'addAutomationLane',
+            'editLoopStationSlot',
             'setAuditionOutput',
             'setAutomationLaneEnabled',
             'setAutomationMode',

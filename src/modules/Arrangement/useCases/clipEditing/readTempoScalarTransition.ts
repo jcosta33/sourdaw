@@ -371,6 +371,7 @@ const tempoScalarTransitionByActionType: {
     searchSamples: notATempoAction,
     createCompGroup: notATempoAction,
     togglePunchRecording: notATempoAction,
+    editLoopStationSlot: notATempoAction,
     toggleLoopRecord: notATempoAction,
     triggerScene: notATempoAction,
     nextSetlistItem: notATempoAction,

@@ -427,6 +427,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     searchSamples: describeAsPlanned,
     createCompGroup: describeAsPlanned,
     togglePunchRecording: describeAsPlanned,
+    editLoopStationSlot: describeAsPlanned,
     toggleLoopRecord: describeAsPlanned,
     triggerScene: describeAsPlanned,
     nextSetlistItem: describeAsPlanned,

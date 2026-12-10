@@ -10,13 +10,15 @@ import { markDirty } from './markDirty';
  * use case rather than written inline in the composition root, so the wiring a
  * project load has to survive is the wiring a test can install.
  */
-export function initProjectDirtyTracking(): () => void {
+export function initProjectDirtyTracking(subscribeLoopStationEdits?: (onCommit: () => void) => () => void): () => void {
     const unsubscribeTracks = trackStore.subscribe(() => markDirty());
     const unsubscribeTakeLanes = takeLaneStore.subscribe(() => markDirty());
     const unsubscribeTempo = tempoProjectRevisionStore.subscribe(() => markDirty());
+    const unsubscribeLoopStation = subscribeLoopStationEdits?.(() => markDirty());
     return () => {
         unsubscribeTracks();
         unsubscribeTakeLanes();
         unsubscribeTempo();
+        unsubscribeLoopStation?.();
     };
 }

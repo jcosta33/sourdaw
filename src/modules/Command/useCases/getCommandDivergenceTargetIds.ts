@@ -402,6 +402,7 @@ const extraTargetsByActionType: {
     searchSamples: noExtraTargets,
     createCompGroup: noExtraTargets,
     togglePunchRecording: noExtraTargets,
+    editLoopStationSlot: noExtraTargets,
     toggleLoopRecord: noExtraTargets,
     triggerScene: noExtraTargets,
     nextSetlistItem: noExtraTargets,

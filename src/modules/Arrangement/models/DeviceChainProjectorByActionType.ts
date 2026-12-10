@@ -384,6 +384,7 @@ export const deviceChainProjectorByActionType: {
     searchSamples: null,
     createCompGroup: null,
     togglePunchRecording: null,
+    editLoopStationSlot: null,
     toggleLoopRecord: null,
     triggerScene: null,
     nextSetlistItem: null,

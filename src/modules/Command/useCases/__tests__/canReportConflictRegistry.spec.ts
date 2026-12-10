@@ -56,6 +56,7 @@ import {
 } from '#/modules/MIDI/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
+import { loopStationStore } from '#/modules/SessionLauncher/stores';
 import { getToasterPresetDeviceState } from '#/modules/Toaster/useCases';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import {
@@ -70,6 +71,7 @@ import { clearHandlerRegistry, getHandlerMap, registerHandlerMap } from '../../s
 import { undoStore } from '../../stores/undoStore';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { executeAppAction } from '../executeAppAction';
+import { getAppActionPreviewExecution } from '../getAppActionPreviewExecution';
 import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
@@ -1301,6 +1303,42 @@ function createProofConflictFixture(): DivergedFixture {
     };
 }
 
+function createLoopSlotConflictFixture(): DivergedFixture {
+    let previousState: typeof loopStationStore.value = null;
+    let installedSlots: NonNullable<typeof loopStationStore.value>['slots'] | undefined;
+    return {
+        title: 'editLoopStationSlot refuses an already created pad on a live track',
+        actionType: 'editLoopStationSlot',
+        reason: 'The loop slot already exists or its track changed.',
+        createDivergedAction: async () => {
+            previousState = loopStationStore.value;
+            if (!previousState) {
+                throw new Error('Expected the live Loop Station store');
+            }
+            const pad = { id: 'pad-already-created', trackId: 'track-live', row: 0, column: 0 };
+            const action: AppAction = { type: 'editLoopStationSlot', payload: { kind: 'create', pad } };
+            const result = await getCommandHandler(action)?.execute(action);
+            if (result?.status !== 'written' || !result.afterCommit) {
+                throw new Error('Expected the first pad creation to publish');
+            }
+            await result.afterCommit();
+
+            const slots = loopStationStore.value?.slots;
+            expect(slots).toContainEqual(expect.objectContaining({ ...pad, state: 'empty' }));
+            installedSlots = structuredClone(slots);
+            return action;
+        },
+        verifyRefusalNonEffects: () => {
+            expect(loopStationStore.value?.slots).toEqual(installedSlots);
+        },
+        cleanup: () => {
+            if (previousState) {
+                loopStationStore.set(previousState);
+            }
+        },
+    };
+}
+
 const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     createFermenterConflictFixture(),
     createToasterConflictFixture('setToasterFactoryKit'),
@@ -1311,6 +1349,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     createGrinderConflictFixture(),
     createLevainConflictFixture(),
     createProofConflictFixture(),
+    createLoopSlotConflictFixture(),
     ...(['source', 'owner'] as const).map((edit) => ({
         title: `relinkClipAudioSources refuses an otherwise valid replay after its ${edit} changes`,
         actionType: 'relinkClipAudioSources',
@@ -1961,6 +2000,10 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
         // it can refuse (#2881). Shrinking the fixtures means the gate wedges
         // more than the set they name.
         expect(flagged).toEqual(FIXTURE_PROVEN_ACTION_TYPES);
+    });
+
+    it('declares live Loop Station edits unsupported for isolated project preview', () => {
+        expect(getAppActionPreviewExecution('editLoopStationSlot')).toBe('unsupported-external');
     });
 
     it('keeps the public MIDI/audio slip union out of safe stepping while its captured audio route refuses', async () => {

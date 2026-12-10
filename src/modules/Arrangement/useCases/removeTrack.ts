@@ -13,7 +13,7 @@ import { runAllAsyncEffects, runAllEffects } from '#/utils/runEffects';
 
 import { getHeldClips } from '../models/TrackAlternativeClips';
 import { getTrackById } from '../repositories/track/getTrackById';
-import { getTrackState } from '../repositories/track/getTrackState';
+import { getTrackState, type TrackState } from '../repositories/track/getTrackState';
 import { setTrackState } from '../repositories/track/setTrackState';
 import { reconcileRoutingAfterRemoval } from '../services/reconcileRoutingAfterRemoval';
 import { takeLaneStore } from '../stores/takeLaneStore';
@@ -26,6 +26,7 @@ import { collectHostedPluginInstances } from './device/collectHostedPluginInstan
 import { unloadDiscardedHostedPlugins } from './device/unloadDiscardedHostedPlugins';
 import { finalizeCommittedTrackRuntimeRemoval } from './finalizeCommittedTrackRuntimeRemoval';
 import { refreshToasterPadBindings } from './refreshToasterPadBindings';
+import { trackLoopOwnership } from './trackLoopOwnership';
 
 type RemoveTrackOptions = {
     deferRuntimeEffects?: boolean;
@@ -38,6 +39,32 @@ type RemoveTrackResult =
           removed: true;
           finalizeRuntimeRemoval: () => Promise<void>;
       };
+
+function stageTrackAndLoopRemoval(
+    state: TrackState,
+    trackId: string,
+    removedOutputId: string | undefined,
+    loopOwnership: ReturnType<typeof trackLoopOwnership.readForTrack>
+) {
+    // FX-6: dropping the row is not enough. Any surviving track that
+    // routed its output here, or held a send to it, would keep a
+    // reference no track answers to — and the engine resolves a dead id
+    // by silently falling back to master. Resolve both in the same store
+    // write so project truth is never observable in the dangling state.
+    const survivors = state.tracks.filter((track) => track.id !== trackId);
+    const { tracks, repointedOutputs } = reconcileRoutingAfterRemoval({
+        removedTrackId: trackId,
+        removedOutputId,
+        remainingTracks: survivors,
+    });
+    setTrackState({
+        ...state,
+        tracks,
+        selectedTrackId: state.selectedTrackId === trackId ? null : state.selectedTrackId,
+    });
+
+    return { tracks, repointedOutputs, finalizeLoopRemoval: loopOwnership?.stageRemove(trackId) };
+}
 
 // One run at a time and one success only, so the hosted plugins are never released twice. A failed
 // run is forgotten so the post-commit reconcile runs every effect again; each one converges when its
@@ -72,6 +99,7 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             if (!track || track.kind === 'master') {
                 return { removed: false };
             }
+            const loopOwnership = trackLoopOwnership.readForTrack(trackId);
             const removedTrack = track;
             // Read before the row leaves the store: the instances are unreachable afterwards.
             const hostedInstances = collectHostedPluginInstances(track);
@@ -82,22 +110,12 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             // moved to another track, whose data must survive this removal.
             const clipIds = [...new Set(getHeldClips(track).map((clip) => clip.id))];
 
-            // FX-6: dropping the row is not enough. Any surviving track that
-            // routed its output here, or held a send to it, would keep a
-            // reference no track answers to — and the engine resolves a dead id
-            // by silently falling back to master. Resolve both in the same store
-            // write so project truth is never observable in the dangling state.
-            const survivors = state.tracks.filter((time) => time.id !== trackId);
-            const { tracks, repointedOutputs } = reconcileRoutingAfterRemoval({
-                removedTrackId: trackId,
-                removedOutputId: track.outputId,
-                remainingTracks: survivors,
-            });
-            setTrackState({
-                ...state,
-                tracks,
-                selectedTrackId: state.selectedTrackId === trackId ? null : state.selectedTrackId,
-            });
+            const { tracks, repointedOutputs, finalizeLoopRemoval } = stageTrackAndLoopRemoval(
+                state,
+                trackId,
+                track.outputId,
+                loopOwnership
+            );
 
             // Clean up automation lanes for this track.
             removeAutomationLanesForTrack(trackId);
@@ -140,6 +158,9 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             // when the node is absent.
             async function runRuntimeRemoval(): Promise<void> {
                 const effects: Array<() => void> = [...deferredSidechainRuntimeEffects];
+                if (finalizeLoopRemoval) {
+                    effects.push(finalizeLoopRemoval);
+                }
                 effects.push(() => stopTrackInputMonitoring(trackId));
                 if (shouldCreateLiveTrackStrip(removedTrack, hostsPadOutputs)) {
                     effects.push(() => removeTrackStrip(trackId));

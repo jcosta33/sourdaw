@@ -7,6 +7,7 @@ import {
 } from '#/modules/MIDI/stores';
 import { isPersistedClapAuxReturn } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
+import { isCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
 import {
@@ -35,6 +36,8 @@ import {
     type ProjectYeastFlatState,
     type ProjectYeastState,
 } from '../../../models/ProjectData';
+
+import { hasCommittedLoopTrackOwners } from './hasCommittedLoopTrackOwners';
 
 export type HydratableProjectTrack = Pick<ProjectTrack, 'id' | 'name' | 'kind' | 'clips'> &
     Partial<Omit<ProjectTrack, 'id' | 'name' | 'kind' | 'clips' | 'alternatives'>> & {
@@ -70,6 +73,7 @@ export type HydratableProjectData = {
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
     clapAuxReturn?: ProjectClapAuxReturn;
+    loopStation?: CommittedLoopStation;
     arrangements?: HydratableArrangementSnapshot[];
     activeArrangementId?: string;
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;
@@ -867,14 +871,19 @@ function addTrackBufferReferences(census: AudioBufferReferenceCensus, tracks: re
 function collectAudioBufferReferences({
     arrangements,
     tracks,
+    loopStation,
 }: {
     arrangements?: HydratableArrangementSnapshot[];
     tracks: HydratableProjectTrack[];
+    loopStation?: CommittedLoopStation;
 }): AudioBufferReferenceCensus {
     const census: AudioBufferReferenceCensus = { frozenIds: new Set(), ordinaryIds: new Set() };
     addTrackBufferReferences(census, tracks);
     for (const arrangement of arrangements ?? []) {
         addTrackBufferReferences(census, arrangement.tracks?.tracks ?? []);
+    }
+    for (const slot of loopStation?.slots ?? []) {
+        census.ordinaryIds.add(slot.audioBufferId);
     }
     return census;
 }
@@ -935,6 +944,32 @@ function hasValidProjectRouting(sidechainRoutes: unknown, clapAuxReturn: unknown
     return clapAuxReturn === undefined || isPersistedClapAuxReturn(clapAuxReturn);
 }
 
+function hasValidProjectAudio({
+    audioBuffers,
+    createdAt,
+    arrangements,
+    tracks,
+    loopStation,
+}: {
+    audioBuffers: unknown;
+    createdAt: number;
+    arrangements?: HydratableArrangementSnapshot[];
+    tracks: HydratableProjectTrack[];
+    loopStation: unknown;
+}): boolean {
+    if (
+        loopStation !== undefined &&
+        (!isCommittedLoopStation(loopStation) || !hasCommittedLoopTrackOwners(loopStation, tracks, arrangements))
+    ) {
+        return false;
+    }
+    if (audioBuffers === undefined) {
+        return true;
+    }
+    const references = collectAudioBufferReferences({ arrangements, tracks, loopStation });
+    return isAudioBuffers(audioBuffers, createdAt, references);
+}
+
 export function isHydratableProjectData(value: unknown): value is HydratableProjectData {
     if (!isRecord(value) || !Number.isInteger(value.version) || !isSupportedProjectVersion(value.version)) {
         return false;
@@ -990,12 +1025,11 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (value.activeArrangementId !== undefined && typeof value.activeArrangementId !== 'string') {
         return false;
     }
-    if (value.audioBuffers === undefined) {
-        return true;
-    }
-    const references = collectAudioBufferReferences({
+    return hasValidProjectAudio({
+        audioBuffers: value.audioBuffers,
+        createdAt: value.meta.createdAt,
         arrangements: value.arrangements,
         tracks: value.arrangement.tracks,
+        loopStation: value.loopStation,
     });
-    return isAudioBuffers(value.audioBuffers, value.meta.createdAt, references);
 }

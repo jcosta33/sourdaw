@@ -1,5 +1,6 @@
 import { type IncomingModulationMappingSnapshot, type ModulatorSnapshot } from '#/modules/Automation/events';
 import { type MidiCcSnapshot, type MidiNotesSnapshot, type MidiPitchBendSnapshot } from '#/modules/MIDI/events';
+import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 
 import { type DeviceSnapshot } from '../models/DeviceSnapshot';
 
@@ -155,6 +156,7 @@ export type TrackClipStateSnapshot = {
 };
 /** Everything `removeTrack` deletes, so one track can be put back exactly as it was. */
 export type RestoreTrackPayloadSnapshot = {
+    committedLoopSlots?: CommittedLoopSlot[];
     trackId: string;
     trackSnapshot: TrackSnapshot;
     trackName: string;

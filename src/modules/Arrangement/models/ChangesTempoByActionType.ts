@@ -351,6 +351,7 @@ export const changesTempoByActionType: { readonly [Type in AppActionType]: boole
     searchSamples: false,
     createCompGroup: false,
     togglePunchRecording: false,
+    editLoopStationSlot: false,
     toggleLoopRecord: false,
     triggerScene: false,
     nextSetlistItem: false,

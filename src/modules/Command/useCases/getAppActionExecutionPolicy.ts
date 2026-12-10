@@ -418,6 +418,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     searchSamples: defaultPolicy,
     createCompGroup: defaultPolicy,
     togglePunchRecording: defaultPolicy,
+    editLoopStationSlot: boundedPolicy,
     toggleLoopRecord: defaultPolicy,
     triggerScene: defaultPolicy,
     nextSetlistItem: defaultPolicy,
