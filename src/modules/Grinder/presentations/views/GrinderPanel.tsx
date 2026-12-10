@@ -1399,27 +1399,29 @@ function ControlDeck({
 
     if (section === 'amp') {
         return (
-            <Row align="stretch" wrap gap={3}>
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.presence}
-                    param="presence"
-                    label="Presence"
-                    min={0}
-                    max={10}
-                    step={0.1}
-                    defaultValue={5}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.resonance}
-                    param="resonance"
-                    label="Resonance"
-                    min={0}
-                    max={10}
-                    step={0.1}
-                    defaultValue={5}
-                />
+            <Row align="start" wrap gap={3}>
+                <Row align="start" wrap gap={3}>
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.presence}
+                        param="presence"
+                        label="Presence"
+                        min={0}
+                        max={10}
+                        step={0.1}
+                        defaultValue={5}
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.resonance}
+                        param="resonance"
+                        label="Resonance"
+                        min={0}
+                        max={10}
+                        step={0.1}
+                        defaultValue={5}
+                    />
+                </Row>
                 <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[220px] px-3 py-3">
                     <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-amber)]">
                         Voice switches
@@ -1492,337 +1494,347 @@ function ControlDeck({
 
     if (section === 'cab') {
         return (
-            <Row align="stretch" wrap gap={3}>
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.cabResonanceFreq}
-                    param="cabResonanceFreq"
-                    label="Res Freq"
-                    min={40}
-                    max={200}
-                    step={1}
-                    defaultValue={80}
-                    unit="Hz"
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.cabResonanceQ}
-                    param="cabResonanceQ"
-                    label="Res Q"
-                    min={0.5}
-                    max={10}
-                    step={0.1}
-                    defaultValue={2}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.cabDamping}
-                    param="cabDamping"
-                    label="Damping"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.5}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.coneBreakup}
-                    param="coneBreakup"
-                    label="Breakup"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.3}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.backEmf}
-                    param="backEmf"
-                    label="Back EMF"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.2}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.roomAmount}
-                    param="roomAmount"
-                    label="Room"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.1}
-                />
-                <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[210px] px-3 py-3">
-                    <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">
-                        Cab toggles
-                    </div>
-                    <Row align="stretch" wrap gap={2}>
-                        <DawPluginToggle
-                            pressed={patch.cabEnabled}
-                            tone="cyan"
-                            size="sm"
-                            onClick={() => replacePatch({ ...patch, cabEnabled: !patch.cabEnabled })}
-                        >
-                            {patch.cabEnabled ? 'Cab Enabled' : 'Cab Bypassed'}
-                        </DawPluginToggle>
-                        <DawPluginToggle
-                            pressed={patch.cabOpenBack}
-                            tone="peach"
-                            size="sm"
-                            onClick={() => replacePatch({ ...patch, cabOpenBack: !patch.cabOpenBack })}
-                        >
-                            {patch.cabOpenBack ? 'Open Back' : 'Closed Back'}
-                        </DawPluginToggle>
-                    </Row>
-                </Stack>
-                <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[280px] px-3 py-3">
-                    <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">
-                        Cab voice
-                    </div>
-                    <div className="grid gap-2">
-                        {GRINDER_CAB_LIBRARY.map((cabinet) => (
-                            <DawPluginChip
-                                key={cabinet.id}
-                                active={patch.cabIrId === cabinet.id}
+            <Stack gap={3}>
+                <Row align="start" wrap gap={3}>
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.cabResonanceFreq}
+                        param="cabResonanceFreq"
+                        label="Res Freq"
+                        min={40}
+                        max={200}
+                        step={1}
+                        defaultValue={80}
+                        unit="Hz"
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.cabResonanceQ}
+                        param="cabResonanceQ"
+                        label="Res Q"
+                        min={0.5}
+                        max={10}
+                        step={0.1}
+                        defaultValue={2}
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.cabDamping}
+                        param="cabDamping"
+                        label="Damping"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0.5}
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.coneBreakup}
+                        param="coneBreakup"
+                        label="Breakup"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0.3}
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.backEmf}
+                        param="backEmf"
+                        label="Back EMF"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0.2}
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.roomAmount}
+                        param="roomAmount"
+                        label="Room"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0.1}
+                    />
+                </Row>
+                <Grid gap={3} className="grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] items-start">
+                    <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[210px] px-3 py-3">
+                        <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">
+                            Cab toggles
+                        </div>
+                        <Row align="stretch" wrap gap={2}>
+                            <DawPluginToggle
+                                pressed={patch.cabEnabled}
                                 tone="cyan"
                                 size="sm"
-                                shape="soft"
-                                className="justify-start py-2 text-left text-compact"
-                                onClick={() => replacePatch({ ...patch, cabIrId: cabinet.id })}
+                                onClick={() => replacePatch({ ...patch, cabEnabled: !patch.cabEnabled })}
                             >
-                                {cabinet.label}
-                            </DawPluginChip>
-                        ))}
-                    </div>
-                </Stack>
-                <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[260px] px-3 py-3">
-                    <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-amber)]">
-                        Cab mode
-                    </div>
-                    <div className="grid gap-2">
-                        {CAB_MODES.map((mode) => (
-                            <DawPluginChip
-                                key={mode.id}
-                                active={patch.cabType === mode.id}
-                                tone="amber"
-                                size="sm"
-                                shape="soft"
-                                className="justify-start py-2 text-left text-compact"
-                                onClick={() => replacePatch({ ...patch, cabType: mode.id })}
-                            >
-                                {mode.label}
-                            </DawPluginChip>
-                        ))}
-                    </div>
-                </Stack>
-                <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[280px] px-3 py-3">
-                    <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-peach)]">
-                        Routing preset
-                    </div>
-                    <div className="grid gap-2">
-                        {ROUTING_PRESETS.map((preset) => (
-                            <DawPluginChip
-                                key={preset.id}
-                                active={patch.routingMode === preset.id}
+                                {patch.cabEnabled ? 'Cab Enabled' : 'Cab Bypassed'}
+                            </DawPluginToggle>
+                            <DawPluginToggle
+                                pressed={patch.cabOpenBack}
                                 tone="peach"
                                 size="sm"
-                                shape="soft"
-                                className="justify-start py-2 text-left text-compact"
-                                onClick={() => replacePatch({ ...patch, routingMode: preset.id })}
+                                onClick={() => replacePatch({ ...patch, cabOpenBack: !patch.cabOpenBack })}
                             >
-                                {preset.label}
-                            </DawPluginChip>
-                        ))}
-                    </div>
-                </Stack>
-            </Row>
+                                {patch.cabOpenBack ? 'Open Back' : 'Closed Back'}
+                            </DawPluginToggle>
+                        </Row>
+                    </Stack>
+                    <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[280px] px-3 py-3">
+                        <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">
+                            Cab voice
+                        </div>
+                        <div className="grid gap-2">
+                            {GRINDER_CAB_LIBRARY.map((cabinet) => (
+                                <DawPluginChip
+                                    key={cabinet.id}
+                                    active={patch.cabIrId === cabinet.id}
+                                    tone="cyan"
+                                    size="sm"
+                                    shape="soft"
+                                    className="justify-start py-2 text-left text-compact"
+                                    onClick={() => replacePatch({ ...patch, cabIrId: cabinet.id })}
+                                >
+                                    {cabinet.label}
+                                </DawPluginChip>
+                            ))}
+                        </div>
+                    </Stack>
+                    <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[260px] px-3 py-3">
+                        <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-amber)]">
+                            Cab mode
+                        </div>
+                        <div className="grid gap-2">
+                            {CAB_MODES.map((mode) => (
+                                <DawPluginChip
+                                    key={mode.id}
+                                    active={patch.cabType === mode.id}
+                                    tone="amber"
+                                    size="sm"
+                                    shape="soft"
+                                    className="justify-start py-2 text-left text-compact"
+                                    onClick={() => replacePatch({ ...patch, cabType: mode.id })}
+                                >
+                                    {mode.label}
+                                </DawPluginChip>
+                            ))}
+                        </div>
+                    </Stack>
+                    <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[280px] px-3 py-3">
+                        <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-peach)]">
+                            Routing preset
+                        </div>
+                        <div className="grid gap-2">
+                            {ROUTING_PRESETS.map((preset) => (
+                                <DawPluginChip
+                                    key={preset.id}
+                                    active={patch.routingMode === preset.id}
+                                    tone="peach"
+                                    size="sm"
+                                    shape="soft"
+                                    className="justify-start py-2 text-left text-compact"
+                                    onClick={() => replacePatch({ ...patch, routingMode: preset.id })}
+                                >
+                                    {preset.label}
+                                </DawPluginChip>
+                            ))}
+                        </div>
+                    </Stack>
+                </Grid>
+            </Stack>
         );
     }
 
     if (section === 'neural') {
         return (
-            <Row align="stretch" wrap gap={3}>
-                <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[280px] px-3 py-3">
-                    <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-lavender)]">
-                        Engine Mode
-                    </div>
-                    <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))]">
-                        {ENGINE_MODES.map((mode) => (
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                key={mode.id}
-                                type="button"
-                                className={`rounded-[16px] border px-3 py-3 text-left whitespace-normal ${
-                                    patch.engineMode === mode.id
-                                        ? 'border-[var(--color-accent-lavender)]/60 bg-[var(--color-accent-lavender)]/12'
-                                        : 'border-white/8 bg-black/20'
-                                }`}
-                                onClick={() =>
-                                    replacePatch({
-                                        ...patch,
-                                        engineMode: mode.id,
-                                        neuralEnabled: mode.id !== 'circuit',
-                                    })
-                                }
-                            >
-                                <div className="text-sm font-medium text-text-primary">{mode.label}</div>
-                                <div className="text-xs text-text-primary">{mode.description}</div>
-                            </Button>
-                        ))}
-                    </Grid>
-                </Stack>
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.neuralMix}
-                    param="neuralMix"
-                    label="Blend"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={1}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.neuralCpuBudget}
-                    param="neuralCpuBudget"
-                    label="CPU"
-                    min={0}
-                    max={2}
-                    step={1}
-                    defaultValue={1}
-                />
-                <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[220px] px-3 py-3">
-                    <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">
-                        Capture Role
-                    </div>
-                    <div className="grid gap-2">
-                        {[
-                            { id: 'amp-capture', label: 'Amp capture' },
-                            { id: 'rig-capture', label: 'Rig capture' },
-                        ].map((placement) => (
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                key={placement.id}
-                                type="button"
-                                className={`rounded-[14px] border px-3 py-2 text-left text-sm ${
-                                    patch.neuralPlacement === placement.id
-                                        ? 'border-[var(--color-accent-cyan)]/60 bg-[var(--color-accent-cyan)]/10 text-[var(--color-accent-cyan)]'
-                                        : 'border-white/8 bg-black/20 text-text-primary'
-                                }`}
-                                onClick={() =>
-                                    replacePatch({
-                                        ...patch,
-                                        neuralPlacement: placement.id as GrinderPatch['neuralPlacement'],
-                                    })
-                                }
-                            >
-                                {placement.label}
-                            </Button>
-                        ))}
-                    </div>
-                    <div className="text-xs text-text-primary">
-                        <NeuralTelemetryReadout deviceId={deviceId} />
-                    </div>
-                </Stack>
-                <Stack grow gap={3} className="grinder-window min-w-0 max-w-full basis-[320px] px-3 py-3">
-                    <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-amber)]">
-                        Factory Voices
-                    </div>
-                    <div className="grid gap-2">
-                        {GRINDER_NEURAL_LIBRARY.map((model) => {
-                            const selected = patch.neuralModelId === model.id;
-                            return (
+            <Stack gap={3}>
+                <Row align="start" wrap gap={3}>
+                    <Stack grow gap={3} className="grinder-window min-w-0 max-w-full basis-[420px] px-3 py-3">
+                        <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-lavender)]">
+                            Engine Mode
+                        </div>
+                        <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))]">
+                            {ENGINE_MODES.map((mode) => (
                                 <Button
                                     variant="bare"
                                     size="bare"
-                                    key={model.id}
+                                    key={mode.id}
                                     type="button"
-                                    className={`rounded-[18px] border px-3 py-2 text-left whitespace-normal ${
-                                        selected
-                                            ? 'border-[var(--color-accent-amber)]/60 bg-[var(--color-accent-amber)]/12'
+                                    className={`flex flex-col items-start justify-start gap-1 rounded-[16px] border px-3 py-3 text-left whitespace-normal ${
+                                        patch.engineMode === mode.id
+                                            ? 'border-[var(--color-accent-lavender)]/60 bg-[var(--color-accent-lavender)]/12'
                                             : 'border-white/8 bg-black/20'
                                     }`}
                                     onClick={() =>
                                         replacePatch({
                                             ...patch,
-                                            neuralModelId: model.id,
-                                            neuralModelName: model.name,
-                                            neuralModelFamily: model.family,
-                                            neuralModelSource: 'builtin',
-                                            neuralModelProfile: null,
-                                            neuralPlacement: model.placement,
-                                            neuralTier: 'standard',
+                                            engineMode: mode.id,
+                                            neuralEnabled: mode.id !== 'circuit',
                                         })
                                     }
                                 >
-                                    <Row justify="between" wrap gap={2}>
-                                        <span className="min-w-0 text-sm font-medium wrap-anywhere text-text-primary">
-                                            {model.name}
-                                        </span>
-                                        <span className="text-dense uppercase tracking-[0.18em] text-text-primary">
-                                            {model.family}
-                                        </span>
-                                    </Row>
-                                    <div className="mt-1 text-xs text-text-primary">{model.description}</div>
+                                    <div className="text-sm font-medium text-text-primary">{mode.label}</div>
+                                    <div className="text-xs text-text-primary">{mode.description}</div>
                                 </Button>
-                            );
-                        })}
-                    </div>
-                </Stack>
-                <Stack grow gap={3} className="grinder-window min-w-0 max-w-full basis-[320px] px-3 py-3">
-                    <Row justify="between" wrap gap={2}>
-                        <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">
-                            Imported captures
-                        </div>
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            className="rounded-[14px] border border-[var(--color-accent-cyan)]/30 bg-[var(--color-accent-cyan)]/10 px-3 py-1 text-compact font-medium text-[var(--color-accent-cyan)]"
-                            onClick={() => void importNeuralModels()}
-                            disabled={is_importing_models}
-                        >
-                            {is_importing_models ? 'Importing…' : 'Import NAM'}
-                        </Button>
+                            ))}
+                        </Grid>
+                    </Stack>
+                    <Row align="start" wrap gap={3}>
+                        <GrinderKnob
+                            deviceId={deviceId}
+                            value={patch.neuralMix}
+                            param="neuralMix"
+                            label="Blend"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            defaultValue={1}
+                        />
+                        <GrinderKnob
+                            deviceId={deviceId}
+                            value={patch.neuralCpuBudget}
+                            param="neuralCpuBudget"
+                            label="CPU"
+                            min={0}
+                            max={2}
+                            step={1}
+                            defaultValue={1}
+                        />
                     </Row>
-                    {neural_library_state.error ? (
-                        <div className="rounded-[14px] border border-state-danger/30 bg-state-danger/8 px-3 py-2 text-xs text-state-danger">
-                            {neural_library_state.error}
+                    <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[220px] px-3 py-3">
+                        <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">
+                            Capture Role
                         </div>
-                    ) : null}
-                    {visible_imported_entries.length === 0 ? (
-                        <div className="rounded-[16px] border border-white/8 bg-black/20 px-4 py-4 text-sm text-text-primary">
-                            Import one or more documented `.nam` captures to build a reusable Neural library.
-                        </div>
-                    ) : (
                         <div className="grid gap-2">
-                            {visible_imported_entries.map((entry) => {
-                                const selected = patch.neuralModelId === entry.id;
+                            {[
+                                { id: 'amp-capture', label: 'Amp capture' },
+                                { id: 'rig-capture', label: 'Rig capture' },
+                            ].map((placement) => (
+                                <Button
+                                    variant="bare"
+                                    size="bare"
+                                    key={placement.id}
+                                    type="button"
+                                    className={`rounded-[14px] border px-3 py-2 text-left text-sm ${
+                                        patch.neuralPlacement === placement.id
+                                            ? 'border-[var(--color-accent-cyan)]/60 bg-[var(--color-accent-cyan)]/10 text-[var(--color-accent-cyan)]'
+                                            : 'border-white/8 bg-black/20 text-text-primary'
+                                    }`}
+                                    onClick={() =>
+                                        replacePatch({
+                                            ...patch,
+                                            neuralPlacement: placement.id as GrinderPatch['neuralPlacement'],
+                                        })
+                                    }
+                                >
+                                    {placement.label}
+                                </Button>
+                            ))}
+                        </div>
+                        <div className="text-xs text-text-primary">
+                            <NeuralTelemetryReadout deviceId={deviceId} />
+                        </div>
+                    </Stack>
+                </Row>
+                <Grid gap={3} className="grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] items-start">
+                    <Stack grow gap={3} className="grinder-window min-w-0 max-w-full basis-[320px] px-3 py-3">
+                        <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-amber)]">
+                            Factory Voices
+                        </div>
+                        <div className="grid gap-2">
+                            {GRINDER_NEURAL_LIBRARY.map((model) => {
+                                const selected = patch.neuralModelId === model.id;
                                 return (
-                                    <ImportedNeuralLibraryCard
-                                        key={entry.id}
-                                        entry={entry}
-                                        selected={selected}
-                                        on_select={selectImportedNeuralModel}
-                                        on_export={exportGrinderNeuralModel}
-                                        on_remove={(value) => void removeImportedNeuralModel(value)}
-                                    />
+                                    <Button
+                                        variant="bare"
+                                        size="bare"
+                                        key={model.id}
+                                        type="button"
+                                        className={`flex flex-col items-stretch rounded-[18px] border px-3 py-2 text-left whitespace-normal ${
+                                            selected
+                                                ? 'border-[var(--color-accent-amber)]/60 bg-[var(--color-accent-amber)]/12'
+                                                : 'border-white/8 bg-black/20'
+                                        }`}
+                                        onClick={() =>
+                                            replacePatch({
+                                                ...patch,
+                                                neuralModelId: model.id,
+                                                neuralModelName: model.name,
+                                                neuralModelFamily: model.family,
+                                                neuralModelSource: 'builtin',
+                                                neuralModelProfile: null,
+                                                neuralPlacement: model.placement,
+                                                neuralTier: 'standard',
+                                            })
+                                        }
+                                    >
+                                        <Row justify="between" wrap gap={2}>
+                                            <span className="min-w-0 text-sm font-medium wrap-anywhere text-text-primary">
+                                                {model.name}
+                                            </span>
+                                            <span className="text-dense uppercase tracking-[0.18em] text-text-primary">
+                                                {model.family}
+                                            </span>
+                                        </Row>
+                                        <div className="mt-1 text-xs text-text-primary">{model.description}</div>
+                                    </Button>
                                 );
                             })}
                         </div>
-                    )}
-                </Stack>
-            </Row>
+                    </Stack>
+                    <Stack grow gap={3} className="grinder-window min-w-0 max-w-full basis-[320px] px-3 py-3">
+                        <Row justify="between" wrap gap={2}>
+                            <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">
+                                Imported captures
+                            </div>
+                            <Button
+                                variant="bare"
+                                size="bare"
+                                type="button"
+                                className="rounded-[14px] border border-[var(--color-accent-cyan)]/30 bg-[var(--color-accent-cyan)]/10 px-3 py-1 text-compact font-medium text-[var(--color-accent-cyan)]"
+                                onClick={() => void importNeuralModels()}
+                                disabled={is_importing_models}
+                            >
+                                {is_importing_models ? 'Importing…' : 'Import NAM'}
+                            </Button>
+                        </Row>
+                        {neural_library_state.error ? (
+                            <div className="rounded-[14px] border border-state-danger/30 bg-state-danger/8 px-3 py-2 text-xs text-state-danger">
+                                {neural_library_state.error}
+                            </div>
+                        ) : null}
+                        {visible_imported_entries.length === 0 ? (
+                            <div className="rounded-[16px] border border-white/8 bg-black/20 px-4 py-4 text-sm text-text-primary">
+                                Import one or more documented `.nam` captures to build a reusable Neural library.
+                            </div>
+                        ) : (
+                            <div className="grid gap-2">
+                                {visible_imported_entries.map((entry) => {
+                                    const selected = patch.neuralModelId === entry.id;
+                                    return (
+                                        <ImportedNeuralLibraryCard
+                                            key={entry.id}
+                                            entry={entry}
+                                            selected={selected}
+                                            on_select={selectImportedNeuralModel}
+                                            on_export={exportGrinderNeuralModel}
+                                            on_remove={(value) => void removeImportedNeuralModel(value)}
+                                        />
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </Stack>
+                </Grid>
+            </Stack>
         );
     }
 
     if (section === 'lab') {
         return (
-            <Row align="stretch" wrap gap={3}>
+            <Row align="start" wrap gap={3}>
                 <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[220px] px-3 py-3">
                     <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-cyan)]">Gate</div>
                     <DawPluginToggle
@@ -1837,110 +1849,112 @@ function ControlDeck({
                         Enable the gate before dialing threshold, attack, or release.
                     </div>
                 </Stack>
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.gateThreshold}
-                    param="gateThreshold"
-                    label="Gate"
-                    min={-80}
-                    max={0}
-                    step={1}
-                    defaultValue={-60}
-                    unit="dB"
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.gateAttack}
-                    param="gateAttack"
-                    label="G Atk"
-                    min={0.1}
-                    max={50}
-                    step={0.1}
-                    defaultValue={2}
-                    unit="ms"
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.gateRelease}
-                    param="gateRelease"
-                    label="G Rel"
-                    min={5}
-                    max={500}
-                    step={1}
-                    defaultValue={120}
-                    unit="ms"
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.sagAmount}
-                    param="sagAmount"
-                    label="Sag"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.4}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.sagRecovery}
-                    param="sagRecovery"
-                    label="Recovery"
-                    min={10}
-                    max={2000}
-                    step={10}
-                    defaultValue={200}
-                    unit="ms"
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.negFeedback}
-                    param="negFeedback"
-                    label="NFB"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.5}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.transformerDrive}
-                    param="transformerDrive"
-                    label="Drive"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.3}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.transformerHysteresis}
-                    param="transformerHysteresis"
-                    label="Hyst"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.3}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.transformerLfSaturation}
-                    param="transformerLfSaturation"
-                    label="LF Sat"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.3}
-                />
-                <GrinderKnob
-                    deviceId={deviceId}
-                    value={patch.tubeBias}
-                    param="tubeBias"
-                    label="Bias"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0.5}
-                />
+                <Row align="start" wrap gap={3}>
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.gateThreshold}
+                        param="gateThreshold"
+                        label="Gate"
+                        min={-80}
+                        max={0}
+                        step={1}
+                        defaultValue={-60}
+                        unit="dB"
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.gateAttack}
+                        param="gateAttack"
+                        label="G Atk"
+                        min={0.1}
+                        max={50}
+                        step={0.1}
+                        defaultValue={2}
+                        unit="ms"
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.gateRelease}
+                        param="gateRelease"
+                        label="G Rel"
+                        min={5}
+                        max={500}
+                        step={1}
+                        defaultValue={120}
+                        unit="ms"
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.sagAmount}
+                        param="sagAmount"
+                        label="Sag"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0.4}
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.sagRecovery}
+                        param="sagRecovery"
+                        label="Recovery"
+                        min={10}
+                        max={2000}
+                        step={10}
+                        defaultValue={200}
+                        unit="ms"
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.negFeedback}
+                        param="negFeedback"
+                        label="NFB"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0.5}
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.transformerDrive}
+                        param="transformerDrive"
+                        label="Drive"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0.3}
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.transformerHysteresis}
+                        param="transformerHysteresis"
+                        label="Hyst"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0.3}
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.transformerLfSaturation}
+                        param="transformerLfSaturation"
+                        label="LF Sat"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0.3}
+                    />
+                    <GrinderKnob
+                        deviceId={deviceId}
+                        value={patch.tubeBias}
+                        param="tubeBias"
+                        label="Bias"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0.5}
+                    />
+                </Row>
             </Row>
         );
     }
