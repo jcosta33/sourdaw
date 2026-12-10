@@ -1024,6 +1024,46 @@ mod tests {
         assert_eq!(lifts(&mut pedals).len(), 1, "the stored press is lifted");
     }
 
+    /// A press the player's own queued lift follows is up by the time a later
+    /// refusal is read, so that refusal owes it no lift.
+    #[test]
+    fn a_press_lifted_in_the_queue_is_owed_no_lift_by_a_later_refusal() {
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&control(0, 64, 127));
+        pedals.queue_live(&control(0, 64, 0));
+        pedals.refuse_live(&control(0, 64, 0));
+
+        assert!(!pedals.owes_live_lifts());
+    }
+
+    /// A press the player's own queued Reset All Controllers follows is up by
+    /// the time a later refusal is read, so that refusal owes it no lift.
+    #[test]
+    fn a_press_reset_in_the_queue_is_owed_no_lift_by_a_later_refusal() {
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&control(0, 64, 127));
+        pedals.queue_live(&control(0, CC_RESET_ALL_CONTROLLERS, 0));
+        pedals.refuse_live(&control(0, 64, 0));
+
+        assert!(!pedals.owes_live_lifts());
+    }
+
+    /// A lift the instrument receives lifts the stored press under it, even
+    /// when a second refusal took the payment's claim on the queue.
+    #[test]
+    fn a_received_lift_lifts_a_stored_press_though_a_refusal_unmarked_its_payment() {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&control(0, 64, 127));
+        pedals.confirm_queued_live(&[control(0, 64, 127)]);
+        pedals.refuse_live(&control(0, 64, 0));
+        let paid = pay_owed_live(&mut pedals);
+        pedals.refuse_live(&control(0, 64, 0));
+        pedals.confirm_queued_live(&paid);
+
+        pedals.owe_lifts();
+        assert!(!pedals.owes_lifts(), "the instrument has the pedal up");
+    }
+
     /// A lift owed while the player's press is still queued ahead of the
     /// edge is spared, and waits for that press: delivered, the press is the
     /// player's and the lift is settled without reaching the instrument;
@@ -1053,6 +1093,110 @@ mod tests {
             assert_eq!(lifts(&mut pedals).len(), expected_lifts);
             assert!(!pedals.owes_lifts());
         }
+    }
+
+    /// A half press the discard took leaves no mark on the full press the
+    /// player makes next: that one is sheddable, so when only the stored press
+    /// behind it arrives, the player's press did not.
+    #[test]
+    fn a_discarded_half_press_does_not_protect_the_next_press_from_shedding() {
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&control(0, 64, 30));
+        pedals.forget_queued_live();
+        pedals.queue_live(&control(0, 64, 127));
+        pedals.track(&control(0, 64, 127));
+        pedals.confirm_queued_live(&[control(0, 64, 127)]);
+        pedals.owe_lifts();
+
+        assert_eq!(pay_edges(&mut pedals, &mut MidiEventBuffer::new()).len(), 1);
+    }
+
+    /// An edge's answer ends with its queue: a lift arriving for the next
+    /// edge's debt, whose payment was refused, answers nothing.
+    #[test]
+    fn an_answered_edge_does_not_answer_the_next_edges_refused_debt() {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&control(0, 64, 127));
+        pedals.owe_lifts();
+        assert_eq!(lifts(&mut pedals).len(), 1);
+
+        pedals.track(&control(0, 64, 127));
+        pedals.owe_lifts();
+        assert!(!pedals.pay_owed(&mut MidiEventBuffer::new(), |_, _| false));
+        pedals.queue_live(&bend(0, 12_000));
+        pedals.confirm_queued_live(&[control(0, 64, 0), bend(0, 12_000)]);
+
+        assert!(pedals.owes_lifts());
+    }
+
+    /// A spared edge ends with its queue: the player pressing later settles
+    /// nothing for the next edge's debt, whose payment was refused.
+    #[test]
+    fn a_spared_edge_does_not_settle_the_next_edges_refused_debt() {
+        let mut pedals = StoredPedals::default();
+        let press = control(0, 64, 127);
+        pedals.track(&press);
+        pedals.queue_live(&press);
+        pedals.owe_lifts();
+        assert!(pay_edges(&mut pedals, &mut queue_of(&[press])).is_empty());
+        pedals.confirm_queued_live(&[press, press]);
+        deliver_live(&mut pedals, control(0, 64, 0));
+
+        pedals.track(&press);
+        pedals.owe_lifts();
+        assert!(!pedals.pay_owed(&mut MidiEventBuffer::new(), |_, _| false));
+        deliver_live(&mut pedals, press);
+
+        assert!(pedals.owes_lifts());
+    }
+
+    /// A standing claim settles the edge's debt at once. A queue the instrument
+    /// has been handed leaves nothing queued, so no later confirmation is
+    /// waited on.
+    #[test]
+    fn a_standing_claim_settles_the_edge_debt_without_waiting_for_a_queue() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(0, 64, 127));
+        pedals.track(&control(0, 64, 127));
+        pedals.owe_lifts();
+
+        assert!(pay_edges(&mut pedals, &mut MidiEventBuffer::new()).is_empty());
+
+        assert!(!pedals.owes_lifts());
+    }
+
+    /// A stored press queued after the edge is the next pass's: the player's
+    /// press settles the edge's debt but leaves that press engaged.
+    #[test]
+    fn a_spared_edge_leaves_the_stored_press_queued_after_it_engaged() {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&control(0, 64, 127));
+        let press = control(0, 64, 127);
+        pedals.queue_live(&press);
+        pedals.owe_lifts();
+        assert!(pay_edges(&mut pedals, &mut queue_of(&[press])).is_empty());
+        pedals.track(&control(0, 64, 127));
+
+        pedals.confirm_queued_live(&[press, control(0, 64, 127)]);
+
+        pedals.owe_lifts();
+        assert!(pedals.owes_lifts(), "the next pass's press is still down");
+    }
+
+    /// An edge debt is answered by the lift the edge queued for it. A lift
+    /// that arrives for a debt whose payment was refused is not that lift, so
+    /// the debt stays owed until the next payment settles it.
+    #[test]
+    fn a_lift_arriving_does_not_answer_a_debt_whose_payment_was_refused() {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&control(0, 64, 127));
+        pedals.owe_lifts();
+        assert!(!pedals.pay_owed(&mut MidiEventBuffer::new(), |_, _| false));
+        pedals.queue_live(&bend(0, 12_000));
+
+        pedals.confirm_queued_live(&[control(0, 64, 0), bend(0, 12_000)]);
+
+        assert!(pedals.owes_lifts());
     }
 
     fn bend(channel: i16, value: u16) -> MidiNoteEvent {
@@ -1159,6 +1303,47 @@ mod tests {
             ],
             "the lift goes first, then the centred bend replaces the refused one"
         );
+    }
+
+    /// Reset All Controllers lifts every pedal of its channel, so a refused
+    /// one owes a lift for each pedal the instrument has down.
+    #[test]
+    fn a_refused_reset_all_controllers_owes_every_pedal_the_instrument_holds() {
+        let mut pedals = StoredPedals::default();
+        for controller in [64, 66, 67] {
+            deliver_live(&mut pedals, control(1, controller, 127));
+        }
+        pedals.refuse_live(&control(1, CC_RESET_ALL_CONTROLLERS, 0));
+
+        let lift = |controller| {
+            (
+                1,
+                MidiChannelMessage::ControlChange {
+                    controller,
+                    value: 0,
+                },
+            )
+        };
+        assert_eq!(
+            deliver_owed_live(&mut pedals),
+            vec![
+                lift(64),
+                lift(66),
+                lift(67),
+                (1, MidiChannelMessage::PitchBend { value: 8_192 }),
+            ]
+        );
+    }
+
+    /// Only a bend whose payment is queued is settled by a bend that arrives:
+    /// one with no payment queued ahead of it is not known to be older.
+    #[test]
+    fn a_bend_arriving_settles_an_owed_bend_only_once_its_payment_is_queued() {
+        let mut pedals = StoredPedals::default();
+        pedals.refuse_live(&bend(0, 12_000));
+        deliver_live(&mut pedals, bend(0, 5_000));
+
+        assert!(pedals.owes_live_bends());
     }
 
     #[test]
