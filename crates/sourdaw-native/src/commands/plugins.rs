@@ -11704,6 +11704,10 @@ mod tests {
     #[test]
     fn authorize_scan_roots_holds_at_most_the_root_limit_open() {
         let temp_root = unique_temp_scan_root("authorize-scan-roots-limit");
+        std::fs::create_dir_all(&temp_root).expect("temp root created");
+        // Canonical because the policy refuses a path through a link, and
+        // macOS's temp folder sits under one.
+        let temp_root = std::fs::canonicalize(&temp_root).expect("temp root resolves");
         let requested: Vec<PathBuf> = (0..=MAX_SCAN_ROOTS)
             .map(|index| temp_root.join(format!("Folder{index:03}")))
             .collect();
