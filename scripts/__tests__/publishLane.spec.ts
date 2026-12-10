@@ -6050,11 +6050,14 @@ describe('shared config contention in publisher ports', { timeout: 20_000 }, () 
                 throw new Error('git failed with exit 255: error: could not lock config file .git/config: File exists');
             })
             .mockImplementationOnce(() => undefined);
-        const start = performance.now();
-        runSharedConfigWrite(write);
-        const elapsed = performance.now() - start;
-        expect(write).toHaveBeenCalledTimes(3);
-        expect(elapsed).toBeGreaterThanOrEqual(150);
+        const sleep = vi.spyOn(Atomics, 'wait');
+        try {
+            runSharedConfigWrite(write);
+            expect(write).toHaveBeenCalledTimes(3);
+            expect(sleep.mock.calls.map((call) => call[3])).toEqual([50, 100]);
+        } finally {
+            sleep.mockRestore();
+        }
     });
 
     it('propagates a non-lock Git failure without retrying', () => {

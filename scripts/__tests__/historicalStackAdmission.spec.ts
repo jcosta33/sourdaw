@@ -785,7 +785,7 @@ describe('historical stack native admission', () => {
         execFileSync('git', ['init', root], { stdio: 'pipe' });
         const lockPath = join(root, '.git', 'config.lock');
         writeFileSync(lockPath, '');
-        const locales: Array<string | undefined> = [];
+        const seen: Array<[string | undefined, string | undefined]> = [];
         const port = historicalAdmissionShellPort(
             {
                 lane: root,
@@ -794,9 +794,15 @@ describe('historical stack native admission', () => {
                 gitPath: 'git',
                 ghPath: 'gh',
                 session: { configDir: join(root, 'session'), env: {}, dispose: () => undefined },
-                localEnv: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'other' },
+                localEnv: {
+                    ...process.env,
+                    GIT_CONFIG_GLOBAL: '/dev/null',
+                    GIT_CONFIG_NOSYSTEM: '1',
+                    LC_ALL: 'other',
+                    TEST_SENTINEL: 'preserved',
+                },
                 run: (command, args, options) => {
-                    locales.push(options?.env?.LC_ALL);
+                    seen.push([options?.env?.LC_ALL, options?.env?.TEST_SENTINEL]);
                     try {
                         spawnRun(command, args, options);
                     } catch (error) {
@@ -810,7 +816,10 @@ describe('historical stack native admission', () => {
         try {
             port.addMarker(anchor);
             expect(port.markers()).toEqual([anchor]);
-            expect(locales).toEqual(['C', 'C']);
+            expect(seen).toEqual([
+                ['C', 'preserved'],
+                ['C', 'preserved'],
+            ]);
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
