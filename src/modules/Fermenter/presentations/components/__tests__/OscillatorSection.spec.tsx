@@ -179,7 +179,7 @@ describe('OscillatorSection', () => {
 
         it('falls back to the sawtooth waveform when the index is out of range', () => {
             render(<OscillatorSection {...defaultProps({ waveform: 99 })} />);
-            expect(screen.getByRole('img', { name: 'sawtooth oscillator waveform', exact: true })).toBeInTheDocument();
+            expect(screen.getByRole('img', { name: /^sawtooth oscillator waveform$/u })).toBeInTheDocument();
         });
     });
 });
