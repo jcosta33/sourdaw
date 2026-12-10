@@ -98,6 +98,14 @@ function isConfigLockContended(error: unknown): boolean {
 }
 
 /**
+ * The environment a shared config write runs git in. Git words the lock error in the caller's
+ * locale, so the C locale keeps the words the retry recognises.
+ */
+export function sharedConfigWriteEnv(): NodeJS.ProcessEnv {
+    return { ...process.env, LC_ALL: 'C' };
+}
+
+/**
  * Runs one write to the shared git config, retrying while another writer holds its lock: about
  * six seconds in all, then the last attempt's error stands. Any other failure throws at once.
  */
@@ -134,13 +142,13 @@ export function enableSharedWorktreeConfig(
 /** Applies the whole stamp to one lane through the caller's runner. */
 export function runAuthorIdentityStamp(
     lanePath: string,
-    run: (command: string, args: string[], options: { cwd: string }) => void,
+    run: (command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }) => void,
     capture: (command: string, args: string[], options: { cwd: string }) => string,
     wait?: (milliseconds: number) => void
 ): void {
     enableSharedWorktreeConfig(
         () => capture('git', authorIdentityExtensionReadArgs(), { cwd: lanePath }),
-        () => run('git', authorIdentityExtensionArgs(), { cwd: lanePath }),
+        () => run('git', authorIdentityExtensionArgs(), { cwd: lanePath, env: sharedConfigWriteEnv() }),
         wait
     );
     for (const args of authorIdentityWorktreeArgs()) {
@@ -545,7 +553,10 @@ export function shellPort(
         },
         saveAuthorModel: (branch, model) => {
             runSharedConfigWrite(() =>
-                run('git', ['config', `branch.${branch}.sourdaw-author-model`, model], { cwd: primaryRoot })
+                run('git', ['config', `branch.${branch}.sourdaw-author-model`, model], {
+                    cwd: primaryRoot,
+                    env: sharedConfigWriteEnv(),
+                })
             );
         },
         reserveStackBranch: (branch, head) => {
@@ -557,6 +568,7 @@ export function shellPort(
             runSharedConfigWrite(() =>
                 run('git', ['config', `branch.${descriptor.childBranch}.sourdaw-stack-fork`, descriptor.forkHead], {
                     cwd: primaryRoot,
+                    env: sharedConfigWriteEnv(),
                 })
             );
         },

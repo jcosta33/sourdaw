@@ -177,9 +177,9 @@ describe('lane identity stamping', () => {
             const port = shellPort(f.root);
             return {
                 ...port,
-                run: (command: string, args: string[], cwd: string) => {
+                run: (command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) => {
                     writes.push(args);
-                    port.run(command, args, cwd);
+                    port.run(command, args, cwd, env);
                 },
             };
         };
@@ -204,7 +204,7 @@ describe('lane identity stamping', () => {
         const run = stampLaneIdentities({
             ...port,
             log: () => undefined,
-            run: (command, args, cwd) => {
+            run: (command, args, cwd, env) => {
                 if (args[1] === 'extensions.worktreeConfig') {
                     attempts += 1;
                     if (attempts === 1) {
@@ -213,13 +213,32 @@ describe('lane identity stamping', () => {
                         rmSync(lock);
                     }
                 }
-                port.run(command, args, cwd);
+                port.run(command, args, cwd, env);
             },
         });
 
         expect(attempts).toBe(2);
         expect(run.missing).toEqual([]);
         expect(fixtureGit(f.authorLane, ['config', 'user.name'])).toBe(AUTHOR_BOT_COMMIT_NAME);
+    });
+
+    it('writes the shared extension in the C locale, whose lock error words the retry recognises', () => {
+        const f = primaryFixture();
+        const port = shellPort(f.root);
+        const locales: Array<string | undefined> = [];
+
+        stampLaneIdentities({
+            ...port,
+            log: () => undefined,
+            run: (command, args, cwd, env) => {
+                if (args[1] === 'extensions.worktreeConfig') {
+                    locales.push(env?.LC_ALL);
+                }
+                port.run(command, args, cwd, env);
+            },
+        });
+
+        expect(locales).toEqual(['C']);
     });
 });
 

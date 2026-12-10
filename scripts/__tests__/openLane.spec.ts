@@ -1164,6 +1164,35 @@ describe('lane open', () => {
         expect(f.git('config', '--get', 'branch.fix/child.sourdaw-stack-fork')).toBe(f.head);
     });
 
+    it('runs every shared config write in the C locale, whose lock error words the retry recognises', () => {
+        const f = creationFixture();
+        const locales = new Map<string, string | undefined>();
+        const port = shellPort(
+            (_command, args, options) => f.gitAt(options?.cwd ?? f.root, args),
+            (_command, args, options) => {
+                if (args[0] === 'fetch') {
+                    return;
+                }
+                if (args[0] === 'config' && !args.includes('--worktree')) {
+                    locales.set(args[1] ?? '', options?.env?.LC_ALL);
+                }
+                f.gitAt(options?.cwd ?? f.root, args);
+            },
+            f.root
+        );
+        port.log = () => undefined;
+
+        openLane('fix', undefined, 'child', 'glm-5.3', port, f.parentPath);
+
+        expect(locales).toEqual(
+            new Map([
+                ['branch.fix/child.sourdaw-stack-fork', 'C'],
+                ['extensions.worktreeConfig', 'C'],
+                ['branch.fix/child.sourdaw-author-model', 'C'],
+            ])
+        );
+    });
+
     it('stamps values real git reads back in the opened lane', () => {
         const f = creationFixture();
 
