@@ -2298,6 +2298,12 @@ test('source-render UI Reverse refuses cyclic material and preserves lawful repl
     expect(await renderPcmHash(page, reversedId, 4 * SAMPLE_RATE, 4 * SAMPLE_RATE)).toBe(
         await expectedRenderHash(page, true, 4 * SAMPLE_RATE)
     );
+    expect(
+        await page.evaluate(async (bufferId) => {
+            const { audioBufferCache } = await import('/src/modules/AudioEngine/stores/audioBufferCache.ts');
+            return audioBufferCache.has(bufferId);
+        }, sourceId)
+    ).toBe(false);
     await admissionKeyboardReplay(page, 'undo', before.raw);
     expect(await renderPcmHash(page, sourceId)).toBe(await expectedRenderHash(page, false));
     await admissionKeyboardReplay(page, 'redo', reversed.raw);
