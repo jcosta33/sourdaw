@@ -2134,6 +2134,23 @@ pub fn precedence_first<'a, T: Copy>(
 /// refuses, and the same ones the note store will not take. Shared by every
 /// body that addresses its instrument per channel, so one reading of an
 /// unaddressable channel serves them all.
+/// Whether two channel messages write the same state: the same controller, or
+/// both a bend, or both channel pressure.
+fn same_message_key(left: MidiChannelMessage, right: MidiChannelMessage) -> bool {
+    match (left, right) {
+        (
+            MidiChannelMessage::ControlChange { controller: a, .. },
+            MidiChannelMessage::ControlChange { controller: b, .. },
+        ) => a == b,
+        (MidiChannelMessage::PitchBend { .. }, MidiChannelMessage::PitchBend { .. }) => true,
+        (
+            MidiChannelMessage::ChannelPressure { .. },
+            MidiChannelMessage::ChannelPressure { .. },
+        ) => true,
+        _ => false,
+    }
+}
+
 fn member_channel(channel: i16) -> Option<u8> {
     if !(0..MIDI_CHANNELS).contains(&channel) {
         return None;
@@ -6130,6 +6147,18 @@ impl ActiveEffect {
         }
     }
 
+    /// A live channel message queued now is newer than a chase banked earlier
+    /// in the drain for the same channel and key, so the chase is dropped
+    /// rather than delivered behind it and overriding the player.
+    fn supersede_banked_chases(&mut self, live: &MidiNoteEvent) {
+        if live.is_note() {
+            return;
+        }
+        self.deferred_chases.retain_mut(|banked| {
+            !(banked.channel == live.channel && same_message_key(banked.message, live.message))
+        });
+    }
+
     /// Queue one chased channel message and track what it presses.
     ///
     /// Only what reached the buffer is tracked, the law a stored delivery
@@ -7371,6 +7400,7 @@ impl AudioScheduler {
                         if let Some(effect) = self.effects.get_mut(slot) {
                             if effect.enqueue_midi(event, &mut self.midi_rt_diagnostics) {
                                 effect.stored_pedals.track_live(&event);
+                                effect.supersede_banked_chases(&event);
                             }
                             self.pending_midi_work.insert(slot);
                         }
@@ -7765,6 +7795,7 @@ impl AudioScheduler {
                         // its block.
                         self.owe_all_releases();
                     }
+                    self.drop_banked_chases();
                     self.timeline.advance_window_playback_epoch();
                     self.timeline.seek(frame);
                     self.playhead_frames = frame;
@@ -8580,11 +8611,22 @@ impl AudioScheduler {
     /// stored note its note-off ([`StoredPedals`]); it is paid after the
     /// note-offs by [`Self::pay_owed_pedal_lifts`].
     fn owe_all_releases(&mut self) {
+        self.drop_banked_chases();
         for slot in 0..self.effects.len() {
             self.effects[slot].owed_by_transport_edge = true;
             self.effects[slot].owe_releases();
         }
         self.owe_stored_pedal_lifts();
+    }
+
+    /// Forget every chase banked so far in this drain. An edge moves the
+    /// playhead off the position those chases were folded for, so one banked
+    /// before it would restore state the new position does not hold; the chase
+    /// for the new position is banked after the edge, and only it survives.
+    fn drop_banked_chases(&mut self) {
+        for effect in &mut self.effects {
+            effect.deferred_chases.clear();
+        }
     }
 
     /// Owe every device a lift of each pedal the store holds down: a stop, a

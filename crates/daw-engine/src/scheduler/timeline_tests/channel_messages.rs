@@ -724,3 +724,143 @@ fn a_chase_to_a_device_that_receives_no_block_is_not_tracked() {
         "the bypassed device was handed no chase, and no lift is owed for one"
     );
 }
+
+/// A chase banked ahead of a stop in one drain is for a position the stop
+/// leaves: it must not press the pedal after the stop lifted it.
+#[test]
+fn a_chase_banked_before_a_stop_in_the_same_drain_does_not_survive_it() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = sounding_under_a_stored_sustain(&mut harness);
+    harness.send_in_one_drain([
+        chase_sustain(),
+        GraphCommand::SetTransport(TransportState::default()),
+    ]);
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::NoteOn(60),
+            Delivered::Control(64, 127),
+            Delivered::NoteOff(60),
+            Delivered::Control(64, 0),
+        ],
+        "the pedal is lifted by the stop and the stale chase never presses it again"
+    );
+}
+
+/// Two locates in one drain: the first one's chase belongs to a position the
+/// second leaves, so only the second one's chase reaches the instrument.
+#[test]
+fn a_chase_banked_before_a_second_locate_in_the_same_drain_never_reaches_the_device() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = sounding_under_a_stored_sustain(&mut harness);
+    harness.send_in_one_drain([
+        GraphCommand::SeekFrames(1_000),
+        chase_sustain(),
+        GraphCommand::SeekFrames(2_000),
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, control(1, 10))),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::NoteOn(60),
+            Delivered::Control(64, 127),
+            Delivered::NoteOff(60),
+            Delivered::Control(64, 0),
+            Delivered::Control(1, 10),
+        ],
+        "the first locate's pedal press is never delivered after the second locate"
+    );
+}
+
+/// The player's controller write is newer than a chase banked earlier in the
+/// drain for the same controller, so it is the last word.
+#[test]
+fn a_live_controller_beats_a_chase_banked_earlier_in_the_same_drain() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, control(1, 20))),
+        live_control(1, 90),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(delivered(&received), vec![Delivered::Control(1, 90)]);
+}
+
+/// Last to arrive wins the other way round too: a chase that arrives after the
+/// live message is delivered after it.
+#[test]
+fn a_chase_that_arrives_after_a_live_controller_in_the_same_drain_is_delivered_last() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        live_control(1, 90),
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, control(1, 20))),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(1, 90), Delivered::Control(1, 20)]
+    );
+}
+
+/// The player lifting their pedal hands it back: a stored press after that is
+/// the arrangement's again, and the next stop lifts it.
+#[test]
+fn a_stop_lifts_a_stored_press_that_follows_the_players_own_lift() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.send(schedule(7, vec![timed_message(140, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received).last(),
+        Some(&Delivered::Control(64, 0)),
+        "the stored press is the arrangement's and the stop lifts it"
+    );
+}
+
+/// A locate on a stopped transport owes no release, but it still leaves the
+/// position a banked chase was folded for.
+#[test]
+fn a_chase_banked_before_a_locate_of_a_stopped_transport_never_reaches_the_device() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send_in_one_drain([
+        GraphCommand::SeekFrames(1_000),
+        chase_sustain(),
+        GraphCommand::SeekFrames(2_000),
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, control(1, 10))),
+    ]);
+    harness.playing();
+    harness.render(BLOCK);
+
+    assert_eq!(delivered(&received), vec![Delivered::Control(1, 10)]);
+}
