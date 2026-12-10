@@ -16,6 +16,9 @@ export { defaultEngineRtDiagnosticsState, engineRtDiagnosticsStore } from './eng
 export type { NativeCarriedChainState } from './nativeCarriedChainStore';
 export { nativeCarriedChainStore } from './nativeCarriedChainStore';
 
+export type { NativeGraphAcceptanceState } from './nativeGraphAcceptanceStore';
+export { nativeGraphAcceptanceStore } from './nativeGraphAcceptanceStore';
+
 export type { NativeEngineRearmState } from './nativeEngineRearmStore';
 export { defaultNativeEngineRearmState, nativeEngineRearmStore } from './nativeEngineRearmStore';
 

@@ -272,6 +272,7 @@ vi.mock('#/modules/AudioEngine/stores', () => ({
     engineRtDiagnosticsStore: { value: null, subscribe: () => () => {} },
     audioBufferCache: { restoreFromIdb: vi.fn().mockResolvedValue(undefined) },
     nativeCarriedChainStore: { value: null, subscribe: () => () => {} },
+    nativeGraphAcceptanceStore: { value: null, subscribe: () => () => {} },
 }));
 vi.mock('../../helpers/hydrateArrangementStoreFromProjectData', () => ({
     hydrateArrangementStoreFromProjectData: vi.fn(),

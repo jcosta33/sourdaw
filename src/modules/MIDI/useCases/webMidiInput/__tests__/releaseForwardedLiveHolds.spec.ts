@@ -51,7 +51,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 });
 
 const { isDeviceCarriedByNativeSession } = await import('#/modules/AudioEngine/useCases');
-const { nativeCarriedChainStore } = await import('#/modules/AudioEngine/stores');
+const { nativeCarriedChainStore, nativeGraphAcceptanceStore } = await import('#/modules/AudioEngine/stores');
 const { forwardLiveChannelMessageToHostedSink } = await import('../forwardLiveChannelMessageToHostedSink');
 const { setWebMidiEventBus } = await import('../../../repositories/webMidi/webMidiEventBus');
 const { initWebMidi } = await import('../initWebMidi');
@@ -61,6 +61,7 @@ const { subscribeToHostedSinkMoves } = await import('../subscribeToHostedSinkMov
 const { setMidiInputTrack } = await import('../setMidiInputTrack');
 const { destroyWebMidi } = await import('../destroyWebMidi');
 const { forwardedLiveHoldState } = await import('../../../repositories/webMidi/forwardedLiveHoldState');
+const { owedForwardedLiveReleaseState } = await import('../../../repositories/webMidi/owedForwardedLiveReleaseState');
 const { resetInputDeviceControllerState } =
     await import('../../../repositories/webMidi/resetInputDeviceControllerState');
 const { detachActiveInput } = await import('../../../repositories/webMidi/lifecycle/detachActiveInput');
@@ -180,6 +181,8 @@ function sentBy(trigger: () => void) {
 describe('releasing the pedals and wheels the player holds on a hosted instrument (#7685)', () => {
     beforeEach(() => {
         forwardedLiveHoldState.clear();
+        owedForwardedLiveReleaseState.owed.clear();
+        owedForwardedLiveReleaseState.retrying.clear();
         send_native_live_midi_channel.mockClear();
         setActiveInput(null);
         setTargetTrackId('track-1');
@@ -586,6 +589,97 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
                 channel: 0,
                 message: { kind: 'control-change', controller: 1, value: 40 },
             });
+        });
+    });
+
+    describe('owing a release the engine has not taken until it does', () => {
+        let warn: ReturnType<typeof vi.spyOn<typeof logger, 'warn'>>;
+
+        beforeEach(() => {
+            warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            warn.mockRestore();
+        });
+
+        /** What `trigger` sent, without forgetting the answers still pending. */
+        function sentDuring(trigger: () => void): LiveChannelSend[] {
+            const before = send_native_live_midi_channel.mock.calls.length;
+            trigger();
+            return send_native_live_midi_channel.mock.calls.slice(before).map(([sent]) => sent);
+        }
+
+        /** A graph batch from another source that the engine accepted. */
+        function acceptUnrelatedBatch(): void {
+            nativeGraphAcceptanceStore.update((state) => ({ revision: (state?.revision ?? 0) + 1 }));
+        }
+
+        /** Hold the sustain, then switch away while the engine refuses its lift. */
+        async function oweSustainLiftOnSwitch(): Promise<void> {
+            pedal(64, 127);
+            await settledSends();
+            send_native_live_midi_channel.mockResolvedValueOnce(false);
+            setMidiInputTrack('track-2');
+            await settledSends();
+        }
+
+        it('owes the lift a target switch could not see while the player’s own lift was unanswered, and settles it once taken', async () => {
+            pedal(64, 127);
+            await settledSends();
+            const answer = Promise.withResolvers<boolean>();
+            send_native_live_midi_channel.mockReturnValueOnce(answer.promise);
+            pedal(64, 0);
+
+            expect(
+                sentDuring(() => setMidiInputTrack('track-2')),
+                'the switch finds nothing held'
+            ).toEqual([]);
+            answer.resolve(false);
+            await settledSends();
+
+            expect(
+                sentDuring(() => pedal(1, 40)),
+                'the next message sends the owed lift first'
+            ).toEqual([lift(64)]);
+            await settledSends();
+            expect([...forwardedLiveHoldState.values()]).toEqual([]);
+            expect([...owedForwardedLiveReleaseState.owed.values()]).toEqual([]);
+        });
+
+        it('sends a release refused on a target switch again once the engine accepts an unrelated batch', async () => {
+            subscribeToHostedSinkMoves._factory(deps)();
+            await oweSustainLiftOnSwitch();
+
+            expect(sentDuring(acceptUnrelatedBatch)).toEqual([lift(64)]);
+            await settledSends();
+            expect([...owedForwardedLiveReleaseState.owed.values()]).toEqual([]);
+        });
+
+        it('keeps a release the engine refuses again owed, and reports it only once', async () => {
+            subscribeToHostedSinkMoves._factory(deps)();
+            await oweSustainLiftOnSwitch();
+            send_native_live_midi_channel.mockResolvedValueOnce(false);
+
+            expect(sentDuring(acceptUnrelatedBatch)).toEqual([lift(64)]);
+            await settledSends();
+
+            expect(owedForwardedLiveReleaseState.owed.size).toBe(1);
+            expect(warn).toHaveBeenCalledTimes(1);
+        });
+
+        it('forgets an owed lift once the player presses the same pedal on that instrument again', async () => {
+            subscribeToHostedSinkMoves._factory(deps)();
+            await oweSustainLiftOnSwitch();
+            send_native_live_midi_channel.mockResolvedValueOnce(false);
+            setMidiInputTrack('track-1');
+            await settledSends();
+            send_native_live_midi_channel.mockResolvedValueOnce(false);
+            pedal(64, 127);
+            await settledSends();
+
+            expect(owedForwardedLiveReleaseState.owed.size).toBe(0);
+            expect(sentDuring(acceptUnrelatedBatch), 'no lift under the pedal the player now holds').toEqual([]);
         });
     });
 });

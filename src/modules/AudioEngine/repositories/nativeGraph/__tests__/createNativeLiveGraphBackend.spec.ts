@@ -333,6 +333,26 @@ describe('createNativeLiveGraphBackend', () => {
         expect(uncorrelated).not.toHaveProperty('correlation');
     });
 
+    it('tells its acceptance reader once for each batch the engine accepts, and never for a refused one', async () => {
+        const applyGraphCommands = vi
+            .fn()
+            .mockResolvedValueOnce({ acceptance: 'accepted', application: 'applied', runtimeRevision: 1, reports: [] })
+            .mockResolvedValueOnce({ acceptance: 'rejected', application: 'not-applied', reason: 'detector busy' })
+            .mockRejectedValueOnce(new Error('transport closed'));
+        const onAccepted = vi.fn();
+        const backend = createNativeLiveGraphBackend({ transport: stubTransport(applyGraphCommands), onAccepted });
+
+        await backend.apply(BATCH);
+        expect(onAccepted).toHaveBeenCalledTimes(1);
+
+        await backend.apply(BATCH);
+        await backend.apply(BATCH);
+        backend.dispose();
+        await backend.apply(BATCH);
+
+        expect(onAccepted).toHaveBeenCalledTimes(1);
+    });
+
     it('carries a refusal through with the reason the native side gave', async () => {
         const transport = stubTransport(() =>
             Promise.resolve({

@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { nativeCarriedChainStore } from '#/modules/AudioEngine/stores';
+import { nativeCarriedChainStore, nativeGraphAcceptanceStore } from '#/modules/AudioEngine/stores';
 
 import { forwardedLiveHoldState } from '../../repositories/webMidi/forwardedLiveHoldState';
 
@@ -8,6 +8,7 @@ import { type LiveChannelForwardDependencies } from './forwardLiveChannelMessage
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { releaseStrandedForwardedHolds } from './releaseStrandedForwardedHolds';
 import { resolveHostedLiveSink } from './resolveHostedLiveSink';
+import { retryOwedForwardedLiveReleases } from './retryOwedForwardedLiveReleases';
 import { webMidiSubscriptionState } from './webMidiSubscriptionState';
 
 /** Release the holds of every track whose hosted sink is no longer the device that holds them. */
@@ -21,6 +22,11 @@ function releaseMovedHostedSinkHolds(deps: LiveChannelForwardDependencies): void
             hostedSinkId: resolveHostedLiveSink(track, deps)?.id ?? null,
         });
     }
+}
+
+function releaseMovedAndOwedHolds(deps: LiveChannelForwardDependencies): void {
+    releaseMovedHostedSinkHolds(deps);
+    retryOwedForwardedLiveReleases(deps.sendNativeLiveMidiChannel);
 }
 
 /**
@@ -38,6 +44,11 @@ function releaseMovedHostedSinkHolds(deps: LiveChannelForwardDependencies): void
  * that moves the notes away from it lands, never while they still go to it. A
  * native stop forgets that record, because the parked session takes no live
  * input, notes included, until the next Play: the instrument is released then.
+ *
+ * Each of those changes, and each graph batch the engine accepts from any
+ * source (`nativeGraphAcceptanceStore`), also sends every owed release again:
+ * an accepted batch means the cause of the refusal has cleared, so a pedal the
+ * engine refused to lift does not wait for the player's next message.
  */
 export const subscribeToHostedSinkMoves = inject(midiMessageHandlerDependencies)(
     (deps) =>
@@ -45,13 +56,17 @@ export const subscribeToHostedSinkMoves = inject(midiMessageHandlerDependencies)
             if (webMidiSubscriptionState.disposeHostedSinkSubscription) {
                 return;
             }
-            const disposeTrackSubscription = trackStore.subscribe(() => releaseMovedHostedSinkHolds(deps));
+            const disposeTrackSubscription = trackStore.subscribe(() => releaseMovedAndOwedHolds(deps));
             const disposeCarriedChainSubscription = nativeCarriedChainStore.subscribe(() =>
-                releaseMovedHostedSinkHolds(deps)
+                releaseMovedAndOwedHolds(deps)
+            );
+            const disposeAcceptanceSubscription = nativeGraphAcceptanceStore.subscribe(() =>
+                retryOwedForwardedLiveReleases(deps.sendNativeLiveMidiChannel)
             );
             webMidiSubscriptionState.disposeHostedSinkSubscription = () => {
                 disposeTrackSubscription();
                 disposeCarriedChainSubscription();
+                disposeAcceptanceSubscription();
             };
         }
 );

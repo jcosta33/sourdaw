@@ -1,8 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
-import { forwardedLiveHoldKey } from '../../repositories/webMidi/forwardedLiveHoldKey';
-import { forwardedLiveHoldState } from '../../repositories/webMidi/forwardedLiveHoldState';
+import { type ForwardedLiveHold } from '../../repositories/webMidi/forwardedLiveHoldState';
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 
 import { recordForwardedLiveMessage, type ForwardedLiveRecord } from './recordForwardedLiveMessage';
@@ -10,6 +9,8 @@ import { releaseStrandedForwardedHolds } from './releaseStrandedForwardedHolds';
 import { resolveHostedLiveSink } from './resolveHostedLiveSink';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { type NativeNoteSinkDependencies } from './resolveNativeNoteSink';
+import { retryOwedForwardedLiveReleases } from './retryOwedForwardedLiveReleases';
+import { undoUnacceptedForwardedRecord } from './undoUnacceptedForwardedRecord';
 
 import type { TrackStoreState } from '#/modules/Arrangement/stores';
 
@@ -23,38 +24,32 @@ export type LiveChannelForwardDependencies = NativeNoteSinkDependencies &
     }>;
 
 /**
- * Put back what a forward the engine did not accept recorded: the instrument
- * never received it, so a press or a bend it set holds nothing, and a pedal or
- * wheel its lift, recentre or Reset All Controllers cleared is still where it
- * was. Each entry is touched only while it is still what this message left: a
- * later message on the same pedal or wheel has recorded its own state, and its
- * own answer settles it.
+ * Whether the input still reaches the device `hold` sits on: by the stranded
+ * sweep's own test, its track is the target's instrument track and the device
+ * is that track's hosted sink.
  */
-function undoUnacceptedRecord({ set, cleared }: ForwardedLiveRecord): void {
-    if (set && forwardedLiveHoldState.get(forwardedLiveHoldKey(set)) === set) {
-        forwardedLiveHoldState.delete(forwardedLiveHoldKey(set));
+function isReachedByInput(deps: LiveChannelForwardDependencies, hold: ForwardedLiveHold): boolean {
+    const targetTrackId = getTargetTrackId();
+    if (!targetTrackId) {
+        return false;
     }
-    for (const hold of cleared) {
-        const key = forwardedLiveHoldKey(hold);
-        if (!forwardedLiveHoldState.has(key)) {
-            forwardedLiveHoldState.set(key, hold);
-        }
-    }
+    const instrumentTrack = resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId)?.instrumentTrack;
+    return instrumentTrack?.id === hold.trackId && resolveHostedLiveSink(instrumentTrack, deps)?.id === hold.deviceId;
 }
 
 async function sendUndoingUnaccepted(
-    send: LiveChannelSend,
+    deps: LiveChannelForwardDependencies,
     forwarded: Parameters<LiveChannelSend>[0],
     recorded: ForwardedLiveRecord
 ): Promise<void> {
     try {
-        if (await send(forwarded)) {
+        if (await deps.sendNativeLiveMidiChannel(forwarded)) {
             return;
         }
-        undoUnacceptedRecord(recorded);
+        undoUnacceptedForwardedRecord(recorded, (hold) => isReachedByInput(deps, hold));
         logger.warn('[MIDI] A hosted instrument was not sent a forwarded live channel message:', forwarded);
     } catch (error) {
-        undoUnacceptedRecord(recorded);
+        undoUnacceptedForwardedRecord(recorded, (hold) => isReachedByInput(deps, hold));
         logger.warn('[MIDI] Forwarding a live channel message to a hosted instrument failed:', forwarded, error);
     }
 }
@@ -77,7 +72,10 @@ async function sendUndoingUnaccepted(
  * plugin detector busy, a lease or correlation refusal), so a forward it does
  * not accept is reported through the `[MIDI]` log and its record is put back:
  * a refused press holds nothing, and a refused lift, recentre or Reset All
- * Controllers leaves the pedal or wheel held, for the next release to let go.
+ * Controllers leaves the pedal or wheel held for the next release to let go,
+ * or, when input no longer reaches that device because a release already ran
+ * meanwhile, owes its release. Every owed release is sent again first, ahead
+ * of this message.
  */
 export function forwardLiveChannelMessageToHostedSink(
     deps: LiveChannelForwardDependencies,
@@ -97,6 +95,7 @@ export function forwardLiveChannelMessageToHostedSink(
         trackId: instrumentTrack?.id ?? targetTrackId,
         hostedSinkId: hostedSink?.id ?? null,
     });
+    retryOwedForwardedLiveReleases(deps.sendNativeLiveMidiChannel);
     if (!instrumentTrack || !hostedSink) {
         return;
     }
@@ -107,5 +106,5 @@ export function forwardLiveChannelMessageToHostedSink(
         message: input.message,
     };
     const recorded = recordForwardedLiveMessage(forwarded);
-    void sendUndoingUnaccepted(deps.sendNativeLiveMidiChannel, forwarded, recorded);
+    void sendUndoingUnaccepted(deps, forwarded, recorded);
 }
