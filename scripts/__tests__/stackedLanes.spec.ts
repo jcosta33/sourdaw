@@ -238,30 +238,44 @@ type TraceEvent = {
 };
 
 function traceTime(value: unknown): number | undefined {
-    if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(value)) return undefined;
+    if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(value)) {
+        return undefined;
+    }
     const millis = Date.parse(value);
     return Number.isFinite(millis) ? millis + Number(value.slice(-4, -1)) / 1000 : undefined;
 }
 
 function traceSummary(raw: string, sample: TraceSample): string {
     try {
-        if (!raw.endsWith('\n') || raw.length > 65536) return 'unavailable';
+        if (!raw.endsWith('\n') || raw.length > 65536) {
+            return 'unavailable';
+        }
         const lines = raw.trimEnd().split('\n');
-        if (lines.length > 256) return 'unavailable';
+        if (lines.length > 256) {
+            return 'unavailable';
+        }
         const events: TraceEvent[] = lines.map((line) => JSON.parse(line));
         const top = events.find((event) => event.event === 'start');
-        if (typeof top?.sid !== 'string' || top.sid.includes('/')) return 'unavailable';
-        if (events.some((event) => typeof event.sid === 'string' && !event.sid.includes('/') && event.sid !== top.sid))
+        if (typeof top?.sid !== 'string' || top.sid.includes('/')) {
             return 'unavailable';
+        }
+        if (
+            events.some((event) => typeof event.sid === 'string' && !event.sid.includes('/') && event.sid !== top.sid)
+        ) {
+            return 'unavailable';
+        }
         const own = events.filter((event) => event.sid === top.sid);
         const versions = own.filter((event) => event.event === 'version');
         const starts = own.filter((event) => event.event === 'start');
         const exits = own.filter((event) => event.event === 'exit');
         const ends = own.filter((event) => event.event === 'atexit');
-        if (versions.length !== 1 || starts.length !== 1 || exits.length !== 1 || ends.length !== 1)
+        if (versions.length !== 1 || starts.length !== 1 || exits.length !== 1 || ends.length !== 1) {
             return 'unavailable';
+        }
         const order = own.filter((event) => ['version', 'start', 'exit', 'atexit'].includes(String(event.event)));
-        if (order.map((event) => event.event).join(',') !== 'version,start,exit,atexit') return 'unavailable';
+        if (order.map((event) => event.event).join(',') !== 'version,start,exit,atexit') {
+            return 'unavailable';
+        }
         const version = traceTime(versions[0]?.time);
         const start = traceTime(starts[0]?.time);
         const end = traceTime(ends[0]?.time);
@@ -274,16 +288,18 @@ function traceSummary(raw: string, sample: TraceSample): string {
             typeof startSeconds !== 'number' ||
             typeof exitSeconds !== 'number' ||
             typeof endSeconds !== 'number'
-        )
+        ) {
             return 'unavailable';
+        }
         const duration = sample.after - sample.before;
         const origin = end - endSeconds * 1000;
         const pre = origin - sample.before;
         const after = sample.after - end;
         const git = endSeconds * 1000;
         const exit = exitSeconds * 1000;
-        if (![duration, pre, after, git, exit, startSeconds].every((n) => Number.isFinite(n) && n >= 0 && n < 60000))
+        if (![duration, pre, after, git, exit, startSeconds].every((n) => Number.isFinite(n) && n >= 0 && n < 60000)) {
             return 'unavailable';
+        }
         if (
             startSeconds * 1000 > exit ||
             exit > git ||
@@ -293,8 +309,9 @@ function traceSummary(raw: string, sample: TraceSample): string {
             Math.abs(sample.wallAfter - sample.wallBefore - duration) > 3 ||
             Math.abs(sample.wallBefore - sample.before) > 3 ||
             Math.abs(sample.wallAfter - sample.after) > 3
-        )
+        ) {
             return 'unavailable';
+        }
         const childSummary = summarizeChildren(own, git);
         return `call ${duration.toFixed(3)}ms pre ${pre.toFixed(3)}ms git ${git.toFixed(3)}ms exit ${exit.toFixed(3)}ms post ${after.toFixed(3)}ms ${childSummary} wall-tolerance 3ms`;
     } catch {
@@ -307,17 +324,24 @@ function summarizeChildren(events: TraceEvent[], git: number): string {
     const seen = new Set<number>();
     const times: number[] = [];
     for (const event of events) {
-        if (event.event === 'child_ready') return 'children unavailable';
-        if (event.event !== 'child_start' && event.event !== 'child_exit') continue;
+        if (event.event === 'child_ready') {
+            return 'children unavailable';
+        }
+        if (event.event !== 'child_start' && event.event !== 'child_exit') {
+            continue;
+        }
         if (
             typeof event.child_id !== 'number' ||
             !Number.isInteger(event.child_id) ||
             event.child_id < 0 ||
             event.child_id > 255
-        )
+        ) {
             return 'children unavailable';
+        }
         if (event.event === 'child_start') {
-            if (seen.has(event.child_id)) return 'children unavailable';
+            if (seen.has(event.child_id)) {
+                return 'children unavailable';
+            }
             seen.add(event.child_id);
             children.add(event.child_id);
         } else {
@@ -327,26 +351,30 @@ function summarizeChildren(events: TraceEvent[], git: number): string {
                 !Number.isFinite(event.t_rel) ||
                 event.t_rel < 0 ||
                 event.t_rel * 1000 > git + 2
-            )
+            ) {
                 return 'children unavailable';
+            }
             children.delete(event.child_id);
             times.push(event.t_rel * 1000);
         }
     }
-    if (children.size || times.length > 32) return 'children unavailable';
+    if (children.size > 0 || times.length > 32) {
+        return 'children unavailable';
+    }
     return `children ${times.length} child-max ${Math.max(0, ...times).toFixed(3)}ms child-coverage unverified`;
 }
 
-type TraceCapture = { read: number; write: number; sample?: TraceSample };
-function gitTrace() {
+type TraceCapture = { fd: number; sample?: TraceSample };
+function gitTrace(recorder: Recorder) {
     const ids = [6, 8, 9, 10, 11] as const;
     const captures = new Map<number, TraceCapture>();
     let attempted = false;
     const close = (fd: number) => {
         try {
             closeSync(fd);
+            return true;
         } catch {
-            /* diagnostic only */
+            return false;
         }
     };
     function prepare(root: string) {
@@ -358,24 +386,20 @@ function gitTrace() {
                     key
                 )
             )
-        )
+        ) {
             return;
+        }
         const paths = ids.map((id) => join(root, '.git', `trace-${id}`));
         try {
             execFileSync('mkfifo', ['-m', '600', ...paths], { timeout: 1000, stdio: 'ignore' });
             for (let i = 0; i < ids.length; i++) {
                 const id = ids[i];
                 const path = paths[i];
-                if (id === undefined || path === undefined) throw new Error('missing FIFO');
-                const read = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-                let write: number;
-                try {
-                    write = openSync(path, constants.O_WRONLY | constants.O_NONBLOCK);
-                } catch (error) {
-                    close(read);
-                    throw error;
+                if (id === undefined || path === undefined) {
+                    throw new Error('missing FIFO');
                 }
-                captures.set(id, { read, write });
+                const fd = openSync(path, constants.O_RDWR | constants.O_NONBLOCK);
+                captures.set(id, { fd });
                 unlinkSync(path);
             }
         } catch {
@@ -383,23 +407,24 @@ function gitTrace() {
                 try {
                     unlinkSync(path);
                 } catch {
-                    /* absent */
+                    continue;
                 }
             }
             for (const capture of captures.values()) {
-                close(capture.write);
-                close(capture.read);
+                close(capture.fd);
             }
             captures.clear();
         }
     }
     function run(id: number, operation: (fd?: number) => string): string {
         const capture = captures.get(id);
-        if (!capture) return operation();
+        if (!capture) {
+            return operation();
+        }
         const wallBefore = Date.now();
         const before = performance.timeOrigin + performance.now();
         try {
-            return operation(capture.write);
+            return operation(capture.fd);
         } finally {
             const after = performance.timeOrigin + performance.now();
             const wallAfter = Date.now();
@@ -407,7 +432,9 @@ function gitTrace() {
         }
     }
     function finish() {
-        if (!attempted) return;
+        if (!attempted) {
+            return;
+        }
         const collectionStart = process.hrtime.bigint();
         for (const id of ids) {
             const capture = captures.get(id);
@@ -415,30 +442,23 @@ function gitTrace() {
             if (capture) {
                 try {
                     const buffer = Buffer.alloc(65537);
-                    const bytes = readSync(capture.read, buffer, 0, buffer.length, null);
-                    if (capture.sample && bytes <= 65536)
+                    const bytes = readSync(capture.fd, buffer, 0, buffer.length, null);
+                    if (capture.sample && bytes <= 65536) {
                         summary = traceSummary(buffer.subarray(0, bytes).toString('utf8'), capture.sample);
+                    }
                 } catch {
-                    /* absent or incomplete trace */
+                    summary = 'unavailable';
                 }
-                close(capture.read);
-                close(capture.write);
+                if (!close(capture.fd)) {
+                    summary = 'unavailable';
+                }
             }
-            try {
-                writeSync(2, `[stack-fixture-trace] ${id} ${summary}\n`);
-            } catch {
-                /* diagnostic only */
-            }
+            recorder.trace(`${id} ${summary}`);
         }
         const collectionMs = Number(process.hrtime.bigint() - collectionStart) / 1e6;
-        try {
-            writeSync(
-                2,
-                `[stack-fixture-trace] collection ${Number.isFinite(collectionMs) && collectionMs < 60000 ? `${collectionMs.toFixed(3)}ms` : 'unavailable'}\n`
-            );
-        } catch {
-            /* diagnostic only */
-        }
+        recorder.trace(
+            `collection ${Number.isFinite(collectionMs) && collectionMs < 60000 ? `${collectionMs.toFixed(3)}ms` : 'unavailable'}`
+        );
     }
     return { prepare, run, finish };
 }
@@ -446,6 +466,7 @@ function gitTrace() {
 type Recorder = {
     run: <T>(name: string, operation: () => T) => T;
     phase: (name: string) => void;
+    trace: (message: string) => void;
 };
 
 function timingRecorder(): Recorder {
@@ -460,11 +481,11 @@ function timingRecorder(): Recorder {
             return false;
         }
     };
-    const emit = (message: string) => {
+    const emit = (message: string, prefix = 'stack-fixture') => {
         if (descriptor === undefined) {
             return;
         }
-        const record = `[stack-fixture] ${message}\n`;
+        const record = `[${prefix}] ${message}\n`;
         if (tryWrite(descriptor, record)) {
             return;
         }
@@ -502,6 +523,7 @@ function timingRecorder(): Recorder {
             }
         },
         phase: (name) => emit(`phase ${name} ${offset(process.hrtime.bigint()).toFixed(3)}ms`),
+        trace: (message) => emit(message, 'stack-fixture-trace'),
     };
 }
 
@@ -537,8 +559,12 @@ function tracedGitCommand(
         },
         stdio: ['pipe', 'pipe', 'pipe', fd],
     });
-    if (result.stderr) process.stderr.write(result.stderr);
-    if (result.error) throw Object.assign(result.error, result);
+    if (result.stderr) {
+        process.stderr.write(result.stderr);
+    }
+    if (result.error) {
+        throw Object.assign(result.error, result);
+    }
     if (result.status !== 0) {
         throw Object.assign(
             new Error(`Command failed: ${['git', ...args].join(' ')}${result.stderr ? `\n${result.stderr}` : ''}`),
@@ -568,12 +594,17 @@ function gitWithRecorder(
             GIT_COMMITTER_EMAIL: 'stack@example.test',
         },
     } as const;
-    const run = () =>
-        trace && id
-            ? trace.run(id, (fd) =>
-                  fd === undefined ? execFileSync('git', args, options) : tracedGitCommand(args, options, fd)
-              )
-            : execFileSync('git', args, options);
+    const run = () => {
+        if (!trace || !id) {
+            return execFileSync('git', args, options);
+        }
+        return trace.run(id, (fd) => {
+            if (fd === undefined) {
+                return execFileSync('git', args, options);
+            }
+            return tracedGitCommand(args, options, fd);
+        });
+    };
     const output = recorder ? recorder.run(gitOperationNames.get(args[0] ?? '') ?? 'git-other', run) : run();
     return output.trim();
 }
@@ -655,7 +686,7 @@ describe('stack fixture Trace2 summary', () => {
             { event: 'exit', sid: 'test', t_abs: 0.09 },
             { event: 'atexit', sid: 'test', time: '2026-12-10T00:00:00.110000Z', t_abs: 0.1 },
         ];
-        const encode = (values: unknown[]) => values.map((value) => JSON.stringify(value)).join('\n') + '\n';
+        const encode = (values: unknown[]) => `${values.map((value) => JSON.stringify(value)).join('\n')}\n`;
         expect(traceSummary(encode(records), sample)).toBe(
             'call 120.000ms pre 10.000ms git 100.000ms exit 90.000ms post 10.000ms children 1 child-max 25.000ms child-coverage unverified wall-tolerance 3ms'
         );
@@ -753,7 +784,7 @@ describe('ordinary merge stack synchronization', () => {
 
     it('rejects publication and approval after manually merging only landed main without final parent history', () => {
         const recorder = timingRecorder();
-        const trace = gitTrace();
+        const trace = gitTrace(recorder);
         try {
             const f = fixture(true, recorder, trace);
             recorder.phase('final-parent-start');
