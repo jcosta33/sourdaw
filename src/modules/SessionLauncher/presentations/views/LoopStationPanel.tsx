@@ -345,14 +345,14 @@ const LoopStationSlotCell = ({
                     }
                     onClick={() => {
                         void executeUserAppAction({
-                            type: 'changeLoopHistory',
+                            type: 'toggleLoopRecord',
                             payload: { slotId: slot.id, direction: 'undo' },
                         }).catch((error: unknown) =>
                             logger.error(new Error('Loop Station Undo failed', { cause: error }))
                         );
                     }}
                 >
-                    <Undo2 className="size-2.5" />
+                    <Undo2 aria-hidden="true" className="size-2.5" />
                 </Button>
                 <Button
                     variant="ghost"
@@ -362,14 +362,14 @@ const LoopStationSlotCell = ({
                     disabled={slot.overdubHistory !== 'redo'}
                     onClick={() => {
                         void executeUserAppAction({
-                            type: 'changeLoopHistory',
+                            type: 'toggleLoopRecord',
                             payload: { slotId: slot.id, direction: 'redo' },
                         }).catch((error: unknown) =>
                             logger.error(new Error('Loop Station Redo failed', { cause: error }))
                         );
                     }}
                 >
-                    <Redo2 className="size-2.5" />
+                    <Redo2 aria-hidden="true" className="size-2.5" />
                 </Button>
                 <Button
                     variant="ghost"

@@ -6,6 +6,7 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { loopStationStore, type LoopSlot } from '../../../stores/loopStationStore';
 import { beginLoopStationFirstPass } from '../beginLoopStationFirstPass';
 import { beginLoopStationOverdub } from '../beginLoopStationOverdub';
+import { changeLoopHistory } from '../changeLoopHistory';
 import { clearSlot } from '../clearSlot';
 import { loopSlotAudio } from '../loopSlotAudio';
 import { resetLoopStationForProject } from '../resetLoopStationForProject';
@@ -13,7 +14,6 @@ import { stopAllSlots } from '../stopAllSlots';
 import { stopSlot } from '../stopSlot';
 import { toggleRecord } from '../toggleRecord';
 import { triggerSlot } from '../triggerSlot';
-import { changeLoopHistory, undoLastLayer } from '../undoLastLayer';
 
 const audio = vi.hoisted(() => ({
     buffers: new Map<string, AudioBuffer>(),
@@ -168,6 +168,15 @@ function playBase() {
     audio.playLoopStationBuffer.mockReturnValueOnce(live);
     triggerSlot('slot-a');
     return { base, live };
+}
+
+function residentBuffer(slotId: string): AudioBuffer {
+    const bufferId = readSlot(slotId)?.audioBufferId;
+    const buffer = bufferId ? audio.buffers.get(bufferId) : undefined;
+    if (!buffer) {
+        throw new Error('Missing resident loop buffer');
+    }
+    return buffer;
 }
 
 function nativeReading(overrides: { admission?: { serial: number }; forwardAuthorized?: boolean } = {}) {
@@ -649,7 +658,10 @@ describe('Loop Station first-pass Record', () => {
         if (owner?.kind !== 'loop' || !owner.history) {
             throw new Error('The loop has no retained pre-overdub PCM');
         }
-        const snapshot = audio.buffers.get(owner.history.bufferId)!;
+        const snapshot = audio.buffers.get(owner.history.bufferId);
+        if (!snapshot) {
+            throw new Error('Missing snapshot buffer');
+        }
         const mixed = audio.buffers.get(owner.bufferId);
         expect(snapshot).not.toBe(base);
         expect(snapshot).not.toBe(mixed);
@@ -660,16 +672,16 @@ describe('Loop Station first-pass Record', () => {
         expect(snapshot.getChannelData(1)).toEqual(base.getChannelData(1));
         expect(live.replaceBuffer).toHaveBeenCalledExactlyOnceWith(mixed);
 
-        undoLastLayer('slot-a');
+        changeLoopHistory('slot-a', 'undo');
         expect(readSlot('slot-a')?.layers).toHaveLength(1);
-        expect(audio.buffers.get(readSlot('slot-a')!.audioBufferId!)).toBe(snapshot);
+        expect(residentBuffer('slot-a')).toBe(snapshot);
         expect(live.replaceBuffer).toHaveBeenLastCalledWith(snapshot);
         changeLoopHistory('slot-a', 'redo');
         expect(readSlot('slot-a')?.layers).toHaveLength(2);
         expect(live.replaceBuffer).toHaveBeenLastCalledWith(mixed);
         stopSlot('slot-a');
         changeLoopHistory('slot-a', 'undo');
-        expect(audio.buffers.get(readSlot('slot-a')!.audioBufferId!)).toBe(snapshot);
+        expect(residentBuffer('slot-a')).toBe(snapshot);
         triggerSlot('slot-a');
         expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({
             trackId: 'track-a',
@@ -694,7 +706,7 @@ describe('Loop Station first-pass Record', () => {
         toggleRecord('slot-a');
         first.complete(createBuffer(2, 80, SAMPLE_RATE), frame);
         await vi.waitFor(() => expect(readSlot('slot-a')?.overdubHistory).toBe('undo'));
-        const committed = readSlot('slot-a')!.audioBufferId;
+        const committed = readSlot('slot-a')?.audioBufferId;
         toggleRecord('slot-a');
         expect(readSlot('slot-a')?.overdubHistory).toBe('pending');
         changeLoopHistory('slot-a', 'undo');
@@ -704,7 +716,9 @@ describe('Loop Station first-pass Record', () => {
         expect(readSlot('slot-a')).toMatchObject({ state: 'stopped', overdubHistory: 'undo' });
         triggerSlot('slot-a');
         const replay = loopSlotAudio.get('slot-a');
-        if (replay?.kind !== 'loop' || !replay.playing) throw new Error('Missing playback');
+        if (replay?.kind !== 'loop' || !replay.playing) {
+            throw new Error('Missing playback');
+        }
         const active = replay.playing;
         vi.mocked(active.replaceBuffer).mockImplementationOnce(() => {
             throw new Error('replacement failed');
@@ -758,12 +772,12 @@ describe('Loop Station first-pass Record', () => {
         };
         await commit(first, 0.1);
         await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
-        const firstMix = audio.buffers.get(readSlot('slot-a')!.audioBufferId!)!;
+        const firstMix = residentBuffer('slot-a');
         expect(firstMix.getChannelData(0)).not.toEqual(base.getChannelData(0));
         await commit(second, 0.2);
         await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(3));
         changeLoopHistory('slot-a', 'undo');
-        const restored = audio.buffers.get(readSlot('slot-a')!.audioBufferId!)!;
+        const restored = residentBuffer('slot-a');
         expect(readSlot('slot-a')?.layers).toHaveLength(2);
         expect(restored.getChannelData(0)).toEqual(firstMix.getChannelData(0));
         expect(restored.getChannelData(1)).toEqual(firstMix.getChannelData(1));

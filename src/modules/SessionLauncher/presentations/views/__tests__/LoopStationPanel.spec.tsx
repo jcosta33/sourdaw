@@ -221,7 +221,7 @@ describe('LoopStationPanel', () => {
         if (direction !== 'pending') {
             fireEvent.click(direction === 'undo' ? undo : redo);
             expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
-                type: 'changeLoopHistory',
+                type: 'toggleLoopRecord',
                 payload: { slotId: 'slot-1', direction },
             });
         }
