@@ -9,7 +9,7 @@
 //! - the player's wheel is the last live bend they sent, whatever became of
 //!   it, and Reset All Controllers centres it;
 //! - the player's claim on the pedal is set by a live press the instrument
-//!   received, and ended by any live lift or Reset All Controllers, whatever
+//!   received, whatever its value, and ended by any live lift or Reset All Controllers, whatever
 //!   became of it, and by an All Notes Off the device took;
 //! - the stored lane is down after a stored press the instrument received and
 //!   up after any lift of the pedal or Reset All Controllers it received,
@@ -40,6 +40,8 @@ const SUSTAIN: u8 = 64;
 const RESET_ALL_CONTROLLERS: u8 = 121;
 const ALL_NOTES_OFF: u8 = 123;
 const LIVE_PRESS: u8 = 127;
+/// A sustain half-press: a held event the buffer never sheds.
+const LIVE_HALF_PRESS: u8 = 30;
 const STORED_PRESS: u8 = 100;
 const BENT: u16 = 12_000;
 const CENTRE: u16 = 8_192;
@@ -53,6 +55,7 @@ const MOVES_CAPACITY: usize = 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Token {
     LivePress,
+    LiveHalfPress,
     LiveLift,
     StoredPress,
     StoredLift,
@@ -67,8 +70,9 @@ enum Token {
     Locate,
 }
 
-const ALPHABET: [Token; 13] = [
+const ALPHABET: [Token; 14] = [
     Token::LivePress,
+    Token::LiveHalfPress,
     Token::LiveLift,
     Token::StoredPress,
     Token::StoredLift,
@@ -87,6 +91,7 @@ impl Token {
     fn name(self) -> &'static str {
         match self {
             Self::LivePress => "live-press",
+            Self::LiveHalfPress => "live-half-press",
             Self::LiveLift => "live-lift",
             Self::StoredPress => "stored-press",
             Self::StoredLift => "stored-lift",
@@ -385,6 +390,9 @@ impl Run {
     fn step(&mut self, token: Token, buffer: &mut MidiEventBuffer) {
         match token {
             Token::LivePress => self.send_pedal_move(PedalMove::Press, sustain(LIVE_PRESS)),
+            Token::LiveHalfPress => {
+                self.send_pedal_move(PedalMove::Press, sustain(LIVE_HALF_PRESS));
+            }
             Token::LiveLift => self.send_pedal_move(PedalMove::Lift, sustain(0)),
             Token::StoredPress => self.store(sustain(STORED_PRESS)),
             Token::StoredLift => self.store(sustain(0)),

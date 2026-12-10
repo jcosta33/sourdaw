@@ -33,6 +33,7 @@
 //! nor the wheel keeps the value it last applied, on both carriers, and one
 //! the device refused stays stale until the player moves it again.
 
+use crate::midi::channel_message_shedding::is_held_event;
 use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent};
 
 /// The damper (sustain) pedal.
@@ -84,12 +85,18 @@ pub struct StoredPedals {
     /// would spare the next stored press its lift.
     queued_live: [u16; 3],
     queued_live_down: [u16; 3],
-    /// How many stored presses of each pedal on each channel were queued
-    /// behind the player's queued press of it, saturating. A full buffer sheds
-    /// the older of two values on one controller first, so the presses of a
-    /// pedal that reach the instrument are always its latest: the player's
-    /// press arrived only if more of them arrive than were queued behind it.
+    /// How many sheddable stored presses of each pedal on each channel were
+    /// queued behind the player's queued press of it, saturating. A full
+    /// buffer sheds the older of two values on one controller first, so the
+    /// sheddable presses of a pedal that reach the instrument are always its
+    /// latest: the player's sheddable press arrived only if more of them
+    /// arrive than were queued behind it. A held press (a sustain half-press,
+    /// below 64) is never shed, so it counts on neither side.
     stored_presses_behind_live: [[u8; 16]; 3],
+    /// Pedals with a held live press queued since the claim last ended: the
+    /// shedding rule never drops one, so it reaches the instrument unless the
+    /// queue is discarded.
+    queued_live_held_press: [u16; 3],
     /// Pedals a queued live lift, or Reset All Controllers, would lift on the
     /// instrument, and the latest bend queued on each channel whose bit is
     /// set in `queued_bends` (a centred one for Reset All Controllers). A
@@ -163,7 +170,8 @@ impl StoredPedals {
         }
         self.engaged[pedal] |= bit;
         self.lifted_in_queue[pedal] &= !bit;
-        if self.queued_live[pedal] & self.queued_live_down[pedal] & bit != 0 {
+        let behind_live_press = self.queued_live[pedal] & self.queued_live_down[pedal] & bit != 0;
+        if behind_live_press && !is_held_event(event) {
             let behind = &mut self.stored_presses_behind_live[pedal][channel];
             *behind = behind.saturating_add(1);
         }
@@ -216,9 +224,13 @@ impl StoredPedals {
         if engaged {
             self.queued_live_down[pedal] |= bit;
             self.queued_live_pressed[pedal] |= bit;
+            if is_held_event(event) {
+                self.queued_live_held_press[pedal] |= bit;
+            }
         } else {
             self.queued_live_down[pedal] &= !bit;
             self.queued_live_pressed[pedal] &= !bit;
+            self.queued_live_held_press[pedal] &= !bit;
             self.queued_live_lift[pedal] |= bit;
             self.lifted_in_queue[pedal] |= bit;
         }
@@ -228,11 +240,10 @@ impl StoredPedals {
         let Some(bit) = channel_bit(channel) else {
             return;
         };
-        for queued in &mut self.queued_live {
-            *queued |= bit;
-        }
-        for down in &mut self.queued_live_down {
-            *down &= !bit;
+        for pedal in 0..PEDALS.len() {
+            self.queued_live[pedal] |= bit;
+            self.queued_live_down[pedal] &= !bit;
+            self.queued_live_held_press[pedal] &= !bit;
         }
     }
 
@@ -395,8 +406,10 @@ impl StoredPedals {
                         engaged: true,
                         ..
                     }) => {
-                        let presses = &mut delivered_presses[pedal][channel];
-                        *presses = presses.saturating_add(1);
+                        if !is_held_event(event) {
+                            let presses = &mut delivered_presses[pedal][channel];
+                            *presses = presses.saturating_add(1);
+                        }
                     }
                     Some(PedalReading {
                         pedal,
@@ -437,17 +450,29 @@ impl StoredPedals {
     }
 
     /// The channels whose queued live press of `pedal` reached the
-    /// instrument, given how many presses of it on each channel did.
+    /// instrument, given how many sheddable presses of it on each channel did.
     fn live_presses_delivered(&self, pedal: usize, delivered_presses: &[u8; 16]) -> u16 {
-        let pressed = self.queued_live[pedal] & self.queued_live_down[pedal];
         let mut delivered = 0;
         for (channel, presses) in delivered_presses.iter().enumerate() {
-            let bit = 1u16 << channel;
-            if pressed & bit != 0 && *presses > self.stored_presses_behind_live[pedal][channel] {
-                delivered |= bit;
+            if self.live_press_arrives(pedal, channel, *presses) {
+                delivered |= 1u16 << channel;
             }
         }
         delivered
+    }
+
+    /// Whether the player's press of `pedal` on `channel`, the last live
+    /// move queued for it, is among events carrying `sheddable_presses`
+    /// sheddable presses of that pedal and channel. A held press is never
+    /// shed; a sheddable one is there only if more sheddable presses are than
+    /// stored ones were queued behind it.
+    fn live_press_arrives(&self, pedal: usize, channel: usize, sheddable_presses: u8) -> bool {
+        let bit = 1u16 << channel;
+        if self.queued_live[pedal] & self.queued_live_down[pedal] & bit == 0 {
+            return false;
+        }
+        self.queued_live_held_press[pedal] & bit != 0
+            || sheddable_presses > self.stored_presses_behind_live[pedal][channel]
     }
 
     /// Move the pedals the instrument has down through the events it was
@@ -529,6 +554,7 @@ impl StoredPedals {
         self.queued_live_down = [0; 3];
         self.queued_live_lift = [0; 3];
         self.queued_live_pressed = [0; 3];
+        self.queued_live_held_press = [0; 3];
         self.lifted_in_queue = [0; 3];
         self.stored_presses_behind_live = [[0; 16]; 3];
         self.queued_bends = 0;
@@ -1478,5 +1504,37 @@ mod tests {
         assert!(lifts(&mut pedals).is_empty());
         assert!(!pedals.owes_live_releases());
         assert_eq!(pedals, StoredPedals::default());
+    }
+
+    /// A sustain half-press (below 64) is a held event the buffer never
+    /// sheds, so the player's half-pedal that arrives claims the pedal even
+    /// when the stored press queued behind it is shed. The other way round,
+    /// a stored half-press arriving beside the player's shed press claims
+    /// nothing for the player.
+    #[test]
+    fn a_live_press_claims_the_pedal_exactly_when_it_arrives_whatever_its_value() {
+        let mut pedals = StoredPedals::default();
+        let half_press = control(0, 64, 30);
+        pedals.queue_live(&half_press);
+        pedals.track(&control(0, 64, 100));
+        pedals.confirm_queued_live(&[half_press]);
+        pedals.owe_lifts();
+        assert!(
+            lifts(&mut pedals).is_empty(),
+            "no lift under the player's half-pedal"
+        );
+        assert!(!pedals.owes_lifts());
+
+        let mut pedals = StoredPedals::default();
+        let stored_half_press = control(0, 64, 30);
+        pedals.queue_live(&control(0, 64, 127));
+        pedals.track(&stored_half_press);
+        pedals.confirm_queued_live(&[stored_half_press]);
+        pedals.owe_lifts();
+        assert_eq!(
+            lifts(&mut pedals),
+            vec![(0, sustain_lift())],
+            "the player's press was shed, so the stored half-press is lifted"
+        );
     }
 }
