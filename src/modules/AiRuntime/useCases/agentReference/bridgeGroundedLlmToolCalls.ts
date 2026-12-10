@@ -149,6 +149,7 @@ import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCom
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { getReferencedCancellationAction } from './groundingStrategies/getReferencedCancellationAction';
 import { getReferenceRanges, type ReferenceRange } from './groundingStrategies/getReferenceRanges';
+import { getSectionNameInFullReason } from './groundingStrategies/getSectionNameInFullReason';
 import { getSectionNameSlot } from './groundingStrategies/getSectionNameSlot';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
@@ -2882,14 +2883,43 @@ function getExpectedSectionName(
     scopeText: string,
     sections: readonly { id: string; name: string }[]
 ): string | null {
+    if (isReference && getSectionNameSlot(scopeText)?.readsToClauseEnd === true) {
+        return getWholeSectionReferenceName(scopeText, sections);
+    }
     const statedName = getSectionNameFromPrompt(scopeText);
     if (statedName === null) {
         return isReference ? getWholeSectionReferenceName(scopeText, sections) : null;
     }
-    if (isReference && getSectionNameSlot(scopeText)?.readsToClauseEnd === true) {
-        return getUniqueSectionName(statedName, sections) ?? getWholeSectionReferenceName(scopeText, sections);
-    }
     return statedName;
+}
+
+/** The section label a clause-end reference states, as written: the text after `named`/`called`, a rename's old name, or the slot. */
+function getStatedSectionLabel(scopeText: string): string {
+    const slot = getSectionNameSlot(scopeText);
+    if (slot === null) {
+        return '';
+    }
+    const span = getLabeledSectionName(slot.text) ?? slot.text;
+    return (slot.holdsNewName ? (splitRenameSpan(span)?.oldName ?? span) : span).trim();
+}
+
+/** Validates a section name or reference; a reference read to the clause end is refused quoting its label. */
+function validateSectionName(
+    valueRule: Extract<GroundingValueRule, { kind: 'section-name' | 'section-reference' }>,
+    assertedValue: unknown,
+    scopeText: string,
+    sections: readonly { id: string; name: string }[]
+): string | null {
+    const isReference = valueRule.kind === 'section-reference';
+    const rejection = validateStatedName(
+        valueRule.argument,
+        assertedValue,
+        getExpectedSectionName(isReference, scopeText, sections)
+    );
+    if (rejection === null || !isReference || getSectionNameSlot(scopeText)?.readsToClauseEnd !== true) {
+        return rejection;
+    }
+    return getSectionNameInFullReason(getStatedSectionLabel(scopeText));
 }
 
 /** The name of the one section whose whole name is `text`, or null when none or several bear it. */
@@ -3982,11 +4012,7 @@ function validateGroundedValue(
         }
         case 'section-name':
         case 'section-reference':
-            return validateStatedName(
-                valueRule.argument,
-                assertedValue,
-                getExpectedSectionName(valueRule.kind === 'section-reference', actionScope.text, context.sections ?? [])
-            );
+            return validateSectionName(valueRule, assertedValue, actionScope.text, context.sections ?? []);
         case 'section-new-name':
             return validateStatedName(valueRule.argument, assertedValue, getSectionNewNameFromPrompt(actionScope.text));
         case 'text-after-connector':

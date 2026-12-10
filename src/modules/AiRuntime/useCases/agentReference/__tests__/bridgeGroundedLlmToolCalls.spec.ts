@@ -1558,6 +1558,9 @@ describe('section references beside a section whose name the other contains', ()
         const CHORUS_AGAIN = { ...CHORUS, id: 'section-chorus-again', startBeat: 48, endBeat: 64 };
         const NOT_GROUNDED = 'Provider action is not grounded in the user request';
         const NAME_MISMATCH = 'Provider value name does not match the user request';
+        const CHORUS_FOR_KIDS = { id: 'section-chorus-for-kids', name: 'Chorus for Kids', startBeat: 48, endBeat: 64 };
+        const IN_FULL = (label: string) =>
+            `Provider value name does not match the section the request names in full: "${label}"`;
         const NEW_NAME_MISMATCH = 'Provider value newName does not match the user request';
 
         function removal(name: string, startBeat = 16, endBeat = 32) {
@@ -1636,12 +1639,6 @@ describe('section references beside a section whose name the other contains', ()
                 action: removalOf('section-chorus'),
             },
             {
-                prompt: 'remove the section from beat 16 to beat 32 called Chorus because it is too long',
-                call: removal('Chorus'),
-                sections: [CHORUS, CHORUS_TWO, VERSE],
-                action: removalOf('section-chorus'),
-            },
-            {
                 prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook',
                 call: rename('Chorus', 'Hook'),
                 sections: [CHORUS, CHORUS_TWO, VERSE],
@@ -1710,6 +1707,12 @@ describe('section references beside a section whose name the other contains', ()
                 ],
                 action: removalOf('section-chorus-for-kids'),
             },
+            {
+                prompt: 'remove the section from beat 48 to beat 64 named Chorus for Kids',
+                call: removal('Chorus for Kids', 48, 64),
+                sections: [CHORUS, CHORUS_FOR_KIDS],
+                action: removalOf('section-chorus-for-kids'),
+            },
         ])('grounds "$prompt"', ({ prompt, call, sections, action }) => {
             expect(groundSectionCall(call, prompt, sections)).toEqual({ actions: [action], rejections: [] });
         });
@@ -1720,42 +1723,42 @@ describe('section references beside a section whose name the other contains', ()
                 prompt: 'rename the section from beat 16 to beat 32 named Back to Front to Hook',
                 call: rename('Back', 'Front to Hook'),
                 sections: [BACK, BACK_TO_FRONT],
-                reason: 'Provider value name does not match the user request',
+                reason: IN_FULL('Back to Front to Hook'),
             },
             {
                 case: 'a rename of Back to Front to Hook for a name held unquoted',
                 prompt: 'rename the section from beat 48 to beat 64 named Back to Front to Hook',
                 call: rename('Back to Front', 'Hook', 48, 64),
                 sections: [BACK, BACK_TO_FRONT],
-                reason: 'Provider value name does not match the user request',
+                reason: IN_FULL('Back to Front to Hook'),
             },
             {
                 case: 'a rename that splits an unquoted range-first name at its first "to"',
                 prompt: 'From beat 16 to beat 32 rename the section Back to Front to Hook',
                 call: rename('Back', 'Front to Hook'),
                 sections: [BACK, BACK_TO_FRONT],
-                reason: 'Provider value name does not match the user request',
+                reason: IN_FULL('Back to Front to Hook'),
             },
             {
                 case: 'a rename of Back to "Front to Hook" for a quoted name that is never split',
                 prompt: 'rename the section from beat 16 to beat 32 named "Back to Front" to Hook',
                 call: rename('Back', 'Front to Hook'),
                 sections: [BACK, BACK_TO_FRONT],
-                reason: 'Provider value name does not match the user request',
+                reason: IN_FULL('Back to Front'),
             },
             {
                 case: 'a rename naming no new name',
                 prompt: 'rename the section from beat 16 to beat 32 named Chorus',
                 call: rename('Chorus', 'Hook'),
                 sections: [CHORUS, VERSE],
-                reason: 'Provider value name does not match the user request',
+                reason: IN_FULL('Chorus'),
             },
             {
                 case: 'a rename whose quoted old name is followed by text other than its new name',
                 prompt: 'rename the section from beat 16 to beat 32 named "Chorus" please to Hook',
                 call: rename('Chorus', 'Hook'),
                 sections: [CHORUS, VERSE],
-                reason: 'Provider value name does not match the user request',
+                reason: IN_FULL('"Chorus" please to Hook'),
             },
         ])('refuses $case', ({ prompt, call, sections, reason }) => {
             expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, reason));
@@ -1767,42 +1770,73 @@ describe('section references beside a section whose name the other contains', ()
                 prompt: 'From beat 16 to beat 32 remove the section Bridge',
                 call: removal('Bridge'),
                 sections: [CHORUS, VERSE],
-                reason: NAME_MISMATCH,
+                reason: IN_FULL('Bridge'),
             },
             {
                 case: 'named-after-range naming a section the project lacks',
                 prompt: 'remove the section from beat 16 to beat 32 named Bridge',
                 call: removal('Bridge'),
                 sections: [CHORUS, VERSE],
-                reason: NAME_MISMATCH,
+                reason: IN_FULL('Bridge'),
             },
             {
                 case: 'range-first naming a name two sections share',
                 prompt: 'From beat 16 to beat 32 remove the section Chorus',
                 call: removal('Chorus'),
                 sections: [CHORUS, CHORUS_AGAIN],
-                reason: NAME_MISMATCH,
+                reason: IN_FULL('Chorus'),
             },
             {
                 case: 'a shorter name the real one contains, named after the range',
                 prompt: 'remove the section from beat 48 to beat 64 called Chorus',
                 call: removal('Chorus Two', 48, 64),
                 sections: [CHORUS, CHORUS_TWO, VERSE],
-                reason: NAME_MISMATCH,
+                reason: IN_FULL('Chorus'),
             },
             {
                 case: 'a shorter name the real one contains, range-first',
                 prompt: 'from beat 48 to beat 64 remove the section Chorus',
                 call: removal('Chorus Two', 48, 64),
                 sections: [CHORUS, CHORUS_TWO, VERSE],
-                reason: NAME_MISMATCH,
+                reason: IN_FULL('Chorus'),
             },
             {
                 case: 'a name two sections share, named after the range',
                 prompt: 'remove the section from beat 16 to beat 32 named Chorus',
                 call: removal('Chorus'),
                 sections: [CHORUS, CHORUS_AGAIN],
-                reason: NAME_MISMATCH,
+                reason: IN_FULL('Chorus'),
+            },
+            {
+                case: 'a label read whole that a shorter section name begins',
+                prompt: 'remove the section from beat 16 to beat 32 named Chorus for Kids',
+                call: removal('Chorus'),
+                sections: [
+                    CHORUS,
+                    { id: 'section-chorus-for-kids', name: 'Chorus for Kids', startBeat: 48, endBeat: 64 },
+                ],
+                reason: IN_FULL('Chorus for Kids'),
+            },
+            {
+                case: 'a range-first label read whole that a shorter section name begins',
+                prompt: 'from beat 16 to beat 32 remove the section called Back to Front',
+                call: removal('Back'),
+                sections: [BACK, BACK_TO_FRONT],
+                reason: IN_FULL('Back to Front'),
+            },
+            {
+                case: 'a label longer than every section name',
+                prompt: 'remove the section from beat 16 to beat 32 named Chorus for Kids',
+                call: removal('Chorus'),
+                sections: [CHORUS, VERSE],
+                reason: IN_FULL('Chorus for Kids'),
+            },
+            {
+                case: 'a label read whole with a reason after it',
+                prompt: 'remove the section from beat 16 to beat 32 called Chorus because it is too long',
+                call: removal('Chorus'),
+                sections: [CHORUS, CHORUS_TWO, VERSE],
+                reason: IN_FULL('Chorus because it is too long'),
             },
         ])('refuses a removal $case', ({ prompt, call, sections, reason }) => {
             expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, reason));
@@ -1816,7 +1850,7 @@ describe('section references beside a section whose name the other contains', ()
                     CHORUS,
                     CHORUS_AGAIN,
                 ])
-            ).toEqual(refusal(call, NAME_MISMATCH));
+            ).toEqual(refusal(call, IN_FULL('Chorus')));
         });
 
         // The quoted old name is read whole, so the "to" inside the new name is the only separator.
@@ -1868,7 +1902,7 @@ describe('section references beside a section whose name the other contains', ()
                 prompt: 'rename the section Chorus from beat 16 to beat 32 to Since When',
                 newName: 'Since When',
             },
-            { reason: NAME_MISMATCH, prompt: `${RANGE_FIRST} Then Again`, newName: 'Then Again' },
+            { reason: IN_FULL('Chorus to'), prompt: `${RANGE_FIRST} Then Again`, newName: 'Then Again' },
             {
                 reason: NEW_NAME_MISMATCH,
                 prompt: 'rename the section Chorus from beat 16 to beat 32 to Then Again',
@@ -2058,7 +2092,7 @@ describe('section references beside a section whose name the other contains', ()
 
                 expect(
                     groundSectionCall(call, 'From beat 32 to beat 48 remove the section Verse and Chorus.', sections)
-                ).toEqual(refusal(call, NAME_MISMATCH));
+                ).toEqual(refusal(call, IN_FULL('Verse')));
             });
         });
 
@@ -2088,7 +2122,7 @@ describe('section references beside a section whose name the other contains', ()
                     'After I add a section Intro, from beat 16 to beat 32 remove the section Chorus Two',
                     sections
                 )
-            ).toEqual(refusal(removal('Intro'), NAME_MISMATCH));
+            ).toEqual(refusal(removal('Intro'), IN_FULL('Chorus Two')));
         });
     });
 });
