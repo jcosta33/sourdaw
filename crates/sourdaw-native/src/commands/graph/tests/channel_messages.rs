@@ -228,3 +228,42 @@ fn send_midi_channel_refuses_a_device_that_is_not_a_hosted_plugin_by_name() {
         "{refusal}"
     );
 }
+
+#[test]
+fn send_midi_channel_refuses_a_hosted_device_on_another_strip_by_name() {
+    let message = json!({ "kind": "control-change", "controller": 1, "value": 64 });
+    let mut registry = registry_with_hosted_device("t1", "d1");
+
+    let refusal = map_wire_batch(
+        &send_midi_channel_batch("t2", "d1", 0, message),
+        &mut registry,
+    )
+    .expect_err("a device addressed through a strip that does not carry it is refused");
+
+    assert!(
+        refusal.contains("send-midi-channel: device 'd1' is not on strip 't2'"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn send_midi_channel_refuses_a_crumbs_slot_as_not_a_hosted_plugin_by_name() {
+    let message = json!({ "kind": "control-change", "controller": 1, "value": 64 });
+    let mut registry = registry_with_hosted_device("t1", "d-crumbs");
+    registry
+        .devices
+        .get_mut("d-crumbs")
+        .expect("the fixture registers the device")
+        .origin = DeviceOrigin::Crumbs;
+
+    let refusal = map_wire_batch(
+        &send_midi_channel_batch("t1", "d-crumbs", 0, message),
+        &mut registry,
+    )
+    .expect_err("a Crumbs sampler takes no raw channel message");
+
+    assert!(
+        refusal.contains("send-midi-channel: device 'd-crumbs' is not a hosted plugin"),
+        "{refusal}"
+    );
+}
