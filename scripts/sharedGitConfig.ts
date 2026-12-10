@@ -1,5 +1,5 @@
 // Git config writes share one lock across worktrees. Retry only Git's contention error.
-const CONFIG_LOCK_CONTENDED = 'could not lock config file';
+const CONFIG_LOCK_CONTENDED = /could not lock config file [^\r\n]*: File exists(?:\r?\n|$)/;
 const CONFIG_LOCK_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600, 3200];
 
 function waitMilliseconds(milliseconds: number): void {
@@ -16,10 +16,7 @@ export function runSharedConfigWrite(write: () => void, wait: (milliseconds: num
             write();
             return;
         } catch (error) {
-            if (
-                !(error instanceof Error) ||
-                !(error.message.includes(CONFIG_LOCK_CONTENDED) && error.message.includes('File exists'))
-            ) {
+            if (!(error instanceof Error) || !CONFIG_LOCK_CONTENDED.test(error.message)) {
                 throw error;
             }
             wait(delay);

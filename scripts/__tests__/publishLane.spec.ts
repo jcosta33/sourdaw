@@ -6003,8 +6003,21 @@ describe('shared config contention in publisher ports', () => {
         }
     });
 
+    it('stamps a lane without taking the shared lock when its extension is enabled', () => {
+        const f = fixture();
+        try {
+            f.git(['config', '--local', 'extensions.worktreeConfig', 'true']);
+            writeFileSync(f.lock, 'competing writer');
+            f.adoption.stamp(f.root);
+            expect(existsSync(f.lock)).toBe(true);
+            expect(f.git(['config', '--worktree', '--get', 'user.email'])).toBe(AUTHOR_BOT_COMMIT_EMAIL);
+        } finally {
+            rmSync(f.root, { recursive: true, force: true });
+        }
+    });
+
     it('does not retry a config lock permission failure', () => {
-        const error = new Error('error: could not lock config file /repo/.git/config: Permission denied');
+        const error = new Error('error: could not lock config file /repo/File exists/config: Permission denied');
         const write = vi.fn(() => {
             throw error;
         });
