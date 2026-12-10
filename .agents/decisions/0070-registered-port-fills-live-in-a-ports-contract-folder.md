@@ -46,11 +46,13 @@ Being in `ports/` is what makes an export a fill, so no list of names is kept.
   `ports/` whole, so the composition root's call does not change.
 - `ports/` sits in the application layer beside `useCases/`. The rules that keep models, events,
   services, validators, transformers, repositories, engine, worklets and workers away from
-  `useCases/` keep them away from `ports/` too, and leaf components may import neither. A port holds
-  no I/O, so a `ports/` file never imports `repositories/` (`usecases-only-write-boundary-to-repositories`);
-  a type a port shares with a repository lives in `models/`.
+  `useCases/` keep them away from `ports/` too, and leaf components may import neither. A `ports/`
+  file never imports `repositories/` (`usecases-only-write-boundary-to-repositories`): I/O a fill
+  starts goes through the module's own use cases, and a type a port shares with a repository lives
+  in `models/`.
 - Specs fill a port through the same fill, imported from the ports barrel or from the `ports/`
-  file. A spec does not mock a ports barrel.
+  file. A composition-root spec that isolates `src/app` may mock a ports barrel as it mocks any
+  other barrel, and the barrel-mock gate keeps that mock complete.
 
 These symbols that `src/app` calls are not registered ports and stay where they are:
 

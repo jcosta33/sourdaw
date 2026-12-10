@@ -18,7 +18,8 @@ const RULE_NAME = 'ports-barrel-composition-root-only';
 // Arrangement use case is the issue's edge: a module refilling Levain's zone
 // table builder through Levain's ports barrel. The composition root, test
 // helpers, Levain's own read of its port file, and a foreign read of Levain's
-// useCases barrel are legal edges the rule must leave alone.
+// useCases barrel are legal edges the rule must leave alone. Project's ports
+// barrel is a second target, so a rule that names one module fails here.
 const FIXTURE_FILES: Record<string, string> = {
     'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '#/*': ['./src/*'] } } }),
     'src/modules/Levain/ports/configureLevainZoneTableBuilder.ts':
@@ -40,8 +41,16 @@ const FIXTURE_FILES: Record<string, string> = {
         "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nexport const root = configureLevainZoneTableBuilder;\n",
     'src/helpers/builderShape.ts':
         "import type { LevainZoneTableBuilder } from '../modules/Levain/ports';\nexport function isBuilder(builder: LevainZoneTableBuilder): boolean {\n    return typeof builder === 'function';\n}\n",
+    'src/modules/Project/ports/projectOriginalMediaPort.ts':
+        'export type OriginalMediaProvider = () => string;\nexport const projectOriginalMediaPort = { configure: (provider: OriginalMediaProvider): void => void provider };\n',
+    'src/modules/Project/ports/index.ts':
+        "export { projectOriginalMediaPort } from './projectOriginalMediaPort';\nexport type { OriginalMediaProvider } from './projectOriginalMediaPort';\n",
+    'src/modules/Arrangement/useCases/refillProjectMedia.ts':
+        "import { projectOriginalMediaPort } from '#/modules/Project/ports';\nprojectOriginalMediaPort.configure(() => 'x');\n",
+    'src/helpers/mediaShape.ts':
+        "import type { OriginalMediaProvider } from '../modules/Project/ports';\nexport function isProvider(provider: OriginalMediaProvider): boolean {\n    return typeof provider === 'function';\n}\n",
     'src/app/bootstrap.ts':
-        "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nconfigureLevainZoneTableBuilder(() => Promise.resolve());\n",
+        "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nimport { projectOriginalMediaPort } from '#/modules/Project/ports';\nconfigureLevainZoneTableBuilder(() => Promise.resolve());\nprojectOriginalMediaPort.configure(() => 'x');\n",
 };
 
 function findRule(config: CruiserConfig, name: string): IForbiddenRuleType {
@@ -115,7 +124,9 @@ describe(RULE_NAME, () => {
     it('rejects every importer of a ports barrel outside src/app and test helpers, and only those', async () => {
         await expect(cruiseFixture([findRule(mainConfig, RULE_NAME)])).resolves.toEqual([
             `${RULE_NAME}: src/helpers/builderShape.ts -> src/modules/Levain/ports/index.ts`,
+            `${RULE_NAME}: src/helpers/mediaShape.ts -> src/modules/Project/ports/index.ts`,
             `${RULE_NAME}: src/modules/Arrangement/useCases/refillLevainBuilder.ts -> src/modules/Levain/ports/index.ts`,
+            `${RULE_NAME}: src/modules/Arrangement/useCases/refillProjectMedia.ts -> src/modules/Project/ports/index.ts`,
             `${RULE_NAME}: src/routes/root.ts -> src/modules/Levain/ports/index.ts`,
         ]);
     });
@@ -123,6 +134,7 @@ describe(RULE_NAME, () => {
     it('rejects a type-only import of a ports barrel on the types cruise', async () => {
         await expect(cruiseFixture([findRule(typeConfig, `${RULE_NAME}-type-only`)])).resolves.toEqual([
             `${RULE_NAME}-type-only: src/helpers/builderShape.ts -> src/modules/Levain/ports/index.ts`,
+            `${RULE_NAME}-type-only: src/helpers/mediaShape.ts -> src/modules/Project/ports/index.ts`,
         ]);
     });
 });

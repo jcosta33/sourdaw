@@ -1660,7 +1660,7 @@ function collectContractReexportRows({ files, repositoryRoot, sourceFilesByPath,
                         clause.name?.text,
                         namedBindings && ts.isNamespaceImport(namedBindings) ? namedBindings.name.text : null,
                         ...(namedBindings && ts.isNamedImports(namedBindings)
-                            ? namedBindings.elements.map((element) => (element.propertyName ?? element.name).text)
+                            ? namedBindings.elements.map((element) => element.name.text)
                             : []),
                     ].filter(Boolean);
                     for (const localName of localNames) {

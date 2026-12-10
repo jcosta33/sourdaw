@@ -1981,6 +1981,10 @@ describe('check-dependency-boundaries', () => {
                     "import { configureScaleSteps } from '../ports/scalePort';",
                     'export { configureScaleSteps as fillScaleSteps };',
                 ],
+                'scaleAliasedFillCarrier.ts': [
+                    "import { configureScaleSteps as refillScaleSteps } from '../ports/scalePort';",
+                    'export { refillScaleSteps };',
+                ],
                 // Reading the port for internal use is not a re-export and must stay clean.
                 'readScaleSteps.ts': [
                     "import { readConfiguredScaleSteps } from '../ports/scalePort';",
@@ -1991,6 +1995,7 @@ describe('check-dependency-boundaries', () => {
                 'index.ts': [
                     "export { configureScaleSteps } from './scaleFillCarrier';",
                     "export { fillScaleSteps } from './scaleBoundFillCarrier';",
+                    "export { refillScaleSteps } from './scaleAliasedFillCarrier';",
                     "export { readScaleSteps } from './readScaleSteps';",
                     "export { relayedScaleSteps } from './scaleRelay';",
                 ],
@@ -2011,6 +2016,7 @@ describe('check-dependency-boundaries', () => {
                 )
             ).toEqual([
                 'no-port-reexports-outside-ports: src/modules/Foo/handlers/scaleFillRelay.ts -> src/modules/Foo/ports/scalePort.ts',
+                'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleAliasedFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
                 'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleBoundFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
                 'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
             ]);
