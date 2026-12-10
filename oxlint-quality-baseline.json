@@ -9135,7 +9135,7 @@
             "count": 1
         },
         "eslint/max-depth": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-lines-per-function": {
             "count": 2
@@ -12180,11 +12180,6 @@
     "src/modules/CommandInterface/useCases/keyboardShortcutActions/clipShortcuts/__tests__/enqueueClipDuplicate.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 9
-        }
-    },
-    "src/modules/CommandInterface/useCases/keyboardShortcutActions/clipShortcuts/duplicateSelectedClipsForward.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/CommandInterface/useCases/keyboardShortcutActions/clipShortcuts/enqueueClipDuplicate.ts": {
