@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { getCurrentTime } from '../getCurrentTime';
 import { scheduleClick } from '../scheduleClick';
 import { stopAllScheduled } from '../stopAllScheduled';
@@ -19,7 +21,10 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({
 }));
 
 describe('Scheduling Use Cases', () => {
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        fillAudioEngineToken();
+        vi.clearAllMocks();
+    });
 
     it('scheduleClick delegates to audioEngine', () => {
         scheduleClick(10, true, 0.5);

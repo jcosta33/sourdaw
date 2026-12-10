@@ -268,7 +268,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Cache the cargo registry index',
             'Lint the Windows audio crates',
             'Test the audio crates',
-            'Test scanning canonical Windows paths',
+            'Test the plugin host crate',
         ],
         'native-linux': [
             ...NATIVE_LINUX_STEPS,

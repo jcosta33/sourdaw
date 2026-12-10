@@ -126,6 +126,10 @@ impl RealFftPlan {
             self.scratch[2 * target + 1] = 0.0;
         }
 
+        self.transform();
+    }
+
+    fn transform(&mut self) {
         let n = self.size;
         let mut half = 1usize;
         while half < n {
@@ -159,6 +163,43 @@ impl RealFftPlan {
                 block += 2 * half;
             }
             half *= 2;
+        }
+    }
+
+    /// Invert the independent complex bins of a real signal into `output`.
+    ///
+    /// The input is the unscaled forward spectrum for bins `0..=N/2` in the
+    /// same sign convention as [`Self::forward`]. Imaginary components at DC
+    /// and Nyquist are ignored; those bins are their own conjugate mirrors.
+    /// Interior bins are mirrored with conjugation, and the inverse is scaled
+    /// by `1/N`. This overwrites the plan's scratch from the previous transform.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless both input slices have [`Self::num_bins`] entries and
+    /// `output` has [`Self::size`] samples.
+    pub fn inverse_real(&mut self, real: &[f32], imag: &[f32], output: &mut [f32]) {
+        assert_eq!(real.len(), self.num_bins());
+        assert_eq!(imag.len(), self.num_bins());
+        assert_eq!(output.len(), self.size);
+        // Re(FFT(conj(X))) / N is the real inverse, using the forward butterflies.
+        for n in 0..self.size {
+            let (bin, sign) = if n <= self.size / 2 {
+                (n, 1.0)
+            } else {
+                (self.size - n, -1.0)
+            };
+            let target = self.bit_reverse[n] as usize;
+            self.scratch[2 * target] = real[bin];
+            self.scratch[2 * target + 1] = if bin == 0 || bin == self.size / 2 {
+                0.0
+            } else {
+                -sign * imag[bin]
+            };
+        }
+        self.transform();
+        for (n, value) in output.iter_mut().enumerate() {
+            *value = self.scratch[2 * n] / self.size as f32;
         }
     }
 
@@ -242,6 +283,84 @@ pub fn fill_windowed_frame(samples: &[f32], start: usize, window: &[f32], frame:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inverse_real_counts_endpoints_once_and_preserves_complex_sign() {
+        let mut plan = RealFftPlan::new(8);
+        let real = [8.0, 2.0, 0.0, 0.0, -4.0];
+        let imag = [91.0, -3.0, 0.0, 0.0, -17.0];
+        let mut output = [0.0; 8];
+        plan.inverse_real(&real, &imag, &mut output);
+        for (n, &actual) in output.iter().enumerate() {
+            let phase = 2.0 * PI * n as f32 / 8.0;
+            let expected = (8.0 - 4.0 * if n % 2 == 0 { 1.0 } else { -1.0 }
+                + 4.0 * phase.cos()
+                + 6.0 * phase.sin())
+                / 8.0;
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "sample {n}: {actual} vs {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn inverse_real_supports_a_single_sample() {
+        let mut plan = RealFftPlan::new(1);
+        let mut output = [0.0];
+        plan.inverse_real(&[2.5], &[37.0], &mut output);
+        assert_eq!(output, [2.5]);
+    }
+
+    #[test]
+    fn inverse_real_round_trips_a_2048_sample_signal() {
+        let input: Vec<f32> = (0..2048)
+            .map(|n| {
+                let t = n as f32;
+                0.3 * (2.0 * PI * 17.25 * t / 2048.0).sin()
+                    + 0.1 * (2.0 * PI * 61.0 * t / 2048.0).cos()
+                    + 0.02
+            })
+            .collect();
+        let mut plan = RealFftPlan::new(input.len());
+        plan.forward(&input);
+        let real: Vec<f32> = (0..plan.num_bins()).map(|k| plan.scratch[2 * k]).collect();
+        let imag: Vec<f32> = (0..plan.num_bins())
+            .map(|k| plan.scratch[2 * k + 1])
+            .collect();
+        let mut output = vec![0.0; input.len()];
+        plan.inverse_real(&real, &imag, &mut output);
+        for (n, (&actual, &expected)) in output.iter().zip(&input).enumerate() {
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "sample {n}: {actual} vs {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn inverse_real_round_trip_and_reuse_forward_scratch() {
+        let input = [0.25, -0.5, 0.75, 1.0, -0.125, 0.375, -0.875, 0.1];
+        let mut plan = RealFftPlan::new(input.len());
+        plan.forward(&input);
+        let real: Vec<f32> = (0..plan.num_bins()).map(|k| plan.scratch[2 * k]).collect();
+        let imag: Vec<f32> = (0..plan.num_bins())
+            .map(|k| plan.scratch[2 * k + 1])
+            .collect();
+        let mut output = [0.0; 8];
+        plan.inverse_real(&real, &imag, &mut output);
+        for (n, (&actual, &expected)) in output.iter().zip(&input).enumerate() {
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "sample {n}: {actual} vs {expected}"
+            );
+        }
+        let second = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        plan.forward(&second);
+        let mut fresh = RealFftPlan::new(second.len());
+        fresh.forward(&second);
+        assert_eq!(plan.scratch, fresh.scratch);
+    }
 
     #[test]
     #[should_panic(expected = "power-of-two transform size")]

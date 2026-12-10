@@ -1,5 +1,5 @@
-import { render } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { render, within } from '@testing-library/react';
+import { assert, describe, it, expect } from 'vitest';
 
 import { type ProofChamberAlgorithm } from '../../../models/ProofChamberState';
 import { SignalFlowDiagram } from '../SignalFlowDiagram';
@@ -12,11 +12,51 @@ function labelsFor(algorithm: ProofChamberAlgorithm, shimmer = false, freeze = f
 }
 
 describe('SignalFlowDiagram', () => {
-    it('should render', () => {
+    it('describes the selected signal paths and resolves arrows within each mounted diagram', () => {
         const { container } = render(
-            <SignalFlowDiagram algorithm="plate" shimmerEnabled={false} freezeEnabled={false} />
+            <>
+                <SignalFlowDiagram algorithm="plate" shimmerEnabled={false} freezeEnabled={false} />
+                <SignalFlowDiagram algorithm="reverse" shimmerEnabled={false} freezeEnabled={false} />
+            </>
         );
-        expect(container.querySelector('svg')).toBeTruthy();
+        const [plate, reverse] = within(container).getAllByRole('img', { name: 'Signal flow diagram' });
+        expect(plate).toHaveAccessibleDescription(/4× Diffuser to Tank L.*14 Taps to Stereo Out/);
+        expect(reverse).toHaveAccessibleDescription(/Reverse Buf to Grain Flip \(backwards\).*Hann Fade to Stereo Out/);
+
+        const plateDescriptionId = plate?.querySelector('desc')?.id;
+        const reverseDescriptionId = reverse?.querySelector('desc')?.id;
+        expect(plateDescriptionId).toBeTruthy();
+        expect(reverseDescriptionId).toBeTruthy();
+        expect(plateDescriptionId).not.toBe(reverseDescriptionId);
+        expect(plate).toHaveAttribute('aria-describedby', plateDescriptionId);
+        expect(reverse).toHaveAttribute('aria-describedby', reverseDescriptionId);
+
+        const plateMarkerId = plate?.querySelector('marker')?.id;
+        const reverseMarkerId = reverse?.querySelector('marker')?.id;
+        assert.isDefined(plateMarkerId);
+        assert.isDefined(reverseMarkerId);
+        expect(plateMarkerId).not.toBe('');
+        expect(reverseMarkerId).not.toBe('');
+        expect(plateMarkerId).not.toBe(reverseMarkerId);
+        expect(plate?.querySelector('line')).toHaveAttribute('marker-end', `url(#${plateMarkerId})`);
+        expect(reverse?.querySelector('line')).toHaveAttribute('marker-end', `url(#${reverseMarkerId})`);
+    });
+
+    it('describes the FDN input split and the directed feedback path', () => {
+        const { container } = render(
+            <SignalFlowDiagram algorithm="fdn-8" shimmerEnabled={false} freezeEnabled={false} />
+        );
+        const diagram = within(container).getByRole('img', { name: 'Signal flow diagram' });
+
+        expect(diagram).toHaveAccessibleDescription(/Input to Early Ref/);
+        expect(diagram).toHaveAccessibleDescription(/Input to FDN-8/);
+        expect(diagram).toHaveAccessibleDescription(/FDN-8 to Hadamard/);
+        expect(diagram).toHaveAccessibleDescription(/Hadamard to FDN-8 \(feedback\)/);
+        expect(diagram).toHaveAccessibleDescription(/Hadamard to Absorptive/);
+        expect(diagram).toHaveAccessibleDescription(/Absorptive to FDN-8/);
+        expect(diagram).toHaveAccessibleDescription(/Early Ref to E\/L Mix/);
+        expect(diagram).toHaveAccessibleDescription(/Hadamard to E\/L Mix/);
+        expect(diagram).toHaveAccessibleDescription(/E\/L Mix to Stereo Out/);
     });
 
     it('draws the reverse buffer stages rather than falling through to an empty diagram', () => {

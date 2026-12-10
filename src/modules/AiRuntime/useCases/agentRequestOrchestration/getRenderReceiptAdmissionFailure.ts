@@ -65,6 +65,7 @@ const renderReceiptGateByActionType: GateLookup = {
     setLoopEnabled: notRenderReceiptGated,
     setMetronomeEnabled: notRenderReceiptGated,
     restoreLoopRegion: notRenderReceiptGated,
+    restoreTimeSignatureChanges: notRenderReceiptGated,
     addClip: notRenderReceiptGated,
     moveClip: notRenderReceiptGated,
     restoreClipPlacement: notRenderReceiptGated,

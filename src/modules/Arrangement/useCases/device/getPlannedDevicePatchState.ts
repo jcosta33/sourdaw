@@ -155,6 +155,7 @@ export const plannedDeviceWriteStepByActionType: {
     setLoopEnabled: commandStep,
     setMetronomeEnabled: commandStep,
     restoreLoopRegion: commandStep,
+    restoreTimeSignatureChanges: commandStep,
     addClip: commandStep,
     moveClip: commandStep,
     restoreClipPlacement: commandStep,

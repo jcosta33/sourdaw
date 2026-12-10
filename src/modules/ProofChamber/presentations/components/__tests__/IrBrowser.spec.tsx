@@ -46,6 +46,27 @@ describe('IrBrowser', () => {
         expect(screen.getByText('hall.wav')).toBeTruthy();
     });
 
+    it('opens the file input from the chooser button and previews the selected file', async () => {
+        const data = new Float32Array([0.5]);
+        const onFileDrop = vi.fn(() => Promise.resolve({ data, channels: 1, sampleRate: 48_000, waveform: [0.5] }));
+        const onIrLoaded = vi.fn();
+        const file = makeFile('keyboard.wav');
+        const { container } = render(<IrBrowser onFileDrop={onFileDrop} onIrLoaded={onIrLoaded} />);
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+        const openPicker = vi.spyOn(input, 'click');
+
+        const chooser = screen.getByRole('button', { name: 'Choose impulse response' });
+        chooser.focus();
+        expect(chooser).toHaveFocus();
+        fireEvent.click(chooser);
+        expect(openPicker).toHaveBeenCalledOnce();
+        fireEvent.change(input, { target: { files: [file] } });
+
+        await waitFor(() => expect(onIrLoaded).toHaveBeenCalledWith(data, 1, 48_000));
+        expect(onFileDrop).toHaveBeenCalledWith(file);
+        expect(screen.getByText('keyboard.wav')).toBeVisible();
+    });
+
     it('logs a decode failure without reporting an IR load', async () => {
         const error = new Error('invalid impulse response');
         const onFileDrop = vi.fn(() => Promise.reject(error));

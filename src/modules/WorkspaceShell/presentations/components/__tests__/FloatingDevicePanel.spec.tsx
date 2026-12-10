@@ -582,10 +582,8 @@ describe('FloatingDevicePanel — Bacteria faceplate containment (#2311)', () =>
         const faceplate = getFaceplate() as HTMLElement;
         expect(getComputedStyle(faceplate).pointerEvents).not.toBe('none');
 
-        // A faceplate interaction still routes end to end: clicking the Shape
-        // level chip writes the bacteria store and re-renders the level-2 hero
-        // ('Zoomed strips' exists only in that hero).
-        fireEvent.click(screen.getByRole('button', { name: 'Shape' }));
+        // Task navigation still reaches the band controls through the clipped faceplate.
+        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
         expect(await screen.findByText('Zoomed strips')).toBeTruthy();
         expect(onClose).not.toHaveBeenCalled();
     });

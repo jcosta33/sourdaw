@@ -32,9 +32,11 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { initLevainDeviceStateProjectAccess } from '#/app/initLevainDeviceStateProjectAccess';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -42,7 +44,11 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { persistDeviceParam, resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
+import {
+    audioEngine,
+    configureAudioDeviceRuntimeSink,
+    initEngineDeviceCollaborators,
+} from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { registerCrdtStorageRuntime, removeCrdtDoc, resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
@@ -54,7 +60,6 @@ import {
 } from '#/modules/Project/useCases';
 
 import { defaultLevainState, levainStore, setLoadedMicPositions, updateMicPosition } from '../../stores/levainStore';
-import { configureLevainDeviceStateProjectAccess } from '../configureLevainDeviceStateProjectAccess';
 import { getLevainHandlers } from '../getLevainHandlers';
 import { hydrateLevainStateFromProject } from '../hydrateLevainStateFromProject';
 import { levainBridge } from '../levainParamBridge/levainBridge';
@@ -81,6 +86,7 @@ describe('two Levain patches across a named-project reopen', () => {
     beforeEach(async () => {
         fillActionDispatchRegisteredPorts();
         audioEngine.resetGraph();
+        fillAudioEngineToken();
         initEngineDeviceCollaborators();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         frameCallbacks = [];
@@ -90,6 +96,7 @@ describe('two Levain patches across a named-project reopen', () => {
         });
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
         Container.clear();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         localStorage.clear();
         indexedDb = installTransactionalIndexedDb();
         configureAutomergeStoragePort(null);
@@ -111,6 +118,7 @@ describe('two Levain patches across a named-project reopen', () => {
             writeNativeBuiltinParameters: vi.fn(),
             sendNativeLiveMidiControl: vi.fn(() => Promise.resolve(true)),
         });
+        fillAudioEngineToken();
         setArrangementEventBus({ emit: () => Promise.resolve() });
         expect(await newProject('Two Levain instruments')).toBe(true);
         initLevainDeviceStateProjectAccess();
@@ -119,7 +127,6 @@ describe('two Levain patches across a named-project reopen', () => {
     afterEach(async () => {
         audioEngine.resetGraph();
         audioEngine.setUseCaseDeviceCollaborators(null);
-        configureLevainDeviceStateProjectAccess(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();

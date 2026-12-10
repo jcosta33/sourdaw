@@ -56,10 +56,30 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         await expect(panel.getByRole('slider', { name: 'Level', exact: true })).toHaveCount(0);
     });
 
-    test('Fermenter manual tabs activate with Enter and Space', async ({ page }) => {
+    test('Fermenter keeps patch actions and keyboard section tabs in view at the host floor', async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
         await openFermenter(page);
 
-        const tablist = page.getByRole('tablist', { name: 'Fermenter sections' });
+        const dialog = page.getByRole('dialog', { name: 'Fermenter', exact: true });
+        await dialog.getByLabel('Resize Fermenter width', { exact: true }).press('Home');
+        await dialog.getByLabel('Resize Fermenter height', { exact: true }).press('Home');
+        await expect
+            .poll(() =>
+                dialog.evaluate((element) => {
+                    const { width, height } = element.getBoundingClientRect();
+                    return [Math.round(width), Math.round(height)];
+                })
+            )
+            .toEqual([320, 160]);
+
+        for (const name of ['Show patch A', 'Show patch B', 'Presets']) {
+            await expect(dialog.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+        }
+        const tablist = dialog.getByRole('tablist', { name: 'Fermenter sections' });
+        for (const name of ['Oscillator', 'Filter', 'Envelopes', 'Modulation', 'Effects']) {
+            await expect(tablist.getByRole('tab', { name, exact: true })).toBeInViewport({ ratio: 1 });
+        }
+
         const oscillator = tablist.getByRole('tab', { name: 'Oscillator', exact: true });
         const filter = tablist.getByRole('tab', { name: 'Filter', exact: true });
         const expectFilterSelected = async (): Promise<void> => {
@@ -86,6 +106,13 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         await expect(filter).toBeFocused();
         await page.keyboard.press('Space');
         await expectFilterSelected();
+
+        const search = dialog.getByRole('textbox', { name: 'Search presets', exact: true });
+        await dialog.getByRole('button', { name: 'Presets', exact: true }).click();
+        await expect(dialog.getByRole('complementary', { name: 'Preset bench', exact: true })).toBeFocused();
+        await expect(search).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press('Tab');
+        await expect(search).toBeFocused();
     });
 
     test('Fermenter panel close button hides the panel', async ({ page }) => {
