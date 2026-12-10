@@ -43,6 +43,7 @@ const context: ProjectContext = {
                     endBeat: 8,
                     gain: 1,
                     locked: false,
+                    noteCount: 0,
                 },
             ],
             devices: [],

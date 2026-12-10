@@ -15,6 +15,7 @@ const drumBeat: ProjectContextClip = {
     endBeat: 8,
     gain: 1,
     locked: false,
+    noteCount: 0,
 };
 
 function track(id: string, name: string, clips: ProjectContextClip[]): ProjectContextTrack {
