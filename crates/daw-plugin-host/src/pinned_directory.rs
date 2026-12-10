@@ -333,24 +333,14 @@ mod platform {
     const FILE_OPEN_FOR_BACKUP_INTENT: u32 = 0x4000;
     const FILE_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 
-    /// `FILE_FULL_DIR_INFO`, one record of a by-handle directory listing.
-    /// For a reparse point, `ea_size` holds its reparse tag.
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct FileFullDirInfo {
-        next_entry_offset: u32,
-        file_index: u32,
-        creation_time: i64,
-        last_access_time: i64,
-        last_write_time: i64,
-        change_time: i64,
-        end_of_file: i64,
-        allocation_size: i64,
-        file_attributes: u32,
-        file_name_length: u32,
-        ea_size: u32,
-        file_name: [u16; 1],
-    }
+    // Byte offsets of the `FILE_FULL_DIR_INFO` fields the walk reads from each
+    // record of a by-handle directory listing.
+    const NEXT_ENTRY_OFFSET_AT: usize = 0;
+    const FILE_ATTRIBUTES_AT: usize = 56;
+    const FILE_NAME_LENGTH_AT: usize = 60;
+    /// `EaSize`, which holds the reparse tag for a reparse point.
+    const EA_SIZE_AT: usize = 64;
+    const FILE_NAME_AT: usize = 68;
 
     #[repr(C)]
     struct UnicodeString {
@@ -620,22 +610,16 @@ mod platform {
     /// Append each record in one listing buffer, refusing a record chain that
     /// would run past the buffer.
     fn read_records(buffer: &[u64], entries: &mut VecDeque<PinnedEntry>) -> io::Result<()> {
-        // SAFETY: the bytes are the buffer's own initialized `u64`s.
-        let bytes = unsafe {
-            std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), std::mem::size_of_val(buffer))
-        };
-        let name_offset = std::mem::offset_of!(FileFullDirInfo, file_name);
+        let bytes: Vec<u8> = buffer.iter().flat_map(|word| word.to_ne_bytes()).collect();
         let mut offset = 0usize;
         loop {
-            let header = bytes
-                .get(offset..offset + std::mem::size_of::<FileFullDirInfo>())
-                .ok_or_else(malformed_listing)?;
-            // SAFETY: `header` holds exactly one record's bytes, and the read
-            // assumes no alignment.
-            let record = unsafe { header.as_ptr().cast::<FileFullDirInfo>().read_unaligned() };
-            let name_start = offset + name_offset;
-            let name_units: Vec<u16> = bytes
-                .get(name_start..name_start + record.file_name_length as usize)
+            let record = bytes.get(offset..).ok_or_else(malformed_listing)?;
+            let next_entry_offset = u32_at(record, NEXT_ENTRY_OFFSET_AT)? as usize;
+            let attributes = u32_at(record, FILE_ATTRIBUTES_AT)?;
+            let reparse_tag = u32_at(record, EA_SIZE_AT)?;
+            let name_length = u32_at(record, FILE_NAME_LENGTH_AT)? as usize;
+            let name_units: Vec<u16> = record
+                .get(FILE_NAME_AT..FILE_NAME_AT + name_length)
                 .ok_or_else(malformed_listing)?
                 .as_chunks::<2>()
                 .0
@@ -646,23 +630,31 @@ mod platform {
             if name != "." && name != ".." {
                 entries.push_back(PinnedEntry {
                     name,
-                    kind: Ok(record_kind(&record)),
+                    kind: Ok(record_kind(attributes, reparse_tag)),
                 });
             }
-            if record.next_entry_offset == 0 {
+            if next_entry_offset == 0 {
                 return Ok(());
             }
-            offset += record.next_entry_offset as usize;
+            offset += next_entry_offset;
         }
     }
 
-    fn record_kind(record: &FileFullDirInfo) -> EntryKind {
-        if record.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            && record.ea_size & NAME_SURROGATE_BIT != 0
-        {
+    /// The native-endian `u32` at `at` in a record, refusing one that would
+    /// run past the buffer.
+    fn u32_at(record: &[u8], at: usize) -> io::Result<u32> {
+        let field = record
+            .get(at..)
+            .and_then(<[u8]>::first_chunk::<4>)
+            .ok_or_else(malformed_listing)?;
+        Ok(u32::from_ne_bytes(*field))
+    }
+
+    fn record_kind(attributes: u32, reparse_tag: u32) -> EntryKind {
+        if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && reparse_tag & NAME_SURROGATE_BIT != 0 {
             return EntryKind::Link;
         }
-        if record.file_attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+        if attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
             return EntryKind::Directory;
         }
         EntryKind::Other
