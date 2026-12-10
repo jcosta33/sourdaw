@@ -218,7 +218,15 @@ impl PluginScanPolicy {
 
 /// An allowed root as the checks have to compare it: resolved as a request
 /// is, and normalized lexically only when no part of it is on disk.
+///
+/// A root that is not absolute is never resolved. On Windows a rooted path
+/// with no drive resolves against the process's current drive, so its answer
+/// would change with the working directory; no request it could match is
+/// authorized anyway, because every request must be absolute.
 fn resolve_allowed_root(allowed_root: &Path) -> PathBuf {
+    if !allowed_root.is_absolute() {
+        return normalize_path_lexically(allowed_root);
+    }
     canonicalize_through_missing_tail(allowed_root)
         .unwrap_or_else(|_| normalize_path_lexically(allowed_root))
 }
