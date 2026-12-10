@@ -364,6 +364,7 @@ export const rangeOverlapByActionType: {
     searchSamples: rangeOverlapRules.none,
     createCompGroup: rangeOverlapRules.none,
     togglePunchRecording: rangeOverlapRules.none,
+    editLoopStationSlot: rangeOverlapRules.none,
     toggleLoopRecord: rangeOverlapRules.none,
     triggerScene: rangeOverlapRules.none,
     nextSetlistItem: rangeOverlapRules.none,

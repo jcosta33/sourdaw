@@ -381,6 +381,7 @@ export const legacyLoopAnchorInverseByActionType: {
     searchSamples: keepAction,
     createCompGroup: keepAction,
     togglePunchRecording: keepAction,
+    editLoopStationSlot: keepAction,
     toggleLoopRecord: keepAction,
     triggerScene: keepAction,
     nextSetlistItem: keepAction,

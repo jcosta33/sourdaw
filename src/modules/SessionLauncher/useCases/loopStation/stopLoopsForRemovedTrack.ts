@@ -1,17 +1,28 @@
-import { batchStoreUpdates } from '#/infra/store/createStore';
+import { getAllTracks } from '#/modules/Arrangement/useCases';
 
 import { loopStationStore } from '../../stores/loopStationStore';
 
-import { stopSlot } from './stopSlot';
+import { createEmptyLoopSlot } from './createEmptyLoopSlot';
+import { stopLoopSlotAudio } from './stopLoopSlotAudio';
 
-/** Retire capture and playback when the committed track removal hides their controls. */
+/** Retire owned audio. An empty pad remains available if Undo restores the track in this root. */
 export function stopLoopsForRemovedTrack({ trackId }: { trackId: string }): void {
-    const slots = loopStationStore.value?.slots ?? [];
-    batchStoreUpdates(() => {
-        for (const slot of slots) {
-            if (slot.trackId === trackId) {
-                stopSlot(slot.id, true);
-            }
+    const state = loopStationStore.value;
+    if (!state || getAllTracks().some((track) => track.id === trackId)) {
+        return;
+    }
+    if (!state.slots.some((slot) => slot.trackId === trackId)) {
+        return;
+    }
+    const slots = state.slots.flatMap((slot) => {
+        if (slot.trackId !== trackId) {
+            return [slot];
         }
+        stopLoopSlotAudio(slot.id, true);
+        if (slot.audioBufferId || slot.layers.length > 0) {
+            return [];
+        }
+        return [slot.state === 'empty' ? slot : createEmptyLoopSlot(slot)];
     });
+    loopStationStore.set({ ...state, slots });
 }

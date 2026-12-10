@@ -351,6 +351,7 @@ export const macroRecordingExcludesActionType: { readonly [Type in AppActionType
     searchSamples: false,
     createCompGroup: false,
     togglePunchRecording: false,
+    editLoopStationSlot: true,
     toggleLoopRecord: false,
     triggerScene: false,
     nextSetlistItem: false,

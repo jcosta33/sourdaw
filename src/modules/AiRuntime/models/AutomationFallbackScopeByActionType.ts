@@ -368,6 +368,7 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     searchSamples: noFallbackScope,
     createCompGroup: noFallbackScope,
     togglePunchRecording: noFallbackScope,
+    editLoopStationSlot: noFallbackScope,
     toggleLoopRecord: noFallbackScope,
     triggerScene: noFallbackScope,
     nextSetlistItem: noFallbackScope,

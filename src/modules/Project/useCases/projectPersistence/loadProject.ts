@@ -19,6 +19,7 @@ import {
     startCrdtAutoSave,
 } from '#/modules/CrdtDocument/useCases';
 import { migrateAbsoluteMidiNotes, readLegacyChordTrackMigration } from '#/modules/MIDI/useCases';
+import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import {
     projectDirectoryBinding,
@@ -386,13 +387,16 @@ export async function loadProject({
 
     let directoryDurable = true;
     try {
-        const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown }>(DOC_PREFIX_ROOT);
-        const referencedBufferIds = collectTrackStateAudioBufferIds(rootDoc?.tracks);
+        const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown; loopStation?: unknown }>(DOC_PREFIX_ROOT);
+        const referencedBufferIds = new Set(collectTrackStateAudioBufferIds(rootDoc?.tracks));
+        for (const slot of readCommittedLoopStation(rootDoc?.loopStation).slots) {
+            referencedBufferIds.add(slot.audioBufferId);
+        }
         const preparedBuffers =
             preparedDirectoryAudio ??
             (await prepareCachedAudioBuffersFromIdb({
                 audioContext: getAudioContext(),
-                bufferIds: referencedBufferIds,
+                bufferIds: [...referencedBufferIds],
                 shouldContinue: isTransactionCurrent,
             }));
         if (!preparedBuffers || !isTransactionCurrent()) {

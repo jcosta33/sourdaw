@@ -9,6 +9,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { loopStationProjectRevisionStore } from '#/modules/SessionLauncher/stores';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
@@ -26,7 +27,7 @@ describe('project dirty tracking subscriptions', () => {
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         trackStore.set(structuredClone(defaultTrackState));
         takeLaneStore.set({ lanes: [] });
-        dispose = initProjectDirtyTracking();
+        dispose = initProjectDirtyTracking(loopStationProjectRevisionStore.subscribe);
     });
 
     afterEach(() => {
@@ -37,6 +38,10 @@ describe('project dirty tracking subscriptions', () => {
 
     function publishTempoCommit(): void {
         tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+    }
+
+    function publishLoopCommit(): void {
+        loopStationProjectRevisionStore.set((loopStationProjectRevisionStore.value ?? 0) + 1);
     }
 
     function publishSelectedTake(): void {
@@ -63,7 +68,13 @@ describe('project dirty tracking subscriptions', () => {
         expect(projectStore.value?.dirty).toBe(true);
     });
 
-    it('suppresses track, take-lane and tempo dirty notifications throughout project loading', () => {
+    it('marks dirty for a committed Loop Station revision', () => {
+        expect(projectStore.value?.dirty).toBe(false);
+        publishLoopCommit();
+        expect(projectStore.value?.dirty).toBe(true);
+    });
+
+    it('suppresses track, take-lane, tempo and committed loop dirty notifications throughout project loading', () => {
         projectStore.set({ ...projectStore.value!, loading: true });
         trackStore.set({
             ...defaultTrackState,
@@ -71,6 +82,7 @@ describe('project dirty tracking subscriptions', () => {
         });
         publishSelectedTake();
         publishTempoCommit();
+        publishLoopCommit();
         expect(projectStore.value?.dirty).toBe(false);
 
         projectStore.set({ ...projectStore.value!, loading: false });
@@ -79,7 +91,7 @@ describe('project dirty tracking subscriptions', () => {
         expect(projectStore.value?.dirty).toBe(true);
     });
 
-    it('disposes the track, take-lane and tempo subscriptions', () => {
+    it('disposes the track, take-lane, tempo and committed loop subscriptions', () => {
         trackStore.set({
             ...defaultTrackState,
             tracks: [createTrack({ id: 'first-track', name: 'First', kind: 'audio' })],
@@ -90,6 +102,7 @@ describe('project dirty tracking subscriptions', () => {
         dispose?.();
         publishSelectedTake();
         publishTempoCommit();
+        publishLoopCommit();
         expect(projectStore.value?.dirty).toBe(false);
         trackStore.set({
             ...defaultTrackState,

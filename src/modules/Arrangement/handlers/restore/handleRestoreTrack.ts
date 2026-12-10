@@ -4,6 +4,7 @@ import { restoreMidiClipData } from '#/modules/MIDI/useCases';
 import { ensureBusStrip, restoreSidechainRoutes, setBusGain, wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { isCommittedLoopStation } from '#/utils/loopStationProjectData';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
 import { type TakeLane } from '../../models/TakeLane';
@@ -17,6 +18,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';
 import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindings';
 import { setTrackState } from '../../useCases/setTrackState';
+import { trackLoopOwnership } from '../../useCases/trackLoopOwnership';
 import { projectTrackThroughPriorBatchActions } from '../projectTrackThroughPriorBatchActions';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
 
@@ -37,6 +39,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
     validate: (action, context) => restoreStateMatches(action, context),
     execute: (alpha, context) => {
         const {
+            committedLoopSlots = [],
             trackKind,
             trackGain,
             trackParentId,
@@ -59,6 +62,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
         if (!state || !restored || !restoreStateMatches(alpha)) {
             return { status: 'conflict' };
         }
+        const loopOwnership = committedLoopSlots.length > 0 ? trackLoopOwnership.read('restoreTrack') : undefined;
         const batchRestoreTrackIds = new Set(batchRestoreTracks.map((track) => track.trackId));
         if (!liveRoutingMatches(state.tracks, routingPatches, batchRestoreTrackIds)) {
             return { status: 'conflict' };
@@ -93,6 +97,8 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             tracks,
             selectedTrackId,
         });
+
+        const finalizeLoopRestore = loopOwnership?.stageRestore(committedLoopSlots);
 
         if (automationLaneSnapshots.length > 0) {
             restoreAutomationLanes(automationLaneSnapshots);
@@ -140,7 +146,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                 if (undoEntryId !== undefined) {
                     forgetDiscardedPluginStates(undoEntryId);
                 }
-                const effects: Array<() => void | Promise<void>> = [];
+                const effects: Array<() => void | Promise<void>> = finalizeLoopRestore ? [finalizeLoopRestore] : [];
                 if (trackKind === 'bus') {
                     effects.push(
                         () => ensureBusStrip(alpha.payload.trackId),
@@ -174,7 +180,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     runtimeAuthority.guard(() => wireSidechainRoutes())();
                     return;
                 }
-                const effects: Array<() => void | Promise<void>> = [];
+                const effects: Array<() => void | Promise<void>> = finalizeLoopRestore ? [finalizeLoopRestore] : [];
                 if (committedTrack.kind === 'bus') {
                     effects.push(
                         () => ensureBusStrip(committedTrack.id),
@@ -225,7 +231,13 @@ function decodeRestoredRows(
 ): { track: Track; takeLanes: TakeLane[]; ownClipIds: ReadonlySet<string> } | null {
     const track = decodeTrackSnapshot(payload.trackSnapshot);
     const takeLanes = decodeExactTakeLaneSnapshots(payload.takeLaneSnapshots);
-    if (track?.id !== payload.trackId) {
+    const { committedLoopSlots } = payload;
+    if (
+        track?.id !== payload.trackId ||
+        (committedLoopSlots !== undefined &&
+            (!isCommittedLoopStation({ slots: committedLoopSlots }) ||
+                committedLoopSlots.some((loop) => loop.trackId !== track.id || track.kind !== 'audio')))
+    ) {
         return null;
     }
     const ownClipIds = new Set(getHeldClips(track).map((clip) => clip.id));

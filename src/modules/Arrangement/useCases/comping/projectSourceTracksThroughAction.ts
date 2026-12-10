@@ -386,6 +386,7 @@ const sourceTrackStepByActionType: {
     searchSamples: keepTracks,
     createCompGroup: keepTracks,
     togglePunchRecording: keepTracks,
+    editLoopStationSlot: keepTracks,
     toggleLoopRecord: keepTracks,
     triggerScene: keepTracks,
     nextSetlistItem: keepTracks,

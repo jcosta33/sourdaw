@@ -421,6 +421,7 @@ export const trackNameProjectionByActionType: {
     searchSamples: keepTrackNames,
     createCompGroup: keepTrackNames,
     togglePunchRecording: keepTrackNames,
+    editLoopStationSlot: keepTrackNames,
     toggleLoopRecord: keepTrackNames,
     triggerScene: keepTrackNames,
     nextSetlistItem: keepTrackNames,

@@ -24,5 +24,8 @@ export function collectProjectFreezeOnlyBufferIds(data: HydratableProjectData): 
     for (const arrangement of data.arrangements ?? []) {
         visit(arrangement.tracks?.tracks ?? []);
     }
+    for (const slot of data.loopStation?.slots ?? []) {
+        ordinary.add(slot.audioBufferId);
+    }
     return Array.from(frozen).filter((id) => !ordinary.has(id));
 }

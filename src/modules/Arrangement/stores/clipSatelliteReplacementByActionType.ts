@@ -360,6 +360,7 @@ export const clipSatelliteReplacementByActionType: {
     searchSamples: noReplacements,
     createCompGroup: noReplacements,
     togglePunchRecording: noReplacements,
+    editLoopStationSlot: noReplacements,
     toggleLoopRecord: noReplacements,
     triggerScene: noReplacements,
     nextSetlistItem: noReplacements,

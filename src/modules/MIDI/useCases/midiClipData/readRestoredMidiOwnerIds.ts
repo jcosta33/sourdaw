@@ -367,6 +367,7 @@ const restoredMidiOwnerIdsByActionType: {
     searchSamples: noOwnerIds,
     createCompGroup: noOwnerIds,
     togglePunchRecording: noOwnerIds,
+    editLoopStationSlot: noOwnerIds,
     toggleLoopRecord: noOwnerIds,
     triggerScene: noOwnerIds,
     nextSetlistItem: noOwnerIds,

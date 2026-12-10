@@ -16,9 +16,12 @@ import { runAllEffects } from '#/utils/runEffects';
 import { getNextLayerId } from '../../repositories/loopStationIdCounter/getNextLayerId';
 import { loopStationStore, type LoopLayer, type LoopSlot } from '../../stores/loopStationStore';
 
+import { describeCommittedLoopSlot } from './describeCommittedLoopSlot';
 import { loopSlotAudio, type LoopSlotPlayback } from './loopSlotAudio';
 import { prepareLoopStationOverdub } from './prepareLoopStationOverdub';
 import { readOverdubFadeFrames } from './readOverdubFadeFrames';
+import { publishCommittedLoopTake } from './publishCommittedLoopTake';
+import { stopLoopSlotAudio } from './stopLoopSlotAudio';
 import { updateLoopSlot } from './updateLoopSlot';
 
 type Capture = ReturnType<typeof startLoopStationCapture>;
@@ -202,7 +205,7 @@ function requireCompletedPcm(pass: Pass, result: Awaited<Capture['terminal']>) {
     return result;
 }
 
-function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): void {
+async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Promise<void> {
     const slot = currentSlot(pass);
     if (!slot) {
         return;
@@ -231,27 +234,52 @@ function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): void {
         volume: 1,
         mixedOverdub: true,
     };
+    const committed = describeCommittedLoopSlot({ ...slot, audioBufferId: layerId, layers: [...slot.layers, layer] });
+    if (!committed) {
+        throw new Error('Loop Station did not prepare a committed overdub.');
+    }
+
     const hold = openCachedAudioBufferHold();
+    let installed = false;
+    let replacement: ReturnType<typeof playback.prepareBufferReplacement> | undefined;
     try {
         hold.retain(layerId);
         cacheAudioBuffer({ buffer: mixed, bufferId: layerId });
-        playback.replaceBuffer(mixed);
-    } catch (error) {
-        hold.release();
-        throw error;
+        const prepared = playback.prepareBufferReplacement(mixed);
+        replacement = prepared;
+        await publishCommittedLoopTake({
+            slot: committed,
+            previousBufferId: pass.bufferId,
+            isCurrent: () =>
+                currentSlot(pass) !== undefined &&
+                getAllTracks().some((track) => track.id === pass.trackId && track.kind === 'audio'),
+            install: () => {
+                try {
+                    prepared.commit();
+                } catch (error) {
+                    stopLoopSlotAudio(slot.id, true);
+                    updateLoopSlot(slot.id, (current) => ({ ...current, ...committed, state: 'stopped' }));
+                    reportFailure(error);
+                    return;
+                }
+                installed = true;
+                const previousHold = pass.owner.cacheHold;
+                pass.owner.cacheHold = hold;
+                pass.owner.bufferId = layerId;
+                pass.owner.preOverdub = snapshot;
+                delete pass.owner.overdub;
+                updateLoopSlot(slot.id, (current) => ({ ...current, ...committed, state: 'playing' }));
+                previousHold.release();
+            },
+        });
+        if (!installed && currentSlot(pass)) {
+            throw new Error('The prepared overdub did not commit.');
+        }
+    } finally {
+        if (!installed) {
+            runAllEffects([() => replacement?.cancel(), () => hold.release()]);
+        }
     }
-    const previousHold = pass.owner.cacheHold;
-    pass.owner.cacheHold = hold;
-    pass.owner.bufferId = layerId;
-    pass.owner.preOverdub = snapshot;
-    delete pass.owner.overdub;
-    updateLoopSlot(slot.id, (current) => ({
-        ...current,
-        state: 'playing',
-        audioBufferId: layerId,
-        layers: [...current.layers, layer],
-    }));
-    previousHold.release();
 }
 
 function fail(pass: Pass, error: unknown): void {

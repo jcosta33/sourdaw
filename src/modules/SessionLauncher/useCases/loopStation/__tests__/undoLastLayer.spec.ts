@@ -94,9 +94,7 @@ describe('undoLastLayer', () => {
 
         undoLastLayer('s1');
 
-        const next = vi.mocked(loopStationStore.set).mock.calls[0]![0] as LoopStationState;
-        expect(next.slots[0]!.layers).toHaveLength(0);
-        expect(next.slots[0]!.state).toBe('empty');
+        expect(loopStationStore.set).not.toHaveBeenCalled();
     });
 
     it('drops only the top layer and keeps the current state when other layers remain', () => {

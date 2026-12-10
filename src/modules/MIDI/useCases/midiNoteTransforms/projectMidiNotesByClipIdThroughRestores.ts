@@ -432,6 +432,7 @@ const notesProjectionByActionType: {
     searchSamples: noNotesProjection,
     createCompGroup: noNotesProjection,
     togglePunchRecording: noNotesProjection,
+    editLoopStationSlot: noNotesProjection,
     toggleLoopRecord: noNotesProjection,
     triggerScene: noNotesProjection,
     nextSetlistItem: noNotesProjection,

@@ -12,7 +12,7 @@ import {
 import { exportCachedAudioBuffers, isMidiTransformDevice } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
-import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import { captureProjectRevision, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import {
     chordTrackStore,
     defaultChordTrackState,
@@ -23,6 +23,7 @@ import {
 import { readPersistedClapAuxReturn } from '#/modules/Routing/stores';
 import { getAllSidechainRoutes } from '#/modules/Routing/useCases';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
+import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import {
     CANONICAL_PROJECT_ID_VERSION,
@@ -233,6 +234,11 @@ export async function buildProjectData({
             ordinaryBufferIds.add(id);
         }
     }
+    const loopStation = readCommittedLoopStation(getCrdtDoc(DOC_PREFIX_ROOT)?.loopStation);
+    for (const slot of loopStation.slots) {
+        allBufferIds.add(slot.audioBufferId);
+        ordinaryBufferIds.add(slot.audioBufferId);
+    }
     const audioBuffers: Record<string, ProjectExportedAudioBuffer> = includeAudioBuffers
         ? await exportCachedAudioBuffers({ bufferIds: [...allBufferIds] })
         : {};
@@ -366,6 +372,7 @@ export async function buildProjectData({
             color: message.color,
         })),
         midiLearn,
+        ...(loopStation.slots.length > 0 ? { loopStation } : {}),
         takeLanes: takeLaneStore.value ?? undefined,
         ...routing,
         arrangements: arrState.arrangements.map((snapshot) => {

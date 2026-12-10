@@ -356,6 +356,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     searchSamples: 'content',
     createCompGroup: 'content',
     togglePunchRecording: 'content',
+    editLoopStationSlot: 'content',
     toggleLoopRecord: 'content',
     triggerScene: 'content',
     nextSetlistItem: 'content',

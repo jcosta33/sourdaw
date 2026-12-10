@@ -26,6 +26,7 @@ import { collectHostedPluginInstances } from './device/collectHostedPluginInstan
 import { unloadDiscardedHostedPlugins } from './device/unloadDiscardedHostedPlugins';
 import { finalizeCommittedTrackRuntimeRemoval } from './finalizeCommittedTrackRuntimeRemoval';
 import { refreshToasterPadBindings } from './refreshToasterPadBindings';
+import { trackLoopOwnership } from './trackLoopOwnership';
 
 type RemoveTrackOptions = {
     deferRuntimeEffects?: boolean;
@@ -72,6 +73,7 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             if (!track || track.kind === 'master') {
                 return { removed: false };
             }
+            const loopOwnership = trackLoopOwnership.readForTrack(trackId);
             const removedTrack = track;
             // Read before the row leaves the store: the instances are unreachable afterwards.
             const hostedInstances = collectHostedPluginInstances(track);
@@ -98,6 +100,8 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
                 tracks,
                 selectedTrackId: state.selectedTrackId === trackId ? null : state.selectedTrackId,
             });
+
+            const finalizeLoopRemoval = loopOwnership?.stageRemove(trackId);
 
             // Clean up automation lanes for this track.
             removeAutomationLanesForTrack(trackId);
@@ -140,6 +144,9 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             // when the node is absent.
             async function runRuntimeRemoval(): Promise<void> {
                 const effects: Array<() => void> = [...deferredSidechainRuntimeEffects];
+                if (finalizeLoopRemoval) {
+                    effects.push(finalizeLoopRemoval);
+                }
                 effects.push(() => stopTrackInputMonitoring(trackId));
                 if (shouldCreateLiveTrackStrip(removedTrack, hostsPadOutputs)) {
                     effects.push(() => removeTrackStrip(trackId));

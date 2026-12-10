@@ -40,6 +40,12 @@ const auditionOutputRefusal: MacroReplayRoute = {
     precedence: 4,
 };
 
+const loopSlotEditRefusal: MacroReplayRoute = {
+    kind: 'refuse',
+    reason: 'Loop slots belong to the open project.',
+    precedence: 5,
+};
+
 /** How a saved macro replays each action: dispatched as recorded, through the tempo map, or refused. */
 export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: MacroReplayRoute } = {
     importStemSet: replayRoute,
@@ -391,6 +397,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     searchSamples: replayRoute,
     createCompGroup: replayRoute,
     togglePunchRecording: replayRoute,
+    editLoopStationSlot: loopSlotEditRefusal,
     toggleLoopRecord: replayRoute,
     triggerScene: replayRoute,
     nextSetlistItem: replayRoute,

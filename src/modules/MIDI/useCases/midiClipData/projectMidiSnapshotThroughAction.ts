@@ -434,6 +434,7 @@ const midiSnapshotByActionType: {
     searchSamples: unchangedSnapshot,
     createCompGroup: unchangedSnapshot,
     togglePunchRecording: unchangedSnapshot,
+    editLoopStationSlot: unchangedSnapshot,
     toggleLoopRecord: unchangedSnapshot,
     triggerScene: unchangedSnapshot,
     nextSetlistItem: unchangedSnapshot,

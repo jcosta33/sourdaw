@@ -391,6 +391,7 @@ const stampByActionType: Stamp = {
     searchSamples: leaveUnstamped,
     createCompGroup: leaveUnstamped,
     togglePunchRecording: leaveUnstamped,
+    editLoopStationSlot: leaveUnstamped,
     toggleLoopRecord: leaveUnstamped,
     triggerScene: leaveUnstamped,
     nextSetlistItem: leaveUnstamped,

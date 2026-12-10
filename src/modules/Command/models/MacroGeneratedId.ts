@@ -406,6 +406,7 @@ export const macroGeneratedIdByActionType: {
     searchSamples: noGeneratedId,
     createCompGroup: noGeneratedId,
     togglePunchRecording: noGeneratedId,
+    editLoopStationSlot: noGeneratedId,
     toggleLoopRecord: noGeneratedId,
     triggerScene: noGeneratedId,
     nextSetlistItem: noGeneratedId,

@@ -420,6 +420,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     searchSamples: noHandlerMintedIds,
     createCompGroup: noHandlerMintedIds,
     togglePunchRecording: noHandlerMintedIds,
+    editLoopStationSlot: noHandlerMintedIds,
     toggleLoopRecord: noHandlerMintedIds,
     triggerScene: noHandlerMintedIds,
     nextSetlistItem: noHandlerMintedIds,

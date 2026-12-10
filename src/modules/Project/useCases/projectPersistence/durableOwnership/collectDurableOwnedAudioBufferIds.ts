@@ -1,5 +1,11 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { captureProjectIdentity, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectIdentity,
+    captureProjectRevision,
+    DOC_PREFIX_ROOT,
+    getCrdtDoc,
+} from '#/modules/CrdtDocument/useCases';
+import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { CANONICAL_PROJECT_ID_VERSION } from '../../../models/ProjectData';
 import { listNamedProjectJsonRecords } from '../../../repositories/project/listNamedProjectJsonRecords';
@@ -51,6 +57,9 @@ function parseCurrentProjectSnapshot(key: string, json: string): HydratableProje
 }
 
 function collectSnapshotBufferIds(snapshot: HydratableProjectData, ids: Set<string>): void {
+    for (const { audioBufferId } of snapshot.loopStation?.slots ?? []) {
+        ids.add(audioBufferId);
+    }
     collectTrackListBufferIds(snapshot.arrangement.tracks, ids);
     for (const arrangement of snapshot.arrangements ?? []) {
         collectTrackListBufferIds(arrangement.tracks?.tracks ?? [], ids);
@@ -103,6 +112,9 @@ export async function collectDurableOwnedAudioBufferIds(): Promise<{
     }
     const identity = captureProjectIdentity();
     const revision = captureProjectRevision();
+    for (const { audioBufferId } of readCommittedLoopStation(getCrdtDoc(DOC_PREFIX_ROOT)?.loopStation).slots) {
+        ids.add(audioBufferId);
+    }
     collectLiveTrackBufferIds(tracks.tracks, ids);
     for (const arrangement of arrangements.arrangements) {
         collectLiveTrackBufferIds(arrangement.tracks.tracks, ids);

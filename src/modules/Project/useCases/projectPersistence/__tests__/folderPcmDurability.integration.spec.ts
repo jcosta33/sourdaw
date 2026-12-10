@@ -7,6 +7,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
     clearRuntimeCachedAudioBuffers,
@@ -18,13 +19,19 @@ import {
     prepareCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
 import {
+    captureProjectRootIdentity,
     DOC_PREFIX_ROOT,
     exportSdawFile,
+    getCrdtDoc,
     mutateCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { loopStationStore } from '#/modules/SessionLauncher/stores';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 
 import { projectDirectory } from '../../../repositories/project/projectDirectory';
+import { openProjectDirectoryFromPicker } from '../openProjectDirectoryFromPicker';
 import { prepareProjectDirectoryRead } from '../projectDirectoryRead';
 
 const PROJECT_ID = '00000000-0000-4000-8000-000000000001';
@@ -354,6 +361,140 @@ async function writeCommittedStereoFolder() {
     });
     return { root, manifest, hashes };
 }
+
+const LOOP_METADATA = {
+    projectId: PROJECT_ID,
+    name: 'Saved committed loops',
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+    keyRoot: 0,
+    scaleName: 'Major',
+    tuning: { name: 'Equal temperament', frequencies: [] },
+};
+
+function loopSlot(index: number): CommittedLoopSlot {
+    const layerId = `folder-layer-${index}`;
+    return {
+        id: `folder-loop-${index}`,
+        trackId: `loop-track-${index}`,
+        row: index,
+        column: index,
+        lengthBeats: index + 1,
+        audioBufferId: layerId,
+        layers: [{ id: layerId, layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 }],
+        volume: 1,
+        quantize: true,
+        fadeBeats: 0.125,
+    };
+}
+
+async function writeCommittedLoopFolder() {
+    resetCrdtProjectAuthority(LOOP_METADATA.name);
+    const slots = [loopSlot(0), loopSlot(1)];
+    const tracks = slots.map(({ trackId }) => ({ id: trackId, kind: 'audio', name: trackId, clips: [] }));
+    mutateCrdtDoc({
+        id: DOC_PREFIX_ROOT,
+        changeFn: (root) => {
+            root.projectMeta = LOOP_METADATA;
+            root.tracks = { tracks };
+            root.loopStation = { slots };
+        },
+    });
+    const document = new Uint8Array(await readBlob(exportSdawFile()));
+    const root = new MemoryProjectDirectory(PROJECT_ID);
+    const pcm = new Map(
+        slots.map(({ audioBufferId }, index) => {
+            const buffer = MockAudioBuffer.create(2, 7 + index, SAMPLE_RATE);
+            buffer.getChannelData(0).fill((index + 1) / 8);
+            buffer.getChannelData(1).fill(-(index + 2) / 8);
+            return [audioBufferId, buffer];
+        })
+    );
+    const write = (snapshotSlots: CommittedLoopSlot[]) =>
+        projectDirectory.write({
+            directory: root,
+            projectId: PROJECT_ID,
+            document,
+            snapshot: JSON.stringify({
+                version: 2,
+                meta: LOOP_METADATA,
+                arrangement: { tracks },
+                loopStation: { slots: snapshotSlots },
+            }),
+            media: new Map(),
+            unavailableOriginals: [],
+            pcm,
+            isCurrent: () => true,
+        });
+    const manifest = await write(slots);
+    return { root, slots, manifest, write };
+}
+
+describe('committed Loop Station ownership on folder admission', () => {
+    it.each([
+        ['missing loop channel', 'No valid project manifest generation is available'],
+        ['swapped slot PCM', 'media references differ between its document and snapshot'],
+        ['wrong audio track', 'media references differ between its document and snapshot'],
+    ] as const)('rejects a generation with %s before replacing the live project', async (variant, message) => {
+        const emit = vi.fn(() => Promise.resolve());
+        injectDependencies(notifyUser, { eventBus: { emit } });
+        fillAudioEngineToken();
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        const { root, slots, manifest, write } = await writeCommittedLoopFolder();
+        const [first, second] = slots;
+        if (!first || !second) {
+            throw new Error('The committed loop fixture needs two distinct owners');
+        }
+        resetCrdtProjectAuthority('Outgoing project');
+        const audioContext = getAudioContext();
+        Object.defineProperty(audioContext, 'createBuffer', { configurable: true, value: MockAudioBuffer.create });
+        vi.stubGlobal('showDirectoryPicker', async () => root);
+        try {
+            const outgoing = captureProjectRootIdentity();
+            const outgoingDocument = getCrdtDoc(DOC_PREFIX_ROOT);
+            const outgoingRuntime = loopStationStore.value;
+            const binding = { projectId: PROJECT_ID, recentKey: 'folder-loops', root };
+            const valid = await prepareProjectDirectoryRead(binding, () => true);
+            expect(Object.keys(valid.decodedAudioBuffers).sort()).toEqual([first.audioBufferId, second.audioBufferId]);
+            expect(valid.decodedAudioBuffers[first.audioBufferId]?.getChannelData(0)[0]).toBe(0.125);
+            expect(valid.decodedAudioBuffers[second.audioBufferId]?.getChannelData(1)[0]).toBe(-0.375);
+
+            if (variant === 'missing loop channel') {
+                const channel = manifest.pcm.find(({ bufferId }) => bufferId === first.audioBufferId)?.channels[1];
+                if (!channel) {
+                    throw new Error('The first loop needs a right channel');
+                }
+                const pcm = await root.getDirectoryHandle('pcm');
+                await pcm.removeEntry(channel.path.slice('pcm/'.length));
+            } else if (variant === 'swapped slot PCM') {
+                await write([
+                    { ...first, audioBufferId: second.audioBufferId, layers: second.layers },
+                    { ...second, audioBufferId: first.audioBufferId, layers: first.layers },
+                ]);
+            } else {
+                await write([{ ...first, trackId: second.trackId }, second]);
+            }
+
+            await expect(prepareProjectDirectoryRead(binding, () => true)).rejects.toThrow(message);
+            await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+            expect(emit).toHaveBeenCalledExactlyOnceWith('ui.notify', {
+                message: 'Could not open the project folder.',
+                level: 'error',
+                action: undefined,
+            });
+            expect(captureProjectRootIdentity()).toBe(outgoing);
+            expect(getCrdtDoc(DOC_PREFIX_ROOT)).toBe(outgoingDocument);
+            expect(loopStationStore.value).toBe(outgoingRuntime);
+            for (const { audioBufferId } of slots) {
+                expect(getCachedAudioBuffer({ bufferId: audioBufferId })).toBeNull();
+            }
+        } finally {
+            Reflect.deleteProperty(audioContext, 'createBuffer');
+            vi.unstubAllGlobals();
+        }
+    });
+});
 
 describe('regular PCM durability on folder reopen', () => {
     beforeEach(() => {

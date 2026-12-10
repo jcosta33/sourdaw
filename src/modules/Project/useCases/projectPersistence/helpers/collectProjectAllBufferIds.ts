@@ -24,5 +24,8 @@ export function collectProjectAllBufferIds(data: HydratableProjectData): string[
     for (const arrangement of data.arrangements ?? []) {
         addTrackBufferIds(arrangement.tracks?.tracks ?? [], ids);
     }
+    for (const slot of data.loopStation?.slots ?? []) {
+        ids.add(slot.audioBufferId);
+    }
     return [...ids];
 }

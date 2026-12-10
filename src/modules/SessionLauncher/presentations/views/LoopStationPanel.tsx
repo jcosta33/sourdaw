@@ -244,7 +244,11 @@ const LoopStationSlotCell = ({
                     size="icon-xs"
                     className="size-5 opacity-40 hover:opacity-100"
                     aria-label={`Create loop slot row ${row + 1}`}
-                    onClick={() => createSlot(trackId, row, row)}
+                    onClick={() => {
+                        void createSlot(trackId, row, row).catch((error: unknown) =>
+                            logger.error(new Error('Loop Station could not create a slot.', { cause: error }))
+                        );
+                    }}
                 >
                     <Plus className="size-2.5" />
                 </Button>
@@ -339,7 +343,11 @@ const LoopStationSlotCell = ({
                     className="size-5"
                     aria-label={`Undo last layer on slot ${row + 1}`}
                     disabled={slot.layers.length === 0 || slot.layers.at(-1)?.mixedOverdub}
-                    onClick={() => undoLastLayer(slot.id)}
+                    onClick={() => {
+                        void undoLastLayer(slot.id).catch((error: unknown) =>
+                            logger.error(new Error('Loop Station could not remove the last layer.', { cause: error }))
+                        );
+                    }}
                 >
                     <Undo2 className="size-2.5" />
                 </Button>
@@ -348,7 +356,11 @@ const LoopStationSlotCell = ({
                     size="icon-xs"
                     className="size-5"
                     aria-label={`Clear slot ${row + 1}`}
-                    onClick={() => clearSlot(slot.id)}
+                    onClick={() => {
+                        void clearSlot(slot.id).catch((error: unknown) =>
+                            logger.error(new Error('Loop Station could not clear a slot.', { cause: error }))
+                        );
+                    }}
                 >
                     <Eraser className="size-2.5" />
                 </Button>

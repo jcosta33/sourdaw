@@ -1,28 +1,31 @@
+import { committedLoopStationStore } from '../../stores/committedLoopStationStore';
 import { loopStationStore } from '../../stores/loopStationStore';
 
+import { executeLoopSlotGesture } from './executeLoopSlotGesture';
 import { stopLoopSlotAudio } from './stopLoopSlotAudio';
 
-export function undoLastLayer(slotId: string): void {
+export function undoLastLayer(slotId: string): Promise<void> {
     const state = loopStationStore.value;
-    if (!state) {
-        return;
+    const pad = state?.slots.find((candidate) => candidate.id === slotId);
+    const layer = pad?.layers.at(-1);
+    if (!state || !pad || !layer || layer.mixedOverdub) {
+        return Promise.resolve();
+    }
+    const committed = committedLoopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
+    if (committed) {
+        return executeLoopSlotGesture({ kind: 'clear', slotId, expectedBufferId: committed.audioBufferId }, true);
+    }
+
+    // Runtime-only layers have no mixed PCM owner in the root.
+    const layers = pad.layers.slice(0, -1);
+    const { audioBufferId: _bufferId, ...metadata } = pad;
+    const next = layers.length > 0 ? { ...pad, layers } : { ...metadata, layers, state: 'empty' as const };
+    if (layers.length === 0) {
+        stopLoopSlotAudio(slotId, true);
     }
     loopStationStore.set({
         ...state,
-        slots: state.slots.map((state1) => {
-            if (state1.id !== slotId || state1.layers.length === 0) {
-                return state1;
-            }
-            if (state1.layers.at(-1)?.mixedOverdub) {
-                return state1;
-            }
-            const layers = state1.layers.slice(0, -1);
-            if (layers.length > 0) {
-                return { ...state1, layers };
-            }
-            stopLoopSlotAudio(slotId, true);
-            const { audioBufferId: _bufferId, ...metadata } = state1;
-            return { ...metadata, layers, state: 'empty' as const };
-        }),
+        slots: state.slots.map((candidate) => (candidate === pad ? next : candidate)),
     });
+    return Promise.resolve();
 }

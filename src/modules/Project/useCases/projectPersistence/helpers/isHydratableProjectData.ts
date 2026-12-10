@@ -7,6 +7,7 @@ import {
 } from '#/modules/MIDI/stores';
 import { isPersistedClapAuxReturn } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
+import { isCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
 import {
@@ -35,6 +36,8 @@ import {
     type ProjectYeastFlatState,
     type ProjectYeastState,
 } from '../../../models/ProjectData';
+
+import { hasCommittedLoopTrackOwners } from './hasCommittedLoopTrackOwners';
 
 export type HydratableProjectTrack = Pick<ProjectTrack, 'id' | 'name' | 'kind' | 'clips'> &
     Partial<Omit<ProjectTrack, 'id' | 'name' | 'kind' | 'clips' | 'alternatives'>> & {
@@ -70,6 +73,7 @@ export type HydratableProjectData = {
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
     clapAuxReturn?: ProjectClapAuxReturn;
+    loopStation?: CommittedLoopStation;
     arrangements?: HydratableArrangementSnapshot[];
     activeArrangementId?: string;
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;
@@ -990,6 +994,13 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (value.activeArrangementId !== undefined && typeof value.activeArrangementId !== 'string') {
         return false;
     }
+    if (
+        value.loopStation !== undefined &&
+        (!isCommittedLoopStation(value.loopStation) ||
+            !hasCommittedLoopTrackOwners(value.loopStation, value.arrangement.tracks, value.arrangements))
+    ) {
+        return false;
+    }
     if (value.audioBuffers === undefined) {
         return true;
     }
@@ -997,5 +1008,8 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
         arrangements: value.arrangements,
         tracks: value.arrangement.tracks,
     });
+    for (const slot of value.loopStation?.slots ?? []) {
+        references.ordinaryIds.add(slot.audioBufferId);
+    }
     return isAudioBuffers(value.audioBuffers, value.meta.createdAt, references);
 }

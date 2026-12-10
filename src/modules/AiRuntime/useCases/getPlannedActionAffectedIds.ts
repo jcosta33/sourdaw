@@ -505,6 +505,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     searchSamples: unaffected,
     createCompGroup: unaffected,
     togglePunchRecording: unaffected,
+    editLoopStationSlot: unaffected,
     toggleLoopRecord: unaffected,
     triggerScene: unaffected,
     nextSetlistItem: unaffected,

@@ -114,6 +114,47 @@ describe('checkpoint root media worker inspection', () => {
         });
     });
 
+    it('retains the playable committed mix without treating prior mixed layers as separate PCM owners', () => {
+        const base = {
+            id: 'prior-loop-layer',
+            layerIndex: 0,
+            recordedAt: '2026-12-10T12:00:00.000Z',
+            muted: false,
+            volume: 1,
+        };
+        const playable = { ...base, id: 'mixed-loop-layer', layerIndex: 1, mixedOverdub: true };
+        const rootBytes = saveRoot({
+            loopStation: {
+                slots: [
+                    {
+                        id: 'slot',
+                        trackId: 'track',
+                        row: 1,
+                        column: 1,
+                        lengthBeats: 4,
+                        audioBufferId: playable.id,
+                        layers: [base, playable],
+                        volume: 1,
+                        quantize: true,
+                        fadeBeats: 0.125,
+                    },
+                ],
+            },
+        });
+
+        expect(dispatch({ id: 24, type: 'inspectCheckpointRootMedia', rootBytes })).toEqual({
+            id: 24,
+            type: 'checkpointRootMediaInspected',
+            audioBufferIds: ['mixed-loop-layer'],
+        });
+    });
+
+    it('refuses malformed committed loop ownership instead of trusting a loose audioBufferId field', () => {
+        const rootBytes = saveRoot({ loopStation: { slots: [{ id: 'slot', audioBufferId: 'unbound' }] } });
+        const response = dispatch({ id: 25, type: 'inspectCheckpointRootMedia', rootBytes });
+        expect(response).toMatchObject({ id: 25, type: 'error' });
+    });
+
     it('accepts an empty project and absent optional census structures', () => {
         const response = dispatch({ id: 9, type: 'inspectCheckpointRootMedia', rootBytes: saveRoot({}) });
 

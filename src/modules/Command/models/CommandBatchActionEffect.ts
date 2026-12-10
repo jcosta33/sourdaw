@@ -445,6 +445,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     searchSamples: NONE,
     createCompGroup: NONE,
     togglePunchRecording: NONE,
+    editLoopStationSlot: NONE,
     toggleLoopRecord: NONE,
     triggerScene: NONE,
     nextSetlistItem: NONE,

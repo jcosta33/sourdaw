@@ -365,6 +365,7 @@ export const automationReferenceByActionType: {
     searchSamples: automationReferenceRules.namesLaneOrContent,
     createCompGroup: automationReferenceRules.namesLaneOrContent,
     togglePunchRecording: automationReferenceRules.namesLaneOrContent,
+    editLoopStationSlot: automationReferenceRules.namesLaneOrContent,
     toggleLoopRecord: automationReferenceRules.namesLaneOrContent,
     triggerScene: automationReferenceRules.namesLaneOrContent,
     nextSetlistItem: automationReferenceRules.namesLaneOrContent,

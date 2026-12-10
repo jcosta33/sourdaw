@@ -7,6 +7,7 @@ import {
     vcaGroupStore,
     warpStateStore,
 } from '#/modules/Arrangement/stores';
+import { trackLoopOwnership } from '#/modules/Arrangement/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import {
@@ -23,11 +24,24 @@ import { projectDrumPreviewCandidateNotes } from '#/modules/MIDI/useCases';
 import { arrangementStore, projectStore } from '#/modules/Project/stores';
 import { clapAuxReturnStore, sidechainStore } from '#/modules/Routing/stores';
 import { hydrateSidechainRoutes } from '#/modules/Routing/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
+import {
+    projectCommittedLoopSlots,
+    readCommittedTrackLoopSlots,
+    stageTrackLoopRemoval,
+    stageTrackLoopRestore,
+} from '#/modules/SessionLauncher/useCases';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { yeastStore } from '#/modules/Yeast/stores';
 import { hydrateYeastCrdtProjection } from '#/modules/Yeast/useCases';
 
 type ProjectSlotProjections = Parameters<typeof projectSlotProjectionRegistry.configure>[0];
+
+const productionTrackLoopOwnership = {
+    snapshot: readCommittedTrackLoopSlots,
+    stageRemove: stageTrackLoopRemoval,
+    stageRestore: stageTrackLoopRestore,
+};
 
 let productionProjections: ProjectSlotProjections | null = null;
 
@@ -35,6 +49,14 @@ let productionProjections: ProjectSlotProjections | null = null;
 function buildProductionProjections(): ProjectSlotProjections {
     return [
         slotProjection({ slot: 'tracks', getStore: () => trackStore }),
+        slotProjection({
+            slot: 'loopStation',
+            getStore: () => committedLoopStationStore,
+            hydrate: (options) => {
+                committedLoopStationStore.hydrate(options);
+                projectCommittedLoopSlots(options);
+            },
+        }),
         slotProjection({ slot: 'adjustmentLayers', getStore: () => adjustmentLayerStore }),
         slotProjection({ slot: 'takeLanes', getStore: () => takeLaneStore }),
         slotProjection({ slot: 'markers', getStore: () => markerStore }),
@@ -92,6 +114,7 @@ function buildProductionProjections(): ProjectSlotProjections {
 export function registerProjectSlotProjections(): void {
     productionProjections ??= buildProductionProjections();
     projectSlotProjectionRegistry.configure(productionProjections);
+    trackLoopOwnership.configure(productionTrackLoopOwnership);
     drumPreviewSourcePort.setProvider({
         readTracks: () => trackStore.value?.tracks ?? [],
         readMidiState: () => midiStore.value,

@@ -359,6 +359,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     searchSamples: 'none',
     createCompGroup: 'none',
     togglePunchRecording: 'none',
+    editLoopStationSlot: 'none',
     toggleLoopRecord: 'none',
     triggerScene: 'none',
     nextSetlistItem: 'none',

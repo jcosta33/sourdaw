@@ -1,5 +1,6 @@
 import { type Doc, free, load } from '@automerge/automerge';
 
+import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 type UnknownRecord = Record<string, unknown>;
 
 function isRecord(value: unknown): value is UnknownRecord {
@@ -134,6 +135,9 @@ export function inspectCheckpointRootMedia(rootBytes: Uint8Array): { audioBuffer
         const audioBufferIds = new Set<string>();
         collectTrackSection(audioBufferIds, root, 'tracks', 'root.tracks');
         collectArrangementTracks(audioBufferIds, root);
+        for (const { audioBufferId } of readCommittedLoopStation(root.loopStation).slots) {
+            audioBufferIds.add(audioBufferId);
+        }
         return { audioBufferIds: [...audioBufferIds].sort() };
     } finally {
         free(root);
