@@ -77,8 +77,9 @@ These symbols that `src/app` calls are not registered ports and stay where they 
 
 ## Consequence
 
-A non-test import of a ports barrel from outside `src/app` fails the boundary check, naming the
-importer and the barrel. Another module cannot reach a `ports/` file except through that barrel
+A non-test static import of a ports barrel from outside `src/app` fails the boundary check, naming the
+importer and the barrel. An import whose specifier is computed at run time (a template `import()` or
+`import.meta.glob`) leaves no edge for this or any other boundary rule, so review holds it. Another module cannot reach a `ports/` file except through that barrel
 (`cross-module-index-only`), and no other module file may re-export one. Code inside the module may
 still import its own `ports/` file to read a port, and the edge does not show whether it reads,
 fills or hands the fill on as a value, so a module refilling its own port or passing the fill to its

@@ -68,6 +68,8 @@ const FIXTURE_FILES: Record<string, string> = {
         "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nexport const fixture = configureLevainZoneTableBuilder;\n",
     'src/modules/Arrangement/testing/levainHarness.ts':
         "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nexport const harness = configureLevainZoneTableBuilder;\n",
+    'src/modules/Arrangement/useCases/loadLevainHarness.ts':
+        "import { harness } from '../testing/levainHarness';\nexport const loadLevainHarness = harness;\n",
     'src/routes/root.ts':
         "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nexport const root = configureLevainZoneTableBuilder;\n",
     'src/helpers/builderShape.ts':
@@ -172,6 +174,7 @@ describe(RULE_NAME, () => {
 
     it('rejects production code that imports a test helper, so no helper carries a fill onto a barrel', async () => {
         await expect(cruiseFixture([findRule(mainConfig, 'not-to-test-helper')])).resolves.toEqual([
+            'not-to-test-helper: src/modules/Arrangement/useCases/loadLevainHarness.ts -> src/modules/Arrangement/testing/levainHarness.ts',
             'not-to-test-helper: src/modules/Levain/useCases/index.ts -> src/modules/Levain/useCases/__tests__/fillRelay.ts',
         ]);
     });
