@@ -2098,6 +2098,8 @@ fn native_clap_auxiliary_return_accepts_mono_layouts() {
     }
 }
 
+mod clap_return_alignment;
+
 #[test]
 fn native_clap_auxiliary_returns_keep_distinct_buses_in_both_orders() {
     use sourdaw_harness_fx::{
