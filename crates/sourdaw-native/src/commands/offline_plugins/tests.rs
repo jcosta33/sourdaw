@@ -4182,20 +4182,21 @@ fn enter_then_read_live_state(
 }
 
 /// A capture waiting on the live instance's held control gate ends once the
-/// render is cancelled, instead of waiting out the gate's deadline.
+/// render is cancelled, while the gate is still held.
 ///
-/// The observable is the deadline's verdict, not a wall-clock bound: a wait
-/// that ignored the cancel would run to the deadline with the gate still held
-/// and mark the live instance unresponsive, while a wait the cancel ended
-/// leaves no verdict. The waiter reads the cancel before its deadline on every
-/// poll, so once the cancel has landed no scheduling delay can bring the
-/// verdict; the render thread's teardown and a loaded runner are not timed.
+/// The hold lets go on its own after `HELD_FOR`, well inside the instance's
+/// gate deadline, so a wait the cancel did not end takes the gate when the hold
+/// releases it, and the render returns only after the gate is free. The
+/// observable is that ordering: the render has returned and the gate is still
+/// held. `HELD_FOR` bounds only how long a broken wait keeps the test running;
+/// the render thread's teardown and a loaded runner are not timed.
 #[test]
 fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
-    const GATE_DEADLINE: Duration = Duration::from_secs(5);
-    const HELD_FOR: Duration = Duration::from_secs(30);
+    const HELD_FOR: Duration = Duration::from_secs(5);
+    const GATE_DEADLINE: Duration = Duration::from_secs(20);
+    const _: () = assert!(HELD_FOR.as_secs() < GATE_DEADLINE.as_secs());
     let fx = InstalledFx::create("cancel-held-gate");
-    let (state, _first) = state_with_live_fx(&fx, Format::Clap);
+    let state = AppState::default();
     let descriptor = processing_class(Format::Clap);
     let live = Arc::new(
         SharedHostedPlugin::new(live_runtime(&fx, Format::Clap, &descriptor))
@@ -4208,12 +4209,13 @@ fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
         DeviceKind::Effect,
         ENGINE_PLUGIN_ID,
     );
+    register_material(&state);
     let ui = RecordingUiThread::start();
     CAPTURE_ENTERED.store(false, Ordering::SeqCst);
     let mut seams = fx.seams();
     seams.capture_state = enter_then_read_live_state;
 
-    let (outcome, verdict) = thread::scope(|scope| {
+    let (outcome, gate_after_render) = thread::scope(|scope| {
         let release = hold_control_gate(scope, &live, HELD_FOR);
         let rendering = scope.spawn(|| {
             render(
@@ -4230,23 +4232,23 @@ fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
         }
         cancel_graph_offline("render-held-gate".to_string(), &state).expect("the cancel lands");
         let outcome = rendering.join().expect("the render thread returns");
-        let verdict = live.try_with_control(Duration::from_millis(10), |_| {
+        let gate_after_render = live.try_with_control(Duration::from_millis(10), |_| {
             Ok::<_, std::convert::Infallible>(())
         });
         let _ = release.send(());
-        (outcome, verdict)
+        (outcome, gate_after_render)
     });
 
     let refusal = outcome.expect_err("a render cancelled while capturing returns no print");
     assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
     assert!(
         matches!(
-            verdict,
+            gate_after_render,
             Err(crate::host::native_bridge::PluginControlError::Refused(
                 PluginControlRefusal::GateBusy { .. }
             ))
         ),
-        "the render ended with the gate still held and no deadline verdict: {verdict:?}"
+        "the render returned while the hold still had the gate: {gate_after_render:?}"
     );
     assert_eq!(ui.tasks_run(), 0, "no instance was constructed");
 }
