@@ -1,5 +1,6 @@
-import type { SectionNameSlot } from './sectionNameSlot';
 import { stripSectionRangeLeadIn } from './stripSectionRangeLeadIn';
+
+import type { SectionNameSlot } from './sectionNameSlot';
 
 /** A leading section intent of a command that names an existing section, never an add or create. */
 const LEADING_EXISTING_SECTION_INTENT_PATTERN = /^(?:remove|delete|rename)\b(?:\s+the)?\s+section\b/iu;

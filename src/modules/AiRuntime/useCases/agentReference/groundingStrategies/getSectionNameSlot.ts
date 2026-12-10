@@ -1,5 +1,6 @@
 import { getRangeFirstSectionNameSlot } from './getRangeFirstSectionNameSlot';
 import { readSectionRange } from './readSectionRange';
+
 import type { SectionNameSlot } from './sectionNameSlot';
 
 const SECTION_INTENT_PATTERN = /\b(?:add|create|remove|delete|rename)(?:\s+the|\s+a)?\s+section\b/iu;
