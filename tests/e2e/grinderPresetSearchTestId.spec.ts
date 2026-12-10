@@ -79,7 +79,9 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         await gain.press('ArrowRight');
         await expect.poll(async () => Number(await gain.getAttribute('aria-valuenow'))).toBeGreaterThan(original);
         const edited = await gain.getAttribute('aria-valuenow');
-        if (edited === null) throw new Error('Gain has no value');
+        if (edited === null) {
+            throw new Error('Gain has no value');
+        }
         for (const name of ['Presets', 'Amp', 'Pedals', 'Cabinet', 'Neural', 'Power & Gate']) {
             await sections.getByRole('button', { name, exact: true }).click();
             await expect(gain).toHaveAttribute('aria-valuenow', edited);

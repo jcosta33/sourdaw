@@ -14,6 +14,7 @@ import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
+
 import {
     GRINDER_CAB_LIBRARY,
     GRINDER_NEURAL_LIBRARY,
@@ -2060,16 +2061,25 @@ function scrollControls(event: KeyboardEvent<HTMLElement>): void {
         event.ctrlKey ||
         event.metaKey ||
         event.shiftKey
-    )
+    ) {
         return;
+    }
     const max = region.scrollHeight - region.clientHeight;
-    if (max <= 0) return;
+    if (max <= 0) {
+        return;
+    }
     let next = region.scrollTop;
-    if (event.key === 'PageUp') next -= region.clientHeight;
-    else if (event.key === 'PageDown') next += region.clientHeight;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = max;
-    else return;
+    if (event.key === 'PageUp') {
+        next -= region.clientHeight;
+    } else if (event.key === 'PageDown') {
+        next += region.clientHeight;
+    } else if (event.key === 'Home') {
+        next = 0;
+    } else if (event.key === 'End') {
+        next = max;
+    } else {
+        return;
+    }
     event.preventDefault();
     region.scrollTop = Math.max(0, Math.min(max, next));
 }
@@ -2085,7 +2095,9 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     const [query, setQuery] = useState('');
     const [category, setCategory] = useState('All');
     const [selection, setSelection] = useState({ deviceId, section: patch.uiSection });
-    if (selection.deviceId !== deviceId) setSelection({ deviceId, section: patch.uiSection });
+    if (selection.deviceId !== deviceId) {
+        setSelection({ deviceId, section: patch.uiSection });
+    }
     const section = selection.deviceId === deviceId ? selection.section : patch.uiSection;
     function selectSection(next: GrinderUiSection): void {
         setSelection({ deviceId, section: next });
@@ -2119,7 +2131,9 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                     value={query}
                     onChange={(value) => {
                         setQuery(value);
-                        if (section !== 'browse') selectSection('browse');
+                        if (section !== 'browse') {
+                            selectSection('browse');
+                        }
                     }}
                     placeholder="Search presets"
                     aria-label="Search Grinder presets"
@@ -2131,7 +2145,9 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                     section={section}
                     onSelect={(next) => {
                         selectSection(next);
-                        if (controlsRef.current) controlsRef.current.scrollTop = 0;
+                        if (controlsRef.current) {
+                            controlsRef.current.scrollTop = 0;
+                        }
                     }}
                 />
                 <Row align="stretch" wrap gap={2} className="shrink-0">
