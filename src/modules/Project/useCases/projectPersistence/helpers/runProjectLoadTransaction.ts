@@ -2,7 +2,7 @@ import { cancelPendingAudioBufferImport } from '#/modules/AudioEngine/useCases';
 import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
 import { projectTransitionEpoch, projectTransitionState } from '../../../stores/projectTransitionEpoch';
-import { projectIdentityTransitionDependencies } from '../projectIdentityTransitionDependencies';
+import { readProjectIdentityTransitionDependencies } from '../readProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from '../whenProjectIdentityTransitionDependenciesConfigured';
 
 let nextProjectTransitionId = 0;
@@ -135,7 +135,7 @@ async function prepareProjectTransition(
             return false;
         }
         resetActionReplayAuthority();
-        await projectIdentityTransitionDependencies.leaveCollaborationSession();
+        await readProjectIdentityTransitionDependencies().leaveCollaborationSession();
         if (ticket.abandoned || transitionId !== projectTransitionState.latestPrepared) {
             releasePreparingCount(ticket);
             settleEditReplacement(transitionId);

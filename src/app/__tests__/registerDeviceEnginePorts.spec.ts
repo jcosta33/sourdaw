@@ -6,7 +6,7 @@
  * registration in module state for the life of the realm.
  */
 
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 async function loadFreshModules() {
     vi.resetModules();
@@ -21,6 +21,7 @@ async function loadFreshModules() {
         crumbs,
         crumbsStores,
         grinderStores,
+        grinder,
         toasterStores,
         grandBouleStores,
         levain,
@@ -39,6 +40,7 @@ async function loadFreshModules() {
         import('#/modules/Crumbs/useCases'),
         import('#/modules/Crumbs/stores'),
         import('#/modules/Grinder/stores'),
+        import('#/modules/Grinder/useCases'),
         import('#/modules/Toaster/stores'),
         import('#/modules/GrandBoule/stores'),
         import('#/modules/Levain/useCases'),
@@ -58,6 +60,7 @@ async function loadFreshModules() {
         crumbs,
         crumbsStores,
         grinderStores,
+        grinder,
         toasterStores,
         grandBouleStores,
         levain,
@@ -133,6 +136,28 @@ describe('registerDeviceEnginePorts before registration', () => {
                 new RegExp(`^${caller}: .*registerDeviceEnginePorts\\(\\) from #/app/registerDeviceEnginePorts`)
             );
         }
+    });
+
+    it('refuses a Grinder factory preset publish rather than skipping the runtime write', () => {
+        const { grinder } = modules;
+
+        expect(() =>
+            grinder.grinderFactoryPresetRuntimePort.publish({
+                trackId: 'track',
+                deviceId: 'amp',
+                deviceIds: ['amp'],
+                ownerIncarnation: { trackObjectId: 'track-object', deviceObjectId: 'amp-object' },
+                presetId: 'gr-rectifier-heavy',
+                before: {},
+                after: {},
+            })
+        ).toThrow(
+            /^grinderFactoryPresetRuntimePort\.publish: .*registerDeviceEnginePorts\(\) from #\/app\/registerDeviceEnginePorts/
+        );
+    });
+
+    it('fills the Grinder runtime port only with an effect, never with nothing', () => {
+        expectTypeOf(modules.grinder.grinderFactoryPresetRuntimePort.setEffect).parameter(0).not.toBeNullable();
     });
 
     it('refuses an articulated note rather than voicing it without the articulation table', () => {
@@ -285,6 +310,35 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(audioEngine.neuralModelContent.read('spec').modelContent).toBe(
             grinderStores.readGrinderNeuralModelContent
         );
+    });
+
+    it("hands a published Grinder factory preset to Grinder's runtime sync with the engine's preset player", async () => {
+        const runtimeSync = vi.fn<(...args: unknown[]) => Promise<void>>(async () => {});
+        vi.doMock('#/modules/Grinder/useCases/grinderParamBridge/applyRectifierHeavyRuntime', () => ({
+            applyRectifierHeavyRuntime: runtimeSync,
+        }));
+        try {
+            const fresh = await loadFreshModules();
+            fresh.app.registerDeviceEnginePorts();
+            const payload = {
+                trackId: 'track',
+                deviceId: 'amp',
+                deviceIds: ['amp'],
+                ownerIncarnation: { trackObjectId: 'track-object', deviceObjectId: 'amp-object' },
+                presetId: 'gr-rectifier-heavy' as const,
+                before: {},
+                after: {},
+            };
+
+            fresh.grinder.grinderFactoryPresetRuntimePort.publish(payload);
+
+            expect(runtimeSync).toHaveBeenCalledExactlyOnceWith(
+                payload,
+                expect.objectContaining({ play: fresh.audioEngine.applyRuntimeGrinderPreset })
+            );
+        } finally {
+            vi.doUnmock('#/modules/Grinder/useCases/grinderParamBridge/applyRectifierHeavyRuntime');
+        }
     });
 
     it("answers a played velocity through Grand Boule's calibration, and null where the device holds none", () => {

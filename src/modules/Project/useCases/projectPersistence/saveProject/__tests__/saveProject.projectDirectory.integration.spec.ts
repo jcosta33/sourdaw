@@ -693,7 +693,6 @@ describe('project directory save and cold Recent open', () => {
         vi.unstubAllGlobals();
         Reflect.deleteProperty(window, 'showDirectoryPicker');
         Reflect.deleteProperty(window, 'showSaveFilePicker');
-        projectOriginalMediaPort.configure(null);
         vi.restoreAllMocks();
     });
 

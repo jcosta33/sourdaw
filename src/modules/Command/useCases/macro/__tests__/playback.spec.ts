@@ -263,6 +263,37 @@ describe('playMacro', () => {
         });
     });
 
+    it('clears the recorded createPatternInstance clip id so replay mints a fresh instance, not a refusal', async () => {
+        const instanceMacro: Macro = {
+            id: 'instance-1',
+            name: 'Instance the pattern',
+            actions: [
+                {
+                    type: 'createPatternInstance',
+                    payload: {
+                        sourceClipId: 'c1',
+                        targetTrackId: 't2',
+                        startBeat: 8,
+                        targetClipId: 'recorded-instance',
+                    },
+                },
+            ],
+            createdAt: 0,
+        };
+        macroStore.set({ macros: [instanceMacro], recording: false, currentRecording: [] });
+
+        await playMacro('instance-1');
+
+        expect(executeAppActionMock.mock.calls[0]![0]).toEqual({
+            type: 'createPatternInstance',
+            payload: { sourceClipId: 'c1', targetTrackId: 't2', startBeat: 8 },
+        });
+        expect(macroStore.value?.macros[0]?.actions[0]).toEqual({
+            type: 'createPatternInstance',
+            payload: { sourceClipId: 'c1', targetTrackId: 't2', startBeat: 8, targetClipId: 'recorded-instance' },
+        });
+    });
+
     it('clears the recorded reversed buffer id so replay reverses into a fresh buffer, not the recorded one', async () => {
         const reverseMacro: Macro = {
             id: 'reverse-1',

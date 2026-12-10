@@ -63,6 +63,7 @@ export const recordingHostEffectByActionType: {
     setLoopEnabled: leaveHosts,
     setMetronomeEnabled: leaveHosts,
     restoreLoopRegion: leaveHosts,
+    restoreTimeSignatureChanges: leaveHosts,
     addClip: leaveHosts,
     moveClip: leaveHosts,
     restoreClipPlacement: leaveHosts,

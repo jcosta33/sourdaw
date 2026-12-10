@@ -60,7 +60,6 @@ import {
 } from '#/modules/Project/useCases';
 
 import { defaultLevainState, levainStore, setLoadedMicPositions, updateMicPosition } from '../../stores/levainStore';
-import { configureLevainDeviceStateProjectAccess } from '../configureLevainDeviceStateProjectAccess';
 import { getLevainHandlers } from '../getLevainHandlers';
 import { hydrateLevainStateFromProject } from '../hydrateLevainStateFromProject';
 import { levainBridge } from '../levainParamBridge/levainBridge';
@@ -128,7 +127,6 @@ describe('two Levain patches across a named-project reopen', () => {
     afterEach(async () => {
         readAudioEngine().resetGraph();
         readAudioEngine().setUseCaseDeviceCollaborators(null);
-        configureLevainDeviceStateProjectAccess(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
