@@ -76,11 +76,6 @@ vi.mock('../../useCases/engineAccess/readAudioEngine', async () => {
     return { readAudioEngine: () => engine };
 });
 
-vi.mock('../../useCases/engineAccess/readAudioEngine', async () => {
-    const { audioEngine } = await import('../../useCases/engineAccess/getAudioContext');
-    return { readAudioEngine: () => audioEngine };
-});
-
 vi.mock('../../useCases/scheduling/createBufferSource', async () => {
     return {
         createBufferSource: () => {
