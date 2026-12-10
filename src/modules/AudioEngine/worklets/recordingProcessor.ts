@@ -91,9 +91,14 @@ export function writeRingRelease(
     return nextHead;
 }
 
+/** Web Audio's render quantum: the most frames one `process` call carries. */
+const RENDER_QUANTUM_FRAMES = 128;
+
 class RecordingWorkletProcessor extends AudioWorkletProcessor {
     _target: RingTarget | null = null;
     _range: InputRange = { from: 0, until: 0, firstFrame: 0 };
+    _silence = new Float32Array(RENDER_QUANTUM_FRAMES);
+    _silentSince: number | null = null;
     _channelCount: 1 | 2 = 1;
     _publishedSampleCount = 0;
     _nextContextFrame: number | null = null;
@@ -122,6 +127,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                 }
                 case 'start':
                     this._startFrame = data.startFrame;
+                    this._silentSince = null;
                     this._active = true;
                     break;
                 case 'stop':
@@ -145,7 +151,8 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         }
         const inputBus = inputs[0];
         const input = inputBus?.[0];
-        if (!input || input.length === 0) {
+        if (!inputBus || !input || input.length === 0) {
+            this.noteSilentQuantum();
             return true;
         }
 
@@ -153,10 +160,29 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         return this.recordRange(target, input, right);
     }
 
+    /**
+     * Web Audio hands a node no channels for a quantum in which nothing upstream is actively
+     * processing, which is silence. Once a take is placed on the frame clock, the run of such
+     * quanta is remembered so the next block can record it as silence on its own frames
+     * instead of reading it as a discontinuity.
+     */
+    private noteSilentQuantum(): void {
+        if (this._silentSince !== null || (this._nextContextFrame === null && this._startFrame === undefined)) {
+            return;
+        }
+        this._silentSince = currentFrame;
+    }
+
     private recordRange(target: RingTarget, left: Float32Array, right: Float32Array | undefined): boolean {
         const blockEnd = currentFrame + left.length;
         const start = this._startFrame;
         if (start !== undefined && blockEnd <= start) {
+            this._silentSince = null;
+            return true;
+        }
+
+        this.recordSilentRun(target);
+        if (!this._active) {
             return true;
         }
 
@@ -185,6 +211,48 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
             this.acknowledgeStop();
         }
         return true;
+    }
+
+    /**
+     * Records the silent run noted since the frame this take expects next, up to this block or
+     * the timed Finish, whichever comes first. A gap no silent quantum accounts for is left for
+     * the continuity check to refuse.
+     */
+    private recordSilentRun(target: RingTarget): void {
+        const silentSince = this._silentSince;
+        this._silentSince = null;
+        const expected = this._nextContextFrame ?? this._startFrame;
+        if (silentSince === null || expected === undefined || silentSince > expected) {
+            return;
+        }
+        const stereo = this._channelCount === 2;
+        if (stereo && target.ring.length % 2 !== 0) {
+            return;
+        }
+        const silentEnd = Math.min(currentFrame, this._endFrame ?? currentFrame);
+        const range = this._range;
+        let frame = expected;
+        while (frame < silentEnd) {
+            const frames = Math.min(this._silence.length, silentEnd - frame);
+            range.from = 0;
+            range.until = frames;
+            range.firstFrame = frame;
+            frame += frames;
+            this._publishedSampleCount = writeRingRelease(
+                target.ring,
+                target.control,
+                this._publishedSampleCount,
+                this._silence,
+                range,
+                stereo ? this._silence : undefined
+            );
+        }
+        if (silentEnd > expected) {
+            this._nextContextFrame = silentEnd;
+        }
+        if (silentEnd === this._endFrame) {
+            this.acknowledgeStop();
+        }
     }
 
     private hasCompleteInput(

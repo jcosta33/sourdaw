@@ -255,6 +255,69 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(proc.port.postMessage).not.toHaveBeenCalled();
     });
 
+    it('records an empty quantum on the Record boundary as silence from the boundary', () => {
+        const { sab, control, ring } = makeSab(16);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start', startFrame: 102 });
+
+        vi.stubGlobal('currentFrame', 100);
+        expect(proc.process([[]])).toBe(true);
+        vi.stubGlobal('currentFrame', 104);
+        expect(proc.process([[Float32Array.of(5, 6, 7, 8), Float32Array.of(-5, -6, -7, -8)]])).toBe(true);
+
+        expect(publishedSampleZeroFrame(control)).toBe(102);
+        expect(Array.from(ring.slice(0, publishedCount(control)))).toEqual([0, 0, 0, 0, 5, -5, 6, -6, 7, -7, 8, -8]);
+    });
+
+    it('records an empty quantum inside a stereo take as silence on its own frames', () => {
+        const { sab, control, ring } = makeSab(8);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start' });
+
+        vi.stubGlobal('currentFrame', 300);
+        proc.process([[Float32Array.of(1), Float32Array.of(-1)]]);
+        vi.stubGlobal('currentFrame', 301);
+        proc.process([[]]);
+        vi.stubGlobal('currentFrame', 302);
+        expect(proc.process([[Float32Array.of(2), Float32Array.of(-2)]])).toBe(true);
+
+        expect(publishedSampleZeroFrame(control)).toBe(300);
+        expect(Array.from(ring.slice(0, publishedCount(control)))).toEqual([1, -1, 0, 0, 2, -2]);
+    });
+
+    it('still rejects a gap that begins before the first empty quantum it saw', () => {
+        const { sab, control } = makeSab(8);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start' });
+
+        vi.stubGlobal('currentFrame', 300);
+        proc.process([[Float32Array.of(1), Float32Array.of(-1)]]);
+        vi.stubGlobal('currentFrame', 302);
+        proc.process([[]]);
+        vi.stubGlobal('currentFrame', 303);
+
+        expect(proc.process([[Float32Array.of(2), Float32Array.of(-2)]])).toBe(false);
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+        expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(2);
+    });
+
+    it('acknowledges a timed Finish that falls inside an empty run without recording past it', () => {
+        const { sab, control, ring } = makeSab(16);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start', startFrame: 102 });
+
+        vi.stubGlobal('currentFrame', 100);
+        proc.process([[Float32Array.of(1, 2, 3, 4), Float32Array.of(-1, -2, -3, -4)]]);
+        vi.stubGlobal('currentFrame', 104);
+        proc.process([[]]);
+        send(proc, { type: 'stop', endFrame: 106 });
+        vi.stubGlobal('currentFrame', 108);
+        expect(proc.process([[Float32Array.of(9, 10, 11, 12), Float32Array.of(-9, -10, -11, -12)]])).toBe(true);
+
+        expect(Array.from(ring.slice(0, publishedCount(control)))).toEqual([3, -3, 4, -4, 0, 0, 0, 0]);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'stopped', publishedSampleCount: 8 });
+    });
+
     it('stop sets inactive and acknowledges the final cumulative sample count', () => {
         const { sab, control } = makeSab(16);
         send(proc, { type: 'init', sab });
