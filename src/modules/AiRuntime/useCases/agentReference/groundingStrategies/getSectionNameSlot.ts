@@ -1,11 +1,9 @@
-import { getRangeFirstSectionNameSlot } from './getRangeFirstSectionNameSlot';
+import { getRangeFirstSectionNameSlot, NAMES_EXISTING_SECTION_PATTERN } from './getRangeFirstSectionNameSlot';
 import { readSectionRange } from './readSectionRange';
 
 import type { SectionNameSlot } from './sectionNameSlot';
 
 const SECTION_INTENT_PATTERN = /\b(?:add|create|remove|delete|rename)(?:\s+the|\s+a)?\s+section\b/iu;
-
-const NAMES_EXISTING_SECTION_PATTERN = /^(?:remove|delete|rename)\b/iu;
 
 /**
  * The text that names the section the command's own section intent acts on, read beside its beat range:
