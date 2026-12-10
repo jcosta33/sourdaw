@@ -180,7 +180,7 @@ export const handleSetLevainIdentity = createHandler<'setLevainIdentity'>({
     },
     describe: (action, context) => {
         if (validLevainIdentityCapture(action.payload)) {
-            // The single-action entry point describes the action without batch validation.
+            // Describe admits again because a recorded replay reaches it without validate.
             admit(action, context);
         }
         return { label: action.payload.label, inverseAction: invertLevainIdentityAction(action), redoAction: action };
