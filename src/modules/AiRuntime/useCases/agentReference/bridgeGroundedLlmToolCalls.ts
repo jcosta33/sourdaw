@@ -3190,7 +3190,7 @@ const NAMES_EXISTING_SECTION_PATTERN = /^(?:remove|delete|rename)\b/iu;
 function getRangeFirstSectionNameSlot(promptText: string): SectionNameSlot | null {
     const remainder = stripSectionRangeLeadIn(promptText);
     const intent = remainder === null ? null : SECTION_INTENT_PATTERN.exec(remainder);
-    if (remainder === null || intent?.index !== 0 || !NAMES_EXISTING_SECTION_PATTERN.test(intent[0])) {
+    if (remainder === null || intent === null) {
         return null;
     }
     return {
@@ -4224,16 +4224,31 @@ function getRangeStatementText(
 }
 
 /**
- * The refusal for a section name read to the end of its clause where the request goes on in the same
- * sentence, or null. The clause splitter cuts at a bare "and", "but" or "then", so a name read to the
- * clause end may be only the front of a longer name; the clause must end the request or its sentence.
+ * The refusal for a section name read to the end of its clause where the request goes on, or null. The
+ * clause splitter cuts at a bare "and", "but", "then" or a period, so a name read to the clause end may be
+ * only the front of a longer name ("Verse and Chorus", "St. Louis"). The name stands only when nothing
+ * but closing punctuation follows the clause, or the next clause is itself a command.
  */
-function groundSectionNameClauseEnd(scopeText: string, scopeStart: number | undefined, prompt: string): string | null {
+function groundSectionNameClauseEnd(input: {
+    catalog: GroundingCatalog;
+    context: ProjectContext;
+    prompt: string;
+    scopeStart: number | undefined;
+    scopeText: string;
+}): string | null {
+    const { catalog, context, prompt, scopeStart, scopeText } = input;
     if (scopeStart === undefined || getSectionNameSlot(scopeText)?.readsToClauseEnd !== true) {
         return null;
     }
-    const rest = prompt.slice(scopeStart + scopeText.length);
-    return /^[^\S\n]*(?:$|[.?!\n])/u.test(rest) ? null : getValueMismatchReason('name');
+    const scopeEnd = scopeStart + scopeText.length;
+    if (/^[\s.?!]*$/u.test(prompt.slice(scopeEnd))) {
+        return null;
+    }
+    const nextClause = getPromptClauses(prompt, maskProjectReferences(prompt, context)).find(
+        (clause) => clause.start >= scopeEnd
+    );
+    const startsCommand = nextClause !== undefined && resolveClauseActionIntent(nextClause.masked, catalog) !== null;
+    return startsCommand ? null : getValueMismatchReason('name');
 }
 
 /**
@@ -5377,7 +5392,13 @@ function groundToolCall({
         return rejection(index, call.name, valueRejection);
     }
     if (namesSectionByRange(call.name)) {
-        const clauseEndRejection = groundSectionNameClauseEnd(actionScope.text, resolvedActionScope?.start, prompt);
+        const clauseEndRejection = groundSectionNameClauseEnd({
+            catalog,
+            context,
+            prompt,
+            scopeStart: resolvedActionScope?.start,
+            scopeText: actionScope.text,
+        });
         if (clauseEndRejection !== null) {
             return rejection(index, call.name, clauseEndRejection);
         }

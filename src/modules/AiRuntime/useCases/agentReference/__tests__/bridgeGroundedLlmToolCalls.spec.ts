@@ -1864,6 +1864,50 @@ describe('section references beside a section whose name the other contains', ()
                 });
             });
 
+            // The splitter cuts at a period too, so "St. Louis" reaches the validator as "St".
+            it.each([
+                {
+                    prompt: 'remove the section from beat 16 to beat 32 named St. Louis',
+                    call: removal('St'),
+                    sections: [{ ...CHORUS, id: 'section-st', name: 'St' }],
+                },
+                {
+                    prompt: 'From beat 16 to beat 32 remove the section St. Louis',
+                    call: removal('St'),
+                    sections: [{ ...CHORUS, id: 'section-st', name: 'St' }],
+                },
+                {
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to St. Louis',
+                    call: rename('Chorus', 'St'),
+                    sections: [CHORUS, CHORUS_TWO, VERSE],
+                },
+            ])('refuses the front of a dotted name in "$prompt"', ({ prompt, call, sections }) => {
+                expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, NAME_MISMATCH));
+            });
+
+            // Only a name read to the clause end can be cut short, so a request holding a later command
+            // in the same clause is read by the clause's own intent, never by the one after it.
+            it('refuses a labeled name that runs through a later section intent when the range comes first', () => {
+                const runThrough = { ...CHORUS, id: 'section-run-through', name: 'Chorus please remove the section' };
+                const call = removal(runThrough.name);
+
+                expect(
+                    groundSectionCall(
+                        call,
+                        'make sure from beat 16 to beat 32 called Chorus please remove the section',
+                        [runThrough]
+                    )
+                ).toEqual(refusal(call, NAME_MISMATCH));
+            });
+
+            it('refuses an unlabeled name after the range as main does', () => {
+                const call = rename('Chorus', 'Hook');
+
+                expect(groundSectionCall(call, 'rename the section from beat 16 to beat 32 Chorus to Hook')).toEqual(
+                    refusal(call, NAME_MISMATCH)
+                );
+            });
+
             // The splitter cuts at " and " whatever follows, so a name holding one is never read whole here.
             it('still refuses a name holding a bare "and" when its sentence ends after it', () => {
                 const call = removal('Verse and Chorus', 32, 48);
