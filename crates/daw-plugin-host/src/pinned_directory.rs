@@ -234,9 +234,10 @@ mod platform {
                     _ => Err(error),
                 };
             }
-            // SAFETY: a non-null `readdir` result points at an entry whose
-            // `d_name` is NUL-terminated and valid until the next call.
-            let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
+            // SAFETY: a non-null `readdir` result points at a live entry.
+            let name = unsafe { (*entry).d_name.as_ptr() };
+            // SAFETY: `d_name` is NUL-terminated and valid until the next call.
+            let name = unsafe { CStr::from_ptr(name) };
             Ok(Some(name.to_owned()))
         }
     }

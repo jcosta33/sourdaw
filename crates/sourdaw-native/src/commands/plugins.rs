@@ -11691,6 +11691,155 @@ mod tests {
         roots.iter().map(|root| root.path().to_path_buf()).collect()
     }
 
+    /// A link to a directory, in each platform's ordinary form: a symlink on
+    /// unix, a junction on Windows (made without the symlink privilege).
+    fn link_directory(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).expect("directory symlink created");
+        #[cfg(windows)]
+        {
+            // `mklink` takes the drive spelling, not the verbatim one.
+            let plain = |path: &Path| {
+                PathBuf::from(
+                    path.to_string_lossy()
+                        .trim_start_matches(r"\\?\")
+                        .to_string(),
+                )
+            };
+            let status = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(plain(link))
+                .arg(plain(target))
+                .status()
+                .expect("cmd runs");
+            assert!(status.success(), "junction {} created", link.display());
+        }
+    }
+
+    /// A canonical temp tree holding `root/Vendor/Kept.clap` and, beside the
+    /// root, `outside/Planted.clap`.
+    fn kept_and_planted_tree(test_name: &str) -> PathBuf {
+        let temp_root = created_temp_scan_root(test_name);
+        std::fs::create_dir_all(temp_root.join("root").join("Vendor")).expect("root created");
+        std::fs::create_dir_all(temp_root.join("outside")).expect("outside created");
+        std::fs::write(
+            temp_root.join("root").join("Vendor").join("Kept.clap"),
+            b"kept",
+        )
+        .expect("kept fixture written");
+        std::fs::write(temp_root.join("outside").join("Planted.clap"), b"planted")
+            .expect("planted fixture written");
+        temp_root
+    }
+
+    /// The candidate file names one walk of `root` finds, and its rows.
+    fn walked_names(root: &PinnedDirectory) -> (Vec<String>, Vec<String>) {
+        let mut candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let _ = scanner::scan_directory_bounded(
+            root,
+            &mut candidates,
+            &mut errors,
+            &mut notices,
+            (MAX_SCAN_CANDIDATES, deadline),
+        );
+        let names = candidates
+            .iter()
+            .filter_map(|candidate| candidate.path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        (names, errors)
+    }
+
+    /// The window between authorizing a root and walking it: the root is
+    /// swapped for a link to somewhere else once it is authorized. The walk
+    /// lists the folder authorization opened, not the link's target.
+    #[test]
+    fn a_root_swapped_for_a_link_after_it_is_authorized_is_walked_as_authorized() {
+        let temp_root = kept_and_planted_tree("authorized-root-swap");
+        let root = temp_root.join("root");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone()]);
+        let (roots, errors) = authorize_scan_roots(&policy, vec![root.clone()]);
+        let authorized = roots.first().expect("the root is authorized");
+
+        std::fs::rename(&root, temp_root.join("moved")).expect("root moved aside");
+        link_directory(&temp_root.join("outside"), &root);
+        let (names, walk_errors) = walked_names(authorized);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{walk_errors:?}");
+    }
+
+    /// The same window one level down: a folder the walk has opened is
+    /// swapped for a link before the walk lists it.
+    #[test]
+    fn a_folder_swapped_for_a_link_after_it_is_opened_is_walked_as_opened() {
+        let temp_root = kept_and_planted_tree("opened-folder-swap");
+        let root = temp_root.join("root");
+        let pinned_root = PinnedDirectory::open(&root).expect("the root opens");
+        let vendor = pinned_root
+            .entries()
+            .expect("the root lists")
+            .into_iter()
+            .find(|entry| entry.name == "Vendor")
+            .expect("Vendor is listed");
+        let pinned_vendor = pinned_root.open_child(&vendor).expect("Vendor opens");
+
+        std::fs::rename(root.join("Vendor"), root.join("Moved")).expect("Vendor moved aside");
+        link_directory(&temp_root.join("outside"), &root.join("Vendor"));
+        let (names, errors) = walked_names(&pinned_vendor);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+    }
+
+    /// A link inside an authorized root, in the platform's own form, is
+    /// reported and never descended into.
+    #[test]
+    fn a_directory_link_inside_an_authorized_root_is_skipped() {
+        let temp_root = kept_and_planted_tree("authorized-inner-link");
+        let root = temp_root.join("root");
+        link_directory(&temp_root.join("outside"), &root.join("Linked"));
+
+        let (names, errors) = walked_names(&PinnedDirectory::open(&root).expect("root opens"));
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+        assert!(
+            errors.iter().any(
+                |error| error.starts_with("Skipping symlinked plugin path: ")
+                    && error.ends_with("Linked")
+            ),
+            "{errors:?}"
+        );
+    }
+
+    /// A root reached through a link does not open, whether the link is its
+    /// last component or one above it.
+    #[test]
+    fn a_root_reached_through_a_link_does_not_open() {
+        let temp_root = kept_and_planted_tree("linked-root-open");
+        link_directory(&temp_root.join("root"), &temp_root.join("link"));
+
+        let at_the_link = PinnedDirectory::open(&temp_root.join("link"));
+        let below_the_link = PinnedDirectory::open(&temp_root.join("link").join("Vendor"));
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(
+            matches!(at_the_link, Err(PinRefusal::Link)),
+            "{at_the_link:?}"
+        );
+        assert!(
+            matches!(below_the_link, Err(PinRefusal::Link | PinRefusal::Moved)),
+            "{below_the_link:?}"
+        );
+    }
+
     #[test]
     fn get_default_plugin_paths_returns_authorized_native_scan_roots() {
         let paths = crate::block_on_test(get_default_plugin_paths())
