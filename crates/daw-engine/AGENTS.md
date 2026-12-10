@@ -78,7 +78,8 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   as it owes a stored note its note-off; a lift the event buffer refuses stays owed. A lift of the
   pedal, or a Reset All Controllers on its channel, that the instrument receives answers a stored
   press whoever sent it (the player, an owed payment, stored playback or an edge), so the edge owes
-  that press nothing; a lift discarded before it arrives answers nothing. Each leaves
+  that press nothing; a live lift, or its payment, that a discard takes before it arrives answers
+  nothing. Each edge leaves
   behind the frame the pedal's written lift was for, so without it a pedal pressed late in a loop,
   with its lift past the loop end, would stay down through a pass where the arrangement has it up.
   The wrap pays on the seam, as its note-offs are paid; a pass that presses the pedal again

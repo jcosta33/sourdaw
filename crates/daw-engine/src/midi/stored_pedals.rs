@@ -507,10 +507,10 @@ impl StoredPedals {
                     self.owed[pedal] &= !bit;
                     continue;
                 }
-                if self.queued_live[pedal] & bit != 0 {
-                    // The player moved it in a message still queued: decided
-                    // by the first payment after that queue is delivered or
-                    // discarded.
+                if (self.queued_live[pedal] | self.lifted_in_queue[pedal]) & bit != 0 {
+                    // The player moved it, or an owed lift was paid, in a
+                    // message still queued: decided by the first payment
+                    // after that queue is delivered or discarded.
                     continue;
                 }
                 if self.live[pedal] & bit != 0 {
@@ -1254,6 +1254,28 @@ mod tests {
             pedals.owes_live_lifts(),
             "the discarded payment is owed again"
         );
+    }
+
+    /// A stop owes the stored press a lift in the block that pays the
+    /// player's refused lift. The paid lift answers the press once it
+    /// arrives, so the stop sends no second lift beside it.
+    #[test]
+    fn a_stop_beside_a_lift_payment_waits_for_its_delivery() {
+        let mut pedals = StoredPedals::default();
+        let stored_press = control(0, 64, 100);
+        pedals.track(&stored_press);
+        pedals.confirm_queued_live(&[stored_press]);
+        pedals.refuse_live(&control(0, 64, 0));
+        pedals.owe_lifts();
+
+        let block = pay_owed_live(&mut pedals);
+        assert_eq!(block.len(), 1);
+        assert!(lifts(&mut pedals).is_empty(), "no second lift in the block");
+
+        pedals.confirm_queued_live(&block);
+        assert!(lifts(&mut pedals).is_empty());
+        assert!(!pedals.owes_lifts());
+        assert!(!pedals.owes_live_lifts());
     }
 
     /// Reset All Controllers and then a bend are queued, and a full buffer
