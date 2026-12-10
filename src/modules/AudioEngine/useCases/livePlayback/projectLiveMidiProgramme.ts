@@ -673,7 +673,7 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
             target: { trackId: track.id, deviceId: sink.device.id },
             events: scheduled.events,
             entryChase: scheduled.entryChase,
-            ...(scheduled.chaseAt ? { chaseAt: scheduled.chaseAt } : {}),
+            chaseAt: scheduled.chaseAt,
         });
     }
 

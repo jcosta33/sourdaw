@@ -162,6 +162,7 @@ function project(strip: Track, span = { startSeconds: 0, endSeconds: 8 }): reado
             pitchBendByClipId: STORED.pitchBendByClipId,
             projectClipControllers: projectClipControllerEvents,
             projectChannelBend,
+            projectChasedRegisteredParameters: null,
         },
         span,
     });
@@ -249,6 +250,7 @@ describe('projectHostedChannelMessages — messages merged with the notes (#7685
                 pitchBendByClipId: {},
                 projectClipControllers,
                 projectChannelBend: null,
+                projectChasedRegisteredParameters: null,
             },
             projectBeatToSeconds: identityBeatToSeconds,
             sampleRate: SAMPLE_RATE,
@@ -308,7 +310,12 @@ describe('projectHostedChannelMessages — a frozen take’s stored rows (#7685)
     ) {
         return projectHostedChannelMessages({
             clips,
-            source: { ...stored, projectClipControllers: projectClipControllerEvents, projectChannelBend },
+            source: {
+                ...stored,
+                projectClipControllers: projectClipControllerEvents,
+                projectChannelBend,
+                projectChasedRegisteredParameters: null,
+            },
             projectBeatToSeconds: beatToSeconds,
             sampleRate: SAMPLE_RATE,
             span: { startSeconds: 0, endSeconds: 100 },
@@ -486,6 +493,7 @@ describe('a clip head and the clip before it, through the live projection (#7685
                 pitchBendByClipId: {},
                 projectClipControllers: projectClipControllerEvents,
                 projectChannelBend,
+                projectChasedRegisteredParameters: null,
             },
             span,
         });

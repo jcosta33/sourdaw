@@ -131,6 +131,7 @@ const NO_HOSTED_CHANNEL_MESSAGES: LiveMidiProgrammeInput['hostedChannelMessages'
     pitchBendByClipId: {},
     projectClipControllers: null,
     projectChannelBend: null,
+    projectChasedRegisteredParameters: null,
 };
 
 function seconds(beat: number): number {

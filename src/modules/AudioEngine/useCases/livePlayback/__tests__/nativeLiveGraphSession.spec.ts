@@ -296,7 +296,7 @@ vi.mock('../readLiveMidiProgramme', () => ({
                         isNoteOn: true,
                     })),
                     entryChase: hosted && input.entrySeconds !== undefined ? foldAt(input.entrySeconds) : [],
-                    ...(hosted ? { chaseAt: foldAt } : {}),
+                    chaseAt: hosted ? foldAt : undefined,
                 },
             ];
         }),

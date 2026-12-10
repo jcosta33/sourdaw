@@ -22,6 +22,8 @@ type ParameterData = {
     lsb: number;
     dataMsb: number | undefined;
     dataLsb: number | undefined;
+    /** Whether a Data Entry was written to this parameter, which the steps after it are measured from. */
+    anchored: boolean;
     /** The Data Increment and Decrement written since the latest Data Entry, as sent. */
     steps: ChannelControllerMessage[];
 };
@@ -81,9 +83,13 @@ function recordDataEntry(
         lsb: state.selectedParameterLsb,
         dataMsb: undefined,
         dataLsb: undefined,
+        anchored: false,
         steps: [],
     };
     const { controller, value } = message;
+    if (controller === CC_DATA_ENTRY_MSB || controller === CC_DATA_ENTRY_LSB) {
+        data.anchored = true;
+    }
     if (controller === CC_DATA_ENTRY_MSB) {
         data.dataMsb = value;
         data.dataLsb = undefined;
@@ -112,6 +118,33 @@ function isDataController(controller: number): boolean {
     );
 }
 
+function isPitchBendSensitivity(data: ParameterData): boolean {
+    return data.kind === 'rpn' && data.msb === 0 && data.lsb === 0;
+}
+
+/**
+ * A step with no Data Entry before it moves a value the channel never had
+ * written, so replaying it raw would step again on every chase. Bend range is
+ * restored as the absolute value the machine holds, written as the Data Entry
+ * `stepBendRange` itself stores; any other parameter has no value to restore.
+ */
+function anchorSteps(data: ParameterData, state: MidiChannelControllerState): ParameterData | null {
+    if (data.anchored || data.steps.length === 0) {
+        return data;
+    }
+    if (!isPitchBendSensitivity(data) || state.bendRangeSemitones === null) {
+        return null;
+    }
+    const semitones = Math.trunc(state.bendRangeSemitones);
+    return {
+        ...data,
+        dataMsb: semitones,
+        dataLsb: Math.round((state.bendRangeSemitones - semitones) * 100),
+        anchored: true,
+        steps: [],
+    };
+}
+
 function chaseChannel(channel: number, messages: readonly ChannelControllerMessage[]): ChannelControllerMessage[] {
     const state = createMidiChannelControllerState();
     const dataByParameter = new Map<string, ParameterData>();
@@ -122,7 +155,8 @@ function chaseChannel(channel: number, messages: readonly ChannelControllerMessa
             recordDataEntry(dataByParameter, state, message);
         }
     }
-    const restored = [...dataByParameter.values()].flatMap((data) => [
+    const anchored = [...dataByParameter.values()].flatMap((data) => anchorSteps(data, state) ?? []);
+    const restored = anchored.flatMap((data) => [
         ...selectMessages(channel, data.kind, data.msb, data.lsb),
         ...dataMessages(channel, data),
     ]);
@@ -131,8 +165,12 @@ function chaseChannel(channel: number, messages: readonly ChannelControllerMessa
         return restored;
     }
     const selection = { kind, msb: state.selectedParameterMsb, lsb: state.selectedParameterLsb };
-    const lastRestored = [...dataByParameter.keys()].at(-1);
-    if (lastRestored === parameterKey(selection.kind, selection.msb, selection.lsb)) {
+    const lastRestored = anchored.at(-1);
+    if (
+        lastRestored &&
+        parameterKey(lastRestored.kind, lastRestored.msb, lastRestored.lsb) ===
+            parameterKey(selection.kind, selection.msb, selection.lsb)
+    ) {
         return restored;
     }
     return [...restored, ...selectMessages(channel, selection.kind, selection.msb, selection.lsb)];
@@ -154,8 +192,13 @@ function chaseChannel(channel: number, messages: readonly ChannelControllerMessa
  *
  * Data Increment and Decrement move a parameter from where it stands, so they
  * are part of that state: the run written after a parameter's latest Data
- * Entry is restored raw behind that data, which replays exactly what stored
- * playback sent. A step the machine ignores is dropped like a Data Entry.
+ * Entry is restored raw behind that data, which replays what stored playback
+ * sent and is idempotent because the Data Entry resets the value first. Steps
+ * with no Data Entry before them are not restored raw, because a chase must
+ * restore absolute state and a relative step would add again on every chase
+ * (every loop wrap): the bend range is restored as the Data Entry of the value
+ * the machine holds, and any other parameter, having no value written, drops
+ * them. A step the machine ignores is dropped like a Data Entry.
  */
 export function projectChasedRegisteredParameters(
     messages: readonly ChannelControllerMessage[]

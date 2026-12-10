@@ -289,6 +289,7 @@ describe('chaseHostedChannelState — across a clip boundary the real producer p
                 pitchBendByClipId: {},
                 projectClipControllers: projectClipControllerEvents,
                 projectChannelBend,
+                projectChasedRegisteredParameters: null,
             },
             projectBeatToSeconds: beatToSeconds,
             sampleRate: SAMPLE_RATE,

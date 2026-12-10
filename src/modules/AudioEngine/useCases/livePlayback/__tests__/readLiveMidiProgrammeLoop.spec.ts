@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
+import { projectChasedRegisteredParameters } from '#/modules/MIDI/useCases';
 
 import {
     type AudioGraphApplyResult,
@@ -154,6 +155,7 @@ beforeEach(() => {
     offlineMidiEventProjectorState.createProjector = () => projectMidiEvents;
     offlineMidiEventProjectorState.selectProbability = () => true;
     offlineMidiEventProjectorState.projectClipControllers = projectClipControllers;
+    offlineMidiEventProjectorState.projectChasedRegisteredParameters = projectChasedRegisteredParameters;
 });
 
 afterEach(() => {
@@ -161,6 +163,7 @@ afterEach(() => {
     offlineMidiEventProjectorState.createProjector = null;
     offlineMidiEventProjectorState.selectProbability = null;
     offlineMidiEventProjectorState.projectClipControllers = null;
+    offlineMidiEventProjectorState.projectChasedRegisteredParameters = null;
 });
 
 describe('readLiveMidiProgramme over a looping pass', () => {
@@ -575,5 +578,109 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
 
         expect(programme.targets[0]?.entryChase).toEqual([]);
         expect(programme.targets[0]?.events.every(isMidiNoteEvent)).toBe(true);
+    });
+
+    const registered = (controller: number, value: number) => ({
+        channel: 0,
+        controller,
+        value,
+    });
+
+    /** RPN 0 selected on beat 1, then a Data Increment on beat 2: a step with no Data Entry before it. */
+    function writeUnanchoredBendRangeStep(): void {
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {},
+            ccByClipId: {
+                'lead-clip': [
+                    { id: 'rpn-msb', controller: 101, value: 0, beat: 1, channel: 0 },
+                    { id: 'rpn-lsb', controller: 100, value: 0, beat: 1.1, channel: 0 },
+                    { id: 'step', controller: 96, value: 0, beat: 2, channel: 0 },
+                ],
+            },
+            pitchBendByClipId: {},
+        });
+    }
+
+    it('restores a registered parameter’s select and data in the entry chase through the injected projector', () => {
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {},
+            ccByClipId: {
+                'lead-clip': [
+                    { id: 'msb', controller: 101, value: 0, beat: 1, channel: 0 },
+                    { id: 'lsb', controller: 100, value: 0, beat: 1, channel: 0 },
+                    { id: 'data', controller: 6, value: 12, beat: 2, channel: 0 },
+                ],
+            },
+            pitchBendByClipId: {},
+        });
+
+        const target = read({
+            deviceType: 'external-plugin',
+            span: { startSeconds: 3, endSeconds: LOOP.endSeconds },
+            entrySeconds: 3,
+        }).targets[0];
+
+        expect(target?.entryChase.map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+        ]);
+        expect(target?.chaseAt?.(3 + DELAY_SECONDS).map(({ message }) => message)).toEqual(
+            target?.entryChase.map(({ message }) => message)
+        );
+    });
+
+    it('keeps a target whose window starts after its last stored message, chasing from it', () => {
+        writePedalAcrossTheLoopStart();
+
+        const target = read({
+            deviceType: 'external-plugin',
+            span: { startSeconds: 6.5, endSeconds: LOOP.endSeconds },
+        }).targets[0];
+
+        expect(target?.events).toEqual([]);
+        expect(target?.entryChase).toEqual([]);
+        expect(target?.chaseAt?.(4.5 + DELAY_SECONDS)).toEqual([pedal(4.5, 127)]);
+        expect(target?.chaseAt?.(6.5 + DELAY_SECONDS)).toEqual([]);
+    });
+
+    /**
+     * A loop through two wraps, entered from before its start: every message a
+     * pass delivers (the entry chase, the stored messages, the wrap's restore)
+     * is fed to the registered-parameter state in time order, and the state
+     * must be the same after the first pass and the second. A relative step
+     * replayed by the wrap's chase would move the bend range once per pass.
+     */
+    it('leaves the bend range the same after each pass of a loop through two wraps', () => {
+        writeUnanchoredBendRangeStep();
+        const target = read({
+            deviceType: 'external-plugin',
+            span: { startSeconds: 0, endSeconds: LOOP.endSeconds },
+            loopRegion: REGION,
+            entrySeconds: 0,
+        }).targets[0];
+        const delivered = (scopes: readonly string[]) =>
+            (target?.events ?? []).flatMap((event, index) =>
+                scopes.includes(target?.passScopes[index] ?? 'unscoped') &&
+                !isMidiNoteEvent(event) &&
+                event.message.kind === 'control-change'
+                    ? [{ channel: event.channel, controller: event.message.controller, value: event.message.value }]
+                    : []
+            );
+        const entry = (target?.entryChase ?? []).flatMap((event) =>
+            event.message.kind === 'control-change'
+                ? [{ channel: event.channel, controller: event.message.controller, value: event.message.value }]
+                : []
+        );
+        const first = [...entry, ...delivered(['entry-pass', 'every-pass'])];
+        const second = [...first, ...delivered(['every-pass', 'later-passes'])];
+        const third = [...second, ...delivered(['every-pass', 'later-passes'])];
+
+        const stateAfterFirst = projectChasedRegisteredParameters(first);
+        expect(stateAfterFirst).toEqual([registered(101, 0), registered(100, 0), registered(6, 3), registered(38, 0)]);
+        expect(projectChasedRegisteredParameters(second)).toEqual(stateAfterFirst);
+        expect(projectChasedRegisteredParameters(third)).toEqual(stateAfterFirst);
     });
 });

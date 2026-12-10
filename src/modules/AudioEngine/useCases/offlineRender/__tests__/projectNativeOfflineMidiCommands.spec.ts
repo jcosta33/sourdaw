@@ -139,6 +139,7 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
                     pitchBendByClipId: { 'clip-a': [{ id: 'bend', value: -8192, beat: 2, channel: 0 }] },
                     projectClipControllers: projectClipControllerEvents,
                     projectChannelBend,
+                    projectChasedRegisteredParameters: null,
                 },
             },
         });
@@ -217,6 +218,7 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
                     pitchBendByClipId: {},
                     projectClipControllers: projectClipControllerEvents,
                     projectChannelBend,
+                    projectChasedRegisteredParameters: null,
                 },
             },
         });
