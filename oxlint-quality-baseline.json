@@ -9135,7 +9135,7 @@
             "count": 1
         },
         "eslint/max-depth": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-lines-per-function": {
             "count": 2
@@ -13405,7 +13405,7 @@
     },
     "src/modules/Fermenter/presentations/views/FermenterPanel.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 2

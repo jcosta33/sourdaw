@@ -75,12 +75,82 @@ export function authorIdentityWorktreeArgs(): string[][] {
     ];
 }
 
+/**
+ * Reads the shared extension raw from the repository's own config, empty when unset. Git honours
+ * `extensions.*` only there, so a value an include or `-c` supplies does not count as enabled.
+ */
+export function authorIdentityExtensionReadArgs(): string[] {
+    return ['config', '--local', '--default=', '--get', 'extensions.worktreeConfig'];
+}
+
+// Git's words when another process holds a config file's `.lock` (#7606). Concurrent lane opens,
+// author-model records and stack records all take the shared `.git/config` lock, each for
+// milliseconds, so a write that meets one waits and tries again instead of failing.
+const CONFIG_LOCK_CONTENDED = 'could not lock config file';
+const CONFIG_LOCK_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600, 3200];
+
+function waitMilliseconds(milliseconds: number): void {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+function isConfigLockContended(error: unknown): boolean {
+    return error instanceof Error && error.message.includes(CONFIG_LOCK_CONTENDED);
+}
+
+/**
+ * The environment a shared config write runs git in. Git words the lock error in the caller's
+ * locale, so the C locale keeps the words the retry recognises.
+ */
+export function sharedConfigWriteEnv(): NodeJS.ProcessEnv {
+    return { ...process.env, LC_ALL: 'C' };
+}
+
+/**
+ * Runs one write to the shared git config, retrying while another writer holds its lock: about
+ * six seconds in all, then the last attempt's error stands. Any other failure throws at once.
+ */
+export function runSharedConfigWrite(write: () => void, wait: (milliseconds: number) => void = waitMilliseconds): void {
+    for (const delay of CONFIG_LOCK_RETRY_DELAYS_MS) {
+        try {
+            write();
+            return;
+        } catch (error) {
+            if (!isConfigLockContended(error)) {
+                throw error;
+            }
+            wait(delay);
+        }
+    }
+    write();
+}
+
+/**
+ * Enables the shared extension unless the repository's own config already holds `true`. It is read
+ * first because every write takes the lock all lanes share, and any other value is rewritten.
+ */
+export function enableSharedWorktreeConfig(
+    readExtension: () => string | undefined,
+    writeExtension: () => void,
+    wait?: (milliseconds: number) => void
+): void {
+    if (readExtension() === 'true') {
+        return;
+    }
+    runSharedConfigWrite(writeExtension, wait);
+}
+
 /** Applies the whole stamp to one lane through the caller's runner. */
 export function runAuthorIdentityStamp(
     lanePath: string,
-    run: (command: string, args: string[], options: { cwd: string }) => void
+    run: (command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }) => void,
+    capture: (command: string, args: string[], options: { cwd: string }) => string,
+    wait?: (milliseconds: number) => void
 ): void {
-    run('git', authorIdentityExtensionArgs(), { cwd: lanePath });
+    enableSharedWorktreeConfig(
+        () => capture('git', authorIdentityExtensionReadArgs(), { cwd: lanePath }),
+        () => run('git', authorIdentityExtensionArgs(), { cwd: lanePath, env: sharedConfigWriteEnv() }),
+        wait
+    );
     for (const args of authorIdentityWorktreeArgs()) {
         run('git', args, { cwd: lanePath });
     }
@@ -471,14 +541,23 @@ export function shellPort(
             if (reservedBranch) {
                 run('git', ['worktree', 'add', path, branch], { cwd: primaryRoot });
             } else {
-                run('git', ['worktree', 'add', '-b', branch, path, 'origin/main'], { cwd: primaryRoot });
+                // Tracking origin/main would write the branch's remote and merge into the shared
+                // config under the lock other lanes contend for (#7606); lane tooling pushes explicit refs.
+                run('git', ['worktree', 'add', '--no-track', '-b', branch, path, 'origin/main'], {
+                    cwd: primaryRoot,
+                });
             }
         },
         stampAuthorIdentity: (path) => {
-            runAuthorIdentityStamp(path, run);
+            runAuthorIdentityStamp(path, run, capture);
         },
         saveAuthorModel: (branch, model) => {
-            run('git', ['config', `branch.${branch}.sourdaw-author-model`, model], { cwd: primaryRoot });
+            runSharedConfigWrite(() =>
+                run('git', ['config', `branch.${branch}.sourdaw-author-model`, model], {
+                    cwd: primaryRoot,
+                    env: sharedConfigWriteEnv(),
+                })
+            );
         },
         reserveStackBranch: (branch, head) => {
             run('git', ['branch', branch, head], { cwd: primaryRoot });
@@ -486,9 +565,12 @@ export function shellPort(
         stackParent: (path, childBranch) => inspectStackParent(path, childBranch, primaryRoot, capture),
         saveStack: (descriptor) => {
             writeLaneStack(primaryRoot, descriptor);
-            run('git', ['config', `branch.${descriptor.childBranch}.sourdaw-stack-fork`, descriptor.forkHead], {
-                cwd: primaryRoot,
-            });
+            runSharedConfigWrite(() =>
+                run('git', ['config', `branch.${descriptor.childBranch}.sourdaw-stack-fork`, descriptor.forkHead], {
+                    cwd: primaryRoot,
+                    env: sharedConfigWriteEnv(),
+                })
+            );
         },
         nodeModulesLinkTarget: (path) => resolveNodeModulesLinkTarget(path),
         lock: (path) => {

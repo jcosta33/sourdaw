@@ -1,3 +1,4 @@
+import { inject } from '#/infra/di/inject';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { audioEngine, resolveStoredControllerHosting, sendNativeLiveMidiControl } from '#/modules/AudioEngine/useCases';
 
@@ -37,17 +38,22 @@ type PanicLiveNotesInput = {
  * user-facing panic and by an incoming All Sound Off / All Notes Off from the
  * controller itself, which had no effect at all before.
  */
-export function panicLiveNotes({ notifyOutputs = true }: PanicLiveNotesInput = {}): void {
-    releaseAllActiveNotes({
-        getCurrentTime: () => audioEngine.context.currentTime,
-        getTrackStrip: (trackId) => audioEngine.getTrackStrip(trackId),
-        releaseNativeNote: releaseNativeLiveNote,
-    });
-    silenceGrandBouleBodies();
-    if (notifyOutputs) {
-        sendPanicToMidiOutputs();
-    }
-}
+export const panicLiveNotes = inject({ audioEngine })(
+    ({ audioEngine }) =>
+        function panicLiveNotes({ notifyOutputs = true }: PanicLiveNotesInput = {}): void {
+            releaseAllActiveNotes({
+                getCurrentTime: () => audioEngine.context.currentTime,
+                getTrackStrip: (trackId) => audioEngine.getTrackStrip(trackId),
+                releaseNativeNote: releaseNativeLiveNote,
+            });
+            silenceGrandBouleBodies(audioEngine);
+            if (notifyOutputs) {
+                sendPanicToMidiOutputs();
+            }
+        }
+);
+
+type PanicEngine = Pick<typeof audioEngine, 'getTrackStrip'>;
 
 /**
  * Silence every Grand Boule the app holds a body for, on both carriers, and
@@ -63,13 +69,13 @@ export function panicLiveNotes({ notifyOutputs = true }: PanicLiveNotesInput = {
  * Every track rather than the selected one: a panic is addressed at the
  * instrument, not at whatever the user happens to have selected.
  */
-function silenceGrandBouleBodies(): void {
+function silenceGrandBouleBodies(engine: PanicEngine): void {
     for (const track of trackStore.value?.tracks ?? []) {
         for (const device of track.devices) {
             if (resolveStoredControllerHosting(device.type)?.moves !== 'pedal-positions') {
                 continue;
             }
-            silenceWebAudioGrandBoule(track.id, device.id);
+            silenceWebAudioGrandBoule(engine, track.id, device.id);
             silenceNativeGrandBoule(track.id, device.id);
         }
     }
@@ -90,8 +96,8 @@ function silenceGrandBouleBodies(): void {
  * strip order, so a strip hosting two pianos would silence the first one twice
  * and the second never.
  */
-function silenceWebAudioGrandBoule(trackId: string, deviceId: string): void {
-    const strip = audioEngine.getTrackStrip(trackId);
+function silenceWebAudioGrandBoule(engine: PanicEngine, trackId: string, deviceId: string): void {
+    const strip = engine.getTrackStrip(trackId);
     const controls = resolveDeviceNode(strip, { deviceId })?.grandBouleControls;
     if (!controls?.ready) {
         return;
