@@ -12182,11 +12182,6 @@
             "count": 9
         }
     },
-    "src/modules/CommandInterface/useCases/keyboardShortcutActions/clipShortcuts/duplicateSelectedClipsForward.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/CommandInterface/useCases/keyboardShortcutActions/clipShortcuts/enqueueClipDuplicate.ts": {
         "eslint/complexity": {
             "count": 1
