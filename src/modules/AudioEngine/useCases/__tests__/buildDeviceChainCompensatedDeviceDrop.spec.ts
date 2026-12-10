@@ -233,7 +233,12 @@ describe('buildDeviceChain: a device the render compensated by fails to build (#
 
     it('keeps degrading when the compensated figure rounds to no frames', async () => {
         latencyAnswer = 'no-engine';
-        const { outcome, onWarning } = await build({ device: gluten(0), figures: new Map([['gluten-0', 0]]) });
+        // A nonzero figure under half a frame: the render delays the other strips by no frame for it.
+        const underHalfFrameMs = (0.4 / SAMPLE_RATE) * 1000;
+        const { outcome, onWarning } = await build({
+            device: gluten(0),
+            figures: new Map([['gluten-0', underHalfFrameMs]]),
+        });
 
         await expect(outcome).resolves.toEqual({ entries: [], error: undefined });
         expect(onWarning).toHaveBeenCalledWith(MISSING_FROM_EXPORT);
