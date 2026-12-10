@@ -317,30 +317,33 @@ describe('startLoopStationCapture', () => {
         expect(stereo.track.stop).toHaveBeenCalledTimes(1);
     });
 
-    it('drains the actual late Finish receipt and reads only its requested contiguous prefix', async () => {
-        getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
-        const startFrame = 120;
-        const slot = startSlot('late-finish', 'microphone', startFrame);
-        await vi.advanceTimersByTimeAsync(0);
-        workers[0]!.emit({ type: 'ready' });
-        expect(nodes[0]!.port.postMessage).toHaveBeenLastCalledWith({ type: 'start', startFrame });
-        nodes[0]!.port.publish(startFrame, 12);
-        slot.stop(124);
-        expect(nodes[0]!.port.postMessage).toHaveBeenLastCalledWith({ type: 'stop', endFrame: 124 });
-        const backing = makeBacking(12);
-        new Float32Array(backing, WAV_HEADER_BYTES).set([1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]);
-        complete(0, startFrame, 12, 2, backing);
+    it.each([120, undefined])(
+        'drains a late timed Finish and keeps its exact prefix (start=%s)',
+        async (startFrame) => {
+            getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+            const slot = startSlot('late-finish', 'microphone', startFrame);
+            await vi.advanceTimersByTimeAsync(0);
+            workers[0]!.emit({ type: 'ready' });
+            const startRequest = startFrame === undefined ? { type: 'start' } : { type: 'start', startFrame };
+            expect(nodes[0]!.port.postMessage).toHaveBeenLastCalledWith(startRequest);
+            nodes[0]!.port.publish(120, 12);
+            slot.stop(124);
+            expect(nodes[0]!.port.postMessage).toHaveBeenLastCalledWith({ type: 'stop', endFrame: 124 });
+            const backing = makeBacking(12);
+            new Float32Array(backing, WAV_HEADER_BYTES).set([1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]);
+            complete(0, 120, 12, 2, backing);
 
-        const result = await slot.terminal;
-        if (result.kind !== 'completed') {
-            throw new Error(`Expected complete prefix, received ${result.kind}`);
+            const result = await slot.terminal;
+            if (result.kind !== 'completed') {
+                throw new Error(`Expected complete prefix, received ${result.kind}`);
+            }
+            expect(workers[0]!.postMessage).toHaveBeenLastCalledWith({ type: 'stop', expectedFinalSampleCount: 12 });
+            expect(result.buffer.length).toBe(4);
+            expect(Array.from(result.buffer.getChannelData(0))).toEqual([1, 2, 3, 4]);
+            expect(Array.from(result.buffer.getChannelData(1))).toEqual([-1, -2, -3, -4]);
+            expect(readWindow.mock.calls.map(([, from, to]) => [from, to])).toEqual([[44, 76]]);
         }
-        expect(workers[0]!.postMessage).toHaveBeenLastCalledWith({ type: 'stop', expectedFinalSampleCount: 12 });
-        expect(result.buffer.length).toBe(4);
-        expect(Array.from(result.buffer.getChannelData(0))).toEqual([1, 2, 3, 4]);
-        expect(Array.from(result.buffer.getChannelData(1))).toEqual([-1, -2, -3, -4]);
-        expect(readWindow.mock.calls.map(([, from, to]) => [from, to])).toEqual([[44, 76]]);
-    });
+    );
 
     it.each([
         [121, 10],
@@ -357,6 +360,47 @@ describe('startLoopStationCapture', () => {
         await expect(slot.terminal).resolves.toMatchObject({ kind: 'failed' });
         expect(workers[0]!.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'stop' }));
         expect(getFileHandle).not.toHaveBeenCalled();
+    });
+
+    it('rejects a short free capture when the requested overdub tail never reached Finish', async () => {
+        getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+        const slot = startSlot('short-free-finish');
+        await vi.advanceTimersByTimeAsync(0);
+        workers[0]!.emit({ type: 'ready' });
+        nodes[0]!.port.publish(120, 6);
+        slot.stop(124);
+        complete(0, 120, 6, 2);
+
+        await expect(slot.terminal).resolves.toMatchObject({ kind: 'failed' });
+        expect(workers[0]!.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'stop' }));
+        expect(getFileHandle).not.toHaveBeenCalled();
+    });
+
+    it('waits for live output readiness before admitting recording PCM', async () => {
+        getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+        const live = Promise.withResolvers<void>();
+        const prepareLivePreview = vi.fn(() => live.promise);
+        const capture = startLoopStationCapture(
+            { slotId: 'live', trackId: 'same-track', inputId: 'mic', prepareLivePreview },
+            audioEngine
+        );
+        const first = expect(capture.firstFrame).rejects.toThrow('Loop recording cancelled');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(prepareLivePreview).toHaveBeenCalledExactlyOnceWith({
+            sab: expect.any(SharedArrayBuffer),
+            channelCount: 2,
+            inputLatencySeconds: 0.004,
+        });
+        expect(workers).toHaveLength(0);
+        expect(nodes[0]!.port.postMessage).not.toHaveBeenCalledWith({ type: 'start' });
+        live.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(workers).toHaveLength(1);
+        workers[0]!.emit({ type: 'ready' });
+        expect(nodes[0]!.port.postMessage).toHaveBeenLastCalledWith({ type: 'start' });
+        capture.dispose();
+        await first;
+        await expect(capture.terminal).resolves.toEqual({ kind: 'cancelled' });
     });
 
     it('rejects missed admission without recording a later start', async () => {

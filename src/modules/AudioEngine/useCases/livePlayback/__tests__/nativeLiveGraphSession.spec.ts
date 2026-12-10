@@ -809,7 +809,7 @@ beforeEach(async () => {
 afterEach(() => {
     restoreClapAuxReturnFromProject(null);
     resetClapAuxReturnWitnesses();
-    nativeClapAuxReturnStatusStore.set({ route: null, active: false, reason: null });
+    nativeClapAuxReturnStatusStore.set({});
     disarmNativeLiveAutomationWriter();
     trackStore.set(null);
     disarmNativeLiveMidiWriter();
@@ -875,7 +875,11 @@ describe('startNativeLiveGraphSession', () => {
             mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
             vi.mocked(getEngineTransportPosition)
                 .mockResolvedValueOnce({ ...parked, batchesApplied: 5 })
-                .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReadiness: readiness });
+                .mockResolvedValueOnce({
+                    ...parked,
+                    batchesApplied: 6,
+                    clapAuxReturnReadiness: readiness === undefined ? undefined : { return: readiness },
+                });
 
             const result = await startHeldSession({
                 positionSeconds: 0,
@@ -897,15 +901,17 @@ describe('startNativeLiveGraphSession', () => {
                 },
             ]);
             const disconnect = next?.commands.find((command) => command.kind === 'disconnect-clap-aux-return');
-            expect(disconnect).toEqual(reason ? { kind: 'disconnect-clap-aux-return' } : undefined);
-            expect(nativeClapAuxReturnStatusStore.value?.reason).toBe(reason);
+            expect(disconnect).toEqual(
+                reason ? { kind: 'disconnect-clap-aux-return', busId: 'return', engineIncarnation } : undefined
+            );
+            expect(nativeClapAuxReturnStatusStore.value?.return?.reason).toBe(reason);
             expect(appliedBatches().at(-1)?.commands).toContainEqual({
                 kind: 'set-transport',
                 playing: true,
                 positionSeconds: 0,
                 locate: false,
             });
-            expect(nativeClapAuxReturnStatusStore.value?.active).toBe(readiness === 'ready');
+            expect(nativeClapAuxReturnStatusStore.value?.return?.active).toBe(readiness === 'ready');
         }
     );
 
@@ -922,7 +928,7 @@ describe('startNativeLiveGraphSession', () => {
         expect(appliedBatches().flatMap((batch) => batch.commands.map((command) => command.kind))).not.toContain(
             'connect-clap-aux-return'
         );
-        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({
             route,
             active: false,
             reason: 'Select the auxiliary output on the currently loaded CLAP instrument.',
@@ -947,7 +953,7 @@ describe('startNativeLiveGraphSession', () => {
         expect(appliedBatches().flatMap((batch) => batch.commands.map((command) => command.kind))).not.toContain(
             'connect-clap-aux-return'
         );
-        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({
             route,
             active: false,
             reason: 'The native graph did not settle while stopped.',
@@ -974,7 +980,7 @@ describe('startNativeLiveGraphSession', () => {
         expect(appliedBatches().at(-1)?.commands).toContainEqual(
             expect.objectContaining({ kind: 'set-transport', playing: true })
         );
-        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({
             route,
             active: false,
             reason: 'The auxiliary return would create a routing cycle.',
@@ -986,14 +992,14 @@ describe('startNativeLiveGraphSession', () => {
         mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
         vi.mocked(getEngineTransportPosition)
             .mockResolvedValueOnce({ ...parked, batchesApplied: 5 })
-            .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReadiness: 'ready' });
+            .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReadiness: { return: 'ready' } });
         const result = await startHeldSession({
             positionSeconds: 0,
             transportMaps: FLAT_MAPS,
             sampleRate: SAMPLE_RATE,
         });
         expect(result.outcome).toBe('started');
-        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({ route, active: true });
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({ route, active: true });
 
         mocks.applyGraphCommands.mockResolvedValueOnce(APPLIED);
         await expect(stopNativeLiveGraphSession({ positionSeconds: 0 })).resolves.toEqual({
@@ -1001,18 +1007,96 @@ describe('startNativeLiveGraphSession', () => {
             reason: 'The native transport stop was not witnessed',
         });
         const batchesBeforeClear = appliedBatches().length;
-        await clearParkedNativeClapAuxReturn();
+        await clearParkedNativeClapAuxReturn(route);
         expect(appliedBatches()).toHaveLength(batchesBeforeClear);
-        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({ route, active: true });
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({ route, active: true });
 
         mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
         vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({ ...parked, batchesApplied: 8 });
         await expect(stopNativeLiveGraphSession({ positionSeconds: 0 })).resolves.toEqual({ outcome: 'stopped' });
-        await clearParkedNativeClapAuxReturn();
+        await clearParkedNativeClapAuxReturn(route);
 
-        expect(appliedBatches().at(-1)?.commands).toEqual([{ kind: 'disconnect-clap-aux-return' }]);
-        expect(nativeClapAuxReturnStatusStore.value).toEqual({ route: null, active: false, reason: null });
+        expect(appliedBatches().at(-1)?.commands).toEqual([
+            { kind: 'disconnect-clap-aux-return', busId: 'return', engineIncarnation },
+        ]);
+        expect(nativeClapAuxReturnStatusStore.value).toEqual({});
     });
+
+    it.each(['its own fence', 'the sibling fence'])(
+        'detaches a return made stale during %s before rolling its valid sibling',
+        async (pendingFence) => {
+            const { device, route, parked, engineIncarnation } = prepareClapAuxReturn(true);
+            const second = { ...route, portId: 81, busId: 'return-b' };
+            trackStore.set({
+                tracks: [
+                    createTrack({ id: 'audio-1', devices: [device] }),
+                    createTrack({ id: 'return', kind: 'bus' }),
+                    createTrack({ id: second.busId, kind: 'bus' }),
+                ],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            restoreClapAuxReturnFromProject([route, second]);
+            rememberClapAuxReturnWitness(second, { instanceId: 'i1', layoutWitness: '57', name: 'Return B' });
+
+            const pendingPosition = Promise.withResolvers<EngineTransportPosition>();
+            const fenceRead = Promise.withResolvers<void>();
+            const poll = vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({ ...parked, batchesApplied: 5 });
+            mocks.applyGraphCommands
+                .mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 })
+                .mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 7 })
+                .mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+            const firstReady = { ...parked, batchesApplied: 6, clapAuxReturnReadiness: { return: 'ready' as const } };
+            if (pendingFence === 'the sibling fence') {
+                poll.mockResolvedValueOnce(firstReady).mockResolvedValueOnce({ ...parked, batchesApplied: 6 });
+            }
+            poll.mockImplementationOnce(() => {
+                fenceRead.resolve();
+                return pendingPosition.promise;
+            });
+            if (pendingFence === 'its own fence') {
+                poll.mockResolvedValueOnce({ ...parked, batchesApplied: 7 }).mockResolvedValueOnce({
+                    ...parked,
+                    batchesApplied: 8,
+                    clapAuxReturnReadiness: { 'return-b': 'ready' },
+                });
+            }
+
+            const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+            await fenceRead.promise;
+            const firstWasAdmitted = nativeClapAuxReturnStatusStore.value?.return?.active ?? false;
+            expect(firstWasAdmitted).toBe(pendingFence === 'the sibling fence');
+
+            restoreClapAuxReturnFromProject(second);
+            let resumed: EngineTransportPosition = firstReady;
+            if (pendingFence === 'the sibling fence') {
+                resumed = {
+                    ...parked,
+                    batchesApplied: 7,
+                    clapAuxReturnReadiness: { return: 'ready', 'return-b': 'ready' },
+                };
+            }
+            pendingPosition.resolve(resumed);
+
+            await expect(start).resolves.toMatchObject({ outcome: 'started' });
+            const commands = appliedBatches().flatMap((batch) => batch.commands);
+            expect(commands.filter((command) => command.kind === 'disconnect-clap-aux-return')).toEqual([
+                { kind: 'disconnect-clap-aux-return', busId: 'return', engineIncarnation },
+            ]);
+            const disconnect = commands.findIndex((command) => command.kind === 'disconnect-clap-aux-return');
+            const secondConnect = commands.findIndex(
+                (command) => command.kind === 'connect-clap-aux-return' && command.busId === 'return-b'
+            );
+            const roll = commands.findIndex((command) => command.kind === 'set-transport' && command.playing);
+            expect(disconnect).toBeGreaterThan(-1);
+            expect(secondConnect).toBeGreaterThan(-1);
+            expect(disconnect < secondConnect).toBe(pendingFence === 'its own fence');
+            expect(roll).toBeGreaterThan(Math.max(disconnect, secondConnect));
+            expect(nativeClapAuxReturnStatusStore.value).toEqual({
+                'return-b': expect.objectContaining({ route: second, active: true }),
+            });
+        }
+    );
 
     it('declines in a browser build without sending the engine anything', async () => {
         mocks.availability = {

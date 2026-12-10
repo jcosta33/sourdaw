@@ -10,7 +10,7 @@ import {
     type AgentProjectTrack,
 } from '../models/AgentProjectModelContract';
 import {
-    CURRENT_PROJECT_VERSION,
+    CANONICAL_PROJECT_ID_VERSION,
     isCanonicalProjectId,
     type ProjectAutomationLane,
     type ProjectClip,
@@ -34,7 +34,7 @@ type CanonicalProjectData = ProjectData & {
 
 function isCanonicalProjectData(data: ProjectData): data is CanonicalProjectData {
     return (
-        data.version === CURRENT_PROJECT_VERSION &&
+        data.version >= CANONICAL_PROJECT_ID_VERSION &&
         isHydratableProjectData(data) &&
         isCanonicalProjectId(data.meta.projectId)
     );

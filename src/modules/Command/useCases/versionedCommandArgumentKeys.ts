@@ -7544,6 +7544,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            feedback: 0,
             slotId: 1,
         },
         required: ['slotId'],

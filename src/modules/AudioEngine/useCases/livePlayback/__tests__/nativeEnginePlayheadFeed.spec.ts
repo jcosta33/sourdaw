@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
-import { restoreClapAuxReturnFromProject } from '#/modules/Routing/useCases';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+import {
+    rememberClapAuxReturnWitness,
+    resetClapAuxReturnWitnesses,
+    restoreClapAuxReturnFromProject,
+} from '#/modules/Routing/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
@@ -75,13 +81,35 @@ const returnRoute = {
 } as const;
 
 function admitReturnForPoll(layoutWitness = '57') {
-    restoreClapAuxReturnFromProject(returnRoute);
+    trackStore.set({
+        tracks: [
+            {
+                ...createTrack({ id: 'keys', name: 'Keys', kind: 'midi', withoutDefaultDevice: true }),
+                devices: [
+                    {
+                        id: 'instrument',
+                        name: 'Harness',
+                        type: 'external-plugin',
+                        bypassed: false,
+                        parameterValues: {},
+                        externalPluginId: 'clap-harness',
+                        externalInstanceId: 'loaded',
+                    },
+                ],
+            },
+        ],
+        selectedTrackId: null,
+        ghostClips: [],
+    });
+    const sibling = { ...returnRoute, busId: 'return-b', portId: 81 };
+    restoreClapAuxReturnFromProject([returnRoute, sibling]);
+    const witness = { instanceId: 'loaded', layoutWitness, name: 'Return' };
+    const admission = { engineIncarnation: RETURN_INCARNATION, batchesApplied: 8 };
+    rememberClapAuxReturnWitness(returnRoute, witness);
+    rememberClapAuxReturnWitness(sibling, witness);
     nativeClapAuxReturnStatusStore.set({
-        route: returnRoute,
-        active: true,
-        reason: null,
-        layoutWitness,
-        admission: { engineIncarnation: RETURN_INCARNATION, batchesApplied: 8 },
+        return: { route: returnRoute, active: true, reason: null, witness, admission },
+        'return-b': { route: sibling, active: true, reason: null, witness, admission },
     });
 }
 
@@ -121,7 +149,9 @@ describe('the native engine playhead feed', () => {
     afterEach(() => {
         disarmNativeLiveAutomationWriter();
         restoreClapAuxReturnFromProject(null);
-        nativeClapAuxReturnStatusStore.set({ route: null, active: false, reason: null });
+        nativeClapAuxReturnStatusStore.set({});
+        resetClapAuxReturnWitnesses();
+        trackStore.set(null);
         setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         sessionCarries({ audible: false, carried: [], chains: {} });
     });
@@ -152,55 +182,66 @@ describe('the native engine playhead feed', () => {
             ...rollingAt(3.25),
             batchesApplied: 8,
             engineIncarnation: RETURN_INCARNATION,
-            clapAuxReturnReadiness: 'activation-invalidated',
+            clapAuxReturnReadiness: { return: 'activation-invalidated', 'return-b': 'ready' },
         });
         startNativeEnginePlayheadFeed();
 
         pollNativeEnginePlayheadOnce();
         await vi.waitFor(() => expect(nativeEnginePlayheadFeed.reading?.positionSeconds).toBe(3.25));
 
-        expect(nativeClapAuxReturnStatusStore.value).toMatchObject({
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({
             route: returnRoute,
             active: false,
             reason: expect.stringContaining('Select an available output while stopped'),
         });
+        expect(nativeClapAuxReturnStatusStore.value?.['return-b']?.active).toBe(true);
         expect(pumpNativeLiveAutomationWriter).toHaveBeenCalled();
     });
 
-    it.each(['prior incarnation', 'prior callback', 'replacement admission', 'project replacement', 'ended feed'])(
-        'ignores invalidation from a %s while a successor stays active',
-        async (stale) => {
-            admitReturnForPoll();
-            const polled = Promise.withResolvers<EngineTransportPosition>();
-            vi.mocked(getEngineTransportPosition).mockReturnValueOnce(polled.promise);
+    it.each([
+        'prior incarnation',
+        'prior callback',
+        'replacement admission',
+        'project replacement',
+        'new output witness',
+        'ended feed',
+    ])('ignores invalidation from a %s while a successor stays active', async (stale) => {
+        admitReturnForPoll();
+        const polled = Promise.withResolvers<EngineTransportPosition>();
+        vi.mocked(getEngineTransportPosition).mockReturnValueOnce(polled.promise);
+        startNativeEnginePlayheadFeed();
+
+        pollNativeEnginePlayheadOnce();
+        if (stale === 'replacement admission') {
+            admitReturnForPoll('58');
+        } else if (stale === 'project replacement') {
+            restoreClapAuxReturnFromProject({ ...returnRoute, busId: 'another-return' });
+        } else if (stale === 'new output witness') {
+            rememberClapAuxReturnWitness(returnRoute, {
+                instanceId: 'loaded',
+                layoutWitness: '57',
+                name: 'Fresh Return',
+            });
+        } else if (stale === 'ended feed') {
+            stopNativeEnginePlayheadFeed();
             startNativeEnginePlayheadFeed();
-
-            pollNativeEnginePlayheadOnce();
-            if (stale === 'replacement admission') {
-                admitReturnForPoll('58');
-            } else if (stale === 'project replacement') {
-                restoreClapAuxReturnFromProject({ ...returnRoute, busId: 'another-return' });
-            } else if (stale === 'ended feed') {
-                stopNativeEnginePlayheadFeed();
-                startNativeEnginePlayheadFeed();
-            }
-            polled.resolve({
-                ...rollingAt(3.25),
-                batchesApplied: stale === 'prior callback' ? 7 : 8,
-                engineIncarnation:
-                    stale === 'prior incarnation' ? '12345678-1234-4234-8234-123456789abc:2' : RETURN_INCARNATION,
-                clapAuxReturnReadiness: 'activation-invalidated',
-            });
-            await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
-
-            expect(nativeClapAuxReturnStatusStore.value).toMatchObject({
-                route: returnRoute,
-                active: true,
-                reason: null,
-                layoutWitness: stale === 'replacement admission' ? '58' : '57',
-            });
         }
-    );
+        polled.resolve({
+            ...rollingAt(3.25),
+            batchesApplied: stale === 'prior callback' ? 7 : 8,
+            engineIncarnation:
+                stale === 'prior incarnation' ? '12345678-1234-4234-8234-123456789abc:2' : RETURN_INCARNATION,
+            clapAuxReturnReadiness: { return: 'activation-invalidated', 'return-b': 'ready' },
+        });
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({
+            route: returnRoute,
+            active: true,
+            reason: null,
+            witness: { layoutWitness: stale === 'replacement admission' ? '58' : '57' },
+        });
+    });
 
     it('starts once however many times it is started', () => {
         startNativeEnginePlayheadFeed();

@@ -1,0 +1,278 @@
+import { inject } from '#/infra/di/inject';
+import { logger } from '#/infra/logger/appLogger';
+import { getAllTracks } from '#/modules/Arrangement/useCases';
+import {
+    cacheAudioBuffer,
+    getAudioContext,
+    getCachedAudioBuffer,
+    getCompensationDelay,
+    openCachedAudioBufferHold,
+    startLoopStationCapture,
+} from '#/modules/AudioEngine/useCases';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+import { runAllEffects } from '#/utils/runEffects';
+
+import { getNextLayerId } from '../../repositories/loopStationIdCounter/getNextLayerId';
+import { loopStationStore, type LoopLayer, type LoopSlot } from '../../stores/loopStationStore';
+
+import { loopSlotAudio, type LoopSlotPlayback } from './loopSlotAudio';
+import { prepareLoopStationOverdub } from './prepareLoopStationOverdub';
+import { readOverdubFadeFrames } from './readOverdubFadeFrames';
+import { updateLoopSlot } from './updateLoopSlot';
+
+type Capture = ReturnType<typeof startLoopStationCapture>;
+type FirstFrame = Awaited<Capture['firstFrame']>;
+type AudibleLoop = NonNullable<LoopSlotPlayback['playing']>;
+type Preview = ReturnType<AudibleLoop['openOverdubPreview']>;
+type Pass = {
+    slotId: string;
+    trackId: string;
+    bufferId: string;
+    owner: LoopSlotPlayback;
+    token: NonNullable<LoopSlotPlayback['overdub']>;
+    playback: AudibleLoop;
+    preview: Preview;
+    capture: Capture;
+    root: ReturnType<typeof captureProjectRootIdentity>;
+    context: AudioContext;
+    playbackDelay: number;
+    snapshot: AudioBuffer;
+    feedback: number;
+    firstFrame: FirstFrame | null;
+    finishing: boolean;
+};
+
+export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCapture })(
+    ({ startCapture }) =>
+        function beginLoopStationOverdub(slot: LoopSlot, feedback: number): void {
+            const owner = loopSlotAudio.get(slot.id);
+            if (owner?.kind !== 'loop' || owner.bufferId !== slot.audioBufferId) {
+                return;
+            }
+            if (owner.overdub) {
+                owner.overdub.finish();
+                return;
+            }
+            const playback = owner.playing;
+            if (!playback?.isSounding()) {
+                return;
+            }
+            const track = getAllTracks().find((candidate) => candidate.id === slot.trackId);
+            if (!track || track.kind !== 'audio' || !track.armed) {
+                notifyUser('Arm the loop’s audio track to record an overdub.', 'warning');
+                return;
+            }
+
+            const root = captureProjectRootIdentity();
+            let preview: Preview | undefined;
+            try {
+                const { context, snapshot, playbackDelay } = snapshotSoundingLoop(slot, owner, playback.sampleRate);
+                preview = playback.openOverdubPreview({
+                    snapshot,
+                    playbackDelay,
+                    feedback,
+                    fadeFrames: readOverdubFadeFrames(snapshot),
+                    onFailure: reportPreviewFailure,
+                });
+                const capture = startCapture({
+                    slotId: slot.id,
+                    trackId: slot.trackId,
+                    inputId: track.inputId,
+                    prepareLivePreview: preview.prepare,
+                });
+                observeOverdub({
+                    slotId: slot.id,
+                    trackId: slot.trackId,
+                    bufferId: owner.bufferId,
+                    owner,
+                    playback,
+                    capture,
+                    root,
+                    context,
+                    playbackDelay,
+                    snapshot,
+                    feedback,
+                    preview,
+                });
+            } catch (error) {
+                preview?.dispose();
+                reportFailure(error);
+            }
+        }
+);
+
+function snapshotSoundingLoop(slot: LoopSlot, owner: LoopSlotPlayback, sampleRate: number) {
+    const base = getCachedAudioBuffer({ bufferId: owner.bufferId });
+    const context = getAudioContext();
+    if (!base || base.sampleRate !== sampleRate || context.sampleRate !== sampleRate) {
+        throw new Error('The existing loop does not match its playback clock.');
+    }
+    const playbackDelay =
+        (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
+    const snapshot = context.createBuffer(base.numberOfChannels, base.length, base.sampleRate);
+    for (let channel = 0; channel < base.numberOfChannels; channel++) {
+        snapshot.getChannelData(channel).set(base.getChannelData(channel));
+    }
+    return { context, snapshot, playbackDelay };
+}
+
+function observeOverdub(entry: Omit<Pass, 'token' | 'finishing' | 'firstFrame'>): void {
+    const { capture, owner, slotId, preview } = entry;
+    const token = {
+        dispose: () => runAllEffects([preview.dispose, capture.dispose]),
+        finish: () => finish(pass),
+    };
+    const pass: Pass = { ...entry, token, firstFrame: null, finishing: false };
+    owner.overdub = token;
+    // The gesture enters Dub immediately. Only the exact recorder frame can authorize its PCM.
+    void capture.firstFrame
+        .then(
+            (frame) => admit(pass, frame),
+            () => undefined
+        )
+        .catch((error: unknown) => fail(pass, error));
+    void capture.terminal.then((result) => publish(pass, result)).catch((error: unknown) => fail(pass, error));
+    updateLoopSlot(slotId, (current) => ({ ...current, state: 'overdubbing' }));
+}
+
+function currentSlot(pass: Pass): LoopSlot | undefined {
+    const { slotId, trackId, bufferId, owner, token, playback, root } = pass;
+    if (
+        loopSlotAudio.get(slotId) !== owner ||
+        owner.overdub !== token ||
+        owner.playing !== playback ||
+        captureProjectRootIdentity() !== root
+    ) {
+        return undefined;
+    }
+    return loopStationStore.value?.slots.find(
+        (slot) => slot.id === slotId && slot.trackId === trackId && slot.audioBufferId === bufferId
+    );
+}
+
+function admit(pass: Pass, frame: FirstFrame): void {
+    if (!currentSlot(pass)) {
+        return;
+    }
+    if (
+        frame.sampleRate !== pass.playback.sampleRate ||
+        !Number.isSafeInteger(frame.sampleZeroContextFrame) ||
+        frame.sampleZeroContextFrame < 0
+    ) {
+        fail(pass, new Error('The overdub input did not start on the loop’s playback clock.'));
+        return;
+    }
+    pass.firstFrame = frame;
+}
+
+function finish(pass: Pass): void {
+    if (!currentSlot(pass) || pass.finishing) {
+        return;
+    }
+    pass.finishing = true;
+    updateLoopSlot(pass.slotId, (slot) => ({ ...slot, state: 'playing' }));
+    try {
+        const rawFinish = pass.preview.finish();
+        if (rawFinish === undefined) {
+            pass.capture.stop();
+        } else {
+            pass.capture.stop(rawFinish);
+        }
+    } catch (error) {
+        fail(pass, error);
+    }
+}
+
+function requireCompletedPcm(pass: Pass, result: Awaited<Capture['terminal']>) {
+    if (!pass.finishing || result.kind !== 'completed') {
+        throw new Error(result.kind === 'failed' ? result.reason : 'The overdub input ended before Finish.');
+    }
+    const { firstFrame, playback, context } = pass;
+    if (
+        !firstFrame ||
+        getAudioContext() !== context ||
+        !playback.isSounding() ||
+        result.sampleRate !== playback.sampleRate ||
+        result.sampleZeroContextFrame !== firstFrame.sampleZeroContextFrame ||
+        !getAllTracks().some((track) => track.id === pass.trackId && track.kind === 'audio')
+    ) {
+        throw new Error('The overdub result did not match its admitted loop and input clock.');
+    }
+    return result;
+}
+
+function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): void {
+    const slot = currentSlot(pass);
+    if (!slot) {
+        return;
+    }
+    const result = requireCompletedPcm(pass, terminal);
+    const { playback, context, snapshot, playbackDelay } = pass;
+    const mixed = prepareLoopStationOverdub({
+        snapshot,
+        captured: result.buffer,
+        captureStartFrame: result.sampleZeroContextFrame,
+        playbackStartFrame: playback.startFrame,
+        compensationSeconds: playbackDelay + (result.inputLatencySeconds ?? 0),
+        feedback: pass.feedback,
+        createBuffer: context.createBuffer.bind(context),
+    });
+    if (!mixed) {
+        throw new Error('The overdub captured no PCM during the loop.');
+    }
+
+    const layerId = getNextLayerId();
+    const layer: LoopLayer = {
+        id: layerId,
+        layerIndex: slot.layers.length,
+        recordedAt: new Date().toISOString(),
+        muted: false,
+        volume: 1,
+        mixedOverdub: true,
+    };
+    const hold = openCachedAudioBufferHold();
+    try {
+        hold.retain(layerId);
+        cacheAudioBuffer({ buffer: mixed, bufferId: layerId });
+        playback.replaceBuffer(mixed);
+    } catch (error) {
+        hold.release();
+        throw error;
+    }
+    const previousHold = pass.owner.cacheHold;
+    pass.owner.cacheHold = hold;
+    pass.owner.bufferId = layerId;
+    pass.owner.preOverdub = snapshot;
+    delete pass.owner.overdub;
+    updateLoopSlot(slot.id, (current) => ({
+        ...current,
+        state: 'playing',
+        audioBufferId: layerId,
+        layers: [...current.layers, layer],
+    }));
+    previousHold.release();
+}
+
+function fail(pass: Pass, error: unknown): void {
+    if (!currentSlot(pass)) {
+        return;
+    }
+    delete pass.owner.overdub;
+    try {
+        pass.token.dispose();
+    } catch (cleanupError) {
+        logger.error(new Error('Loop Station overdub cleanup failed', { cause: cleanupError }));
+    }
+    updateLoopSlot(pass.slotId, (slot) => ({ ...slot, state: 'playing' }));
+    reportFailure(error);
+}
+
+function reportFailure(error: unknown): void {
+    logger.error(new Error('Loop Station overdub capture failed', { cause: error }));
+    notifyUser('The overdub could not be recorded. The existing loop is still available.', 'error');
+}
+
+function reportPreviewFailure(reason: string): void {
+    notifyUser(`${reason} The take can still be mixed when you press Finish.`, 'warning');
+}
