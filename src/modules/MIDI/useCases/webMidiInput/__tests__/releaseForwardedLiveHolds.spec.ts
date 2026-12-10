@@ -524,6 +524,70 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('[MIDI]'), recentre(), failure);
         warn.mockRestore();
     });
+
+    describe('when the engine refuses the player’s own release, which leaves the instrument holding', () => {
+        let warn: ReturnType<typeof vi.spyOn<typeof logger, 'warn'>>;
+
+        beforeEach(() => {
+            warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            warn.mockRestore();
+        });
+
+        /** Forward `release` and have the engine refuse it, once every earlier send is answered. */
+        async function refused(release: () => void): Promise<void> {
+            await settledSends();
+            send_native_live_midi_channel.mockResolvedValueOnce(false);
+            release();
+            await settledSends();
+        }
+
+        it('keeps the pedal held, so a target switch sends the lift', async () => {
+            pedal(64, 127);
+            await refused(() => pedal(64, 0));
+
+            expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64)]);
+        });
+
+        it('keeps the wheel bent, so a target switch recentres it', async () => {
+            bend(3000);
+            await refused(() => bend(PITCH_BEND_CENTER));
+
+            expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([recentre()]);
+        });
+
+        it('keeps the channel’s pedals and wheel held through a refused Reset All Controllers', async () => {
+            pedal(64, 127);
+            pedal(66, 127);
+            bend(3000);
+            pedal(64, 127, 1);
+            await refused(() => pedal(121, 0));
+
+            const sent = sentBy(() => setMidiInputTrack('track-2'));
+            expect(sent).toHaveLength(4);
+            expect(sent).toEqual(expect.arrayContaining([lift(64), lift(66), recentre(), lift(64, 1)]));
+        });
+
+        it('keeps the pedal held when a further press of it is refused', async () => {
+            pedal(64, 127);
+            await refused(() => pedal(64, 100));
+
+            expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64)]);
+        });
+
+        it('reports a forward the engine refuses, a plain controller included', async () => {
+            await refused(() => pedal(1, 40));
+
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('[MIDI]'), {
+                trackId: 'track-1',
+                deviceId: 'plugin-1',
+                channel: 0,
+                message: { kind: 'control-change', controller: 1, value: 40 },
+            });
+        });
+    });
 });
 
 /** Every answer the sends so far were given, once the input has read them. */

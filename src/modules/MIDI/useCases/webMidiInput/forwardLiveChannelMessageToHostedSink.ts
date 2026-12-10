@@ -2,10 +2,10 @@ import { logger } from '#/infra/logger/appLogger';
 import { type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
 import { forwardedLiveHoldKey } from '../../repositories/webMidi/forwardedLiveHoldKey';
-import { forwardedLiveHoldState, type ForwardedLiveHold } from '../../repositories/webMidi/forwardedLiveHoldState';
+import { forwardedLiveHoldState } from '../../repositories/webMidi/forwardedLiveHoldState';
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 
-import { recordForwardedLiveMessage } from './recordForwardedLiveMessage';
+import { recordForwardedLiveMessage, type ForwardedLiveRecord } from './recordForwardedLiveMessage';
 import { releaseStrandedForwardedHolds } from './releaseStrandedForwardedHolds';
 import { resolveHostedLiveSink } from './resolveHostedLiveSink';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
@@ -13,27 +13,49 @@ import { type NativeNoteSinkDependencies } from './resolveNativeNoteSink';
 
 import type { TrackStoreState } from '#/modules/Arrangement/stores';
 
-type LiveChannelMessage = Parameters<typeof sendNativeLiveMidiChannel>[0]['message'];
+type LiveChannelSend = typeof sendNativeLiveMidiChannel;
+type LiveChannelMessage = Parameters<LiveChannelSend>[0]['message'];
 
 export type LiveChannelForwardDependencies = NativeNoteSinkDependencies &
     Readonly<{
         getTrackStoreState: () => TrackStoreState | null;
-        sendNativeLiveMidiChannel: typeof sendNativeLiveMidiChannel;
+        sendNativeLiveMidiChannel: LiveChannelSend;
     }>;
 
 /**
- * Take back the hold a forward recorded when the engine did not accept it: the
- * instrument never received the press or the bend, so there is nothing to
- * release. A later message on the same pedal or wheel that has recorded its own
- * entry since is left alone; its own answer settles it.
+ * Put back what a forward the engine did not accept recorded: the instrument
+ * never received it, so a press or a bend it set holds nothing, and a pedal or
+ * wheel its lift, recentre or Reset All Controllers cleared is still where it
+ * was. Each entry is touched only while it is still what this message left: a
+ * later message on the same pedal or wheel has recorded its own state, and its
+ * own answer settles it.
  */
-function withdrawUnacceptedHold(hold: ForwardedLiveHold | null): void {
-    if (!hold) {
-        return;
+function undoUnacceptedRecord({ set, cleared }: ForwardedLiveRecord): void {
+    if (set && forwardedLiveHoldState.get(forwardedLiveHoldKey(set)) === set) {
+        forwardedLiveHoldState.delete(forwardedLiveHoldKey(set));
     }
-    const key = forwardedLiveHoldKey(hold);
-    if (forwardedLiveHoldState.get(key) === hold) {
-        forwardedLiveHoldState.delete(key);
+    for (const hold of cleared) {
+        const key = forwardedLiveHoldKey(hold);
+        if (!forwardedLiveHoldState.has(key)) {
+            forwardedLiveHoldState.set(key, hold);
+        }
+    }
+}
+
+async function sendUndoingUnaccepted(
+    send: LiveChannelSend,
+    forwarded: Parameters<LiveChannelSend>[0],
+    recorded: ForwardedLiveRecord
+): Promise<void> {
+    try {
+        if (await send(forwarded)) {
+            return;
+        }
+        undoUnacceptedRecord(recorded);
+        logger.warn('[MIDI] A hosted instrument was not sent a forwarded live channel message:', forwarded);
+    } catch (error) {
+        undoUnacceptedRecord(recorded);
+        logger.warn('[MIDI] Forwarding a live channel message to a hosted instrument failed:', forwarded, error);
     }
 }
 
@@ -49,10 +71,13 @@ function withdrawUnacceptedHold(hold: ForwardedLiveHold | null): void {
  * transform device sends its notes through that device and never to the sink,
  * so a message the notes do not accompany is not sent there either.
  *
- * A press or an off-centre bend is recorded as held when it is sent, in input
+ * What the message holds or lets go of is recorded when it is sent, in input
  * order, so a release that runs before the engine answers (a target switch, an
- * input reset) already sees it, and is withdrawn if the engine does not accept
- * it.
+ * input reset) already sees it. The engine can refuse a message for a while (a
+ * plugin detector busy, a lease or correlation refusal), so a forward it does
+ * not accept is reported through the `[MIDI]` log and its record is put back:
+ * a refused press holds nothing, and a refused lift, recentre or Reset All
+ * Controllers leaves the pedal or wheel held, for the next release to let go.
  */
 export function forwardLiveChannelMessageToHostedSink(
     deps: LiveChannelForwardDependencies,
@@ -81,22 +106,6 @@ export function forwardLiveChannelMessageToHostedSink(
         channel: input.channel,
         message: input.message,
     };
-    const held = recordForwardedLiveMessage(forwarded);
-    void sendWithdrawingUnaccepted(deps.sendNativeLiveMidiChannel, forwarded, held);
-}
-
-async function sendWithdrawingUnaccepted(
-    send: LiveChannelForwardDependencies['sendNativeLiveMidiChannel'],
-    forwarded: Parameters<LiveChannelForwardDependencies['sendNativeLiveMidiChannel']>[0],
-    held: ForwardedLiveHold | null
-): Promise<void> {
-    try {
-        if (await send(forwarded)) {
-            return;
-        }
-        withdrawUnacceptedHold(held);
-    } catch (error) {
-        withdrawUnacceptedHold(held);
-        logger.warn('[MIDI] Forwarding a live channel message to a hosted instrument failed:', error);
-    }
+    const recorded = recordForwardedLiveMessage(forwarded);
+    void sendUndoingUnaccepted(deps.sendNativeLiveMidiChannel, forwarded, recorded);
 }

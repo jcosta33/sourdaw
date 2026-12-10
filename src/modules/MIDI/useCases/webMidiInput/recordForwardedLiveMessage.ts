@@ -15,7 +15,15 @@ type ForwardedLiveMessage = Readonly<{
         | Readonly<{ kind: 'channel-pressure'; value: number }>;
 }>;
 
+/** The hold a message set, if any, and the entries it replaced or cleared. */
+export type ForwardedLiveRecord = Readonly<{
+    set: ForwardedLiveHold | null;
+    cleared: readonly ForwardedLiveHold[];
+}>;
+
 type HoldTarget = Pick<ForwardedLiveHold, 'trackId' | 'deviceId' | 'channel'>;
+
+const NOTHING_RECORDED: ForwardedLiveRecord = { set: null, cleared: [] };
 
 function wheelHold(target: HoldTarget): ForwardedLiveHold {
     return { ...target, release: { kind: 'pitch-bend', value: PITCH_BEND_CENTER } };
@@ -25,14 +33,23 @@ function pedalHold(target: HoldTarget, controller: number): ForwardedLiveHold {
     return { ...target, release: { kind: 'control-change', controller, value: 0 } };
 }
 
-function recordHold(hold: ForwardedLiveHold, held: boolean): ForwardedLiveHold | null {
+function recordHold(hold: ForwardedLiveHold, held: boolean): ForwardedLiveRecord {
     const key = forwardedLiveHoldKey(hold);
+    const previous = forwardedLiveHoldState.get(key);
+    const cleared = previous ? [previous] : [];
     if (held) {
         forwardedLiveHoldState.set(key, hold);
-        return hold;
+        return { set: hold, cleared };
     }
     forwardedLiveHoldState.delete(key);
-    return null;
+    return { set: null, cleared };
+}
+
+function recordResetAllControllers(target: HoldTarget): ForwardedLiveRecord {
+    const records = [wheelHold(target), ...HELD_PEDAL_CONTROLLERS.map((pedal) => pedalHold(target, pedal))].map(
+        (hold) => recordHold(hold, false)
+    );
+    return { set: null, cleared: records.flatMap(({ cleared }) => cleared) };
 }
 
 /**
@@ -44,26 +61,22 @@ function recordHold(hold: ForwardedLiveHold, held: boolean): ForwardedLiveHold |
  * pedal down and the wheel where it is, so they are still the ones to release
  * when input stops reaching the device.
  *
- * Answers the hold the message set, if it set one, so a forward the engine
- * refuses can take back exactly that entry.
+ * Answers the hold the message set and the entries it replaced or cleared, so
+ * a forward the engine does not accept can put back exactly what it changed.
  */
-export function recordForwardedLiveMessage({ message, ...target }: ForwardedLiveMessage): ForwardedLiveHold | null {
+export function recordForwardedLiveMessage({ message, ...target }: ForwardedLiveMessage): ForwardedLiveRecord {
     if (message.kind === 'pitch-bend') {
         return recordHold(wheelHold(target), message.value !== PITCH_BEND_CENTER);
     }
     if (message.kind !== 'control-change') {
-        return null;
+        return NOTHING_RECORDED;
     }
     const { controller, value } = message;
     if (controller === CC_RESET_ALL_CONTROLLERS) {
-        recordHold(wheelHold(target), false);
-        for (const pedal of HELD_PEDAL_CONTROLLERS) {
-            recordHold(pedalHold(target, pedal), false);
-        }
-        return null;
+        return recordResetAllControllers(target);
     }
     if (!HELD_PEDAL_CONTROLLERS.includes(controller)) {
-        return null;
+        return NOTHING_RECORDED;
     }
     return recordHold(pedalHold(target, controller), !isPedalControllerLift(controller, value));
 }
