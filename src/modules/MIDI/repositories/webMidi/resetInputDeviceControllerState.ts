@@ -1,6 +1,6 @@
 import { channelPitchBendState } from './channelPitchBendState';
 import { heldPedalState } from './heldPedalState';
-import { notifyLiveHostedPedalRelease } from './notifyLiveHostedPedalRelease';
+import { notifyLiveHostedHoldRelease } from './notifyLiveHostedHoldRelease';
 import { resetChannelControllerState } from './resetChannelControllerState';
 
 /**
@@ -13,10 +13,10 @@ import { resetChannelControllerState } from './resetChannelControllerState';
  * begins.
  *
  * Input no longer reaches the hosted devices it was forwarded to, so the pedals
- * it holds there are released first (`notifyLiveHostedPedalRelease`).
+ * and the wheel it holds there are released first (`notifyLiveHostedHoldRelease`).
  */
 export function resetInputDeviceControllerState(): void {
-    notifyLiveHostedPedalRelease();
+    notifyLiveHostedHoldRelease();
     resetChannelControllerState();
     heldPedalState.clear();
     channelPitchBendState.clear();

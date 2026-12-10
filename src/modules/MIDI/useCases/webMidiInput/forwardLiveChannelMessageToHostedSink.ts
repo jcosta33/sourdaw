@@ -3,11 +3,11 @@ import { findMidiTransformDevice, type sendNativeLiveMidiChannel } from '#/modul
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 import { recordForwardedLiveMessage } from '../../repositories/webMidi/recordForwardedLiveMessage';
 
-import { liftStrandedForwardedPedals } from './liftStrandedForwardedPedals';
+import { releaseStrandedForwardedHolds } from './releaseStrandedForwardedHolds';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveNativeNoteSink, type NativeNoteSinkDependencies } from './resolveNativeNoteSink';
 
-import type { TrackStoreState } from '#/modules/Arrangement/stores';
+import type { Device, Track, TrackStoreState } from '#/modules/Arrangement/stores';
 
 type LiveChannelMessage = Parameters<typeof sendNativeLiveMidiChannel>[0]['message'];
 
@@ -16,6 +16,22 @@ export type LiveChannelForwardDependencies = NativeNoteSinkDependencies &
         getTrackStoreState: () => TrackStoreState | null;
         sendNativeLiveMidiChannel: typeof sendNativeLiveMidiChannel;
     }>;
+
+/**
+ * The hosted device the track's live notes go to, or `null` where they reach
+ * none: no track, a MIDI transform device taking the notes instead, or a sink
+ * that is not hosted.
+ */
+function resolveHostedSink(instrumentTrack: Track | undefined, deps: NativeNoteSinkDependencies): Device | null {
+    if (!instrumentTrack) {
+        return null;
+    }
+    if (findMidiTransformDevice(instrumentTrack.devices)) {
+        return null;
+    }
+    const sink = resolveNativeNoteSink(instrumentTrack, deps);
+    return sink?.externalInstanceId === undefined ? null : sink;
+}
 
 /**
  * Pass a channel voice message the keyboard sent through to the hosted
@@ -38,13 +54,12 @@ export function forwardLiveChannelMessageToHostedSink(
         return;
     }
     const instrumentTrack = resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId)?.instrumentTrack;
-    const takesNotesThroughTransform = instrumentTrack && findMidiTransformDevice(instrumentTrack.devices);
-    const sink = instrumentTrack && !takesNotesThroughTransform ? resolveNativeNoteSink(instrumentTrack, deps) : null;
-    const hostedSink = sink?.externalInstanceId === undefined ? null : sink;
+    const hostedSink = resolveHostedSink(instrumentTrack, deps);
     // The track's hosted sink can move, or stop being one, while a pedal is down
-    // (a device inserted ahead, a transform device, a built-in instrument): the
-    // lift would not reach the old device, so free its pedals before anything else.
-    liftStrandedForwardedPedals(deps.sendNativeLiveMidiChannel, {
+    // or the wheel bent (a device inserted ahead, a transform device, a built-in
+    // instrument): the release would not reach the old device, so send it there
+    // before anything else.
+    releaseStrandedForwardedHolds(deps.sendNativeLiveMidiChannel, {
         trackId: instrumentTrack?.id ?? targetTrackId,
         hostedSinkId: hostedSink?.id ?? null,
     });

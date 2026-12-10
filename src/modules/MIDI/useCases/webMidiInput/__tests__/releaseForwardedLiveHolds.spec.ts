@@ -1,12 +1,15 @@
 /**
- * A pedal the player holds on a hosted instrument is theirs only while input
- * reaches that instrument (#7685). Each way input stops reaching it — a target
- * switch, an input reset, an unplug, a teardown — must send the lift the player
- * can no longer send. Reset All Controllers lifts a channel's pedals on the
- * instrument, so nothing is left to release; All Notes Off leaves them down.
+ * A pedal the player holds, or a wheel the player bends, on a hosted instrument
+ * is theirs only while input reaches that instrument (#7685). Each way input
+ * stops reaching it — a target switch, an input reset, an unplug, a teardown —
+ * must send the lift or recentre the player can no longer send. Reset All
+ * Controllers lifts a channel's pedals and centres its wheel on the instrument,
+ * so nothing is left to release; All Notes Off leaves them where they are.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import type { Device, Track } from '#/modules/Arrangement/stores';
 import type { sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
@@ -38,10 +41,10 @@ const { forwardLiveChannelMessageToHostedSink } = await import('../forwardLiveCh
 const { setWebMidiEventBus } = await import('../../../repositories/webMidi/webMidiEventBus');
 const { initWebMidi } = await import('../initWebMidi');
 const { disposeWebMidiSubscriptions } = await import('../disposeWebMidiSubscriptions');
-const { registerLivePedalRelease } = await import('../registerLivePedalRelease');
+const { registerLiveHoldRelease } = await import('../registerLiveHoldRelease');
 const { setMidiInputTrack } = await import('../setMidiInputTrack');
 const { destroyWebMidi } = await import('../destroyWebMidi');
-const { forwardedLivePedalState } = await import('../../../repositories/webMidi/forwardedLivePedalState');
+const { forwardedLiveHoldState } = await import('../../../repositories/webMidi/forwardedLiveHoldState');
 const { resetInputDeviceControllerState } =
     await import('../../../repositories/webMidi/resetInputDeviceControllerState');
 const { detachActiveInput } = await import('../../../repositories/webMidi/lifecycle/detachActiveInput');
@@ -130,6 +133,16 @@ const lift = (controller: number, channel = 0, deviceId = 'plugin-1'): LiveChann
     message: { kind: 'control-change', controller, value: 0 },
 });
 
+const bend = (value: number, channel = 0) =>
+    forwardLiveChannelMessageToHostedSink(deps, { channel, message: { kind: 'pitch-bend', value } });
+
+const recentre = (channel = 0, deviceId = 'plugin-1'): LiveChannelSend => ({
+    trackId: 'track-1',
+    deviceId,
+    channel,
+    message: { kind: 'pitch-bend', value: PITCH_BEND_CENTER },
+});
+
 /** What the trigger itself sent, apart from the presses forwarded before it. */
 function sentBy(trigger: () => void) {
     send_native_live_midi_channel.mockClear();
@@ -137,16 +150,16 @@ function sentBy(trigger: () => void) {
     return send_native_live_midi_channel.mock.calls.map(([sent]) => sent);
 }
 
-let disposeLivePedalRelease: () => void = () => {};
+let disposeLiveHoldRelease: () => void = () => {};
 
-describe('releasing the pedals the player holds on a hosted instrument (#7685)', () => {
+describe('releasing the pedals and wheels the player holds on a hosted instrument (#7685)', () => {
     beforeEach(() => {
-        forwardedLivePedalState.clear();
+        forwardedLiveHoldState.clear();
         send_native_live_midi_channel.mockClear();
         setActiveInput(null);
         setTargetTrackId('track-1');
         trackDevices = [hostedDevice('plugin-1', 'i-1')];
-        disposeLivePedalRelease = registerLivePedalRelease();
+        disposeLiveHoldRelease = registerLiveHoldRelease();
     });
 
     it('lifts the pedal on the old device when the target track switches', () => {
@@ -213,7 +226,7 @@ describe('releasing the pedals the player holds on a hosted instrument (#7685)',
     });
 
     it('releases through the listener the production initWebMidi registers, with none registered by the spec', () => {
-        disposeLivePedalRelease();
+        disposeLiveHoldRelease();
         pedal(64, 127);
         expect(sentBy(resetInputDeviceControllerState)).toEqual([]);
         pedal(64, 127);
@@ -262,5 +275,44 @@ describe('releasing the pedals the player holds on a hosted instrument (#7685)',
         pedal(66, 63, 1);
 
         expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64, 0), lift(67, 0)]);
+    });
+
+    it('recentres the bent wheel on the old device when the target track switches', () => {
+        bend(12000);
+
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([recentre()]);
+    });
+
+    it('recentres the bent wheel when the input device is reset', () => {
+        bend(3000, 2);
+
+        expect(sentBy(resetInputDeviceControllerState)).toEqual([recentre(2)]);
+    });
+
+    it('recentres the wheel bent on the old sink when the track’s hosted sink moves to another device', () => {
+        bend(12000);
+        trackDevices = [hostedDevice('plugin-0', 'i-0'), hostedDevice('plugin-1', 'i-1')];
+
+        expect(sentBy(() => bend(9000))).toEqual([
+            recentre(0, 'plugin-1'),
+            { trackId: 'track-1', deviceId: 'plugin-0', channel: 0, message: { kind: 'pitch-bend', value: 9000 } },
+        ]);
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([recentre(0, 'plugin-0')]);
+    });
+
+    it('sends nothing for a wheel the player returned to centre or Reset All Controllers centred', () => {
+        bend(12000, 0);
+        bend(PITCH_BEND_CENTER, 0);
+        bend(3000, 1);
+        pedal(121, 0, 1);
+
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([]);
+    });
+
+    it('still recentres the wheel after All Notes Off, which leaves it bent on the instrument', () => {
+        bend(3000);
+        pedal(123, 0);
+
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([recentre()]);
     });
 });

@@ -11,7 +11,7 @@ import { WebMidiEventBus } from '../../repositories/webMidi/webMidiEventBus';
 import { disposeWebMidiSubscriptions } from './disposeWebMidiSubscriptions';
 import { getMidiInputTrackOwnerId } from './getMidiInputTrackOwnerId';
 import { handleWebMidiMessage } from './handleWebMidiMessage';
-import { registerLivePedalRelease } from './registerLivePedalRelease';
+import { registerLiveHoldRelease } from './registerLiveHoldRelease';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveYeastNoteOffReceiver } from './resolveYeastNoteOffReceiver';
 import { setMidiInputTrack } from './setMidiInputTrack';
@@ -111,7 +111,7 @@ export function initWebMidi(): ReturnType<typeof initializeWebMidi> {
     subscribeToTrackSelection();
     subscribeToYeastNotesOff();
     subscribeToRecordedControllerTake();
-    registerLivePedalRelease();
+    registerLiveHoldRelease();
     return initializeWebMidi({
         onMidiMessage: (event) => {
             void handleWebMidiMessage(event);
