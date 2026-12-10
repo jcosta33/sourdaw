@@ -360,7 +360,8 @@ async function withExternalProjectPage(
     context.pages().forEach(watchPage);
     context.on('page', watchPage);
     context.on('close', () => record('context-close'));
-    context.browser()?.on('disconnected', () => record('browser-disconnected'));
+    const browser = context.browser();
+    browser?.on('disconnected', () => record('browser-disconnected'));
     let failed = false;
     try {
         const page = context.pages()[0] ?? (await context.newPage());
@@ -381,6 +382,13 @@ async function withExternalProjectPage(
         await run(page, folderPath, () => record('warm-page-close-start'));
     } catch (error) {
         failed = true;
+        if (error instanceof Error && error.message.includes('Target page, context or browser has been closed')) {
+            try {
+                if (browser?.isConnected()) await browser.waitForEvent('disconnected', { timeout: 250 });
+            } catch {
+                // An unobserved disconnect must not replace the original failure.
+            }
+        }
         evidence.receipt();
         throw error;
     } finally {
