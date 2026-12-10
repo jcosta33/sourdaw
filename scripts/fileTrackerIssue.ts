@@ -145,6 +145,7 @@ export function renderIssueSubmission(
     const sections: string[] = [];
     const labels = [...form.labels];
     let scope: string | undefined;
+    let callerScope: string | undefined;
     for (const field of form.fields) {
         const provided = input.fields[field.id];
         const raw = nonempty(provided) ?? nonempty(field.defaultValue);
@@ -158,6 +159,7 @@ export function renderIssueSubmission(
         const value = field.options !== undefined ? resolveOption(raw, field.options, field.id) : raw.trimEnd();
         if (field.id === 'scope') {
             scope = field.options !== undefined ? titleScope(raw, value) : raw.trim();
+            callerScope = raw.trim();
         }
         if (field.id === 'priority' && /^P[0-3]$/.test(value)) {
             labels.push(`priority:${value}`);
@@ -165,7 +167,7 @@ export function renderIssueSubmission(
         sections.push(`### ${field.label}\n\n${value}`);
     }
     return {
-        title: composeIssueTitle(form.titlePrefix, input.title, scope),
+        title: composeIssueTitle(form.titlePrefix, stripMatchingScopeSubject(input.title.trim(), callerScope), scope),
         labels,
         body: `${sections.join('\n\n')}\n`,
     };

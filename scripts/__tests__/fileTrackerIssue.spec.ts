@@ -273,6 +273,19 @@ describe('renderIssueSubmission title scope', () => {
         }
     });
 
+    it('strips a leading subject prefix that repeats the caller scope text or the key', () => {
+        const form = parseIssueForm(load('bug_report.yml'));
+        const rows = [
+            ['ai / airuntime', 'ai / airuntime: stream abort'],
+            [AI_FULL_LABEL, `${AI_FULL_LABEL}: stream abort`],
+            [AI_FULL_LABEL, 'ai: stream abort'],
+        ] as const;
+        const titles = rows.map(
+            ([scope, title]) => renderIssueSubmission(form, { title, fields: minimalFields(form, scope) }).title
+        );
+        expect(titles).toEqual(['fix(ai): stream abort', 'fix(ai): stream abort', 'fix(ai): stream abort']);
+    });
+
     it('keeps an alias token as the caller chose it', () => {
         const form = parseIssueForm(load('bug_report.yml'));
         expect(renderIssueSubmission(form, { title: 'clip drift', fields: minimalFields(form, 'knead') }).title).toBe(
