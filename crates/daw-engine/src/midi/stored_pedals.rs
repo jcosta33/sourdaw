@@ -87,6 +87,10 @@ pub struct StoredPedals {
     /// set in `queued_bends` (a centred one for Reset All Controllers). A
     /// discarded queue owes what they would have done, as a refusal does.
     queued_live_lift: [u16; 3],
+    /// Pedals a queued live press leaves down on the instrument. A queued
+    /// lift or Reset All Controllers clears the mark and All Notes Off does
+    /// not, because it leaves the pedal down while it ends the claim.
+    queued_live_pressed: [u16; 3],
     queued_bend: [u16; 16],
     queued_bends: u16,
     /// Pedals the instrument has down, from the last pedal event of each it
@@ -173,8 +177,10 @@ impl StoredPedals {
         self.stored_presses_behind_live[pedal][event.channel as usize] = 0;
         if engaged {
             self.queued_live_down[pedal] |= bit;
+            self.queued_live_pressed[pedal] |= bit;
         } else {
             self.queued_live_down[pedal] &= !bit;
+            self.queued_live_pressed[pedal] &= !bit;
             self.queued_live_lift[pedal] |= bit;
         }
     }
@@ -197,6 +203,9 @@ impl StoredPedals {
         };
         for lift in &mut self.queued_live_lift {
             *lift |= bit;
+        }
+        for pressed in &mut self.queued_live_pressed {
+            *pressed &= !bit;
         }
     }
 
@@ -259,11 +268,11 @@ impl StoredPedals {
     }
 
     /// End the claim on one pedal and channel, owing a lift if the instrument
-    /// has it down. A press queued ahead of the refusal is marked up, so it
-    /// does not claim the pedal again once delivered.
+    /// has it down or a press queued ahead of the refusal will put it down,
+    /// All Notes Off queued after that press included. The press is marked
+    /// up, so it does not claim the pedal again once delivered.
     fn end_live_claim_owing_lift(&mut self, pedal: usize, bit: u16) {
-        let down =
-            self.instrument_down[pedal] | (self.queued_live[pedal] & self.queued_live_down[pedal]);
+        let down = self.instrument_down[pedal] | self.queued_live_pressed[pedal];
         self.owed_live[pedal] |= down & bit;
         self.live[pedal] &= !bit;
         self.queued_live_down[pedal] &= !bit;
@@ -431,6 +440,7 @@ impl StoredPedals {
         self.queued_live = [0; 3];
         self.queued_live_down = [0; 3];
         self.queued_live_lift = [0; 3];
+        self.queued_live_pressed = [0; 3];
         self.stored_presses_behind_live = [[0; 16]; 3];
         self.queued_bends = 0;
         self.paying_live = [0; 3];
@@ -1155,6 +1165,23 @@ mod tests {
             );
             assert!(!pedals.owes_live_releases());
         }
+    }
+
+    /// The player's press and then All Notes Off are queued, and their lift
+    /// is refused. All Notes Off leaves the pedal down, so the press still
+    /// puts it down on the instrument, and the refused lift is owed.
+    #[test]
+    fn a_lift_refused_behind_a_queued_press_and_all_notes_off_is_owed() {
+        let mut pedals = StoredPedals::default();
+        let queued = [control(0, 64, 127), control(0, CC_ALL_NOTES_OFF, 0)];
+        for event in &queued {
+            pedals.queue_live(event);
+        }
+        pedals.refuse_live(&control(0, 64, 0));
+        pedals.confirm_queued_live(&queued);
+
+        assert_eq!(deliver_owed_live(&mut pedals), vec![(0, sustain_lift())]);
+        assert!(!pedals.owes_live_releases());
     }
 
     /// The player's press and a stored press of the same pedal share one
