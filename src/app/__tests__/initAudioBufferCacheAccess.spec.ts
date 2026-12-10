@@ -4,7 +4,10 @@ import { initAudioBufferCacheAccess } from '../initAudioBufferCacheAccess';
 
 type TemporaryAsset = { assetId: string; status: 'live' | 'cleanup-pending' | 'released' };
 type OwnershipCensus = { ids: readonly string[]; isCurrent: () => boolean };
-type ReplayProvider = (entries: readonly unknown[], actions: readonly unknown[]) => Promise<() => void>;
+type ReplayPreparation =
+    | { status: 'ready'; release: () => void; unloadedBufferIds: readonly string[] }
+    | { status: 'refused'; reason: string };
+type ReplayProvider = (entries: readonly unknown[], actions: readonly unknown[]) => Promise<ReplayPreparation>;
 
 const registration = vi.hoisted(() => {
     const trackStore: { value: unknown } = { value: undefined };
@@ -17,7 +20,8 @@ const registration = vi.hoisted(() => {
         configureLiveReferences: vi.fn<(reader: () => readonly string[]) => void>(),
         configureHistoryReferences: vi.fn<(reader: () => ReadonlySet<string>) => void>(),
         setReplayProvider: vi.fn<(provider: ReplayProvider | null) => void>(),
-        prepareForReplay: vi.fn<(ids: readonly string[]) => Promise<{ status: 'ready'; release: () => void }>>(),
+        prepareForReplay: vi.fn<(ids: readonly string[]) => Promise<ReplayPreparation>>(),
+        reportMissingMedia: vi.fn<(bufferIds: readonly string[]) => void>(),
         isProjectCurrent,
         collectDurableOwnedIds: vi.fn<() => Promise<OwnershipCensus>>(() =>
             Promise.resolve({ ids: ['saved-take'], isCurrent: isProjectCurrent })
@@ -50,6 +54,7 @@ vi.mock('#/modules/Command/useCases', () => ({
 vi.mock('#/modules/Project/useCases', () => ({
     collectDurableOwnedAudioBufferIds: registration.collectDurableOwnedIds,
     collectTrackStateAudioBufferIds: registration.collectTrackStateIds,
+    reportMissingMediaAfterReplay: registration.reportMissingMedia,
 }));
 
 function readRegistered<Value>(mock: { mock: { calls: Array<[Value | null]> }; mockClear: () => void }): Value {
@@ -117,7 +122,7 @@ describe('initAudioBufferCacheAccess', () => {
     it('prepares the buffers of the entries and actions a replay runs', async () => {
         const provider = readRegistered(registration.setReplayProvider);
         const entries = [{ id: 'entry-1' }];
-        const preparation = { status: 'ready' as const, release: vi.fn() };
+        const preparation = { status: 'ready' as const, release: vi.fn(), unloadedBufferIds: [] };
         const actions = [{ type: 'addClip' }];
         registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['deleted-take']));
         registration.collectActionIds.mockReturnValueOnce(['reverted-take']);
@@ -127,6 +132,34 @@ describe('initAudioBufferCacheAccess', () => {
         expect(registration.readUndoEntriesIds).toHaveBeenCalledExactlyOnceWith(entries);
         expect(registration.collectActionIds).toHaveBeenCalledExactlyOnceWith(actions);
         expect(registration.prepareForReplay).toHaveBeenCalledExactlyOnceWith(['deleted-take', 'reverted-take']);
+    });
+
+    /**
+     * A buffer storage no longer holds stays unloaded and the replay applies
+     * anyway; once it settles (the release), Project rescans so the clip it
+     * brought back is listed as missing media, after the cache's own release.
+     */
+    it('reports the buffers a replay left unloaded to Project once it settles', async () => {
+        const provider = readRegistered(registration.setReplayProvider);
+        const order: string[] = [];
+        const release = vi.fn(() => order.push('release'));
+        registration.reportMissingMedia.mockImplementationOnce(() => order.push('report'));
+        registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['lost-take']));
+        registration.prepareForReplay.mockResolvedValueOnce({
+            status: 'ready',
+            release,
+            unloadedBufferIds: ['lost-take'],
+        });
+
+        const preparation = await provider([{ id: 'entry-1' }], []);
+        if (preparation.status !== 'ready') {
+            throw new Error('Expected a ready preparation');
+        }
+        expect(registration.reportMissingMedia).not.toHaveBeenCalled();
+
+        preparation.release();
+        expect(order).toEqual(['release', 'report']);
+        expect(registration.reportMissingMedia).toHaveBeenCalledExactlyOnceWith(['lost-take']);
     });
 
     /**

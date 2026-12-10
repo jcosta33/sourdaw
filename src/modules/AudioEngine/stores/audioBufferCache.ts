@@ -1775,6 +1775,8 @@ type UnpinnedStoredPcmRestoration = {
     initiallyUncached: string[];
     /** The exact PCM objects this restoration made resident. */
     restored: Map<string, AudioBuffer>;
+    /** Storage could not be read at all, so nothing was restored and no id is known absent. */
+    readFailed: boolean;
 };
 
 /**
@@ -1851,8 +1853,8 @@ async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<Un
  * PCM it holds, and that source is left as it is: a pending write keeps
  * running and a failed one waits for the durability retry, so nothing is
  * written here. A prepared-lease, invalid or superseded record stays out, and
- * a failed read restores nothing and reports no id absent, so a caller never
- * treats stored audio it could not read as missing.
+ * a failed read restores nothing, reports no id absent and says it failed, so
+ * a caller never treats stored audio it could not read as missing.
  */
 async function restoreUnpinnedStoredBuffers(
     ids: readonly string[],
@@ -1862,7 +1864,7 @@ async function restoreUnpinnedStoredBuffers(
     const initiallyUncached = [...candidateIds];
     const restored = new Map<string, AudioBuffer>();
     if (candidateIds.length === 0) {
-        return { absent: [], initiallyUncached, restored };
+        return { absent: [], initiallyUncached, restored, readFailed: false };
     }
     let reads: UnpinnedStoredPcmRead[];
     try {
@@ -1874,7 +1876,7 @@ async function restoreUnpinnedStoredBuffers(
             ids: candidateIds,
             error,
         });
-        return { absent: [], initiallyUncached, restored };
+        return { absent: [], initiallyUncached, restored, readFailed: true };
     }
     const absent: string[] = [];
     for (const read of reads) {
@@ -1898,7 +1900,7 @@ async function restoreUnpinnedStoredBuffers(
         recordHydratedDurabilitySource(read.id, read.metadata, read.persistenceRevision);
         restored.set(read.id, read.buffer);
     }
-    return { absent, initiallyUncached, restored };
+    return { absent, initiallyUncached, restored, readFailed: false };
 }
 
 type GarbageCollectFreezeFilesInput = {
