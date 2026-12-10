@@ -1,4 +1,4 @@
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, createEvent, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
@@ -156,6 +156,19 @@ describe('TunerPanel', () => {
         fixtureState.cents = 0;
     });
 
+    function renderPagingViewport(scrollHeight = 400) {
+        render(<TunerPanel deviceId={mockDeviceId} />);
+        const viewport = screen.getByRole('region', { name: 'Tuner display and settings' });
+        const scrollBy = vi.fn<(options: ScrollToOptions) => void>();
+        Object.defineProperties(viewport, {
+            clientHeight: { value: 100 },
+            scrollHeight: { value: scrollHeight },
+            scrollBy: { value: scrollBy },
+        });
+        viewport.focus();
+        return { viewport, scrollBy };
+    }
+
     it('should render without crashing', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
         expect(screen.getByRole('region', { name: 'Scoring tuner panel' })).toBeInTheDocument();
@@ -166,6 +179,45 @@ describe('TunerPanel', () => {
         const panel = screen.getByRole('region', { name: 'Tuner display and settings' });
         panel.focus();
         expect(panel).toHaveFocus();
+    });
+
+    it.each([
+        { key: 'PageDown', offset: 100 },
+        { key: 'PageUp', offset: -100 },
+    ])('scrolls one visible page immediately on $key', ({ key, offset }) => {
+        const { viewport, scrollBy } = renderPagingViewport();
+        const keydown = createEvent.keyDown(viewport, { key, cancelable: true });
+
+        fireEvent(viewport, keydown);
+
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: offset, behavior: 'instant' });
+        expect(keydown.defaultPrevented).toBe(true);
+    });
+
+    it.each([
+        { label: 'paging without overflow', scrollHeight: 100, key: 'PageDown', shiftKey: false },
+        { label: 'modified paging', scrollHeight: 400, key: 'PageDown', shiftKey: true },
+        { label: 'line scrolling', scrollHeight: 400, key: 'ArrowDown', shiftKey: false },
+    ])('leaves $label to the browser', ({ scrollHeight, key, shiftKey }) => {
+        const { viewport, scrollBy } = renderPagingViewport(scrollHeight);
+        const keydown = createEvent.keyDown(viewport, { key, shiftKey, cancelable: true });
+
+        fireEvent(viewport, keydown);
+
+        expect(scrollBy).not.toHaveBeenCalled();
+        expect(keydown.defaultPrevented).toBe(false);
+    });
+
+    it('leaves paging alone when the import button has focus', () => {
+        const { scrollBy } = renderPagingViewport();
+        const importButton = screen.getByRole('button', { name: 'Import Scale (.scl, .tun)' });
+        importButton.focus();
+        const keydown = createEvent.keyDown(importButton, { key: 'PageDown', cancelable: true });
+
+        fireEvent(importButton, keydown);
+
+        expect(scrollBy).not.toHaveBeenCalled();
+        expect(keydown.defaultPrevented).toBe(false);
     });
 
     it('should render display mode buttons', () => {
