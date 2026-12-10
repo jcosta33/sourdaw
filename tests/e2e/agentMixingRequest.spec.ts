@@ -392,7 +392,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                             // A marker started in the same call with the same `when` begins on the source's frame.
                             const marker = new ConstantSourceNode(context, { offset: 1 });
                             marker.connect(tap, 0, 2);
-                            marker.start(...(when === undefined ? [] : [when]));
+                            marker.start(when);
                             markers.push(marker);
                             starts.push({
                                 side,
