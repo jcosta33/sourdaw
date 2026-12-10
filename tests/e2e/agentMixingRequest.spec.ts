@@ -292,6 +292,11 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
     constructor(options) {
         super();
         this.threshold = options.processorOptions.threshold;
+        this.port.onmessage = (event) => {
+            if (event.data.flush) {
+                this.port.postMessage({ flushed: true });
+            }
+        };
         this.port.postMessage({ ready: true });
     }
     process(inputs) {
@@ -634,9 +639,23 @@ test('the audition onset tap reads a sub-sample start at its first sounding fram
     const onsets = await page.evaluate(async (onsetSource) => {
         const sampleRate = 48_000;
         const startFrame = 1000;
-        const data = Float32Array.from({ length: 64 }, (_, index) => 5.195439e-5 * index * index);
+        const coefficient = 5.195439e-5;
+        const data = Float32Array.from({ length: 64 }, (_, index) => coefficient * index * index);
         const half = data[1] / 2;
-        const renderOnset = async (epsilon: number, threshold: number) => {
+        const negativeFirst = Float32Array.from({ length: 64 }, (_, index) =>
+            index < 4 ? -coefficient * index * index : coefficient * index * index
+        );
+        const riseDipRise = Float32Array.from({ length: 300 }, (_, index) => {
+            if (index >= 1 && index <= 10) {
+                return coefficient * index * index;
+            }
+            if (index >= 200 && index <= 210) {
+                return coefficient * (index - 199) * (index - 199);
+            }
+            return 0;
+        });
+        // Every onset the tap posts, in order; a repeat after the first is a defect.
+        const renderOnsets = async (data: Float32Array, epsilon: number, threshold: number) => {
             const context = new OfflineAudioContext(1, 4096, sampleRate);
             const url = URL.createObjectURL(new Blob([onsetSource], { type: 'text/javascript' }));
             try {
@@ -654,41 +673,53 @@ test('the audition onset tap reads a sub-sample start at its first sounding fram
                 outputChannelCount: [1],
                 processorOptions: { threshold },
             });
-            const onset = new Promise<number>((resolve, reject) => {
-                const timer = setTimeout(() => reject(new Error('The onset tap never reported a frame.')), 10_000);
-                node.port.onmessage = (event: MessageEvent<{ ready?: true; onsetFrame?: number }>) => {
-                    if (event.data.onsetFrame === undefined) {
-                        return;
+            const onsetFrames: number[] = [];
+            const flushed = new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('The onset tap never answered the flush.')), 10_000);
+                node.port.onmessage = (event: MessageEvent<{ ready?: true; onsetFrame?: number; flushed?: true }>) => {
+                    if (event.data.onsetFrame !== undefined) {
+                        onsetFrames.push(event.data.onsetFrame);
                     }
-                    clearTimeout(timer);
-                    resolve(event.data.onsetFrame);
+                    if (event.data.flushed) {
+                        clearTimeout(timer);
+                        resolve();
+                    }
                 };
             });
             source.connect(node);
             node.connect(context.destination);
             source.start((startFrame - epsilon) / sampleRate);
             await context.startRendering();
-            return onset;
+            node.port.postMessage({ flush: true });
+            await flushed;
+            return onsetFrames;
         };
         return {
-            integer: await renderOnset(0, half),
-            subSampleExactZero: await renderOnset(1e-6, Number.MIN_VALUE),
-            subSampleHalf: await renderOnset(1e-6, half),
-            quarterFrameHalf: await renderOnset(0.25, half),
+            integer: await renderOnsets(data, 0, half),
+            subSampleExactZero: await renderOnsets(data, 1e-6, Number.MIN_VALUE),
+            subSampleHalf: await renderOnsets(data, 1e-6, half),
+            quarterFrameHalf: await renderOnsets(data, 0.25, half),
+            negativeFirstSample: await renderOnsets(negativeFirst, 0, Math.abs(negativeFirst[1]) / 2),
+            riseDipRise: await renderOnsets(riseDipRise, 0, riseDipRise[1] / 2),
         };
     }, ONSET_PROCESSOR_SOURCE);
-    expect(onsets.integer, 'an integer start reads its first sounding frame').toBe(1001);
+    expect(onsets.integer, 'an integer start reads its first sounding frame once').toEqual([1001]);
     expect(
         onsets.subSampleExactZero,
         'control: an exact-zero threshold reads a sub-sample sliver one frame early'
-    ).toBe(1000);
-    expect(onsets.subSampleHalf, 'a sub-sample start under the half threshold reads its first sounding frame').toBe(
-        1001
-    );
+    ).toEqual([1000]);
+    expect(
+        onsets.subSampleHalf,
+        'a sub-sample start under the half threshold reads its first sounding frame once'
+    ).toEqual([1001]);
     expect(
         onsets.quarterFrameHalf,
-        'a quarter-frame start under the half threshold reads its first sounding frame'
-    ).toBe(1001);
+        'a quarter-frame start under the half threshold reads its first sounding frame once'
+    ).toEqual([1001]);
+    expect(onsets.negativeFirstSample, 'a negative first sounding sample is read by magnitude').toEqual([1001]);
+    expect(onsets.riseDipRise, 'a signal that dips below the threshold and rises again reports one onset').toEqual([
+        1001,
+    ]);
 });
 
 test('auditions one genuine retained measured request before Confirm without project or PCM mutation', async ({
