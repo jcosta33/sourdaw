@@ -36,6 +36,11 @@ describe('resolveInputDispatchFrame', () => {
         expect(dispatchFrameFor(PERFORMANCE_NOW_MS)).toBe(96_000 + SCHEDULING_OFFSET_FRAMES);
     });
 
+    it('voices an event whose handler ran too late to place at the render position, never in the past', () => {
+        // 0.3 s credible wait: arrival plus one quantum lands 14,272 frames behind the render position.
+        expect(dispatchFrameFor(PERFORMANCE_NOW_MS - 300)).toBe(96_000);
+    });
+
     it('never gives a newer event an earlier frame than an older one that waited out a stall', () => {
         // 1.2 s past MAX_CREDIBLE_INPUT_WAIT_SECONDS: the arrival falls back to now.
         const stalledFrame = dispatchFrameFor(PERFORMANCE_NOW_MS - 1_200);
