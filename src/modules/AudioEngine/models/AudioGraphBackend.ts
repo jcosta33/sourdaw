@@ -854,7 +854,7 @@ export type AudioGraphSendMidiNoteCommand = Readonly<{
  * foot, never tracked as stored, so no stop, locate or loop wrap lifts it, and
  * no edge moves a bend, pressure or controller it set. The renderer stops
  * sending to a session it parks, which carries no live input until the next
- * Play, and sends a lift and a centred bend for what the player held there.
+ * Play.
  *
  * Only a device the backend hosts as a plugin takes it; a built-in body voices
  * keys alone and is refused, as is a channel the wire has no room for.

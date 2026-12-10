@@ -75,7 +75,6 @@ type SelectMidiInputNativeInput = {
      */
     portName?: string;
     onMidiMessage: (event: WebMidiInputMessage) => void;
-    onInputReset: () => void;
 };
 
 /**
@@ -90,11 +89,10 @@ export async function selectMidiInputNative({
     portIndex,
     portName,
     onMidiMessage,
-    onInputReset,
 }: SelectMidiInputNativeInput): Promise<void> {
     selectionGeneration += 1;
     const generation = selectionGeneration;
-    resetInputDeviceControllerState(onInputReset);
+    resetInputDeviceControllerState();
 
     const currentUnlisten = getNativeEventUnlisten();
     if (currentUnlisten) {

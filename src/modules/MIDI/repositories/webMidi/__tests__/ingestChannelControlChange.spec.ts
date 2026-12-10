@@ -28,7 +28,7 @@ function declareBendRange(semitones: number, cents: number, channel = CHANNEL): 
 
 describe('ingestChannelControlChange', () => {
     beforeEach(() => {
-        resetInputDeviceControllerState(() => {});
+        resetInputDeviceControllerState();
     });
 
     describe('14-bit high-resolution controllers (MD-7)', () => {
@@ -249,7 +249,7 @@ describe('ingestChannelControlChange', () => {
             resetChannelControllerState();
             expect(channelPitchBendState.get(CHANNEL)).toBe(4096);
 
-            resetInputDeviceControllerState(() => {});
+            resetInputDeviceControllerState();
             expect(channelPitchBendState.size).toBe(0);
         });
 
@@ -265,7 +265,7 @@ describe('ingestChannelControlChange', () => {
             ingest(64, 127);
             ingest(66, 90, 5);
 
-            resetInputDeviceControllerState(() => {});
+            resetInputDeviceControllerState();
 
             expect(heldPedalState.size).toBe(0);
             expect(channelControllerState.size).toBe(0);

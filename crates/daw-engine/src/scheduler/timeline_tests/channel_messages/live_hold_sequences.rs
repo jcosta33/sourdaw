@@ -1,8 +1,8 @@
 //! What a hosted device does with a live pedal or bend it refuses (#7685).
 //!
-//! The refusal contract is read from the fixture the renderer's fake engine
-//! reads too (`midi/fixtures/live_hold_refusal_cases.txt`), so the engine and
-//! the fake cannot disagree about it. The sequences below then try to strand a
+//! The refusal contract is read from a fixture
+//! (`midi/fixtures/live_hold_refusal_cases.txt`), one row per case, run on a
+//! real device. The sequences below then try to strand a
 //! pedal or a bent wheel the player holds: each starts from a sustain and an
 //! off-centre wheel the instrument received, runs one disruption or an
 //! adjacent pair of them, then the player's lift and recentre, and asserts
@@ -410,8 +410,8 @@ fn run_refusal_case(case: &RefusalCase) -> String {
     )
 }
 
-/// Every row of the shared fixture, run on a real device: the engine keeps the
-/// refusal contract the renderer's fake engine is held to.
+/// Every row of the fixture, run on a real device: the engine keeps the
+/// refusal contract each row states.
 #[test]
 fn a_refused_live_pedal_or_bend_does_what_the_shared_fixture_says() {
     let lines: Vec<&'static str> = REFUSAL_CASES
@@ -459,12 +459,10 @@ fn a_fixture_event_spelling_channel_0_is_refused() {
     );
 }
 
-/// When input stops reaching a device, the renderer sends it a value-0 pedal
-/// and a centred bend through the same live arm the player's messages take. A
-/// bypassed device refuses both, and is handed both the moment it is
-/// unbypassed.
+/// The player's lift and recentre, sent to a bypassed device, are refused and
+/// owed, and the device is handed both the moment it is unbypassed.
 #[test]
-fn the_renderers_release_on_a_target_switch_reaches_a_bypassed_instrument_on_unbypass() {
+fn a_lift_and_recentre_a_bypassed_instrument_refused_reach_it_on_unbypass() {
     let harness = &mut Harness::new(32);
     let received = track_with_roomy_recorder(harness);
     harness.send(live_control(64, 127));

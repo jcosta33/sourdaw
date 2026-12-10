@@ -27,8 +27,9 @@
 //! would have set (`owed_bend`). A queue a bypass or a removal discards
 //! unread is answered the same way: the lifts and the latest bend it
 //! swallowed are owed, and so is a queued bend a full buffer shed before the
-//! instrument read it. The renderer sends a value-0 pedal and a centred bend
-//! when input stops reaching a device. A controller that is neither a pedal
+//! instrument read it. Nothing lifts a live pedal or recentres a live wheel
+//! when input stops reaching a device: the claim stands until a lift, a
+//! recentre or Reset All Controllers reaches the instrument. A controller that is neither a pedal
 //! nor the wheel keeps the value it last applied, on both carriers, and one
 //! the device refused stays stale until the player moves it again.
 

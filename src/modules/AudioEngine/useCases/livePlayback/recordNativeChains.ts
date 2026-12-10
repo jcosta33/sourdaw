@@ -14,16 +14,22 @@
 
 import { type AudioGraphStripReport } from '../../models/AudioGraphBackend';
 
-import { announceNativeCarriedChainChange } from './announceNativeCarriedChainChange';
-import { foldNativeChainReports } from './foldNativeChainReports';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
 export function recordNativeChains(reports: readonly AudioGraphStripReport[]): void {
     if (reports.length === 0) {
         return;
     }
-    const next = foldNativeChainReports(nativeLiveGraphSession, reports);
-    nativeLiveGraphSession.nativeChainByStripId = next.nativeChainByStripId;
-    nativeLiveGraphSession.grandBoulePreviewTargetsByStripId = next.grandBoulePreviewTargetsByStripId;
-    announceNativeCarriedChainChange();
+    const next = new Map(nativeLiveGraphSession.nativeChainByStripId);
+    const previewTargets = new Map(nativeLiveGraphSession.grandBoulePreviewTargetsByStripId);
+    for (const report of reports) {
+        next.set(report.id, report.deviceIds);
+        if (report.grandBoulePreviewTargets?.length) {
+            previewTargets.set(report.id, report.grandBoulePreviewTargets);
+        } else {
+            previewTargets.delete(report.id);
+        }
+    }
+    nativeLiveGraphSession.nativeChainByStripId = next;
+    nativeLiveGraphSession.grandBoulePreviewTargetsByStripId = previewTargets;
 }

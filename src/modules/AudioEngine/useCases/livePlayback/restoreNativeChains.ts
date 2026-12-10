@@ -9,7 +9,6 @@
  * edit skips as strip-not-built.
  */
 
-import { announceNativeCarriedChainChange } from './announceNativeCarriedChainChange';
 import { nativeLiveGraphSession, type NativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
 export function restoreNativeChains(
@@ -17,5 +16,4 @@ export function restoreNativeChains(
 ): void {
     nativeLiveGraphSession.nativeChainByStripId = record.nativeChainByStripId;
     nativeLiveGraphSession.grandBoulePreviewTargetsByStripId = record.grandBoulePreviewTargetsByStripId;
-    announceNativeCarriedChainChange();
 }

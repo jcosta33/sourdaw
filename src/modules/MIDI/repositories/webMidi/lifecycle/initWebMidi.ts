@@ -75,16 +75,11 @@ function enumerateInputs(): MidiInputInfo[] {
     }));
 }
 
-/**
- * What the input use case hands the lifecycle: the message handler, and its
- * answer to every input reset this lifecycle makes.
- */
-type InputCallbacks = {
+type OnStateChangeInput = {
     onMidiMessage: WebMidiMessageCallback;
-    onInputReset: () => void;
 };
 
-function onStateChange({ onMidiMessage, onInputReset }: InputCallbacks): void {
+function onStateChange({ onMidiMessage }: OnStateChangeInput): void {
     const inputs = enumerateInputs();
     const state = getState();
     const currentAccess = getMidiAccess();
@@ -95,8 +90,8 @@ function onStateChange({ onMidiMessage, onInputReset }: InputCallbacks): void {
     if (preferredId !== null && preferredId !== state.selectedInputId && currentAccess) {
         const preferredInput = currentAccess.inputs.get(preferredId);
         if (preferredInput && inputs.some((entry) => entry.id === preferredId)) {
-            detachActiveInput(onInputReset);
-            attachInput({ input: preferredInput, onMidiMessage, onInputReset });
+            detachActiveInput();
+            attachInput({ input: preferredInput, onMidiMessage });
             setState(
                 { inputs, selectedInputId: preferredId, enumerationError: null, enumerationCompleted: true },
                 { persistSelection: true, identityScheme: WEB_MIDI_IDENTITY_SCHEME }
@@ -108,14 +103,14 @@ function onStateChange({ onMidiMessage, onInputReset }: InputCallbacks): void {
     const selectedStillExists = inputs.some((index) => index.id === state.selectedInputId);
 
     if (!selectedStillExists) {
-        detachActiveInput(onInputReset);
+        detachActiveInput();
     }
 
     if (!selectedStillExists && inputs.length > 0 && currentAccess) {
         const first = inputs[0]!;
         const input = currentAccess.inputs.get(first.id);
         if (input) {
-            attachInput({ input, onMidiMessage, onInputReset });
+            attachInput({ input, onMidiMessage });
             // Session-only stand-in: the user still prefers the device that
             // was unplugged, so leave the persisted preference alone.
             setState(
@@ -192,15 +187,16 @@ function settleLegacyPersistedId(
     persistInputId(fallbackPort.id, NATIVE_IDENTITY_SCHEME);
 }
 
-type PortsChangedTickInput = InputCallbacks & {
+type PortsChangedTickInput = {
     generation: number;
+    onMidiMessage: WebMidiMessageCallback;
 };
 
 /**
  * One `midi-ports-changed` tick. The event carries no payload — it is a tick,
  * so this re-enumerates rather than trusting anything pushed with it.
  */
-async function onPortsChangedTick({ generation, onMidiMessage, onInputReset }: PortsChangedTickInput): Promise<void> {
+async function onPortsChangedTick({ generation, onMidiMessage }: PortsChangedTickInput): Promise<void> {
     const ports = await listNativeMidiInputs();
     if (generation !== portsListenerGeneration) {
         // A newer init owns the port surface now.
@@ -222,7 +218,6 @@ async function onPortsChangedTick({ generation, onMidiMessage, onInputReset }: P
                     portIndex: preferredPort.portIndex,
                     portName: preferredPort.name,
                     onMidiMessage,
-                    onInputReset,
                 });
                 setState(
                     { selectedInputId: preferredPort.id },
@@ -241,13 +236,13 @@ async function onPortsChangedTick({ generation, onMidiMessage, onInputReset }: P
         return;
     }
 
-    detachActiveInput(onInputReset);
+    detachActiveInput();
 
     const standIn = ports[0];
     if (!standIn) {
         // Native mode never sets an active input, so detaching reset nothing:
         // the lost device's wheel and pedals would stand for the on-screen keyboard.
-        resetInputDeviceControllerState(onInputReset);
+        resetInputDeviceControllerState();
         setState(
             { inputs: [], selectedInputId: null, enumerationError: null, enumerationCompleted: true },
             { persistSelection: false }
@@ -260,7 +255,6 @@ async function onPortsChangedTick({ generation, onMidiMessage, onInputReset }: P
             portIndex: standIn.portIndex,
             portName: standIn.name,
             onMidiMessage,
-            onInputReset,
         });
         // Session-only stand-in: the user still prefers the device that was
         // unplugged, so leave the persisted preference alone.
@@ -286,7 +280,7 @@ async function onPortsChangedTick({ generation, onMidiMessage, onInputReset }: P
  * an earlier init left behind. A registration failure must not take MIDI init
  * down with it — the replug restore is a recovery path, not the device path.
  */
-async function registerPortsChangedListener({ onMidiMessage, onInputReset }: InputCallbacks): Promise<void> {
+async function registerPortsChangedListener(onMidiMessage: WebMidiMessageCallback): Promise<void> {
     portsChangedUnlisten?.();
     portsChangedUnlisten = null;
     portsListenerGeneration += 1;
@@ -297,7 +291,7 @@ async function registerPortsChangedListener({ onMidiMessage, onInputReset }: Inp
             if (generation !== portsListenerGeneration) {
                 return;
             }
-            void onPortsChangedTick({ generation, onMidiMessage, onInputReset });
+            void onPortsChangedTick({ generation, onMidiMessage });
         });
         if (generation !== portsListenerGeneration) {
             // A newer init registered its own listener while this one opened.
@@ -310,7 +304,11 @@ async function registerPortsChangedListener({ onMidiMessage, onInputReset }: Inp
     }
 }
 
-export async function initWebMidi({ onMidiMessage, onInputReset }: InputCallbacks): Promise<boolean> {
+type InitWebMidiInput = {
+    onMidiMessage: WebMidiMessageCallback;
+};
+
+export async function initWebMidi({ onMidiMessage }: InitWebMidiInput): Promise<boolean> {
     const capabilities = getPlatformCapabilities();
     const state = getState();
 
@@ -330,7 +328,7 @@ export async function initWebMidi({ onMidiMessage, onInputReset }: InputCallback
                 return false;
             }
             setMidiAccess(access);
-            access.onstatechange = () => onStateChange({ onMidiMessage, onInputReset });
+            access.onstatechange = () => onStateChange({ onMidiMessage });
 
             const inputs = enumerateInputs();
             setState({ inputs, enumerationError: null, enumerationCompleted: true });
@@ -349,7 +347,7 @@ export async function initWebMidi({ onMidiMessage, onInputReset }: InputCallback
                     readPersistedInputId(WEB_MIDI_IDENTITY_SCHEME) ?? state.selectedInputId ?? inputs[0]!.id;
                 const input = access.inputs.get(targetId) ?? access.inputs.get(inputs[0]!.id);
                 if (input) {
-                    attachInput({ input, onMidiMessage, onInputReset });
+                    attachInput({ input, onMidiMessage });
                     // Never persist from init. Only an explicit selection is a
                     // user choice; whatever init resolves — the saved device or
                     // a session stand-in for it — is already remembered or must
@@ -382,7 +380,7 @@ export async function initWebMidi({ onMidiMessage, onInputReset }: InputCallback
                 enumerationError: null,
                 enumerationCompleted: true,
             });
-            void registerPortsChangedListener({ onMidiMessage, onInputReset });
+            void registerPortsChangedListener(onMidiMessage);
 
             if (ports.length > 0) {
                 // Always (re-)open: covers first load AND re-init after app
@@ -405,7 +403,6 @@ export async function initWebMidi({ onMidiMessage, onInputReset }: InputCallback
                         portIndex: targetPort.portIndex,
                         portName: targetPort.name,
                         onMidiMessage,
-                        onInputReset,
                     });
                     if (!isCurrentInit(initGeneration)) {
                         return true;

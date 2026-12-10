@@ -14,7 +14,6 @@ import { selectMidiInputNative } from './selectMidiInputNative';
 type SelectMidiInputInput = {
     deviceId: string;
     onMidiMessage: (event: WebMidiInputMessage) => void;
-    onInputReset: () => void;
 };
 
 /**
@@ -27,7 +26,7 @@ type SelectMidiInputInput = {
  * id, because the list the picker was drawn from can be one replug out of date
  * and the index would then open a different instrument (issue #1837 F9).
  */
-async function openNativePort({ deviceId, onMidiMessage, onInputReset }: SelectMidiInputInput): Promise<void> {
+async function openNativePort({ deviceId, onMidiMessage }: SelectMidiInputInput): Promise<void> {
     try {
         const port = (await listNativeMidiInputs()).find((entry) => entry.id === deviceId);
         if (!port) {
@@ -36,7 +35,7 @@ async function openNativePort({ deviceId, onMidiMessage, onInputReset }: SelectM
             return;
         }
 
-        await selectMidiInputNative({ portIndex: port.portIndex, portName: port.name, onMidiMessage, onInputReset });
+        await selectMidiInputNative({ portIndex: port.portIndex, portName: port.name, onMidiMessage });
         setState({ selectedInputId: deviceId }, { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME });
     } catch (error: unknown) {
         logger.warn('[MIDI] Failed to open MIDI input:', error);
@@ -44,9 +43,9 @@ async function openNativePort({ deviceId, onMidiMessage, onInputReset }: SelectM
     }
 }
 
-export function selectMidiInput({ deviceId, onMidiMessage, onInputReset }: SelectMidiInputInput): void {
+export function selectMidiInput({ deviceId, onMidiMessage }: SelectMidiInputInput): void {
     if (getNativeMode()) {
-        void openNativePort({ deviceId, onMidiMessage, onInputReset });
+        void openNativePort({ deviceId, onMidiMessage });
         return;
     }
 
@@ -60,6 +59,6 @@ export function selectMidiInput({ deviceId, onMidiMessage, onInputReset }: Selec
         return;
     }
 
-    attachInput({ input, onMidiMessage, onInputReset });
+    attachInput({ input, onMidiMessage });
     setState({ selectedInputId: deviceId }, { persistSelection: true, identityScheme: WEB_MIDI_IDENTITY_SCHEME });
 }

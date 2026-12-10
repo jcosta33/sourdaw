@@ -27,7 +27,6 @@ import { NATIVE_IDENTITY_SCHEME, WEB_MIDI_IDENTITY_SCHEME } from '../../selected
 import { selectMidiInput } from '../selectMidiInput';
 
 const onMidiMessage = vi.fn<(event: WebMidiInputMessage) => void>();
-const onInputReset = vi.fn<() => void>();
 
 describe('selectMidiInput', () => {
     beforeEach(() => {
@@ -38,7 +37,7 @@ describe('selectMidiInput', () => {
     });
 
     it('opens the native port the id currently resolves to and commits the selection once it is open', async () => {
-        selectMidiInput({ deviceId: 'Launchkey', onMidiMessage, onInputReset });
+        selectMidiInput({ deviceId: 'Launchkey', onMidiMessage });
 
         // Not yet — the enumeration and the port are still in flight.
         expect(setStateMock).not.toHaveBeenCalled();
@@ -49,12 +48,7 @@ describe('selectMidiInput', () => {
                 { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME }
             )
         );
-        expect(selectMidiInputNativeMock).toHaveBeenCalledWith({
-            portIndex: 2,
-            portName: 'Launchkey',
-            onMidiMessage,
-            onInputReset,
-        });
+        expect(selectMidiInputNativeMock).toHaveBeenCalledWith({ portIndex: 2, portName: 'Launchkey', onMidiMessage });
     });
 
     it('re-resolves the port index at select time rather than trusting the drawn list', async () => {
@@ -65,14 +59,13 @@ describe('selectMidiInput', () => {
             { id: 'Built-in', name: 'Built-in', portIndex: 1 },
         ]);
 
-        selectMidiInput({ deviceId: 'Built-in', onMidiMessage, onInputReset });
+        selectMidiInput({ deviceId: 'Built-in', onMidiMessage });
 
         await vi.waitFor(() =>
             expect(selectMidiInputNativeMock).toHaveBeenCalledWith({
                 portIndex: 1,
                 portName: 'Built-in',
                 onMidiMessage,
-                onInputReset,
             })
         );
     });
@@ -80,7 +73,7 @@ describe('selectMidiInput', () => {
     it('commits nothing when the requested native port is no longer enumerated', async () => {
         listNativeMidiInputsMock.mockResolvedValue([{ id: 'Built-in', name: 'Built-in', portIndex: 0 }]);
 
-        selectMidiInput({ deviceId: 'Launchkey', onMidiMessage, onInputReset });
+        selectMidiInput({ deviceId: 'Launchkey', onMidiMessage });
         await vi.waitFor(() => expect(loggerWarnMock).toHaveBeenCalled());
 
         // Opening whatever port happens to be there instead is the misgrab the
@@ -96,7 +89,7 @@ describe('selectMidiInput', () => {
         // device that delivers no MIDI, with nothing reported.
         selectMidiInputNativeMock.mockRejectedValue(new Error('device not found'));
 
-        selectMidiInput({ deviceId: 'Launchkey', onMidiMessage, onInputReset });
+        selectMidiInput({ deviceId: 'Launchkey', onMidiMessage });
         await vi.waitFor(() => expect(loggerWarnMock).toHaveBeenCalled());
 
         expect(setStateMock).not.toHaveBeenCalled();
@@ -112,9 +105,9 @@ describe('selectMidiInput', () => {
         getNativeModeMock.mockReturnValue(false);
         getMidiAccessMock.mockReturnValue({ inputs: new Map([['in-1', input]]) });
 
-        selectMidiInput({ deviceId: 'in-1', onMidiMessage, onInputReset });
+        selectMidiInput({ deviceId: 'in-1', onMidiMessage });
 
-        expect(attachInputMock).toHaveBeenCalledWith({ input, onMidiMessage, onInputReset });
+        expect(attachInputMock).toHaveBeenCalledWith({ input, onMidiMessage });
         expect(setStateMock).toHaveBeenCalledWith(
             { selectedInputId: 'in-1' },
             { persistSelection: true, identityScheme: WEB_MIDI_IDENTITY_SCHEME }
@@ -125,7 +118,7 @@ describe('selectMidiInput', () => {
         getNativeModeMock.mockReturnValue(false);
         getMidiAccessMock.mockReturnValue({ inputs: new Map() });
 
-        selectMidiInput({ deviceId: 'missing', onMidiMessage, onInputReset });
+        selectMidiInput({ deviceId: 'missing', onMidiMessage });
 
         expect(attachInputMock).not.toHaveBeenCalled();
         expect(setStateMock).not.toHaveBeenCalled();

@@ -707,13 +707,12 @@ pub enum GraphCommandPayload {
     /// MIDI thru: it reaches the plugin at the head of the first block the
     /// engine renders after this batch is applied, playing or stopped, and
     /// merges with stored playback rather than taking over from it. It is the
-    /// player's hands: no stop, locate or loop wrap lifts a pedal it pressed,
-    /// for as long as input reaches the device. Reset All Controllers on a
-    /// channel, and the player's own lift, hand its pedals back (All Notes Off
-    /// ends the player's claim for the transport's edges but leaves the pedal
-    /// down on the instrument); the renderer sends one of them when input
-    /// stops reaching the device (a target switch, an input reset or unplug, a
-    /// teardown). No edge moves a bend, pressure or controller it set either.
+    /// player's hands: no stop, locate or loop wrap lifts a pedal it pressed.
+    /// Reset All Controllers on a channel, and the player's own lift, hand its
+    /// pedals back (All Notes Off ends the player's claim for the transport's
+    /// edges but leaves the pedal down on the instrument). Nothing sends either
+    /// when input stops reaching the device, so the pedal stays down until one
+    /// reaches it. No edge moves a bend, pressure or controller it set either.
     /// Refused for any device that is not an engine-hosted plugin.
     #[serde(rename_all = "camelCase")]
     SendMidiChannel {

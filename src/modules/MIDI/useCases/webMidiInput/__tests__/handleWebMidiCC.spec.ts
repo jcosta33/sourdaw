@@ -73,7 +73,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 const { handleWebMidiCC } = await import('../handleWebMidiCC');
 const { handleWebMidiNoteOff } = await import('../handleWebMidiNoteOff');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
-const { forwardedLiveHoldState } = await import('../../../repositories/webMidi/forwardedLiveHoldState');
 const { resetChannelControllerState } = await import('../../../repositories/webMidi/resetChannelControllerState');
 const { resetLiveInputDispatchFrameFloor } = await import('../../../services/liveInputDispatchFrameFloor');
 
@@ -1169,7 +1168,6 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
         resetChannelControllerState();
         mpe_enabled.value = false;
         target_track_id.value = 'track-1';
-        forwardedLiveHoldState.clear();
         send_native_live_midi_channel.mockClear();
         set_track_gain.mockClear();
         set_track_pan.mockClear();
@@ -1263,51 +1261,6 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
             mappedHandler(mapping(0, 121))(0, 121, 0);
 
             expect(sentMessages()).toEqual([[0, { kind: 'control-change', controller: 121, value: 0 }]]);
-        });
-
-        it('lifts a held pedal on the instrument once a mapping owns its controller, and only once', () => {
-            hosted_handler()(0, 64, 127);
-            send_native_live_midi_channel.mockClear();
-            const fn = mappedHandler(mapping(0, 64));
-
-            fn(0, 64, 0);
-            fn(0, 64, 0);
-
-            expect(sentMessages()).toEqual([[0, { kind: 'control-change', controller: 64, value: 0 }]]);
-            expect(send_native_live_midi_channel.mock.calls[0]?.[0]).toMatchObject({
-                trackId: 'track-1',
-                deviceId: 'plugin-1',
-            });
-        });
-
-        it('lifts only the pedal a mapping takes, and leaves the other pedal held on its channel', () => {
-            hosted_handler()(0, 64, 127);
-            hosted_handler()(0, 66, 127);
-            send_native_live_midi_channel.mockClear();
-
-            mappedHandler(mapping(0, 66))(0, 66, 0);
-
-            expect(sentMessages()).toEqual([[0, { kind: 'control-change', controller: 66, value: 0 }]]);
-        });
-
-        it('lifts a held pedal on the instrument when MIDI Learn captures its lift', () => {
-            hosted_handler()(0, 64, 127);
-            hosted_handler()(1, 64, 127);
-            send_native_live_midi_channel.mockClear();
-            const complete_midi_learn = vi.fn();
-
-            hosted_handler({
-                getMidiLearnState: () => ({
-                    mappingsSchemaVersion: 1,
-                    mappings: [],
-                    isLearning: true,
-                    learningTarget: { targetType: 'trackGain', trackId: 'track-1' },
-                }),
-                completeMidiLearn: complete_midi_learn,
-            })(0, 64, 0);
-
-            expect(complete_midi_learn).toHaveBeenCalledWith(0, 64);
-            expect(sentMessages()).toEqual([[0, { kind: 'control-change', controller: 64, value: 0 }]]);
         });
     });
 

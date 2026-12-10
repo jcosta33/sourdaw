@@ -1,10 +1,7 @@
 # What a hosted device does with a live pedal or bend it refuses (#7685).
-# Two carriers run every row, so they cannot drift apart:
-#   - the engine, through StoredPedals on a real device
-#     (crates/daw-engine/src/scheduler/timeline_tests/channel_messages/live_hold_sequences.rs)
-#   - the renderer test's fake engine
-#     (src/modules/MIDI/useCases/webMidiInput/__tests__/liveHoldSequences.spec.ts)
-# A runner runs every row, refuses an unknown token or an end-state key named
+# The engine runs every row, through StoredPedals on a real device
+# (crates/daw-engine/src/scheduler/timeline_tests/channel_messages/live_hold_sequences.rs).
+# The runner runs every row, refuses an unknown token or an end-state key named
 # twice, fails when the file holds fewer rows than it expects, and ends each
 # case with one more `block`.
 #

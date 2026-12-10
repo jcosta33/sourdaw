@@ -86,15 +86,18 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   queue: a live press the device refused, a bypass discarded unread, or a full buffer shed never
   reached the instrument and is no foot of the player's, while a pedal the instrument already took
   stays the player's through a bypass. A lift owed while a live move is still queued waits for
-  that queue to be delivered or discarded. The foot is the player's only while input reaches the
-  device: the player's lift, and Reset All Controllers (which lifts the channel's pedals on the
-  instrument) or All Notes Off (which leaves a pedal down but ends the player's claim for the
-  transport's edges) on the channel, clear the note, and the renderer sends a lift when a target
-  switch, a sink move, a native stop (the parked session takes no live input until the next
-  Play), an input reset or an unplug, or a teardown stops input reaching the device, so a mark is
-  never stranded. Apart from that claim, the engine follows each pedal the
-  instrument has down through every pedal event it receives, in order, live or stored: a press
-  holds it, and only a lift or Reset All Controllers the instrument receives (the player's,
+  that queue to be delivered or discarded. The player's lift, and Reset All Controllers (which
+  lifts the channel's pedals on the instrument) or All Notes Off (which leaves a pedal down but
+  ends the player's claim for the transport's edges) on the channel, clear the note. Nothing else
+  does: a pedal pressed or a wheel bent on a hosted instrument is not released when input stops
+  reaching that device (a target switch, a sink move, an unplug or input reset, a teardown, a
+  native Stop that parks the session, where a lift sent while parked is dropped, or MIDI Learn or
+  a mapping taking the controller). The old instrument stays sustained or bent until a lift,
+  recentre or Reset All Controllers reaches it, and the engine keeps treating that pedal as the
+  player's foot until then, so the edge lifts for stored presses on that channel stay settled.
+  The engine-owned release slice of #7685 closes this. Apart from that claim, the engine follows
+  each pedal the instrument has down through every pedal event it receives, in order, live or
+  stored: a press holds it, and only a lift or Reset All Controllers the instrument receives (the player's,
   stored playback's, an owed one or an edge's) lets it go, so All Notes Off ends the claim but not
   that. A player's lift (by the engaged reading) or Reset All Controllers that the device refuses
   at the door, bypassed, placed nowhere, or behind a buffer full of held events, still ends the

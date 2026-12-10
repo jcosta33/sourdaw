@@ -67,7 +67,6 @@ const { handleWebMidiPitchBend } = await import('../handleWebMidiPitchBend');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { ingestChannelControlChange } = await import('../../../repositories/webMidi/ingestChannelControlChange');
 const { resetChannelControllerState } = await import('../../../repositories/webMidi/resetChannelControllerState');
-const { forwardedLiveHoldState } = await import('../../../repositories/webMidi/forwardedLiveHoldState');
 
 /** Drive the four-message RPN 0 sequence a controller sends to declare its bend range. */
 function declare_bend_range(channel: number, semitones: number, cents = 0): void {
@@ -685,7 +684,6 @@ describe('handleWebMidiPitchBend passing the wheel through to a hosted instrumen
         channelToNote.clear();
         resetChannelControllerState();
         target_track_id.value = 'track-1';
-        forwardedLiveHoldState.clear();
         send_native_live_midi_channel.mockClear();
     });
 

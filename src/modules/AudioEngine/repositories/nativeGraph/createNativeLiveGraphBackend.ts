@@ -79,12 +79,6 @@ export type NativeLiveGraphBackendDeps = Readonly<{
      * nothing.
      */
     acquireNativeSampleBank?: AcquireNativeSampleBank;
-    /**
-     * Told once each batch the engine accepts has returned, whatever sent it,
-     * so a reader holding a message the engine refused can send it again once
-     * the refusal's cause has cleared.
-     */
-    onAccepted?: () => void;
 }>;
 
 /**
@@ -345,18 +339,6 @@ function createNativeRollBatch(transport: NativeRollTransport): AudioGraphComman
     return { schemaVersion: 1, commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll] };
 }
 
-/** Tell `onAccepted` once the batch has returned, if the engine accepted it. */
-async function announcingAcceptance(
-    applied: Promise<AudioGraphApplyResult>,
-    onAccepted: (() => void) | undefined
-): Promise<AudioGraphApplyResult> {
-    const result = await applied;
-    if (result.acceptance === 'accepted') {
-        onAccepted?.();
-    }
-    return result;
-}
-
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
     const { transport, acquireNativeSampleBank } = deps;
     let disposed = false;
@@ -455,14 +437,14 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
             return disposed;
         },
         apply(batch: AudioGraphCommandBatch): Promise<AudioGraphApplyResult> {
-            return announcingAcceptance(apply(batch), deps.onAccepted);
+            return apply(batch);
         },
         /** A single roll's final position and carrier handoff, after material preparation. */
         rollAtFinalAdmission(
             positionSeconds: number,
             finalize: () => NativeRollTransport
         ): Promise<AudioGraphApplyResult> {
-            return announcingAcceptance(apply(createNativeRollBatch({ positionSeconds }), finalize), deps.onAccepted);
+            return apply(createNativeRollBatch({ positionSeconds }), finalize);
         },
 
         dispose(): void {

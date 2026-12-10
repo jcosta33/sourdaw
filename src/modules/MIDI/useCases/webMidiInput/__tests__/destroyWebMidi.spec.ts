@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { destroyWebMidi as repoTeardown } from '../../../repositories/webMidi/lifecycle/destroyWebMidi';
 import { destroyWebMidi } from '../destroyWebMidi';
-import { releaseForwardedLiveHolds } from '../releaseForwardedLiveHolds';
 import { releaseNativeLiveNote } from '../releaseNativeLiveNote';
 
 vi.mock('../../../repositories/webMidi/lifecycle/destroyWebMidi', () => ({
@@ -10,7 +9,6 @@ vi.mock('../../../repositories/webMidi/lifecycle/destroyWebMidi', () => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    sendNativeLiveMidiChannel: vi.fn(async () => true),
     sendNativeLiveMidiControl: vi.fn(async () => true),
     sendNativeLiveMidiNote: vi.fn(async () => true),
     audioEngine: {
@@ -49,15 +47,5 @@ describe('destroyWebMidi', () => {
         };
 
         expect(input.releaseNativeNote).toBe(releaseNativeLiveNote);
-    });
-
-    it("answers the teardown's input reset by releasing the holds forwarded to hosted instruments", () => {
-        destroyWebMidi();
-
-        const input = vi.mocked(repoTeardown).mock.calls[0]?.[0] as {
-            onInputReset: typeof releaseForwardedLiveHolds;
-        };
-
-        expect(input.onInputReset).toBe(releaseForwardedLiveHolds);
     });
 });

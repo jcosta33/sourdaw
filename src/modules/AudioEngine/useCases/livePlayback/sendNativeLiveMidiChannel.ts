@@ -9,13 +9,11 @@
  * next block the engine renders and merges with the stored messages the
  * transport plays ({@link AudioGraphSendMidiChannelCommand}). The input sends
  * one only to a device the session carries, and a parked session carries none:
- * its stop forgot the record, so what a parked engine is handed here are the
- * lifts and recentres the input sends when that stop took its sink away.
+ * its stop forgot the record.
  *
  * Answers whether the engine accepted the message: `false` with no session
  * backend armed, or when the engine refused the batch, which changes nothing it
- * holds. The input reads the answer: it keeps a pedal or wheel held only for a
- * message the engine accepted, and reports a release it did not.
+ * holds. The input reports a message the engine did not accept.
  */
 
 import {

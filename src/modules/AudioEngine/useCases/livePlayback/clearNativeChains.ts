@@ -6,11 +6,9 @@
  * first mirror would count its indices against a graph that no longer exists.
  */
 
-import { announceNativeCarriedChainChange } from './announceNativeCarriedChainChange';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
 export function clearNativeChains(): void {
     nativeLiveGraphSession.nativeChainByStripId = new Map();
     nativeLiveGraphSession.grandBoulePreviewTargetsByStripId = new Map();
-    announceNativeCarriedChainChange();
 }

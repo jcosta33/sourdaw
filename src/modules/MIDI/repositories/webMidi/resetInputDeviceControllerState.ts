@@ -10,14 +10,8 @@ import { resetChannelControllerState } from './resetChannelControllerState';
  * the pedals and the wheel (`resetChannelControllerState` alone), because a
  * pedal or wheel held through a stop or a seek is still held when the next take
  * begins.
- *
- * `onInputReset` is the use case's answer to the reset, passed down the
- * lifecycle beside `onMidiMessage`: it releases the pedals and wheels the input
- * held on hosted devices, which are kept apart (`forwardedLiveHoldState`) and
- * which this reset does not drop.
  */
-export function resetInputDeviceControllerState(onInputReset: () => void): void {
-    onInputReset();
+export function resetInputDeviceControllerState(): void {
     resetChannelControllerState();
     heldPedalState.clear();
     channelPitchBendState.clear();

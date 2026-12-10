@@ -26,7 +26,6 @@ import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies
 import { recordChannelEvent } from './recordChannelEvent';
 import { admitsRecordedControlChange } from './recordedControlChangeAdmission';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
-import { releaseWithheldForwardedHold } from './releaseWithheldForwardedHold';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveDeviceNode } from './resolveDeviceNode';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
@@ -44,9 +43,9 @@ const PAN_RANGE = 50;
  * controller something here acts on instead stays here, by the resolved number
  * an LSB reports: Channel Volume and Pan drive the track's fader and pan, and a
  * controller a MIDI Learn mapping owns drives its mapped parameter. Sending
- * either on as well would apply the move twice. A pedal such a controller
- * holds on the instrument is lifted there instead, as it is when MIDI Learn
- * takes the controller, because the player's own lift will not go through.
+ * either on as well would apply the move twice. A pedal the instrument already
+ * holds stays down when its controller stops going through, until a lift or
+ * Reset All Controllers reaches it.
  */
 function passesThroughToHostedSink(
     learnState: MidiLearnSnapshot,
@@ -74,7 +73,6 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
             const learnState = deps.getMidiLearnState();
             if (isCapturedByMidiLearn(learnState)) {
                 deps.completeMidiLearn(channel, cc);
-                releaseWithheldForwardedHold(deps.sendNativeLiveMidiChannel, { channel, controller: cc });
                 return;
             }
 
@@ -113,11 +111,6 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 forwardLiveChannelMessageToHostedSink(deps, {
                     channel,
                     message: { kind: 'control-change', controller: cc, value },
-                });
-            } else {
-                releaseWithheldForwardedHold(deps.sendNativeLiveMidiChannel, {
-                    channel,
-                    controller: controlChange.cc,
                 });
             }
             if (controlChange.consumed && earlierBendRange !== undefined) {

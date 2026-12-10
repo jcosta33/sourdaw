@@ -11,11 +11,9 @@ import { WebMidiEventBus } from '../../repositories/webMidi/webMidiEventBus';
 import { disposeWebMidiSubscriptions } from './disposeWebMidiSubscriptions';
 import { getMidiInputTrackOwnerId } from './getMidiInputTrackOwnerId';
 import { handleWebMidiMessage } from './handleWebMidiMessage';
-import { releaseForwardedLiveHolds } from './releaseForwardedLiveHolds';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveYeastNoteOffReceiver } from './resolveYeastNoteOffReceiver';
 import { setMidiInputTrack } from './setMidiInputTrack';
-import { subscribeToHostedSinkMoves } from './subscribeToHostedSinkMoves';
 import { subscribeToRecordedControllerTake } from './subscribeToRecordedControllerTake';
 import { webMidiSubscriptionState } from './webMidiSubscriptionState';
 
@@ -112,12 +110,10 @@ export function initWebMidi(): ReturnType<typeof initializeWebMidi> {
     subscribeToTrackSelection();
     subscribeToYeastNotesOff();
     subscribeToRecordedControllerTake();
-    subscribeToHostedSinkMoves();
     return initializeWebMidi({
         onMidiMessage: (event) => {
             void handleWebMidiMessage(event);
         },
-        onInputReset: releaseForwardedLiveHolds,
     });
 }
 

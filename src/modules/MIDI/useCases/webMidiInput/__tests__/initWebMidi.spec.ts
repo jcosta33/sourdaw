@@ -142,16 +142,9 @@ vi.mock('../getMidiInputTrackOwnerId', () => ({
     getMidiInputTrackOwnerId: getMidiInputTrackOwnerIdMock,
 }));
 
-// The track store subscription that releases holds on a moved hosted sink is
-// releaseForwardedLiveHolds.spec's subject; the track selection subscription is this spec's.
-vi.mock('../subscribeToHostedSinkMoves', () => ({
-    subscribeToHostedSinkMoves: vi.fn(),
-}));
-
 import { pendingYeastRelease } from '../../../repositories/webMidi/pendingYeastRelease';
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import * as subject from '../initWebMidi';
-import { releaseForwardedLiveHolds } from '../releaseForwardedLiveHolds';
 
 describe('initWebMidi', () => {
     beforeEach(() => {
@@ -172,14 +165,6 @@ describe('initWebMidi', () => {
 
     afterEach(() => {
         disposeWebMidiSubscriptions();
-    });
-
-    it('answers every input reset the lifecycle makes by releasing the holds forwarded to hosted instruments', async () => {
-        await subject.initWebMidi();
-
-        expect(initializeWebMidiMock).toHaveBeenCalledWith(
-            expect.objectContaining({ onInputReset: releaseForwardedLiveHolds })
-        );
     });
 
     it('owns idempotent track and Yeast subscriptions around repository initialization', async () => {

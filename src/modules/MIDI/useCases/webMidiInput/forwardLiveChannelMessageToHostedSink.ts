@@ -1,16 +1,11 @@
 import { logger } from '#/infra/logger/appLogger';
 import { type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
-import { type ForwardedLiveHold } from '../../repositories/webMidi/forwardedLiveHoldState';
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 
-import { recordForwardedLiveMessage, type ForwardedLiveRecord } from './recordForwardedLiveMessage';
-import { releaseStrandedForwardedHolds } from './releaseStrandedForwardedHolds';
 import { resolveHostedLiveSink } from './resolveHostedLiveSink';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { type NativeNoteSinkDependencies } from './resolveNativeNoteSink';
-import { retryOwedForwardedLiveReleases } from './retryOwedForwardedLiveReleases';
-import { undoUnacceptedForwardedRecord } from './undoUnacceptedForwardedRecord';
 
 import type { TrackStoreState } from '#/modules/Arrangement/stores';
 
@@ -23,33 +18,15 @@ export type LiveChannelForwardDependencies = NativeNoteSinkDependencies &
         sendNativeLiveMidiChannel: LiveChannelSend;
     }>;
 
-/**
- * Whether the input still reaches the device `hold` sits on: by the stranded
- * sweep's own test, its track is the target's instrument track and the device
- * is that track's hosted sink.
- */
-function isReachedByInput(deps: LiveChannelForwardDependencies, hold: ForwardedLiveHold): boolean {
-    const targetTrackId = getTargetTrackId();
-    if (!targetTrackId) {
-        return false;
-    }
-    const instrumentTrack = resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId)?.instrumentTrack;
-    return instrumentTrack?.id === hold.trackId && resolveHostedLiveSink(instrumentTrack, deps)?.id === hold.deviceId;
-}
-
-async function sendUndoingUnaccepted(
+async function sendReportingRefusal(
     deps: LiveChannelForwardDependencies,
-    forwarded: Parameters<LiveChannelSend>[0],
-    recorded: ForwardedLiveRecord
+    forwarded: Parameters<LiveChannelSend>[0]
 ): Promise<void> {
     try {
-        if (await deps.sendNativeLiveMidiChannel(forwarded)) {
-            return;
+        if (!(await deps.sendNativeLiveMidiChannel(forwarded))) {
+            logger.warn('[MIDI] A hosted instrument was not sent a forwarded live channel message:', forwarded);
         }
-        undoUnacceptedForwardedRecord(recorded, (hold) => isReachedByInput(deps, hold));
-        logger.warn('[MIDI] A hosted instrument was not sent a forwarded live channel message:', forwarded);
     } catch (error) {
-        undoUnacceptedForwardedRecord(recorded, (hold) => isReachedByInput(deps, hold));
         logger.warn('[MIDI] Forwarding a live channel message to a hosted instrument failed:', forwarded, error);
     }
 }
@@ -64,18 +41,12 @@ async function sendUndoingUnaccepted(
  * one takes the message: a built-in body voices keys alone and has its own
  * routes for the pedals and controllers it reads. A track holding a MIDI
  * transform device sends its notes through that device and never to the sink,
- * so a message the notes do not accompany is not sent there either.
+ * so a message the notes do not accompany is not sent there either. A forward
+ * the engine refuses or fails to take is reported through the `[MIDI]` log.
  *
- * What the message holds or lets go of is recorded when it is sent, in input
- * order, so a release that runs before the engine answers (a target switch, an
- * input reset) already sees it. The engine can refuse a message for a while (a
- * plugin detector busy, a lease or correlation refusal), so a forward it does
- * not accept is reported through the `[MIDI]` log and its record is put back:
- * a refused press holds nothing, and a refused lift, recentre or Reset All
- * Controllers leaves the pedal or wheel held for the next release to let go,
- * or, when input no longer reaches that device because a release already ran
- * meanwhile, owes its release. Every owed release is sent again first, ahead
- * of this message.
+ * Nothing is remembered of what the message holds: a pedal pressed or a wheel
+ * bent here is not released when input stops reaching the instrument, which
+ * the engine-owned release slice of #7685 closes.
  */
 export function forwardLiveChannelMessageToHostedSink(
     deps: LiveChannelForwardDependencies,
@@ -85,26 +56,16 @@ export function forwardLiveChannelMessageToHostedSink(
     if (!targetTrackId) {
         return;
     }
+    // A pad child's notes sound on its parent, so the sink is the instrument track's.
     const instrumentTrack = resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId)?.instrumentTrack;
     const hostedSink = resolveHostedLiveSink(instrumentTrack, deps);
-    // A sink move releases on the track store's own change
-    // (`subscribeToHostedSinkMoves`); this covers a message that arrives first.
-    // The holds are kept under the instrument track, which for a pad child is
-    // its parent rather than the target.
-    releaseStrandedForwardedHolds(deps.sendNativeLiveMidiChannel, {
-        trackId: instrumentTrack?.id ?? targetTrackId,
-        hostedSinkId: hostedSink?.id ?? null,
-    });
-    retryOwedForwardedLiveReleases(deps.sendNativeLiveMidiChannel);
     if (!instrumentTrack || !hostedSink) {
         return;
     }
-    const forwarded = {
+    void sendReportingRefusal(deps, {
         trackId: instrumentTrack.id,
         deviceId: hostedSink.id,
         channel: input.channel,
         message: input.message,
-    };
-    const recorded = recordForwardedLiveMessage(forwarded);
-    void sendUndoingUnaccepted(deps, forwarded, recorded);
+    });
 }
