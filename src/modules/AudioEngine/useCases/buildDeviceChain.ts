@@ -32,6 +32,7 @@ import { createFaustDevice } from '../repositories/faustDeviceFactory';
 
 import { readLoadedExternalInstanceIds } from './livePlayback/readLoadedExternalInstanceIds';
 import { assertCompensatedDeviceLatency } from './offlineRender/assertCompensatedDeviceLatency';
+import { compensatedDeviceDropRefusal } from './offlineRender/compensatedDeviceDropRefusal';
 import { isOfflineInstrumentDevice } from './offlineRender/isOfflineInstrumentDevice';
 
 export type DeviceNodeEntry = {
@@ -345,6 +346,21 @@ function releaseBuiltStrategies(
     }
 }
 
+/** Tear down the chain built so far and the failed device's own strategy before an export refuses. */
+function releaseRefusedBuild(
+    entries: readonly DeviceNodeEntry[],
+    strategy: AudioDeviceStrategy | undefined,
+    deviceType: string,
+    logger: { warn: (message: string) => void }
+): void {
+    releaseBuiltStrategies(entries, logger);
+    try {
+        strategy?.destroy?.();
+    } catch (teardownError) {
+        logger.warn(`Device ${deviceType} threw during refused export teardown: ${String(teardownError)}`);
+    }
+}
+
 /**
  * Build an audio device chain, connecting devices between input and output nodes.
  *
@@ -394,6 +410,11 @@ function releaseBuiltStrategies(
  *   degrade with the warning, exactly like the never-claimed types below.
  * - A musician export refuses a failed, audible Faust device, including setup.
  *   Its policy is explicit so freeze, preview and agent renders keep their degradation.
+ * - A failed device the render compensated by refuses too, on a strip that
+ *   contributes audio. The mix plan is resolved before any chain is built, so
+ *   the other strips are already aligned to the device's latency; a file
+ *   without it prints them early by that figure. The compensated figure, not
+ *   the error's shape, decides, so every failure route refuses alike.
  * - Everything else degrades and reaches the user through the export warning
  *   channel instead of only the log: a real implementation that failed at
  *   runtime (missing WASM asset, unavailable worklet, or a Faust compile error
@@ -558,20 +579,25 @@ export const buildDeviceChain = inject({ logger })(
                             throw error;
                         }
                         if (refuseFaustFailure) {
-                            releaseBuiltStrategies(entries, logger);
-                            try {
-                                strategy?.destroy?.();
-                            } catch (teardownError) {
-                                logger.warn(
-                                    `Device ${device.type} threw during refused export teardown: ${String(teardownError)}`
-                                );
-                            }
+                            releaseRefusedBuild(entries, strategy, device.type, logger);
                             const detail = error instanceof Error ? error.message : String(error);
                             throw createFaustDeviceExportError(
                                 `Track "${trackLabel}" could not render device "${device.name}" (${device.type}): ${detail}. ` +
                                     'No audio was exported. Restore the device or bypass it to export without it.',
                                 error
                             );
+                        }
+                        const droppedRefusal = compensatedDeviceDropRefusal({
+                            device,
+                            deviceLatencyMs: context.deviceLatencyMs,
+                            sampleRate: ctx.sampleRate,
+                            contributesAudio,
+                            trackLabel,
+                            cause: error,
+                        });
+                        if (droppedRefusal) {
+                            releaseRefusedBuild(entries, strategy, device.type, logger);
+                            throw droppedRefusal;
                         }
                         // Refuse only for a device the session is actually
                         // sounding — dropping one of those hands back a file the
