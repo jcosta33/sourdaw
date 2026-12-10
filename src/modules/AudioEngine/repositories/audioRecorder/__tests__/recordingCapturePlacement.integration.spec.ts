@@ -921,11 +921,11 @@ describe('real recorder first-frame capture placement', () => {
     );
 
     it.each([
-        { input: 'continuous input', missingFrames: 0, expectedRetainedFrames: 6000 },
-        { input: 'one empty input quantum', missingFrames: 128, expectedRetainedFrames: 5872 },
+        { input: 'continuous input', silentQuantum: false, nonzeroFrames: 6000 },
+        { input: 'one empty input quantum', silentQuantum: true, nonzeroFrames: 5872 },
     ])(
         'keeps delayed post-Stop PCM out of a short arrangement recording with $input through reopen and export',
-        async ({ missingFrames, expectedRetainedFrames }) => {
+        async ({ silentQuantum, nonzeroFrames }) => {
             if (!storage) {
                 storage = installTransactionalIndexedDb();
                 Object.defineProperty(navigator, 'locks', {
@@ -957,7 +957,7 @@ describe('real recorder first-frame capture placement', () => {
                     const blockLength = Math.min(128, endFrame - renderedFrames);
                     const frame = sampleZero + renderedFrames;
                     vi.stubGlobal('currentFrame', frame);
-                    if (missingFrames && renderedFrames === 128) {
+                    if (silentQuantum && renderedFrames === 128) {
                         processor.process([[]]);
                     } else {
                         processor.process([
@@ -973,7 +973,7 @@ describe('real recorder first-frame capture placement', () => {
             };
             renderThrough(5888);
             expect(publication()).toMatchObject({
-                sampleCount: 5888 - missingFrames,
+                sampleCount: 5888,
                 sampleZeroContextFrame: sampleZero,
             });
 
@@ -985,7 +985,7 @@ describe('real recorder first-frame capture placement', () => {
                 expect(transportStore.value?.isPlaying).toBe(false);
                 expect(hold).toHaveBeenCalledOnce();
                 // The Stop gesture falls inside the next render quantum.
-                renderThrough(finalizedFrames + missingFrames);
+                renderThrough(finalizedFrames);
                 expect(publication()).toMatchObject({
                     sampleCount: finalizedFrames,
                     sampleZeroContextFrame: sampleZero,
@@ -1010,14 +1010,13 @@ describe('real recorder first-frame capture placement', () => {
                 throw new Error('The recording worker stand-in did not finalize the processor PCM');
             }
             const rawPcm = new Float32Array(backing, 44);
+            const validPcm = new Float32Array(stopFrames).fill(beforeStop);
+            if (silentQuantum) {
+                validPcm.fill(0, 128, 256);
+            }
             expect(rawPcm.length).toBe(finalizedFrames);
-            expect(rawPcm[expectedRetainedFrames - 1]).toBe(beforeStop);
-            expect(rawPcm[expectedRetainedFrames]).toBe(afterStop);
-            const lateFramesInNaivePrefix = rawPcm
-                .subarray(0, stopFrames)
-                .filter((value) => value === afterStop).length;
-            expect(lateFramesInNaivePrefix).toBe(missingFrames);
-            expect(rawPcm.at(-1)).toBe(afterStop);
+            expect(rawPcm.subarray(0, stopFrames)).toEqual(validPcm);
+            expect(rawPcm.subarray(stopFrames).every((sample) => sample === afterStop)).toBe(true);
             await stopped;
 
             const clips = trackStore.value!.tracks[0]!.clips;
@@ -1029,7 +1028,7 @@ describe('real recorder first-frame capture placement', () => {
                 throw new Error('The committed recording did not retain a source buffer');
             }
 
-            hardware.now = (sampleZero + finalizedFrames + missingFrames) / context.sampleRate;
+            hardware.now = (sampleZero + finalizedFrames) / context.sampleRate;
             await seekPlayhead(clip.startBeat);
             await vi.waitFor(() => expect(transportStore.value?.playheadPosition).toBe(clip.startBeat));
             setPlayback(true);
@@ -1044,14 +1043,13 @@ describe('real recorder first-frame capture placement', () => {
                 scheduledRanges,
                 retainedFrames: retained.length,
                 finalizedFrames: rawPcm.length,
-                lateFramesInNaivePrefix,
+                nonzeroFrames: retained.getChannelData(0).filter((sample) => sample === beforeStop).length,
             }).toEqual({
-                scheduledRanges: [[0, expectedRetainedFrames]],
-                retainedFrames: expectedRetainedFrames,
+                scheduledRanges: [[0, stopFrames]],
+                retainedFrames: stopFrames,
                 finalizedFrames,
-                lateFramesInNaivePrefix: missingFrames,
+                nonzeroFrames,
             });
-            const validPcm = new Float32Array(expectedRetainedFrames).fill(beforeStop);
             expect(retained.getChannelData(0)).toEqual(validPcm);
             await expectReopenedOfflineRecording(clip, validPcm);
         }

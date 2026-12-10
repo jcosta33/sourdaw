@@ -6,6 +6,7 @@ const engine = vi.hoisted(() => ({
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     audioEngine: engine,
+    readAudioEngine: () => engine,
 }));
 
 const { resolveInputDispatchFrame } = await import('../resolveInputDispatchFrame');

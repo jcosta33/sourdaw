@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import {
     forgetLatchedLiveMidiControls,
     noteLiveMidiControl,
@@ -18,6 +20,7 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({
 
 describe('resetAudioGraph', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         externalLatencyRegistry.clear();
         forgetLatchedLiveMidiControls();
         resetGraphMock.mockClear();

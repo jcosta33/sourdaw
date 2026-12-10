@@ -53,9 +53,14 @@ describe('getEngineTransportPosition', () => {
         { wire: 'activation-invalidated', expected: 'activation-invalidated' },
         { wire: 'unknown', expected: undefined },
     ])('parses only a recognized CLAP return observation ($wire)', async ({ wire, expected }) => {
-        vi.mocked(desktopInvoke).mockResolvedValue({ ...NATIVE_PAYLOAD, clapAuxReturnReadiness: wire });
+        vi.mocked(desktopInvoke).mockResolvedValue({
+            ...NATIVE_PAYLOAD,
+            clapAuxReturnReadiness: { a: wire, b: 'ready', ignored: 7 },
+        });
 
-        expect((await getEngineTransportPosition()).clapAuxReturnReadiness).toBe(expected);
+        expect((await getEngineTransportPosition()).clapAuxReturnReadiness).toEqual(
+            expected ? { a: expected, b: 'ready' } : { b: 'ready' }
+        );
     });
 
     it.each(['estimated', 'degraded'] as const)(

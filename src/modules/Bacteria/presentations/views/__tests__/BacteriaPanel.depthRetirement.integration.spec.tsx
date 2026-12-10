@@ -119,8 +119,8 @@ function expectLegacyValues(values: Record<string, number>): void {
 }
 
 async function openShape(): Promise<void> {
-    expect(await screen.findByRole('button', { name: 'Play' })).toHaveAttribute('aria-pressed', 'true');
-    const shape = screen.getByRole('button', { name: 'Shape' });
+    expect(await screen.findByRole('button', { name: 'Morph' })).toHaveAttribute('aria-pressed', 'true');
+    const shape = screen.getByRole('button', { name: 'Bands' });
     expect(shape).toBeVisible();
     fireEvent.click(shape);
     expect(await screen.findByRole('slider', { name: 'Drive' })).toBeVisible();

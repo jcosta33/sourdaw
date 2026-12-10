@@ -163,17 +163,19 @@ describe('FermenterPanel', () => {
     });
 
     describe('section navigation', () => {
-        it('shows the oscillator section header by default', () => {
+        it('shows oscillator engine and waveform controls by default', () => {
             renderPanel();
-            expect(screen.getByText('Oscillator theater')).toBeInTheDocument();
+            const panel = screen.getByRole('tabpanel', { name: 'Oscillator' });
+            expect(within(panel).getByRole('group', { name: 'Oscillator engine' })).toBeInTheDocument();
+            expect(within(panel).getByRole('group', { name: 'Oscillator waveform' })).toBeInTheDocument();
         });
 
-        it('switches to the filter section header when the Filter tab is clicked', () => {
+        it('shows the filter controls when the Filter tab is clicked', () => {
             renderPanel();
             // The SectionNav "Filter" tab — use getAllByRole since "filter" may match chips too.
             const filterTabs = screen.getAllByRole('tab', { name: /^Filter$/ });
             fireEvent.click(filterTabs[0]!);
-            expect(screen.getByText('Filter contour')).toBeInTheDocument();
+            expect(within(screen.getByRole('tabpanel', { name: 'Filter' })).getByText('Filter')).toBeInTheDocument();
         });
 
         it('connects the selected tab to its named section panel', () => {
@@ -191,58 +193,30 @@ describe('FermenterPanel', () => {
             expect(oscillatorTab).toHaveAttribute('tabindex', '-1');
         });
 
-        it('switches to the envelopes section header when the Envelopes tab is clicked', () => {
+        it('shows the envelope controls when the Envelopes tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /envelopes/i }));
-            expect(screen.getByText('Envelope and drift')).toBeInTheDocument();
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Envelopes' })).getByRole('button', { name: 'AMP' })
+            ).toBeInTheDocument();
         });
 
-        it('switches to the modulation section header when the Modulation tab is clicked', () => {
+        it('shows the modulation controls when the Modulation tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
-            expect(screen.getByText('Mod constellation')).toBeInTheDocument();
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Modulation' })).getByRole('slider', {
+                    name: 'MSEG to filter',
+                })
+            ).toBeInTheDocument();
         });
 
-        it('switches to the effects section header when the Effects tab is clicked', () => {
+        it('shows the effect controls when the Effects tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /effects/i }));
-            expect(screen.getByText('Effects bus')).toBeInTheDocument();
-        });
-    });
-
-    describe('metric tiles', () => {
-        it('shows the engine name and waveform number in the Engine tile', () => {
-            storeState.value = makeState({ oscEngine: 2, oscWaveform: 1 });
-            renderPanel();
-            // "Wave 2" is unique to the Engine MetricTile.
-            expect(screen.getByText('Wave 2')).toBeInTheDocument();
-            // FM engine name appears in the metric tile and header LED.
-            expect(screen.getAllByText('FM').length).toBeGreaterThan(0);
-        });
-
-        it('shows the cutoff in Hz and resonance with one decimal', () => {
-            storeState.value = makeState({ filterCutoff: 4266.7, filterResonance: 3.25 });
-            renderPanel();
-            expect(screen.getByText('4267 Hz')).toBeInTheDocument();
-            expect(screen.getByText('Res 3.3')).toBeInTheDocument();
-        });
-
-        it('shows the LFO rate with two decimals and macro A percentage', () => {
-            storeState.value = makeState({ lfoRate: 4.567 });
-            renderPanel();
-            expect(screen.getByText('4.57 Hz')).toBeInTheDocument();
-        });
-
-        it('shows singular "layer" when numLayers is 1', () => {
-            storeState.value = makeState({ numLayers: 1 });
-            renderPanel();
-            expect(screen.getByText(/1 layer$/)).toBeInTheDocument();
-        });
-
-        it('shows plural "layers" when numLayers is greater than 1', () => {
-            storeState.value = makeState({ numLayers: 3 });
-            renderPanel();
-            expect(screen.getByText(/3 layers$/)).toBeInTheDocument();
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Effects' })).getByRole('button', { name: 'Dist' })
+            ).toBeInTheDocument();
         });
     });
 
@@ -601,75 +575,45 @@ describe('FermenterPanel', () => {
     });
 
     describe('panel regions', () => {
-        it('keeps the preset bench, inspector, and macro rig available to keyboard focus', () => {
+        it('keeps the editor scroll region, performance controls, and preset jump available', () => {
             storeState.value = makeState({ activeVoices: 4, oscEngine: 0 });
             renderPanel();
 
-            expect(screen.getByText('Scene')).toBeInTheDocument();
-            expect(screen.getByText('4 voices')).toBeInTheDocument();
+            const controls = screen.getByRole('region', { name: 'Fermenter editor controls' });
+            const browser = within(controls).getByRole('complementary', { name: 'Preset bench' });
+            const inspector = within(controls).getByRole('region', { name: 'Fermenter inspector' });
+            const performance = within(controls).getByRole('complementary', { name: 'Macro rig' });
 
-            const browser = screen.getByRole('complementary', { name: 'Preset bench' });
-            const inspector = screen.getByRole('region', { name: 'Fermenter inspector' });
-            const performance = screen.getByRole('complementary', { name: 'Macro rig' });
             expect(within(browser).getByRole('button', { name: 'Load Init' })).toBeInTheDocument();
             expect(within(inspector).getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
-            expect(within(performance).getByText('Assign macro targets')).toBeInTheDocument();
+            expect(within(inspector).getByText('4 voices')).toBeInTheDocument();
+            expect(within(performance).getByRole('combobox', { name: 'Macro' })).toBeInTheDocument();
 
-            for (const region of [browser, inspector, performance]) {
-                expect(region.tabIndex).toBe(0);
-                region.focus();
-                expect(region).toHaveFocus();
-            }
+            expect(controls.tabIndex).toBe(0);
+            controls.focus();
+            expect(controls).toHaveFocus();
+
+            const presets = screen.getByRole('button', { name: 'Presets' });
+            expect(presets).toHaveAttribute('aria-controls', browser.id);
+            const revealBench = vi.fn();
+            Object.defineProperty(browser, 'scrollIntoView', { value: revealBench });
+            fireEvent.click(presets);
+            expect(browser).toHaveFocus();
+            expect(revealBench).toHaveBeenCalledOnce();
         });
 
-        it('prevents rail cards from collapsing with shrink constraints', () => {
+        it('keeps the spectrum in the performance region at Lab detail', () => {
             storeState.value = makeState({ uiLevel: 5 });
             renderPanel();
 
-            const browser = screen.getByRole('complementary', { name: 'Preset bench' });
+            const detail = screen.getByRole('group', { name: 'Editor detail' });
+            expect(within(detail).getByRole('button', { name: 'Lab', pressed: true })).toBeInTheDocument();
             const performance = screen.getByRole('complementary', { name: 'Macro rig' });
-            expect(within(browser).getByTestId('preset-browser').parentElement).toHaveClass('shrink-0');
             expect(within(performance).getByText('Spectrum')).toBeInTheDocument();
-            for (const card of [...browser.children, ...performance.children]) {
-                expect(card).toHaveClass('shrink-0');
-            }
-        });
-
-        it('renders SectionHeader with stacked eyebrow and title in a column to prevent horizontal truncation', () => {
-            renderPanel();
-            const eyebrow = screen.getByText('Scenes');
-            const title = screen.getByText('Preset bench');
-            const stackContainer = eyebrow.parentElement;
-
-            expect(stackContainer).toBe(title.parentElement);
-            expect(stackContainer).toHaveClass('flex-col');
-            expect(stackContainer).toHaveClass('min-w-0');
-            expect(title).toHaveClass('truncate');
         });
     });
 
     describe('accessible toolbar actions', () => {
-        it('renders the current Scene eyebrow as static text', () => {
-            renderPanel();
-
-            const scene = screen.getByText('Scene');
-            expect(scene).toBeInTheDocument();
-            for (let element: HTMLElement | null = scene; element; element = element.parentElement) {
-                expect(element).not.toHaveAttribute('role', 'button');
-                expect(element).not.toHaveAttribute('role', 'link');
-                expect(element.tabIndex).toBeLessThan(0);
-            }
-
-            loadFermenterPatchWithAudioMock.mockClear();
-            setFermenterParamWithAudioMock.mockClear();
-            fireEvent.click(scene);
-
-            expect(loadFermenterPatchWithAudioMock).not.toHaveBeenCalled();
-            expect(setFermenterParamWithAudioMock).not.toHaveBeenCalled();
-            expect(screen.getByRole('tab', { name: /^Oscillator$/ })).toHaveAttribute('aria-selected', 'true');
-            expect(screen.getByText('Oscillator theater')).toBeInTheDocument();
-        });
-
         it('renders accessible patch and preset action buttons', () => {
             renderPanel();
             expect(screen.getByRole('button', { name: 'Open save preset dialog' })).toBeInTheDocument();

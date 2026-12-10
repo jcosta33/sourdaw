@@ -120,6 +120,7 @@ export const trackNameProjectionByActionType: {
     setLoopEnabled: keepTrackNames,
     setMetronomeEnabled: keepTrackNames,
     restoreLoopRegion: keepTrackNames,
+    restoreTimeSignatureChanges: keepTrackNames,
     addClip: keepTrackNames,
     moveClip: keepTrackNames,
     restoreClipPlacement: keepTrackNames,

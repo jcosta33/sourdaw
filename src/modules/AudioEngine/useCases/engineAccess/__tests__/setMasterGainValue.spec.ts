@@ -9,6 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import {
@@ -50,6 +51,7 @@ function appliedBatches(): AudioGraphCommandBatch[] {
 }
 
 beforeEach(() => {
+    fillAudioEngineToken();
     mocks.setMasterGain.mockReset();
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);

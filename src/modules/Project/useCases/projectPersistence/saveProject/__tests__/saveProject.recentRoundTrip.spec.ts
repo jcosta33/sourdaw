@@ -185,6 +185,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         restoreCachedAudioBuffersFromIdb: vi.fn().mockResolvedValue(undefined),
         applyNoteExpression: vi.fn(),
         audioEngine: {},
+        readAudioEngine: vi.fn(),
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),

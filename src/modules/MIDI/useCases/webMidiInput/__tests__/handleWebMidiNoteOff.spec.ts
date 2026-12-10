@@ -61,14 +61,16 @@ vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({ getTargetTrac
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = {
+        context: audio_clock,
+        getTrackStrip: get_track_strip,
+        ensureTrackStrip: ensure_track_strip,
+        scheduleDeviceKeyOn: schedule_device_key_on,
+        scheduleDeviceKeyOff: vi.fn(),
+    };
     return {
-        audioEngine: {
-            context: audio_clock,
-            getTrackStrip: get_track_strip,
-            ensureTrackStrip: ensure_track_strip,
-            scheduleDeviceKeyOn: schedule_device_key_on,
-            scheduleDeviceKeyOff: vi.fn(),
-        },
+        audioEngine: engine_double,
+        readAudioEngine: () => engine_double,
         applyNoteExpression: () => {},
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,

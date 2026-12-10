@@ -1401,13 +1401,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:bff848645c833d5b033decb7a42fb1fc4bc0bd9b90d3518490ee0baa7dcabab6",
+                "daw-dsp sha256:59a5254474f05cbf8647680e05f98069e433c7be47aa215b96e8ffc8af8ab025",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:fe307f2c9d3627b6052e87fb5712bc39a1393a2601b454ba418a51517b626fd2"
+                "scoring sha256:4f9c1f7e64d4a8ab23686188f20b1e5465a49434553b4d452f785cff5efdbaee"
             ],
             "digests": [
-                "sha256:f5170e3e76142a5e36415e921b75e5ccd2429a433c97872afcad7f3eff57ab84:public/wasm/manifest.json"
+                "sha256:e7da03fd35bc2132a8954a41a9f191025b2f2b86ebb2fe9a797ff3b51f2ea53d:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1647,6 +1647,7 @@
                 "src/modules/AiRuntime/useCases/agentReference/readFamilyStatement.ts",
                 "src/modules/AiRuntime/useCases/perceptualConstraints/constraintClauseWords.ts",
                 "src/modules/Arrangement/models/DeviceParameter.ts",
+                "src/modules/Arrangement/models/DevicePatchOwnerTrackingByDeviceType.ts",
                 "src/modules/Arrangement/models/DeviceStateSignatureByDeviceType.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptors.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptorsGuidance.ts",
@@ -1957,7 +1958,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "f5170e3e76142a5e36415e921b75e5ccd2429a433c97872afcad7f3eff57ab84"
+            "sha256": "e7da03fd35bc2132a8954a41a9f191025b2f2b86ebb2fe9a797ff3b51f2ea53d"
         }
     ],
     "externalReferences": [
@@ -2826,6 +2827,7 @@
             "paths": [
                 "src/modules/AiRuntime/models/PerceptualDimensionByDeviceType.ts",
                 "src/modules/Arrangement/models/DeviceParameter.ts",
+                "src/modules/Arrangement/models/DevicePatchOwnerTrackingByDeviceType.ts",
                 "src/modules/Arrangement/models/DeviceStateSignatureByDeviceType.ts",
                 "src/modules/AudioEngine/models/DeviceRolesByDeviceType.ts",
                 "src/modules/AudioEngine/models/LiveNoteControlsByDeviceType.ts",

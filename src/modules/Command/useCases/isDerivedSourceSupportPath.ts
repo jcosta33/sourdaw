@@ -72,6 +72,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     setLoopEnabled: noSupportPath,
     setMetronomeEnabled: noSupportPath,
     restoreLoopRegion: noSupportPath,
+    restoreTimeSignatureChanges: noSupportPath,
     addClip: noSupportPath,
     moveClip: noSupportPath,
     restoreClipPlacement: noSupportPath,

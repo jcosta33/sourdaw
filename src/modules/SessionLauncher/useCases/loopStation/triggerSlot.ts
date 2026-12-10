@@ -10,7 +10,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { loopStationStore } from '../../stores/loopStationStore';
 
-import { loopSlotAudio } from './loopSlotAudio';
+import { loopSlotAudio, type LoopSlotPlayback } from './loopSlotAudio';
 import { stopLoopSlotAudio } from './stopLoopSlotAudio';
 import { stopSlot } from './stopSlot';
 
@@ -68,7 +68,7 @@ function scheduleResidentLoop(slot: LoopSlot, pcm: ResidentPcm) {
         return null;
     }
     if (owner?.bufferId === pcm.bufferId) {
-        return owner.playing ? null : startPlaybackWithHold(slot, pcm, owner.cacheHold);
+        return owner.playing ? null : startPlaybackWithHold(slot, pcm, owner);
     }
     if (owner) {
         stopLoopSlotAudio(slot.id, true);
@@ -76,19 +76,15 @@ function scheduleResidentLoop(slot: LoopSlot, pcm: ResidentPcm) {
     return startPlaybackWithHold(slot, pcm);
 }
 
-function startPlaybackWithHold(
-    slot: LoopSlot,
-    { bufferId, buffer }: ResidentPcm,
-    retainedHold?: ReturnType<typeof openCachedAudioBufferHold>
-) {
+function startPlaybackWithHold(slot: LoopSlot, { bufferId, buffer }: ResidentPcm, retainedOwner?: LoopSlotPlayback) {
     requireLoopOutputRoute(slot.trackId);
-    const cacheHold = retainedHold ?? openCachedAudioBufferHold();
+    const cacheHold = retainedOwner?.cacheHold ?? openCachedAudioBufferHold();
     cacheHold.retain(bufferId);
     try {
         const playing = playLoopStationBuffer({ trackId: slot.trackId, buffer, volume: slot.volume });
-        return { kind: 'loop' as const, bufferId, cacheHold, playing };
+        return { ...retainedOwner, kind: 'loop' as const, bufferId, cacheHold, playing };
     } catch (error) {
-        if (!retainedHold) {
+        if (!retainedOwner) {
             cacheHold.release();
         }
         throw error;

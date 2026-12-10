@@ -53,7 +53,7 @@ export const drumPreviewSourcePort = {
         }
         return reader;
     },
-    setProvider(nextReader: DrumPreviewSourceReader | null): void {
+    setProvider(nextReader: DrumPreviewSourceReader): void {
         reader = nextReader;
     },
 };

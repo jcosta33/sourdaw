@@ -22,6 +22,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import {
@@ -1419,6 +1420,7 @@ describe('live store edits on the existing writer pass', () => {
         'restores a pending $control control after typed revert and re-arm following $application',
         async ({ control, application }) => {
             Container.clear();
+            fillAudioEngineToken();
             installFreshRootDocument();
             clearHandlerRegistry();
             registerHandlerMap(getArrangementHandlers());
@@ -1639,6 +1641,7 @@ describe('live store edits on the existing writer pass', () => {
 
     it('replays raw gain after the owning typed VCA action with a gain lane, without one and with automation off', async () => {
         Container.clear();
+        fillAudioEngineToken();
         installFreshRootDocument();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());

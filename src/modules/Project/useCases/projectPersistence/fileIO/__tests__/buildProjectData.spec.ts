@@ -14,7 +14,9 @@ const getAllSidechainRoutesMock = vi.hoisted(() => vi.fn<() => ProjectSidechainR
 const clapAuxReturnStoreMock = vi.hoisted((): { value: { route: ProjectClapAuxReturn | null } } => ({
     value: { route: null },
 }));
-vi.mock('#/modules/Routing/stores', () => ({ clapAuxReturnStore: clapAuxReturnStoreMock }));
+vi.mock('#/modules/Routing/stores', () => ({
+    readPersistedClapAuxReturn: () => clapAuxReturnStoreMock.value.route ?? undefined,
+}));
 vi.mock('#/modules/Routing/useCases', () => ({ getAllSidechainRoutes: getAllSidechainRoutesMock }));
 const exportCachedAudioBuffersMock = vi.hoisted(() => vi.fn());
 vi.mock('#/modules/AudioEngine/useCases', () => ({
@@ -373,7 +375,12 @@ describe('buildProjectData', () => {
 
         const built = await buildProjectData();
 
-        expect(built?.data).toMatchObject({ clapAuxReturn, sidechainRoutes });
+        expect(built?.data).toMatchObject({ version: 2, clapAuxReturn, sidechainRoutes });
+
+        const pair = [clapAuxReturn, { ...clapAuxReturn, busId: 'return-b', portId: 81 }] as const;
+        clapAuxReturnStoreMock.value = { route: pair };
+        const paired = await buildProjectData();
+        expect(paired?.data).toMatchObject({ version: 3, clapAuxReturn: pair, sidechainRoutes });
     });
 
     it('reuses the stored project identity when the production brief identity changes', async () => {

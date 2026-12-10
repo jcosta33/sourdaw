@@ -18,12 +18,21 @@ export function stopLoopSlotAudio(slotId: string, releaseBuffer = false): void {
             return;
         }
         const playback = owner.playing;
+        const overdub = owner.overdub;
         owner.playing = null;
+        delete owner.overdub;
         if (releaseBuffer) {
-            runAllEffects([() => playback?.stop(), owner.cacheHold.release]);
-            return;
+            delete owner.preOverdub;
         }
-        playback?.stop();
+        runAllEffects([
+            () => overdub?.dispose(),
+            () => playback?.stop(),
+            () => {
+                if (releaseBuffer) {
+                    owner.cacheHold.release();
+                }
+            },
+        ]);
     } catch (error) {
         logger.error(new Error('Loop Station audio cleanup failed', { cause: error }));
     }
