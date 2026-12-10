@@ -5150,6 +5150,119 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
             }
         });
 
+        it('preserves a census-only replacement at the recovery claim boundary', async () => {
+            const fixture = staleReceiptLane('recover-census-replacement', ['test:run', 'test.spec.ts']);
+            const replacement = { ...fixture.receipt, census: 'replacement census' };
+            let replacementBytes = '';
+            try {
+                const code = await runGuardCli(['--recover'], {
+                    cwd: fixture.lane.worktreePath,
+                    detectLane: () => fixture.lane,
+                    assertModulesPreflight: () => undefined,
+                    runCommand: async () => fakeResult({ code: 0 }),
+                    clearReceiptPorts: {
+                        renameSync: (source, target) => {
+                            writeGuardFailureReceipt(fixture.repoRoot, replacement);
+                            replacementBytes = readFileSync(source, 'utf8');
+                            renameSync(source, target);
+                        },
+                    },
+                    log: () => undefined,
+                    error: () => undefined,
+                });
+                expect(code).toBe(1);
+                expect(readFileSync(guardFailureReceiptPath(fixture.repoRoot, fixture.laneName), 'utf8')).toBe(
+                    replacementBytes
+                );
+            } finally {
+                rmSync(fixture.repoRoot, { recursive: true, force: true });
+            }
+        });
+
+        it.each(['identical bytes', 'invalid bytes', 'new evidence'] as const)(
+            'preserves a replacement with %s at the recovery claim boundary',
+            async (kind) => {
+                const fixture = staleReceiptLane(`recover-replaced-${kind.replaceAll(' ', '-')}`, [
+                    'test:run',
+                    'test.spec.ts',
+                ]);
+                const path = guardFailureReceiptPath(fixture.repoRoot, fixture.laneName);
+                let replacementBytes = '';
+                try {
+                    const code = await runGuardCli(['--recover'], {
+                        cwd: fixture.lane.worktreePath,
+                        detectLane: () => fixture.lane,
+                        assertModulesPreflight: () => undefined,
+                        runCommand: async () => fakeResult({ code: 0 }),
+                        clearReceiptPorts: {
+                            renameSync: (source, target) => {
+                                if (kind === 'invalid bytes') {
+                                    const candidate = `${path}.fixture`;
+                                    writeFileSync(candidate, '{broken');
+                                    renameSync(candidate, path);
+                                } else {
+                                    writeGuardFailureReceipt(
+                                        fixture.repoRoot,
+                                        kind === 'identical bytes'
+                                            ? fixture.receipt
+                                            : {
+                                                  ...fixture.receipt,
+                                                  original: {
+                                                      reason: 'timeout',
+                                                      phase: 'unavailable',
+                                                      run: null,
+                                                      process: 'unknown',
+                                                      storage: 'unavailable',
+                                                  },
+                                              }
+                                    );
+                                }
+                                replacementBytes = readFileSync(path, 'utf8');
+                                renameSync(source, target);
+                            },
+                        },
+                        log: () => undefined,
+                        error: () => undefined,
+                    });
+                    expect(code).toBe(1);
+                    expect(readFileSync(path, 'utf8')).toBe(replacementBytes);
+                } finally {
+                    rmSync(fixture.repoRoot, { recursive: true, force: true });
+                }
+            }
+        );
+
+        it.each(['legacy', 'original'] as const)('keeps %s evidence through a failed recovery', async (kind) => {
+            const fixture = staleReceiptLane(`recover-evidence-${kind}`, ['test:run', 'test.spec.ts']);
+            const original = {
+                reason: 'timeout' as const,
+                phase: 'unavailable' as const,
+                run: null,
+                process: 'unknown' as const,
+                storage: 'unavailable' as const,
+            };
+            writeGuardFailureReceipt(
+                fixture.repoRoot,
+                kind === 'original' ? { ...fixture.receipt, original } : fixture.receipt
+            );
+            try {
+                const code = await runGuardCli(['--recover'], {
+                    cwd: fixture.lane.worktreePath,
+                    detectLane: () => fixture.lane,
+                    assertModulesPreflight: () => undefined,
+                    runCommand: async () => fakeResult({ code: 1, reason: 'memory' }),
+                    log: () => undefined,
+                    error: () => undefined,
+                });
+                expect(code).toBe(1);
+                const updated = readGuardFailureReceipt(fixture.repoRoot, fixture.laneName);
+                expect(updated?.reason).toBe('memory');
+                expect(updated?.original).toEqual(kind === 'original' ? original : undefined);
+            } finally {
+                rmSync(fixture.repoRoot, { recursive: true, force: true });
+            }
+        });
+
         it('keeps a refused receipt byte-identical during recovery', async () => {
             const repoRoot = fixtureRoot('recover-refused-bytes');
             const laneName = 'agent-111-recover-refused-bytes';

@@ -5916,6 +5916,123 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         }
     }
 
+    it('retains the actual storage owner linkage in a new stop receipt', async () => {
+        const root = fixture();
+        let observedOwner: { token: string; directoryIdentity: string; owner: unknown; phase: string } | undefined;
+        const { code, result } = await runCli(root, {
+            args: ['-e', 'process.exitCode=0'],
+            storageHost: censusReporting('alive'),
+            storageFactory: (input) => {
+                const storage = createGuardStorage(input);
+                return {
+                    ...storage,
+                    release: (stopped) => {
+                        observedOwner = JSON.parse(readFileSync(join(storage.payloadPath(), 'owner.json'), 'utf8'));
+                        return storage.release(stopped);
+                    },
+                };
+            },
+        });
+        expect(code).toBe(1);
+        expect(result?.reason).toBe('leak');
+        expect(observedOwner).toBeDefined();
+        const receipt = JSON.parse(readFileSync(guardFailureReceiptPath(root, 'agent-1-lane'), 'utf8'));
+        expect(receipt.original).toMatchObject({
+            reason: 'leak',
+            phase: observedOwner?.phase,
+            run: {
+                token: observedOwner?.token,
+                supervisor: observedOwner?.owner,
+                directoryIdentity: observedOwner?.directoryIdentity,
+            },
+            process: 'exited',
+            storage: 'held',
+        });
+    });
+
+    it('records actual removal and original identity on a timed-out guarded run', async () => {
+        const root = fixture();
+        let written: { token: string; directoryIdentity: string; owner: unknown } | undefined;
+        const { code, result } = await runCli(root, {
+            args: ['-e', 'setInterval(() => {}, 1000)'],
+            timeoutMs: 200,
+            storageHost: censusReporting('dead'),
+            storageFactory: (input) => {
+                const storage = createGuardStorage(input);
+                return {
+                    ...storage,
+                    release: (stopped) => {
+                        written ??= JSON.parse(readFileSync(join(storage.payloadPath(), 'owner.json'), 'utf8'));
+                        return storage.release(stopped);
+                    },
+                };
+            },
+        });
+        expect(code).toBe(1);
+        expect(result?.reason).toBe('timeout');
+        const receipt = JSON.parse(readFileSync(guardFailureReceiptPath(root, 'agent-1-lane'), 'utf8'));
+        expect(receipt.original).toMatchObject({
+            reason: 'timeout',
+            process: 'exited',
+            storage: 'removed',
+            run: { token: written?.token, supervisor: written?.owner, directoryIdentity: written?.directoryIdentity },
+        });
+    });
+
+    it('retains original writer identity without adopting a replaced owner on a stopped run', async () => {
+        const root = fixture();
+        let written: { token: string; directoryIdentity: string; owner: unknown } | undefined;
+        const { code } = await runCli(root, {
+            args: ['-e', 'process.exitCode=0'],
+            storageHost: censusReporting('dead'),
+            storageFactory: (input) => {
+                const storage = createGuardStorage(input);
+                return {
+                    ...storage,
+                    release: (stopped) => {
+                        const path = join(storage.payloadPath(), 'owner.json');
+                        const current = JSON.parse(readFileSync(path, 'utf8'));
+                        written ??= current;
+                        writeFileSync(path, JSON.stringify({ ...current, token: randomUUID() }));
+                        return storage.release(stopped);
+                    },
+                };
+            },
+        });
+        expect(code).toBe(1);
+        const receipt = JSON.parse(readFileSync(guardFailureReceiptPath(root, 'agent-1-lane'), 'utf8'));
+        expect(receipt.original.run).toEqual({
+            token: written?.token,
+            supervisor: written?.owner,
+            directoryIdentity: written?.directoryIdentity,
+        });
+        expect(receipt.original.storage).toBe('unknown');
+    });
+
+    it('does not report removal when a claimed payload disappears before a later release', async () => {
+        const root = fixture();
+        let calls = 0;
+        const storage = ownedStorage(join(root, 'storage'), {
+            identityState: () => 'dead',
+            sessionState: () => (++calls === 2 ? 'unknown' : 'dead'),
+        });
+        expect(await storage.release(true)).toBe(false);
+        const captured = storage.evidence();
+        expect(captured.owner).toBeDefined();
+        rmSync(storage.payloadPath(), { recursive: true });
+        expect(await storage.release(true)).toBe(true);
+        expect(storage.evidence()).toEqual({ owner: captured.owner, removed: false });
+    });
+
+    it('records observed disposal for this run and preserves its original owner evidence', async () => {
+        const root = fixture();
+        const storage = ownedStorage(join(root, 'storage'));
+        const before = storage.evidence().owner;
+        expect(await storage.release(true)).toBe(true);
+        expect(storage.evidence()).toEqual({ owner: before, removed: true });
+        expect(existsSync(storage.payloadPath())).toBe(false);
+    });
+
     function proofOutput(result: Awaited<ReturnType<typeof runGuardedCommand>> | undefined): string {
         if (result === undefined) {
             throw new Error('guarded command did not return a result');
