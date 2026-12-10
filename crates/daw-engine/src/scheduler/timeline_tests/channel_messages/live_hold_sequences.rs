@@ -542,6 +542,11 @@ fn stranded_after(disruptions: &[Disruption]) -> Vec<String> {
     harness.send(live_control(64, 127));
     harness.send(live_bend(BENT));
     callback(harness, BLOCK);
+    assert_eq!(
+        InstrumentModel::from_received(&received).stranded(),
+        vec!["channel 0 pedal 64 down", "channel 0 wheel at 12000"],
+        "the instrument holds the player's sustain and bend before {disruptions:?}"
+    );
     for disruption in disruptions {
         disruption.apply(harness);
     }
