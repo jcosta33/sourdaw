@@ -3126,6 +3126,67 @@ mod tests {
                 !pedals.owes_lifts(),
                 "{label}: the standing claim settled the debt without the queue"
             );
+            pedals.owe_lifts();
+            assert!(
+                !pedals.owes_lifts(),
+                "{label}: the settled stored press is owed nothing at the next edge"
+            );
+        });
+    }
+
+    /// A second edge in the same queue spares the player's press again, and
+    /// the stored press between the two edges is then covered by it, for each
+    /// pedal and channel.
+    #[test]
+    fn a_second_spared_edge_covers_the_stored_press_between_the_two_for_each_pedal() {
+        for_each_pedal_and_channel(|controller, channel, label| {
+            let mut pedals = StoredPedals::default();
+            let press = control(channel, controller, 127);
+            pedals.track(&press);
+            pedals.queue_live(&press);
+            pedals.owe_lifts();
+            assert!(
+                pay_edges(&mut pedals, &mut queue_of(&[press])).is_empty(),
+                "{label}: the first edge is spared"
+            );
+            pedals.track(&press);
+            pedals.owe_lifts();
+            assert!(
+                pay_edges(&mut pedals, &mut queue_of(&[press, press])).is_empty(),
+                "{label}: the second edge is spared"
+            );
+            pedals.confirm_queued_live(&[press, press]);
+            pedals.owe_lifts();
+
+            assert!(
+                !pedals.owes_lifts(),
+                "{label}: the stored press between the edges is covered"
+            );
+        });
+    }
+
+    /// An owed live lift paid ahead of the edge in the same queue answers the
+    /// stored press of its own pedal: the edge pays no second lift, and
+    /// nothing stays owed once the payment arrives, for each pedal and channel.
+    #[test]
+    fn an_owed_live_lift_paid_ahead_of_the_edge_answers_its_own_pedals_stored_press() {
+        for_each_pedal_and_channel(|controller, channel, label| {
+            let press = control(channel, controller, 127);
+            let mut pedals = StoredPedals::default();
+            deliver_live(&mut pedals, press);
+            pedals.track(&press);
+            pedals.refuse_live(&control(channel, controller, 0));
+            pedals.owe_lifts();
+            let paid = pay_owed_live(&mut pedals);
+            let mut queue = queue_of(&paid);
+
+            assert!(
+                pay_edges(&mut pedals, &mut queue).is_empty(),
+                "{label}: the payment ahead answers the edge"
+            );
+            pedals.confirm_queued_live(&paid);
+
+            assert!(!pedals.owes_lifts(), "{label}: the payment arrived");
         });
     }
 }
