@@ -3,13 +3,20 @@ import { Buffer } from 'node:buffer';
 import { clone, getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { cacheAudioBuffer, getCachedAudioBuffer, getCompensationDelay } from '#/modules/AudioEngine/useCases';
+import {
+    cacheAudioBuffer,
+    configureAudioDeviceRuntimeSink,
+    getCachedAudioBuffer,
+    getCompensationDelay,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { createAutomationLane } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
@@ -126,6 +133,8 @@ function gateRender() {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    fillAudioEngineToken();
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     publicationFault = 'none';
     publicationFaultCalls = 0;
     offlineAllocations = 0;

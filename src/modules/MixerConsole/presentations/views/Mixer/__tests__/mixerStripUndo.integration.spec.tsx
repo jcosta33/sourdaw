@@ -367,6 +367,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         relocateNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
         audioEngine: vi.fn(),
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         cancelPendingAudioBufferImport: vi.fn(),
         cancelTrackAutomationRamps: vi.fn(),

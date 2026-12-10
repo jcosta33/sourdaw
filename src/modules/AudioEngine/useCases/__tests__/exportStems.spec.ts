@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createAppError } from '#/infra/errors/createAppError';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -9,6 +11,7 @@ import {
     restoreTransportSnapshot,
 } from '#/modules/Transport/useCases';
 
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../configureOfflinePpqEndpointProjection';
 import { exportStems } from '../exportStems';
@@ -318,6 +321,8 @@ function capturedClapAuxProject(tracks: Track[]): OfflineRenderProjectSource {
 describe('exportStems', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
         offlineRenderMocks.sidechainStore.value = { routes: [] };
         configureOfflineMidiEventProjection({
@@ -1388,6 +1393,7 @@ describe('exportStems', () => {
 describe('exportStems — option parsing, validation & control flow', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         // A row that fails while holding the lock must not fail every row after it.
         exportCancellationState.renderLock = null;
         exportCancellationState.queuedMusicianExport = null;

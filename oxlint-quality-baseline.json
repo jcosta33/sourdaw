@@ -9174,11 +9174,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/useCases/deviceControls/scheduleDeviceParam.ts": {
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/useCases/deviceControls/updateDeviceParam.ts": {
         "eslint/max-params": {
             "count": 1

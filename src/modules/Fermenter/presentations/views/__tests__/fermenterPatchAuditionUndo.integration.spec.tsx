@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -216,6 +217,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     let otherPatch: FermenterPatch;
 
     beforeEach(async () => {
+        fillAudioEngineToken();
         notices = [];
         const bus = createEventBus<{
             'ui.notify': NotifyPayload;

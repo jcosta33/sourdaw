@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { LEGACY_MIDI_PROBABILITY_SEED, type MidiStoreState } from '#/modules/MIDI/stores';
 import * as synthVoices from '#/modules/Synth/useCases';
@@ -189,7 +190,7 @@ describe('renderOffline — cancelling during offline instrument setup (#4440)',
     afterEach(() => {
         exportCancellationState.cancelFlag = false;
         vi.unstubAllGlobals();
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     it('aborts a pending instrument setup at cancellation, releases the lock, and never reports success', async () => {
@@ -200,6 +201,7 @@ describe('renderOffline — cancelling during offline instrument setup (#4440)',
         // prepareOfflineInstrument — so the controllable pending setup rides the
         // capture seam, exercising the same chain wiring end to end.
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             captureOfflineInstrument:
                 () =>
                 ({ signal }: { port: MessagePort; signal?: AbortSignal }) =>

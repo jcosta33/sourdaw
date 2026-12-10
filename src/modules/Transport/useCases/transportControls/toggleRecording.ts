@@ -1,7 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { getTrackStoreState, startRecording, discardRecording, commitRecording } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     resumeEngine,
     getAudioContext,
     startAudioRecording,
@@ -720,7 +720,7 @@ function armCountInRecordingStart(countInEndTimeSec: number, countInDurationSec:
 }
 
 export function toggleRecording(): void {
-    const preview = audioEngine.beginAudioPreviewIntent();
+    const preview = readAudioEngine().beginAudioPreviewIntent();
     preview.release();
     playheadSeekRequestRef.current++;
     const state = getTransportState();
