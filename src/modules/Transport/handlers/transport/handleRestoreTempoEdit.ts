@@ -1,11 +1,10 @@
 import { createHandler } from '#/utils/createHandler';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { assertTempoWriteBpm } from '../../useCases/assertTempoWriteBpm';
 import { markTempoProjectWrite } from '../../useCases/markTempoProjectWrite';
 import { getTempoWriteTarget } from '../../useCases/transportQueries/getTempoWriteTarget';
 
-import { TEMPO_CAPTURE_BLOCKED_REASON } from './handleSetTempo';
+import { refuseTempoCapture } from './handleSetTempo';
 import {
     isRestoreTempoEditPayload,
     tempoAudioSourcesApply,
@@ -40,10 +39,7 @@ function createRestoreTempoEditHandler(isCaptureActive: () => boolean) {
             }
             assertTempoWriteBpm(action.payload.bpm, target.tempoChangeId);
             if (target.tempo !== action.payload.bpm && isCaptureActive()) {
-                if (context?.replaysRecordedHistory && context.executionMode !== 'isolated-preview') {
-                    notifyUser(TEMPO_CAPTURE_BLOCKED_REASON, 'warning');
-                }
-                return { status: 'conflict', blocked: true, reason: TEMPO_CAPTURE_BLOCKED_REASON };
+                return refuseTempoCapture(context);
             }
             const result = writeTempoEdit(action.payload, context);
             if (result.status === 'conflict') {
