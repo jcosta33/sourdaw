@@ -5,6 +5,7 @@ import { type Page } from '@playwright/test';
 
 import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
+import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
 import { add_midi_track, launch_new_project, launch_new_project_via_ui, setupWorkspace } from './e2eUtils';
 
@@ -20,8 +21,9 @@ const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
 
 type HydrationEntry = typeof import('./persistedHydrationEntry');
 type Track = NonNullable<HydrationEntry['arrangement']['trackStore']['value']>['tracks'][number];
+type AudioTap = { rate: number; frames: number[]; last: number | null; frontier: number };
 
-function fourBarWav(quarterFrames = SAMPLE_RATE / 2): Buffer {
+function fourBarWav(quarterFrames = SAMPLE_RATE / 2, accented = false): Buffer {
     const dataBytes = SOURCE_BEATS * quarterFrames * 2;
     const wav = Buffer.alloc(44 + dataBytes);
     wav.write('RIFF', 0);
@@ -37,14 +39,24 @@ function fourBarWav(quarterFrames = SAMPLE_RATE / 2): Buffer {
     wav.write('data', 36);
     wav.writeUInt32LE(dataBytes, 40);
     for (let beat = 0; beat < SOURCE_BEATS; beat++) {
-        wav.writeInt16LE(16_384, 44 + beat * quarterFrames * 2);
+        if (accented) {
+            for (let offset = 0; offset < 128; offset++) {
+                const amplitude = (beat % 4 === 0 ? 21_000 : 12_000) * (1 - offset / 128);
+                wav.writeInt16LE(
+                    Math.round(amplitude * Math.cos((offset * Math.PI) / 8)),
+                    44 + (beat * quarterFrames + offset) * 2
+                );
+            }
+        } else {
+            wav.writeInt16LE(16_384, 44 + beat * quarterFrames * 2);
+        }
     }
     return wav;
 }
 
 const FIXTURE_WAV = fourBarWav();
 
-async function chooseLibraryFolder(page: Page, includeOther = false): Promise<void> {
+async function chooseLibraryFolder(page: Page, includeOther = false, wav = FIXTURE_WAV): Promise<void> {
     await page.evaluate(
         async ({ name, wav, otherWav, includeOther }) => {
             const root = await navigator.storage.getDirectory();
@@ -70,7 +82,7 @@ async function chooseLibraryFolder(page: Page, includeOther = false): Promise<vo
         },
         {
             name: FIXTURE_NAME,
-            wav: FIXTURE_WAV.toString('base64'),
+            wav: wav.toString('base64'),
             otherWav: fourBarWav(32_000).toString('base64'),
             includeOther,
         }
@@ -183,13 +195,13 @@ async function setProjectTempo(page: Page): Promise<void> {
     await tempoToggle.click();
 }
 
-async function dragSyncedLoop(page: Page): Promise<void> {
+async function dragSyncedLoop(page: Page, wav = FIXTURE_WAV): Promise<void> {
     const panel = page.getByRole('complementary', { name: 'Browser panel' });
     if (!(await panel.isVisible())) {
         await page.getByRole('button', { name: /Toggle browser/i }).click();
     }
     await panel.getByRole('tab', { name: 'Library', exact: true }).click();
-    await chooseLibraryFolder(page);
+    await chooseLibraryFolder(page, false, wav);
     await panel.getByRole('button', { name: 'Connect Folder', exact: true }).first().click();
     const row = panel.getByRole('option', { name: `Sample ${FIXTURE_NAME}`, exact: true });
     await expect(row).toBeVisible();
@@ -252,6 +264,206 @@ test('dragging a Sync Library row places the source beat span in one undoable ed
 
     await page.getByTestId('transport-redo').click();
     await expect.poll(() => readPlacement(page)).toEqual(placed);
+});
+
+async function readColdState(page: Page, bufferId?: string, wav?: Buffer) {
+    return page.evaluate(
+        async ({ entry, name, bufferId, wav }) => {
+            const { arrangement, audio, crdt, project, command, transport }: HydrationEntry = await import(entry);
+            const doc = crdt.getCrdtDoc<{ tracks?: { tracks: Track[] } }>('root');
+            const tracks = arrangement.trackStore.value?.tracks;
+            const rawTracks = doc?.tracks?.tracks;
+            if (!tracks || !rawTracks) throw new Error('Missing project authorities');
+            const clips = (items: Track[]) =>
+                items.flatMap((track) => track.clips.filter((clip) => clip.name === name));
+            const projected = clips(tracks);
+            const owner = tracks.find((track) => track.clips.some((clip) => clip.name === name));
+            const id = bufferId ?? projected[0]?.audioBufferId;
+            const buffer = id ? audio.getCachedAudioBuffer({ bufferId: id }) : undefined;
+            let maxError: number | null = null;
+            if (buffer && wav) {
+                const bytes = Uint8Array.from(atob(wav), (character) => character.charCodeAt(0));
+                const data = new DataView(bytes.buffer);
+                const samples = buffer.getChannelData(0);
+                maxError = 0;
+                for (let frame = 0; frame < samples.length; frame++) {
+                    maxError = Math.max(
+                        maxError,
+                        Math.abs(samples[frame] - data.getInt16(44 + frame * 2, true) / 32768)
+                    );
+                }
+            }
+            return {
+                raw: clips(rawTracks),
+                projected,
+                owner: owner?.name,
+                ownerId: owner?.id,
+                view: arrangement.timelineViewStore.value,
+                buffer: buffer ? { length: buffer.length, rate: buffer.sampleRate, maxError } : null,
+                projectId: project.projectStore.value?.projectId,
+                position: transport.playheadPositionRef.current,
+                pastAction: (() => {
+                    const entry = command.captureUndoHistory().past.at(-1);
+                    return entry?.kind === 'action' ? entry.action.type : undefined;
+                })(),
+                timeOrigin: performance.timeOrigin,
+            };
+        },
+        { entry: HYDRATION_ENTRY, name: FIXTURE_NAME, bufferId, wav: wav?.toString('base64') }
+    );
+}
+
+async function captureRestoredAudio(page: Page) {
+    await page.evaluate(async (entry) => {
+        const { audio }: HydrationEntry = await import(entry);
+        const { context, masterAnalyser } = audio.audioEngine;
+        const source = `class Tap extends AudioWorkletProcessor {
+            process(inputs) {
+                const samples = inputs[0][0] ?? [];
+                const hits = [];
+                for (let i = 0; i < samples.length; i++) {
+                    if (Math.abs(samples[i]) >= 0.01) hits.push(currentFrame + i);
+                }
+                if (hits.length || currentFrame % 4096 === 0) this.port.postMessage({ hits, frame: currentFrame });
+                return true;
+            }
+        }
+        registerProcessor('cold-undo-tap', Tap);`;
+        const url = URL.createObjectURL(new Blob([source], { type: 'application/javascript' }));
+        try {
+            await context.audioWorklet.addModule(url);
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+        const tap = new AudioWorkletNode(context, 'cold-undo-tap', { outputChannelCount: [1] });
+        const sink = context.createGain();
+        sink.gain.value = 0;
+        masterAnalyser.connect(tap);
+        tap.connect(sink);
+        sink.connect(context.destination);
+        const state: AudioTap = {
+            rate: context.sampleRate,
+            frames: [],
+            last: null,
+            frontier: 0,
+        };
+        tap.port.onmessage = ({ data }: MessageEvent<{ hits: number[]; frame: number }>) => {
+            state.frontier = data.frame;
+            for (const frame of data.hits) {
+                if (state.last === null || frame - state.last > state.rate / 20) state.frames.push(frame);
+                state.last = frame;
+            }
+        };
+        Object.assign(window, { coldUndoTap: state });
+    }, HYDRATION_ENTRY);
+}
+
+test('replays a synced Library loop after reopening with its clip removed', async ({ page }) => {
+    test.setTimeout(120_000);
+    const wav = fourBarWav(SAMPLE_RATE / 2, true);
+    const assetHash = `sha256:${createHash('sha256').update(wav).digest('hex')}`;
+    await setupWorkspace(page, { clearLocalStorage: false });
+    await launch_new_project_via_ui(page);
+    await add_midi_track(page);
+    await setProjectTempo(page);
+    await dragSyncedLoop(page, wav);
+    await expect.poll(async () => (await readColdState(page)).raw.length).toBe(1);
+    await expect(page.getByText('Importing audio…', { exact: true })).toBeHidden();
+    const placed = await readColdState(page, undefined, wav);
+    const clip = placed.raw[0];
+    expect(placed.raw).toEqual(placed.projected);
+    expect(clip).toMatchObject({
+        assetHash,
+        startBeat: 4,
+        endBeat: 20,
+        stretchMode: 'repitch',
+        stretchRatio: 5 / 6,
+        audioOffsetSeconds: 0,
+    });
+    expect(clip.id).toBeTruthy();
+    expect(clip.audioBufferId).toBeTruthy();
+    if (!placed.owner || !placed.ownerId) throw new Error('Placed clip has no owning track');
+    expect(placed.buffer).toMatchObject({ length: 384_000, rate: SAMPLE_RATE });
+    expect(placed.buffer?.maxError).toBeLessThanOrEqual(1 / 32767);
+    const track = page
+        .getByRole('grid', { name: 'Track list', exact: true })
+        .locator('[role="row"][draggable="true"]')
+        .filter({ has: page.getByText(placed.owner, { exact: true }) });
+    await track.scrollIntoViewIfNeeded();
+    const header = await track.getByRole('button', { name: `Mute ${placed.owner}`, exact: true }).boundingBox();
+    const timeline = await page.getByLabel('Timeline editor surface').boundingBox();
+    if (!header || !timeline || !placed.view) throw new Error('Clip geometry is unavailable');
+    await page.mouse.click(
+        timeline.x + 7 * placed.view.pixelsPerBeat - placed.view.scrollX,
+        header.y + header.height / 2
+    );
+    await page.keyboard.press('Backspace');
+    await expect.poll(async () => (await readColdState(page)).raw.length).toBe(0);
+    const removed = await readColdState(page, clip.audioBufferId);
+    expect(removed.projected).toEqual([]);
+    expect(removed.pastAction).toBe('removeClip');
+    expect(removed.projectId).toBeTruthy();
+    await chooseProjectDirectory(page);
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
+    await page.getByTestId('command-palette-input').fill('Save Project');
+    await page
+        .getByRole('option')
+        .filter({ has: page.getByText('Save Project', { exact: true }) })
+        .click();
+    await expect(page.locator('[title="Unsaved changes"]')).toBeHidden({ timeout: 45_000 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 60_000 });
+    const undo = page.getByTestId('transport-undo');
+    const redo = page.getByTestId('transport-redo');
+    await expect(undo).toBeEnabled({ timeout: 45_000 });
+    const reopened = await readColdState(page, clip.audioBufferId);
+    expect(reopened.projectId).toBe(removed.projectId);
+    expect(reopened.timeOrigin).toBeGreaterThan(removed.timeOrigin);
+    expect([reopened.raw, reopened.projected, reopened.buffer, reopened.pastAction]).toEqual([
+        [],
+        [],
+        null,
+        'removeClip',
+    ]);
+    await undo.click();
+    await expect
+        .poll(async () => (await readColdState(page, clip.audioBufferId)).buffer, { timeout: 45_000 })
+        .not.toBeNull();
+    const restored = await readColdState(page, clip.audioBufferId, wav);
+    expect(restored.raw).toEqual(placed.raw);
+    expect(restored.projected).toEqual(placed.projected);
+    expect(restored.ownerId).toBe(placed.ownerId);
+    expect(restored.buffer).toMatchObject({ length: 384_000, rate: SAMPLE_RATE });
+    expect(restored.buffer?.maxError).toBeLessThanOrEqual(1 / 32767);
+    await captureRestoredAudio(page);
+    await page.getByTestId('transport-play').click();
+    await expect.poll(async () => (await readColdState(page)).position, { timeout: 25_000 }).toBeGreaterThanOrEqual(21);
+    const targetFrame = await page.evaluate(async (entry) => {
+        const { audio }: HydrationEntry = await import(entry);
+        const { context } = audio.audioEngine;
+        return Math.floor(context.currentTime * context.sampleRate);
+    }, HYDRATION_ENTRY);
+    const readTap = () => page.evaluate(() => (window as unknown as { coldUndoTap: AudioTap }).coldUndoTap);
+    await expect.poll(async () => (await readTap()).frontier).toBeGreaterThanOrEqual(targetFrame);
+    const signal = await readTap();
+    expect(signal.frames).toHaveLength(16);
+    const cadence = signal.frames.slice(1).map((frame, index) => (frame - signal.frames[index]) / signal.rate);
+    for (const interval of cadence) {
+        expect(interval).toBeGreaterThan(0.58);
+        expect(interval).toBeLessThan(0.62);
+    }
+    expect((signal.frames[15] - signal.frames[0]) / signal.rate).toBeGreaterThan(8.975);
+    expect((signal.frames[15] - signal.frames[0]) / signal.rate).toBeLessThan(9.025);
+    await page.getByTestId('transport-play').click();
+    await redo.click();
+    await expect.poll(async () => (await readColdState(page)).raw.length).toBe(0);
+    expect((await readColdState(page)).projected).toEqual([]);
+    await undo.click();
+    await expect.poll(async () => (await readColdState(page)).raw).toEqual(placed.raw);
+    const final = await readColdState(page, clip.audioBufferId, wav);
+    expect(final.projected).toEqual(placed.projected);
+    expect(final.ownerId).toBe(placed.ownerId);
+    expect(final.buffer?.maxError).toBeLessThanOrEqual(1 / 32767);
 });
 
 async function readPeerState(page: Page, assetHash: string, bufferId?: string, digest = false) {
