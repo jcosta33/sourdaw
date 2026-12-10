@@ -168,7 +168,7 @@ operation device-manifest faust-noise-gate descriptor-v1:bbab4ffb available
 operation device-manifest faust-pro-parametric-eq descriptor-v1:660c3122 available
 operation device-manifest faust-rhodes descriptor-v1:419b06d4 available
 operation device-manifest faust-spring-reverb descriptor-v1:c22c48df available
-operation device-manifest faust-stereo-widener descriptor-v1:1af04a73 available
+operation device-manifest faust-stereo-widener descriptor-v1:a10cc8ca available
 operation device-manifest faust-supersaw-unison descriptor-v1:521524c5 available
 operation device-manifest faust-tape-delay descriptor-v1:8a578bc0 available
 operation device-manifest faust-zita-rev1-reverb descriptor-v1:8fe5016c available

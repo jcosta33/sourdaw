@@ -12,7 +12,7 @@ import {
 import { type FaustModule } from '../models/FaustEngineTypes';
 import { compileEffectFreeFaustPolyDsp } from '../useCases/faustEngine/compileEffectFreeFaustPolyDsp';
 
-import { type SoundEvent, type SoundProfile } from './faustSoundProfiles';
+import { type PostCaptureControl, type SoundEvent, type SoundProfile } from './faustSoundProfiles';
 
 export const OLD_FAUST_IDENTITY = {
     wrapperVersion: '0.18.5',
@@ -48,6 +48,53 @@ export function publicSoundUi(items: SoundUi[]): SoundUi[] {
         }
         return publicItem;
     });
+}
+
+function removeLeafAt(items: SoundUi[], address: string): { items: SoundUi[]; removed: SoundUi[] } {
+    const removed: SoundUi[] = [];
+    const kept = items.flatMap((item): SoundUi[] => {
+        if (item.address === address) {
+            removed.push(item);
+            return [];
+        }
+        if (!item.items) {
+            return [item];
+        }
+        const inner = removeLeafAt(item.items, address);
+        removed.push(...inner.removed);
+        return [{ ...item, items: inner.items }];
+    });
+    return { items: kept, removed };
+}
+
+/**
+ * The compiled UI without the declared post-capture controls, ready to compare with the frozen UI.
+ * Each declared control must be present exactly once with exactly its declared default and range;
+ * any other difference is left in the result for the caller's equality check to reject.
+ */
+export function withoutPostCaptureControls(ui: SoundUi[], declared: readonly PostCaptureControl[]): SoundUi[] {
+    let remaining = ui;
+    for (const control of declared) {
+        const { items, removed } = removeLeafAt(remaining, control.address);
+        const [leaf] = removed;
+        if (!leaf) {
+            throw new Error(`Declared post-capture control is absent: ${control.address}`);
+        }
+        if (removed.length > 1) {
+            throw new Error(`Declared post-capture control is duplicated: ${control.address}`);
+        }
+        if (
+            leaf.type !== control.type ||
+            leaf.init !== control.init ||
+            leaf.min !== control.min ||
+            leaf.max !== control.max ||
+            leaf.step !== control.step
+        ) {
+            throw new Error(`Post-capture control differs from its declaration: ${control.address}`);
+        }
+        remaining = items;
+    }
+    return remaining;
 }
 
 type Processor = FaustMonoWebAudioDsp | FaustPolyWebAudioDsp;
@@ -206,7 +253,11 @@ export function soundStats(samples: Float32Array, windowFrames: number): SoundSt
     return { peak, rms: Math.sqrt(sum / samples.length), firstNonzeroFrame, windowEnergy };
 }
 
-export async function renderSoundProfile(device: CompiledSoundDevice, profile: SoundProfile): Promise<SoundRender> {
+export async function renderSoundProfile(
+    device: CompiledSoundDevice,
+    profile: SoundProfile,
+    postCaptureControls: readonly PostCaptureControl[] = []
+): Promise<SoundRender> {
     if (
         profile.frames % profile.blockSize !== 0 ||
         profile.events.some(
@@ -230,6 +281,21 @@ export async function renderSoundProfile(device: CompiledSoundDevice, profile: S
             control.value = value;
         }
         const paths = new Set(processor.getParams());
+        // Post-capture controls are held at their legacy value and tracked apart from the frozen controls.
+        for (const added of postCaptureControls) {
+            const name = added.address.split('/').pop();
+            if (!name || controls.get(name)?.address !== added.address || !paths.has(added.address)) {
+                throw new Error(`${profile.id}: declared post-capture control is absent: ${added.address}`);
+            }
+            if (name in profile.controls) {
+                throw new Error(`${profile.id}: frozen profile already sets post-capture control: ${added.address}`);
+            }
+            controls.delete(name);
+            processor.setParamValue(added.address, added.legacyValue);
+            if (processor.getParamValue(added.address) !== added.legacyValue) {
+                throw new Error(`${profile.id}: post-capture control did not reach the processor: ${added.address}`);
+            }
+        }
         const appliedControls = Array.from(controls, ([name, control]) => ({ name, ...control }));
         for (const { address, value } of appliedControls) {
             if (!paths.has(address)) {

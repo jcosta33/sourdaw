@@ -35,11 +35,13 @@ const MEASURE_FROM_S = 0.2;
 const PREFIX = '/stereo-widener';
 
 type Settings = Record<string, number>;
+type ParamChange = { frame: number; name: string; value: number };
 
 async function renderStereo(
     generator: FaustMonoDspGeneratorType,
     channels: readonly [(n: number) => number, (n: number) => number],
-    settings: Settings
+    settings: Settings,
+    changes: readonly ParamChange[] = []
 ): Promise<{ left: Float32Array; right: Float32Array }> {
     const processor = await generator.createOfflineProcessor(SAMPLE_RATE, BLOCK_SIZE);
     processor.start();
@@ -54,6 +56,9 @@ async function renderStereo(
     const left = new Float32Array(total);
     const right = new Float32Array(total);
     for (let start = 0; start < total; start += BLOCK_SIZE) {
+        for (const change of changes.filter((entry) => entry.frame === start)) {
+            processor.setParamValue(`${PREFIX}/${change.name}`, change.value);
+        }
         for (const [channelIndex, channel] of inputs.entries()) {
             const source = channels[channelIndex];
             if (!source) {
@@ -81,8 +86,31 @@ function rms(signal: Float32Array, fromSample: number, toSample: number): number
     return Math.sqrt(energy / (toSample - fromSample));
 }
 
+/** The largest sample-to-sample step of a signal over [fromSample, toSample). */
+function maxStep(signal: Float32Array, fromSample: number, toSample: number): number {
+    let largest = 0;
+    for (let i = Math.max(fromSample, 1); i < toSample; i++) {
+        largest = Math.max(largest, Math.abs((signal[i] ?? 0) - (signal[i - 1] ?? 0)));
+    }
+    return largest;
+}
+
 function sine(frequency: number, amplitude: number): (n: number) => number {
     return (n) => amplitude * Math.sin((2 * Math.PI * frequency * n) / SAMPLE_RATE);
+}
+
+/** Steady-state output side level over input side level for a pure-side sine. */
+async function sideGain(generator: FaustMonoDspGeneratorType, frequency: number, settings: Settings): Promise<number> {
+    const fromSample = Math.floor(MEASURE_FROM_S * SAMPLE_RATE);
+    const toSample = TOTAL_S * SAMPLE_RATE;
+    const side = sine(frequency, 0.5);
+    const { left, right } = await renderStereo(generator, [(n) => side(n), (n) => -side(n)], settings);
+    const outputSide = new Float32Array(toSample);
+    for (let i = 0; i < toSample; i++) {
+        outputSide[i] = ((left[i] ?? 0) - (right[i] ?? 0)) * 0.5;
+    }
+    const inputSide = Float32Array.from({ length: toSample }, (_, i) => side(i));
+    return rms(outputSide, fromSample, toSample) / rms(inputSide, fromSample, toSample);
 }
 
 describe('stereo-widener.dsp behavior (offline render)', () => {
@@ -200,7 +228,7 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
         expect(ratio).toBeGreaterThan(0.95);
     });
 
-    it('scales cutoff frequency with mono_bass across intermediate crossover settings', async () => {
+    it('keeps the first-order slope across crossover settings when mono_bass_steep is off', async () => {
         const fromSample = Math.floor(MEASURE_FROM_S * SAMPLE_RATE);
         const toSample = TOTAL_S * SAMPLE_RATE;
         const inputSideSignal = sine(50, 0.5);
@@ -211,6 +239,7 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
             const { left, right } = await renderStereo(generator, [inputL, inputR], {
                 width: 100,
                 mono_bass: cutoff,
+                mono_bass_steep: 0,
             });
             const outputSide = new Float32Array(toSample);
             const inputSide = new Float32Array(toSample);
@@ -235,5 +264,79 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
         expect(ratio50).toBeGreaterThan(0.65);
         expect(ratio50).toBeLessThan(0.75);
         expect(ratio100).toBeGreaterThan(ratio500 * 3.5);
+    });
+
+    it('steep mono bass is a 24 dB/oct Linkwitz-Riley split by default (#7693)', async () => {
+        const settings = { width: 100, mono_bass: 200 };
+
+        const octaveBelow = await sideGain(generator, 100, settings);
+        const atCrossover = await sideGain(generator, 200, settings);
+        const wellAbove = await sideGain(generator, 2000, settings);
+
+        // LR4 theory: 0.0588 an octave below, 0.5 (-6 dB) at the crossover, 1 above.
+        expect(octaveBelow).toBeLessThan(0.07);
+        expect(atCrossover).toBeGreaterThan(0.47);
+        expect(atCrossover).toBeLessThan(0.53);
+        expect(wellAbove).toBeGreaterThan(0.99);
+        expect(wellAbove).toBeLessThan(1.01);
+    });
+
+    it('mono_bass_steep off keeps the first-order response of stored projects (#7693)', async () => {
+        const settings = { width: 100, mono_bass: 200, mono_bass_steep: 0 };
+
+        // First order: 100 / sqrt(100^2 + 200^2) ~ 0.447 an octave below, 0.707 at the crossover.
+        expect(await sideGain(generator, 100, settings)).toBeGreaterThan(0.43);
+        expect(await sideGain(generator, 100, settings)).toBeLessThan(0.46);
+        expect(await sideGain(generator, 200, settings)).toBeGreaterThan(0.69);
+        expect(await sideGain(generator, 200, settings)).toBeLessThan(0.72);
+    });
+
+    it('mono_bass 0 stays an exact identity with the steep switch on', async () => {
+        const inputL = sine(440, 0.5);
+        const inputR = sine(880, 0.5);
+        const { left, right } = await renderStereo(generator, [inputL, inputR], {
+            width: 100,
+            mono_bass: 0,
+            mono_bass_steep: 1,
+        });
+        let maxDiff = 0;
+        for (let i = 0; i < TOTAL_S * SAMPLE_RATE; i++) {
+            maxDiff = Math.max(maxDiff, Math.abs((left[i] ?? 0) - inputL(i)), Math.abs((right[i] ?? 0) - inputR(i)));
+        }
+        expect(maxDiff).toBeLessThan(1e-5);
+    });
+
+    it.each([
+        { name: 'on to off', from: 1, to: 0 },
+        { name: 'off to on', from: 0, to: 1 },
+    ])('toggling mono_bass_steep $name crossfades instead of clicking (#7693)', async ({ from, to }) => {
+        const side = sine(100, 0.5);
+        const channels = [(n: number) => side(n), (n: number) => -side(n)] as const;
+        const base = { width: 100, mono_bass: 200 };
+        const total = TOTAL_S * SAMPLE_RATE;
+        const settled = Math.floor(MEASURE_FROM_S * SAMPLE_RATE);
+        const toggleFrame = 48 * BLOCK_SIZE;
+
+        const steady = {
+            1: await renderStereo(generator, channels, { ...base, mono_bass_steep: 1 }),
+            0: await renderStereo(generator, channels, { ...base, mono_bass_steep: 0 }),
+        };
+        const steadyStep = Math.max(maxStep(steady[1].left, settled, total), maxStep(steady[0].left, settled, total));
+
+        // An unsmoothed switch jumps from the old filter's output to the new one's at the toggle frame.
+        // The probe is only meaningful when that jump dwarfs the signal's own slope.
+        const unsmoothedJump = Math.abs(
+            (steady[to].left[toggleFrame] ?? 0) - (steady[from].left[toggleFrame - 1] ?? 0)
+        );
+        expect(unsmoothedJump).toBeGreaterThan(5 * steadyStep);
+
+        const toggled = await renderStereo(generator, channels, { ...base, mono_bass_steep: from }, [
+            { frame: toggleFrame, name: 'mono_bass_steep', value: to },
+        ]);
+        expect(maxStep(toggled.left, toggleFrame - 1, total)).toBeLessThan(2 * steadyStep);
+        expect(maxStep(toggled.right, toggleFrame - 1, total)).toBeLessThan(2 * steadyStep);
+        // The crossfade ends on the new filter's steady output.
+        const end = total - BLOCK_SIZE;
+        expect(Math.abs((toggled.left[end] ?? 0) - (steady[to].left[end] ?? 0))).toBeLessThan(1e-3);
     });
 });

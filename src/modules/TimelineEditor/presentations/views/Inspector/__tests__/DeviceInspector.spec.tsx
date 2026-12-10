@@ -351,7 +351,7 @@ describe('DeviceInspector', () => {
             name: 'De-esser',
             paramIds: 'threshold,frequency,bandwidth,ratio,reduction,listen',
         },
-        { type: 'faust-stereo-widener', name: 'Stereo Widener', paramIds: 'width,mono_bass' },
+        { type: 'faust-stereo-widener', name: 'Stereo Widener', paramIds: 'width,mono_bass,mono_bass_steep' },
     ])('opens a stored $type named "$name" with that type\'s own parameters', async ({ type, name, paramIds }) => {
         const actual = await vi.importActual<typeof import('#/modules/Arrangement/useCases')>(
             '#/modules/Arrangement/useCases'

@@ -2,6 +2,39 @@ export type SoundEvent =
     | { frame: number; type: 'on' | 'off'; channel: number; pitch: number; velocity: number }
     | { frame: number; type: 'parameter'; name: string; value: number };
 
+/**
+ * A control added to a shipped source after the old sound was frozen. The frozen cases render it at
+ * `legacyValue`, so the PCM must still equal the frozen samples within the unchanged tolerance. The
+ * compiled UI must declare exactly this control; with it removed the UI must equal the frozen UI.
+ */
+export type PostCaptureControl = {
+    file: string;
+    address: string;
+    /** The control type as the compiled UI names it, for example `hslider`. */
+    type: string;
+    init: number;
+    min: number;
+    max: number;
+    step: number;
+    /** The value that reproduces the sound frozen before the control existed. */
+    legacyValue: number;
+    reason: string;
+};
+
+export const POST_CAPTURE_CONTROLS: readonly PostCaptureControl[] = [
+    {
+        file: 'stereo-widener.dsp',
+        address: '/Stereo_Widener/mono_bass_steep',
+        type: 'hslider',
+        init: 1,
+        min: 0,
+        max: 1,
+        step: 1,
+        legacyValue: 0,
+        reason: 'Steep Mono Bass switch: new devices start on, stored ones read off (ADR 0068, issue 7693).',
+    },
+];
+
 export type SoundProfile = {
     id: string;
     file: string;

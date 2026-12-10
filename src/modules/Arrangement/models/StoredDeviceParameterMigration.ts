@@ -66,7 +66,8 @@ import { COMPRESSOR_AUTO_MAKEUP_LEGACY_VALUE } from '#/utils/dynamicsCompressorM
 
 /**
  * A stereo widener stored before Steep Mono Bass existed was built with the single resonant
- * high-pass, which is the switch off; a new widener starts on (ADR 0067).
+ * high-pass, which is the switch off; a new widener starts on (ADR 0067). The Faust widener's
+ * `mono_bass_steep` reads the same way: absent means its first-order filter.
  */
 const STEREO_WIDENER_STEEP_MONO_BASS_LEGACY_VALUE = 0;
 
@@ -110,6 +111,11 @@ const STORED_PARAMETER_FILLS: readonly StoredParameterFill[] = [
     {
         deviceType: 'builtin-stereo-widener',
         paramId: 'width-mono-bass-steep',
+        legacyValue: STEREO_WIDENER_STEEP_MONO_BASS_LEGACY_VALUE,
+    },
+    {
+        deviceType: 'faust-stereo-widener',
+        paramId: 'mono_bass_steep',
         legacyValue: STEREO_WIDENER_STEEP_MONO_BASS_LEGACY_VALUE,
     },
 ];
