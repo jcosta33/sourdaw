@@ -1882,11 +1882,9 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
         'cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features'
     );
     expect(recordAt(windowsLint, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
-    const windowsScanner = stepNamed(windowsConsumer, 'Test scanning canonical Windows paths');
-    expect(windowsScanner.run).toBe(
-        'cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact'
-    );
-    expect(recordAt(windowsScanner, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
+    const windowsPluginHost = stepNamed(windowsConsumer, 'Test the plugin host crate');
+    expect(windowsPluginHost.run).toBe('cargo test --locked --package daw-plugin-host --all-features');
+    expect(recordAt(windowsPluginHost, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
     const windowsNames = arrayAt(windowsConsumer, 'steps').map((step) => asRecord(step, 'step').name);
     expect(windowsNames.indexOf('Lint the Windows audio crates')).toBeLessThan(
         windowsNames.indexOf('Test the audio crates')
