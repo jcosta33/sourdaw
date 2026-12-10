@@ -32,10 +32,12 @@ const DIRECTORY_BINDING_DATABASE_NAME = 'sourdaw-project-directory-bindings';
 const DIRECTORY_BINDING_STORE_NAME = 'directories';
 
 const test = baseTest.extend<{ exit: ReturnType<typeof createSmokeExitEvidence> }>({
-    exit: async ({}, use, testInfo) => {
+    exit: async ({}, provide, testInfo) => {
         const evidence = createSmokeExitEvidence();
-        await use(evidence);
-        if (testInfo.status !== testInfo.expectedStatus) await evidence.receipt();
+        await provide(evidence);
+        if (testInfo.status !== testInfo.expectedStatus) {
+            await evidence.receipt();
+        }
     },
 });
 
@@ -285,7 +287,9 @@ function createSmokeExitEvidence() {
     let emitted = false;
     return {
         record(event: string) {
-            if (events.length === 64) events.shift();
+            if (events.length === 64) {
+                events.shift();
+            }
             events.push(event);
         },
         startCleanup() {
@@ -293,20 +297,24 @@ function createSmokeExitEvidence() {
             this.record('fixture-cleanup-start');
         },
         async receipt() {
-            if (emitted) return;
+            if (emitted) {
+                return;
+            }
             emitted = true;
             const snapshot = { cleanup: cleanupStarted ? 'started' : 'not-started', events: [...events] };
             await Promise.allSettled([
-                Promise.resolve().then(() => {
-                    process.stderr.write(`SOURDAW_SMOKE_EXIT_EVIDENCE ${JSON.stringify(snapshot)}\n`);
-                }),
+                Promise.resolve().then(() =>
+                    process.stderr.write(`SOURDAW_SMOKE_EXIT_EVIDENCE ${JSON.stringify(snapshot)}\n`)
+                ),
             ]);
         },
     };
 }
 
 async function waitForBrowserDisconnect(browser: Browser): Promise<void> {
-    if (!browser.isConnected()) return;
+    if (!browser.isConnected()) {
+        return;
+    }
     const timeout = AbortSignal.timeout(250);
     await new Promise<void>((resolve) => {
         const finish = () => {
@@ -370,12 +378,17 @@ async function withExternalProjectPage(
         page.on('crash', () => record('page-crash'));
         page.on('close', () => record('page-close'));
     };
-    context.pages().forEach(watchPage);
+    for (const page of context.pages()) {
+        watchPage(page);
+    }
     context.on('page', watchPage);
     context.on('close', () => record('context-close'));
     const browser = context.browser();
     browser?.on('disconnected', () => record('browser-disconnected'));
-    let failed = false;
+    const closeContext = async () => {
+        evidence.startCleanup();
+        await context.close();
+    };
     try {
         const page = context.pages()[0] ?? (await context.newPage());
         try {
@@ -394,26 +407,24 @@ async function withExternalProjectPage(
         }
         await run(page, folderPath, () => record('warm-page-close-start'));
     } catch (error) {
-        failed = true;
         if (error instanceof Error && error.message.includes('Target page, context or browser has been closed')) {
             try {
-                if (browser) await waitForBrowserDisconnect(browser);
+                if (browser) {
+                    await waitForBrowserDisconnect(browser);
+                }
             } catch {
                 record('disconnect-observer-failed');
             }
         }
         await evidence.receipt();
+        await Promise.allSettled([closeContext()]);
         throw error;
-    } finally {
-        evidence.startCleanup();
-        try {
-            await context.close();
-        } catch (error) {
-            if (!failed) {
-                await evidence.receipt();
-                throw error;
-            }
-        }
+    }
+    try {
+        await closeContext();
+    } catch (error) {
+        await evidence.receipt();
+        throw error;
     }
 }
 
@@ -955,7 +966,9 @@ test.describe('Offline project smoke', () => {
                 async ({ hash, tail }) => {
                     const deliver = async (token: string) => {
                         const binding = Reflect.get(window, '__sourdawSmokeExitProgress');
-                        if (typeof binding === 'function') await binding(token);
+                        if (typeof binding === 'function') {
+                            await binding(token);
+                        }
                     };
                     const report = (token: string) => {
                         void Promise.allSettled([deliver(token)]);
@@ -1164,7 +1177,9 @@ test.describe('Offline project smoke', () => {
                 await reopened.assertOffline();
                 reopenedBodyCompleted = true;
             } finally {
-                if (reopenedBodyCompleted) await reopened.page.close();
+                if (reopenedBodyCompleted) {
+                    await reopened.page.close();
+                }
             }
         });
     });
