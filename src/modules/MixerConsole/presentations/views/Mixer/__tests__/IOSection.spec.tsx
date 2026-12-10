@@ -109,7 +109,7 @@ describe('IOSection', () => {
         trackStore.set(null);
         resetClapAuxReturnWitnesses();
         restoreClapAuxReturnFromProject(null);
-        nativeClapAuxReturnStatusStore.set({ route: null, active: false, reason: null });
+        nativeClapAuxReturnStatusStore.set({});
         transportStore.set(defaultTransportState);
     });
 
@@ -177,10 +177,12 @@ describe('IOSection', () => {
 
         act(() => {
             nativeClapAuxReturnStatusStore.set({
-                route,
-                active: false,
-                layoutWitness: '57',
-                reason: 'The CLAP instrument restarted. Select an available output while stopped.',
+                [bus.id]: {
+                    route,
+                    active: false,
+                    witness: readClapAuxReturnWitness(route),
+                    reason: 'The CLAP instrument restarted. Select an available output while stopped.',
+                },
             });
         });
 

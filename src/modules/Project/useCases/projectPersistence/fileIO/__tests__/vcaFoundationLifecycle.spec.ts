@@ -12,7 +12,7 @@ import {
     transportStore,
 } from '#/modules/Transport/stores';
 
-import { CURRENT_PROJECT_VERSION } from '../../../../models/ProjectData';
+import { CANONICAL_PROJECT_ID_VERSION } from '../../../../models/ProjectData';
 import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { hydrateArrangementStoreFromProjectData } from '../../helpers/hydrateArrangementStoreFromProjectData';
@@ -91,9 +91,9 @@ describe('VCA clip-foundation lifecycle preservation', () => {
 
         const built = await buildProjectData({ includeAudioBuffers: false });
         if (!built) {
-            throw new Error('Expected the canonical project builder to produce version-1 data');
+            throw new Error('Expected the canonical project builder to produce project data');
         }
-        expect(built.data.version).toBe(CURRENT_PROJECT_VERSION);
+        expect(built.data.version).toBe(CANONICAL_PROJECT_ID_VERSION);
         expect(built.data.arrangement.tracks[0]?.vcaGroupId).toBe('legacy-vca-active');
         expect(built.data.arrangements?.[1]?.tracks?.tracks[0]?.vcaGroupId).toBe('legacy-vca-saved');
 

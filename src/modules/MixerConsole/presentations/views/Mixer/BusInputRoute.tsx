@@ -10,9 +10,15 @@ import {
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
 import { useStore } from '#/infra/store/useStore';
-import { nativeClapAuxReturnStatusStore } from '#/modules/AudioEngine/stores';
+import { nativeClapAuxReturnStatusStore, readNativeClapAuxReturnStatus } from '#/modules/AudioEngine/stores';
 import { type ClapAuxReturn } from '#/modules/Routing/events';
-import { clapAuxReturnStore, clapAuxReturnWitnessStore, readClapAuxReturnWitness } from '#/modules/Routing/stores';
+import {
+    clapAuxReturnKey,
+    clapAuxReturnStore,
+    clapAuxReturnWitnessStore,
+    readClapAuxReturn,
+    readClapAuxReturnWitness,
+} from '#/modules/Routing/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { type Track } from '../../../models/TrackViewTypes';
@@ -40,12 +46,12 @@ function outputMenuItems(choices: Choice[] | null, select: (choice: Choice) => v
 function readSelectedReturnStatus(
     selected: ClapAuxReturn | null,
     witness: ReturnType<typeof readClapAuxReturnWitness>,
-    native: NonNullable<typeof nativeClapAuxReturnStatusStore.value>
+    native: ReturnType<typeof readNativeClapAuxReturnStatus>
 ): string | null {
     if (!selected) {
         return null;
     }
-    if (native.route === selected && native.layoutWitness === witness?.layoutWitness && native.reason) {
+    if (native?.reason && clapAuxReturnKey(native.route) === clapAuxReturnKey(selected) && native.witness === witness) {
         return native.reason;
     }
     return witness ? null : 'Select an output on the currently loaded CLAP instrument.';
@@ -110,14 +116,14 @@ export function BusInputRoute({
     busName: string;
     tracks: readonly Track[];
 }) {
-    const requested = useStore(clapAuxReturnStore).route;
-    const native = useStore(nativeClapAuxReturnStatusStore);
+    const { routesByBusId } = useStore(clapAuxReturnStore);
+    const native = readNativeClapAuxReturnStatus(busId, useStore(nativeClapAuxReturnStatusStore));
     const witnesses = useStore(clapAuxReturnWitnessStore);
     const transport = useStore(transportStore, defaultTransportState);
     const statusId = useId();
     const [choices, setChoices] = useState<Choice[] | null>(null);
     const [selectionError, setSelectionError] = useState<string | null>(null);
-    const selected = requested?.busId === busId ? requested : null;
+    const selected = readClapAuxReturn(busId, routesByBusId);
     const witness = selected ? readClapAuxReturnWitness(selected, witnesses) : undefined;
     const stopped = !transport.isPlaying && !transport.isRecording;
     const status = selectionError ?? readSelectedReturnStatus(selected, witness, native);
