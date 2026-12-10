@@ -53,6 +53,7 @@ import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
 import { productionBriefAdmissionPort } from './productionBriefAdmissionPort';
+import { recordedHistoryExecutionContext } from './recordedHistoryExecutionContext';
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
 import { rollbackAbortedActions } from './rollbackAbortedActions';
 import { traceAppAction } from './traceAppAction';
@@ -407,6 +408,7 @@ async function executePreparedBatch(
     undoEntryIds: readonly string[] | undefined
 ): Promise<PreparedBatchAction[]> {
     const executedActions: PreparedBatchAction[] = [];
+    const replayContext = recordedHistoryExecutionContext(undoEntryIds);
     let approvalConsumed = false;
     try {
         for (const [actionIndex, prepared] of preparedActions.entries()) {
@@ -425,6 +427,7 @@ async function executePreparedBatch(
             attemptedActions.push(prepared);
             const result: HandlerExecutionResult | void = await scope(() =>
                 prepared.handler.execute(prepared.action, {
+                    ...replayContext,
                     actions: preparedActions.map((candidate) => candidate.action),
                     actionIndex,
                     undoEntryId: undoEntryIds?.[actionIndex] ?? prepared.envelope.commandId,

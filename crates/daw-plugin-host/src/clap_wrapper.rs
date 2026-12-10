@@ -63,9 +63,9 @@ use crate::scanner::{category_from_clap_features, owned_feature_list, ScanError}
 use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
     AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortLayoutUnavailable,
-    AudioPortRole, AudioPortUnavailable, ClapAuxOutput, ClapAuxOutputBinding, ClapDetectorBinding,
-    EditorClosed, EditorVisibility, EditorWindowAsks, EditorWindowResizer, HostMidiEvent,
-    HostParameterUpdate, HostTransport, HostedPluginRuntime, PluginError,
+    AudioPortRole, AudioPortUnavailable, ClapAuxOutput, ClapAuxOutputBinding, ClapAuxOutputs,
+    ClapDetectorBinding, EditorClosed, EditorVisibility, EditorWindowAsks, EditorWindowResizer,
+    HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime, PluginError,
     PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
     SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
 };
@@ -357,7 +357,7 @@ type PortBuffers = (Box<[f32]>, Vec<*mut f32>, Vec<clap_audio_buffer>);
 #[derive(Default)]
 struct ClapProcessPorts<'a> {
     detector: Option<(ClapDetectorBinding, &'a [f32])>,
-    auxiliary: Option<ClapAuxOutput<'a>>,
+    auxiliary: ClapAuxOutputs<'a>,
 }
 
 /// The plugin's declared audio port layout and the preallocated buffers that
@@ -3057,31 +3057,35 @@ impl ClapWrapper {
             parameter_updates,
             ClapProcessPorts {
                 detector,
-                auxiliary: None,
+                auxiliary: [None, None],
             },
         );
     }
 
-    pub(crate) fn process_with_aux_output(
+    pub(crate) fn process_with_aux_outputs(
         &mut self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         num_samples: usize,
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
-        auxiliary: ClapAuxOutput<'_>,
+        auxiliary: ClapAuxOutputs<'_>,
     ) {
-        let binding = auxiliary.binding;
-        let current = self.audio.aux_return_allowed
-            && binding.layout == self.audio.generation
-            && binding
-                .channels
-                .iter()
-                .all(|channel| *channel < self.audio.output_channel_ptrs.len());
-        if !current {
-            *auxiliary.activation_invalidated = true;
-        }
-        let auxiliary = (current && auxiliary.mix_enabled).then_some(auxiliary);
+        let auxiliary = auxiliary.map(|destination| {
+            destination.and_then(|output| {
+                let current = self.audio.aux_return_allowed
+                    && output.binding.layout == self.audio.generation
+                    && output
+                        .binding
+                        .channels
+                        .iter()
+                        .all(|channel| *channel < self.audio.output_channel_ptrs.len());
+                if !current {
+                    *output.activation_invalidated = true;
+                }
+                (current && output.mix_enabled).then_some(output)
+            })
+        });
         self.process_with_ports(
             inputs,
             outputs,
@@ -3545,11 +3549,10 @@ impl ClapWrapper {
 
         self.observe_tail_status(status);
 
-        if let Some(auxiliary) = ports
-            .auxiliary
-            .filter(|_| !self.has_pending_latency_change())
-        {
-            sum_aux_output(&self.audio, auxiliary, n_samp);
+        if ports.auxiliary.iter().any(Option::is_some) && !self.has_pending_latency_change() {
+            for auxiliary in ports.auxiliary.into_iter().flatten() {
+                sum_aux_output(&self.audio, auxiliary, n_samp);
+            }
         }
 
         if self.audio.output_buffers.is_empty() {

@@ -1,9 +1,9 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { PAN_SCALE_MAX } from '#/utils/audioLevelLaw';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
 import { adjustmentApplicationStore } from '../../stores/adjustmentApplicationStore';
 import { type AppliedLayerRecord } from '../../stores/adjustmentApplicationStore';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 import {
     createAdjustmentLayerApplier,
@@ -39,7 +39,7 @@ function buildSingleton(): ApplierSingleton {
     const batchAppliedRecords: AppliedLayerRecord[] = [];
 
     // Watch trackStore for user fader/pan moves while a layer is active.
-    // The applier writes engine-side gains via `audioEngine.setTrackGain` but
+    // The applier writes engine-side gains via `readAudioEngine().setTrackGain` but
     // never mutates `trackStore` itself, so any change to `track.gain`/`track.pan`
     // observed through the store reflects a user action. Evict the cached base
     // for that track so the next composition reads the user's new value.
@@ -53,14 +53,14 @@ function buildSingleton(): ApplierSingleton {
             if (cachedGain !== undefined && cachedGain !== track.gain) {
                 userGainByTrack.delete(track.id);
                 if (gainOverridesByTrack.has(track.id)) {
-                    audioEngine.setTrackGain(track.id, composedGain(track.id));
+                    readAudioEngine().setTrackGain(track.id, composedGain(track.id));
                 }
             }
             const cachedPan = userPanByTrack.get(track.id);
             if (cachedPan !== undefined && cachedPan !== track.pan) {
                 userPanByTrack.delete(track.id);
                 if (panOverridesByTrack.has(track.id)) {
-                    audioEngine.setTrackPan(track.id, composedPan(track.id));
+                    readAudioEngine().setTrackPan(track.id, composedPan(track.id));
                 }
             }
         }
@@ -118,7 +118,7 @@ function buildSingleton(): ApplierSingleton {
                 gainOverridesByTrack.set(trackId, overrides);
             }
             overrides.set(layerId, gainLinear);
-            audioEngine.setTrackGain(trackId, composedGain(trackId));
+            readAudioEngine().setTrackGain(trackId, composedGain(trackId));
         },
         clearGainOverride: (trackId, layerId) => {
             const overrides = gainOverridesByTrack.get(trackId);
@@ -130,11 +130,11 @@ function buildSingleton(): ApplierSingleton {
             }
             const base = rememberUserGain(trackId);
             if (!gainOverridesByTrack.has(trackId)) {
-                audioEngine.setTrackGain(trackId, base);
+                readAudioEngine().setTrackGain(trackId, base);
                 userGainByTrack.delete(trackId);
                 return;
             }
-            audioEngine.setTrackGain(trackId, composedGain(trackId));
+            readAudioEngine().setTrackGain(trackId, composedGain(trackId));
         },
         setPanOverride: (trackId, layerId, pan) => {
             let overrides = panOverridesByTrack.get(trackId);
@@ -143,7 +143,7 @@ function buildSingleton(): ApplierSingleton {
                 panOverridesByTrack.set(trackId, overrides);
             }
             overrides.set(layerId, pan);
-            audioEngine.setTrackPan(trackId, composedPan(trackId));
+            readAudioEngine().setTrackPan(trackId, composedPan(trackId));
         },
         clearPanOverride: (trackId, layerId) => {
             const overrides = panOverridesByTrack.get(trackId);
@@ -155,11 +155,11 @@ function buildSingleton(): ApplierSingleton {
             }
             const base = rememberUserPan(trackId);
             if (!panOverridesByTrack.has(trackId)) {
-                audioEngine.setTrackPan(trackId, base);
+                readAudioEngine().setTrackPan(trackId, base);
                 userPanByTrack.delete(trackId);
                 return;
             }
-            audioEngine.setTrackPan(trackId, composedPan(trackId));
+            readAudioEngine().setTrackPan(trackId, composedPan(trackId));
         },
     };
 
@@ -213,7 +213,7 @@ export function getSharedAdjustmentLayerApplier(): CreateAdjustmentLayerApplierO
             holder.batchAppliedRecords.length = 0;
             const result = holder.inner.applyLayers(args);
             adjustmentApplicationStore.set({ applied: holder.batchAppliedRecords.slice() });
-            audioEngine.applyAdjustmentLayerTick?.(toEngineTick(result));
+            readAudioEngine().applyAdjustmentLayerTick?.(toEngineTick(result));
             return result;
         },
         reset: () => {
@@ -224,7 +224,7 @@ export function getSharedAdjustmentLayerApplier(): CreateAdjustmentLayerApplierO
             holder.panOverridesByTrack.clear();
             holder.batchAppliedRecords.length = 0;
             adjustmentApplicationStore.set({ applied: [] });
-            audioEngine.resetAdjustmentLayers?.();
+            readAudioEngine().resetAdjustmentLayers?.();
         },
     };
 }

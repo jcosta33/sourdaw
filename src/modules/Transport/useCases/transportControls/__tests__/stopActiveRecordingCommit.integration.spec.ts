@@ -8,6 +8,7 @@ const liveInput = vi.hoisted(() => {
     return input;
 });
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
@@ -331,6 +332,7 @@ async function startAudioRecordingGesture(): Promise<void> {
  */
 describe('stopActiveRecording commit ordering (issue #4439)', () => {
     beforeEach(async () => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('stop active recording commit ordering');
         removeCrdtDoc('root');

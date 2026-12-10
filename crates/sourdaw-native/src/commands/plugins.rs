@@ -26,6 +26,7 @@ use daw_engine::plugin_slot::MidiNoteEvent;
 use daw_engine::scheduler::HOSTED_PLUGIN_RESERVE;
 use daw_engine::timeline::DeviceKind;
 use daw_engine::CommandError;
+use daw_plugin_host::pinned_directory::{PinRefusal, PinnedDirectory};
 use daw_plugin_host::scanner::{
     self, PluginFormat, QuarantinedPlugin, ScanResult, ScannedDescriptor, ScannedInstance,
     ScannedPlugin,
@@ -657,6 +658,11 @@ fn remove_engine_plugin_record_after_scheduler_removal<EnginePluginRecord>(
 /// can produce was not written by one. The two bounds have to move together, or
 /// the cap quietly stops meaning what it says.
 pub(crate) const MAX_SCAN_CANDIDATES: usize = 256;
+/// How many distinct scan roots one scan opens. Each is held open from
+/// authorization until the walk reaches it, beside the two the walk holds per
+/// folder level, so this bounds the descriptors a request can make the scan
+/// hold at once.
+const MAX_SCAN_ROOTS: usize = 32;
 
 /// The most bytes of one candidate's helper failure text a scan reports.
 ///
@@ -1217,16 +1223,19 @@ async fn scan_plugins_with_backend(
             // supplied, so it belongs on the blocking pool beside the walk it
             // gates rather than on the async runtime's thread.
             let (scan_roots, mut scan_errors) = authorize_scan_roots(&scan_policy, requested_paths);
-            let authorized_paths = scan_roots.clone();
+            let authorized_paths: Vec<PathBuf> = scan_roots
+                .iter()
+                .map(|root| root.path().to_path_buf())
+                .collect();
             let mut candidates = Vec::new();
             let mut notices = Vec::new();
             let mut scan_complete = true;
             let mut reported_errors = CandidateErrors::default();
-            for path in scan_roots {
+            for root in scan_roots {
                 let root_begins_at = candidates.len();
                 let mut walk_errors = Vec::new();
                 let root_completed = scanner::scan_directory_bounded(
-                    &path,
+                    &root,
                     &mut candidates,
                     &mut walk_errors,
                     &mut notices,
@@ -1490,8 +1499,8 @@ pub async fn get_default_plugin_paths() -> Result<Vec<String>, String> {
 fn authorize_scan_roots(
     policy: &PluginScanPolicy,
     requested: Vec<PathBuf>,
-) -> (Vec<PathBuf>, Vec<String>) {
-    let mut authorized = Vec::new();
+) -> (Vec<PinnedDirectory>, Vec<String>) {
+    let mut ranked = Vec::new();
     let mut already_authorized = HashSet::new();
     let mut errors = Vec::new();
 
@@ -1503,19 +1512,42 @@ fn authorize_scan_roots(
                 continue;
             }
         };
-        if !canonical.is_dir() {
-            if !policy.is_platform_default_root(&canonical) {
-                errors.push(format!("Not a directory: {}", path.display()));
-            }
-            continue;
+        if already_authorized.insert(canonical.clone()) {
+            ranked.push((path, canonical));
         }
-        if !already_authorized.insert(canonical.clone()) {
-            continue;
-        }
-        authorized.push(canonical);
     }
+    // Ranked before the limit applies, so the folders dropped are the
+    // lowest-ranked ones, never the platform's own ahead of a user's.
+    ranked.sort_by_key(|(_, canonical)| policy.root_rank(canonical).unwrap_or(usize::MAX));
 
-    authorized.sort_by_key(|path| policy.root_rank(path).unwrap_or(usize::MAX));
+    let mut authorized = Vec::new();
+    for (path, canonical) in ranked {
+        if authorized.len() == MAX_SCAN_ROOTS {
+            errors.push(format!(
+                "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
+            ));
+            break;
+        }
+        // The walk is handed the directory opened here, on the path just
+        // authorized, and never resolves that path again.
+        let root = match PinnedDirectory::open(&canonical) {
+            Ok(root) => root,
+            Err(PinRefusal::NotFound | PinRefusal::NotADirectory) => {
+                if !policy.is_platform_default_root(&canonical) {
+                    errors.push(format!("Not a directory: {}", path.display()));
+                }
+                continue;
+            }
+            Err(refusal) => {
+                errors.push(format!(
+                    "Cannot open plugin scan path {}: {refusal}",
+                    path.display()
+                ));
+                continue;
+            }
+        };
+        authorized.push(root);
+    }
     (authorized, errors)
 }
 
@@ -11556,7 +11588,8 @@ mod tests {
         assert_eq!(
             ordered
                 .iter()
-                .map(|path| path
+                .map(|root| root
+                    .path()
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or(""))
@@ -11616,7 +11649,7 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&present);
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(ordered, vec![present]);
+        assert_eq!(root_paths(&ordered), vec![present]);
     }
 
     /// A folder the user added under a default root is theirs, so its absence
@@ -11664,9 +11697,224 @@ mod tests {
 
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(
-            ordered,
+            root_paths(&ordered),
             vec![expected],
             "both roots resolve to the same canonical folder and must be walked once"
+        );
+    }
+
+    /// Every authorized root is held open until the walk reaches it, so the
+    /// number held at once is bounded however many paths a request names.
+    #[test]
+    fn authorize_scan_roots_holds_at_most_the_root_limit_open() {
+        let temp_root = unique_temp_scan_root("authorize-scan-roots-limit");
+        std::fs::create_dir_all(&temp_root).expect("temp root created");
+        // Canonical because the policy refuses a path through a link, and
+        // macOS's temp folder sits under one.
+        let temp_root = std::fs::canonicalize(&temp_root).expect("temp root resolves");
+        let requested: Vec<PathBuf> = (0..=MAX_SCAN_ROOTS)
+            .map(|index| temp_root.join(format!("Folder{index:03}")))
+            .collect();
+        for folder in &requested {
+            std::fs::create_dir_all(folder).expect("requested folder created");
+        }
+        let policy = PluginScanPolicy::with_allowed_roots(vec![temp_root.clone()]);
+
+        let (ordered, errors) = authorize_scan_roots(&policy, requested);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(ordered.len(), MAX_SCAN_ROOTS, "{errors:?}");
+        assert_eq!(
+            errors,
+            vec![format!(
+                "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
+            )]
+        );
+    }
+
+    /// The limit drops the lowest-ranked folders, so a request that names a
+    /// full limit of the user's folders ahead of the platform's own still
+    /// scans the platform's.
+    #[test]
+    fn authorize_scan_roots_keeps_platform_roots_when_custom_folders_fill_the_limit() {
+        let temp_root = unique_temp_scan_root("authorize-scan-roots-ranked-limit");
+        std::fs::create_dir_all(&temp_root).expect("temp root created");
+        let temp_root = std::fs::canonicalize(&temp_root).expect("temp root resolves");
+        let defaults = vec![temp_root.join("DefaultA"), temp_root.join("DefaultB")];
+        let grant = temp_root.join("Custom");
+        let custom: Vec<PathBuf> = (0..MAX_SCAN_ROOTS)
+            .map(|index| grant.join(format!("Folder{index:03}")))
+            .collect();
+        for folder in defaults.iter().chain(&custom) {
+            std::fs::create_dir_all(folder).expect("folder created");
+        }
+        let policy = PluginScanPolicy::with_granted_roots(defaults.clone(), vec![grant]);
+        let requested = custom.iter().chain(&defaults).cloned().collect();
+
+        let (ordered, errors) = authorize_scan_roots(&policy, requested);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        let held = root_paths(&ordered);
+        assert_eq!(held.len(), MAX_SCAN_ROOTS, "{errors:?}");
+        assert_eq!(held[..defaults.len()], defaults[..], "{held:?}");
+        assert_eq!(
+            errors,
+            vec![format!(
+                "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
+            )]
+        );
+    }
+
+    fn root_paths(roots: &[PinnedDirectory]) -> Vec<PathBuf> {
+        roots.iter().map(|root| root.path().to_path_buf()).collect()
+    }
+
+    /// A link to a directory, in each platform's ordinary form: a symlink on
+    /// unix, a junction on Windows (made without the symlink privilege).
+    fn link_directory(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).expect("directory symlink created");
+        #[cfg(windows)]
+        {
+            // `mklink` takes the drive spelling, not the verbatim one.
+            let plain = |path: &Path| {
+                PathBuf::from(
+                    path.to_string_lossy()
+                        .trim_start_matches(r"\\?\")
+                        .to_string(),
+                )
+            };
+            let status = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(plain(link))
+                .arg(plain(target))
+                .status()
+                .expect("cmd runs");
+            assert!(status.success(), "junction {} created", link.display());
+        }
+    }
+
+    /// A canonical temp tree holding `root/Vendor/Kept.clap` and, beside the
+    /// root, `outside/Planted.clap`.
+    fn kept_and_planted_tree(test_name: &str) -> PathBuf {
+        let temp_root = created_temp_scan_root(test_name);
+        std::fs::create_dir_all(temp_root.join("root").join("Vendor")).expect("root created");
+        std::fs::create_dir_all(temp_root.join("outside")).expect("outside created");
+        std::fs::write(
+            temp_root.join("root").join("Vendor").join("Kept.clap"),
+            b"kept",
+        )
+        .expect("kept fixture written");
+        std::fs::write(temp_root.join("outside").join("Planted.clap"), b"planted")
+            .expect("planted fixture written");
+        temp_root
+    }
+
+    /// The candidate file names one walk of `root` finds, and its rows.
+    fn walked_names(root: &PinnedDirectory) -> (Vec<String>, Vec<String>) {
+        let mut candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let _ = scanner::scan_directory_bounded(
+            root,
+            &mut candidates,
+            &mut errors,
+            &mut notices,
+            (MAX_SCAN_CANDIDATES, deadline),
+        );
+        let names = candidates
+            .iter()
+            .filter_map(|candidate| candidate.path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        (names, errors)
+    }
+
+    /// The window between authorizing a root and walking it: the root is
+    /// swapped for a link to somewhere else once it is authorized. The walk
+    /// lists the folder authorization opened, not the link's target.
+    #[test]
+    fn a_root_swapped_for_a_link_after_it_is_authorized_is_walked_as_authorized() {
+        let temp_root = kept_and_planted_tree("authorized-root-swap");
+        let root = temp_root.join("root");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone()]);
+        let (roots, errors) = authorize_scan_roots(&policy, vec![root.clone()]);
+        let authorized = roots.first().expect("the root is authorized");
+
+        std::fs::rename(&root, temp_root.join("moved")).expect("root moved aside");
+        link_directory(&temp_root.join("outside"), &root);
+        let (names, walk_errors) = walked_names(authorized);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{walk_errors:?}");
+    }
+
+    /// The same window one level down: a folder the walk has opened is
+    /// swapped for a link before the walk lists it.
+    #[test]
+    fn a_folder_swapped_for_a_link_after_it_is_opened_is_walked_as_opened() {
+        let temp_root = kept_and_planted_tree("opened-folder-swap");
+        let root = temp_root.join("root");
+        let pinned_root = PinnedDirectory::open(&root).expect("the root opens");
+        let vendor = pinned_root
+            .entries()
+            .expect("the root lists")
+            .map(|entry| entry.expect("the entry reads"))
+            .find(|entry| entry.name == "Vendor")
+            .expect("Vendor is listed");
+        let pinned_vendor = pinned_root.open_child(&vendor).expect("Vendor opens");
+
+        std::fs::rename(root.join("Vendor"), root.join("Moved")).expect("Vendor moved aside");
+        link_directory(&temp_root.join("outside"), &root.join("Vendor"));
+        let (names, errors) = walked_names(&pinned_vendor);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+    }
+
+    /// A link inside an authorized root, in the platform's own form, is
+    /// reported and never descended into.
+    #[test]
+    fn a_directory_link_inside_an_authorized_root_is_skipped() {
+        let temp_root = kept_and_planted_tree("authorized-inner-link");
+        let root = temp_root.join("root");
+        link_directory(&temp_root.join("outside"), &root.join("Linked"));
+
+        let (names, errors) = walked_names(&PinnedDirectory::open(&root).expect("root opens"));
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+        assert!(
+            errors.iter().any(
+                |error| error.starts_with("Skipping symlinked plugin path: ")
+                    && error.ends_with("Linked")
+            ),
+            "{errors:?}"
+        );
+    }
+
+    /// A root reached through a link does not open, whether the link is its
+    /// last component or one above it.
+    #[test]
+    fn a_root_reached_through_a_link_does_not_open() {
+        let temp_root = kept_and_planted_tree("linked-root-open");
+        link_directory(&temp_root.join("root"), &temp_root.join("link"));
+
+        let at_the_link = PinnedDirectory::open(&temp_root.join("link"));
+        let below_the_link = PinnedDirectory::open(&temp_root.join("link").join("Vendor"));
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(
+            matches!(at_the_link, Err(PinRefusal::Link)),
+            "{at_the_link:?}"
+        );
+        assert!(
+            matches!(below_the_link, Err(PinRefusal::Link | PinRefusal::Moved)),
+            "{below_the_link:?}"
         );
     }
 

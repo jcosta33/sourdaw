@@ -10,10 +10,13 @@ vi.mock('../../../repositories/webMidi/getMpeEnabled', () => ({
     getMpeEnabled: () => mpe_enabled.value,
 }));
 
+const engine_double = vi.hoisted(() => ({
+    context: { currentTime: 2, sampleRate: 48000 },
+}));
+
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: {
-        context: { currentTime: 2, sampleRate: 48000 },
-    },
+    audioEngine: engine_double,
+    readAudioEngine: () => engine_double,
     applyNoteExpression: apply_note_expression,
 }));
 

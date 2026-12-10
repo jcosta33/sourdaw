@@ -150,16 +150,21 @@ import { getReferencedCancellationAction } from './groundingStrategies/getRefere
 import { getReferenceRanges, type ReferenceRange } from './groundingStrategies/getReferenceRanges';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
+import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
+import { maskActionPrompt } from './groundingStrategies/maskActionPrompt';
+import { maskGlueClipPairConjunction } from './groundingStrategies/maskGlueClipPairConjunction';
+import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels';
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
+import { omitsUnstatedNumber } from './groundingStrategies/omitsUnstatedNumber';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
 import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissionStrategy';
 import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTargetEvidenceAdmissionStrategy';
@@ -173,8 +178,11 @@ import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelRef
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
+import { validateStatedName } from './groundingStrategies/validateStatedName';
+import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { hasCompiledSelectionNumericTrackConflict } from './hasCompiledSelectionNumericTrackConflict';
@@ -685,26 +693,6 @@ function stripBatchLocalBinding(call: ToolCallResult): ToolCallResult {
     const args = { ...call.arguments };
     delete args.binding;
     return { ...call, arguments: args };
-}
-
-function restoreClipRenameIntentCarrier(prompt: string, maskedPrompt: string): string {
-    const quoteScan = scanPromptQuotedText(prompt);
-    if (!quoteScan.complete) {
-        return maskedPrompt;
-    }
-
-    let restoredPrompt = maskedPrompt;
-    for (const clause of getPromptClauses(prompt, quoteScan.maskedText)) {
-        const carrier = /^\s*rename\s+(?:the\s+)?clip(?=\s|$)/iu.exec(clause.masked);
-        if (!carrier) {
-            continue;
-        }
-        const carrierClipOffset = carrier[0].toLocaleLowerCase().lastIndexOf('clip');
-        const start = clause.start + carrierClipOffset;
-        const end = start + 'clip'.length;
-        restoredPrompt = `${restoredPrompt.slice(0, start)}${prompt.slice(start, end)}${restoredPrompt.slice(end)}`;
-    }
-    return restoredPrompt;
 }
 
 function getPromptActionSpans(
@@ -1743,22 +1731,12 @@ function resolveActionPromptScope({
     if (override.status === 'denied') {
         return null;
     }
-    let projectMaskedPrompt = prompt;
-    if (groundingRules.targetRules.length > 0) {
-        projectMaskedPrompt = maskProjectReferences(prompt, context, {
-            includeQualifiedBusNames: actionName === 'setTrackGain',
-        });
-    }
-    if (actionName === 'renameClip') {
-        projectMaskedPrompt = restoreClipRenameIntentCarrier(prompt, projectMaskedPrompt);
-    }
-    if (actionName === 'glueClips') {
-        projectMaskedPrompt = restoreGlueCommandIntents(prompt, projectMaskedPrompt);
-    }
-    let maskedPrompt = maskQuotedLabels(projectMaskedPrompt);
-    if (actionName === 'glueClips') {
-        maskedPrompt = maskGlueClipPairConjunction(maskedPrompt);
-    }
+    const maskedPrompt = maskActionPrompt({
+        actionName,
+        prompt,
+        context,
+        masksProjectReferences: groundingRules.targetRules.length > 0,
+    });
     const proposedNames = getProposedCreationNames(actionName, sameActionAssertedArguments);
     const decibelLevelForms = catalog.find((entry) => entry.actionType === actionName)?.decibelLevelForms ?? [];
     const clauses = splitAttachedSourceClauses(getPromptClauses(prompt, maskedPrompt), catalog);
@@ -2497,44 +2475,6 @@ function hasClearSolosRestriction(prompt: string): boolean {
     return collectClearSolosRestrictionClauses(prompt).length > 0;
 }
 
-function maskGlueQuotedLabels(text: string): string {
-    const quotePattern = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<![\p{L}\p{N}])'[^'\n]*'(?![\p{L}\p{N}])/gu;
-    return text.replaceAll(quotePattern, (label) => {
-        const innerLabel = label.slice(1, -1).trim();
-        const containsOnlyMaskedProjectReferences = /^(?:□+|clip□*)(?:\s+(?:□+|clip□*))*$/u.test(innerLabel);
-        if (innerLabel.length === 0 || containsOnlyMaskedProjectReferences) {
-            return label;
-        }
-        return `${label[0]!}${' '.repeat(label.length - 2)}${label.at(-1)!}`;
-    });
-}
-
-function maskGlueClipPairConjunction(text: string): string {
-    const maskedReference = String.raw`(?:clip\s+)?(?:clip□*|□+)`;
-    const pattern = new RegExp(
-        `["'“‘]?${maskedReference}["'”’]?(?:\\s+clips?)?\\s+and\\s+(?=["'“‘]?${maskedReference})`,
-        'giu'
-    );
-    return text.replaceAll(pattern, (pairPrefix) => pairPrefix.replace(/\band\b/iu, '   '));
-}
-
-function restoreGlueCommandIntents(prompt: string, maskedPrompt: string): string {
-    const searchablePrompt = maskGlueQuotedLabels(prompt);
-    const intentPattern =
-        /(?:^|[;,\n.]|\b(?:then|and then|but)\b)\s*(?:(?:please\s+)?(?:can|could|would|will)\s+you(?:\s+please)?\s+|please\s+|(?:actually\s+)?(?:do\s+not|don['’]?t|don\s+t|dont|never)\s+)?(glue|join)\b/giu;
-    let restoredPrompt = maskedPrompt;
-    for (const match of searchablePrompt.matchAll(intentPattern)) {
-        const intent = match[1];
-        if (!intent) {
-            continue;
-        }
-        const relativeIntentStart = match[0].toLocaleLowerCase().lastIndexOf(intent.toLocaleLowerCase());
-        const intentStart = match.index + relativeIntentStart;
-        restoredPrompt = `${restoredPrompt.slice(0, intentStart)}${prompt.slice(intentStart, intentStart + intent.length)}${restoredPrompt.slice(intentStart + intent.length)}`;
-    }
-    return restoredPrompt;
-}
-
 type GluePromptAnalysis =
     { status: 'none' } | { status: 'invalid' } | { status: 'request'; cancelled: boolean; clipIds: [string, string] };
 
@@ -2964,6 +2904,23 @@ function statesDecibelFigure(maskedScope: string): boolean {
     return classifyPromptDecibelFigures(maskedScope, findPromptNumbers(maskedScope)).length > 0;
 }
 
+/** The one figure among the candidates, none when there is none, null when there are several. */
+function getSoleNormalizedNumber(
+    actionScope: ActionPromptScope,
+    candidates: readonly PromptNumber[],
+    valueRule: Extract<GroundingValueRule, { kind: 'number-if-present' }>,
+    automationLane: AutomationLaneValueRange | undefined
+): number[] | null {
+    const [only] = candidates;
+    if (only === undefined) {
+        return [];
+    }
+    if (candidates.length > 1) {
+        return null;
+    }
+    return [normalizePromptNumber(only, actionScope, valueRule, automationLane)];
+}
+
 function getExpectedNumbers(
     actionScope: ActionPromptScope,
     valueRule: GroundingValueRule,
@@ -2987,6 +2944,21 @@ function getExpectedNumbers(
             !isStatedArrangementDuration(actionScope.masked, number)
         );
     });
+    return getExpectedFromNumbers({ actionScope, numbers, referenceBoundFigures }, valueRule, automationLane);
+}
+
+/** The figures a scope states that a number rule may read, and the decibel figures a reference already bound. */
+type StatedNumbers = {
+    actionScope: ActionPromptScope;
+    numbers: readonly PromptNumber[];
+    referenceBoundFigures?: readonly PromptDecibelFigure[];
+};
+
+function getExpectedFromNumbers(
+    { actionScope, numbers, referenceBoundFigures }: StatedNumbers,
+    valueRule: NumberValueRule,
+    automationLane: AutomationLaneValueRange | undefined
+): number[] | null {
     if (numbers.length === 0) {
         return [];
     }
@@ -3040,14 +3012,7 @@ function getExpectedNumbers(
     if (boundNumber) {
         return [normalizePromptNumber(boundNumber, actionScope, valueRule, automationLane)];
     }
-    if (numbers.length > 1) {
-        return null;
-    }
-    const onlyNumber = numbers[0];
-    if (!onlyNumber) {
-        return [];
-    }
-    return [normalizePromptNumber(onlyNumber, actionScope, valueRule, automationLane)];
+    return getSoleNormalizedNumber(actionScope, numbers, valueRule, automationLane);
 }
 
 function getTextAfterKeyword(
@@ -3284,10 +3249,6 @@ function getSectionNewNameFromPrompt(promptText: string): string | null {
     const rawName = replacement[1] ?? '';
     const rationale = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu.exec(rawName);
     return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
-}
-
-function getValueMismatchReason(argument: string): string {
-    return `Provider value ${argument} does not match the user request`;
 }
 
 function validateBooleanIntentValue(
@@ -3622,7 +3583,8 @@ function validateNumberValue(
     groundedArguments: Record<string, unknown>,
     context: ProjectContext,
     referenceBoundFigures: readonly PromptDecibelFigure[] | undefined,
-    expectedValueOverride?: number
+    expectedValueOverride?: number,
+    unclaimedFigureCount = 0
 ): string | null {
     if (valueRule.levelForm === 'linear' && statesDecibelFigure(actionScope.masked)) {
         return `Provider value ${valueRule.argument} must use the decibel form the request states`;
@@ -3637,11 +3599,11 @@ function validateNumberValue(
         expectedValueOverride === undefined
             ? getExpectedNumbers(actionScope, valueRule, automationLane, referenceBoundFigures)
             : [expectedValueOverride];
+    if (omitsUnstatedNumber(valueRule, assertedValue, expectedNumbers, unclaimedFigureCount)) {
+        return null;
+    }
     if (expectedNumbers === null) {
         return getValueMismatchReason(valueRule.argument);
-    }
-    if (assertedValue === undefined && valueRule.mayOmitWhenUnmentioned === true && expectedNumbers.length === 0) {
-        return null;
     }
     if (typeof assertedValue !== 'number') {
         return getValueMismatchReason(valueRule.argument);
@@ -3668,94 +3630,6 @@ function validateNumberValue(
         context
     );
     return matchesDirection ? null : getValueMismatchReason(valueRule.argument);
-}
-
-function getConnectorBoundTimeSignatures(
-    maskedScope: string,
-    matches: readonly RegExpExecArray[],
-    connectorName: 'from' | 'to'
-): RegExpExecArray[] {
-    const boundMatches: RegExpExecArray[] = [];
-    const connectorPattern = new RegExp(`\\b${connectorName}\\b`, 'giu');
-    for (const connector of maskedScope.matchAll(connectorPattern)) {
-        const connectorEnd = connector.index + connector[0].length;
-        const candidate = matches.find((item) => {
-            if (item.index < connectorEnd) {
-                return false;
-            }
-            return /^[\s:=]*$/u.test(maskedScope.slice(connectorEnd, item.index));
-        });
-        if (candidate && !boundMatches.includes(candidate)) {
-            boundMatches.push(candidate);
-        }
-    }
-    return boundMatches;
-}
-
-function isExplicitTimeSignatureDestination(actionScope: ActionPromptScope, match: RegExpExecArray): boolean {
-    const fromConnector = /\bfrom\b/iu.exec(actionScope.masked);
-    if (fromConnector && fromConnector.index < match.index) {
-        return false;
-    }
-    const normalizedPrefix = normalizePromptText(actionScope.masked.slice(0, match.index));
-    const normalizedIntent = normalizePromptText(actionScope.matchedIntentPhrase);
-    const intentIndex = normalizedPrefix.lastIndexOf(normalizedIntent);
-    if (intentIndex < 0) {
-        return false;
-    }
-    const intentSuffix = normalizedPrefix.slice(intentIndex + normalizedIntent.length).trim();
-    return (
-        intentSuffix.length === 0 ||
-        intentSuffix === 'to' ||
-        intentSuffix === 'as' ||
-        intentSuffix === 'at' ||
-        intentSuffix.endsWith(' to') ||
-        intentSuffix.endsWith(' as')
-    );
-}
-
-function validateTimeSignatureValue(
-    valueRule: Extract<GroundingValueRule, { kind: 'time-signature' }>,
-    assertedValue: unknown,
-    actionScope: ActionPromptScope,
-    groundedArguments: Record<string, unknown>,
-    context: ProjectContext
-): string | null {
-    if (/\b(?:either|or)\b/iu.test(actionScope.masked)) {
-        return `Provider value ${valueRule.argument} is not grounded in the user request`;
-    }
-    const matches = [...actionScope.masked.matchAll(/\b(\d{1,2})\s*\/\s*(\d{1,2})\b/gu)];
-    let match = matches.length === 1 ? matches[0] : null;
-    if (match && !isExplicitTimeSignatureDestination(actionScope, match)) {
-        match = null;
-    }
-    if (matches.length === 2) {
-        const sourceMatches = getConnectorBoundTimeSignatures(actionScope.masked, matches, 'from');
-        const destinationMatches = getConnectorBoundTimeSignatures(actionScope.masked, matches, 'to');
-        const source = sourceMatches[0];
-        const destination = destinationMatches[0];
-        const sourceNumerator = Number.parseInt(source?.[1] ?? '', 10);
-        const sourceDenominator = Number.parseInt(source?.[2] ?? '', 10);
-        if (
-            sourceMatches.length === 1 &&
-            destinationMatches.length === 1 &&
-            source === matches[0] &&
-            destination === matches[1] &&
-            sourceNumerator === context.timeSignature[0] &&
-            sourceDenominator === context.timeSignature[1]
-        ) {
-            match = destination;
-        }
-    }
-    if (!match) {
-        return `Provider value ${valueRule.argument} is not grounded in the user request`;
-    }
-    const numerator = Number.parseInt(match[1] ?? '', 10);
-    const denominator = Number.parseInt(match[2] ?? '', 10);
-    if (assertedValue !== numerator || groundedArguments[valueRule.denominatorArgument] !== denominator) {
-        return getValueMismatchReason(valueRule.argument);
-    }
-    return null;
 }
 
 /** The references that name this device and none of the other devices carrying the same parameter. */
@@ -4009,7 +3883,8 @@ function validateGroundedValue(
     context: ProjectContext,
     admitsCreativeCall: boolean,
     referenceBoundFigures: readonly PromptDecibelFigure[] | undefined,
-    expectedValueOverrides?: ReadonlyMap<string, number>
+    expectedValueOverrides?: ReadonlyMap<string, number>,
+    unclaimedFigureCount?: number
 ): string | null {
     if (
         admitsCreativeCall &&
@@ -4028,7 +3903,8 @@ function validateGroundedValue(
                 groundedArguments,
                 context,
                 referenceBoundFigures,
-                expectedValueOverrides?.get(valueRule.argument)
+                expectedValueOverrides?.get(valueRule.argument),
+                unclaimedFigureCount
             );
         case 'marker-beat': {
             const expectedBeat = getMarkerBeatFromPrompt(actionScope.text);
@@ -4041,35 +3917,21 @@ function validateGroundedValue(
             return assertedValue === expectedBeat ? null : getValueMismatchReason(valueRule.argument);
         }
         case 'time-signature':
-            return validateTimeSignatureValue(valueRule, assertedValue, actionScope, groundedArguments, context);
+            return validateTimeSignatureValue({ valueRule, assertedValue, actionScope, groundedArguments, context });
         case 'string-literal':
             return validateStringLiteralValue(valueRule, assertedValue, actionScope, groundedArguments, context);
         case 'enum-if-present':
             return validateEnumValue(valueRule, assertedValue, actionScope);
         case 'text-after-keyword-if-present':
             return validateTextAfterKeywordValue(valueRule, assertedValue, actionScope);
-        case 'marker-name': {
-            const expectedValue = getMarkerNameFromPrompt(actionScope.text);
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== normalizePromptText(expectedValue)
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
-        }
-        case 'marker-reference': {
-            const expectedValue = getMarkerReferenceNameFromPrompt(actionScope.text);
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== normalizePromptText(expectedValue)
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
-        }
+        case 'marker-name':
+            return validateStatedName(valueRule.argument, assertedValue, getMarkerNameFromPrompt(actionScope.text));
+        case 'marker-reference':
+            return validateStatedName(
+                valueRule.argument,
+                assertedValue,
+                getMarkerReferenceNameFromPrompt(actionScope.text)
+            );
         case 'marker-color': {
             const expectedValue = getMarkerColorFromPrompt(actionScope.text, valueRule.values);
             if (
@@ -4087,26 +3949,10 @@ function validateGroundedValue(
             if (expectedValue === null && valueRule.kind === 'section-reference') {
                 expectedValue = getWholeSectionReferenceName(actionScope.text, context.sections ?? []);
             }
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== normalizePromptText(expectedValue)
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
+            return validateStatedName(valueRule.argument, assertedValue, expectedValue);
         }
-        case 'section-new-name': {
-            const expectedValue = getSectionNewNameFromPrompt(actionScope.text);
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== normalizePromptText(expectedValue)
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
-        }
+        case 'section-new-name':
+            return validateStatedName(valueRule.argument, assertedValue, getSectionNewNameFromPrompt(actionScope.text));
         case 'text-after-connector':
             return validateTextAfterConnectorValue(valueRule, assertedValue, actionScope);
         default:
@@ -4139,6 +3985,29 @@ function statesLevelInAnotherForm(
             candidate.argument !== valueRule.argument &&
             groundedArguments[candidate.argument] !== undefined
     );
+}
+
+/**
+ * How many figures the request states that no other number argument of the call binds. Only an
+ * omitted argument asks, because a supplied one is held to its own figure; the others' figures
+ * are claimed by the sibling rules that bind them, never by this one.
+ */
+function getUnclaimedFigureCount(
+    valueRule: GroundingValueRule,
+    groundingRules: GroundingRules,
+    actionScope: ActionPromptScope,
+    assertedValue: unknown
+): number {
+    if (assertedValue !== undefined || valueRule.kind !== 'number-if-present') {
+        return 0;
+    }
+    const siblingBoundCount = groundingRules.valueRules.filter((sibling) => {
+        if (sibling.kind !== 'number-if-present' || sibling.argument === valueRule.argument) {
+            return false;
+        }
+        return (getExpectedNumbers(actionScope, sibling, undefined)?.length ?? 0) > 0;
+    }).length;
+    return Math.max(0, findPromptNumbers(actionScope.masked).length - siblingBoundCount);
 }
 
 function validateGroundedValues(
@@ -4174,7 +4043,8 @@ function validateGroundedValues(
                 context,
                 admitsCreativeCall,
                 referenceBoundFigures,
-                expectedValueOverrides
+                expectedValueOverrides,
+                getUnclaimedFigureCount(valueRule, groundingRules, valueScope, assertedValue)
             );
         } else {
             const matchesRenameValue =

@@ -1,4 +1,4 @@
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 
 import { MAX_CREDIBLE_INPUT_WAIT_SECONDS } from '../../models/InputTiming';
 
@@ -44,7 +44,7 @@ export function resolveInputEventTime({ timeStamp }: ResolveInputEventTimeInput)
     if (timeStamp !== null && typeof timeStamp === 'object' && Number.isFinite(timeStamp.audioTime)) {
         return timeStamp.audioTime;
     }
-    const now = audioEngine.context.currentTime;
+    const now = readAudioEngine().context.currentTime;
     if (typeof timeStamp !== 'number' || !Number.isFinite(timeStamp)) {
         return now;
     }

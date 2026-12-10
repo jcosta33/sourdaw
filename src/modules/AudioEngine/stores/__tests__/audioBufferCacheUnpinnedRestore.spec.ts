@@ -32,6 +32,7 @@ type AudioRealm = {
     publication: typeof import('../audioBufferCache').audioBufferCache.readRuntimeMaterialPublication;
     remove: typeof import('../audioBufferCache').audioBufferCache.remove;
     restoreUnpinned: typeof import('../../useCases/restoreUnpinnedAudioBuffersFromIdb').restoreUnpinnedAudioBuffersFromIdb;
+    restoreStored: typeof import('../audioBufferCache').audioBufferCache.restoreUnpinned;
 };
 
 const CURRENT_STORES = [
@@ -94,13 +95,18 @@ async function loadRealm(): Promise<AudioRealm> {
         publication: store.audioBufferCache.readRuntimeMaterialPublication,
         remove: store.audioBufferCache.remove,
         restoreUnpinned: restoreUnpinned.restoreUnpinnedAudioBuffersFromIdb,
+        restoreStored: store.audioBufferCache.restoreUnpinned,
     };
     realms.push(realm);
     return realm;
 }
 
 async function persistSample(realm: AudioRealm, id: string, value: number): Promise<void> {
-    realm.cache({ bufferId: id, buffer: runtimeBuffer(value) });
+    await persistBuffer(realm, id, runtimeBuffer(value));
+}
+
+async function persistBuffer(realm: AudioRealm, id: string, buffer: AudioBuffer): Promise<void> {
+    realm.cache({ bufferId: id, buffer });
     const receipt = await realm.ensure([id]);
     if (receipt.status !== 'durable') {
         throw new Error(`Expected durable receipt, received ${receipt.status}`);
@@ -113,6 +119,24 @@ function evictUnprotected(realm: AudioRealm): void {
     for (let index = 0; index < MAX_AUDIO_BUFFER_ENTRIES; index++) {
         realm.cache({ bufferId: `filler-${index}`, buffer: runtimeBuffer(index / MAX_AUDIO_BUFFER_ENTRIES) });
     }
+}
+
+/**
+ * From now on, rebuilding a buffer at this sample rate from its stored record
+ * throws, as Chromium does when a stored blob can no longer be read back.
+ * Storage itself stays readable.
+ */
+function breakStoredAudioAtSampleRate(sampleRate: number): void {
+    const ReadableAudioBuffer = globalThis.AudioBuffer;
+    class UnreadableAudioBuffer extends ReadableAudioBuffer {
+        constructor(options: AudioBufferOptions) {
+            if (options.sampleRate === sampleRate) {
+                throw new DOMException('The stored audio cannot be read', 'NotReadableError');
+            }
+            super(options);
+        }
+    }
+    vi.stubGlobal('AudioBuffer', UnreadableAudioBuffer);
 }
 
 const AUDIO_STORAGE_LOCK = 'sourdaw:project-audio-storage';
@@ -301,6 +325,28 @@ describe('restoring stored audio without pinning it', () => {
         expect(absentIds).toEqual([]);
         expect(later.get({ bufferId: 'stored-sample' })).toBeNull();
         expect(later.get({ bufferId: 'never-stored' })).toBeNull();
+    });
+
+    it('restores the readable records of a batch and keeps one whose audio cannot be rebuilt out, not absent', async () => {
+        const earlier = await loadRealm();
+        await persistSample(earlier, 'readable-sample', 0.25);
+        await persistBuffer(earlier, 'unreadable-sample', createAudioBuffer({ length: 1, sampleRate: 44_100 }));
+        const later = await relaunch();
+        const { logger } = await import('#/infra/logger/appLogger');
+        const warn = vi.spyOn(logger, 'warn');
+        breakStoredAudioAtSampleRate(44_100);
+
+        const { absent, readFailed, restored } = await later.restoreStored(['readable-sample', 'unreadable-sample']);
+
+        expect(readFailed).toBe(false);
+        expect([...restored.keys()]).toEqual(['readable-sample']);
+        expect(cachedSample(later, 'readable-sample')).toBe(Math.fround(0.25));
+        expect(absent).toEqual([]);
+        expect(later.has('unreadable-sample')).toBe(false);
+        expect(warn).toHaveBeenCalledExactlyOnceWith(
+            expect.any(String),
+            expect.objectContaining({ id: 'unreadable-sample' })
+        );
     });
 
     it('keeps out a stored record another launch wrote over the one this session stored', async () => {

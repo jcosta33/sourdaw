@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { getPluginById } from '#/modules/Arrangement/useCases';
 import { FERMENTER_PARAMS, getFermenterFactoryPresets } from '#/modules/Fermenter/useCases';
 import {
@@ -1071,13 +1072,14 @@ describe('the levain body', () => {
     // still the module's own, read through its published translation.
     beforeEach(() => {
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             nativeBuiltinParameterName: ({ deviceType, paramId }) =>
                 deviceType === 'levain' ? getLevainEngineParameterName({ paramId }) : null,
         });
     });
 
     afterEach(() => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     it('spells a project id in the engine vocabulary the sampler matches on', () => {

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -155,6 +157,7 @@ function warmProject(instrumentType = 'builtin-synth'): { track: Track; bus: Tra
 }
 
 beforeEach(async () => {
+    fillAudioEngineToken();
     fillActionDispatchRegisteredPorts();
     vi.clearAllMocks();
     vi.stubGlobal('AudioWorkletNode', audio.MeterWorklet);
@@ -174,14 +177,14 @@ beforeEach(async () => {
     audioEngine.resetGraph();
     configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
     configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
-    configureAudioDeviceRuntimeSink({ emitDeviceRemoved: removed });
+    configureAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceRemoved: removed });
     initEngineDeviceCollaborators();
     await audioEngine.initialize();
 });
 
 afterEach(() => {
     audioEngine.resetGraph();
-    configureAudioDeviceRuntimeSink({});
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     configureRuntimeGraphProjectRevisionValidator(null);
     configureRuntimeGraphTopologyValidator(null);
     audioEngine.setUseCaseDeviceCollaborators(null);

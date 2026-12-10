@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { type Store } from '#/infra/store/types';
 import { type Track, type Clip } from '#/modules/Arrangement/stores';
@@ -11,7 +12,7 @@ import {
     type startRecording,
     type stopRecording,
 } from '#/modules/Arrangement/useCases';
-import { type startAudioRecording } from '#/modules/AudioEngine/useCases';
+import { configureAudioDeviceRuntimeSink, type startAudioRecording } from '#/modules/AudioEngine/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 const nativeWire = vi.hoisted(() => ({
@@ -395,6 +396,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
             setTransportInfo: (...args: unknown[]) =>
                 (audioEngineMocks.audioEngine.setTransportInfo as (...a: unknown[]) => unknown)(...args),
         },
+        readAudioEngine: () => ({
+            get context() {
+                return audioEngineMocks.getAudioContext();
+            },
+            setTransportInfo: (...args: unknown[]) =>
+                (audioEngineMocks.audioEngine.setTransportInfo as (...a: unknown[]) => unknown)(...args),
+        }),
         stopAllScheduled: (...args: unknown[]) =>
             (audioEngineMocks.stopAllScheduled as (...a: unknown[]) => unknown)(...args),
         startAudioRecording: (...args: unknown[]) =>
@@ -616,6 +624,7 @@ async function runSchedulerTick(worker: SchedulerWorkerHarness): Promise<void> {
 
 describe('startPlayheadScheduler', () => {
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         fillActionDispatchRegisteredPorts();
         // Clear the relative-path mocks (resolved to shared spies) and reset
         // every holder spy individually — vi.clearAllMocks() does not reach the

@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
+import { MAX_EXPORT_BYTES, validateCombinedLegalBundle } from './assembleDesktopLegalNotices.ts';
 import {
     MAX_JSON_BYTES,
     checkReleaseAssetLimit,
@@ -15,11 +16,14 @@ import {
 } from './desktopReleaseFile.ts';
 import { formatSemanticVersion, parseSemanticVersion } from './releaseVersion.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
+import { verifyManifestAssets } from './verifyDesktopReleaseAssets.ts';
 
 import type { BigIntStats } from 'node:fs';
 
 // Matches the producer's JSON limit for release-proof contents and corresponding-source records.
 const PROOF_JSON_BYTES = 8 * 1024 * 1024;
+// Four maximum producer exports plus room for the combined wrapper.
+const MAX_BUNDLE_BYTES = 4 * MAX_EXPORT_BYTES + 1024 * 1024;
 const CHECKSUM_NAME = 'SHA256SUMS';
 const PACKAGE_MANIFEST = 'desktop-release-assets.json';
 const RELEASE_PROOF = 'release-proof.json';
@@ -32,6 +36,7 @@ const ATTACHMENT_ROOT = {
     package: 'packageRoot',
     source: 'proofRoot',
     legal: 'legalRoot',
+    'legal-bundle': 'legalRoot',
     evidence: 'proofRoot',
     'corresponding-source': 'correspondingSourceRoot',
 } as const;
@@ -41,7 +46,7 @@ type Selected = { kind: Kind; root: string; path: string; name: string; stat: Bi
 type Json = Record<string, unknown>;
 type ReleaseIdentity = { version: string; revision: string };
 type Claimed = Selected & { sha256: string };
-type PackageClaim = { size: number; sha256: string };
+type PackageClaim = { size: number; sha256: string; format: string };
 
 function fail(message: string): never {
     throw new Error(message);
@@ -250,13 +255,13 @@ function readPackageClaims(manifest: Json, { version, revision }: ReleaseIdentit
             fail(`${name}: manifest size must be a positive safe integer`);
         }
         checkReleaseAssetLimit(name, size);
-        claims.set(name, { size, sha256: sha256(asset.sha256, name) });
+        claims.set(name, { size, sha256: sha256(asset.sha256, name), format: target.format });
         formats.add(target.format);
     }
     return claims;
 }
 
-function packageClaim(claims: ReadonlyMap<string, PackageClaim>, { path, name, stat }: Selected): string {
+function packageClaim(claims: ReadonlyMap<string, PackageClaim>, { path, name, stat }: Selected): PackageClaim {
     const asset = claims.get(path);
     if (asset === undefined || path !== name) {
         fail(`${path}: expected one declared package with its original attachment name`);
@@ -264,7 +269,7 @@ function packageClaim(claims: ReadonlyMap<string, PackageClaim>, { path, name, s
     if (stat.size !== BigInt(asset.size)) {
         fail(`${path}: size does not match the manifest`);
     }
-    return asset.sha256;
+    return asset;
 }
 
 function macSourceClaim(proof: Json, path: string, revision: string): string {
@@ -339,6 +344,42 @@ async function sourceEvidence(root: string, proof: Json, revision: string): Prom
     return digest;
 }
 
+async function combinedBundleClaim(
+    selected: Selected[],
+    packageClaims: ReadonlyMap<string, PackageClaim> | undefined,
+    identity: ReleaseIdentity
+): Promise<string | undefined> {
+    const bundles = selected.filter(({ kind }) => kind === 'legal-bundle');
+    if (bundles.length === 0) {
+        return undefined;
+    }
+    const selectedPackages = selected.filter(({ kind }) => kind === 'package');
+    const bundle = bundles[0];
+    const firstPackage = selectedPackages[0];
+    if (bundles.length !== 1 || bundle === undefined || firstPackage === undefined || packageClaims === undefined) {
+        fail('one combined legal bundle requires selected packages');
+    }
+    if (bundle.stat.size > BigInt(MAX_BUNDLE_BYTES)) {
+        fail(`${bundle.path}: combined legal bundle too large`);
+    }
+    const formats = selectedPackages.map((item) => packageClaim(packageClaims, item).format);
+    const assets = await verifyManifestAssets(firstPackage.root, identity.version, identity.revision, {
+        strict: true,
+        formats,
+    });
+    for (const asset of assets) {
+        const claim = packageClaims.get(asset.name);
+        if (claim === undefined || claim.size !== asset.size || claim.sha256 !== asset.sha256) {
+            fail(`${asset.name}: strictly verified package differs from selected claim`);
+        }
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of inputChunks(bundle.root, bundle.path, bundle.stat)) {
+        chunks.push(chunk);
+    }
+    return validateCombinedLegalBundle(Buffer.concat(chunks), assets, identity.version, identity.revision);
+}
+
 async function claims(
     selected: Selected[],
     selection: Json,
@@ -350,6 +391,8 @@ async function claims(
     if (packages !== undefined) {
         packageClaims = readPackageClaims(await readJson(packages.root, PACKAGE_MANIFEST), identity);
     }
+
+    const bundleDigest = await combinedBundleClaim(selected, packageClaims, identity);
 
     const corresponding = selected.find(({ kind }) => kind === 'corresponding-source');
     let correspondingProof: Json | undefined;
@@ -374,8 +417,11 @@ async function claims(
 
     function claim(item: Selected): string | Promise<string> {
         const { kind, path } = item;
+        if (kind === 'legal-bundle' && bundleDigest !== undefined) {
+            return bundleDigest;
+        }
         if (kind === 'package' && packageClaims !== undefined) {
-            return packageClaim(packageClaims, item);
+            return packageClaim(packageClaims, item).sha256;
         }
         if (kind === 'corresponding-source' && correspondingProof !== undefined) {
             return correspondingClaim(correspondingProof, path, identity.revision);
@@ -454,9 +500,12 @@ async function main(args: string[]) {
         console.log(usage);
         console.log('Selection schemaVersion 1: attachments [{ kind, path, name }] and roots for selected inputs.');
         console.log(
-            'Kinds and roots: package (packageRoot), source/evidence (proofRoot), legal (legalRoot and proofRoot), corresponding-source (correspondingSourceRoot).'
+            'Kinds and roots: package (packageRoot), source/evidence (proofRoot), legal (legalRoot and proofRoot), legal-bundle (legalRoot), corresponding-source (correspondingSourceRoot).'
         );
         console.log('Roots resolve from selection.json. Attachment paths are relative; legal paths start with legal/.');
+        console.log(
+            'For legal-bundle, packageRoot must contain strict candidate files; keep the bundle in a separate legalRoot.'
+        );
         return;
     }
     const [selectionPath, stageParent, version, revision, ...extra] = args;

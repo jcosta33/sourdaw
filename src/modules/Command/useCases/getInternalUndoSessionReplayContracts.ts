@@ -5,6 +5,7 @@ import {
 import { getHandlerByType } from '../stores/handlerRegistry';
 
 import { validateTransportBarsSessionEntry } from './validateTransportBarsSessionEntry';
+import { validateTransportToggleSessionEntry } from './validateTransportToggleSessionEntry';
 import { validateVersionedCommandArguments } from './versionedCommandArgumentKeys';
 
 import type { SessionActionContract } from '../stores/undoSessionMirror';
@@ -70,7 +71,24 @@ function createCapturedDeviceReplayContract(
 
 /** A forward command whose own handler validates the whole undo entry it recorded. */
 function createOwnerEntryReplayContract(
-    actionType: 'commitRecording' | 'editTempoMap' | 'deleteTime' | 'zoomTracksVertical'
+    actionType:
+        | 'addChordEvent'
+        | 'addTimeSignatureChange'
+        | 'clearChordTrack'
+        | 'commitRecording'
+        | 'createPatternInstance'
+        | 'deleteTime'
+        | 'detachPatternInstance'
+        | 'duplicateTimeRange'
+        | 'editTempoMap'
+        | 'humanizeNotes'
+        | 'insertTime'
+        | 'removeTimeSignatureChange'
+        | 'reverseClip'
+        | 'scaleVelocities'
+        | 'toggleChordTrack'
+        | 'unfreezeTrack'
+        | 'zoomTracksVertical'
 ): SessionActionContract {
     return {
         actionType,
@@ -108,6 +126,20 @@ function createTransportBarsReplayContract(actionType: 'setCountInBars' | 'setPr
 
 function createTransportBarsReplayContracts(): readonly SessionActionContract[] {
     return [createTransportBarsReplayContract('setCountInBars'), createTransportBarsReplayContract('setPreRollBars')];
+}
+
+function createTransportToggleReplayContract(actionType: 'toggleCountIn' | 'togglePreRoll'): SessionActionContract {
+    return {
+        actionType,
+        operationVersion: 1,
+        role: 'forward',
+        validateArguments: (payload: unknown) => validateVersionedCommandArguments(actionType, payload),
+        validateEntry: (entry) => validateTransportToggleSessionEntry(actionType, entry),
+    };
+}
+
+function createTransportToggleReplayContracts(): readonly SessionActionContract[] {
+    return [createTransportToggleReplayContract('toggleCountIn'), createTransportToggleReplayContract('togglePreRoll')];
 }
 
 /**
@@ -151,9 +183,27 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('editTempoMap'),
         createReversibleReplayContract('relinkClipAudioSources'),
         createReversibleReplayContract('setClapAuxReturn'),
-        createOwnerEntryReplayContract('deleteTime'),
         ...createVerticalZoomReplayContracts(),
+        // Not agent commands, but a person's chord add and velocity transforms undo across a reload;
+        // each handler's entry validator binds the result it wrote to the source it read.
+        createOwnerEntryReplayContract('addChordEvent'),
+        createOwnerEntryReplayContract('humanizeNotes'),
+        createOwnerEntryReplayContract('scaleVelocities'),
+        // Not agent commands either: a person's time edits, meter changes, chord-track edits, pattern
+        // instance edits, clip reversal and unfreeze undo across a reload through their own entry validators.
+        createOwnerEntryReplayContract('deleteTime'),
+        createOwnerEntryReplayContract('insertTime'),
+        createOwnerEntryReplayContract('duplicateTimeRange'),
+        createOwnerEntryReplayContract('addTimeSignatureChange'),
+        createOwnerEntryReplayContract('removeTimeSignatureChange'),
+        createOwnerEntryReplayContract('clearChordTrack'),
+        createOwnerEntryReplayContract('toggleChordTrack'),
+        createOwnerEntryReplayContract('createPatternInstance'),
+        createOwnerEntryReplayContract('detachPatternInstance'),
+        createOwnerEntryReplayContract('reverseClip'),
+        createOwnerEntryReplayContract('unfreezeTrack'),
         ...createTransportBarsReplayContracts(),
+        ...createTransportToggleReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),
         createInternalReplayContract('discardDuplicatedClip'),
         createInternalReplayContract('discardDrawnClip'),
@@ -167,6 +217,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('restoreAudioClipSlip'),
         createInternalReplayContract('restoreDrawnClip'),
         createInternalReplayContract('restoreMidiClipNotes'),
+        createInternalReplayContract('restoreChordTrackState'),
         createInternalReplayContract('restoreAutomationPointPresence'),
         createInternalReplayContract('removeTrackGainAutomationRange'),
         createInternalReplayContract('removeSendAutomationRange'),
@@ -174,6 +225,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('removeAutomationLane'),
         createEntryBeginningReplayContract('restoreAutomationLanePoints'),
         createInternalReplayContract('restoreTimeOperationState'),
+        createInternalReplayContract('restoreTimeSignatureChanges'),
         createInternalReplayContract('restoreCompRegionInterval'),
         createInternalReplayContract('restoreTempoEdit'),
         createInternalReplayContract('restoreTempoMapEdit'),
@@ -181,7 +233,13 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('deleteGrooveTemplate'),
         // The guarded inverse of applyGroove; the application's own entry validator binds it.
         createInternalReplayContract('restoreGrooveAssignment'),
+        // The guarded inverse and redo of detachPatternInstance; each names the link state it expects.
+        createInternalReplayContract('restorePatternInstanceLink'),
+        // The guarded inverse and redo of reverseClip; each names the buffer it expects the clip to hold.
+        createInternalReplayContract('restoreReversedClip'),
         // The guarded inverse and redo of disableTrack; each names the state it expects, so a newer edit conflicts.
         createInternalReplayContract('restoreTrackDisabled'),
+        // The guarded inverse and redo of unfreezeTrack; each names the freeze state it expects, so a newer edit conflicts.
+        createInternalReplayContract('restoreFreezeState'),
     ];
 }

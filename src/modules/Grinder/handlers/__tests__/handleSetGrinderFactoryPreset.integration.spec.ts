@@ -190,7 +190,6 @@ describe('Grinder Rectifier project command', () => {
         grinderFactoryPresetRuntimePort.setEffect(sync);
     });
     afterEach(() => {
-        grinderFactoryPresetRuntimePort.setEffect(undefined);
         clearUndoHistory();
         clearHandlerRegistry();
         trackStore.set({ ...defaultTrackState, tracks: [] });

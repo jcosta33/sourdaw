@@ -101,6 +101,7 @@ const extraTargetsByActionType: {
     setLoopEnabled: loopTarget,
     setMetronomeEnabled: metronomeTarget,
     restoreLoopRegion: loopTarget,
+    restoreTimeSignatureChanges: timeSignatureMapTarget,
     addClip: noExtraTargets,
     moveClip: noExtraTargets,
     restoreClipPlacement: noExtraTargets,

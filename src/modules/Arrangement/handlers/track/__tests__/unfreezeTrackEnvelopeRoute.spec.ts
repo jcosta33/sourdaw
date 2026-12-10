@@ -1,0 +1,175 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+await vi.hoisted(async () => {
+    const { createMockAudioContext, createMockAudioNode } = await import('#/helpers/__tests__/audioContext.mock');
+    // The engine rebuilds a track's strip when its freeze state changes, which needs a context to build it on.
+    vi.stubGlobal('AudioContext', createMockAudioContext);
+    vi.stubGlobal('AudioWorkletNode', function MockAudioWorkletNode(this: object) {
+        Object.assign(this, createMockAudioNode('audio-worklet'));
+    });
+});
+
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { Container } from '#/infra/di/Container';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    compileVersionedCommandBatchEnvelope,
+    executeAppActionBatch,
+    migrateLegacyAppActionToVersionedCommandEnvelope,
+    resetActionReplayAuthority,
+    serializeVersionedCommandEnvelope,
+    setActionHistoryMetadataPort,
+} from '#/modules/Command/useCases';
+import {
+    captureProjectRevision,
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+
+import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+
+const noActionHistoryMetadataPort = {
+    record: () => [],
+    markReverted: () => ({ status: 'unavailable' as const }),
+    clear: () => undefined,
+};
+
+const NOT_DETERMINISTIC = 'Command operation is not deterministic at the serialized boundary';
+
+function readTrack(trackId: string) {
+    return trackStore.value?.tracks.find((track) => track.id === trackId);
+}
+
+/** The action batch route runs the handler's own validation before anything is written. */
+function runUnfreezeThroughBatch(trackIds: readonly string[]) {
+    return executeAppActionBatch(trackIds.map((trackId) => ({ type: 'unfreezeTrack', payload: { trackId } })));
+}
+
+/** Unfreeze has no executable descriptor (#7980), so an agent's versioned command batch naming it cannot compile. */
+function compileThroughEnvelope(trackId: string) {
+    const baseRevision = captureProjectRevision();
+    return compileVersionedCommandBatchEnvelope({
+        baseRevision,
+        batchId: 'batch-envelope',
+        commands: [
+            serializeVersionedCommandEnvelope(
+                migrateLegacyAppActionToVersionedCommandEnvelope({
+                    action: { type: 'unfreezeTrack', payload: { trackId } },
+                    normalizedProjectRevision: baseRevision,
+                })
+            ),
+        ],
+        intent: 'Unfreeze a track',
+        mode: 'commit',
+        projectId: 'project-envelope',
+        runId: 'run-envelope',
+    });
+}
+
+describe('unfreezeTrack through the action batch route', () => {
+    beforeEach(() => {
+        Container.clear();
+        vi.stubGlobal('navigator', {
+            ...navigator,
+            locks: {
+                request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
+            },
+        });
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('unfreeze track batch route');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        setActionHistoryMetadataPort(noActionHistoryMetadataPort);
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
+                TrackDummy.create({
+                    id: 'frozen-track',
+                    frozen: true,
+                    frozenBufferId: 'freeze-1',
+                    freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
+                }),
+                TrackDummy.create({ id: 'live-track' }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        clearHandlerRegistry();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        removeCrdtDoc('root');
+        configureAutomergeStoragePort(null);
+        Container.clear();
+    });
+
+    it('is refused by the versioned envelope route, writing nothing', () => {
+        const before = JSON.stringify(trackStore.value);
+
+        expect(() => compileThroughEnvelope('frozen-track')).toThrow(NOT_DETERMINISTIC);
+        expect(JSON.stringify(trackStore.value)).toBe(before);
+    });
+
+    it('unfreezes a frozen track', async () => {
+        const result = await runUnfreezeThroughBatch(['frozen-track']);
+
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(readTrack('frozen-track')).toMatchObject({ frozen: false, freezeState: { status: 'unfrozen' } });
+    });
+
+    it.each([
+        ['a track that is not frozen', 'live-track', 'is not frozen'],
+        ['the master track, which cannot be frozen', 'master', 'is not frozen'],
+    ])('refuses %s and writes nothing', async (_name, trackId, reason) => {
+        const before = JSON.stringify(trackStore.value);
+
+        const result = await runUnfreezeThroughBatch([trackId]);
+
+        expect(result).toMatchObject({ status: 'conflicted' });
+        expect(JSON.stringify(result)).toContain(reason);
+        expect(JSON.stringify(trackStore.value)).toBe(before);
+    });
+
+    it('rejects a track that does not exist at preflight and writes nothing', async () => {
+        const before = JSON.stringify(trackStore.value);
+
+        const result = await runUnfreezeThroughBatch(['ghost-track']);
+
+        expect(result).toMatchObject({
+            status: 'rejected',
+            reason: 'Could not preflight unfreezeTrack: Track "ghost-track" does not exist',
+        });
+        expect(JSON.stringify(trackStore.value)).toBe(before);
+    });
+
+    it('refuses a second unfreeze of one track in a batch, planning against what the first leaves', async () => {
+        const result = await runUnfreezeThroughBatch(['frozen-track', 'frozen-track']);
+
+        expect(result).toMatchObject({ status: 'conflicted' });
+        expect(JSON.stringify(result)).toContain('is not frozen');
+        expect(readTrack('frozen-track')).toMatchObject({ frozen: true, freezeState: { status: 'frozen' } });
+    });
+});
