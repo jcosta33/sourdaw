@@ -244,6 +244,22 @@ describe('buildDeviceChain: a device the render compensated by fails to build (#
         expect(onWarning).toHaveBeenCalledWith(MISSING_FROM_EXPORT);
     });
 
+    it('refuses when the compensated figure rounds up to one frame', async () => {
+        latencyAnswer = 'no-engine';
+        // Over half a frame: the render delays the other strips by one frame for it.
+        const overHalfFrameMs = (0.6 / SAMPLE_RATE) * 1000;
+        const { outcome, onWarning } = await build({
+            device: gluten(0),
+            figures: new Map([['gluten-0', overHalfFrameMs]]),
+        });
+        const { entries, error } = await outcome;
+
+        expect(entries).toBeUndefined();
+        expect(isOfflineCompensatedDeviceDroppedError(error)).toBe(true);
+        expect(error).toMatchObject({ deviceId: 'gluten-0', compensatedFrames: 1 });
+        expect(onWarning).not.toHaveBeenCalledWith(MISSING_FROM_EXPORT);
+    });
+
     it('builds the device with a matching figure and no warning', async () => {
         const { outcome, onWarning } = await build();
         const { entries, error } = await outcome;
