@@ -11,7 +11,7 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../../models/AudioGraphBackend';
-import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { sendNativeLiveMidiChannel } from '../sendNativeLiveMidiChannel';
 
 const APPLIED: AudioGraphApplyResult = {
@@ -104,6 +104,36 @@ describe('sendNativeLiveMidiChannel', () => {
 
         await expect(sent).resolves.toBe(true);
         expect(order).toEqual(['queued work finished', 'apply']);
+    });
+
+    it('holds work queued behind it until its apply settles', async () => {
+        const apply = armedSession();
+        const order: string[] = [];
+        const applied = Promise.withResolvers<AudioGraphApplyResult>();
+        apply.mockImplementation(() => {
+            order.push('apply started');
+            return applied.promise;
+        });
+
+        const sent = sendNativeLiveMidiChannel({
+            trackId: 'track-1',
+            deviceId: 'device-a',
+            channel: 0,
+            message: { kind: 'control-change', controller: 64, value: 127 },
+        });
+        const behind = queueOnNativeLiveGraphSession(async () => {
+            order.push('work behind started');
+        });
+        await vi.waitFor(() => expect(order).toEqual(['apply started']));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(order).toEqual(['apply started']);
+
+        applied.resolve(APPLIED);
+        await expect(sent).resolves.toBe(true);
+        await behind;
+        expect(order).toEqual(['apply started', 'work behind started']);
     });
 
     it.each([

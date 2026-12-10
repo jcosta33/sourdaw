@@ -753,6 +753,27 @@ describe('mirrorDeviceChainDelta', () => {
         }
     });
 
+    it('leaves the MIDI pass alone when the chain loses another device on the track it targets', async () => {
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['eq', 'plug']]]);
+        nativeLiveMidiWriter.pass = midiPassTargeting('plug');
+        nativeEnginePlayheadFeed.reading = {
+            ...stoppedEngineTransportPosition,
+            running: true,
+            playing: true,
+            positionSeconds: 2,
+        };
+        try {
+            await mirrorDeviceChainDelta({
+                before: track([device('eq'), device('plug')]),
+                after: track([device('plug')]),
+            });
+
+            expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).not.toHaveBeenCalled();
+        } finally {
+            nativeLiveMidiWriter.pass = null;
+        }
+    });
+
     // A device no lane drives is a device no pump can name, so removing it
     // cannot poison a batch — and re-arming for it would spend a whole
     // lookahead of admitted stamps on a projection that says the same thing.
