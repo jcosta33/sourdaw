@@ -433,7 +433,7 @@
     "src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts": 600,
     "src/modules/ProofChamber/presentations/components/DecayEqOverlay.tsx": 600,
     "src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx": 600,
-    "src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx": 1385,
+    "src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx": 1195,
     "src/modules/PunchRecording/presentations/views/PunchRecordingControls.tsx": 600,
     "src/modules/Routing/presentations/views/RoutingGraph.tsx": 600,
     "src/modules/Routing/presentations/views/RoutingMatrix.tsx": 600,

@@ -1,4 +1,4 @@
-import { render, fireEvent, screen, waitFor } from '@testing-library/react';
+import { render, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
@@ -16,7 +16,6 @@ import { hydrateChamberStateFromProject } from '../../../useCases/proofChamber/h
 import { updateChamberEngine } from '../../../useCases/proofChamber/updateChamberEngine';
 import { ProofChamberPanel } from '../ProofChamberPanel';
 
-// These cases exercise the complete parameter deck, whose entry tier is Lab.
 function fullDeckFixture(defaultValue: unknown): unknown {
     if (typeof defaultValue === 'object' && defaultValue !== null && 'instances' in defaultValue) {
         return {
@@ -25,7 +24,6 @@ function fullDeckFixture(defaultValue: unknown): unknown {
                 'test-device': {
                     id: 'test-device',
                     isBypassed: false,
-                    uiLevel: 5,
                     engineState: { ...DEFAULT_PARAMS },
                 },
             },
@@ -74,7 +72,8 @@ vi.mock('../../../useCases/proofChamber/hydrateChamberStateFromProject', () => (
 // Replace the canvas-driven decay-EQ overlay with a button that surfaces its
 // `onChange` callback so the panel's dispatch contract can be exercised through
 // the public surface without simulating pointer drags on a <canvas>.
-vi.mock('../../components/DecayEqOverlay', () => ({
+vi.mock('../../components/DecayEqOverlay', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../components/DecayEqOverlay')>()),
     DecayEqOverlay: ({ onChange }: { onChange: (band: number, mult: number) => void }) => (
         <button type="button" data-testid="decay-eq-node" onClick={() => onChange(2, 1.75)}>
             decay-eq-node
@@ -82,25 +81,14 @@ vi.mock('../../components/DecayEqOverlay', () => ({
     ),
 }));
 
-/**
- * The algorithm chips are rendered twice — once on the rail and once in the
- * deep Engine card — so a label matches more than one node. The rail copy is
- * the one a click would land on first.
- *
- * Matched by accessible name rather than by raw text: two algorithm labels,
- * `Plate` and `Spring`, are also **space** labels, and the space rows are
- * rendered first. A `getAllByText` lookup handed those tests the space tile and
- * the assertion below passed on `selectSpace`'s incidental `algorithm` dispatch
- * rather than on the chip it names. A space row's accessible name carries its
- * mood subtitle ("Plate Bright sheet"), so an exact-name query resolves to the
- * chips only.
- */
-function railChip(label: string): HTMLElement {
-    const [chip] = screen.getAllByRole('button', { name: label });
-    if (!chip) {
-        throw new Error(`no chip labelled "${label}" is rendered`);
-    }
-    return chip;
+function algorithmChip(label: string): HTMLElement {
+    return within(screen.getByRole('group', { name: 'Reverb algorithm' })).getByRole('button', { name: label });
+}
+
+function openSection(name: string): void {
+    fireEvent.click(
+        within(screen.getByRole('navigation', { name: 'Dutch Oven sections' })).getByRole('button', { name })
+    );
 }
 
 describe('ProofChamberPanel', () => {
@@ -116,23 +104,22 @@ describe('ProofChamberPanel', () => {
         vi.mocked(updateChamberEngine).mockReset();
     });
 
-    it('should render without crashing', () => {
+    it('keeps the algorithm and all five core controls available without a detail tier', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
-        expect(screen.getByRole('group', { name: 'Effect control detail' })).toBeVisible();
-    });
 
-    it('should have interactive elements', () => {
-        const { queryAllByRole } = render(<ProofChamberPanel deviceId="test-device" />);
-        const buttons = queryAllByRole('button');
-        expect(buttons.length).toBeGreaterThanOrEqual(5);
-        expect(screen.getByRole('button', { name: 'lab' })).toHaveAttribute('aria-pressed', 'true');
+        const algorithm = screen.getByRole('group', { name: 'Reverb algorithm' });
+        expect(within(algorithm).getByRole('button', { name: 'Plate', pressed: true })).toBeVisible();
+        for (const name of ['Size', 'Decay', 'Mix', 'Pre', 'Width']) {
+            expect(screen.getByRole('slider', { name })).toBeVisible();
+        }
+        expect(screen.queryByRole('group', { name: 'Effect control detail' })).not.toBeInTheDocument();
     });
 
     it('dispatches a decay-EQ band change with the contract `value` field', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
         // Reveal the decay-EQ overlay branch.
-        fireEvent.click(screen.getByText('Decay EQ'));
+        openSection('Decay EQ');
         // Drive the overlay's onChange (band 2 → multiplier 1.75).
         fireEvent.click(screen.getByTestId('decay-eq-node'));
 
@@ -465,7 +452,7 @@ describe('ProofChamberPanel', () => {
     it('dispatches the reverse algorithm at the wire value the engine dispatch expects', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        fireEvent.click(railChip('Reverse'));
+        fireEvent.click(algorithmChip('Reverse'));
 
         expect(dispatchedAlgorithmValues()).toEqual([6]);
     });
@@ -474,22 +461,32 @@ describe('ProofChamberPanel', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
         for (const label of ['Plate', 'FDN 8', 'FDN 16', 'Spring', 'Reverse']) {
-            fireEvent.click(railChip(label));
+            fireEvent.click(algorithmChip(label));
         }
 
         expect(dispatchedAlgorithmValues()).toEqual([0, 1, 2, 3, 6]);
     });
 
-    /**
-     * The badge counts the algorithms on offer, not the stored wire value. The
-     * two differ now that the wire values skip 4 and 5, and reading the stored
-     * value here would print "A7" for the fifth of five engines.
-     */
-    it('numbers the flavour badge by position in the selector, not by wire value', () => {
+    it('shows the current algorithm exactly once in the selector', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
-        expect(screen.getByText('A1')).toBeTruthy();
-        expect(screen.queryByText('A7')).toBeNull();
+        const choices = within(screen.getByRole('group', { name: 'Reverb algorithm' }));
+        expect(choices.getAllByRole('button')).toHaveLength(5);
+        expect(choices.getByRole('button', { pressed: true })).toHaveAccessibleName('Plate');
+    });
+
+    it('makes the same decay-EQ write available through its native range control', () => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+        openSection('Decay EQ');
+
+        const band = screen.getByRole('slider', { name: 'Decay EQ Mid' });
+        expect(band).toBeEnabled();
+        fireEvent.change(band, { target: { value: '1.75' } });
+
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setDeviceParameter',
+            payload: { deviceId: 'test-device', paramId: 'decay_eq_2', value: 1.75 },
+        });
     });
 
     /**
@@ -502,6 +499,8 @@ describe('ProofChamberPanel', () => {
     it('hides the saturation curve chips while saturation is off', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
 
+        openSection('Advanced');
+        expect(screen.getByRole('button', { name: 'Saturation', pressed: false })).toBeVisible();
         expect(screen.queryByRole('button', { name: 'Cheby' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Clip' })).toBeNull();
     });
@@ -513,7 +512,6 @@ describe('ProofChamberPanel', () => {
                 'test-device': {
                     id: 'test-device',
                     isBypassed: false,
-                    uiLevel: 5,
                     engineState: { ...DEFAULT_PARAMS, saturation: true },
                 },
             },
@@ -527,6 +525,7 @@ describe('ProofChamberPanel', () => {
 
         render(<ProofChamberPanel deviceId="test-device" />);
 
+        openSection('Advanced');
         fireEvent.click(screen.getByRole('button', { name: 'Cheby' }));
 
         // 1 is the Chebyshev arm of `soft_saturate`, reached through
@@ -543,27 +542,16 @@ describe('ProofChamberPanel', () => {
         expect(screen.getByRole('region', { name: 'Dutch Oven controls' })).toHaveAttribute('tabindex', '0');
     });
 
-    it('prevents section cards from collapsing when faceplate is compressed', () => {
-        const { container } = render(<ProofChamberPanel deviceId="test-device" />);
-        const cards = container.querySelectorAll('.proof-chamber-window.shrink-0');
-        expect(cards.length).toBeGreaterThanOrEqual(10);
-        for (const title of [
-            'Space tray',
-            'Flavor',
-            'IR tray',
-            'Quick read',
-            'Switches',
-            'Core',
-            'Tone',
-            'Motion',
-            'Character',
-            'Engine',
-        ]) {
-            const heading = screen.getByText(title);
-            const section = heading.closest('section');
-            expect(section).not.toBeNull();
-            expect(section?.className).toContain('shrink-0');
-            expect(section?.className).toContain('proof-chamber-window');
+    it('keeps the Tail view and Quick read available while switching tasks', () => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+        const tail = screen.getByRole('region', { name: 'Tail view' });
+        const quickRead = screen.getByRole('region', { name: 'Quick read' });
+
+        for (const name of ['Motion', 'Decay EQ', 'Routing']) {
+            openSection(name);
+            expect(screen.getByRole('region', { name: `${name} controls` })).toBeVisible();
+            expect(screen.getByRole('region', { name: 'Tail view' })).toBe(tail);
+            expect(screen.getByRole('region', { name: 'Quick read' })).toBe(quickRead);
         }
     });
 });

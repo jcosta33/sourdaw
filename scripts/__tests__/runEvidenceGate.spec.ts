@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EVIDENCE_SUITE_COMMANDS } from '../agent-campaign/evidenceGateContract';
 import { sharedFixturePaths } from '../agent-campaign/evidenceManifest';
 import {
+    EVIDENCE_CAPABILITY_INVENTORY_PATH,
     EVIDENCE_MANIFEST_PATH,
     EVIDENCE_RECORDS_DIRECTORY,
     ACCEPTANCE_CORPUS_PATHS,
@@ -18,6 +20,7 @@ import {
     evaluateRelease,
     main,
     parseEvidenceRecord,
+    readCapabilityInventoryDigest,
     readEnvironmentDigests,
     readLiveDigests,
     selectGate,
@@ -29,7 +32,8 @@ import {
     type ReleaseState,
 } from '../agent-campaign/run-evidence-gate';
 
-const APP_DIGESTS = { capabilityInventory: 'a'.repeat(64), census: 'b'.repeat(64) };
+/** The temp tree's capability inventory, in the committed file's one-entry-per-line form. */
+const INVENTORY = `contract command ${'a'.repeat(64)}\noperation command track.add 1 available\n`;
 
 /** Present in the temp tree, so its digest can drift. */
 const PRESENT_FIXTURE = 'src/app/__tests__/agentProtocolVersioning.spec.ts';
@@ -64,12 +68,13 @@ function fixture(): { root: string; manifest: EvidenceManifest; manifestPath: st
     write(root, 'tsconfig.json', '{}\n');
     write(root, 'vite.config.ts', 'export default {};\n');
     write(root, PRESENT_FIXTURE, 'original\n');
+    write(root, EVIDENCE_CAPABILITY_INVENTORY_PATH, INVENTORY);
 
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
     execFileSync('git', [...GIT_IDENTITY, 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: root });
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 
-    const manifest = buildEvidenceManifest(root, APP_DIGESTS);
+    const manifest = buildEvidenceManifest(root);
     const manifestPath = join(root, EVIDENCE_MANIFEST_PATH);
     write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(manifest, null, 4)}\n`);
     return { root, manifest, manifestPath, head };
@@ -89,19 +94,20 @@ const UNCHANGED_CLOSURE = { digest: 'c'.repeat(64), files: [] };
 function releaseState(root: string, manifest: EvidenceManifest, head: string): ReleaseState {
     return {
         head,
+        capabilityInventory: readCapabilityInventoryDigest(root, manifest),
         environment: readEnvironmentDigests(root, manifest),
         closures: new Map(manifest.suites.map(({ id }) => [id, UNCHANGED_CLOSURE])),
     };
 }
 
-function passingRecord(manifest: EvidenceManifest, suite: EvidenceSuite, release: ReleaseState): EvidenceRecord {
+function passingRecord(suite: EvidenceSuite, release: ReleaseState): EvidenceRecord {
     return {
-        schemaVersion: 1,
+        schemaVersion: 2,
         suite: suite.id,
         task: suite.task,
         command: suite.command,
         integratedCommit: release.head,
-        capabilityInventoryDigest: manifest.capabilityInventory.digest,
+        capabilityInventoryDigest: release.capabilityInventory,
         fixtures: suite.fixtures,
         environment: release.environment,
         closure: UNCHANGED_CLOSURE,
@@ -134,7 +140,7 @@ describe('evidence manifest generation', () => {
         write(root, 'docs/architecture/agent-release-gates.md', '# EVIDENCE-sourdaw-agent-release-gates\n');
         write(root, `${PRESENT_FIXTURE}/nested.ts`, 'export {};\n');
 
-        expect(() => buildEvidenceManifest(root, APP_DIGESTS)).toThrow(
+        expect(() => buildEvidenceManifest(root)).toThrow(
             `${PRESENT_FIXTURE}: a manifest fixture must be a file; a tree belongs to the record closure`
         );
     });
@@ -152,11 +158,14 @@ describe('evidence manifest generation', () => {
     it('builds every requirement suite under exactly one task', () => {
         const { manifest } = fixture();
 
-        expect(manifest.schemaVersion).toBe(1);
+        expect(manifest.schemaVersion).toBe(2);
         expect(manifest.campaign).toBe('sourdaw-agent-production-system');
         expect(manifest.thresholds.path).toBe('docs/architecture/agent-release-gates.md');
-        expect(manifest.capabilityInventory.digest).toBe(APP_DIGESTS.capabilityInventory);
-        expect(manifest.census.digest).toBe(APP_DIGESTS.census);
+        expect(manifest.capabilityInventory).toEqual({
+            source: 'src/app/getAgentProtocolManifest.ts',
+            path: 'evidence/agent-campaign/capability-inventory.txt',
+        });
+        expect(Object.keys(manifest)).not.toContain('census');
         expect(manifest.environment).toEqual(ENVIRONMENT_PATHS);
 
         const ids = manifest.suites.map(({ id }) => id);
@@ -192,6 +201,27 @@ describe('evidence manifest generation', () => {
             digest: null,
             status: 'absent',
         });
+    });
+
+    it('refuses to name a capability inventory the tree does not carry', () => {
+        const { root } = fixture();
+        rmSync(join(root, EVIDENCE_CAPABILITY_INVENTORY_PATH));
+
+        expect(() => buildEvidenceManifest(root)).toThrow(
+            `${EVIDENCE_CAPABILITY_INVENTORY_PATH}: the evidence manifest names this file, which is missing`
+        );
+    });
+
+    it('regenerates the manifest from the live tree alone and refuses the retired digest flags', async () => {
+        const { root, manifestPath } = fixture();
+        write(root, PRESENT_FIXTURE, 'edited\n');
+
+        await expect(main(['--write', '--manifest', manifestPath])).resolves.toBe(0);
+
+        expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual(buildEvidenceManifest(root));
+        await expect(
+            main(['--write', '--capability-digest', 'a'.repeat(64), '--manifest', manifestPath])
+        ).rejects.toThrow('--capability-digest');
     });
 
     it('accepts the generated manifest', () => {
@@ -244,7 +274,7 @@ describe('release evaluation', () => {
         const suite = suiteOf(manifest, DRIFTING_GATE);
         const release = releaseState(root, manifest, head);
 
-        expect(evaluateRelease(scopedTo(manifest, suite), [passingRecord(manifest, suite, release)], release)).toEqual({
+        expect(evaluateRelease(scopedTo(manifest, suite), [passingRecord(suite, release)], release)).toEqual({
             blockers: [],
         });
     });
@@ -262,7 +292,7 @@ describe('release evaluation', () => {
         const { root, manifest, head } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);
         const release = releaseState(root, manifest, head);
-        const stale = { ...passingRecord(manifest, suite, release), integratedCommit: 'c'.repeat(40) };
+        const stale = { ...passingRecord(suite, release), integratedCommit: 'c'.repeat(40) };
 
         expect(evaluateRelease(scopedTo(manifest, suite), [stale], release).blockers).toEqual([
             `AC-017: record integrates ${'c'.repeat(40)}, not the current head ${head}`,
@@ -274,7 +304,7 @@ describe('release evaluation', () => {
         const suite = suiteOf(manifest, DRIFTING_GATE);
         const release = releaseState(root, manifest, head);
         const drifted = {
-            ...passingRecord(manifest, suite, release),
+            ...passingRecord(suite, release),
             fixtures: suite.fixtures.map((entry) => ({ path: entry.path, digest: 'd'.repeat(64) })),
         };
 
@@ -286,7 +316,7 @@ describe('release evaluation', () => {
     it('blocks a record taken before an environment input changed', () => {
         const { root, manifest, head } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);
-        const record = passingRecord(manifest, suite, releaseState(root, manifest, head));
+        const record = passingRecord(suite, releaseState(root, manifest, head));
         write(root, ENVIRONMENT_INPUT, '{"name":"temp","version":"1.0.0"}\n');
 
         const release = releaseState(root, manifest, head);
@@ -296,11 +326,24 @@ describe('release evaluation', () => {
         ]);
     });
 
+    it('blocks a record taken before the capability inventory changed', () => {
+        const { root, manifest, head } = fixture();
+        const suite = suiteOf(manifest, DRIFTING_GATE);
+        const record = passingRecord(suite, releaseState(root, manifest, head));
+        write(root, EVIDENCE_CAPABILITY_INVENTORY_PATH, `${INVENTORY}operation command track.remove 1 available\n`);
+
+        const release = releaseState(root, manifest, head);
+
+        expect(evaluateRelease(scopedTo(manifest, suite), [record], release).blockers).toEqual([
+            'AC-017: record capability inventory digest drifted',
+        ]);
+    });
+
     it('blocks a record whose suite failed', () => {
         const { root, manifest, head } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);
         const release = releaseState(root, manifest, head);
-        const failed: EvidenceRecord = { ...passingRecord(manifest, suite, release), exitCode: 1, outcome: 'failed' };
+        const failed: EvidenceRecord = { ...passingRecord(suite, release), exitCode: 1, outcome: 'failed' };
 
         expect(evaluateRelease(scopedTo(manifest, suite), [failed], release).blockers).toEqual([
             'AC-017: record outcome is failed, not passed',
@@ -311,7 +354,7 @@ describe('release evaluation', () => {
         const { root, manifest, head } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);
         const release = releaseState(root, manifest, head);
-        const blocked: EvidenceRecord = { ...passingRecord(manifest, suite, release), exitCode: 2, outcome: 'blocked' };
+        const blocked: EvidenceRecord = { ...passingRecord(suite, release), exitCode: 2, outcome: 'blocked' };
 
         expect(evaluateRelease(scopedTo(manifest, suite), [blocked], release).blockers).toEqual([
             'AC-017: record outcome is blocked, not passed',
@@ -445,7 +488,7 @@ describe('source examples corpus', () => {
     it('reports an unrelated unrecovered example despite the adopted and withdrawn decisions', async () => {
         const { root, manifestPath } = fixture();
         writeExamples(root, [adopted, withdrawn, unrecovered]);
-        write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(buildEvidenceManifest(root, APP_DIGESTS), null, 4)}\n`);
+        write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(buildEvidenceManifest(root), null, 4)}\n`);
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
         const exitCode = await main(['--release', '--manifest', manifestPath]);
@@ -458,7 +501,7 @@ describe('source examples corpus', () => {
     it('still requires current AC-056 evidence and sealed acceptance corpora after all source decisions', async () => {
         const { root, manifestPath } = fixture();
         writeExamples(root, [adopted, withdrawn]);
-        write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(buildEvidenceManifest(root, APP_DIGESTS), null, 4)}\n`);
+        write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(buildEvidenceManifest(root), null, 4)}\n`);
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
         const exitCode = await main(['--release', '--manifest', manifestPath]);
@@ -542,7 +585,7 @@ describe('acceptance corpora sealing', () => {
         writeCorpora(root, { question: 'PlanningOutcome kind answer' });
         // The corpora are manifest fixtures, so writing them moves their digests: the manifest is
         // regenerated over the tree the release evaluation will actually read.
-        write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(buildEvidenceManifest(root, APP_DIGESTS), null, 4)}\n`);
+        write(root, EVIDENCE_MANIFEST_PATH, `${JSON.stringify(buildEvidenceManifest(root), null, 4)}\n`);
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
         const exitCode = await main(['--release', '--manifest', manifestPath]);
@@ -619,6 +662,21 @@ describe('gate run', () => {
         expect(record.integratedCommit).toBe(head);
         expect(record.durationMs).toBe(0);
         expect(record.environment).toEqual(readEnvironmentDigests(root, manifest));
+        expect(record.capabilityInventoryDigest).toBe(createHash('sha256').update(INVENTORY).digest('hex'));
+    });
+
+    it('reports a capability inventory the tree does not carry', async () => {
+        const { root, manifestPath } = fixture();
+        rmSync(join(root, EVIDENCE_CAPABILITY_INVENTORY_PATH));
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        const exitCode = await main(['--manifest', manifestPath]);
+
+        expect(exitCode).toBe(1);
+        expect(errorSpy.mock.calls.flat()).toEqual([
+            `${EVIDENCE_CAPABILITY_INVENTORY_PATH}: the capability inventory is missing`,
+        ]);
+        errorSpy.mockRestore();
     });
 
     it('leaves the manifest current when an environment input changes', async () => {

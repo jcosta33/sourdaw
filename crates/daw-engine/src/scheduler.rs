@@ -17,7 +17,7 @@ use crate::midi_fx::{
 };
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
 use crate::plugin_slot::{
-    CaptureInputBlock, ClapAuxOutput, DetectorInput, MidiChannelMessage, MidiControlEvent,
+    CaptureInputBlock, ClapAuxOutputs, DetectorInput, MidiChannelMessage, MidiControlEvent,
     MidiNoteEvent, NativePlugin, PluginAudioPorts, TransportState,
 };
 pub use crate::stock_bitcrusher::StockBitcrusherBody;
@@ -29,7 +29,7 @@ pub use crate::stock_modulation::{StockModulationBody, StockModulationKind};
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
     AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClapAuxReturnReadiness,
-    ClapAuxReturnRoute, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
+    ClapAuxReturnRoutes, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
     DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix,
     LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
     TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
@@ -152,7 +152,7 @@ pub struct TransportPositionSnapshot {
     /// publish is the only thing that makes the pairing true, whatever order a
     /// reader takes its reads in.
     pub batches_applied: u64,
-    pub clap_aux_return_readiness: Option<ClapAuxReturnReadiness>,
+    pub clap_aux_return_readiness: [Option<(usize, ClapAuxReturnReadiness)>; 2],
     /// The tempo in force at the playhead — the tempo map's answer while a map
     /// is installed, the flat scalar otherwise.
     pub tempo: f64,
@@ -810,7 +810,7 @@ pub enum GraphCommand {
     RemoveTrack(usize),
     SetTrackOutput(usize, RouteTarget),
     SetDetectorRoute(Option<DetectorRoute>),
-    SetClapAuxReturn(Option<ClapAuxReturnRoute>),
+    SetClapAuxReturns(ClapAuxReturnRoutes),
     /// Include the native capture feed at this track's input.
     SetTrackInputMonitoring(usize, bool),
     ReleaseTrackInputCarrier(usize),
@@ -1098,7 +1098,7 @@ impl GraphCommand {
             | Self::RemoveTrack(..)
             | Self::SetTrackOutput(..)
             | Self::SetDetectorRoute(..)
-            | Self::SetClapAuxReturn(..)
+            | Self::SetClapAuxReturns(..)
             | Self::SetTrackInputMonitoring(..)
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
@@ -1171,7 +1171,7 @@ impl GraphCommand {
             | Self::AddBus(..)
             | Self::RemoveBus(..)
             | Self::SetBusOutput(..)
-            | Self::SetClapAuxReturn(..) => true,
+            | Self::SetClapAuxReturns(..) => true,
             // An effect leaving the table stops contributing its latency to
             // whatever chain still lists it, so its departure moves arrivals
             // exactly as taking it out of the chain would.
@@ -7457,8 +7457,8 @@ impl AudioScheduler {
                         })
                     })
                 }
-                GraphCommand::SetClapAuxReturn(route) => {
-                    self.timeline.set_clap_aux_return(route);
+                GraphCommand::SetClapAuxReturns(routes) => {
+                    self.timeline.set_clap_aux_returns(routes);
                     None
                 }
                 GraphCommand::SetDetectorRoute(route) => {
@@ -9065,7 +9065,7 @@ impl AudioScheduler {
                     right,
                     frames,
                     detector: None,
-                    auxiliary: None,
+                    auxiliary: [None, None],
                 },
             );
         }
@@ -9116,7 +9116,7 @@ impl AudioScheduler {
                     right: discard_right,
                     frames,
                     detector: None,
-                    auxiliary: None,
+                    auxiliary: [None, None],
                 },
             );
         }
@@ -9261,7 +9261,7 @@ struct DeviceAudioSpan<'a> {
     right: &'a mut [f32],
     frames: usize,
     detector: Option<DetectorInput<'a>>,
-    auxiliary: Option<ClapAuxOutput<'a>>,
+    auxiliary: ClapAuxOutputs<'a>,
 }
 
 /// Run a device's own pass: the MIDI it is holding, then its audio.
@@ -9470,7 +9470,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
                 right,
                 frames,
                 detector,
-                auxiliary: None,
+                auxiliary: [None, None],
             },
         );
     }
@@ -9485,7 +9485,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
             right,
         }: GeneratorMix<'_>,
         frames: usize,
-        auxiliary: Option<ClapAuxOutput<'_>>,
+        auxiliary: ClapAuxOutputs<'_>,
     ) {
         let Some(effect) = resolve_effect(self.effects, self.effect_index, effect_id) else {
             return;
