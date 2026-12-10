@@ -132,7 +132,7 @@ function unconsumed(phrase: string, label: string): string {
 // Issue #7980 rows 26-30: a time phrase in a clause before the command is the request's, never dropped.
 describe('the whole-request time-phrase guard', () => {
     // Rows 26 and 27 name a delete and a duplicate, which stay off the agent until their created clip ids are
-    // pinned (#8043), so the provider call is refused before any time phrase is read.
+    // pinned (#8054), so the provider call is refused before any time phrase is read.
     it.each([
         [26, 'In the chorus, delete bars 1 to 4', 'deleteTime'],
         [27, 'For 2 seconds, duplicate bars 5 to 8', 'duplicateTimeRange'],

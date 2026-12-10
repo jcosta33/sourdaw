@@ -385,7 +385,7 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
         kind: 'interim-unsupported',
         category: 'project-timeline',
         packet: VALUE_GROUNDING_PACKET,
-        reason: 'Global time edits that cut or copy clips, whose handlers refuse what they cannot apply and undo exactly, but each run draws fresh ids for the clips it creates, so one serialized command run on two identical projects creates different clips; they stay unregistered until those ids are pinned in the command arguments at admission (#8043).',
+        reason: 'Global time edits that cut or copy clips, whose handlers refuse what they cannot apply and undo exactly, but each run draws fresh ids for the clips it creates, so one serialized command run on two identical projects creates different clips; they stay unregistered until those ids are pinned in the command arguments at admission (#8054).',
         actionTypes: ['deleteTime', 'duplicateTimeRange'],
     },
     {

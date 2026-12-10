@@ -108,7 +108,7 @@ async function runThroughEnvelope(actions: AppAction[], key: string) {
 }
 
 /**
- * A delete or duplicate draws fresh ids for the clips it creates, so it has no executable descriptor (#8043)
+ * A delete or duplicate draws fresh ids for the clips it creates, so it has no executable descriptor (#8054)
  * and only the action batch route runs it; an insert or meter change runs through the envelope.
  */
 const throughActionBatch = (actions: AppAction[]) => executeAppActionBatch(actions);
