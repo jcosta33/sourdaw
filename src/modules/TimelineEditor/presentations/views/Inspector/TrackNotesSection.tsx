@@ -2,6 +2,7 @@ import { type ReactElement, useState } from 'react';
 
 import { DawCompactTextarea } from '#/components/daw/DawCompactTextarea';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { InsetPanel } from '../../components/Inspector/InsetPanel';
@@ -46,6 +47,7 @@ export const TrackNotesSection = ({ track }: TrackNotesSectionProps): ReactEleme
             <DawCompactTextarea
                 className="min-h-[60px] flex-1 resize-y"
                 placeholder="Add notes…"
+                maxLength={MAX_TRACK_NOTES_LENGTH}
                 value={notesValue}
                 onChange={(event) => setDraft({ trackId: track.id, lastSeen: track.notes, value: event.target.value })}
                 onBlur={() => {

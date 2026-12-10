@@ -323,20 +323,24 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         expect(notifyUser).not.toHaveBeenCalled();
     });
 
-    it.each([
-        ['duplicateClip', { type: 'duplicateClip', payload: { clipId: 'gone' } }, 'Duplicate clip'],
-        [
-            'duplicateClipAt',
-            { type: 'duplicateClipAt', payload: { clipId: 'gone', destinationTrackId: 'audio-1', startBeat: 16 } },
-            'Duplicate clip at destination',
-        ],
-    ] as const)('names the missing source when %s arrives for a clip that is gone', async (_type, action, label) => {
-        await executeUserAppAction(structuredClone(action));
+    it('keeps Duplicate of a clip that is gone the silent no-op it always was', async () => {
+        await executeUserAppAction({ type: 'duplicateClip', payload: { clipId: 'gone' } });
+
+        expect(trackStore.value?.tracks.find((track) => track.id === 'audio-1')?.clips).toHaveLength(2);
+        expect(undoDepth()).toBe(0);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('names the missing source when duplicateClipAt arrives for a clip that is gone', async () => {
+        await executeUserAppAction({
+            type: 'duplicateClipAt',
+            payload: { clipId: 'gone', destinationTrackId: 'audio-1', startBeat: 16 },
+        });
 
         expect(trackStore.value?.tracks.find((track) => track.id === 'audio-1')?.clips).toHaveLength(2);
         expect(undoDepth()).toBe(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
-            `${label} was refused: Clip "gone" is not in the project.`,
+            'Duplicate clip at destination was refused: Clip "gone" is not in the project.',
             'warning'
         );
     });

@@ -1258,6 +1258,22 @@ describe('executeAppAction', () => {
         expect(mocks.recordAction).not.toHaveBeenCalled();
     });
 
+    it('returns a no-op request silently without consulting a validate that would refuse it', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const validate = vi.fn<NonNullable<ActionHandler<SetEditingToolAction>['validate']>>(() => false);
+        const handler = create_mock_handler<SetEditingToolAction>({ isNoop: () => true, validate });
+        registerHandlerMap({ [action.type]: handler });
+
+        await expect(executeAppAction(action)).resolves.toBeUndefined();
+
+        expect(validate).not.toHaveBeenCalled();
+        expect(handler.describe).not.toHaveBeenCalled();
+        expect(handler.execute).not.toHaveBeenCalled();
+        expect(mocks.commitUndoEntry).not.toHaveBeenCalled();
+        expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
+        expect(mocks.recordAction).not.toHaveBeenCalled();
+    });
+
     it('refuses a new runtime request its validate rejects before executing it', async () => {
         const action: SetPlaybackAction = { type: 'setPlayback', payload: { playing: true } };
         const handler = create_mock_handler<SetPlaybackAction>({ executionKind: 'runtime', validate: () => false });

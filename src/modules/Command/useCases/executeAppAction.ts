@@ -180,14 +180,15 @@ function coalesceTargetsMatch(previous: AppAction, next: AppAction): boolean {
 /**
  * Refuses a new request its handler's `validate` rejects, before it is described or written, judging it
  * as the batch route judges a one-action batch, marked as dispatched alone so a precondition that guards
- * only batch co-execution stands aside.
+ * only batch co-execution stands aside. A request the handler reports as a no-op is not judged: it writes
+ * nothing and returns as silently as it always did.
  */
 function assertHandlerAdmitsRequest(
     action: AppAction,
     handler: ActionHandler,
     options: ExecuteAppActionOptions | undefined
 ): void {
-    if (options?.replaysRecordedAction === true || !handler.validate) {
+    if (options?.replaysRecordedAction === true || !handler.validate || handler.isNoop?.(action)) {
         return;
     }
     const context: HandlerValidationContext = {

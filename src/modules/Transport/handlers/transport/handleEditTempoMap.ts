@@ -25,12 +25,7 @@ export function createEditTempoMapHandler(isCaptureActive: () => boolean) {
         validateSessionActionArguments: isTempoMapEditCapture,
         validateSessionEntry: isTempoMapEditSessionEntry,
         isNoop: isTempoMapEditNoop,
-        validate: (action, context) => {
-            // An edit that leaves the map as it is captures no replay. On its own it stays the silent no-op
-            // it always was, so committing an unchanged value warns nobody; a batch still refuses it.
-            if (context.dispatchedAlone === true && isTempoMapEditNoop(action)) {
-                return true;
-            }
+        validate: (action) => {
             const replay = capturedTempoMapReplay(action, 'apply');
             return replay !== null && tempoMapSourcesApply(replay.payload);
         },
