@@ -1718,16 +1718,25 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     /// for a span of time a loaded host can overrun.
     ///
     /// The whole pass is bounded by a monotonic deadline of `budget` from the
-    /// call, computed once. A parameter past it, or one whose visit finds the
-    /// gate busy or refused, keeps `display_text` as it was (`None` after an
+    /// call, computed once. A parameter past it, one reached only after the
+    /// stand-aside ran to the deadline with a waiter still queued, or one whose
+    /// visit finds the gate busy or refused, keeps `display_text` as it was (`None` after an
     /// enumeration), which readers show as the plain number.
     pub fn fill_parameter_text(&self, parameters: &mut [PluginParameter], budget: Duration) {
         let deadline = Instant::now() + budget;
         for parameter in parameters.iter_mut() {
+            if Instant::now() >= deadline {
+                return;
+            }
+            self.stand_aside_for_waiters(deadline);
+            // Measured after the stand-aside, which can run to the deadline: a
+            // read started then would run past the budget.
             let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
                 return;
             };
-            self.stand_aside_for_waiters(deadline);
+            if self.control_gate_waiters.load(Ordering::Acquire) > 0 {
+                return;
+            }
             let (id, value) = (parameter.id, parameter.value);
             let text = self.try_with_control(remaining, |plugin| {
                 Ok::<_, std::convert::Infallible>(plugin.parameter_value_text(id, value))
@@ -4199,6 +4208,37 @@ mod tests {
         assert!(
             parameters.last().is_some_and(|p| p.display_text.is_none()),
             "a parameter past the budget carries no text"
+        );
+    }
+
+    #[test]
+    fn a_text_pass_starts_no_read_after_standing_aside_to_its_deadline() {
+        let budget = Duration::from_millis(100);
+        let read_starts = Arc::new(Mutex::new(Vec::<Instant>::new()));
+        let recording = Arc::clone(&read_starts);
+        let (shared, mut parameters) = instance_with_observed_text(2, move || {
+            recording.lock().expect("read log").push(Instant::now());
+        });
+        // A waiter that never takes the gate for the whole pass.
+        shared.control_gate_waiters.fetch_add(1, Ordering::AcqRel);
+
+        let started = Instant::now();
+        shared.fill_parameter_text(&mut parameters, budget);
+        shared.control_gate_waiters.fetch_sub(1, Ordering::AcqRel);
+
+        let reads_at_or_after_the_deadline = read_starts
+            .lock()
+            .expect("read log")
+            .iter()
+            .filter(|read_start| **read_start >= started + budget)
+            .count();
+        assert_eq!(
+            reads_at_or_after_the_deadline, 0,
+            "a read started once the stand-aside had spent the whole budget"
+        );
+        assert!(
+            parameters.iter().all(|p| p.display_text.is_none()),
+            "no parameter carries text when the budget was spent standing aside"
         );
     }
 
