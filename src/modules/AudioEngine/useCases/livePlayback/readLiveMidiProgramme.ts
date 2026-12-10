@@ -243,6 +243,7 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
         resolveArticulationId,
         projectClipControllers,
         projectChannelBend,
+        projectChasedRegisteredParameters,
     } = offlineMidiEventProjectorState;
     if (!midi || !project || !createProjector || !selectProbability) {
         return { ...EMPTY_PROGRAMME, probabilitySeed };
@@ -278,6 +279,7 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
             pitchBendByClipId: midi.pitchBendByClipId,
             projectClipControllers,
             projectChannelBend,
+            projectChasedRegisteredParameters,
         },
         span: input.span,
         spanForStrip: (stripId) => admissionSpan(input.span, compensationDelaySeconds(stripId), input.loopRegion),
@@ -285,6 +287,7 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
             entrySeconds:
                 input.entrySeconds === undefined ? null : input.entrySeconds - compensationDelaySeconds(stripId),
             loopStartSeconds: input.loopRegion?.startSeconds ?? null,
+            compensationDelaySeconds: compensationDelaySeconds(stripId),
         }),
     });
     return {

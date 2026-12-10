@@ -81,6 +81,12 @@ export type LiveMidiWriterTarget = {
      * any other arm and for a built-in.
      */
     entryChase: readonly AudioGraphMidiChannelEvent[];
+    /**
+     * The state in force at an engine-clock position, for a play start to send
+     * in its own roll batch once the position it rolls from is known. Absent
+     * for a built-in.
+     */
+    chaseAt?: (engineSeconds: number) => readonly AudioGraphMidiChannelEvent[];
     /** Prepared once on every arm; owned and invalidated with this programme. */
     loopFrameGroups?: readonly LiveMidiFrameGroup[];
     /** Real on/off partners after the programme's same-key normalization. */

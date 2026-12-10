@@ -328,15 +328,28 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
     };
 }
 
-type NativeRollTransport = Readonly<{ positionSeconds: number; locate?: boolean; monitorShadowed?: boolean }>;
+type NativeRollTransport = Readonly<{
+    positionSeconds: number;
+    locate?: boolean;
+    monitorShadowed?: boolean;
+    /**
+     * Commands that ride the roll's own batch, after its `set-transport`: the
+     * engine banks them in the drain that rolls it, so they land behind every
+     * release the roll's locate owes.
+     */
+    followingCommands?: readonly AudioGraphCommand[];
+}>;
 
 function createNativeRollBatch(transport: NativeRollTransport): AudioGraphCommandBatch {
-    const { monitorShadowed, ...position } = transport;
+    const { monitorShadowed, followingCommands = [], ...position } = transport;
     const roll: AudioGraphCommand = { kind: 'set-transport', playing: true, ...position };
     if (monitorShadowed === undefined) {
-        return { schemaVersion: 1, commands: [roll] };
+        return { schemaVersion: 1, commands: [roll, ...followingCommands] };
     }
-    return { schemaVersion: 1, commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll] };
+    return {
+        schemaVersion: 1,
+        commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll, ...followingCommands],
+    };
 }
 
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {

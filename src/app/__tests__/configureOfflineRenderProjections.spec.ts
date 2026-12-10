@@ -55,6 +55,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     createChordPitchProjector: vi.fn(),
     createGrooveMidiEventProjector: vi.fn(),
     projectChannelBend: vi.fn(),
+    projectChasedRegisteredParameters: vi.fn(),
     projectClipControllerEvents: vi.fn(),
     resolveMidiNoteArticulationId: vi.fn(),
     shouldPlayMidiEvent: vi.fn(),

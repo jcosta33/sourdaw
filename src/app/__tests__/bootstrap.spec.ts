@@ -760,6 +760,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     createGrooveMidiEventProjector: noop,
     projectClipControllerEvents: noop,
     projectChannelBend: noop,
+    projectChasedRegisteredParameters: noop,
     resolveMidiNoteArticulationId: () => null,
     shouldPlayMidiEvent: () => true,
     setWebMidiRealtimeProcessor: callbackWiring.setWebMidiRealtimeProcessor,
@@ -1159,7 +1160,11 @@ describe('bootstrap', () => {
 
     it('hands the offline render the MIDI module’s own stored-controller and channel-bend projections', () => {
         expect(configureOfflineMidiProjectionMock).toHaveBeenCalledExactlyOnceWith(
-            expect.objectContaining({ projectClipControllers: noop, projectChannelBend: noop })
+            expect.objectContaining({
+                projectClipControllers: noop,
+                projectChannelBend: noop,
+                projectChasedRegisteredParameters: noop,
+            })
         );
     });
 

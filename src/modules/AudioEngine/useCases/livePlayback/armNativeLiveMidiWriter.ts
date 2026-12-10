@@ -312,6 +312,7 @@ export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInpu
                 trackName: trackNameById.get(entry.target.trackId) ?? entry.target.trackId,
                 events: entry.events,
                 entryChase: entry.entryChase,
+                chaseAt: entry.chaseAt,
                 ...prepareLoopMidi(entry.events, entry.passScopes, input.positionSeconds, input.sampleRate),
                 cursor: 0,
                 held: 0,

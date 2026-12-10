@@ -16,7 +16,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { type Track } from '#/modules/Arrangement/stores';
-import { projectChannelBend, projectClipControllerEvents } from '#/modules/MIDI/useCases';
+import {
+    projectChannelBend,
+    projectChasedRegisteredParameters,
+    projectClipControllerEvents,
+} from '#/modules/MIDI/useCases';
 
 import { type AudioGraphMidiChannelEvent, type AudioGraphMidiChannelMessage } from '../../../models/AudioGraphBackend';
 import { type ResolvedClip } from '../../offlineRender/resolveTrackClipsWithComping';
@@ -39,7 +43,12 @@ const bend = (time: number, value: number, channel = 0): AudioGraphMidiChannelEv
 });
 
 function chase(stream: readonly AudioGraphMidiChannelEvent[], atSeconds: number): AudioGraphMidiChannelEvent[] {
-    return chaseHostedChannelState({ stream, atSeconds, sampleRate: SAMPLE_RATE });
+    return chaseHostedChannelState({
+        stream,
+        atSeconds,
+        sampleRate: SAMPLE_RATE,
+        projectRegisteredParameters: projectChasedRegisteredParameters,
+    });
 }
 
 function messages(events: readonly AudioGraphMidiChannelEvent[]): AudioGraphMidiChannelMessage[] {
@@ -100,22 +109,23 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
             expected: [],
         },
         {
-            name: 'an RPN select and its data entry keep the order they were written in',
+            name: 'an RPN select and its data entry come last, in the order they were written in',
             stream: [cc(0.5, 101, 0), cc(0.5, 100, 0), cc(0.5, 6, 12), cc(0.75, 1, 40)],
             at: 1,
             expected: [
+                { kind: 'control-change', controller: 1, value: 40 },
                 { kind: 'control-change', controller: 101, value: 0 },
                 { kind: 'control-change', controller: 100, value: 0 },
                 { kind: 'control-change', controller: 6, value: 12 },
-                { kind: 'control-change', controller: 1, value: 40 },
             ],
         },
         {
-            name: 'a controller rewritten after an RPN select moves behind it',
+            name: 'a data entry written before any select is no state, and the one after it is restored behind it',
             stream: [cc(0.1, 6, 3), cc(0.2, 101, 0), cc(0.3, 6, 12)],
             at: 1,
             expected: [
                 { kind: 'control-change', controller: 101, value: 0 },
+                { kind: 'control-change', controller: 100, value: 0 },
                 { kind: 'control-change', controller: 6, value: 12 },
             ],
         },
@@ -163,6 +173,48 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
 
     it('chases no data increment or decrement', () => {
         expect(chase([cc(1, 96, 0), cc(2, 97, 0)], 3)).toEqual([]);
+    });
+
+    it('chases a registered parameter behind its select and ends on the selection the stream left, the null included', () => {
+        const chased = chase([cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(3, 101, 127), cc(3, 100, 127)], 4);
+
+        expect(chased.map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+            { kind: 'control-change', controller: 101, value: 127 },
+            { kind: 'control-change', controller: 100, value: 127 },
+        ]);
+    });
+
+    it('restores both datas of two registered parameters in a row, each behind its own select', () => {
+        const chased = chase(
+            [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(3, 101, 0), cc(3, 100, 1), cc(4, 6, 50), cc(4, 38, 7)],
+            5
+        );
+
+        expect(chased.map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 1 },
+            { kind: 'control-change', controller: 6, value: 50 },
+            { kind: 'control-change', controller: 38, value: 7 },
+        ]);
+    });
+
+    it('chases no registered-parameter state where none is injected', () => {
+        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(3, 1, 9)];
+
+        expect(
+            chaseHostedChannelState({
+                stream,
+                atSeconds: 4,
+                sampleRate: SAMPLE_RATE,
+                projectRegisteredParameters: null,
+            })
+        ).toEqual([cc(4, 1, 9)]);
     });
 
     it('folds a message whose seconds fall one ulp after the position but round to its frame', () => {

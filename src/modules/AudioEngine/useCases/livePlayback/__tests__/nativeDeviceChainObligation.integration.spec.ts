@@ -70,7 +70,7 @@ vi.mock('../readLiveMidiProgramme', () => ({
             if (sink.outcome !== 'voiced' || !input.carriedStripIds.has(track.id)) {
                 return [];
             }
-            return [{ target: { trackId: track.id, deviceId: sink.device.id }, events: [] }];
+            return [{ target: { trackId: track.id, deviceId: sink.device.id }, events: [], entryChase: [] }];
         }),
         exclusions: [],
         nativeVoicedStripIds: new Set<string>(),

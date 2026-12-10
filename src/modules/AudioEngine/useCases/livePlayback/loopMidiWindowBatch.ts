@@ -7,7 +7,7 @@
  */
 import { logger } from '#/infra/logger/appLogger';
 
-import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
+import { type AudioGraphCommand, type AudioGraphMidiChannelEvent } from '../../models/AudioGraphBackend';
 
 import { type LoopPassScope } from './delayedLoopPassPlacement';
 import { isMidiNoteEvent } from './isMidiNoteEvent';
@@ -292,11 +292,14 @@ function retainTrail(
     return clearedBefore;
 }
 
-/** The state a hosted target is restored to at the entry, one command per value, in order. */
-function chaseCommands(slot: LiveMidiWriterTarget): AudioGraphCommand[] {
-    return slot.entryChase.map((event): AudioGraphCommand => ({
+/** One `chase-midi-channel` command per value of a target's restored state, in order. */
+export function chaseCommandsOf(
+    target: LiveMidiWriterTarget['target'],
+    events: readonly AudioGraphMidiChannelEvent[]
+): AudioGraphCommand[] {
+    return events.map((event): AudioGraphCommand => ({
         kind: 'chase-midi-channel',
-        target: slot.target,
+        target,
         channel: event.channel,
         message: event.message,
     }));
@@ -384,7 +387,7 @@ export function loopMidiWindowBatch(
             });
         }
         if (opening) {
-            commands.push(...chaseCommands(slot));
+            commands.push(...chaseCommandsOf(slot.target, slot.entryChase));
         }
         for (const index of added) {
             heldAfter.add(index);

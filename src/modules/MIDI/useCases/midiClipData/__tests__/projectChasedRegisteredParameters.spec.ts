@@ -1,0 +1,64 @@
+/**
+ * The registered-parameter state a chase restores (#7685): a Data Entry means
+ * what the parameter selected when it arrived says, so the state is each
+ * parameter's data behind its own select and then the selection the channel
+ * ends on, never one value per controller.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { projectChasedRegisteredParameters } from '../projectChasedRegisteredParameters';
+
+const cc = (controller: number, value: number, channel = 0) => ({ channel, controller, value });
+
+describe('projectChasedRegisteredParameters', () => {
+    it('restores nothing from no messages', () => {
+        expect(projectChasedRegisteredParameters([])).toEqual([]);
+    });
+
+    it('restores a parameter’s data behind its select and ends on the null selection', () => {
+        expect(
+            projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(6, 12), cc(101, 127), cc(100, 127)])
+        ).toEqual([cc(101, 0), cc(100, 0), cc(6, 12), cc(101, 127), cc(100, 127)]);
+    });
+
+    it('restores each of two parameters’ data behind its own select, the one written last last', () => {
+        expect(
+            projectChasedRegisteredParameters([
+                cc(101, 0),
+                cc(100, 0),
+                cc(6, 12),
+                cc(101, 0),
+                cc(100, 1),
+                cc(6, 50),
+                cc(38, 7),
+            ])
+        ).toEqual([cc(101, 0), cc(100, 0), cc(6, 12), cc(101, 0), cc(100, 1), cc(6, 50), cc(38, 7)]);
+    });
+
+    it('keeps an NRPN apart from the RPN with the same number', () => {
+        expect(
+            projectChasedRegisteredParameters([cc(101, 0), cc(100, 2), cc(6, 9), cc(99, 0), cc(98, 2), cc(6, 70)])
+        ).toEqual([cc(101, 0), cc(100, 2), cc(6, 9), cc(99, 0), cc(98, 2), cc(6, 70)]);
+    });
+
+    it('treats a Data Entry no parameter was selected for as an ordinary controller, not state', () => {
+        expect(projectChasedRegisteredParameters([cc(6, 3), cc(101, 127), cc(100, 127), cc(6, 4)])).toEqual([
+            cc(101, 127),
+            cc(100, 127),
+        ]);
+    });
+
+    it('restores each channel on its own', () => {
+        expect(
+            projectChasedRegisteredParameters([
+                cc(101, 0, 0),
+                cc(100, 0, 0),
+                cc(6, 12, 0),
+                cc(101, 0, 1),
+                cc(100, 0, 1),
+                cc(6, 24, 1),
+            ])
+        ).toEqual([cc(101, 0, 0), cc(100, 0, 0), cc(6, 12, 0), cc(101, 0, 1), cc(100, 0, 1), cc(6, 24, 1)]);
+    });
+});

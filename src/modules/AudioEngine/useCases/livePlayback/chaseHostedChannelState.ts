@@ -26,14 +26,22 @@
  * controller chased ahead of it. They are never chased, and the reset
  * semantics of RP-015 are not modelled.
  *
- * Messages come out ordered by where each key was last written in the stream,
- * so an RPN select reaches the instrument ahead of its data entry. Centred
- * bends, which no write precedes, go first.
+ * RPN and NRPN selects and Data Entry (controllers 99, 98, 101, 100, 6 and 38)
+ * are not one value per controller: a Data Entry means what the parameter
+ * selected when it arrived says. They are folded as registered-parameter
+ * state instead: each parameter that holds data comes out as its own select
+ * followed by its data, and the channel ends on the selection the stream left
+ * in force, the null included. The fold is the MIDI module's, injected
+ * (`projectRegisteredParameters`); without it none of that state is chased.
+ *
+ * Messages come out ordered by where each key was last written in the stream.
+ * Centred bends, which no write precedes, go first, and the registered-parameter
+ * block goes last so the selection it ends on is the last word.
  */
 
 import { type AudioGraphMidiChannelEvent, type AudioGraphMidiChannelMessage } from '../../models/AudioGraphBackend';
 
-import { frameAt } from './projectHostedChannelMessages';
+import { frameAt, type HostedChannelMessageSource } from './projectHostedChannelMessages';
 
 const PITCH_BEND_CENTRE = 8192;
 const SUSTAIN = 64;
@@ -43,6 +51,9 @@ const SWITCH_ENGAGED = 64;
 const DATA_INCREMENT = 96;
 const DATA_DECREMENT = 97;
 const FIRST_CHANNEL_MODE = 120;
+const REGISTERED_PARAMETER_CONTROLLERS: readonly number[] = [99, 98, 101, 100, 6, 38];
+
+type RegisteredParameterProjector = NonNullable<HostedChannelMessageSource['projectChasedRegisteredParameters']>;
 
 type ChaseInput = Readonly<{
     /** The target's whole stored stream, unfiltered, in posting order. */
@@ -50,6 +61,8 @@ type ChaseInput = Readonly<{
     /** The position, in the same note time the stream is in. */
     atSeconds: number;
     sampleRate: number;
+    /** `null` where the composition root configured none: no RPN or NRPN state is then chased. */
+    projectRegisteredParameters: RegisteredParameterProjector | null;
 }>;
 
 type LastWrite = Readonly<{ index: number; event: AudioGraphMidiChannelEvent }>;
@@ -75,6 +88,10 @@ function isReleasedPedal(message: AudioGraphMidiChannelMessage): boolean {
     return false;
 }
 
+function isRegisteredParameterMessage(message: AudioGraphMidiChannelMessage): boolean {
+    return message.kind === 'control-change' && REGISTERED_PARAMETER_CONTROLLERS.includes(message.controller);
+}
+
 function isControllerEvent(message: AudioGraphMidiChannelMessage): boolean {
     if (message.kind !== 'control-change') {
         return false;
@@ -90,7 +107,8 @@ function lastWritesAtOrBefore(input: ChaseInput): Map<string, LastWrite> {
     const positionFrame = frameAt(input.atSeconds, input.sampleRate);
     const lastWrites = new Map<string, LastWrite>();
     input.stream.forEach((event, index) => {
-        if (isControllerEvent(event.message) || frameAt(event.time, input.sampleRate) > positionFrame) {
+        const isFoldedElsewhere = isControllerEvent(event.message) || isRegisteredParameterMessage(event.message);
+        if (isFoldedElsewhere || frameAt(event.time, input.sampleRate) > positionFrame) {
             return;
         }
         lastWrites.set(keyOf(event), { index, event });
@@ -110,6 +128,26 @@ function centredBendChannels(input: ChaseInput, lastWrites: ReadonlyMap<string, 
     return channels;
 }
 
+function registeredParameterEvents(input: ChaseInput): AudioGraphMidiChannelEvent[] {
+    const { projectRegisteredParameters } = input;
+    if (!projectRegisteredParameters) {
+        return [];
+    }
+    const positionFrame = frameAt(input.atSeconds, input.sampleRate);
+    const messages = input.stream.flatMap((event) =>
+        event.message.kind === 'control-change' &&
+        isRegisteredParameterMessage(event.message) &&
+        frameAt(event.time, input.sampleRate) <= positionFrame
+            ? [{ channel: event.channel, controller: event.message.controller, value: event.message.value }]
+            : []
+    );
+    return projectRegisteredParameters(messages).map(({ channel, controller, value }): AudioGraphMidiChannelEvent => ({
+        time: input.atSeconds,
+        channel,
+        message: { kind: 'control-change', controller, value },
+    }));
+}
+
 export function chaseHostedChannelState(input: ChaseInput): AudioGraphMidiChannelEvent[] {
     const lastWrites = lastWritesAtOrBefore(input);
     const centred = centredBendChannels(input, lastWrites).map((channel): AudioGraphMidiChannelEvent => ({
@@ -121,5 +159,5 @@ export function chaseHostedChannelState(input: ChaseInput): AudioGraphMidiChanne
         .filter(({ event }) => !isReleasedPedal(event.message))
         .sort((left, right) => left.index - right.index)
         .map(({ event }): AudioGraphMidiChannelEvent => ({ ...event, time: input.atSeconds }));
-    return [...centred, ...written];
+    return [...centred, ...written, ...registeredParameterEvents(input)];
 }

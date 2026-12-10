@@ -7,6 +7,7 @@ import {
     type OfflineMidiEventProjectorFactory,
     type OfflineMidiArticulationResolver,
     type OfflineMidiProbabilitySelector,
+    type OfflineRegisteredParameterChaseProjector,
 } from './offlineMidiEventProjectorState';
 
 type SetOfflineMidiEventProjectorInput = {
@@ -17,6 +18,7 @@ type SetOfflineMidiEventProjectorInput = {
     resolveArticulationId?: OfflineMidiArticulationResolver;
     projectClipControllers?: OfflineClipControllerProjector;
     projectChannelBend?: OfflineChannelBendProjector;
+    projectChasedRegisteredParameters?: OfflineRegisteredParameterChaseProjector;
 };
 
 export function setOfflineMidiEventProjector({
@@ -27,6 +29,7 @@ export function setOfflineMidiEventProjector({
     resolveArticulationId,
     projectClipControllers,
     projectChannelBend,
+    projectChasedRegisteredParameters,
 }: SetOfflineMidiEventProjectorInput): void {
     offlineMidiEventProjectorState.createProjector = createProjector;
     offlineMidiEventProjectorState.selectProbability = selectProbability;
@@ -35,4 +38,5 @@ export function setOfflineMidiEventProjector({
     offlineMidiEventProjectorState.resolveArticulationId = resolveArticulationId ?? null;
     offlineMidiEventProjectorState.projectClipControllers = projectClipControllers ?? null;
     offlineMidiEventProjectorState.projectChannelBend = projectChannelBend ?? null;
+    offlineMidiEventProjectorState.projectChasedRegisteredParameters = projectChasedRegisteredParameters ?? null;
 }

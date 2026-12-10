@@ -107,6 +107,15 @@ export type LiveMidiProgrammeTarget = Readonly<{
      * entry on the entry frame is behind a playhead the engine already rolls.
      */
     entryChase: readonly AudioGraphMidiChannelEvent[];
+    /**
+     * The state in force at any engine-clock position, folded from this
+     * target's whole stored stream with the strip's compensation delay already
+     * taken off. Present for a hosted target when the caller asked for chases
+     * (`chaseForStrip`): a play start folds it where the engine actually rolls,
+     * which is only known at the roll's final admission. Never part of a
+     * built-in's target.
+     */
+    chaseAt?: (engineSeconds: number) => readonly AudioGraphMidiChannelEvent[];
 }>;
 
 export type LiveMidiProgrammeExclusion = Readonly<{ stripId: string; reason: string }>;
@@ -194,7 +203,12 @@ export type LiveMidiProgrammeInput = Readonly<{
     chaseForStrip?: (stripId: string) => ChasePositions;
 }>;
 
-export type ChasePositions = Readonly<{ entrySeconds: number | null; loopStartSeconds: number | null }>;
+export type ChasePositions = Readonly<{
+    entrySeconds: number | null;
+    loopStartSeconds: number | null;
+    /** What the strip's compensation holds its material back by; engine time minus it is note time. */
+    compensationDelaySeconds: number;
+}>;
 
 /** One projected note, before it becomes a note-on and a note-off. */
 type ProjectedNote = {
@@ -535,6 +549,9 @@ function conformPitch(input: {
 type ScheduledTarget = Readonly<{
     events: readonly AudioGraphScheduledMidiEvent[];
     entryChase: readonly AudioGraphMidiChannelEvent[];
+    chaseAt?: (engineSeconds: number) => readonly AudioGraphMidiChannelEvent[];
+    /** Whether the target stores any channel message, so a chase can ever have state to restore. */
+    storesChannelState: boolean;
 }>;
 
 /**
@@ -558,7 +575,7 @@ function scheduledTarget(
 ): ScheduledTarget {
     const { hosted, events, clips, span } = target;
     if (!hosted) {
-        return { events, entryChase: [] };
+        return { events, entryChase: [], storesChannelState: false };
     }
     const stream = projectHostedChannelStream({
         clips,
@@ -570,11 +587,19 @@ function scheduledTarget(
     const chaseAt = (atSeconds: number | null | undefined): AudioGraphMidiChannelEvent[] =>
         atSeconds === null || atSeconds === undefined
             ? []
-            : chaseHostedChannelState({ stream, atSeconds, sampleRate: input.sampleRate });
+            : chaseHostedChannelState({
+                  stream,
+                  atSeconds,
+                  sampleRate: input.sampleRate,
+                  projectRegisteredParameters: input.hostedChannelMessages.projectChasedRegisteredParameters,
+              });
     const wrapChase = chaseAt(positions?.loopStartSeconds);
+    const delay = positions?.compensationDelaySeconds ?? 0;
     return {
         events: mergeChannelMessages(events, [...channelMessagesInSpan(stream, span), ...wrapChase]),
         entryChase: chaseAt(positions?.entrySeconds),
+        chaseAt: positions ? (engineSeconds) => chaseAt(engineSeconds - delay) : undefined,
+        storesChannelState: positions !== undefined && stream.length > 0,
     };
 }
 
@@ -644,10 +669,15 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
             input,
             projectBeatToSeconds
         );
-        if (scheduled.events.length === 0 && scheduled.entryChase.length === 0) {
+        if (scheduled.events.length === 0 && scheduled.entryChase.length === 0 && !scheduled.storesChannelState) {
             continue;
         }
-        targets.push({ target: { trackId: track.id, deviceId: sink.device.id }, ...scheduled });
+        targets.push({
+            target: { trackId: track.id, deviceId: sink.device.id },
+            events: scheduled.events,
+            entryChase: scheduled.entryChase,
+            ...(scheduled.chaseAt ? { chaseAt: scheduled.chaseAt } : {}),
+        });
     }
 
     return { targets, exclusions, nativeVoicedStripIds };

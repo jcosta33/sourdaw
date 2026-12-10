@@ -25,6 +25,7 @@ import { type AudioGraphMidiChannelEvent } from '../../models/AudioGraphBackend'
 import {
     type OfflineChannelBendProjector,
     type OfflineClipControllerProjector,
+    type OfflineRegisteredParameterChaseProjector,
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
@@ -38,17 +39,23 @@ export type HostedChannelMessageSource = Readonly<{
     projectClipControllers: OfflineClipControllerProjector | null;
     /** `null` when the composition root configured none: no bend is then sent. */
     projectChannelBend: OfflineChannelBendProjector | null;
+    /** `null` when the composition root configured none, or for a render that chases nothing: no RPN or NRPN state is then chased. */
+    projectChasedRegisteredParameters: OfflineRegisteredParameterChaseProjector | null;
 }>;
 
-type ProjectHostedChannelMessagesInput = Readonly<{
+type ProjectHostedChannelStreamInput = Readonly<{
     /** The track's playing MIDI clips, comped, in the order its scheduler posts them. */
     clips: readonly ResolvedClip[];
     source: HostedChannelMessageSource;
     projectBeatToSeconds: (beat: number) => number;
     sampleRate: number;
-    /** The half-open stretch of the engine clock the programme covers. */
-    span: Readonly<{ startSeconds: number; endSeconds: number }>;
 }>;
+
+type ProjectHostedChannelMessagesInput = ProjectHostedChannelStreamInput &
+    Readonly<{
+        /** The half-open stretch of the engine clock the programme covers. */
+        span: Readonly<{ startSeconds: number; endSeconds: number }>;
+    }>;
 
 type StoredRowPass = Parameters<OfflineChannelBendProjector>[0]['clips'][number];
 

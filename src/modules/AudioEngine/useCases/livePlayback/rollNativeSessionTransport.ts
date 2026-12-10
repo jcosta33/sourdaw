@@ -1,7 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { type AudioGraphApplyResult } from '../../models/AudioGraphBackend';
+import { type AudioGraphApplyResult, type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { type EngineTransportMaps } from '../../models/EngineTransportPosition';
 import { type NativeRecordingGeometry, type NativeRecordingRootWitness } from '../../models/NativeRecordingCapture';
 import { setEngineTransportMaps } from '../../repositories/engineTransport/setEngineTransportMaps';
@@ -11,6 +11,8 @@ import { getAudioContext } from '../engineAccess/getAudioContext';
 import { armNativeLiveAutomationWriter } from './armNativeLiveAutomationWriter';
 import { armNativeLiveMidiWriter } from './armNativeLiveMidiWriter';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
+import { chaseCommandsOf } from './loopMidiWindowBatch';
+import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
 import { projectRollPosition } from './projectRollPosition';
@@ -48,7 +50,23 @@ function finalRollTransport(positionSeconds: number, priorPosition: number, open
         positionSeconds,
         locate: positionSeconds !== priorPosition,
         monitorShadowed: opensInputMonitor ? nativeLiveGraphSession.auditionOwner !== null : undefined,
+        followingCommands: entryChaseCommands(positionSeconds),
     };
+}
+
+/**
+ * The state each hosted instrument holds where the engine actually rolls
+ * from, as `chase-midi-channel` commands for the roll's own batch. Folded here,
+ * at final admission, because a start that was asked for at one position can
+ * roll from another (a projected roll, a loop wrap), and a chase folded at the
+ * asked-for position would restore the wrong state. It rides after the
+ * `set-transport`: the engine banks it in the drain that rolls it, behind the
+ * lifts a locate owes, so the roll's own seek cannot take back what it presses.
+ */
+function entryChaseCommands(rolledSeconds: number): AudioGraphCommand[] {
+    return (nativeLiveMidiWriter.pass?.targets ?? []).flatMap((slot) =>
+        slot.chaseAt ? chaseCommandsOf(slot.target, slot.chaseAt(rolledSeconds)) : []
+    );
 }
 
 /**
@@ -81,7 +99,12 @@ async function parkUnreadableRoll(
 async function rollNativeTransport(
     backend: ReturnType<typeof createNativeLiveGraphBackend>,
     positionSeconds: number,
-    finalizeTransport: () => Readonly<{ positionSeconds: number; locate: boolean; monitorShadowed?: boolean }>
+    finalizeTransport: () => Readonly<{
+        positionSeconds: number;
+        locate: boolean;
+        monitorShadowed?: boolean;
+        followingCommands: readonly AudioGraphCommand[];
+    }>
 ): Promise<RolledNativeTransport> {
     let rolling: AudioGraphApplyResult;
     let admittedPositionSeconds = positionSeconds;
@@ -224,9 +247,11 @@ export async function rollNativeSessionTransport(input: {
         carriedStripIds: input.carriedStripIds,
         sampleRate: input.sampleRate,
         positionSeconds: input.positionSeconds,
-        // A play start from a position: the instrument is owed the state in
-        // force there.
-        chase: true,
+        // A play start's chase rides the roll's own batch instead, folded at the
+        // position the engine actually rolls from: an opening batch that
+        // chased at the asked-for position would reach the engine first, and
+        // the roll's locate would then lift what it pressed.
+        chase: false,
     });
     const loopEnabled = maps.applied.loopEnabled;
 

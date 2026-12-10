@@ -174,6 +174,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     setWebMidiRuntimeEventBus: mocks.setWebMidiRuntimeEventBus,
     projectClipControllerEvents: vi.fn(),
     projectChannelBend: vi.fn(),
+    projectChasedRegisteredParameters: vi.fn(),
     projectClipControllerRestore: vi.fn(),
     adaptGrooveTemplateForConsumer: vi.fn(),
     addChordEvent: vi.fn(),
