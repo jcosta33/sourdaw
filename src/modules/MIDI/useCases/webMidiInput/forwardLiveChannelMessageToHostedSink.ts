@@ -82,15 +82,21 @@ export function forwardLiveChannelMessageToHostedSink(
         message: input.message,
     };
     const held = recordForwardedLiveMessage(forwarded);
-    void deps.sendNativeLiveMidiChannel(forwarded).then(
-        (accepted) => {
-            if (!accepted) {
-                withdrawUnacceptedHold(held);
-            }
-        },
-        (error: unknown) => {
-            withdrawUnacceptedHold(held);
-            logger.warn('[MIDI] Forwarding a live channel message to a hosted instrument failed:', error);
+    void sendWithdrawingUnaccepted(deps.sendNativeLiveMidiChannel, forwarded, held);
+}
+
+async function sendWithdrawingUnaccepted(
+    send: LiveChannelForwardDependencies['sendNativeLiveMidiChannel'],
+    forwarded: Parameters<LiveChannelForwardDependencies['sendNativeLiveMidiChannel']>[0],
+    held: ForwardedLiveHold | null
+): Promise<void> {
+    try {
+        if (await send(forwarded)) {
+            return;
         }
-    );
+        withdrawUnacceptedHold(held);
+    } catch (error) {
+        withdrawUnacceptedHold(held);
+        logger.warn('[MIDI] Forwarding a live channel message to a hosted instrument failed:', error);
+    }
 }

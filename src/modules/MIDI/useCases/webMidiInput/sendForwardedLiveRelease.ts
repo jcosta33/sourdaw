@@ -1,7 +1,20 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import type { ForwardedLiveHold } from '../../repositories/webMidi/forwardedLiveHoldState';
 import type { sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
+import type { ForwardedLiveHold } from '../../repositories/webMidi/forwardedLiveHoldState';
+
+type LiveChannelSend = typeof sendNativeLiveMidiChannel;
+
+async function sendReportingRefusal(send: LiveChannelSend, release: Parameters<LiveChannelSend>[0]): Promise<void> {
+    try {
+        if (await send(release)) {
+            return;
+        }
+        logger.warn('[MIDI] A hosted instrument was not sent the release of a held pedal or wheel:', release);
+    } catch (error) {
+        logger.warn('[MIDI] Releasing a held pedal or wheel on a hosted instrument failed:', release, error);
+    }
+}
 
 /**
  * Send a forwarded hold its release (a value-0 pedal or a centred bend) through
@@ -10,21 +23,8 @@ import type { sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
  * nothing else will say so.
  */
 export function sendForwardedLiveRelease(
-    send: typeof sendNativeLiveMidiChannel,
+    send: LiveChannelSend,
     { trackId, deviceId, channel, release }: ForwardedLiveHold
 ): void {
-    const releaseMessage = { trackId, deviceId, channel, message: release };
-    void send(releaseMessage).then(
-        (accepted) => {
-            if (!accepted) {
-                logger.warn(
-                    '[MIDI] A hosted instrument was not sent the release of a held pedal or wheel:',
-                    releaseMessage
-                );
-            }
-        },
-        (error: unknown) => {
-            logger.warn('[MIDI] Releasing a held pedal or wheel on a hosted instrument failed:', releaseMessage, error);
-        }
-    );
+    void sendReportingRefusal(send, { trackId, deviceId, channel, message: release });
 }
