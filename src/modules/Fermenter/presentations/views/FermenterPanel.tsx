@@ -749,11 +749,11 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 </Button>
             </Row>
 
-            <div
-                role="region"
+            <Stack
+                as="section"
                 aria-label="Fermenter editor controls"
                 tabIndex={0}
-                className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
+                className="block flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
             >
                 <Row align="center" wrap gap={1} className="py-1">
                     <Row role="group" aria-label="Editor detail" align="center" wrap gap={0.5}>
@@ -882,7 +882,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                         ) : null}
                     </Stack>
                 </div>
-            </div>
+            </Stack>
         </Stack>
     );
 };

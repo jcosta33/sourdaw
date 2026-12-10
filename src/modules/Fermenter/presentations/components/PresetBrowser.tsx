@@ -218,11 +218,11 @@ export const PresetBrowser = ({
                     No presets found
                 </p>
             ) : (
-                <div
-                    role="region"
+                <Stack
+                    as="section"
                     aria-label="Preset results"
                     tabIndex={0}
-                    className="max-h-48 overflow-y-auto p-0.5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
+                    className="block max-h-48 overflow-y-auto p-0.5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
                 >
                     {filtered.map((preset) => (
                         <Button
@@ -242,7 +242,7 @@ export const PresetBrowser = ({
                             <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
                         </Button>
                     ))}
-                </div>
+                </Stack>
             )}
             <p className="border-t border-border/20 px-1 pt-1 text-[length:var(--text-nano)] text-muted-foreground">
                 {filtered.length} presets
