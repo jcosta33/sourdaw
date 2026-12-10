@@ -947,6 +947,25 @@ mod tests {
         assert!(lifts(&mut pedals).is_empty(), "a paid lift is owed once");
     }
 
+    /// Sustain is a continuous position: the lightest touch above 0 holds it.
+    #[test]
+    fn the_lightest_sustain_press_is_lifted_at_an_edge() {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&control(0, 64, 1));
+        pedals.owe_lifts();
+        assert_eq!(lifts(&mut pedals).len(), 1);
+    }
+
+    /// A switch pedal engages from the 64 the MIDI specification sets.
+    #[test]
+    fn a_switch_pedal_engages_from_64_and_not_below() {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&control(0, 66, 64));
+        pedals.track(&control(1, 66, 63));
+        pedals.owe_lifts();
+        assert_eq!(lifts(&mut pedals).len(), 1);
+    }
+
     #[test]
     fn nothing_is_owed_without_a_transport_edge() {
         let mut pedals = StoredPedals::default();
@@ -973,6 +992,22 @@ mod tests {
         assert!(!pedals.pay_owed(&mut MidiEventBuffer::new(), |_, _| false));
         assert!(pedals.owes_lifts());
         assert_eq!(lifts(&mut pedals).len(), 1);
+    }
+
+    #[test]
+    fn paying_an_edge_lift_answers_that_one_was_queued() {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&control(0, 64, 127));
+        pedals.owe_lifts();
+
+        assert!(
+            pedals.pay_owed(&mut MidiEventBuffer::new(), |queue, event| queue
+                .try_push(event))
+        );
+        assert!(
+            !pedals.pay_owed(&mut MidiEventBuffer::new(), |queue, event| queue
+                .try_push(event))
+        );
     }
 
     fn deliver_live(pedals: &mut StoredPedals, event: MidiNoteEvent) {
@@ -1127,6 +1162,42 @@ mod tests {
         pedals.confirm_queued_live(&[control(0, 64, 0), bend(0, 12_000)]);
 
         assert!(pedals.owes_lifts());
+    }
+
+    /// The stored press the player's standing claim spared an edge lift for is
+    /// no longer the arrangement's to lift: the next edge owes it nothing.
+    #[test]
+    fn a_stored_press_under_a_standing_claim_is_owed_nothing_at_the_next_edge() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(0, 64, 127));
+        pedals.track(&control(0, 64, 127));
+        pedals.owe_lifts();
+        assert!(pay_edges(&mut pedals, &mut MidiEventBuffer::new()).is_empty());
+
+        pedals.owe_lifts();
+
+        assert!(!pedals.owes_lifts());
+    }
+
+    /// A second edge in the same queue spares the player's press again, and
+    /// the stored press between the two edges is then the one it spared the
+    /// lift for: nothing of it stays engaged.
+    #[test]
+    fn a_second_spared_edge_covers_the_stored_press_between_the_two() {
+        let mut pedals = StoredPedals::default();
+        let press = control(0, 64, 127);
+        pedals.track(&press);
+        pedals.queue_live(&press);
+        pedals.owe_lifts();
+        assert!(pay_edges(&mut pedals, &mut queue_of(&[press])).is_empty());
+        pedals.track(&press);
+        pedals.owe_lifts();
+        assert!(pay_edges(&mut pedals, &mut queue_of(&[press, press])).is_empty());
+
+        pedals.confirm_queued_live(&[press, press]);
+
+        pedals.owe_lifts();
+        assert!(!pedals.owes_lifts());
     }
 
     /// A spared edge ends with its queue: the player pressing later settles
@@ -1344,6 +1415,70 @@ mod tests {
         deliver_live(&mut pedals, bend(0, 5_000));
 
         assert!(pedals.owes_live_bends());
+    }
+
+    /// An owed bend's payment queued behind a Reset All Controllers is the
+    /// later position: the reset arriving alone, the payment shed, does not
+    /// settle it.
+    #[test]
+    fn a_reset_arriving_without_the_bend_paid_behind_it_settles_nothing() {
+        let mut pedals = StoredPedals::default();
+        let reset = control(0, CC_RESET_ALL_CONTROLLERS, 0);
+        pedals.queue_live(&reset);
+        pedals.refuse_live(&bend(0, 12_000));
+        assert!(pedals.pay_owed_live_releases(|_| true));
+
+        pedals.confirm_queued_live(&[reset]);
+
+        assert!(pedals.owes_live_bends());
+    }
+
+    /// A lift whose payment is queued is owed but not unpaid: nothing waits
+    /// to be queued until that queue is read.
+    #[test]
+    fn a_queued_lift_payment_is_no_unpaid_release() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(0, 64, 127));
+        pedals.refuse_live(&control(0, 64, 0));
+        assert!(pedals.owes_live_releases());
+
+        assert!(pedals.pay_owed_live_releases(|_| true));
+
+        assert!(pedals.owes_live_lifts());
+        assert!(!pedals.owes_live_releases());
+    }
+
+    /// A bend whose payment is queued is owed but not unpaid.
+    #[test]
+    fn a_queued_bend_payment_is_no_unpaid_release() {
+        let mut pedals = StoredPedals::default();
+        pedals.refuse_live(&bend(0, 12_000));
+        assert!(pedals.owes_live_releases());
+
+        assert!(pedals.pay_owed_live_releases(|_| true));
+
+        assert!(pedals.owes_live_bends());
+        assert!(!pedals.owes_live_releases());
+    }
+
+    /// Paying a lift alone answers that something was queued.
+    #[test]
+    fn paying_an_owed_lift_answers_that_one_was_queued() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(0, 64, 127));
+        pedals.refuse_live(&control(0, 64, 0));
+
+        assert!(pedals.pay_owed_live_releases(|_| true));
+    }
+
+    /// Paying a bend alone answers that something was queued, as paying a
+    /// lift does.
+    #[test]
+    fn paying_an_owed_bend_answers_that_one_was_queued() {
+        let mut pedals = StoredPedals::default();
+        pedals.refuse_live(&bend(0, 12_000));
+
+        assert!(pedals.pay_owed_live_releases(|_| true));
     }
 
     #[test]
