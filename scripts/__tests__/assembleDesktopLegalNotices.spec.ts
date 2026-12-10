@@ -208,7 +208,7 @@ it('rejects forged content without output', () => {
     expect(f.run(output).status).toBe(1);
     expect(existsSync(output)).toBe(false);
 });
-it.each(['missing', 'extra', 'duplicate', 'foreign', 'base64', 'path', 'receipt', 'package', 'no-clobber'])(
+it.each(['missing', 'extra', 'duplicate', 'foreign', 'base64', 'path', 'receipt', 'package'])(
     'rejects %s without publishing a replacement',
     (mutation) => {
         const f = fixture();
@@ -245,16 +245,17 @@ it.each(['missing', 'extra', 'duplicate', 'foreign', 'base64', 'path', 'receipt'
             case 'package':
                 writeFileSync(join(f.candidate, asset.name), 'DMG');
                 break;
-            case 'no-clobber':
-                writeFileSync(output, 'existing');
-                break;
         }
         const result = f.run(output);
         expect(result.status, result.stderr).toBe(1);
-        if (mutation === 'no-clobber') {
-            expect(readFileSync(output, 'utf8')).toBe('existing');
-        } else {
-            expect(existsSync(output)).toBe(false);
-        }
+        expect(existsSync(output)).toBe(false);
     }
 );
+
+it('preserves an existing output', () => {
+    const f = fixture();
+    const output = join(f.root, 'existing.json');
+    writeFileSync(output, 'existing');
+    expect(f.run(output).status).toBe(1);
+    expect(readFileSync(output, 'utf8')).toBe('existing');
+});
