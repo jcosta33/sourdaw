@@ -2,8 +2,6 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { Activity, FileUp, Waves } from 'lucide-react';
 
-import { DawPluginLed } from '#/components/daw/DawPluginLed';
-import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
@@ -23,10 +21,10 @@ import { importTuningScale } from '../../useCases/importTuningScale';
 import { setA4Reference } from '../../useCases/setA4Reference';
 import { setDisplayMode } from '../../useCases/setDisplayMode';
 
-const MODES: ReadonlyArray<{ id: DisplayMode; label: string; detail: string }> = [
-    { id: 'needle', label: 'Needle', detail: 'Classic center read' },
-    { id: 'strobe', label: 'Strobe', detail: 'Motion lock' },
-    { id: 'poly', label: 'Poly', detail: 'String spread' },
+const MODES: ReadonlyArray<{ id: DisplayMode; label: string }> = [
+    { id: 'needle', label: 'Needle' },
+    { id: 'strobe', label: 'Strobe' },
+    { id: 'poly', label: 'Poly' },
 ];
 
 const GUITAR_STRINGS = ['E2', 'A2', 'D3', 'G3', 'B3', 'E4'] as const;
@@ -84,12 +82,12 @@ function SectionCard({
 }): ReactElement {
     return (
         <DawPluginSectionCard
-            className="scoring-window shrink-0"
+            className="scoring-window min-w-0"
             title={title}
             detail={detail}
             detailMode="badge"
-            titleClassName="text-[var(--color-accent-indigo)]"
-            detailClassName="text-[var(--color-accent-indigo)]"
+            titleClassName="text-text-secondary"
+            detailClassName="text-[10px] text-text-secondary"
         >
             {children}
         </DawPluginSectionCard>
@@ -104,11 +102,9 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     const storedA4Reference = useStoreSelector(trackStore, (tracks) => selectA4Reference(tracks, deviceId));
     // Held only for the duration of a knob drag. The transient half of
     // `setA4Reference` deliberately writes the engine and not the project, so
-    // the device row does not move until release — without a local preview the
-    // three "Hz" readouts would sit at the old reference while the engine is
-    // already tuning to the new one. `null` means "not dragging": the moment the
-    // gesture commits, the authoritative device row takes back over, so an undo
-    // or a peer edit cannot be masked by a stale preview.
+    // the device row does not move until release. The readout follows the
+    // engine during the drag, then resumes reading the project so undo and
+    // peer edits are reflected.
     const [previewA4Reference, setPreviewA4Reference] = useState<number | null>(null);
     const [importError, setImportError] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -116,9 +112,9 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
 
     const { noteName, octave, cents, confidence, active, mode, frequency, polyStrings } = state;
     // The worklet emits confidence in [0,1] by contract, but nothing between the SAB
-    // read and here enforces it. Clamp before any display use so the Conf tile cannot
-    // read e.g. 120% and the needle alpha stays in range.
+    // read and here enforces it. Clamp the displayed percentage and needle alpha.
     const displayConfidence = Math.max(0, Math.min(1, confidence));
+    const centsText = active ? `${cents >= 0 ? '+' : ''}${cents.toFixed(1)}` : '—';
     const absoluteCents = Math.abs(cents);
     let toneColor: string;
     if (!active) {
@@ -157,62 +153,30 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         : 'Waiting for pitch';
     const announced = useDebouncedAnnouncement(liveMessage);
 
-    const faceplate = (
-        <Row
-            as="section"
-            aria-label="Scoring tuner panel"
-            tabIndex={0}
-            align="stretch"
-            gap={3}
-            className="scoring-faceplate h-full min-h-0 flex-col overflow-auto p-3 @[900px]:flex-row"
-        >
-            <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-                {announced}
-            </div>
-            <Stack
-                as="aside"
-                gap={3}
-                shrink={false}
-                className="w-full shrink-0 pr-1 @[900px]:h-full @[900px]:w-[232px] @[900px]:overflow-y-auto"
-            >
-                <SectionCard title="Display" detail={mode}>
-                    <div>
-                        <div className="text-[18px] font-semibold text-text-primary">Scoring</div>
-                        <div className="mt-1 text-[11px] text-text-secondary">
-                            Tuning mode, reference pitch, and quick read stay docked here.
-                        </div>
+    return (
+        <div className="@container h-full min-h-0">
+            <section aria-label="Scoring tuner panel" className="scoring-faceplate flex h-full min-h-0 flex-col">
+                <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                    {announced}
+                </div>
+                <header className="mx-auto grid w-full max-w-5xl shrink-0 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-2 pt-1.5 pb-2 @[570px]:grid-cols-[auto_auto_minmax(0,1fr)] @[570px]:gap-x-5">
+                    <div role="group" aria-label="Display mode" className="flex items-center gap-1">
+                        {MODES.map((entry) => (
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                key={entry.id}
+                                type="button"
+                                aria-pressed={mode === entry.id}
+                                aria-label={`${entry.label} display mode`}
+                                className="aria-pressed:border-accent-mint aria-pressed:bg-surface-raised aria-pressed:text-text-primary"
+                                onClick={() => setDisplayMode(deviceId, entry.id)}
+                            >
+                                {entry.label}
+                            </Button>
+                        ))}
                     </div>
-                    <div className="grid gap-2">
-                        {MODES.map((entry) => {
-                            const selected = mode === entry.id;
-                            return (
-                                <Button
-                                    variant="bare"
-                                    size="bare"
-                                    key={entry.id}
-                                    type="button"
-                                    aria-pressed={selected}
-                                    aria-label={`${entry.label} display mode`}
-                                    className={`scoring-window flex items-center justify-between gap-3 px-3 py-2 text-left transition-all ${
-                                        selected
-                                            ? 'border-white/16 bg-white/[0.03]'
-                                            : 'hover:border-white/12 hover:bg-white/[0.02]'
-                                    }`}
-                                    onClick={() => setDisplayMode(deviceId, entry.id)}
-                                >
-                                    <div>
-                                        <div className="text-[11px] font-medium text-text-primary">{entry.label}</div>
-                                        <div className="text-[9px] text-text-secondary">{entry.detail}</div>
-                                    </div>
-                                    {selected ? <DawPluginLed tone="mint">Live</DawPluginLed> : null}
-                                </Button>
-                            );
-                        })}
-                    </div>
-                </SectionCard>
-
-                <SectionCard title="Reference" detail={`${a4Reference} Hz`}>
-                    <Row justify="center">
+                    <div className="flex items-center gap-1.5">
                         <RotaryKnob
                             aria-label="Concert A reference"
                             value={a4Reference}
@@ -237,219 +201,138 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                             size="md"
                             tone="indigo"
                         />
-                    </Row>
-                    <div className="text-center">
-                        <div className="font-mono text-[16px] text-text-primary">{a4Reference} Hz</div>
-                        <div className="text-[10px] uppercase tracking-[0.22em] text-text-secondary">Concert A</div>
+                        <div className="text-[10px] leading-tight whitespace-nowrap text-text-secondary">
+                            <span>Concert A</span>
+                            <div className="font-mono text-xs text-text-primary">{a4Reference} Hz</div>
+                        </div>
                     </div>
-                </SectionCard>
-
-                <SectionCard title="Tuning" detail={state.scaleName ? 'Microtonal' : 'Standard'}>
-                    <Stack gap={2}>
-                        <div className="text-center">
-                            <div
-                                className="font-mono text-[13px] text-text-primary truncate"
-                                title={state.scaleName || '12-TET (Standard)'}
-                            >
-                                {state.scaleName || '12-TET (Standard)'}
-                            </div>
-                            <div className="text-[10px] uppercase tracking-[0.22em] text-text-secondary">
-                                Temperament
-                            </div>
+                    <dl className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2 border-t border-border-soft pt-1 text-[10px] leading-tight text-text-secondary @[570px]:col-span-1 @[570px]:gap-3 @[570px]:border-t-0 @[570px]:border-l @[570px]:pt-0 @[570px]:pl-4">
+                        <div>
+                            <dt className={active ? undefined : 'sr-only'}>{active ? 'Tracking' : 'Pitch status'}</dt>
+                            <dd className={`font-semibold ${toneColor}`}>
+                                {active ? (
+                                    <span className="text-sm">
+                                        {noteName}
+                                        {octave}
+                                    </span>
+                                ) : (
+                                    'Waiting for pitch'
+                                )}
+                            </dd>
                         </div>
-                        <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept=".scl,.tun"
-                            className="hidden"
-                            onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (!file) {
-                                    return;
-                                }
-                                let text: string;
-                                try {
-                                    text = await file.text();
-                                } catch {
-                                    setImportError('Failed to read scale file');
-                                    return;
-                                } finally {
-                                    e.target.value = '';
-                                }
-                                const format = file.name.toLowerCase().endsWith('.tun') ? 'tun' : 'scala';
-                                const result = await importTuningScale(deviceId, format, text);
-                                if (!result.ok) {
-                                    setImportError('Failed to import scale: invalid or unrepresentable file');
-                                } else {
-                                    setImportError(null);
-                                }
-                            }}
-                        />
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            className="scoring-window flex items-center justify-center gap-2 px-3 py-2 text-left text-[11px] font-medium text-text-primary hover:border-white/12 hover:bg-white/[0.02] transition-all"
-                            onClick={() => fileInputRef.current?.click()}
-                        >
-                            <FileUp className="h-3.5 w-3.5 text-[var(--color-accent-indigo)]" />
-                            <span>Import Scale (.scl, .tun)</span>
-                        </Button>
-                        {importError ? (
-                            <div role="alert" className="text-[10px] text-state-danger">
-                                {importError}
-                            </div>
-                        ) : null}
-                    </Stack>
-                </SectionCard>
-            </Stack>
-
-            <Stack
-                as="section"
-                gap={3}
-                grow
-                className="min-w-0 shrink-0 pr-1 @[900px]:min-h-0 @[900px]:shrink @[900px]:overflow-y-auto"
-            >
-                <Row as="header" wrap gap={2.5} shrink={false} className="scoring-window px-3 py-2">
-                    <Stack gap={1}>
-                        <div className="text-[8px] uppercase tracking-[0.28em] text-[var(--color-accent-indigo)]">
-                            Tuning deck
+                        <div>
+                            <dt>Cents</dt>
+                            <dd className={`font-mono text-xs ${toneColor}`}>{centsText}</dd>
                         </div>
-                        <div className="text-[14px] font-semibold text-text-primary">
-                            {active ? `${noteName}${octave}` : 'Waiting for pitch'}
+                        <div>
+                            <dt>Pitch</dt>
+                            <dd className="font-mono text-xs whitespace-nowrap text-text-primary">
+                                {active ? `${frequency.toFixed(1)} Hz` : '—'}
+                            </dd>
                         </div>
-                    </Stack>
-                    <Row wrap align="stretch" gap={2} className="ml-auto">
-                        <DawPluginMetricTile
-                            className="scoring-window min-w-[88px]"
-                            labelClassName="text-text-secondary"
-                            valueClassName="text-text-primary"
-                            detailClassName="text-text-secondary"
-                            label="Cents"
-                            value={active ? `${cents >= 0 ? '+' : ''}${cents.toFixed(1)}` : '—'}
-                            detail="Offset"
-                        />
-                        <DawPluginMetricTile
-                            className="scoring-window min-w-[88px]"
-                            labelClassName="text-text-secondary"
-                            valueClassName="text-text-primary"
-                            detailClassName="text-text-secondary"
-                            label="Pitch"
-                            value={active ? `${frequency.toFixed(1)} Hz` : '—'}
-                            detail="Detected"
-                        />
-                        <DawPluginMetricTile
-                            className="scoring-window min-w-[88px]"
-                            labelClassName="text-text-secondary"
-                            valueClassName="text-text-primary"
-                            detailClassName="text-text-secondary"
-                            label="Conf"
-                            value={`${Math.round(displayConfidence * 100)}%`}
-                            detail="Tracker"
-                        />
-                    </Row>
-                </Row>
-
-                <div className="grid min-h-0 shrink-0 grid-cols-1 gap-3 @[700px]:grid-cols-[minmax(0,1fr)_220px]">
-                    <div className="scoring-window min-h-[280px] overflow-hidden">
-                        <Stack
-                            className="h-full px-4 py-4 transition-colors duration-300"
-                            style={{
-                                background: `radial-gradient(circle at 50% 50%, ${centerGlow}, transparent 56%)`,
-                            }}
-                        >
-                            <Row justify="between" gap={3} className="mb-3">
-                                <div className="text-[9px] uppercase tracking-[0.24em] text-text-secondary">
-                                    Main read
+                        <div>
+                            <dt>Confidence</dt>
+                            <dd className="font-mono text-xs text-text-primary">
+                                {Math.round(displayConfidence * 100)}%
+                            </dd>
+                        </div>
+                    </dl>
+                </header>
+                <section
+                    aria-label="Tuner display and settings"
+                    tabIndex={0}
+                    className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus"
+                >
+                    <div className="mx-auto grid w-full max-w-5xl items-start gap-2 px-2 pb-2 @[570px]:grid-cols-[minmax(0,1fr)_minmax(14rem,0.55fr)]">
+                        <div className="grid min-w-0 gap-2">
+                            <div className="scoring-window">
+                                <div
+                                    className="flex min-w-0 items-center justify-center px-3 py-2"
+                                    style={{
+                                        background: `radial-gradient(circle at 50% 50%, ${centerGlow}, transparent 56%)`,
+                                    }}
+                                >
+                                    {displayComponent}
                                 </div>
-                                <DawPluginLed tone="mint">{active ? 'Tracking' : 'Idle'}</DawPluginLed>
-                            </Row>
-                            <div className="grid min-h-0 flex-1 grid-cols-1 items-center gap-4 @[700px]:grid-cols-[minmax(70px,140px)_minmax(0,1fr)_minmax(70px,120px)]">
-                                <Stack align="center" gap={1}>
-                                    <div
-                                        className={`text-6xl font-bold tracking-tight transition-colors duration-200 ${toneColor}`}
-                                    >
-                                        {active ? noteName : '—'}
-                                    </div>
-                                    <div className="text-xl text-text-secondary">{active ? octave : ''}</div>
-                                </Stack>
-
-                                <div className="min-h-0">{displayComponent}</div>
-
-                                <Stack align="center" gap={1}>
-                                    <div
-                                        className={`font-mono text-3xl font-semibold transition-colors duration-200 ${toneColor}`}
-                                    >
-                                        {active ? `${cents >= 0 ? '+' : ''}${cents.toFixed(1)}` : '—'}
-                                    </div>
-                                    <div className="text-[9px] uppercase tracking-[0.24em] text-text-secondary">
-                                        Cents
-                                    </div>
-                                    <div className="font-mono text-[10px] text-text-secondary">
-                                        {active ? `${frequency.toFixed(1)} Hz` : 'No input'}
-                                    </div>
-                                </Stack>
                             </div>
-                            <div className="mt-3 h-[56px] shrink-0 overflow-hidden rounded-[14px] border border-white/8 bg-black/24">
+                            <SectionCard title="Pitch history">
                                 <HistoryGraph cents={cents} active={active} />
-                            </div>
-                        </Stack>
+                            </SectionCard>
+                        </div>
+
+                        <div className="grid min-w-0 gap-2">
+                            <SectionCard title="Temperament" detail={state.scaleName ? 'Microtonal' : 'Standard'}>
+                                <div className="font-mono text-xs wrap-anywhere text-text-primary">
+                                    {state.scaleName || '12-TET (Standard)'}
+                                </div>
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept=".scl,.tun"
+                                    className="hidden"
+                                    onChange={async (e) => {
+                                        const file = e.target.files?.[0];
+                                        if (!file) {
+                                            return;
+                                        }
+                                        let text: string;
+                                        try {
+                                            text = await file.text();
+                                        } catch {
+                                            setImportError('Failed to read scale file');
+                                            return;
+                                        } finally {
+                                            e.target.value = '';
+                                        }
+                                        const format = file.name.toLowerCase().endsWith('.tun') ? 'tun' : 'scala';
+                                        const result = await importTuningScale(deviceId, format, text);
+                                        if (!result.ok) {
+                                            setImportError('Failed to import scale: invalid or unrepresentable file');
+                                        } else {
+                                            setImportError(null);
+                                        }
+                                    }}
+                                />
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    type="button"
+                                    className="h-auto min-h-6 whitespace-normal text-left"
+                                    onClick={() => fileInputRef.current?.click()}
+                                >
+                                    <FileUp aria-hidden="true" className="size-3.5" />
+                                    <span>Import Scale (.scl, .tun)</span>
+                                </Button>
+                                {importError ? (
+                                    <div role="alert" className="text-[10px] text-state-danger">
+                                        {importError}
+                                    </div>
+                                ) : null}
+                            </SectionCard>
+                            <SectionCard title="Guide">
+                                <dl className="grid gap-2 text-[11px] text-text-secondary">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <dt className="flex items-center gap-2">
+                                            <Activity aria-hidden="true" className="size-3.5 text-accent-mint" />
+                                            Tight zone
+                                        </dt>
+                                        <dd className="font-mono text-text-primary">±2c</dd>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <dt className="flex items-center gap-2">
+                                            <Waves aria-hidden="true" className="size-3.5 text-accent-cyan" />
+                                            Usable zone
+                                        </dt>
+                                        <dd className="font-mono text-text-primary">±10c</dd>
+                                    </div>
+                                </dl>
+                            </SectionCard>
+                        </div>
                     </div>
-
-                    <Stack gap={3} className="overflow-y-auto pr-1">
-                        <SectionCard title="Quick read" detail={active ? 'Signal up' : 'No signal'}>
-                            <Stack gap={2} className="text-[10px] leading-4 text-text-secondary">
-                                <Row justify="between" gap={2}>
-                                    <span>Mode</span>
-                                    <span className="font-mono text-text-primary">{mode}</span>
-                                </Row>
-                                <Row justify="between" gap={2}>
-                                    <span>Reference</span>
-                                    <span className="font-mono text-text-primary">{a4Reference} Hz</span>
-                                </Row>
-                                <Row justify="between" gap={2}>
-                                    <span>Tuning</span>
-                                    <span
-                                        className="font-mono text-text-primary truncate max-w-[110px]"
-                                        title={state.scaleName ?? '12-TET'}
-                                    >
-                                        {state.scaleName ?? '12-TET'}
-                                    </span>
-                                </Row>
-                                <Row justify="between" gap={2}>
-                                    <span>Status</span>
-                                    <span className="font-mono text-text-primary">
-                                        {active ? 'Locked' : 'Listening'}
-                                    </span>
-                                </Row>
-                            </Stack>
-                        </SectionCard>
-
-                        <SectionCard title="Guide" detail="Center">
-                            <div className="grid gap-2">
-                                <Row justify="between" gap={2} className="scoring-window px-3 py-2">
-                                    <Row gap={2} className="text-[10px] text-text-secondary">
-                                        <Activity className="size-3.5 text-[var(--color-accent-mint)]" />
-                                        Tight zone
-                                    </Row>
-                                    <div className="font-mono text-[11px] text-text-primary">±2c</div>
-                                </Row>
-                                <Row justify="between" gap={2} className="scoring-window px-3 py-2">
-                                    <Row gap={2} className="text-[10px] text-text-secondary">
-                                        <Waves className="size-3.5 text-[var(--color-accent-cyan)]" />
-                                        Usable zone
-                                    </Row>
-                                    <div className="font-mono text-[11px] text-text-primary">±10c</div>
-                                </Row>
-                            </div>
-                        </SectionCard>
-                    </Stack>
-                </div>
-            </Stack>
-        </Row>
+                </section>
+            </section>
+        </div>
     );
-
-    return <div className="@container h-full min-h-0">{faceplate}</div>;
 };
 
 const NeedleDisplay = ({
@@ -595,8 +478,7 @@ const NeedleDisplay = ({
     return (
         <canvas
             ref={canvasRef}
-            style={{ width: 480, maxWidth: '100%', height: 200 }}
-            className="h-full w-full"
+            className="mx-auto block h-auto w-full max-w-[480px]"
             role="img"
             aria-label="Needle tuner display"
             data-testid="tuner-needle-display"
@@ -715,8 +597,7 @@ const StrobeDisplay = ({ cents, active }: { cents: number; active: boolean }): R
     return (
         <canvas
             ref={canvasRef}
-            style={{ width: 480, maxWidth: '100%', height: 180 }}
-            className="h-full w-full"
+            className="mx-auto block h-auto w-full max-w-[480px]"
             role="img"
             aria-label="Strobe tuner display"
         />
@@ -828,8 +709,7 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
     return (
         <canvas
             ref={canvasRef}
-            style={{ width: 720, maxWidth: '100%', height: 56 }}
-            className="h-full w-full"
+            className="mx-auto block h-auto w-full max-w-[720px]"
             role="img"
             aria-label="Pitch history graph"
         />
@@ -845,7 +725,7 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
  */
 const PolyDisplay = ({ strings }: { strings: readonly TunerPolyStringState[] }): ReactElement => {
     return (
-        <Stack justify="center" gap={2} className="h-full px-4" data-testid="tuner-poly-display">
+        <Stack justify="center" gap={2} className="w-full max-w-[480px] py-1" data-testid="tuner-poly-display">
             {GUITAR_STRINGS.map((label, index) => {
                 const reading = strings[index];
                 const sounding = reading?.active ?? false;
@@ -862,13 +742,13 @@ const PolyDisplay = ({ strings }: { strings: readonly TunerPolyStringState[] }):
                                 />
                             ) : null}
                         </div>
-                        <span className="w-10 text-right font-mono text-[8px] text-text-secondary">
+                        <span className="w-12 text-right font-mono text-[10px] text-text-secondary">
                             {sounding ? `${stringCents >= 0 ? '+' : ''}${stringCents.toFixed(1)}c` : '—'}
                         </span>
                     </Row>
                 );
             })}
-            <span className="mt-1 text-center text-[8px] text-text-secondary">Strum all open strings</span>
+            <span className="mt-1 text-center text-[10px] text-text-secondary">Strum all open strings</span>
         </Stack>
     );
 };
