@@ -21,6 +21,7 @@ import {
     laneDirectoryName,
     openLane,
     parseOpenLaneArgs,
+    runAuthorIdentityStamp,
     runCli,
     runSharedConfigWrite,
     shellCli,
@@ -947,6 +948,7 @@ describe('lane open', () => {
             'git',
             'worktree',
             'add',
+            '--no-track',
             '-b',
             'fix/cleanup',
             '/repo/.agents/worktrees/fix--cleanup',
@@ -1076,6 +1078,90 @@ describe('lane open', () => {
             (tree) => tree.path === lanePath
         );
         expect(lane?.lockReason).toBe('active:sourdaw-author');
+    });
+
+    it('writes the shared extension when only an include enables it, because git ignores that value', () => {
+        const f = creationFixture();
+        const included = join(f.root, '.git', 'extension.cfg');
+        writeFileSync(included, '[extensions]\n\tworktreeConfig = true\n');
+        f.git('config', '--local', 'include.path', included);
+
+        const lanePath = openLane('fix', undefined, 'solo', 'glm-5.3', f.port);
+
+        expect(f.writes).toContainEqual(['config', 'extensions.worktreeConfig', 'true']);
+        expect(f.git('config', '--local', '--get', 'extensions.worktreeConfig')).toBe('true');
+        expect(f.gitAt(lanePath, ['config', '--worktree', '--get', 'user.name'])).toBe('hplovecraft208[bot]');
+    });
+
+    it('creates the worktree without taking the shared config lock for branch tracking', () => {
+        let held = false;
+        const f = creationFixture((args, git) => {
+            const lock = join(git('rev-parse', '--show-toplevel'), '.git', 'config.lock');
+            if (args[0] === 'worktree' && args[1] === 'add') {
+                writeFileSync(lock, '');
+                held = true;
+            } else if (held) {
+                rmSync(lock);
+                held = false;
+            }
+        });
+        f.git('remote', 'add', 'origin', f.root);
+
+        const lanePath = openLane('fix', undefined, 'solo', 'glm-5.3', f.port);
+
+        expect(f.git('config', '--get', '--default', '', 'branch.fix/solo.remote')).toBe('');
+        expect(f.git('config', '--get', '--default', '', 'branch.fix/solo.merge')).toBe('');
+        expect(f.gitAt(lanePath, ['config', '--worktree', '--get', 'user.name'])).toBe('hplovecraft208[bot]');
+    });
+
+    it('retries the shared extension write while another writer holds the config lock', () => {
+        const f = creationFixture();
+        const lock = join(f.root, '.git', 'config.lock');
+        const waits: number[] = [];
+        let attempts = 0;
+
+        runAuthorIdentityStamp(
+            f.parentPath,
+            (_command, args, options) => {
+                if (args[1] === 'extensions.worktreeConfig') {
+                    attempts += 1;
+                    if (attempts === 1) {
+                        writeFileSync(lock, '');
+                    } else {
+                        rmSync(lock);
+                    }
+                }
+                f.gitAt(options.cwd, args);
+            },
+            (_command, args, options) => f.gitAt(options.cwd, args),
+            (milliseconds) => waits.push(milliseconds)
+        );
+
+        expect(attempts).toBe(2);
+        expect(waits).toEqual([50]);
+        expect(f.git('config', '--local', '--get', 'extensions.worktreeConfig')).toBe('true');
+        expect(f.gitAt(f.parentPath, ['config', '--worktree', '--get', 'user.name'])).toBe('hplovecraft208[bot]');
+    });
+
+    it('records a stacked lane fork while another writer briefly holds the shared config lock', () => {
+        let attempts = 0;
+        const f = creationFixture((args, git) => {
+            if (!args.some((arg) => arg.endsWith('.sourdaw-stack-fork'))) {
+                return;
+            }
+            attempts += 1;
+            const lock = join(git('rev-parse', '--show-toplevel'), '.git', 'config.lock');
+            if (attempts === 1) {
+                writeFileSync(lock, '');
+            } else {
+                rmSync(lock);
+            }
+        });
+
+        openLane('fix', undefined, 'child', 'glm-5.3', f.port, f.parentPath);
+
+        expect(attempts).toBe(2);
+        expect(f.git('config', '--get', 'branch.fix/child.sourdaw-stack-fork')).toBe(f.head);
     });
 
     it('stamps values real git reads back in the opened lane', () => {

@@ -75,14 +75,17 @@ export function authorIdentityWorktreeArgs(): string[][] {
     ];
 }
 
-/** Reads the shared extension as git's own boolean, `false` when unset. */
+/**
+ * Reads the shared extension raw from the repository's own config, empty when unset. Git honours
+ * `extensions.*` only there, so a value an include or `-c` supplies does not count as enabled.
+ */
 export function authorIdentityExtensionReadArgs(): string[] {
-    return ['config', '--type=bool', '--default=false', '--get', 'extensions.worktreeConfig'];
+    return ['config', '--local', '--default=', '--get', 'extensions.worktreeConfig'];
 }
 
 // Git's words when another process holds a config file's `.lock` (#7606). Concurrent lane opens,
-// author-model records and branch tracking writes all take the shared `.git/config` lock, each
-// for milliseconds, so a write that meets one waits and tries again instead of failing.
+// author-model records and stack records all take the shared `.git/config` lock, each for
+// milliseconds, so a write that meets one waits and tries again instead of failing.
 const CONFIG_LOCK_CONTENDED = 'could not lock config file';
 const CONFIG_LOCK_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600, 3200];
 
@@ -114,18 +117,32 @@ export function runSharedConfigWrite(write: () => void, wait: (milliseconds: num
 }
 
 /**
- * Applies the whole stamp to one lane through the caller's runner. The shared extension is read
- * first and written only when it is off, because every write takes the lock all lanes share.
+ * Enables the shared extension unless the repository's own config already holds `true`. It is read
+ * first because every write takes the lock all lanes share, and any other value is rewritten.
  */
+export function enableSharedWorktreeConfig(
+    readExtension: () => string | undefined,
+    writeExtension: () => void,
+    wait?: (milliseconds: number) => void
+): void {
+    if (readExtension() === 'true') {
+        return;
+    }
+    runSharedConfigWrite(writeExtension, wait);
+}
+
+/** Applies the whole stamp to one lane through the caller's runner. */
 export function runAuthorIdentityStamp(
     lanePath: string,
     run: (command: string, args: string[], options: { cwd: string }) => void,
     capture: (command: string, args: string[], options: { cwd: string }) => string,
     wait?: (milliseconds: number) => void
 ): void {
-    if (capture('git', authorIdentityExtensionReadArgs(), { cwd: lanePath }) !== 'true') {
-        runSharedConfigWrite(() => run('git', authorIdentityExtensionArgs(), { cwd: lanePath }), wait);
-    }
+    enableSharedWorktreeConfig(
+        () => capture('git', authorIdentityExtensionReadArgs(), { cwd: lanePath }),
+        () => run('git', authorIdentityExtensionArgs(), { cwd: lanePath }),
+        wait
+    );
     for (const args of authorIdentityWorktreeArgs()) {
         run('git', args, { cwd: lanePath });
     }
@@ -516,7 +533,11 @@ export function shellPort(
             if (reservedBranch) {
                 run('git', ['worktree', 'add', path, branch], { cwd: primaryRoot });
             } else {
-                run('git', ['worktree', 'add', '-b', branch, path, 'origin/main'], { cwd: primaryRoot });
+                // Tracking origin/main would write the branch's remote and merge into the shared
+                // config under the lock other lanes contend for (#7606); lane tooling pushes explicit refs.
+                run('git', ['worktree', 'add', '--no-track', '-b', branch, path, 'origin/main'], {
+                    cwd: primaryRoot,
+                });
             }
         },
         stampAuthorIdentity: (path) => {

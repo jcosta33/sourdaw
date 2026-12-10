@@ -27,7 +27,7 @@ import {
     authorIdentityExtensionArgs,
     authorIdentityExtensionReadArgs,
     authorIdentityWorktreeArgs,
-    runSharedConfigWrite,
+    enableSharedWorktreeConfig,
 } from './openLane.ts';
 import { fail, isLaneBranch } from './prContract.ts';
 import { parseWorktrees, type Worktree } from './removeLane.ts';
@@ -80,11 +80,11 @@ export function stampLaneIdentities(port: StampLaneIdentityPort): LaneIdentityRu
             continue;
         }
         // The extension must be on before the `--worktree` reads below work; it lives in the
-        // primary's common config, so enabling it here covers every later lane too. It is read
-        // first because every write takes the config lock all lanes share (#7606).
-        if (port.configValue(authorIdentityExtensionReadArgs(), lane.path) !== 'true') {
-            runSharedConfigWrite(() => port.run('git', authorIdentityExtensionArgs(), lane.path));
-        }
+        // primary's common config, so enabling it here covers every later lane too.
+        enableSharedWorktreeConfig(
+            () => port.configValue(authorIdentityExtensionReadArgs(), lane.path),
+            () => port.run('git', authorIdentityExtensionArgs(), lane.path)
+        );
         const before = new Map(
             IDENTITY_KEYS.map(({ key }) => [key, port.configValue(['config', '--worktree', '--get', key], lane.path)])
         );

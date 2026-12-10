@@ -169,6 +169,58 @@ describe('lane identity stamping', () => {
         expect(existsSync(join(f.root, '.git', 'config.worktree'))).toBe(false);
         expect(summarizeLaneIdentityRun(run, () => undefined)).toBe(1);
     });
+
+    it('writes the shared extension once and leaves it unwritten once the repository enables it', () => {
+        const f = primaryFixture();
+        const writes: string[][] = [];
+        const recordingPort = () => {
+            const port = shellPort(f.root);
+            return {
+                ...port,
+                run: (command: string, args: string[], cwd: string) => {
+                    writes.push(args);
+                    port.run(command, args, cwd);
+                },
+            };
+        };
+        const extensionWrite = ['config', 'extensions.worktreeConfig', 'true'];
+
+        stampLaneIdentities(recordingPort());
+        const firstRunExtensionWrites = writes.filter((args) => args.join(' ') === extensionWrite.join(' '));
+        writes.length = 0;
+        stampLaneIdentities(recordingPort());
+
+        expect(firstRunExtensionWrites).toHaveLength(1);
+        expect(writes).not.toContainEqual(extensionWrite);
+        expect(fixtureGit(f.root, ['config', '--local', '--get', 'extensions.worktreeConfig'])).toBe('true');
+    });
+
+    it('retries the shared extension write while another writer holds the config lock', () => {
+        const f = primaryFixture();
+        const lock = join(f.root, '.git', 'config.lock');
+        const port = shellPort(f.root);
+        let attempts = 0;
+
+        const run = stampLaneIdentities({
+            ...port,
+            log: () => undefined,
+            run: (command, args, cwd) => {
+                if (args[1] === 'extensions.worktreeConfig') {
+                    attempts += 1;
+                    if (attempts === 1) {
+                        writeFileSync(lock, '');
+                    } else {
+                        rmSync(lock);
+                    }
+                }
+                port.run(command, args, cwd);
+            },
+        });
+
+        expect(attempts).toBe(2);
+        expect(run.missing).toEqual([]);
+        expect(fixtureGit(f.authorLane, ['config', 'user.name'])).toBe(AUTHOR_BOT_COMMIT_NAME);
+    });
 });
 
 describe('lane identity summary', () => {
