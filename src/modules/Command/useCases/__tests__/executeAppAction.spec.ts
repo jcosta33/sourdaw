@@ -1314,6 +1314,40 @@ describe('executeAppAction', () => {
         expect(handler.execute).toHaveBeenCalledOnce();
     });
 
+    it('refuses a new request to a runtime handler that declares it protected, before executing it', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const admitForwardDispatch = vi.fn<(action: SetEditingToolAction) => string | null>(
+            () => 'Track "drums" is frozen'
+        );
+        const handler = {
+            ...create_mock_handler<SetEditingToolAction>({ executionKind: 'runtime', undoable: false }),
+            admitForwardDispatch,
+        };
+        registerHandlerMap({ [action.type]: handler });
+
+        const refusal = executeAppAction(action);
+
+        await expect(refusal).rejects.toBeInstanceOf(AppActionProtectionRefusedError);
+        await expect(refusal).rejects.toMatchObject({ reason: 'Track "drums" is frozen' });
+        expect(admitForwardDispatch).toHaveBeenCalledExactlyOnceWith(action);
+        expect(handler.execute).not.toHaveBeenCalled();
+    });
+
+    it('replays a recorded action through a runtime handler without asking its protection admission', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const admitForwardDispatch = vi.fn<(action: SetEditingToolAction) => string | null>(() => 'locked');
+        const handler = {
+            ...create_mock_handler<SetEditingToolAction>({ executionKind: 'runtime', undoable: false }),
+            admitForwardDispatch,
+        };
+        registerHandlerMap({ [action.type]: handler });
+
+        await executeAppAction(action, { replaysRecordedAction: true });
+
+        expect(admitForwardDispatch).not.toHaveBeenCalled();
+        expect(handler.execute).toHaveBeenCalledOnce();
+    });
+
     it('keeps macro recording enabled when only undo-history recording is suppressed', async () => {
         const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
         const handler = create_mock_handler<SetEditingToolAction>();
