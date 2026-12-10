@@ -281,3 +281,32 @@ describe('velocity figures grounded in the request', () => {
         expect(result.rejections).not.toEqual([]);
     });
 });
+
+describe('count-in and pre-roll lengths grounded in the request', () => {
+    it.each([
+        ['setCountInBars', 'set the count-in to 2 bars'],
+        ['setPreRollBars', 'set the pre-roll to 2 bars'],
+    ])('grounds %s for a length stated in bars', (name, prompt) => {
+        const result = ground(name, { bars: 2 }, prompt);
+
+        expect(result.rejections.map((rejection) => rejection.reason)).toEqual([]);
+        expect(result.actions).toMatchObject([{ type: name, payload: { bars: 2 } }]);
+    });
+
+    it.each([
+        ['setCountInBars', 'set the count-in to 2 beats'],
+        ['setPreRollBars', 'set the pre-roll to 2 beats'],
+    ])('refuses %s for a length stated in beats', (name, prompt) => {
+        const result = ground(name, { bars: 2 }, prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.reason).join(' ')).toContain('bars');
+    });
+
+    it('refuses a bare figure that names no unit', () => {
+        const result = ground('setCountInBars', { bars: 2 }, 'set the count-in to 2');
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.reason).join(' ')).toContain('bars');
+    });
+});

@@ -36,7 +36,7 @@ export const transportCountInDescriptors = [
         description: `Set the count-in length in whole bars, from ${MIN_TRANSPORT_BARS} to ${MAX_TRANSPORT_BARS}.`,
         intentPhrases: ['set count-in', 'set the count-in', 'change count-in', 'change the count-in'],
         targetRules: [],
-        valueRules: [{ argument: 'bars', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'bars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' }],
         parameters: {
             properties: {
                 bars: {
@@ -81,7 +81,7 @@ export const transportCountInDescriptors = [
         description: `Set the pre-roll length in whole bars, from ${MIN_TRANSPORT_BARS} to ${MAX_TRANSPORT_BARS}.`,
         intentPhrases: ['set pre-roll', 'set the pre-roll', 'change pre-roll', 'change the pre-roll'],
         targetRules: [],
-        valueRules: [{ argument: 'bars', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'bars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' }],
         parameters: {
             properties: {
                 bars: {
