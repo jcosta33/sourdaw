@@ -19,7 +19,8 @@ function hasNothingToCapture(): boolean {
 
 // Supplied ids reach the pad as section ids, so an agent, envelope, collaborator or
 // replayed payload naming a repeated, empty or non-string id is refused, not written.
-// Single dispatches never run `validate`, so `execute` refuses as well.
+// Lone dispatches validate too, and a no-op returns first. `execute` refuses as well, since
+// single undo, redo, revert and macro playback replay recorded actions without `validate`.
 function hasValidSectionIds(action: CaptureScratchPadAction): boolean {
     const sectionIds: unknown = action.payload?.sectionIds;
     return sectionIds === undefined || isScratchPadCaptureSectionIds(sectionIds);
