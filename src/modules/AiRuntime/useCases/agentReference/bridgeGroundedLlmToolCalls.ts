@@ -3658,7 +3658,8 @@ function validateNumberValue(
     groundedArguments: Record<string, unknown>,
     context: ProjectContext,
     referenceBoundFigures: readonly PromptDecibelFigure[] | undefined,
-    expectedValueOverride?: number
+    expectedValueOverride?: number,
+    unclaimedFigureCount = 0
 ): string | null {
     if (valueRule.levelForm === 'linear' && statesDecibelFigure(actionScope.masked)) {
         return `Provider value ${valueRule.argument} must use the decibel form the request states`;
@@ -3673,8 +3674,12 @@ function validateNumberValue(
         expectedValueOverride === undefined
             ? getExpectedNumbers(actionScope, valueRule, automationLane, referenceBoundFigures)
             : [expectedValueOverride];
-    // A phrase-bound figure the request leaves unbound is simply not stated here, so omitting it invents nothing.
-    const leavesFigureUnbound = expectedNumbers === null && (valueRule.keywords || valueRule.connector) !== undefined;
+    // A phrase-bound figure the request leaves unbound is not stated here only when every figure it
+    // does state belongs to a sibling argument; any figure left over could be this one.
+    const leavesFigureUnbound =
+        expectedNumbers === null &&
+        (valueRule.keywords || valueRule.connector) !== undefined &&
+        unclaimedFigureCount === 0;
     if (
         assertedValue === undefined &&
         valueRule.mayOmitWhenUnmentioned === true &&
@@ -3963,7 +3968,8 @@ function validateGroundedValue(
     context: ProjectContext,
     admitsCreativeCall: boolean,
     referenceBoundFigures: readonly PromptDecibelFigure[] | undefined,
-    expectedValueOverrides?: ReadonlyMap<string, number>
+    expectedValueOverrides?: ReadonlyMap<string, number>,
+    unclaimedFigureCount?: number
 ): string | null {
     if (
         admitsCreativeCall &&
@@ -3982,7 +3988,8 @@ function validateGroundedValue(
                 groundedArguments,
                 context,
                 referenceBoundFigures,
-                expectedValueOverrides?.get(valueRule.argument)
+                expectedValueOverrides?.get(valueRule.argument),
+                unclaimedFigureCount
             );
         case 'marker-beat': {
             const expectedBeat = getMarkerBeatFromPrompt(actionScope.text);
@@ -4099,6 +4106,29 @@ function statesLevelInAnotherForm(
     );
 }
 
+/**
+ * How many figures the request states that no other number argument of the call binds. Only an
+ * omitted argument asks, because a supplied one is held to its own figure; the others' figures
+ * are claimed by the sibling rules that bind them, never by this one.
+ */
+function getUnclaimedFigureCount(
+    valueRule: GroundingValueRule,
+    groundingRules: GroundingRules,
+    actionScope: ActionPromptScope,
+    assertedValue: unknown
+): number {
+    if (assertedValue !== undefined || valueRule.kind !== 'number-if-present') {
+        return 0;
+    }
+    const siblingBoundCount = groundingRules.valueRules.filter((sibling) => {
+        if (sibling.kind !== 'number-if-present' || sibling.argument === valueRule.argument) {
+            return false;
+        }
+        return (getExpectedNumbers(actionScope, sibling, undefined)?.length ?? 0) > 0;
+    }).length;
+    return Math.max(0, findPromptNumbers(actionScope.masked).length - siblingBoundCount);
+}
+
 function validateGroundedValues(
     actionName: string,
     groundingRules: GroundingRules,
@@ -4132,7 +4162,8 @@ function validateGroundedValues(
                 context,
                 admitsCreativeCall,
                 referenceBoundFigures,
-                expectedValueOverrides
+                expectedValueOverrides,
+                getUnclaimedFigureCount(valueRule, groundingRules, valueScope, assertedValue)
             );
         } else {
             const matchesRenameValue =

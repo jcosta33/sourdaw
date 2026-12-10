@@ -151,6 +151,7 @@ describe('velocity figures grounded in the request', () => {
         ['a maximum that contradicts the request', { minVelocity: 40, maxVelocity: 90 }, `${SCALE} from 40 to 100`],
         ['a minimum the request leaves unstated', { minVelocity: 30 }, SCALE],
         ['a maximum the request leaves unstated', { maxVelocity: 110 }, SCALE],
+        ['omitted bounds when the request states figures no bound can bind', {}, `${SCALE} between 40 and 100`],
     ])('refuses %s', (_label, bounds, prompt) => {
         const result = ground('scaleVelocities', { clipId: 'clip-song', curve: 'expand', ...bounds }, prompt);
 
@@ -189,6 +190,11 @@ describe('velocity figures grounded in the request', () => {
             'a velocity amount the request leaves unstated',
             { amount: 0.3, velocityAmount: 0.8 },
             'humanize notes of the selected clip by 30%',
+        ],
+        [
+            'an omitted velocity amount when the request states alternative figures',
+            { amount: 0.3 },
+            'humanize notes of the selected clip by 30% or 40%',
         ],
     ])('refuses %s', (_label, amounts, prompt) => {
         const result = ground('humanizeNotes', { clipId: 'clip-song', ...amounts }, prompt);
