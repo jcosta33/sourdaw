@@ -6,12 +6,13 @@ import {
     type AudioGraphStripReport,
 } from '../../models/AudioGraphBackend';
 
+import { captureLateHostedGainRack } from './captureLateHostedGainRack';
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
 import { nativeBuiltinBody, type NativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { projectsToDifferentNativeBank } from './projectsToDifferentNativeBank';
 import { readNativeChain } from './readNativeChain';
-import { sendNativeDeviceParameters } from './sendNativeDeviceParameters';
+import { sendNativeDeviceParameters, type NativeDeviceParameterWrite } from './sendNativeDeviceParameters';
 
 type PendingInsert = {
     device: Device;
@@ -23,15 +24,60 @@ type PendingInsert = {
     lastWrite?: Promise<boolean>;
 };
 
-let insertsByBackend = new WeakMap<AudioGraphBackend, Map<string, Map<string, PendingInsert>>>();
+type LateHostedRack = NonNullable<ReturnType<typeof captureLateHostedGainRack>>;
+
+function createRegistry() {
+    return {
+        insertsByBackend: new WeakMap<AudioGraphBackend, Map<string, Map<string, PendingInsert>>>(),
+        lateHostedByStrip: new Map<string, Set<LateHostedRack>>(),
+    };
+}
+
+let registry = createRegistry();
 
 function reset(): void {
     // Graph teardown can precede the queued native stop and its epoch change.
-    insertsByBackend = new WeakMap();
+    registry = createRegistry();
 }
 
 function pendingInsert(backend: AudioGraphBackend, trackId: string, deviceId: string): PendingInsert | undefined {
-    return insertsByBackend.get(backend)?.get(trackId)?.get(deviceId);
+    return registry.insertsByBackend.get(backend)?.get(trackId)?.get(deviceId);
+}
+
+function invalidateSupersededLateHostedRacks(track: Track): void {
+    const racks = registry.lateHostedByStrip.get(track.id);
+    if (!racks) {
+        return;
+    }
+    for (const rack of racks) {
+        if (!rack.matchesProjectTrack(track)) {
+            racks.delete(rack);
+        }
+    }
+}
+
+function sendLateHostedGain(
+    write: NativeDeviceParameterWrite,
+    rack: LateHostedRack,
+    isTargetCurrent: () => boolean
+): Promise<boolean> {
+    const capturedRegistry = registry;
+    const { trackId } = write;
+    const racks = capturedRegistry.lateHostedByStrip.get(trackId) ?? new Set<LateHostedRack>();
+    racks.add(rack);
+    capturedRegistry.lateHostedByStrip.set(trackId, racks);
+    const result = sendNativeDeviceParameters(
+        write,
+        () => registry === capturedRegistry && racks.has(rack) && isTargetCurrent() && rack.isCurrent()
+    );
+    function forget(): void {
+        racks.delete(rack);
+        if (racks.size === 0 && capturedRegistry.lateHostedByStrip.get(trackId) === racks) {
+            capturedRegistry.lateHostedByStrip.delete(trackId);
+        }
+    }
+    void result.then(forget, forget);
+    return result;
 }
 
 function sameDevice(before: Device, after: Device | undefined): boolean {
@@ -93,6 +139,7 @@ function registerAddedDevices(
  * yet to start the insert. Only the batch that owns this marker can admit it.
  */
 function begin(before: Track, after: Track) {
+    invalidateSupersededLateHostedRacks(after);
     const { backend, rearmEpoch, rolling } = nativeLiveGraphSession;
     if (!backend || !rolling) {
         return undefined;
@@ -101,7 +148,7 @@ function begin(before: Track, after: Track) {
     if (!chain) {
         return undefined;
     }
-    const byStrip = insertsByBackend.get(backend) ?? new Map<string, Map<string, PendingInsert>>();
+    const byStrip = registry.insertsByBackend.get(backend) ?? new Map<string, Map<string, PendingInsert>>();
     const byDevice = byStrip.get(after.id) ?? new Map<string, PendingInsert>();
     invalidateSupersededInserts(byDevice, after.devices, rearmEpoch);
     const inserts = registerAddedDevices({ before, after }, chain, byDevice, rearmEpoch);
@@ -109,7 +156,7 @@ function begin(before: Track, after: Track) {
         return undefined;
     }
     byStrip.set(after.id, byDevice);
-    insertsByBackend.set(backend, byStrip);
+    registry.insertsByBackend.set(backend, byStrip);
 
     return {
         acknowledge(
@@ -174,32 +221,70 @@ function writeParameter(trackId: string, deviceId: string, paramId: string, valu
     if (insert.settled) {
         return false;
     }
-    if (
-        !nativeLiveGraphSession.carriedStripIds.has(trackId) &&
-        !nativeLiveGraphSession.downstreamStripIds.has(trackId)
-    ) {
-        return true;
-    }
+    const currentBackend = backend;
+    const pending = insert;
     const values = { [insert.body.parameterName(paramId)]: value };
-    insert.lastWrite = sendNativeDeviceParameters({ trackId, deviceId, values }, () => {
+    sendPendingInsertParameter({ trackId, deviceId, values }, paramId, insert, isCurrentInsertion);
+    return true;
+
+    function isCurrentInsertion(): boolean {
         if (
-            !insert.applied ||
-            insert.invalidated ||
-            pendingInsert(backend, trackId, deviceId) !== insert ||
-            nativeLiveGraphSession.backend !== backend ||
+            !pending.applied ||
+            pending.invalidated ||
+            pendingInsert(currentBackend, trackId, deviceId) !== pending ||
+            nativeLiveGraphSession.backend !== currentBackend ||
             nativeLiveGraphSession.rearmEpoch !== rearmEpoch ||
-            !nativeLiveGraphSession.rolling ||
-            !isDeviceCarriedByNativeSession(trackId, deviceId, 'signal-path')
+            !nativeLiveGraphSession.rolling
         ) {
             return false;
         }
         const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
         return sameDevice(
-            insert.device,
+            pending.device,
             track?.devices.find((device) => device.id === deviceId)
         );
-    });
-    return true;
+    }
 }
 
-export const pendingNativeDeviceInserts = { begin, reset, writeParameter };
+function sendPendingInsertParameter(
+    write: NativeDeviceParameterWrite,
+    paramId: string,
+    insert: PendingInsert,
+    isCurrentInsertion: () => boolean
+): void {
+    const { trackId, deviceId } = write;
+    if (nativeLiveGraphSession.carriedStripIds.has(trackId) || nativeLiveGraphSession.downstreamStripIds.has(trackId)) {
+        insert.lastWrite = sendNativeDeviceParameters(
+            write,
+            () => isCurrentInsertion() && isDeviceCarriedByNativeSession(trackId, deviceId, 'signal-path')
+        );
+        return;
+    }
+    if (insert.device.type === 'builtin-gain' && insert.body.addressesParameter(paramId)) {
+        const rack = captureLateHostedGainRack(trackId, deviceId);
+        if (rack) {
+            insert.lastWrite = sendLateHostedGain(write, rack, isCurrentInsertion);
+        }
+    }
+}
+
+function writeAcknowledgedLateHostedGain(trackId: string, deviceId: string, paramId: string, value: number): void {
+    const body = nativeBuiltinBody('builtin-gain');
+    const { backend, rearmEpoch } = nativeLiveGraphSession;
+    const chain = readNativeChain(trackId);
+    if (!body?.addressesParameter(paramId) || !backend || !chain?.includes(deviceId)) {
+        return;
+    }
+    const rack = captureLateHostedGainRack(trackId, deviceId);
+    if (!rack) {
+        return;
+    }
+    const values = { [body.parameterName(paramId)]: value };
+    void sendLateHostedGain(
+        { trackId, deviceId, values },
+        rack,
+        () => nativeLiveGraphSession.backend === backend && nativeLiveGraphSession.rearmEpoch === rearmEpoch
+    );
+}
+
+export const pendingNativeDeviceInserts = { begin, reset, writeParameter, writeAcknowledgedLateHostedGain };

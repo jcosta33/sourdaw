@@ -32,10 +32,12 @@ import { resetAudioGraph } from '../../engineAccess/resetAudioGraph';
 import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
 import { nativeEnginePlayheadFeed } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter, type LiveAutomationWriterPass } from '../nativeLiveAutomationWriterState';
+import { nativeLiveGraphSessionSplice } from '../nativeLiveGraphSessionSplice';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { rearmNativeLiveAutomationWriterInPlace } from '../rearmNativeLiveAutomationWriterInPlace';
 import { rearmNativeLiveMidiWriterInPlace } from '../rearmNativeLiveMidiWriterInPlace';
 import { recordNativeChainReleases } from '../recordNativeChainReleases';
+import { recordNativeChains } from '../recordNativeChains';
 import { stopNativeLiveGraphSession } from '../stopNativeLiveGraphSession';
 
 registerDeviceEnginePorts();
@@ -266,6 +268,314 @@ describe('mirrorDeviceChainDelta', () => {
                 }
             }
         );
+
+        describe('a late-hosted strip outside the native carrier sets', () => {
+            let previousDownstream: typeof nativeLiveGraphSession.downstreamStripIds;
+            let previousShadowed: boolean;
+            let previousAuditionSuppressed: boolean;
+
+            beforeEach(() => {
+                previousDownstream = nativeLiveGraphSession.downstreamStripIds;
+                previousShadowed = nativeLiveGraphSession.monitorShadowed;
+                previousAuditionSuppressed = nativeLiveGraphSession.auditionOutputSuppressed;
+                nativeLiveGraphSession.carriedStripIds = new Set();
+                nativeLiveGraphSession.downstreamStripIds = new Set();
+                nativeLiveGraphSession.monitorShadowed = false;
+                nativeLiveGraphSession.auditionOutputSuppressed = false;
+                nativeLiveGraphSession.nativeChainByStripId = new Map([[before.id, []]]);
+                setProjectTrack(before);
+            });
+
+            afterEach(() => {
+                nativeLiveGraphSession.downstreamStripIds = previousDownstream;
+                nativeLiveGraphSession.monitorShadowed = previousShadowed;
+                nativeLiveGraphSession.auditionOutputSuppressed = previousAuditionSuppressed;
+            });
+
+            async function spliceTone(): Promise<void> {
+                apply.mockResolvedValueOnce({
+                    ...APPLIED,
+                    reports: [{ kind: 'track', id: before.id, deviceIds: [tone.id] }],
+                });
+                expect(await nativeLiveGraphSessionSplice({ instanceId: 'tone-instance' })).toEqual({
+                    outcome: 'spliced',
+                });
+            }
+
+            it.each(['before native insert reply', 'after native insert reply'] as const)(
+                'sends a Gain write to the realized late-hosted rack %s',
+                async (timing) => {
+                    await spliceTone();
+                    expect(nativeLiveGraphSession.carriedStripIds.has(after.id)).toBe(false);
+                    expect(nativeLiveGraphSession.downstreamStripIds.has(after.id)).toBe(false);
+                    setProjectTrack(after);
+                    const { entered, reply, insert } = holdGainInsert();
+                    const webAudioWrite = vi.spyOn(audioEngine, 'updateDeviceParam');
+                    try {
+                        expect((await entered).commands).toEqual([
+                            expect.objectContaining({
+                                kind: 'insert-device',
+                                trackId: after.id,
+                                index: 1,
+                                device: expect.objectContaining({ id: gain.id, parameterValues: { gain_db: 0 } }),
+                            }),
+                        ]);
+                        if (timing === 'after native insert reply') {
+                            reply.resolve(gainInserted);
+                            await insert;
+                        }
+                        writeGain(-6);
+                        expect(webAudioWrite).toHaveBeenCalledExactlyOnceWith(after.id, gain.id, 'gain-level', -6);
+                        expect(apply).toHaveBeenCalledTimes(2);
+                        reply.resolve(gainInserted);
+                        expect(await insert).toEqual({ outcome: 'mirrored' });
+                        await nativeLiveGraphSession.pending;
+                        expect(nativeLiveGraphSession.nativeChainByStripId.get(after.id)).toEqual([tone.id, gain.id]);
+                        expect(nativeParameterWrites()).toEqual([gainWrite(-6)]);
+                    } finally {
+                        webAudioWrite.mockRestore();
+                        reply.resolve(gainInserted);
+                        await insert;
+                    }
+                }
+            );
+
+            async function prepareHostedGain(timing: 'before reply' | 'after reply') {
+                await spliceTone();
+                setProjectTrack(after);
+                const held = holdGainInsert();
+                await held.entered;
+                if (timing === 'after reply') {
+                    held.reply.resolve(gainInserted);
+                    await held.insert;
+                }
+                return held;
+            }
+
+            it('sends early and acknowledged values in FIFO order across immutable project edits', async () => {
+                const { reply, insert } = await prepareHostedGain('before reply');
+                try {
+                    writeGain(-6);
+                    writeGain(-9);
+                    setProjectTrack(track([tone, { ...gain, parameterValues: { 'gain-level': -9 } }]));
+                    reply.resolve(gainInserted);
+                    await insert;
+                    writeGain(-3);
+                    writeGain(-2);
+                    await nativeLiveGraphSession.pending;
+                    expect(nativeParameterWrites()).toEqual([
+                        gainWrite(-6),
+                        gainWrite(-9),
+                        gainWrite(-3),
+                        gainWrite(-2),
+                    ]);
+                } finally {
+                    reply.resolve(gainInserted);
+                    await nativeLiveGraphSession.pending;
+                }
+            });
+
+            it.each(['Web Audio only', 'host absent from readback', 'shadowed'] as const)(
+                'keeps Gain writes on Web Audio while %s',
+                async (state) => {
+                    if (state === 'shadowed') {
+                        await spliceTone();
+                        nativeLiveGraphSession.monitorShadowed = true;
+                    }
+                    const initial = state === 'Web Audio only' ? track([]) : before;
+                    const next = state === 'Web Audio only' ? track([gain]) : after;
+                    const reportedIds = state === 'shadowed' ? [tone.id, gain.id] : [gain.id];
+                    setProjectTrack(next);
+                    const entered = Promise.withResolvers<void>();
+                    const reply = Promise.withResolvers<AudioGraphApplyResult>();
+                    apply.mockImplementationOnce(() => {
+                        entered.resolve();
+                        return reply.promise;
+                    });
+                    const insert = mirrorDeviceChainDelta({ before: initial, after: next });
+                    const webAudioWrite = vi.spyOn(audioEngine, 'updateDeviceParam');
+                    const applied = {
+                        ...APPLIED,
+                        reports: [{ kind: 'track' as const, id: after.id, deviceIds: reportedIds }],
+                    };
+                    try {
+                        await entered.promise;
+                        writeGain(-6);
+                        reply.resolve(applied);
+                        expect(await insert).toEqual({ outcome: 'mirrored' });
+                        writeGain(-2);
+                        await nativeLiveGraphSession.pending;
+                        expect(webAudioWrite.mock.calls).toEqual([
+                            [after.id, gain.id, 'gain-level', -6],
+                            [after.id, gain.id, 'gain-level', -2],
+                        ]);
+                        expect(nativeParameterWrites()).toEqual([]);
+                    } finally {
+                        webAudioWrite.mockRestore();
+                        reply.resolve(applied);
+                        await nativeLiveGraphSession.pending;
+                    }
+                }
+            );
+
+            it.each([
+                {
+                    outcome: 'declined',
+                    result: { acceptance: 'rejected', application: 'not-applied', reason: 'chain busy' },
+                },
+                {
+                    outcome: 'mirrored',
+                    result: { ...APPLIED, reports: [{ kind: 'track', id: after.id, deviceIds: [tone.id] }] },
+                },
+            ] satisfies readonly { outcome: string; result: AudioGraphApplyResult }[])(
+                'does not address Gain without its own positive insert report ($outcome)',
+                async ({ outcome, result }) => {
+                    const { reply, insert } = await prepareHostedGain('before reply');
+                    try {
+                        writeGain(-6);
+                        reply.resolve(result);
+                        expect(await insert).toMatchObject({ outcome });
+                        writeGain(-2);
+                        await nativeLiveGraphSession.pending;
+                        expect(nativeParameterWrites()).toEqual([]);
+                    } finally {
+                        reply.resolve(result);
+                        await nativeLiveGraphSession.pending;
+                    }
+                }
+            );
+
+            describe.each(['before reply', 'after reply'] as const)('%s', (timing) => {
+                it.each([
+                    { name: 'the track left the project', change: () => trackStore.set(null) },
+                    { name: 'Gain left the project', change: () => setProjectTrack(before) },
+                    { name: 'the host left the project', change: () => setProjectTrack(track([gain])) },
+                    {
+                        name: 'the host instance was replaced',
+                        change: () => setProjectTrack(track([{ ...tone, externalInstanceId: 'successor-tone' }, gain])),
+                    },
+                    {
+                        name: 'the backend changed',
+                        change: () => {
+                            nativeLiveGraphSession.backend = createBackend();
+                        },
+                    },
+                    {
+                        name: 'the play epoch changed',
+                        change: () => {
+                            nativeLiveGraphSession.rearmEpoch += 1;
+                        },
+                    },
+                ])('drops the edit when $name before dispatch', async ({ change }) => {
+                    const { reply, insert } = await prepareHostedGain(timing);
+                    const blocker = Promise.withResolvers<void>();
+                    void queueOnNativeLiveGraphSession(() => blocker.promise);
+                    try {
+                        writeGain(-6);
+                        change();
+                        reply.resolve(gainInserted);
+                        expect(await insert).toEqual({ outcome: 'mirrored' });
+                        blocker.resolve();
+                        await nativeLiveGraphSession.pending;
+                        expect(nativeParameterWrites()).toEqual([]);
+                    } finally {
+                        reply.resolve(gainInserted);
+                        blocker.resolve();
+                        await nativeLiveGraphSession.pending;
+                    }
+                });
+
+                it('drops the edit when the release queue reports that the host left the native strip', async () => {
+                    const { reply, insert } = await prepareHostedGain(timing);
+                    try {
+                        const release = recordNativeChainReleases([{ id: after.id, deviceIds: [gain.id] }]);
+                        writeGain(-6);
+                        reply.resolve(gainInserted);
+                        await release;
+                        await nativeLiveGraphSession.pending;
+                        expect(nativeLiveGraphSession.nativeChainByStripId.get(after.id)).toEqual([gain.id]);
+                        expect(nativeParameterWrites()).toEqual([]);
+                    } finally {
+                        reply.resolve(gainInserted);
+                        await insert;
+                    }
+                });
+
+                it('drops the earlier edit when a mirrored removal and restore reuse the host ID', async () => {
+                    const { reply, insert } = await prepareHostedGain(timing);
+                    try {
+                        writeGain(-6);
+                        const withoutHost = track([gain]);
+                        setProjectTrack(withoutHost);
+                        apply.mockResolvedValueOnce({
+                            ...APPLIED,
+                            reports: [{ kind: 'track', id: after.id, deviceIds: [gain.id] }],
+                        });
+                        const remove = mirrorDeviceChainDelta({ before: after, after: withoutHost });
+                        setProjectTrack(after);
+                        apply.mockResolvedValueOnce(gainInserted);
+                        const restore = mirrorDeviceChainDelta({ before: withoutHost, after });
+                        reply.resolve(gainInserted);
+                        expect(await remove).toEqual({ outcome: 'mirrored' });
+                        expect(await restore).toEqual({ outcome: 'mirrored' });
+                        await nativeLiveGraphSession.pending;
+                        expect(nativeParameterWrites()).toEqual([]);
+                    } finally {
+                        reply.resolve(gainInserted);
+                        await insert;
+                    }
+                });
+
+                it.each(['queued stop', 'graph reset before queued stop'] as const)(
+                    'drops the edit across %s',
+                    async (boundary) => {
+                        const { auditionEpoch, rearmClaimed } = nativeLiveGraphSession;
+                        const { reply, insert } = await prepareHostedGain(timing);
+                        try {
+                            if (boundary === 'graph reset before queued stop') {
+                                writeGain(-6);
+                            }
+                            const stop = stopNativeLiveGraphSession({ positionSeconds: 2 });
+                            if (boundary === 'queued stop') {
+                                writeGain(-6);
+                            } else {
+                                resetAudioGraph();
+                                const successorGain = { ...gain, parameterValues: { 'gain-level': -12 } };
+                                setProjectTrack(track([tone, successorGain]));
+                            }
+                            reply.resolve(gainInserted);
+                            expect(await insert).toEqual({ outcome: 'mirrored' });
+                            expect(await stop).toEqual({ outcome: 'stopped' });
+                            await nativeLiveGraphSession.pending;
+                            expect(nativeParameterWrites()).toEqual([]);
+                            expect(apply.mock.calls.at(-1)?.[0].commands).toEqual([
+                                { kind: 'set-transport', playing: false, positionSeconds: 2 },
+                            ]);
+                        } finally {
+                            reply.resolve(gainInserted);
+                            await nativeLiveGraphSession.pending;
+                            nativeLiveGraphSession.auditionEpoch = auditionEpoch;
+                            nativeLiveGraphSession.rearmClaimed = rearmClaimed;
+                        }
+                    }
+                );
+            });
+
+            it('sends an acknowledged edit across an equivalent fresh native strip report', async () => {
+                await prepareHostedGain('after reply');
+                const previous = nativeLiveGraphSession.nativeChainByStripId.get(after.id);
+                const refresh = queueOnNativeLiveGraphSession(async () => {
+                    recordNativeChains([{ kind: 'track', id: after.id, deviceIds: [tone.id, gain.id] }]);
+                });
+                writeGain(-6);
+                await refresh;
+                await nativeLiveGraphSession.pending;
+                const observed = nativeLiveGraphSession.nativeChainByStripId.get(after.id);
+                expect(observed).toEqual([tone.id, gain.id]);
+                expect(observed).not.toBe(previous);
+                expect(nativeParameterWrites()).toEqual([gainWrite(-6)]);
+            });
+        });
 
         it('sends writes in order across queued, in-flight and acknowledged insertion', async () => {
             const priorBatch = Promise.withResolvers<void>();

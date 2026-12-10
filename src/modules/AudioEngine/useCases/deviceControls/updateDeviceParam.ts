@@ -28,7 +28,8 @@ import { writeWebDeviceParam } from './writeWebDeviceParam';
  * before the write can reach it. The acknowledged path leaves
  * through {@link writeNativeBuiltinParameters}, so this door and the
  * engine-named door of a built-in whose controls are not `parameterValues`
- * entries share one send path.
+ * entries share one send path. Scalar Gain also reaches a realized hosted
+ * rack when its plugin joined after the carrier sets were projected.
  */
 export function updateDeviceParam(
     trackId: string,
@@ -44,5 +45,7 @@ export function updateDeviceParam(
     const body = nativeBuiltinWriteTarget(trackId, deviceId);
     if (body) {
         writeNativeBuiltinParameters(trackId, deviceId, { [body.parameterName(paramId)]: clamped });
+        return;
     }
+    pendingNativeDeviceInserts.writeAcknowledgedLateHostedGain(trackId, deviceId, paramId, clamped);
 }
