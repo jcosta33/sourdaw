@@ -43,12 +43,13 @@ import {
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
 import {
     darwinExternalBorrowers,
-    inspectedProcessLeft,
     missedProcessHeirs,
     processFileSnapshot,
     readDarwinProcessBirths,
 } from './resourceGuardDarwinFileProof.ts';
 import { isVerifiedE2eServerStop } from './resourceGuardE2eStop.ts';
+import { parseLsofCensus } from './resourceGuardLsofCensus.ts';
+import { classifyLsofRefusals, type LsofRefusal } from './resourceGuardLsofRefusals.ts';
 import {
     boundedProcessTreeObservation,
     createProcessTreeState,
@@ -75,7 +76,6 @@ import {
     diskStorageFailure,
     resolveGuardStorageRoot,
     sameUserProcessIds,
-    parseLsofCensus,
     readStorageOwner,
     referencesStoragePath,
     DEFAULT_DISK_RESERVE_BYTES,
@@ -1238,25 +1238,6 @@ type ScopedFileState =
     | { kind: 'uncovered'; pids: number[]; reason?: string }
     | { kind: 'expired' }
     | { kind: 'unavailable'; reason: string };
-
-type LsofRefusal = { pid: number; detail: string };
-
-function classifyLsofRefusals(
-    refusals: LsofRefusal[],
-    uid: number,
-    deadline: number
-): { liveOrUnknown?: LsofRefusal; departed?: LsofRefusal } {
-    let liveOrUnknown: LsofRefusal | undefined;
-    let departed: LsofRefusal | undefined;
-    for (const refusal of refusals) {
-        if (inspectedProcessLeft(refusal.pid, uid, deadline)) {
-            departed ??= refusal;
-        } else {
-            liveOrUnknown ??= refusal;
-        }
-    }
-    return { liveOrUnknown, departed };
-}
 
 // Reads only the processes a whole catalog missed. A PID absent from a usable read stays
 // uncovered even when it has exited: it may have forked a storage user after the process
