@@ -859,9 +859,13 @@ describe('decibel arguments on level-bearing commands', () => {
                 label: 'addSend from a track kind that cannot send',
                 setup: () => {
                     seedProject({ withSend: false });
+                    const seeded = trackStore.value;
+                    if (!seeded) {
+                        throw new Error('seedProject did not populate the track store');
+                    }
                     const vcaTrack = createTrack({ id: 'vca-track', name: 'VCA', kind: 'vca' });
                     trackStore.set({
-                        tracks: [...(trackStore.value?.tracks ?? []), vcaTrack],
+                        tracks: [...seeded.tracks, vcaTrack],
                         selectedTrackId: TRACK_ID,
                         ghostClips: [],
                     });
