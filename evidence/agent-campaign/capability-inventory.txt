@@ -10,7 +10,6 @@ contract transform 2a699f256dc4a65c3fa328012aea8e18a0a347389d4690b229c7c3950a52d
 operation command addAdjustmentRegion 1 available
 operation command addAutomationLane 1 available
 operation command addAutomationPoint 1 available
-operation command addChordEvent 1 available
 operation command addClip 1 available
 operation command addDevice 1 available
 operation command addMarker 1 available
@@ -50,7 +49,6 @@ operation command fitClipToBeats 1 available
 operation command foldTrack 1 available
 operation command glueClips 1 available
 operation command hideTrack 1 available
-operation command humanizeNotes 1 available
 operation command importStemSet 1 available
 operation command insertTime 1 available
 operation command invertAutomation 1 available
@@ -88,7 +86,6 @@ operation command reverseAutomation 1 available
 operation command reverseClip 1 available
 operation command scaleAllVelocities 1 available
 operation command scaleAutomation 1 available
-operation command scaleVelocities 1 available
 operation command seekPlayhead 1 available
 operation command selectTake 1 available
 operation command setAllVelocities 1 available
@@ -101,7 +98,6 @@ operation command setClipLoop 1 available
 operation command setClipLoopLength 1 available
 operation command setClipStretchMode 1 available
 operation command setClipStretchRatio 1 available
-operation command setCountInBars 1 available
 operation command setDeviceParameter 1 available
 operation command setLoopEnabled 1 available
 operation command setLoopRegion 1 available
@@ -110,7 +106,6 @@ operation command setMasterGain 1 available
 operation command setMetronomeEnabled 1 available
 operation command setMetronomeVolume 1 available
 operation command setPlayback 1 available
-operation command setPreRollBars 1 available
 operation command setPunchEnabled 1 available
 operation command setPunchIn 1 available
 operation command setPunchOut 1 available
@@ -136,8 +131,6 @@ operation command stretchAutomation 1 available
 operation command stripSilence 1 available
 operation command thinAutomation 1 available
 operation command toggleChordTrack 1 available
-operation command toggleCountIn 1 available
-operation command togglePreRoll 1 available
 operation command transposeNotes 1 available
 operation command trimClipEnd 1 available
 operation command trimClipStart 1 available

@@ -183,7 +183,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentCommandCoverage.spec.ts",
-                    "digest": "1e06ddc2f541be76603248f77d9cdc7dc41999560a240d4fe6687a2ac4775594"
+                    "digest": "19b4ba42cca73ee699c0fd71c56a47c21104ffe3bf8839c47ea8780c8de2bd6c"
                 }
             ]
         },
