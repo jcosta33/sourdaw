@@ -1558,7 +1558,6 @@ describe('section references beside a section whose name the other contains', ()
         const CHORUS_AGAIN = { ...CHORUS, id: 'section-chorus-again', startBeat: 48, endBeat: 64 };
         const NOT_GROUNDED = 'Provider action is not grounded in the user request';
         const NAME_MISMATCH = 'Provider value name does not match the user request';
-        const SECTION_NOT_FOUND = 'Requested section does not resolve to exactly one local section';
 
         function removal(name: string, startBeat = 16, endBeat = 32) {
             return { name: 'removeSection', arguments: { startBeat, endBeat, name } };
@@ -1753,7 +1752,7 @@ describe('section references beside a section whose name the other contains', ()
                 prompt: 'remove the section from beat 16 to beat 32 named Bridge',
                 call: removal('Bridge'),
                 sections: [CHORUS, VERSE],
-                reason: SECTION_NOT_FOUND,
+                reason: NAME_MISMATCH,
             },
             {
                 case: 'range-first naming a name two sections share',
@@ -1776,8 +1775,59 @@ describe('section references beside a section whose name the other contains', ()
                 sections: [CHORUS, CHORUS_TWO, VERSE],
                 reason: NAME_MISMATCH,
             },
+            {
+                case: 'a name two sections share, named after the range',
+                prompt: 'remove the section from beat 16 to beat 32 named Chorus',
+                call: removal('Chorus'),
+                sections: [CHORUS, CHORUS_AGAIN],
+                reason: NAME_MISMATCH,
+            },
         ])('refuses a removal $case', ({ prompt, call, sections, reason }) => {
             expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, reason));
+        });
+
+        it('refuses a rename of a name two sections share, named after the range', () => {
+            const call = rename('Chorus', 'Hook');
+
+            expect(
+                groundSectionCall(call, 'rename the section from beat 16 to beat 32 named Chorus to Hook', [
+                    CHORUS,
+                    CHORUS_AGAIN,
+                ])
+            ).toEqual(refusal(call, NAME_MISMATCH));
+        });
+
+        // The quoted old name is read whole, so the "to" inside the new name is the only separator.
+        it('grounds a rename of a quoted old name to a new name holding "to"', () => {
+            expect(
+                groundSectionCall(
+                    rename('Chorus', 'Back to Front'),
+                    'rename the section from beat 16 to beat 32 named "Chorus" to Back to Front',
+                    [CHORUS, VERSE]
+                )
+            ).toEqual({ actions: [renameOf('section-chorus', 'Back to Front')], rejections: [] });
+        });
+
+        // A range-first section command after a gain clause grounds beside it; main refused the gain.
+        it('grounds a track gain beside a range-first section removal', () => {
+            const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+            const sections = [CHORUS, VERSE];
+
+            expect(
+                bridge(
+                    [{ name: 'setTrackGain', arguments: { trackId: drums.id, gainDb: -6 } }, removal('Chorus')],
+                    'Put Drums at -6 dB, from beat 16 to beat 32 remove the section Chorus',
+                    { ...projectContext, automationLanes: [], sections, tracks: [drums, master] },
+                    [],
+                    sections.map(({ id, name, startBeat, endBeat }) => ({ sectionId: id, name, startBeat, endBeat }))
+                )
+            ).toEqual({
+                actions: [
+                    { type: 'setTrackGain', payload: { trackId: drums.id, gainDb: -6 } },
+                    removalOf('section-chorus'),
+                ],
+                rejections: [],
+            });
         });
 
         it.each([

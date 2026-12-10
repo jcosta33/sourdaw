@@ -2870,7 +2870,12 @@ function getWholeSectionReferenceName(
         return null;
     }
     const span = getLabeledSectionName(slot.text) ?? slot.text;
-    const name = normalizePromptText(slot.holdsNewName ? (splitRenameSpan(span)?.oldName ?? '') : span);
+    return getUniqueSectionName(slot.holdsNewName ? (splitRenameSpan(span)?.oldName ?? '') : span, sections);
+}
+
+/** The name of the one section whose whole name is `text`, or null when none or several bear it. */
+function getUniqueSectionName(text: string, sections: readonly { id: string; name: string }[]): string | null {
+    const name = normalizePromptText(text);
     if (name.length === 0) {
         return null;
     }
@@ -3180,6 +3185,7 @@ type SectionNameSlot = {
 };
 
 const SECTION_INTENT_PATTERN = /\b(?:add|create|remove|delete|rename)(?:\s+the|\s+a)?\s+section\b/iu;
+const LEADING_SECTION_INTENT_PATTERN = new RegExp(`^${SECTION_INTENT_PATTERN.source}`, 'iu');
 
 const NAMES_EXISTING_SECTION_PATTERN = /^(?:remove|delete|rename)\b/iu;
 
@@ -3189,7 +3195,7 @@ const NAMES_EXISTING_SECTION_PATTERN = /^(?:remove|delete|rename)\b/iu;
  */
 function getRangeFirstSectionNameSlot(promptText: string): SectionNameSlot | null {
     const remainder = stripSectionRangeLeadIn(promptText);
-    const intent = remainder === null ? null : SECTION_INTENT_PATTERN.exec(remainder);
+    const intent = remainder === null ? null : LEADING_SECTION_INTENT_PATTERN.exec(remainder);
     if (remainder === null || intent === null) {
         return null;
     }
@@ -4017,6 +4023,13 @@ function validateGroundedValue(
         case 'section-name':
         case 'section-reference': {
             let expectedValue = getSectionNameFromPrompt(actionScope.text);
+            if (
+                expectedValue !== null &&
+                valueRule.kind === 'section-reference' &&
+                getSectionNameSlot(actionScope.text)?.readsToClauseEnd === true
+            ) {
+                expectedValue = getUniqueSectionName(expectedValue, context.sections ?? []);
+            }
             if (expectedValue === null && valueRule.kind === 'section-reference') {
                 expectedValue = getWholeSectionReferenceName(actionScope.text, context.sections ?? []);
             }
