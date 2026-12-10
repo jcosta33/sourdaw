@@ -11,15 +11,31 @@ import {
     installPunchRecordingBackingObserver,
 } from './punchRecordingBackingObserver';
 
-import type { Page } from '@playwright/test';
+import type { ConsoleMessage, Page, TestInfo } from '@playwright/test';
 
 type RenderBlock = { frame: number; output: Float32Array[]; input: Float32Array[]; reference: Float32Array[] };
 type Launch = { frame: number; frames: number; channels: number; offset: number };
 type FinalizedTake = { frame: number; rate: number; channels: 1 | 2; frames: number; tempFile: string };
+type CaptureFrames = { frame: number; count: number };
+type CaptureHeader = {
+    sequenceBefore: number;
+    sequenceAfter: number;
+    originPresent: number;
+    originLow: number;
+    originHigh: number;
+    countLow: number;
+    countHigh: number;
+};
 type CaptureProbe = {
     node: AudioWorkletNode;
-    readFrames: () => { frame: number; count: number } | null;
+    readFrames: () => CaptureFrames | null;
+    retainHeader: () => (() => CaptureHeader | null) | null;
     stoppedSamples: number | null;
+};
+type OverdubAdmission = {
+    probe: CaptureProbe;
+    previous: CaptureFrames;
+    readHeader: () => CaptureHeader | null;
 };
 type SharedTap = { pcm: Float32Array; stamps: Int32Array };
 type TerminalMonitorRead = {
@@ -48,6 +64,7 @@ type LoopWitness = {
     snapshotThreeBeatTap?: (frame: number) => ReturnType<ThreeBeatWitness['snapshot']>;
     blocks: Map<number, RenderBlock>;
     captures: CaptureProbe[];
+    overdubAdmission?: OverdubAdmission;
     launches: Launch[];
     stops: number[];
     finalized: FinalizedTake | null;
@@ -66,6 +83,74 @@ type LoopWitness = {
 };
 
 type WitnessWindow = Window & { __firstPassWitness?: LoopWitness };
+
+async function attachOverdubCaptureHeader(
+    page: Page,
+    testInfo: TestInfo,
+    trackId: string,
+    warnings: { message: ConsoleMessage; observedAt: number }[],
+    admissionObservedAt: number
+): Promise<void> {
+    try {
+        const captureWarning =
+            /^\[DEV\]\[WARN\] Error: Loop Station capture (\S+) on track (\S+): Recording ring protocol became invalid; take abandoned$/;
+        const matchingWarnings = warnings.flatMap(({ message, observedAt }) => {
+            const line = message.text().split('\n', 1)[0] ?? '';
+            const match = captureWarning.exec(line);
+            return match?.[2] === trackId ? [{ line, observedAt }] : [];
+        });
+        const warning = matchingWarnings[0];
+        if (matchingWarnings.length !== 1 || !warning || warning.observedAt <= admissionObservedAt) {
+            return;
+        }
+
+        const snapshotRequestedAt = performance.now();
+        const snapshot = await page.evaluate(() => {
+            const witness = (window as WitnessWindow).__firstPassWitness;
+            const admission = witness?.overdubAdmission;
+            if (!witness || !admission) {
+                return null;
+            }
+            const sameCapture = witness.captures.length === 2 && witness.captures[1] === admission.probe;
+            return {
+                sameCapture,
+                previous: admission.previous,
+                header: sameCapture ? admission.readHeader() : null,
+                stoppedSamples: sameCapture ? admission.probe.stoppedSamples : null,
+            };
+        });
+        const snapshotReceivedAt = performance.now();
+        if (!snapshot) {
+            return;
+        }
+        const { header } = snapshot;
+        const producerInvalidationObserved =
+            header !== null &&
+            header.sequenceBefore === header.sequenceAfter &&
+            (header.sequenceBefore & 1) === 0 &&
+            header.originPresent === -1;
+        await testInfo.attach('overdub-capture-header-on-failure', {
+            body: JSON.stringify(
+                {
+                    finding: producerInvalidationObserved ? 'producer-invalidation-observed' : 'unresolved',
+                    ordering: {
+                        admissionObservedAt,
+                        warningObservedAt: warning.observedAt,
+                        snapshotRequestedAt,
+                        snapshotReceivedAt,
+                    },
+                    warning: warning.line,
+                    ...snapshot,
+                },
+                null,
+                2
+            ),
+            contentType: 'application/json',
+        });
+    } catch {
+        // A supplemental diagnostic must preserve the original Dub assertion failure.
+    }
+}
 
 async function attachAudioWitness(
     page: Page,
@@ -243,6 +328,48 @@ async function attachAudioWitness(
                                 return null;
                             }
                             return { frame: publication.sampleZeroContextFrame, count: publication.sampleCount };
+                        },
+                        retainHeader: () => {
+                            const retainedControl = control;
+                            if (!retainedControl) {
+                                return null;
+                            }
+                            return function readHeader() {
+                                if (control !== retainedControl) {
+                                    return null;
+                                }
+                                const sequenceBefore = Atomics.load(
+                                    retainedControl,
+                                    clock.RECORDING_RING_SEQUENCE_INDEX
+                                );
+                                const countLow = Atomics.load(retainedControl, clock.RECORDING_RING_COUNT_LOW_INDEX);
+                                const countHigh = Atomics.load(retainedControl, clock.RECORDING_RING_COUNT_HIGH_INDEX);
+                                const originLow = Atomics.load(
+                                    retainedControl,
+                                    clock.RECORDING_RING_SAMPLE_ZERO_FRAME_LOW_INDEX
+                                );
+                                const originHigh = Atomics.load(
+                                    retainedControl,
+                                    clock.RECORDING_RING_SAMPLE_ZERO_FRAME_HIGH_INDEX
+                                );
+                                const originPresent = Atomics.load(
+                                    retainedControl,
+                                    clock.RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX
+                                );
+                                const sequenceAfter = Atomics.load(
+                                    retainedControl,
+                                    clock.RECORDING_RING_SEQUENCE_INDEX
+                                );
+                                return {
+                                    sequenceBefore,
+                                    countLow,
+                                    countHigh,
+                                    originLow,
+                                    originHigh,
+                                    originPresent,
+                                    sequenceAfter,
+                                };
+                            };
                         },
                     };
                     witness.captures.push(probe);
@@ -1277,12 +1404,30 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
         .poll(() => page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[1]?.readFrames()))
         .toBeTruthy();
 
+    const warnings: { message: ConsoleMessage; observedAt: number }[] = [];
+    function recordWarning(message: ConsoleMessage): void {
+        if (message.type() === 'warning') {
+            warnings.push({ message, observedAt: performance.now() });
+        }
+    }
+    page.on('console', recordWarning);
     const program = await page.evaluate(({ frame, frames }) => {
         const witness = (window as WitnessWindow).__firstPassWitness;
         const input = (window as MarkerInputWindow).__loopStationMarkerInput;
-        const capture = witness?.captures[1]?.readFrames();
+        const probe = witness?.captures[1];
+        const capture = probe?.readFrames();
         if (!witness || !input || !capture) {
             throw new Error('The overdub did not admit the independent stereo input');
+        }
+        if (
+            witness.captures.length === 2 &&
+            typeof witness.captures[0]?.stoppedSamples === 'number' &&
+            probe?.stoppedSamples === null
+        ) {
+            const readHeader = probe.retainHeader();
+            if (readHeader) {
+                witness.overdubAdmission = { probe, previous: capture, readHeader };
+            }
         }
         const compensation = witness.offsetFrames;
         const alignedStart = capture.frame - compensation;
@@ -1295,8 +1440,17 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
         input.schedule(markers);
         return { compensation, firstFull, markers };
     }, base);
+    // A warning received before the stable-read round trip completes is ambiguous.
+    const admissionObservedAt = performance.now();
     await waitForWitnessFrame(page, program.firstFull + 4 * base.frames);
-    await expect(region.getByText('Dub', { exact: true })).toBeVisible();
+    try {
+        await expect(region.getByText('Dub', { exact: true })).toBeVisible();
+    } catch (error) {
+        await attachOverdubCaptureHeader(page, testInfo, trackId, warnings, admissionObservedAt);
+        throw error;
+    } finally {
+        page.off('console', recordWarning);
+    }
     await expect(region.getByText('1L', { exact: true })).toBeVisible();
 
     const measured = await page.evaluate(
