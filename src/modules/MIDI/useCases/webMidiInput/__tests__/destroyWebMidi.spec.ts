@@ -9,6 +9,7 @@ vi.mock('../../../repositories/webMidi/lifecycle/destroyWebMidi', () => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    sendNativeLiveMidiChannel: vi.fn(async () => true),
     sendNativeLiveMidiControl: vi.fn(async () => true),
     sendNativeLiveMidiNote: vi.fn(async () => true),
     audioEngine: {
