@@ -82,7 +82,9 @@ export const handleCommitRecording = createHandler<'commitRecording'>({
     validateSessionEntry: isRecordingSessionEntry,
     // Runtime consumption is deferred; every execute write belongs to the CRDT transaction.
     requiresAbortCompensation: false,
-    validate: owningTrackExists,
+    // A batch is refused up front without the owning track. A lone commit meets that in `execute`, whose
+    // quiet refusal lets the recorder retire the take it captured.
+    validate: (action, context) => context.dispatchedAlone === true || owningTrackExists(action),
     execute: (action) => {
         const { clip } = action.payload;
         if (!owningTrackExists(action)) {

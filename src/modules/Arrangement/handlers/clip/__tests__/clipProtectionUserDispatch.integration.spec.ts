@@ -340,4 +340,18 @@ describe('clip protection on the route the clip menu and palette dispatch throug
             'warning'
         );
     });
+
+    it('names the freeze when Add Clip from the track menu targets a frozen track, adding nothing', async () => {
+        await executeUserAppAction({
+            type: 'addClip',
+            payload: { trackId: 'frozen-audio', startBeat: 0, endBeat: 16, name: 'Clip 1', type: 'audio' },
+        });
+
+        expect(trackStore.value?.tracks.find((track) => track.id === 'frozen-audio')?.clips).toHaveLength(1);
+        expect(undoDepth()).toBe(0);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Add clip was refused: Track "frozen-audio" is frozen.',
+            'warning'
+        );
+    });
 });

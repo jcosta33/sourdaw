@@ -1,7 +1,7 @@
 import { commitRedoInverseCapture } from '#/modules/Command/useCases';
 import { serializeMidiStateForClips } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { addClip } from '../../useCases/clip/addClip';
 import { getNextAppActionClipId } from '../../useCases/clip/getNextAppActionClipId';
@@ -34,19 +34,28 @@ function getAddClipState(action: AddClipAction): AddClipState {
     return state;
 }
 
+function findAddClipRefusal(
+    action: Extract<AppAction, { type: 'addClip' }>,
+    context: HandlerValidationContext
+): string | null {
+    const { trackId, startBeat, endBeat } = action.payload;
+    const track = getPlannedTrackState(context, trackId);
+    if (track === null) {
+        return `Track "${trackId}" is not in the project`;
+    }
+    if (track.frozen === true) {
+        return `Track "${trackId}" is frozen`;
+    }
+    if (!Number.isFinite(startBeat) || !Number.isFinite(endBeat) || startBeat < 0 || endBeat <= startBeat) {
+        return 'The clip must start at or after beat 0 and end after it starts';
+    }
+    return null;
+}
+
 export const handleAddClip = createHandler<'addClip'>({
     validateSessionEntry: isAddClipSessionEntry,
-    validate: (action, context) => {
-        const track = getPlannedTrackState(context, action.payload.trackId);
-        return (
-            track !== null &&
-            track.frozen !== true &&
-            Number.isFinite(action.payload.startBeat) &&
-            Number.isFinite(action.payload.endBeat) &&
-            action.payload.startBeat >= 0 &&
-            action.payload.endBeat > action.payload.startBeat
-        );
-    },
+    validate: (action, context) => findAddClipRefusal(action, context) === null,
+    validationRefusalReason: findAddClipRefusal,
     execute: (alpha) => {
         const state = getAddClipState(alpha);
         const clip = addClip({ ...alpha.payload, id: state.clipId });

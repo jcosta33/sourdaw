@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { GrooveExtractionActionError } from '../../errors/GrooveExtractionActionError';
 import { classifyGrooveExtractionTemplate } from '../../useCases/grooveTemplates/classifyGrooveExtractionTemplate';
@@ -122,18 +122,22 @@ function pinExtraction(action: ExtractGrooveAction): void {
     };
 }
 
-/** Why an extraction cannot run against the project, or null when it creates, finds or needs no template. */
-function findExtractionRefusal(action: ExtractGrooveAction): string | null {
+/**
+ * Why an extraction cannot run against the project, or null when it creates, finds or needs no template.
+ * A request no project state could satisfy refuses a batch before any member runs; dispatched alone it is
+ * admitted, so `execute` throws its typed failure as it always has.
+ */
+function findExtractionRefusal(action: ExtractGrooveAction, context: HandlerValidationContext): string | null {
     const plan = planExtractGroove(action);
     if (plan.outcome === 'failure') {
-        return plan.error.message;
+        return context.dispatchedAlone === true ? null : plan.error.message;
     }
     return plan.outcome === 'diverged' ? plan.code : null;
 }
 
 export const handleExtractGroove = createHandler<'extractGroove'>({
-    validate: (action) => findExtractionRefusal(action) === null,
-    validationRefusalReason: (action) => findExtractionRefusal(action),
+    validate: (action, context) => findExtractionRefusal(action, context) === null,
+    validationRefusalReason: findExtractionRefusal,
     validateSessionEntry: isExtractGrooveSessionEntry,
     validateMaterializedCommandArguments: isMaterializedExtractGroovePayload,
     materializeCommandArguments: (action) => {

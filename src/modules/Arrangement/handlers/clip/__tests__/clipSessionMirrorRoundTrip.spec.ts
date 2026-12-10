@@ -1992,6 +1992,28 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             expect(extractedTemplates()).toEqual([]);
             expect(undoStore.value?.past).toEqual([]);
         });
+
+        it('throws an extraction from a clip with no notes on a lone dispatch, writing nothing', async () => {
+            midiStore.set({
+                probabilitySeed: 1,
+                notesByClipId: { 'clip-a': [] },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            flushAutomergeStorageWrites();
+
+            const failure = await executeAppAction({ type: 'extractGroove', payload: { clipId: 'clip-a' } }).then(
+                () => null,
+                (error: unknown) => error
+            );
+
+            expect(isAppActionConflictError(failure)).toBe(false);
+            expect(failure).toEqual(
+                expect.objectContaining({ name: 'GrooveExtractionActionError', code: 'empty-source' })
+            );
+            expect(extractedTemplates()).toEqual([]);
+            expect(undoStore.value?.past).toEqual([]);
+        });
     });
 
     describe('groove application replay', () => {
