@@ -6,17 +6,16 @@ import { type TimePhraseSpan } from './requestTimePhrase';
 import { SECTION_RANGE_PREPOSITIONS } from './sectionRangePrepositions';
 import { withSingularForm } from './withSingularForm';
 
-/** The words between a determiner and the section kind it names: "the second chorus", "the last verse". */
-const ORDINAL_WORDS: ReadonlySet<string> = new Set([
-    'first',
-    'second',
-    'third',
-    'fourth',
-    'fifth',
-    'next',
-    'last',
-    'final',
-]);
+/**
+ * The word that picks one of the places sharing a name or kind, standing between a determiner and the place:
+ * "the second chorus", "the 2nd chorus", "the last Big Finish", "the previous marker".
+ */
+const PLACE_ORDINAL = String.raw`first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|next|previous|prior|last|final|\p{Nd}+(?:st|nd|rd|th)`;
+
+const ORDINAL_WORD = new RegExp(`^(?:${PLACE_ORDINAL})$`, 'iu');
+
+/** An ordinal standing right before a place, which is part of that place's reference. */
+const ORDINAL_BEFORE_PLACE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${PLACE_ORDINAL})\s+$`, 'iu');
 
 const STRETCH_OPENERS: ReadonlySet<string> = new Set([...SECTION_RANGE_PREPOSITIONS, 'every', 'each', 'except']);
 
@@ -36,6 +35,12 @@ function overlapsAny(spans: readonly TimePhraseSpan[], start: number, end: numbe
 function withSectionNumber(text: string, place: TimePhraseSpan): TimePhraseSpan {
     const number = SECTION_NUMBER.exec(text.slice(place.end));
     return number === null ? place : { ...place, end: place.end + number[0].length };
+}
+
+/** The place read with the ordinal right before it, so the reference resolves or refuses the ordinal with it. */
+function withOrdinal(text: string, place: TimePhraseSpan): TimePhraseSpan {
+    const ordinal = ORDINAL_BEFORE_PLACE.exec(text.slice(0, place.start));
+    return ordinal === null ? place : { ...place, start: ordinal.index };
 }
 
 const WHOLLY_MASKED = new RegExp(`^[${PROJECT_REFERENCE_MASK_GLYPH}\\s]*$`, 'u');
@@ -66,32 +71,33 @@ function readNamedPlaces(text: string, placeNames: readonly string[]): TimePhras
 /** Whether a word stands where a stretch of the song is named: "the chorus", "in the second verse", "for chorus". */
 function opensStretch(words: readonly string[], index: number): boolean {
     const before = words[index - 1] ?? '';
-    const opener = ORDINAL_WORDS.has(before) ? (words[index - 2] ?? '') : before;
+    const opener = ORDINAL_WORD.test(before) ? (words[index - 2] ?? '') : before;
     return DETERMINER_PATTERN.test(opener) || STRETCH_OPENERS.has(opener);
 }
 
 /**
- * Each kind of section the text names after a word that opens one, so "drop a linked copy" names none, read with
- * the ordinal that picks one of its kind: "the second chorus".
+ * Each kind of section the text names after a word that opens one, so "drop a linked copy" names none. The words
+ * are runs of letters and the ordinals written with digits ("2nd"), so a kind glued to a figure ("the chorus2")
+ * is still read.
  */
 function readSectionKinds(text: string): TimePhraseSpan[] {
-    const words = [...text.matchAll(/\p{L}+/gu)];
+    const words = [...text.matchAll(/\p{Nd}+(?:st|nd|rd|th)(?![\p{L}\p{N}])|\p{L}+/giu)];
     const lowered = words.map((word) => word[0].toLowerCase());
     return words.flatMap((word, index): TimePhraseSpan[] => {
         const namesKind = withSingularForm(lowered[index] ?? '').some((form) => SECTION_KINDS.has(form));
         if (!namesKind || !opensStretch(lowered, index)) {
             return [];
         }
-        const ordinal = ORDINAL_WORDS.has(lowered[index - 1] ?? '') ? words[index - 1] : undefined;
-        return [{ kind: 'section', start: (ordinal ?? word).index, end: word.index + word[0].length }];
+        return [{ kind: 'section', start: word.index, end: word.index + word[0].length }];
     });
 }
 
 /**
- * Every section or marker the text names, by the project's own name or by a kind of section, with the number
- * that picks one of a shared name. A project name is read in the text before object names are blanked and kept
- * unless an object name covers all of it, so the longer name wins: "Verse 2" is the section even beside a clip
- * named "Verse", while a track named "Chorus Vox" names no Chorus section.
+ * Every section or marker the text names, by the project's own name or by a kind of section, with the ordinal
+ * before it and the number after it that pick one of a shared name or kind ("the second chorus", "the last Big
+ * Finish", "Chorus 2"). A project name is read in the text before object names are blanked and kept unless an
+ * object name covers all of it, so the longer name wins: "Verse 2" is the section even beside a clip named
+ * "Verse", while a track named "Chorus Vox" names no Chorus section.
  */
 export function readPlaceTimePhrases(
     masked: string,
@@ -100,5 +106,5 @@ export function readPlaceTimePhrases(
 ): TimePhraseSpan[] {
     const named = readNamedPlaces(unmasked, placeNames).filter((place) => !isWhollyMasked(masked, place));
     const kinds = readSectionKinds(masked).filter((kind) => !overlapsAny(named, kind.start, kind.end));
-    return [...named, ...kinds].map((place) => withSectionNumber(masked, place));
+    return [...named, ...kinds].map((place) => withSectionNumber(masked, withOrdinal(masked, place)));
 }

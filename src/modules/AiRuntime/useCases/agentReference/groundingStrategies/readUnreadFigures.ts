@@ -1,40 +1,34 @@
+import { TIME_UNIT_WORDS } from './readWordedTimePhrases';
 import { type TimePhraseSpan } from './requestTimePhrase';
 
 type FigureSpan = { start: number; end: number };
 
 /**
  * Every shape a figure or number word is written in, most specific first. Whatever the time-phrase readers leave
- * unread is read through this table, so a shape missing here is a figure the guard lets pass.
+ * unread is read through this table, so a shape missing here is a figure the guard lets pass. The text is read in
+ * its compatibility form, so a fullwidth, superscript or mathematical digit is a digit and a vulgar fraction a
+ * ratio ("⅓" reads as "1⁄3"); a digit is any decimal digit of any script (`\p{Nd}`). A figure is a whole word, so
+ * a digit inside one ("MP3", "Reverb2", "4x4") is none, while a unit written against its figure ("bar3", "3bars")
+ * still states a time.
  */
 export const UNREAD_FIGURE_SHAPES = [
-    { shape: 'clock', written: 'digits', pattern: /\d+(?::\d+)+(?:\.\d+)?/u },
-    { shape: 'position', written: 'digits', pattern: /\d+(?:\.\d+){2,}/u },
-    { shape: 'ratio', written: 'digits', pattern: /\d+\s*\/\s*\d+/u },
-    { shape: 'ordinal', written: 'digits', pattern: /\d+(?:st|nd|rd|th)/u },
-    { shape: 'figure', written: 'digits', pattern: /\d+(?:[.,]\d+)?\p{L}*/u },
-    {
-        shape: 'ordinal-word',
-        written: 'words',
-        pattern: /second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth/u,
-    },
+    { shape: 'clock', pattern: /\p{Nd}+(?::\p{Nd}+)+(?:\.\p{Nd}+)?/u },
+    { shape: 'position', pattern: /\p{Nd}+(?:\.\p{Nd}+){2,}/u },
+    { shape: 'ratio', pattern: /\p{Nd}+\s*[/⁄]\s*\p{Nd}+/u },
+    { shape: 'ordinal', pattern: /\p{Nd}+(?:st|nd|rd|th)/u },
+    { shape: 'unit-figure', pattern: new RegExp(String.raw`(?:${TIME_UNIT_WORDS})\p{Nd}+`, 'u') },
+    { shape: 'figure', pattern: /\p{Nd}+(?:[.,]\p{Nd}+)?\p{L}*/u },
+    { shape: 'ordinal-word', pattern: /second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth/u },
     {
         shape: 'number-word',
-        written: 'words',
         pattern:
             /zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen/u,
     },
-    {
-        shape: 'fraction-word',
-        written: 'words',
-        pattern: /halves|half|quarters?|thirds|eighths|sixteenths?|triplets?/u,
-    },
+    { shape: 'fraction-word', pattern: /halves|half|quarters?|thirds|eighths|sixteenths?|triplets?/u },
 ] as const;
 
-/** A figure never starts inside another number; a number word stands as a whole word. */
-const SHAPE_BOUNDARIES = {
-    digits: { before: '(?<!\\p{N})', after: '(?!\\p{N})' },
-    words: { before: '(?<![\\p{L}\\p{N}])', after: '(?![\\p{L}\\p{N}])' },
-} as const;
+/** Every figure and number word stands as a whole word. */
+const WHOLE_WORD = { before: '(?<![\\p{L}\\p{N}])', after: '(?![\\p{L}\\p{N}])' } as const;
 
 /** What joins two figures into one range: "12 to 16", "1:30 - 2:00". */
 const RANGE_JOIN = /^\s*(?:to|through|thru|until|till|-|–)\s*$/iu;
@@ -42,10 +36,9 @@ const RANGE_JOIN = /^\s*(?:to|through|thru|until|till|-|–)\s*$/iu;
 /** What opens a range at one end or counts back from an end: "through 16", "until 20", "the last 4". */
 const RANGE_LEAD = /(?:\b(?:through|thru|until|till|up\s+to)|\b(?:the\s+)?(?:last|first|next))\s+$/iu;
 
-const SHAPE_SCANNERS = UNREAD_FIGURE_SHAPES.map(({ written, pattern }) => {
-    const { before, after } = SHAPE_BOUNDARIES[written];
-    return new RegExp(`${before}(?:${pattern.source})${after}`, 'giu');
-});
+const SHAPE_SCANNERS = UNREAD_FIGURE_SHAPES.map(
+    ({ pattern }) => new RegExp(`${WHOLE_WORD.before}(?:${pattern.source})${WHOLE_WORD.after}`, 'giu')
+);
 
 function overlapsAny(spans: readonly FigureSpan[], start: number, end: number): boolean {
     return spans.some((span) => start < span.end && span.start < end);

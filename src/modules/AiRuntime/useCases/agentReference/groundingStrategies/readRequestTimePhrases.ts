@@ -1,13 +1,17 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { blankRanges } from '../blankRanges';
 
+import { escapeRegExp } from './escapeRegExp';
 import { maskObjectNames } from './maskObjectNames';
 import { maskQuotedLabels } from './maskQuotedLabels';
+import { readCompatibilityForm, type CompatibilityForm } from './readCompatibilityForm';
 import { readFigureTimePhrases } from './readFigureTimePhrases';
 import { readPlaceTimePhrases } from './readPlaceTimePhrases';
 import { readUnreadFigures } from './readUnreadFigures';
 import { readWordedTimePhrases } from './readWordedTimePhrases';
 import { type RequestTimePhrase, type TimePhraseSpan } from './requestTimePhrase';
+
+type Span = { start: number; end: number };
 
 /** What stands between a count of bars and the section it counts back from: "4 bars before the Chorus". */
 const BEFORE_SECTION = /^\s+before\s+(?:the\s+)?$/iu;
@@ -25,7 +29,54 @@ export type RequestTimePhraseReading = {
 };
 
 function readPlaceNames({ sections = [], markers = [] }: ProjectContext): string[] {
-    return [...sections.map((section) => section.name), ...markers.map((marker) => marker.name)];
+    return [...sections.map((section) => section.name), ...markers.map((marker) => marker.name)].map((name) =>
+        name.normalize('NFKC')
+    );
+}
+
+/** The project as the object masking reads it: its sections and markers are left to be read as places. */
+function withoutPlaces(context: ProjectContext): ProjectContext {
+    return { ...context, sections: [], markers: [] };
+}
+
+/**
+ * The names of the objects the project-reference masking leaves for the caller: every device, automation lane and
+ * adjustment layer name, whatever words it holds.
+ */
+function readUnmaskedObjectNames(context: ProjectContext): string[] {
+    const deviceNames = context.tracks.flatMap((track) => track.devices.flatMap((device) => device.name ?? []));
+    const laneNames = (context.automationLanes ?? []).map((lane) => lane.name);
+    const layerNames = (context.adjustmentLayers ?? []).map((layer) => layer.name);
+    return [...deviceNames, ...laneNames, ...layerNames]
+        .map((name) => name.normalize('NFKC'))
+        .filter((name) => name.length > 0)
+        .toSorted((left, right) => right.length - left.length);
+}
+
+function overlapsAny(spans: readonly Span[], { start, end }: Span): boolean {
+    return spans.some((span) => start < span.end && span.start < end);
+}
+
+/** Where each of the names stands in the text, longest first, so a shorter name is never read inside a longer. */
+function findObjectNames(text: string, names: readonly string[]): Span[] {
+    const found: Span[] = [];
+    for (const name of names) {
+        const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, 'giu');
+        for (const match of text.matchAll(pattern)) {
+            const span = { start: match.index, end: match.index + match[0].length };
+            if (!overlapsAny(found, span)) {
+                found.push(span);
+            }
+        }
+    }
+    return found;
+}
+
+/** Whether a longer object name holds the whole place, which then names the object and no place. */
+function isInsideLongerName(place: Span, names: readonly Span[]): boolean {
+    return names.some(
+        (name) => name.start <= place.start && place.end <= name.end && name.end - name.start > place.end - place.start
+    );
 }
 
 function countsBarsBefore(text: string, count: TimePhraseSpan, section: TimePhraseSpan): boolean {
@@ -49,23 +100,36 @@ function joinBarsBeforeSections(text: string, phrases: readonly TimePhraseSpan[]
     return joined;
 }
 
-function withText(prompt: string, span: TimePhraseSpan): RequestTimePhrase {
+/** A span read in the compatibility form, placed and quoted as the request wrote it. */
+function quoteRequest(prompt: string, compatibility: CompatibilityForm, read: TimePhraseSpan): RequestTimePhrase {
+    const span = compatibility.toRequestSpan(read);
     return { ...span, text: prompt.slice(span.start, span.end) };
 }
 
 /**
  * Every time phrase the whole request states, in text order, and every figure or number word left once they are
- * read. Object names and quoted labels are blanked first, so "the Drum Beat clip" states no time and "the Take 2
- * track" no figure; a section or marker is read by its name and then blanked, so "Bar 9 Drop" states no bar.
+ * read. The request is read in its NFKC compatibility form, so "２１" and "⅓" are figures, while each phrase quotes
+ * the characters the request wrote. Every project object name and quoted label is blanked first, the longer name
+ * winning, so "the Drum Beat clip" states no time, "the Take 2 track" and "the Reverb 2 device" no figure; a
+ * section or marker is read by its name, with the ordinal before it, and then blanked, so "Bar 9 Drop" states no
+ * bar and "the second Chorus" is one place.
  */
 export function readRequestTimePhrases(prompt: string, context: ProjectContext): RequestTimePhraseReading {
     const masked = maskQuotedLabels(maskObjectNames(prompt, context, []));
-    const places = readPlaceTimePhrases(masked, maskQuotedLabels(prompt), readPlaceNames(context));
-    const placeless = blankRanges(masked, places);
+    const compatibility = readCompatibilityForm(prompt);
+    const referenced = compatibility.write(maskQuotedLabels(maskObjectNames(prompt, withoutPlaces(context), [])));
+    const quoted = compatibility.write(maskQuotedLabels(prompt));
+    const objectNames = findObjectNames(quoted, readUnmaskedObjectNames(context));
+    const places = readPlaceTimePhrases(referenced, quoted, readPlaceNames(context)).filter(
+        (place) => !isInsideLongerName(place, objectNames)
+    );
+    const placeless = blankRanges(blankRanges(referenced, places), objectNames);
     const spans = [...places, ...readFigureTimePhrases(placeless), ...readWordedTimePhrases(placeless)].toSorted(
         (left, right) => left.start - right.start
     );
-    const phrases = joinBarsBeforeSections(placeless, spans).map((span) => withText(prompt, span));
-    const figures = readUnreadFigures(blankRanges(placeless, spans)).map((span) => withText(prompt, span));
+    const phrases = joinBarsBeforeSections(placeless, spans).map((span) => quoteRequest(prompt, compatibility, span));
+    const figures = readUnreadFigures(blankRanges(placeless, spans)).map((span) =>
+        quoteRequest(prompt, compatibility, span)
+    );
     return { masked, phrases, figures };
 }

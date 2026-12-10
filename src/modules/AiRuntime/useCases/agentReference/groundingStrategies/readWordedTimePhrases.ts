@@ -1,9 +1,17 @@
 import { readStatedQuantities, type StatedQuantity } from './readStatedQuantities';
 import { type TimePhraseSpan } from './requestTimePhrase';
+import { TIME_POSITION_ANCHORS } from './timePositionAnchors';
 
-/** A word naming a unit of musical or clock time. */
-const TIME_UNIT_WORD =
-    /\b(?:bars?|beats?|measures?|downbeats?|seconds?|secs?|milliseconds?|ms|minutes?|mins?|ticks?)\b/giu;
+/** The words naming a unit of musical or clock time, as a pattern source. */
+export const TIME_UNIT_WORDS =
+    'bars?|beats?|measures?|downbeats?|seconds?|secs?|milliseconds?|ms|minutes?|mins?|ticks?';
+
+const TIME_UNIT_WORD = new RegExp(String.raw`\b(?:${TIME_UNIT_WORDS})\b`, 'giu');
+
+/** Each family of the position-anchor lexicon, read as a whole phrase. */
+const POSITION_ANCHOR_SCANNERS = TIME_POSITION_ANCHORS.map(
+    ({ pattern }) => new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${pattern})(?![\p{L}\p{N}])`, 'giu')
+);
 
 /** "the second" before a noun is an ordinal ("the second chorus"), never a length of time. */
 const ORDINAL_SECOND = /^second$/iu;
@@ -36,10 +44,24 @@ function toSpan(match: RegExpExecArray): TimePhraseSpan {
     return { kind: 'unresolved-time', start: match.index, end: match.index + match[0].length };
 }
 
+/** Each place on the timeline the text names in words, by the first anchor family that reads it. */
+function readPositionAnchors(text: string): TimePhraseSpan[] {
+    const anchors: TimePhraseSpan[] = [];
+    for (const scanner of POSITION_ANCHOR_SCANNERS) {
+        for (const match of text.matchAll(scanner)) {
+            if (!anchors.some((read) => match.index < read.end && read.start < match.index + match[0].length)) {
+                anchors.push(toSpan(match));
+            }
+        }
+    }
+    return anchors;
+}
+
 /**
  * Each time the text states that no figure resolves: a count spelled in words ("two bars"), a share of a unit
- * ("half a bar"), a note value ("a quarter note"), a unit word nothing else reads ("bar five", "the last bar")
- * and a portion of a target ("the second half").
+ * ("half a bar"), a note value ("a quarter note"), a place on the timeline named in words ("at the end", "from
+ * here"), a unit word nothing else reads ("bar five", "the last bar") and a portion of a target ("the second
+ * half").
  */
 export function readWordedTimePhrases(text: string): TimePhraseSpan[] {
     const quantities = readStatedQuantities(text);
@@ -49,6 +71,7 @@ export function readWordedTimePhrases(text: string): TimePhraseSpan[] {
     const shares = [
         ...Array.from(text.matchAll(FRACTION_OF_UNIT), toSpan),
         ...Array.from(text.matchAll(NOTE_VALUE), toSpan),
+        ...readPositionAnchors(text),
     ];
     const read = [...quantities.map((quantity) => quantity.extent), ...shares];
     const unreadUnitWords = Array.from(text.matchAll(TIME_UNIT_WORD))

@@ -27,9 +27,9 @@ type FigureScope = {
     commandedActions: ReadonlySet<string>;
 };
 
-/** How a request writes each form of figure an action can declare: a meter as "3/4". */
+/** How a request writes each form of figure an action can declare, in compatibility form: a meter as "3/4". */
 const FIGURE_FORMS: Readonly<Record<FigureBinding['form'], RegExp>> = {
-    meter: /^\d{1,2}\s*\/\s*\d{1,2}$/u,
+    meter: /^\d{1,2}\s*[/⁄]\s*\d{1,2}$/u,
 };
 
 function describePhrase(phrase: RequestTimePhrase): string {
@@ -128,7 +128,7 @@ function isOwnFigure(claim: TimePhraseClaim, { actionName, commandedActions }: F
 }
 
 function isDeclaredFigure(figure: RequestTimePhrase, declared: readonly FigureBinding[]): boolean {
-    return declared.some(({ form }) => FIGURE_FORMS[form].test(figure.text));
+    return declared.some(({ form }) => FIGURE_FORMS[form].test(figure.text.normalize('NFKC')));
 }
 
 /**

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack } from '../../../models/ProjectContext';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
 import { UNREAD_FIGURE_SHAPES } from '../groundingStrategies/readUnreadFigures';
+import { TIME_POSITION_ANCHORS } from '../groundingStrategies/timePositionAnchors';
 
 type Call = { name: string; arguments: Record<string, unknown> };
 
@@ -46,17 +47,38 @@ const context: ProjectContext = {
     metronomeVolume: 0,
     masterGain: 1,
     sections: [
+        { id: 'section-chorus', name: 'Chorus', startBeat: 0, endBeat: 32 },
         { id: 'section-verse-2', name: 'Verse 2', startBeat: 32, endBeat: 64 },
         { id: 'section-finish', name: 'Big Finish', startBeat: 64, endBeat: 96 },
+    ],
+    automationLanes: [
+        {
+            id: 'lane-cutoff',
+            trackId: 'track-keys',
+            parameterId: 'cutoff',
+            name: 'Cutoff 4',
+            enabled: true,
+            minValue: 0,
+            maxValue: 1,
+            points: [],
+        },
     ],
     tracks: [
         track('track-lead', 'Lead', 'midi', [clip('clip-hook', 'Hook', 'midi')]),
         track('track-keys', 'Keys', 'midi', []),
-        track('track-vocals', 'Vocals', 'audio', [{ ...clip('clip-verse', 'Verse', 'audio'), endBeat: 96 }]),
+        {
+            ...track('track-vocals', 'Vocals', 'audio', [{ ...clip('clip-verse', 'Verse', 'audio'), endBeat: 96 }]),
+            deviceCount: 2,
+            devices: [
+                { id: 'device-reverb', name: 'Reverb 2', type: 'builtin-reverb', bypassed: false },
+                { id: 'device-finish-verb', name: 'Big Finish Verb', type: 'builtin-reverb', bypassed: false },
+            ],
+        },
         { ...track('track-pads', 'Pads', 'audio', []), frozen: true },
         track('track-drums', 'Drums', 'audio', [
             clip('clip-drum-beat', 'Drum Beat', 'audio'),
             clip('clip-bounce-3', 'Bounce 3', 'audio'),
+            clip('clip-over-top', 'Over The Top', 'audio'),
         ]),
         { ...track('track-beats', 'Beats', 'audio', []), frozen: true },
         { ...track('track-take-2', 'Take 2', 'audio', []), frozen: true },
@@ -87,7 +109,10 @@ const BAR_NINE = { startBar: 9, endBar: 9 };
 const RANGE_FORMS = 'range takes only a bar position, a range of bars, a range of beats or a section or marker';
 const SINGLE_POINT_FORMS = 'range takes only a bar position or a section or marker';
 const FIGURE = 'a figure or number word';
+const WORDS = 'a time phrase in words';
+const SECTION = 'a section or marker';
 const OFF = { enabled: false };
+const SECOND_CHORUS_REFUSAL = 'Provider value range does not match the user request';
 
 function cannotHonour(phrase: string, label: string, takes?: string): string {
     const refusal = `The request states "${phrase}", ${label}, which this command cannot honour`;
@@ -336,6 +361,21 @@ const UNCONSUMED_FIGURE_ROWS = [
         { range: { startBar: 1, endBar: 4 } },
         twoForOne('bars 1 to 4', '9 to 12', 'range'),
     ],
+    ['figure', 'unfreeze the Pads track at ２１', 'unfreezeTrack', PADS, cannotHonour('２１', FIGURE)],
+    ['figure', 'unfreeze the Pads track at ٣', 'unfreezeTrack', PADS, cannotHonour('٣', FIGURE)],
+    ['figure', 'clear the chord track at 𝟏𝟐', 'clearChordTrack', {}, cannotHonour('𝟏𝟐', FIGURE)],
+    ['figure', 'turn off chord track after 5²', 'toggleChordTrack', OFF, cannotHonour('5²', FIGURE)],
+    ['ratio', 'clear the chord track at ⅓', 'clearChordTrack', {}, cannotHonour('⅓', FIGURE)],
+    [
+        'ordinal',
+        'detach pattern instance Hook from the ３rd',
+        'detachPatternInstance',
+        HOOK,
+        cannotHonour('３rd', FIGURE),
+    ],
+    ['unit-figure', 'unfreeze the Pads track at bar3', 'unfreezeTrack', PADS, cannotHonour('bar3', FIGURE)],
+    ['unit-figure', 'clear the chord track from beat2', 'clearChordTrack', {}, cannotHonour('beat2', FIGURE)],
+    ['unit', 'unfreeze the Pads track for 3bars', 'unfreezeTrack', PADS, cannotHonour('3bars', 'a count of bars')],
 ] as const;
 
 describe('a figure the guarded command leaves unconsumed', () => {
@@ -350,6 +390,78 @@ describe('a figure the guarded command leaves unconsumed', () => {
         const rowShapes = new Set<string>(UNCONSUMED_FIGURE_ROWS.map(([shape]) => shape));
 
         expect(UNREAD_FIGURE_SHAPES.map(({ shape }) => shape).filter((shape) => !rowShapes.has(shape))).toEqual([]);
+    });
+});
+
+/** One row per family of the position-anchor lexicon: a place on the timeline stated in words. */
+const POSITION_ANCHOR_ROWS = [
+    ['playhead', 'turn off chord track at the playhead', 'toggleChordTrack', OFF, 'at the playhead'],
+    ['playhead', 'unfreeze the Pads track at the cursor', 'unfreezeTrack', PADS, 'at the cursor'],
+    ['here-and-now', 'unfreeze the Pads track from here', 'unfreezeTrack', PADS, 'from here'],
+    ['here-and-now', 'clear the chord track from now on', 'clearChordTrack', {}, 'from now on'],
+    ['selection', 'clear the chord track in the selection', 'clearChordTrack', {}, 'in the selection'],
+    [
+        'selection',
+        'reverse the selected clip in the selected range',
+        'reverseClip',
+        SELECTED_CLIP,
+        'in the selected range',
+    ],
+    ['loop', 'turn off chord track on the loop', 'toggleChordTrack', OFF, 'on the loop'],
+    ['loop', 'unfreeze the Pads track within the loop region', 'unfreezeTrack', PADS, 'within the loop region'],
+    ['song-boundary', 'unfreeze the Pads track at the end', 'unfreezeTrack', PADS, 'at the end'],
+    ['song-boundary', 'clear the chord track from the top', 'clearChordTrack', {}, 'from the top'],
+    ['song-boundary', 'detach pattern instance Hook until the end', 'detachPatternInstance', HOOK, 'until the end'],
+    [
+        'song-boundary',
+        'unfreeze the Pads track for the rest of the song',
+        'unfreezeTrack',
+        PADS,
+        'for the rest of the song',
+    ],
+    ['marker', 'clear the chord track after the next marker', 'clearChordTrack', {}, 'after the next marker'],
+    ['marker', 'unfreeze the Pads track at locator 2', 'unfreezeTrack', PADS, 'at locator 2'],
+    ['musical-event', 'unfreeze the Pads track after the fill', 'unfreezeTrack', PADS, 'after the fill'],
+] as const;
+
+describe('a position or stretch stated in words', () => {
+    it.each(POSITION_ANCHOR_ROWS)('refuses a %s anchor in "%s", quoting it', (_family, prompt, name, args, phrase) => {
+        const result = ground([{ name, arguments: args }], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name, reason: cannotHonour(phrase, WORDS) }]);
+    });
+
+    it('has a row for every family of the position-anchor lexicon', () => {
+        const rowFamilies = new Set<string>(POSITION_ANCHOR_ROWS.map(([family]) => family));
+
+        expect(TIME_POSITION_ANCHORS.map(({ family }) => family).filter((family) => !rowFamilies.has(family))).toEqual(
+            []
+        );
+    });
+});
+
+describe('a section or marker read with the ordinal before it', () => {
+    it.each([
+        ['reverse the selected clip in the second chorus', 'reverseClip', SELECTED_CLIP, 'second chorus'],
+        ['reverse the selected clip in the 2nd chorus', 'reverseClip', SELECTED_CLIP, '2nd chorus'],
+        ['clear the chord track before the last Big Finish', 'clearChordTrack', {}, 'last Big Finish'],
+        ['unfreeze the Pads track after the previous Verse 2', 'unfreezeTrack', PADS, 'previous Verse 2'],
+    ])('refuses "%s" quoting the place with its ordinal', (prompt, name, args, phrase) => {
+        const result = ground([{ name, arguments: args }], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name, reason: cannotHonour(phrase, SECTION) }]);
+    });
+
+    it('leaves a second chorus the project does not hold to the range law, never grounding the one Chorus', () => {
+        const result = ground(
+            [{ name: 'deleteTime', arguments: { range: { section: 'Chorus' } } }],
+            'Delete time in the second chorus'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'deleteTime', reason: SECOND_CHORUS_REFUSAL }]);
     });
 });
 
@@ -438,6 +550,60 @@ describe('time phrases a command consumes, and object names holding a time word'
             'reverseClip',
             { clipId: 'clip-bounce-3' },
             { type: 'reverseClip', payload: { clipId: 'clip-bounce-3' } },
+        ],
+        [
+            'Delete time in the chorus',
+            'deleteTime',
+            { range: { section: 'Chorus' } },
+            { type: 'deleteTime', payload: { startBeat: 0, endBeat: 32 } },
+        ],
+        [
+            'Delete time in the first chorus',
+            'deleteTime',
+            { range: { section: 'Chorus' } },
+            { type: 'deleteTime', payload: { startBeat: 0, endBeat: 32 } },
+        ],
+        [
+            'The Reverb 2 device is too loud, delete bars 5 to 8',
+            'deleteTime',
+            { range: { startBar: 5, endBar: 8 } },
+            { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
+        ],
+        [
+            'unfreeze the Pads track, the Reverb 2 device is too loud',
+            'unfreezeTrack',
+            PADS,
+            { type: 'unfreezeTrack', payload: PADS },
+        ],
+        [
+            'The Big Finish Verb device is too loud, delete bars 5 to 8',
+            'deleteTime',
+            { range: { startBar: 5, endBar: 8 } },
+            { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
+        ],
+        [
+            'The Cutoff 4 lane is too busy, delete bars 5 to 8',
+            'deleteTime',
+            { range: { startBar: 5, endBar: 8 } },
+            { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
+        ],
+        [
+            'Import the MP3 file, then delete bars 5 to 8',
+            'deleteTime',
+            { range: { startBar: 5, endBar: 8 } },
+            { type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } },
+        ],
+        [
+            'reverse the selected clip, it has a 4x4 feel',
+            'reverseClip',
+            SELECTED_CLIP,
+            { type: 'reverseClip', payload: SELECTED_CLIP },
+        ],
+        [
+            'reverse the Over The Top clip',
+            'reverseClip',
+            { clipId: 'clip-over-top' },
+            { type: 'reverseClip', payload: { clipId: 'clip-over-top' } },
         ],
         [
             'delete time in Verse 2',

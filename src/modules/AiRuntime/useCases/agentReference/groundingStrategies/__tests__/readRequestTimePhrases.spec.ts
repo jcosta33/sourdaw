@@ -117,6 +117,10 @@ describe('readRequestTimePhrases', () => {
         ],
         ['for half a bar', [{ kind: 'unresolved-time', text: 'half a bar' }]],
         ['a quarter note later', [{ kind: 'unresolved-time', text: 'quarter note' }]],
+        ['before the last Big Finish', [{ kind: 'section', text: 'last Big Finish' }]],
+        ['in the 2nd chorus', [{ kind: 'section', text: '2nd chorus' }]],
+        ['from the top', [{ kind: 'unresolved-time', text: 'from the top' }]],
+        ['delete bars ５ to ８', [{ kind: 'bar-range', text: 'bars ５ to ８' }]],
     ])('reads "%s"', (prompt, phrases) => {
         expect(read(prompt)).toEqual(phrases);
     });
@@ -133,6 +137,9 @@ describe('readRequestTimePhrases', () => {
         ['through 16', ['through 16']],
         ['the last 4 of it', ['the last 4']],
         ['at 16 and 20', ['16', '20']],
+        ['at ２１', ['２１']],
+        ['at ⅓', ['⅓']],
+        ['at bar3', ['bar3']],
     ])('reads the unread figures of "%s"', (prompt, figures) => {
         expect(readRequestTimePhrases(prompt, context).figures.map(({ text }) => text)).toEqual(figures);
     });
@@ -143,6 +150,8 @@ describe('readRequestTimePhrases', () => {
         'at Bar 9 Drop',
         'rename the clip to "Bar 9"',
         'reverse the Drum Beat clip',
+        'import the MP3 file',
+        'it has a 4x4 feel',
     ])('reads no unread figure in "%s"', (prompt) => {
         expect(readRequestTimePhrases(prompt, context).figures).toEqual([]);
     });
