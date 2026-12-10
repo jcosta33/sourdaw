@@ -93,6 +93,11 @@ pub struct StoredPedals {
     queued_live_pressed: [u16; 3],
     queued_bend: [u16; 16],
     queued_bends: u16,
+    /// Channels whose latest bend queued, live or paid, is the centred one a
+    /// queued Reset All Controllers sets. Only then does that Reset All
+    /// Controllers, delivered, count as the channel's bend: a bend queued
+    /// after it is the player's later position.
+    reset_is_latest_bend: u16,
     /// Pedals the instrument has down, from the last pedal event of each it
     /// received, live or stored. Unlike `live`, All Notes Off does not let one
     /// go: the instrument keeps the pedal down, so only a lift or Reset All
@@ -160,6 +165,9 @@ impl StoredPedals {
                 self.queue_live_channel_release(event.channel);
                 self.queue_live_channel_lift(event.channel);
                 self.queue_live_bend(event.channel, PITCH_BEND_CENTRE);
+                if let Some(bit) = channel_bit(event.channel) {
+                    self.reset_is_latest_bend |= bit;
+                }
             }
             MidiChannelMessage::ControlChange {
                 controller: CC_ALL_NOTES_OFF,
@@ -215,6 +223,7 @@ impl StoredPedals {
         };
         self.queued_bend[channel as usize] = value;
         self.queued_bends |= bit;
+        self.reset_is_latest_bend &= !bit;
     }
 
     /// Note one live message the device refused at the door. A refused press
@@ -305,7 +314,9 @@ impl StoredPedals {
     /// received when any bend on its channel is: one a full buffer shed, with
     /// none arriving on its channel, is owed as a refused bend is. A Reset All
     /// Controllers the instrument receives centres the wheel, so it counts as
-    /// the channel's bend.
+    /// the channel's bend unless a bend was queued after it on that channel
+    /// (`reset_is_latest_bend`): a Reset All Controllers is never shed, so it
+    /// can arrive older than the bend the buffer shed.
     pub fn confirm_queued_live(&mut self, delivered: &[MidiNoteEvent]) {
         self.follow_instrument(delivered);
         if self.queued_live == [0; 3]
@@ -328,7 +339,7 @@ impl StoredPedals {
                         for up in &mut delivered_up {
                             *up |= bit;
                         }
-                        delivered_bends |= bit;
+                        delivered_bends |= bit & self.reset_is_latest_bend;
                     }
                 }
                 MidiChannelMessage::PitchBend { .. } => {
@@ -446,6 +457,7 @@ impl StoredPedals {
         self.queued_live_pressed = [0; 3];
         self.stored_presses_behind_live = [[0; 16]; 3];
         self.queued_bends = 0;
+        self.reset_is_latest_bend = 0;
         self.paying_live = [0; 3];
         self.paying_bends = 0;
     }
@@ -542,6 +554,7 @@ impl StoredPedals {
                 continue;
             }
             self.paying_bends |= bit;
+            self.reset_is_latest_bend &= !bit;
             queued = true;
         }
         queued
@@ -1168,6 +1181,36 @@ mod tests {
             );
             assert!(!pedals.owes_live_releases());
         }
+    }
+
+    /// Reset All Controllers and then a bend are queued, and a full buffer
+    /// sheds the bend. The Reset All Controllers that arrives is older than
+    /// the bend, so the player's last position is owed and paid. Queued the
+    /// other way round, the Reset All Controllers is the channel's latest
+    /// wheel move and settles the shed bend.
+    #[test]
+    fn a_bend_shed_behind_a_delivered_reset_all_controllers_is_owed() {
+        let reset = control(0, CC_RESET_ALL_CONTROLLERS, 0);
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&reset);
+        pedals.queue_live(&bend(0, 12_000));
+        pedals.confirm_queued_live(&[reset]);
+
+        assert_eq!(
+            deliver_owed_live(&mut pedals),
+            vec![(0, MidiChannelMessage::PitchBend { value: 12_000 })]
+        );
+        assert!(!pedals.owes_live_releases());
+
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&bend(0, 12_000));
+        pedals.queue_live(&reset);
+        pedals.confirm_queued_live(&[reset]);
+
+        assert!(
+            !pedals.owes_live_bends(),
+            "the later reset centred the wheel"
+        );
     }
 
     /// The player's press and then All Notes Off are queued, and their lift
