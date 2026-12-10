@@ -14,7 +14,7 @@ type AudioBufferReplayPreparation =
  */
 function findUnloadedBufferIds(bufferIds: readonly string[]): string[] {
     const liveReferences = readLiveAudioBufferReferences();
-    return [...new Set(bufferIds)].filter((id) => !audioBufferCache.has(id) && !liveReferences.has(id));
+    return bufferIds.filter((id) => !audioBufferCache.has(id) && !liveReferences.has(id));
 }
 
 function describeUnloadedAudio(unloadedIds: readonly string[], absentIds: readonly string[]): string {
