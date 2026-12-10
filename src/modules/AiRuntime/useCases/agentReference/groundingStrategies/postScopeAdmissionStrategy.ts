@@ -19,6 +19,7 @@ import { maskProjectReferences } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { normalizePromptText } from './normalizePromptText';
 import { type ActionPromptScope } from './promptScope';
+import { groundDeclaredTimeQualifiers } from './refuseUndeclaredTimePhrases';
 import { resolveClauseActionIntent } from './resolveClauseActionIntent';
 
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
@@ -241,7 +242,15 @@ function isPostScopeActionName(actionName: string): actionName is PostScopeAdmis
     return postScopeAdmissionActionNames.some((expectedActionName) => expectedActionName === actionName);
 }
 
+/**
+ * Admission once the action's scope is known and before any target or value is grounded: first the time guard
+ * every action declaring its time phrases opts into, then the action's own strategy, if it has one.
+ */
 export function groundPostScopeAdmission(input: PostScopeAdmissionInput): PostScopeAdmissionResult {
+    const timeRefusal = groundDeclaredTimeQualifiers(input);
+    if (timeRefusal !== null) {
+        return timeRefusal;
+    }
     if (!isPostScopeActionName(input.actionName)) {
         return null;
     }

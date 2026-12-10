@@ -28,7 +28,7 @@ const UNITS_AFTER_FIGURE: readonly (readonly [QuantityUnit, RegExp])[] = [
 ];
 
 const POSITIONS_BEFORE_FIGURE: readonly (readonly [QuantityUnit, RegExp])[] = [
-    ['beat-position', /\bbeat\s*$/iu],
+    ['beat-position', /\bbeats?\s*$/iu],
     ['bar-position', /\b(?:bars?|measures?)\s*$/iu],
 ];
 
@@ -39,13 +39,21 @@ function isInsideWord(text: string, number: PromptNumber): boolean {
     return /\p{L}$/u.test(text.slice(0, number.index));
 }
 
-function readUnitAfter(text: string, end: number): QuantityUnit | null {
+/** The unit written right after a figure and where that unit word ends, or null when none is. */
+function readUnitAfter(text: string, end: number): { unit: QuantityUnit; end: number } | null {
     const suffix = text.slice(end);
-    return UNITS_AFTER_FIGURE.find(([, pattern]) => pattern.test(suffix))?.[0] ?? null;
+    for (const [unit, pattern] of UNITS_AFTER_FIGURE) {
+        const match = pattern.exec(suffix);
+        if (match) {
+            return { unit, end: end + match[0].length };
+        }
+    }
+    return null;
 }
 
-function readPositionBefore(text: string, start: number): QuantityUnit | null {
-    const prefix = text.slice(0, start);
+/** The position word standing right before a figure, in text no earlier figure's unit word took. */
+function readPositionBefore(text: string, from: number, start: number): QuantityUnit | null {
+    const prefix = text.slice(from, start);
     return POSITIONS_BEFORE_FIGURE.find(([, pattern]) => pattern.test(prefix))?.[0] ?? null;
 }
 
@@ -53,30 +61,53 @@ function readFigureValue(raw: string): number | null {
     return parsePromptNumberValue(raw.endsWith('%') ? raw.slice(0, -1) : raw);
 }
 
-function readFigureUnit(text: string, number: PromptNumber): QuantityUnit {
+/**
+ * The figure's quantity and where the text it read ends. A position word before the figure wins over a unit
+ * after it ("bar 3 beat 2" is a bar and a beat position), unless that word is an earlier figure's unit
+ * ("2 bars 4 beats" is two counts).
+ */
+function readFigureQuantity(
+    text: string,
+    number: PromptNumber,
+    from: number
+): { quantity: StatedQuantity; end: number } {
+    const value = readFigureValue(number.raw);
     if (number.raw.endsWith('%')) {
-        return 'percent';
+        return { quantity: { value, unit: 'percent', start: number.index }, end: number.end };
     }
-    return readUnitAfter(text, number.end) ?? readPositionBefore(text, number.index) ?? 'none';
+    const position = readPositionBefore(text, from, number.index);
+    if (position !== null) {
+        return { quantity: { value, unit: position, start: number.index }, end: number.end };
+    }
+    const after = readUnitAfter(text, number.end);
+    return {
+        quantity: { value, unit: after?.unit ?? 'none', start: number.index },
+        end: after?.end ?? number.end,
+    };
 }
 
-function readFigureQuantity(text: string, number: PromptNumber): StatedQuantity {
-    return { value: readFigureValue(number.raw), unit: readFigureUnit(text, number), start: number.index };
+function readFigureQuantities(text: string): StatedQuantity[] {
+    const quantities: StatedQuantity[] = [];
+    let readUpTo = 0;
+    for (const number of findPromptNumbers(text).filter((candidate) => !isInsideWord(text, candidate))) {
+        const read = readFigureQuantity(text, number, readUpTo);
+        quantities.push(read.quantity);
+        readUpTo = read.end;
+    }
+    return quantities;
 }
 
 function readSpelledQuantity(text: string, match: RegExpExecArray): StatedQuantity | null {
-    const unit = readUnitAfter(text, match.index + match[0].length);
-    if (unit === null) {
+    const after = readUnitAfter(text, match.index + match[0].length);
+    if (after === null) {
         return null;
     }
-    return { value: null, unit, start: match.index };
+    return { value: null, unit: after.unit, start: match.index };
 }
 
 /** Every quantity one clause states, in the order it states them, each with the unit it is stated in. */
 export function readStatedQuantities(text: string): StatedQuantity[] {
-    const figures = findPromptNumbers(text)
-        .filter((number) => !isInsideWord(text, number))
-        .map((number) => readFigureQuantity(text, number));
+    const figures = readFigureQuantities(text);
     const spelled = [...text.matchAll(SPELLED_COUNT)].flatMap((match) => readSpelledQuantity(text, match) ?? []);
     return [...figures, ...spelled].sort((left, right) => left.start - right.start);
 }

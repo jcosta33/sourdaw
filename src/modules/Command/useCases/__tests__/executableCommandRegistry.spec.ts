@@ -2110,6 +2110,7 @@ const EXPECTED_GROUNDING = [
             { argument: 'sourceClipId', capability: 'clip', allowBatchLocal: false },
             { argument: 'targetTrackId', capability: 'track', allowBatchLocal: false },
         ],
+        timeQualifiers: ['beat-position'],
         valueRules: [
             {
                 argument: 'startBeat',
@@ -2124,12 +2125,14 @@ const EXPECTED_GROUNDING = [
         actionType: 'detachPatternInstance',
         intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
+        timeQualifiers: [],
         valueRules: [],
     },
     {
         actionType: 'reverseClip',
         intentPhrases: ['reverse clip', 'reverse the clip', 'reverse'],
         targetRules: [{ argument: 'clipId', capability: 'editable-audio-clip' }],
+        timeQualifiers: [],
         valueRules: [],
     },
     {
@@ -2539,12 +2542,14 @@ const EXPECTED_GROUNDING = [
         actionType: 'clearChordTrack',
         intentPhrases: ['clear chord track', 'clear the chord track', 'remove all chords', 'delete all chords'],
         targetRules: [],
+        timeQualifiers: [],
         valueRules: [],
     },
     {
         actionType: 'toggleChordTrack',
         intentPhrases: ['enable chord track', 'disable chord track', 'turn on chord track', 'turn off chord track'],
         targetRules: [],
+        timeQualifiers: [],
         valueRules: [
             {
                 argument: 'enabled',
@@ -3315,30 +3320,35 @@ const EXPECTED_GROUNDING = [
         actionType: 'setYeastArpPattern',
         intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
         targetRules: [],
+        timeQualifiers: [],
         valueRules: [],
     },
     {
         actionType: 'setYeastProcessorBypass',
         intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
         targetRules: [],
+        timeQualifiers: [],
         valueRules: [],
     },
     {
         actionType: 'addYeastProcessor',
         intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
         targetRules: [],
+        timeQualifiers: [],
         valueRules: [],
     },
     {
         actionType: 'removeYeastProcessor',
         intentPhrases: ['remove yeast processor', 'delete midi effect'],
         targetRules: [],
+        timeQualifiers: [],
         valueRules: [],
     },
     {
         actionType: 'reorderYeastProcessor',
         intentPhrases: ['reorder yeast processor', 'move midi effect'],
         targetRules: [],
+        timeQualifiers: [],
         valueRules: [],
     },
     {
@@ -3422,12 +3432,14 @@ const EXPECTED_GROUNDING = [
             'ripple delete',
         ],
         targetRules: [],
+        timeQualifiers: ['bar-position', 'bar-range', 'beat-range', 'bar-count', 'section'],
         valueRules: [],
     },
     {
         actionType: 'insertTime',
         intentPhrases: ['insert time', 'insert bars', 'insert empty bars', 'insert space', 'insert silence'],
         targetRules: [],
+        timeQualifiers: ['bar-position', 'section', 'bar-count'],
         valueRules: [
             { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
         ],
@@ -3442,6 +3454,7 @@ const EXPECTED_GROUNDING = [
             'repeat the bars',
         ],
         targetRules: [],
+        timeQualifiers: ['bar-position', 'bar-range', 'beat-range', 'bar-count', 'section'],
         valueRules: [],
     },
     {
@@ -3456,6 +3469,7 @@ const EXPECTED_GROUNDING = [
             'meter change at',
         ],
         targetRules: [],
+        timeQualifiers: ['bar-position', 'section'],
         valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
     },
     {
@@ -3470,12 +3484,14 @@ const EXPECTED_GROUNDING = [
             'delete the meter change',
         ],
         targetRules: [],
+        timeQualifiers: ['bar-position', 'section'],
         valueRules: [],
     },
     {
         actionType: 'unfreezeTrack',
         intentPhrases: ['unfreeze track', 'unfreeze the track', 'unfreeze'],
         targetRules: [{ argument: 'trackId', capability: 'frozen-track', allowBatchLocal: false }],
+        timeQualifiers: [],
         valueRules: [],
     },
 ] as const;

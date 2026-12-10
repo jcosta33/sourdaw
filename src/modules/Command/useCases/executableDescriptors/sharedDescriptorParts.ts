@@ -131,6 +131,13 @@ export type ExecutableAppActionValueRule =
       }
     | { argument: string; denominatorArgument: string; kind: 'time-signature' };
 
+/**
+ * A kind of time phrase a request may state in an action's clause: a beat or a bar it lands at, a range of
+ * beats or bars it covers, a count of beats or bars, or a section or marker it names.
+ */
+export type ExecutableAppActionTimeQualifier =
+    'beat-position' | 'bar-position' | 'beat-range' | 'bar-range' | 'beat-count' | 'bar-count' | 'section';
+
 export type ExecutableAppActionDirectionalIntent = {
     carrierPhrases: readonly string[];
     truePhrases: readonly string[];
@@ -165,6 +172,12 @@ export type ExecutableAppActionDescriptor = {
     directionalIntent?: ExecutableAppActionDirectionalIntent;
     targetRules: readonly ExecutableAppActionTargetRule[];
     valueRules?: readonly ExecutableAppActionValueRule[];
+    /**
+     * The time phrases this action's arguments can honour. Declaring the list opts the action into grounding's
+     * time guard, which refuses a call whose clause states any other kind of time phrase rather than letting
+     * the action ignore it; an empty list refuses every one. An action declaring nothing is not guarded.
+     */
+    timeQualifiers?: readonly ExecutableAppActionTimeQualifier[];
     materializedArgumentsValidation?: 'owner-required';
     parameters: {
         properties: Record<string, unknown>;

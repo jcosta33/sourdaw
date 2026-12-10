@@ -12,6 +12,7 @@ export const yeastProcessorDescriptors = [
         risk: 'bounded-reversible',
         description: 'Set one parameter of one Yeast MIDI effect processor.',
         intentPhrases: ['set yeast parameter', 'turn yeast knob', 'set midi effect parameter'],
+        // No time guard: a parameter's value may itself be a length in beats or bars.
         targetRules: [],
         parameters: {
             properties: {
@@ -28,6 +29,7 @@ export const yeastProcessorDescriptors = [
         description: "Replace one Yeast arpeggiator's custom step pattern.",
         intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
         targetRules: [],
+        timeQualifiers: [],
         parameters: {
             properties: {
                 processorId: { type: 'string', description: 'Existing Yeast arpeggiator processor ID' },
@@ -83,6 +85,7 @@ export const yeastProcessorDescriptors = [
         description: 'Bypass or re-enable one Yeast MIDI effect processor.',
         intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
         targetRules: [],
+        timeQualifiers: [],
         parameters: {
             properties: {
                 processorId: { type: 'string', description: 'Existing Yeast processor ID' },
@@ -97,6 +100,7 @@ export const yeastProcessorDescriptors = [
         description: 'Add one Yeast MIDI effect processor to the rack.',
         intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
         targetRules: [],
+        timeQualifiers: [],
         parameters: {
             properties: {
                 processorId: { type: 'string', description: 'New processor ID' },
@@ -132,6 +136,7 @@ export const yeastProcessorDescriptors = [
         description: 'Remove one Yeast MIDI effect processor from the rack.',
         intentPhrases: ['remove yeast processor', 'delete midi effect'],
         targetRules: [],
+        timeQualifiers: [],
         parameters: {
             properties: {
                 processorId: { type: 'string', description: 'Existing Yeast processor ID' },
@@ -145,6 +150,7 @@ export const yeastProcessorDescriptors = [
         description: 'Move one Yeast MIDI effect processor to a new chain position.',
         intentPhrases: ['reorder yeast processor', 'move midi effect'],
         targetRules: [],
+        timeQualifiers: [],
         parameters: {
             properties: {
                 processorId: { type: 'string', description: 'Existing Yeast processor ID' },

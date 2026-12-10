@@ -25,6 +25,15 @@ const RANGE_PARAMETER = {
 } as const;
 
 /**
+ * The time phrases a range form names: a single bar, a run of bars or beats, a section, and the count in
+ * "the last N bars before" one.
+ */
+const RANGE_TIME_QUALIFIERS = ['bar-position', 'bar-range', 'beat-range', 'bar-count', 'section'] as const;
+
+/** A single-point edit lands at one bar or at a section's start. */
+const SINGLE_POINT_TIME_QUALIFIERS = ['bar-position', 'section'] as const;
+
+/**
  * Global timeline edits move or rewrite content on every track, the tempo and meter maps, markers and
  * automation together. Each runs alone in its batch, because the exact restore it records is captured
  * from the state it actually moved.
@@ -45,6 +54,7 @@ export const timelineEditDescriptors = [
             'ripple delete',
         ],
         targetRules: [],
+        timeQualifiers: RANGE_TIME_QUALIFIERS,
         parameters: { properties: { range: RANGE_PARAMETER }, required: ['range'] },
     },
     {
@@ -57,6 +67,7 @@ export const timelineEditDescriptors = [
         valueRules: [
             { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
         ],
+        timeQualifiers: [...SINGLE_POINT_TIME_QUALIFIERS, 'bar-count'],
         parameters: {
             properties: {
                 range: {
@@ -87,6 +98,7 @@ export const timelineEditDescriptors = [
             'repeat the bars',
         ],
         targetRules: [],
+        timeQualifiers: RANGE_TIME_QUALIFIERS,
         parameters: { properties: { range: RANGE_PARAMETER }, required: ['range'] },
     },
     {
@@ -105,6 +117,7 @@ export const timelineEditDescriptors = [
         ],
         targetRules: [],
         valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
+        timeQualifiers: SINGLE_POINT_TIME_QUALIFIERS,
         parameters: {
             properties: {
                 range: {
@@ -133,6 +146,7 @@ export const timelineEditDescriptors = [
             'delete the meter change',
         ],
         targetRules: [],
+        timeQualifiers: SINGLE_POINT_TIME_QUALIFIERS,
         parameters: {
             properties: {
                 range: {

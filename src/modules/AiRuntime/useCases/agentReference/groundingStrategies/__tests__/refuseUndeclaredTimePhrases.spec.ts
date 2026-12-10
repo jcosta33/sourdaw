@@ -8,6 +8,7 @@ type Declared = Parameters<typeof refuseUndeclaredTimePhrases>[0];
 const BEAT_POSITION: Declared = ['beat-position'];
 const NOTHING: Declared = [];
 const SINGLE_BAR_EDIT: Declared = ['bar-position', 'bar-count', 'section'];
+const COUNTS: Declared = ['bar-count', 'beat-count'];
 const RANGE_EDIT: Declared = ['bar-position', 'bar-range', 'beat-range', 'bar-count', 'section'];
 
 function refuse(declared: Declared, text: string, placeNames: readonly string[] = []): string | null {
@@ -24,6 +25,7 @@ describe('refuseUndeclaredTimePhrases', () => {
         ['a declared range of bars', RANGE_EDIT, 'delete bars 5 to 8'],
         ['a declared range of beats', RANGE_EDIT, 'delete beats 16 to 32'],
         ['a declared section', RANGE_EDIT, 'delete the last 4 bars before the chorus'],
+        ["a count after an earlier count's unit word, which opens no position", COUNTS, 'insert 2 bars 4 beats'],
     ])('admits %s', (_name, declared, text) => {
         expect(refuse(declared, text)).toBeNull();
     });

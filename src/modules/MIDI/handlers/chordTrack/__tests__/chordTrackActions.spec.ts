@@ -63,7 +63,7 @@ describe('chord-track action authority', () => {
         expect(chordTrackStore.value).toEqual(expected);
     });
 
-    it.each([{ type: 'toggleChordTrack' }, { type: 'toggleChordTrack', payload: {} }] satisfies AppAction[])(
+    it.each([{ type: 'toggleChordTrack' }] satisfies AppAction[])(
         'replays a saved toggle that states no wanted value as a flip with an exact undo and redo',
         async (saved) => {
             await executeAppAction(structuredClone(saved));
