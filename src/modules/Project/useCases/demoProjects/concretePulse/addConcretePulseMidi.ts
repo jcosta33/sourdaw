@@ -3,7 +3,7 @@ import { setMidiStoreState } from '#/modules/MIDI/useCases';
 import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 
-import { BEATS_PER_BAR, DRUM, PITCH, TOTAL_BEATS } from './concretePulseConstants';
+import { BEATS_PER_BAR, DRUM, PITCH, SECTION, TOTAL_BEATS } from './concretePulseConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { MidiNote } from '../../../models/DemoProjectTypes';
@@ -49,7 +49,7 @@ type DrumMidiInput = {
     notesByClipId: NotesByClipId;
 };
 
-function checkedIndex<T>(values: readonly T[], index: number): T {
+function checkedIndex<TValue>(values: readonly TValue[], index: number): TValue {
     const value = values[index];
     if (value === undefined) {
         throw new Error(`Missing Concrete Pulse entry at index ${index}`);
@@ -93,11 +93,13 @@ function addKickMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Four on the Floor',
         ranges: [
-            [0, 128],
-            [160, 312],
+            [SECTION.intro, SECTION.breakdown],
+            [SECTION.ignition, 312],
         ],
         writeBar: ({ relativeStart }) =>
-            Array.from({ length: 4 }, (_, beat) => note(DRUM.kick, relativeStart + beat, 0.22, beat === 0 ? 124 : 116)),
+            Array.from({ length: BEATS_PER_BAR }, (_, beat) =>
+                note(DRUM.kick, relativeStart + beat, 0.22, beat === 0 ? 124 : 116)
+            ),
     });
 }
 
@@ -106,8 +108,8 @@ function addClapMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Backbeat',
         ranges: [
-            [32, 128],
-            [176, 312],
+            [SECTION.groove, SECTION.breakdown],
+            [SECTION.final, 312],
         ],
         writeBar: ({ relativeStart }) => [
             note(DRUM.clap, relativeStart + 1, 0.18, 102),
@@ -121,8 +123,8 @@ function addClosedHatMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Closed Motion',
         ranges: [
-            [0, 128],
-            [160, 320],
+            [SECTION.intro, SECTION.breakdown],
+            [SECTION.ignition, SECTION.end],
         ],
         writeBar: ({ relativeStart, barIndex }) => {
             const notes: MidiNote[] = [];
@@ -140,8 +142,8 @@ function addOpenHatMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Offbeat Air',
         ranges: [
-            [32, 128],
-            [176, 312],
+            [SECTION.groove, SECTION.breakdown],
+            [SECTION.final, 312],
         ],
         writeBar: ({ relativeStart }) => [
             note(DRUM.openHat, relativeStart + 0.5, 0.24, 82),
@@ -157,8 +159,8 @@ function addRideMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Ride Lift',
         ranges: [
-            [96, 128],
-            [176, 272],
+            [SECTION.lift, SECTION.breakdown],
+            [SECTION.final, SECTION.outro],
         ],
         writeBar: ({ relativeStart, barIndex }) => {
             const notes: MidiNote[] = [];
@@ -175,8 +177,8 @@ function addPercussionMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Syncopated Machinery',
         ranges: [
-            [64, 128],
-            [176, 312],
+            [64, SECTION.breakdown],
+            [SECTION.final, 312],
         ],
         writeBar: ({ relativeStart, barIndex }) => {
             const notes = [
@@ -208,8 +210,8 @@ function addBassMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Rolling Offbeats',
         ranges: [
-            [32, 128],
-            [176, 312],
+            [SECTION.groove, SECTION.breakdown],
+            [SECTION.final, 312],
         ],
         writeBar: ({ relativeStart, barIndex }) => {
             const turnaround = barIndex % 4 === 3;
@@ -250,8 +252,8 @@ function addSequenceMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Hypnotic Cells',
         ranges: [
-            [0, 128],
-            [176, 320],
+            [SECTION.intro, SECTION.breakdown],
+            [SECTION.final, SECTION.end],
         ],
         writeBar: ({ relativeStart, barIndex }) => {
             const notes: MidiNote[] = [];
@@ -275,8 +277,8 @@ function addSequenceMidi(input: TrackMidiInput): void {
     addBarClip({
         ...input,
         name: 'Weightless Sequence',
-        startBeat: 128,
-        endBeat: 176,
+        startBeat: SECTION.breakdown,
+        endBeat: SECTION.final,
         writeBar: ({ relativeStart, barIndex }) => [
             note(checkedIndex(sequencePattern, (barIndex * 3) % sequencePattern.length), relativeStart + 0.5, 0.6, 56),
             note(
@@ -300,8 +302,8 @@ function addChordMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Dub Stabs',
         ranges: [
-            [32, 128],
-            [176, 320],
+            [SECTION.groove, SECTION.breakdown],
+            [SECTION.final, SECTION.end],
         ],
         writeBar: ({ relativeStart, absoluteStart }) => {
             const chord = checkedIndex(chordVoicings, Math.floor(absoluteStart / 16) % chordVoicings.length);
@@ -315,8 +317,8 @@ function addChordMidi(input: TrackMidiInput): void {
     addBarClip({
         ...input,
         name: 'Breakdown Chords',
-        startBeat: 128,
-        endBeat: 176,
+        startBeat: SECTION.breakdown,
+        endBeat: SECTION.final,
         writeBar: ({ relativeStart, absoluteStart, barIndex }) => {
             if (barIndex % 2 !== 0) {
                 return [];
@@ -332,7 +334,7 @@ function addAtmosphereMidi(input: TrackMidiInput): void {
     addSustainedClip({
         ...input,
         name: 'Warehouse Tone',
-        startBeat: 0,
+        startBeat: SECTION.intro,
         endBeat: TOTAL_BEATS,
         writeNotes: () => {
             const roots = [PITCH.F2, PITCH.Db2, PITCH.F1, PITCH.F2] as const;
@@ -352,8 +354,8 @@ function addMetalMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Metal Answers',
         ranges: [
-            [64, 128],
-            [176, 320],
+            [64, SECTION.breakdown],
+            [SECTION.final, SECTION.end],
         ],
         writeBar: ({ relativeStart, barIndex }) => {
             const pitches = [PITCH.F5, PITCH.Eb5, PITCH.C5, PITCH.Db5] as const;
@@ -367,8 +369,8 @@ function addMetalMidi(input: TrackMidiInput): void {
     addBarClip({
         ...input,
         name: 'Breakdown Signals',
-        startBeat: 128,
-        endBeat: 176,
+        startBeat: SECTION.breakdown,
+        endBeat: SECTION.final,
         writeBar: ({ relativeStart, barIndex }) =>
             barIndex % 2 === 0 ? [note(barIndex % 4 === 0 ? PITCH.F5 : PITCH.Eb5, relativeStart + 2.5, 1.2, 48)] : [],
     });

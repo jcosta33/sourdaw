@@ -1,3 +1,5 @@
+import { BPM, DRUM, PITCH } from '../../demoProjects/concretePulse/concretePulseConstants';
+
 export type PreviewVoice = 'kick' | 'snare' | 'hat' | 'bass' | 'lead' | 'pad' | 'chord' | 'pluck';
 
 export type PreviewEvent = {
@@ -284,41 +286,58 @@ const nebulaDrift: TemplatePreview = {
 
 const concretePulse: TemplatePreview = {
     templateId: 'demo-concrete-pulse',
-    bpm: 132,
+    bpm: BPM,
     bars: 2,
     events: [
         ...Array.from({ length: 8 }, (_, beat) => ({
             beat,
             duration: 0.22,
-            pitch: 36,
+            pitch: DRUM.kick,
             velocity: 118,
             voice: 'kick' as const,
         })),
         ...Array.from({ length: 8 }, (_, index) => ({
             beat: index + 0.5,
             duration: 0.16,
-            pitch: 41,
+            pitch: PITCH.F2,
             velocity: 96,
             voice: 'bass' as const,
         })),
         ...Array.from({ length: 16 }, (_, index) => ({
             beat: index * 0.5,
             duration: 0.08,
-            pitch: 42,
+            pitch: DRUM.closedHat,
             velocity: index % 2 === 0 ? 52 : 76,
             voice: 'hat' as const,
         })),
-        ...[65, 60, 63, 65, 68, 72, 65, 63, 60, 68, 65, 61, 63, 60, 63, 68].map((pitch, index) => ({
+        ...[
+            PITCH.F4,
+            PITCH.C4,
+            PITCH.Eb4,
+            PITCH.F4,
+            PITCH.Ab4,
+            PITCH.C5,
+            PITCH.F4,
+            PITCH.Eb4,
+            PITCH.C4,
+            PITCH.Ab4,
+            PITCH.F4,
+            PITCH.Db4,
+            PITCH.Eb4,
+            PITCH.C4,
+            PITCH.Eb4,
+            PITCH.Ab4,
+        ].map((pitch, index) => ({
             beat: index * 0.5,
             duration: 0.2,
             pitch,
             velocity: index % 4 === 0 ? 96 : 74,
             voice: 'lead' as const,
         })),
-        { beat: 1.5, duration: 0.35, pitch: 53, velocity: 72, voice: 'chord' },
-        { beat: 1.5, duration: 0.35, pitch: 60, velocity: 66, voice: 'chord' },
-        { beat: 5.5, duration: 0.35, pitch: 56, velocity: 72, voice: 'chord' },
-        { beat: 5.5, duration: 0.35, pitch: 63, velocity: 66, voice: 'chord' },
+        { beat: 1.5, duration: 0.35, pitch: PITCH.F3, velocity: 72, voice: 'chord' },
+        { beat: 1.5, duration: 0.35, pitch: PITCH.C4, velocity: 66, voice: 'chord' },
+        { beat: 5.5, duration: 0.35, pitch: PITCH.Ab3, velocity: 72, voice: 'chord' },
+        { beat: 5.5, duration: 0.35, pitch: PITCH.Eb4, velocity: 66, voice: 'chord' },
     ],
 };
 

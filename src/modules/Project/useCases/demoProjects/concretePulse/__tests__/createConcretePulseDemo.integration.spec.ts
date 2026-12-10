@@ -58,6 +58,27 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Metal Dialogue',
     ]);
 
+    const trackNameById = new Map(tracks.map((track) => [track.id, track.name]));
+    expect(
+        tracks.flatMap((track) => track.sends.map((send) => [track.name, trackNameById.get(send.busId), send.level]))
+    ).toEqual([
+        ['Kick', 'Drum Pressure', 0.2],
+        ['Clap', 'Drum Pressure', 0.2],
+        ['Clap', 'Concrete Hall', 0.22],
+        ['Closed Hat', 'Drum Pressure', 0.2],
+        ['Open Hat', 'Drum Pressure', 0.2],
+        ['Open Hat', 'Concrete Hall', 0.12],
+        ['Ride', 'Drum Pressure', 0.2],
+        ['Rim & Shaker', 'Drum Pressure', 0.2],
+        ['Hypnotic Sequence', 'Dotted Delay', 0.34],
+        ['Hypnotic Sequence', 'Concrete Hall', 0.14],
+        ['Dub Chords', 'Dotted Delay', 0.28],
+        ['Dub Chords', 'Concrete Hall', 0.38],
+        ['Warehouse Atmosphere', 'Concrete Hall', 0.45],
+        ['Metal Dialogue', 'Dotted Delay', 0.3],
+        ['Metal Dialogue', 'Concrete Hall', 0.24],
+    ]);
+
     const kick = tracks.find((track) => track.name === 'Kick');
     const bass = tracks.find((track) => track.name === 'Rolling Bass');
     const sequence = tracks.find((track) => track.name === 'Hypnotic Sequence');
