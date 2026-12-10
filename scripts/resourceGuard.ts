@@ -2143,24 +2143,10 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         const evidence = storage.evidence();
         const owner = evidence.owner;
         return {
-            phase: owner?.phase ?? 'unavailable',
-            run:
-                owner === undefined
-                    ? null
-                    : {
-                          token: owner.token,
-                          supervisor: owner.owner,
-                          directoryIdentity: owner.directoryIdentity,
-                      },
+            phase: owner.phase,
+            run: { token: owner.token, supervisor: owner.owner, directoryIdentity: owner.directoryIdentity },
             process: processState,
-            storage:
-                owner === undefined
-                    ? 'unavailable'
-                    : evidence.removed
-                      ? 'removed'
-                      : evidenceVerdict === 'alive'
-                        ? 'held'
-                        : 'unknown',
+            storage: evidence.removed ? 'removed' : evidenceVerdict === 'alive' ? 'held' : 'unknown',
         };
     };
     const releaseBeforeSpawn = async (): Promise<boolean> => {
