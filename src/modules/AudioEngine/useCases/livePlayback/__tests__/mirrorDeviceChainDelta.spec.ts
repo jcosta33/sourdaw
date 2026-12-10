@@ -104,6 +104,32 @@ function passWritesParameterOf(deviceId: string): void {
     } as unknown as LiveAutomationWriterPass;
 }
 
+/** A note pass in flight whose one target is the hosted sink `deviceId` on the mirrored track. */
+function midiPassTargeting(deviceId: string): LiveMidiWriterPass {
+    return {
+        stripTracks: [],
+        carriedStripIds: new Set(['audio-1']),
+        sampleRate: 48_000,
+        probabilitySeed: 0,
+        entrySeconds: 0,
+        looping: false,
+        loopRegion: null,
+        lastClearedBeforeSeconds: 0,
+        refusalReported: false,
+        targets: [
+            {
+                target: { trackId: 'audio-1', deviceId },
+                deviceName: deviceId,
+                trackName: 'Lead',
+                events: [],
+                cursor: 0,
+                held: 0,
+                saturationReported: false,
+            },
+        ],
+    };
+}
+
 const CC_SUSTAIN_PEDAL = 64;
 const CC_RESET_ALL_CONTROLLERS = 121;
 
@@ -710,9 +736,7 @@ describe('mirrorDeviceChainDelta', () => {
     // and the next locate's chase, naming a device the graph refuses whole.
     it('re-reads the MIDI pass when the chain loses a device only that pass targets', async () => {
         nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['eq', 'plug']]]);
-        nativeLiveMidiWriter.pass = {
-            targets: [{ target: { trackId: 'audio-1', deviceId: 'plug' } }],
-        } as unknown as LiveMidiWriterPass;
+        nativeLiveMidiWriter.pass = midiPassTargeting('plug');
         nativeEnginePlayheadFeed.reading = {
             ...stoppedEngineTransportPosition,
             running: true,
