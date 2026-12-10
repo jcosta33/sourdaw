@@ -178,8 +178,9 @@ type ActionHandlerCommon<Action extends AppAction> = {
     describe: (action: Action, context?: HandlerValidationContext) => HandlerDescribeResult;
     /**
      * Side-effect-free authoritative domain validation run for the whole batch before its first effect, and by
-     * `executeAppAction` for a new request before it is described or written. Undo, redo, revert and macro
-     * replay re-run recorded actions and skip it.
+     * `executeAppAction` for a new request before it is described or written. Single-action undo, single redo,
+     * revert and macro playback re-run recorded actions through `executeAppAction` and skip it. Grouped undo and
+     * grouped redo run through the batch route, which still validates.
      */
     validate?: (action: Action, context: HandlerValidationContext) => boolean;
     /** Why `validate` refused, read only after it has, so the conflict names the owner's reason rather than the bare operation. */
