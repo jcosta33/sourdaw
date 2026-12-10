@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
-import { createEventBus } from '#/infra/events/createEventBus';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -34,7 +34,6 @@ import {
     type PromptPayload,
 } from '#/utils/Notification/notificationEventBus';
 
-import type { AudioGraphApplyResult, AudioGraphBackend, AudioGraphCommand } from '../../../models/AudioGraphBackend';
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { configureRuntimeGraphProjectRevisionValidator } from '../../configureRuntimeGraphProjectRevisionValidator';
@@ -42,6 +41,8 @@ import { configureRuntimeGraphTopologyValidator } from '../../configureRuntimeGr
 import { initEngineDeviceCollaborators } from '../../initEngineDeviceCollaborators';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { recordNativeChains } from '../recordNativeChains';
+
+import type { AudioGraphApplyResult, AudioGraphBackend, AudioGraphCommand } from '../../../models/AudioGraphBackend';
 
 const audio = await vi.hoisted(async () => {
     const { createMockAudioContext } = await import('#/helpers/__tests__/audioContext.mock');
@@ -212,28 +213,28 @@ function startNativeGain(restore: RestoreResult) {
     }
 
     async function applyCommand(command: AudioGraphCommand): Promise<AudioGraphApplyResult> {
-        switch (command.kind) {
-            case 'remove-device':
-                nativeGain = null;
-                await removeReply.promise;
-                return applied();
-            case 'insert-device':
-                if (restore === 'refused') {
-                    return rejected(restoreRefusal);
-                }
-                nativeGain = command.device.parameterValues.gain_db ?? null;
-                return applied();
-            case 'set-device-parameters':
-                if (nativeGain === null) {
-                    return rejected(unknownDevice);
-                }
-                nativeGain = command.values.gain_db ?? nativeGain;
-                return applied();
-            case 'set-device-bypass':
-                return nativeGain === null ? rejected(unknownDevice) : applied();
-            default:
-                throw new Error(`Unexpected native graph command ${command.kind}`);
+        if (command.kind === 'remove-device') {
+            nativeGain = null;
+            await removeReply.promise;
+            return applied();
         }
+        if (command.kind === 'insert-device') {
+            if (restore === 'refused') {
+                return rejected(restoreRefusal);
+            }
+            nativeGain = command.device.parameterValues.gain_db ?? null;
+            return applied();
+        }
+        if (command.kind !== 'set-device-parameters' && command.kind !== 'set-device-bypass') {
+            throw new Error(`Unexpected native graph command ${command.kind}`);
+        }
+        if (nativeGain === null) {
+            return rejected(unknownDevice);
+        }
+        if (command.kind === 'set-device-parameters') {
+            nativeGain = command.values.gain_db ?? nativeGain;
+        }
+        return applied();
     }
 
     const backend: AudioGraphBackend = {
@@ -269,14 +270,13 @@ function expectNativeTopology(requests: readonly NativeRequest[], restore: Resto
         bodyBefore: initialGain,
         reply: { application: 'applied', reports: [stripReport([])] },
     });
+    const accepted = { application: 'applied', reports: [stripReport([gainId])] };
+    const refused = rejected(restoreRefusal);
     expect(insert).toMatchObject({
         command: insertCommand(),
         reportedBefore: [],
         bodyBefore: null,
-        reply:
-            restore === 'accepted'
-                ? { application: 'applied', reports: [stripReport([gainId])] }
-                : rejected(restoreRefusal),
+        reply: restore === 'accepted' ? accepted : refused,
     });
 }
 
@@ -291,18 +291,15 @@ function expectNativeWrites(requests: readonly NativeRequest[], restore: Restore
         },
         scalarCommand(editedGain),
     ];
-    const expected =
-        restore === 'accepted'
-            ? writes.map((command) =>
-                  expect.objectContaining({
-                      command,
-                      reportedBefore: [gainId],
-                      bodyBefore: initialGain,
-                      reply: expect.objectContaining({ application: 'applied' }),
-                  })
-              )
-            : [];
-    expect(requests.slice(2)).toEqual(expected);
+    const accepted = writes.map((command) =>
+        expect.objectContaining({
+            command,
+            reportedBefore: [gainId],
+            bodyBefore: initialGain,
+            reply: expect.objectContaining({ application: 'applied' }),
+        })
+    );
+    expect(requests.slice(2)).toEqual(restore === 'accepted' ? accepted : []);
 }
 
 async function editGainAfterUndo(original: GainNode) {
