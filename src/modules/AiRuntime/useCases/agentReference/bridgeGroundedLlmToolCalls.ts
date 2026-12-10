@@ -3986,7 +3986,7 @@ function validateGroundedValue(
             return assertedValue === expectedBeat ? null : getValueMismatchReason(valueRule.argument);
         }
         case 'time-signature':
-            return validateTimeSignatureValue(valueRule, assertedValue, actionScope, groundedArguments, context);
+            return validateTimeSignatureValue({ valueRule, assertedValue, actionScope, groundedArguments, context });
         case 'string-literal':
             return validateStringLiteralValue(valueRule, assertedValue, actionScope, groundedArguments, context);
         case 'enum-if-present':

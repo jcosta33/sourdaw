@@ -3361,7 +3361,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
         "eslint/complexity": {
-            "count": 34
+            "count": 33
         },
         "eslint/max-depth": {
             "count": 9
@@ -3370,7 +3370,7 @@
             "count": 13
         },
         "eslint/max-params": {
-            "count": 15
+            "count": 14
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 29

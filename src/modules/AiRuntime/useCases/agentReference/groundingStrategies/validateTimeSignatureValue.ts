@@ -90,13 +90,21 @@ function findStatedTimeSignature(actionScope: ActionPromptScope, context: Projec
     return onlyMatch;
 }
 
-export function validateTimeSignatureValue(
-    valueRule: TimeSignatureValueRule,
-    assertedValue: unknown,
-    actionScope: ActionPromptScope,
-    groundedArguments: Record<string, unknown>,
-    context: ProjectContext
-): string | null {
+type TimeSignatureValueInput = {
+    valueRule: TimeSignatureValueRule;
+    assertedValue: unknown;
+    actionScope: ActionPromptScope;
+    groundedArguments: Record<string, unknown>;
+    context: ProjectContext;
+};
+
+export function validateTimeSignatureValue({
+    valueRule,
+    assertedValue,
+    actionScope,
+    groundedArguments,
+    context,
+}: TimeSignatureValueInput): string | null {
     if (/\b(?:either|or)\b/iu.test(actionScope.masked)) {
         return `Provider value ${valueRule.argument} is not grounded in the user request`;
     }
