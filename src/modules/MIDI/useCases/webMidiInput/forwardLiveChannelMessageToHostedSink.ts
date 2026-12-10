@@ -1,5 +1,8 @@
+import { logger } from '#/infra/logger/appLogger';
 import { type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
+import { forwardedLiveHoldKey } from '../../repositories/webMidi/forwardedLiveHoldKey';
+import { forwardedLiveHoldState, type ForwardedLiveHold } from '../../repositories/webMidi/forwardedLiveHoldState';
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 
 import { recordForwardedLiveMessage } from './recordForwardedLiveMessage';
@@ -19,6 +22,22 @@ export type LiveChannelForwardDependencies = NativeNoteSinkDependencies &
     }>;
 
 /**
+ * Take back the hold a forward recorded when the engine did not accept it: the
+ * instrument never received the press or the bend, so there is nothing to
+ * release. A later message on the same pedal or wheel that has recorded its own
+ * entry since is left alone; its own answer settles it.
+ */
+function withdrawUnacceptedHold(hold: ForwardedLiveHold | null): void {
+    if (!hold) {
+        return;
+    }
+    const key = forwardedLiveHoldKey(hold);
+    if (forwardedLiveHoldState.get(key) === hold) {
+        forwardedLiveHoldState.delete(key);
+    }
+}
+
+/**
  * Pass a channel voice message the keyboard sent through to the hosted
  * instrument its live notes go to (#7685): MIDI thru, so a controller, a bend
  * or channel pressure played live reaches a CLAP or VST3 instrument as the raw
@@ -29,6 +48,11 @@ export type LiveChannelForwardDependencies = NativeNoteSinkDependencies &
  * routes for the pedals and controllers it reads. A track holding a MIDI
  * transform device sends its notes through that device and never to the sink,
  * so a message the notes do not accompany is not sent there either.
+ *
+ * A press or an off-centre bend is recorded as held when it is sent, in input
+ * order, so a release that runs before the engine answers (a target switch, an
+ * input reset) already sees it, and is withdrawn if the engine does not accept
+ * it.
  */
 export function forwardLiveChannelMessageToHostedSink(
     deps: LiveChannelForwardDependencies,
@@ -51,16 +75,22 @@ export function forwardLiveChannelMessageToHostedSink(
     if (!instrumentTrack || !hostedSink) {
         return;
     }
-    recordForwardedLiveMessage({
+    const forwarded = {
         trackId: instrumentTrack.id,
         deviceId: hostedSink.id,
         channel: input.channel,
         message: input.message,
-    });
-    void deps.sendNativeLiveMidiChannel({
-        trackId: instrumentTrack.id,
-        deviceId: hostedSink.id,
-        channel: input.channel,
-        message: input.message,
-    });
+    };
+    const held = recordForwardedLiveMessage(forwarded);
+    void deps.sendNativeLiveMidiChannel(forwarded).then(
+        (accepted) => {
+            if (!accepted) {
+                withdrawUnacceptedHold(held);
+            }
+        },
+        (error: unknown) => {
+            withdrawUnacceptedHold(held);
+            logger.warn('[MIDI] Forwarding a live channel message to a hosted instrument failed:', error);
+        }
+    );
 }

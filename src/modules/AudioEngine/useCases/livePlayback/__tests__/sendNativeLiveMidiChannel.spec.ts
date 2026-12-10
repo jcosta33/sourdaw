@@ -79,6 +79,26 @@ describe('sendNativeLiveMidiChannel', () => {
         expect(apply).not.toHaveBeenCalled();
     });
 
+    it('answers false when the engine refuses the batch', async () => {
+        const apply = armedSession();
+        apply.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'send-midi-channel names no hosted device',
+        });
+
+        await expect(
+            sendNativeLiveMidiChannel({
+                trackId: 'track-1',
+                deviceId: 'device-gone',
+                channel: 0,
+                message: { kind: 'control-change', controller: 64, value: 127 },
+            })
+        ).resolves.toBe(false);
+
+        expect(apply).toHaveBeenCalledTimes(1);
+    });
+
     it('waits behind what the session already has queued', async () => {
         const apply = armedSession();
         const order: string[] = [];

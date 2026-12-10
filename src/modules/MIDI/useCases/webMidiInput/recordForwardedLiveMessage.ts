@@ -25,13 +25,14 @@ function pedalHold(target: HoldTarget, controller: number): ForwardedLiveHold {
     return { ...target, release: { kind: 'control-change', controller, value: 0 } };
 }
 
-function recordHold(hold: ForwardedLiveHold, held: boolean): void {
+function recordHold(hold: ForwardedLiveHold, held: boolean): ForwardedLiveHold | null {
     const key = forwardedLiveHoldKey(hold);
     if (held) {
         forwardedLiveHoldState.set(key, hold);
-        return;
+        return hold;
     }
     forwardedLiveHoldState.delete(key);
+    return null;
 }
 
 /**
@@ -42,14 +43,16 @@ function recordHold(hold: ForwardedLiveHold, held: boolean): void {
  * clears the channel's. All Notes Off does not: it releases notes but leaves a
  * pedal down and the wheel where it is, so they are still the ones to release
  * when input stops reaching the device.
+ *
+ * Answers the hold the message set, if it set one, so a forward the engine
+ * refuses can take back exactly that entry.
  */
-export function recordForwardedLiveMessage({ message, ...target }: ForwardedLiveMessage): void {
+export function recordForwardedLiveMessage({ message, ...target }: ForwardedLiveMessage): ForwardedLiveHold | null {
     if (message.kind === 'pitch-bend') {
-        recordHold(wheelHold(target), message.value !== PITCH_BEND_CENTER);
-        return;
+        return recordHold(wheelHold(target), message.value !== PITCH_BEND_CENTER);
     }
     if (message.kind !== 'control-change') {
-        return;
+        return null;
     }
     const { controller, value } = message;
     if (controller === CC_RESET_ALL_CONTROLLERS) {
@@ -57,10 +60,10 @@ export function recordForwardedLiveMessage({ message, ...target }: ForwardedLive
         for (const pedal of HELD_PEDAL_CONTROLLERS) {
             recordHold(pedalHold(target, pedal), false);
         }
-        return;
+        return null;
     }
     if (!HELD_PEDAL_CONTROLLERS.includes(controller)) {
-        return;
+        return null;
     }
-    recordHold(pedalHold(target, controller), !isPedalControllerLift(controller, value));
+    return recordHold(pedalHold(target, controller), !isPedalControllerLift(controller, value));
 }

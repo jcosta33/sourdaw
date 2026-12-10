@@ -2,6 +2,8 @@ import { sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
 import { forwardedLiveHoldState } from '../../repositories/webMidi/forwardedLiveHoldState';
 
+import { sendForwardedLiveRelease } from './sendForwardedLiveRelease';
+
 /**
  * Release every pedal and off-centre wheel the player holds on a hosted device
  * (#7685).
@@ -17,7 +19,7 @@ import { forwardedLiveHoldState } from '../../repositories/webMidi/forwardedLive
 export function releaseForwardedLiveHolds(): void {
     const holds = [...forwardedLiveHoldState.values()];
     forwardedLiveHoldState.clear();
-    for (const { trackId, deviceId, channel, release } of holds) {
-        void sendNativeLiveMidiChannel({ trackId, deviceId, channel, message: release });
+    for (const hold of holds) {
+        sendForwardedLiveRelease(sendNativeLiveMidiChannel, hold);
     }
 }

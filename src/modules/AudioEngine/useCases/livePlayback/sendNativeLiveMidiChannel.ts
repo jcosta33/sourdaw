@@ -12,8 +12,10 @@
  * its stop forgot the record, so what a parked engine is handed here are the
  * lifts and recentres the input sends when that stop took its sink away.
  *
- * Answers whether a session backend took the message; every caller fires and
- * forgets, and the answer exists so a spec can observe a refused send.
+ * Answers whether the engine accepted the message: `false` with no session
+ * backend armed, or when the engine refused the batch, which changes nothing it
+ * holds. The input reads the answer: it keeps a pedal or wheel held only for a
+ * message the engine accepted, and reports a release it did not.
  */
 
 import {
@@ -43,7 +45,7 @@ export function sendNativeLiveMidiChannel(input: NativeLiveMidiChannel): Promise
             channel: input.channel,
             message: input.message,
         };
-        await backend.apply({ schemaVersion: 1, commands: [command] });
-        return true;
+        const result = await backend.apply({ schemaVersion: 1, commands: [command] });
+        return result.acceptance === 'accepted';
     });
 }

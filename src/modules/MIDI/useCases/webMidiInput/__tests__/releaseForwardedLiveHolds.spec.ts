@@ -9,6 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
@@ -476,4 +477,56 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
 
         expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([recentre()]);
     });
+
+    it('holds nothing for a press or a bend the engine refused, so a target switch releases nothing', async () => {
+        send_native_live_midi_channel.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+        pedal(64, 127);
+        bend(3000);
+        await settledSends();
+
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([]);
+    });
+
+    it('keeps the hold a later press recorded when an earlier press on the same pedal is refused', async () => {
+        const refusal = Promise.withResolvers<boolean>();
+        send_native_live_midi_channel.mockReturnValueOnce(refusal.promise);
+        pedal(64, 127);
+        pedal(64, 127);
+        refusal.resolve(false);
+        await settledSends();
+
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64)]);
+    });
+
+    it('reports a release the engine refuses rather than dropping it unseen', async () => {
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        pedal(64, 127);
+        await settledSends();
+        send_native_live_midi_channel.mockResolvedValueOnce(false);
+
+        setMidiInputTrack('track-2');
+        await settledSends();
+
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('[MIDI]'), lift(64));
+        warn.mockRestore();
+    });
+
+    it('reports a release whose send fails', async () => {
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        const failure = new Error('apply_graph_commands answered an unknown outcome');
+        bend(3000);
+        await settledSends();
+        send_native_live_midi_channel.mockRejectedValueOnce(failure);
+
+        setMidiInputTrack('track-2');
+        await settledSends();
+
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('[MIDI]'), recentre(), failure);
+        warn.mockRestore();
+    });
 });
+
+/** Every answer the sends so far were given, once the input has read them. */
+async function settledSends(): Promise<void> {
+    await Promise.allSettled(send_native_live_midi_channel.mock.results.map(({ value }) => value));
+}
