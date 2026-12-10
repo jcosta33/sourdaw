@@ -2958,4 +2958,81 @@ mod tests {
             }
         }
     }
+
+    /// A held sustain half-press queued on a channel protects no other pedal's
+    /// queued press there: the stored presses behind it shed it all the same.
+    #[test]
+    fn a_held_sustain_press_does_not_protect_another_pedals_queued_press_from_shedding() {
+        for controller in [CC_SOSTENUTO, CC_SOFT] {
+            for channel in CHANNELS_UNDER_TEST {
+                let half_press = control(channel, CC_SUSTAIN, 30);
+                let live = control(channel, controller, 127);
+                let stored = control(channel, controller, 100);
+                let mut pedals = StoredPedals::default();
+                pedals.queue_live(&half_press);
+                pedals.queue_live(&live);
+                pedals.track(&stored);
+                pedals.track(&stored);
+                pedals.confirm_queued_live(&[half_press, stored, stored]);
+                pedals.owe_lifts();
+
+                assert_eq!(
+                    lifts(&mut pedals),
+                    vec![lift_on(channel, controller)],
+                    "CC{controller} on channel {channel}: the player's press was shed"
+                );
+            }
+        }
+    }
+
+    /// A player's lift still queued ends the claim of its own pedal for an
+    /// edge decided beside it, so the stored press queued after it is lifted.
+    #[test]
+    fn a_queued_lift_ends_the_claim_of_its_own_pedal_at_an_edge() {
+        for_each_pedal_and_channel(|controller, channel, label| {
+            let mut pedals = StoredPedals::default();
+            deliver_live(&mut pedals, control(channel, controller, 127));
+            pedals.queue_live(&control(channel, controller, 0));
+            pedals.track(&control(channel, controller, 100));
+            pedals.owe_lifts();
+
+            assert_eq!(
+                lifts(&mut pedals),
+                vec![lift_on(channel, controller)],
+                "{label}: the claim ended in the queue"
+            );
+        });
+    }
+
+    /// A lift the instrument received lets its own pedal go, so a later
+    /// refused lift of that pedal owes nothing.
+    #[test]
+    fn a_received_lift_lets_its_own_pedal_go_for_each_pedal_and_channel() {
+        for_each_pedal_and_channel(|controller, channel, label| {
+            let mut pedals = StoredPedals::default();
+            deliver_live(&mut pedals, control(channel, controller, 127));
+            deliver_live(&mut pedals, control(channel, controller, 0));
+            pedals.refuse_live(&control(channel, controller, 0));
+
+            assert!(!pedals.owes_live_lifts(), "{label}: the pedal was up");
+        });
+    }
+
+    /// A spared edge lift settles the stored press under the player's press
+    /// that arrives, for each pedal and channel: it is owed nothing later.
+    #[test]
+    fn a_spared_edge_settles_the_stored_press_of_its_own_pedal_once_the_press_arrives() {
+        for_each_pedal_and_channel(|controller, channel, label| {
+            let press = control(channel, controller, 127);
+            let mut pedals = StoredPedals::default();
+            pedals.track(&press);
+            pedals.queue_live(&press);
+            pedals.owe_lifts();
+            pay_edges(&mut pedals, &mut queue_of(&[press]));
+            pedals.confirm_queued_live(&[press]);
+            pedals.owe_lifts();
+
+            assert!(!pedals.owes_lifts(), "{label}: the stored press is settled");
+        });
+    }
 }
