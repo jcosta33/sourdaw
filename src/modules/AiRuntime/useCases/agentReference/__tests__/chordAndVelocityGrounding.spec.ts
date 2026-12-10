@@ -382,6 +382,14 @@ describe("every stated quantity read once from the action's own clause", () => {
         ],
         [
             'addChordEvent',
+            { beat: 8, root: 0, quality: 'major' },
+            'add a chord at beat 8, C major, two beats long',
+            context,
+            'duration',
+            'states a length',
+        ],
+        [
+            'addChordEvent',
             { beat: 4, root: 0, quality: 'major' },
             C_MAJOR_TWO_BARS,
             meterChangeBeforeBeatFour,
