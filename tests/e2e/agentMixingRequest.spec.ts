@@ -424,14 +424,18 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             onsetNode = node;
             await ready.promise;
         };
-        // A real late pickup: the product's own setup has run, then the main thread stalls before the source starts.
-        const stallMainThread = () => {
+        // A real late pickup: the product's own setup has run, then the main thread stalls before the source
+        // starts. The stall is measured on the audio clock, so a starved audio thread cannot shorten it; the
+        // wall-clock cap only keeps a stopped clock from hanging the page, and the lag assertion then fails.
+        const STALL_WALL_CAP_MS = 1000;
+        const stallMainThread = (callTime: number) => {
             const lagFrames = window.__auditionStartLagFrames ?? 0;
             if (lagFrames <= 0) {
                 return;
             }
-            const until = performance.now() + (lagFrames / context.sampleRate) * 1000;
-            while (performance.now() < until) {
+            const until = callTime + lagFrames / context.sampleRate;
+            const capped = performance.now() + STALL_WALL_CAP_MS;
+            while (context.currentTime < until && performance.now() < capped) {
                 // Busy-wait: nothing else may run on the main thread.
             }
         };
@@ -475,7 +479,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         if (onsetNode !== null) {
                             source.connect(onsetNode);
                         }
-                        stallMainThread();
+                        stallMainThread(now);
                         return Reflect.apply(start, node, startArgs);
                     },
                 });
