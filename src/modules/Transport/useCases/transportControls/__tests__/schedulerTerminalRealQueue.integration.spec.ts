@@ -95,6 +95,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     stopAudioRecording: mocks.stopAudioRecording,
     readNativeEnginePlayheadSeconds: () => null,
     audioEngine: { context: mocks.audioClock, setTransportInfo: vi.fn() },
+    readAudioEngine: () => ({ context: mocks.audioClock, setTransportInfo: vi.fn() }),
     refreshSidechainAlignment: vi.fn(),
     scheduleAdjustmentLayers: vi.fn(),
     stopAllScheduled: vi.fn(),

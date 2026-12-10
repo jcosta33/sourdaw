@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { createMockAudioContext } from '../../../../../helpers/__tests__/audioContext.mock';
 import { startInputMonitoring } from '../../../repositories/audioRecorder/inputMonitoring';
 import { inputMonitoringSession } from '../../../repositories/audioRecorder/inputMonitoringSession';
@@ -39,6 +41,7 @@ describe('resetAudioGraph monitor teardown (project-switch path)', () => {
     let stripGain: object;
 
     beforeEach(() => {
+        fillAudioEngineToken();
         Object.defineProperty(globalThis.navigator, 'mediaDevices', {
             value: { getUserMedia },
             configurable: true,

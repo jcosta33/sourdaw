@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
@@ -1140,6 +1141,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         // Restoring a removed track rearms its committed input monitoring.
         initInputMonitoringProjectAccess();
         setNotificationEventBus(createEventBus<NotificationEvents>());

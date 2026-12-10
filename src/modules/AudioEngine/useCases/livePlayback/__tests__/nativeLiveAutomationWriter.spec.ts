@@ -24,6 +24,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import {
     type AudioGraphApplyResult,
     type AudioGraphBackend,
@@ -339,6 +341,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+    fillAudioEngineToken();
     disarmNativeLiveAutomationWriter();
     mocks.apply.mockReset();
     mocks.apply.mockResolvedValue(APPLIED);

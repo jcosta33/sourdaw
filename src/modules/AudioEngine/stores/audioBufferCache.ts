@@ -1755,75 +1755,6 @@ async function prepareBuffersFromIdb({
     };
 }
 
-type StoredPcmRehydration = {
-    buffer: AudioBuffer;
-    freezeProjectId: number | undefined;
-    id: string;
-    metadataKnown: boolean;
-    source: CachedAudioDurabilitySource;
-};
-
-async function readStoredPcmRehydration(tx: IDBTransaction, id: string): Promise<StoredPcmRehydration | undefined> {
-    const source = durabilitySourceById.get(id);
-    if (source?.identity.status !== 'authenticated') {
-        return undefined;
-    }
-    const [data, meta] = await readOrdinaryPcmAndMetadata(tx, id);
-    if (preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(id, readPreparedOwner(meta))) {
-        return undefined;
-    }
-    if (
-        !isValidStoredAudioPcm(data) ||
-        !hasMatchingStoredPcmMetadata(data, meta) ||
-        readPersistentPcmRevision(meta) !== source.identity.revision
-    ) {
-        return undefined;
-    }
-    const buffer = await constructStoredRuntimeBuffer(data);
-    if (buffer === null) {
-        return undefined;
-    }
-    return {
-        buffer,
-        freezeProjectId: meta?.freezeProjectId,
-        id,
-        metadataKnown: meta !== undefined,
-        source,
-    };
-}
-
-/**
- * Puts back the PCM eviction let go because storage holds it durably, for an
- * undo or redo about to replay an entry that names it. A record whose durable
- * source changed in the meantime (removed, rewritten) stays out. A failed read
- * leaves the buffer missing: the replay still applies, and the clip sounds once
- * its PCM is cached again.
- */
-async function rehydrateEvictedDurableBuffers(ids: readonly string[]): Promise<void> {
-    const evictedIds = [...new Set(ids)].filter((id) => !cache.has(id) && isRehydratableFromStorage(id));
-    if (evictedIds.length === 0) {
-        return;
-    }
-    let staged: Array<StoredPcmRehydration | undefined>;
-    try {
-        const db = await openDb();
-        const tx = db.transaction([STORE_NAME, META_STORE_NAME], 'readonly');
-        staged = await Promise.all(evictedIds.map((id) => readStoredPcmRehydration(tx, id)));
-    } catch (error) {
-        logger.warn('[audioBufferCache] Stored audio could not be rehydrated for an undo replay', {
-            ids: evictedIds,
-            error,
-        });
-        return;
-    }
-    for (const record of staged) {
-        if (!record || cache.has(record.id) || durabilitySourceById.get(record.id) !== record.source) {
-            continue;
-        }
-        audioCacheSet(record.id, record.buffer, record.freezeProjectId, record.metadataKnown);
-    }
-}
-
 type UnpinnedStoredPcmRead =
     | { status: 'absent'; id: string; source: CachedAudioDurabilitySource | undefined }
     | { status: 'refused'; id: string }
@@ -1844,6 +1775,13 @@ type UnpinnedStoredPcmRestoration = {
     initiallyUncached: string[];
     /** The exact PCM objects this restoration made resident. */
     restored: Map<string, AudioBuffer>;
+    /**
+     * Storage could not be read at all (it would not open, or its read
+     * transaction failed), so nothing was restored and no id is known absent.
+     * A record that was read but whose PCM cannot be rebuilt does not set it:
+     * that id alone stays unrestored and is not reported absent.
+     */
+    readFailed: boolean;
 };
 
 /**
@@ -1865,10 +1803,30 @@ function readSessionPcm(source: CachedAudioDurabilitySource): SerializedBuffer |
 }
 
 /**
+ * Rebuild the buffer for PCM that was read. A blob that cannot be read back,
+ * a short range or a shape the constructor refuses loses that id alone: it is
+ * refused rather than failing the whole read, since storage itself was read.
+ */
+async function rebuildReadPcm(
+    id: string,
+    rebuild: () => AudioBuffer | Promise<AudioBuffer | null>
+): Promise<AudioBuffer | null> {
+    try {
+        return await rebuild();
+    } catch (error) {
+        logger.warn('[audioBufferCache] Stored audio could not be read back for playback', { id, error });
+        return null;
+    }
+}
+
+/**
  * With no record stored, a source of this session that still holds the PCM
  * supplies it; a source a removal emptied, or none, leaves the id absent.
  */
-function readWithoutStoredRecord(id: string, source: CachedAudioDurabilitySource | undefined): UnpinnedStoredPcmRead {
+async function readWithoutStoredRecord(
+    id: string,
+    source: CachedAudioDurabilitySource | undefined
+): Promise<UnpinnedStoredPcmRead> {
     if (source === undefined || source.status === 'removed') {
         return { status: 'absent', id, source };
     }
@@ -1876,10 +1834,15 @@ function readWithoutStoredRecord(id: string, source: CachedAudioDurabilitySource
     if (!data) {
         return { status: 'refused', id };
     }
-    return { status: 'session', buffer: createRuntimeBuffer(data), id, source };
+    const buffer = await rebuildReadPcm(id, () => createRuntimeBuffer(data));
+    if (buffer === null) {
+        return { status: 'refused', id };
+    }
+    return { status: 'session', buffer, id, source };
 }
 
 async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<UnpinnedStoredPcmRead> {
+    // A failed get fails the read transaction itself, so it rejects the whole read.
     const [data, meta] = await readOrdinaryPcmAndMetadata(tx, id);
     const source = durabilitySourceById.get(id);
     if (data === undefined && meta === undefined) {
@@ -1903,7 +1866,7 @@ async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<Un
     ) {
         return { status: 'refused', id };
     }
-    const buffer = await constructStoredRuntimeBuffer(data);
+    const buffer = await rebuildReadPcm(id, () => constructStoredRuntimeBuffer(data));
     if (buffer === null) {
         return { status: 'refused', id };
     }
@@ -1912,16 +1875,18 @@ async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<Un
 
 /**
  * Puts stored PCM back into the runtime cache for buffers a caller is about to
- * play, whether this session or an earlier one stored it. Unlike the project
- * load it leaves the pinned set and project reservations alone, and unlike the
- * undo rehydration it admits a record no source of this session knows. The
- * record is not rewritten: the restored buffer's source is the record itself.
- * With no record yet, a write of this session that has not landed supplies the
+ * play, whether this session or an earlier one stored it: a library sample, or
+ * a buffer an undo or redo is about to restore (after a reload no source of
+ * this session knows it). Unlike the project load it leaves the pinned set and
+ * project reservations alone. The record is not rewritten: the restored
+ * buffer's source is the record itself. With no record yet, a write of this session that has not landed supplies the
  * PCM it holds, and that source is left as it is: a pending write keeps
  * running and a failed one waits for the durability retry, so nothing is
  * written here. A prepared-lease, invalid or superseded record stays out, and
- * a failed read restores nothing and reports no id absent, so a caller never
- * treats stored audio it could not read as missing.
+ * so does a record whose PCM cannot be rebuilt, without holding up the rest.
+ * Only a storage that cannot be read at all (it would not open, or the read
+ * transaction failed) restores nothing, reports no id absent and says it
+ * failed, so a caller never treats stored audio it could not read as missing.
  */
 async function restoreUnpinnedStoredBuffers(
     ids: readonly string[],
@@ -1931,7 +1896,7 @@ async function restoreUnpinnedStoredBuffers(
     const initiallyUncached = [...candidateIds];
     const restored = new Map<string, AudioBuffer>();
     if (candidateIds.length === 0) {
-        return { absent: [], initiallyUncached, restored };
+        return { absent: [], initiallyUncached, restored, readFailed: false };
     }
     let reads: UnpinnedStoredPcmRead[];
     try {
@@ -1943,7 +1908,7 @@ async function restoreUnpinnedStoredBuffers(
             ids: candidateIds,
             error,
         });
-        return { absent: [], initiallyUncached, restored };
+        return { absent: [], initiallyUncached, restored, readFailed: true };
     }
     const absent: string[] = [];
     for (const read of reads) {
@@ -1967,7 +1932,7 @@ async function restoreUnpinnedStoredBuffers(
         recordHydratedDurabilitySource(read.id, read.metadata, read.persistenceRevision);
         restored.set(read.id, read.buffer);
     }
-    return { absent, initiallyUncached, restored };
+    return { absent, initiallyUncached, restored, readFailed: false };
 }
 
 type GarbageCollectFreezeFilesInput = {
@@ -2632,8 +2597,6 @@ export const audioBufferCache = {
     }): Promise<PreparedStoredAudioBuffers | null> {
         return prepareBuffersFromIdb({ context, ids, shouldContinue });
     },
-
-    rehydrateEvicted: rehydrateEvictedDurableBuffers,
 
     restoreUnpinned: restoreUnpinnedStoredBuffers,
 

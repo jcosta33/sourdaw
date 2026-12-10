@@ -48,6 +48,8 @@ vi.mock('../../repositories/createWebAudioEngine', () => ({
     ensureEngine: vi.fn(),
 }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { getAudioContext } from '../engineAccess/getAudioContext';
 import { getAudioSampleRate } from '../engineAccess/getAudioSampleRate';
 import { getAudioTime } from '../engineAccess/getAudioTime';
@@ -71,6 +73,7 @@ import { wireSidechainRoute } from '../engineAccess/wireSidechainRoute';
 
 describe('engineAccess', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         vi.clearAllMocks();
         engineMocks.engine.context = engineMocks.context;
         engineMocks.engine.getState.mockReturnValue(engineMocks.engineState);

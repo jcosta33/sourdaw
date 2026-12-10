@@ -1168,7 +1168,7 @@ test.describe('Crust runtime lifecycle', () => {
                                 worklet: node.inputNode instanceof AudioWorkletNode,
                                 nativeControls: Boolean(node.nativeDspControls),
                             })) ?? [],
-                        readiness: audio.getDeviceReadinessDiagnostics().devices,
+                        readiness: audio.readAudioEngine().getDeviceReadinessDiagnostics().devices,
                         past: entries(undoHistoryStore.value?.past ?? []),
                         future: entries(undoHistoryStore.value?.future ?? []),
                     };

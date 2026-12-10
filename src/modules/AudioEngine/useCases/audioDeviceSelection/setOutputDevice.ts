@@ -2,7 +2,7 @@ import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 import { isNativeProgrammeOutputOwned } from '../livePlayback/isNativeProgrammeOutputOwned';
 
 import { audioDeviceStore } from './helpers';
@@ -13,7 +13,7 @@ type AudioContextWithSinkId = AudioContext & {
 
 let outputDeviceQueue: Promise<void> = Promise.resolve();
 
-export const setOutputDevice = inject({ audioEngine, logger, notifyUser })(
+export const setOutputDevice = inject({ audioEngine: AudioEngineToken, logger, notifyUser })(
     ({ audioEngine, logger, notifyUser }) =>
         function setOutputDevice(deviceId: string): Promise<void> {
             const request = outputDeviceQueue.then(async () => {

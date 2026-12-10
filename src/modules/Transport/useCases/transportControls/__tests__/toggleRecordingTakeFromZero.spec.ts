@@ -114,6 +114,14 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
         }),
         setTransportInfo: vi.fn(),
     },
+    readAudioEngine: () => ({
+        beginAudioPreviewIntent: () => ({
+            signal: new AbortController().signal,
+            isCurrent: () => true,
+            release: vi.fn(),
+        }),
+        setTransportInfo: vi.fn(),
+    }),
     resumeEngine: mocks.resumeEngine,
     getAudioContext: mocks.getAudioContext,
     scheduleClick: mocks.scheduleClick,

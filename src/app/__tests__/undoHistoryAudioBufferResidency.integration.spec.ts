@@ -1,3 +1,4 @@
+import { IDBTransaction as FakeIDBTransaction } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -16,10 +17,18 @@ import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCa
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import {
     cacheAudioBuffer,
+    clearRuntimeCachedAudioBuffers,
     configureDurableAudioBufferOwnership,
     garbageCollectCachedAudioBuffersByAge,
+    prepareCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
-import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
+import {
+    clearHandlerRegistry,
+    macroStore,
+    registerHandlerMap,
+    undoHistoryStore,
+    type UndoHistoryStoreState,
+} from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -42,7 +51,14 @@ import {
     resetCrdtProjectAuthority,
     subscribeToPublishedActionHistory,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import {
+    defaultMissingMediaStoreState,
+    defaultProjectStoreState,
+    missingMediaStore,
+    projectStore,
+} from '#/modules/Project/stores';
+import { collectTrackStateAudioBufferIds } from '#/modules/Project/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { initAudioBufferCacheAccess } from '../initAudioBufferCacheAccess';
 
@@ -51,6 +67,8 @@ beforeEach(() => {
 });
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
+type UndoHistoryEntry = UndoHistoryStoreState['past'][number];
 
 /** The runtime cache's LRU cap; one more unrelated write than this evicts anything unprotected. */
 const CACHE_CAPACITY = 64;
@@ -131,6 +149,39 @@ async function addRecordedClip(bufferId: string, sample = 0.5, clipId = 'take-cl
     );
 }
 
+/** A clip on a buffer that was never cached or stored, as a missing import leaves one. */
+async function addOfflineClip(clipId: string, bufferId: string, name: string, startBeat: number): Promise<void> {
+    await executeAppAction(
+        {
+            type: 'addClip',
+            payload: {
+                id: clipId,
+                trackId: TRACK_ID,
+                startBeat,
+                endBeat: startBeat + 4,
+                name,
+                type: 'audio',
+                audioBufferId: bufferId,
+            },
+        },
+        { source: 'manual' }
+    );
+}
+
+/** A clip on a buffer cached with exactly these samples, one per frame. */
+async function addStoredClip(
+    clipId: string,
+    bufferId: string,
+    name: string,
+    startBeat: number,
+    samples: readonly number[]
+): Promise<void> {
+    const buffer = new TestAudioBuffer({ length: samples.length, numberOfChannels: 1, sampleRate: 48_000 });
+    buffer.getChannelData(0).set(samples);
+    cacheAudioBuffer({ buffer, bufferId });
+    await addOfflineClip(clipId, bufferId, name, startBeat);
+}
+
 function removeClip(clipId = 'take-clip'): Promise<unknown> {
     return executeAppAction({ type: 'removeClip', payload: { clipId } }, { source: 'manual' });
 }
@@ -139,6 +190,119 @@ function removeClip(clipId = 'take-clip'): Promise<unknown> {
  * this resolves once all of them have run. */
 function settleAudioPersistence(): Promise<void> {
     return withProjectAudioStorageLock(() => Promise.resolve());
+}
+
+const testAudioContext = {
+    createBuffer: (numberOfChannels: number, length: number, sampleRate: number): AudioBuffer =>
+        new TestAudioBuffer({ length, numberOfChannels, sampleRate }),
+};
+
+/**
+ * A page reload as the app goes through it: the runtime cache and every
+ * in-memory durability source are gone, storage is kept, and the project load
+ * reads back only the buffers the arrangement's clips reference. The undo
+ * history survives (the session mirror restores it).
+ */
+async function simulateReload(): Promise<void> {
+    await settleAudioPersistence();
+    await clearRuntimeCachedAudioBuffers();
+    const prepared = await prepareCachedAudioBuffersFromIdb({
+        audioContext: testAudioContext,
+        bufferIds: collectTrackStateAudioBufferIds(trackStore.value?.tracks),
+    });
+    prepared?.publish();
+}
+
+/** Storage loses a record outright (site data cleared, quota eviction). */
+async function deleteStoredPcm(bufferId: string): Promise<void> {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('sourdaw-audio');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error ?? new Error('open failed'));
+    });
+    try {
+        await new Promise<void>((resolve, reject) => {
+            const transaction = db.transaction(['buffers', 'bufferMeta'], 'readwrite');
+            transaction.objectStore('buffers').delete(bufferId);
+            transaction.objectStore('bufferMeta').delete(bufferId);
+            transaction.oncomplete = () => resolve();
+            transaction.onerror = () => reject(transaction.error ?? new Error('delete failed'));
+        });
+    } finally {
+        db.close();
+    }
+}
+
+/** Reversing renders into a fresh buffer through an `OfflineAudioContext`. */
+class TestOfflineAudioContext {
+    createBuffer(numberOfChannels: number, length: number, sampleRate: number): AudioBuffer {
+        return testAudioContext.createBuffer(numberOfChannels, length, sampleRate);
+    }
+}
+
+function createTwoSampleBuffer(first: number, second: number): AudioBuffer {
+    const buffer = new TestAudioBuffer({ length: 2, numberOfChannels: 1, sampleRate: 48_000 });
+    buffer.getChannelData(0).set([first, second]);
+    return buffer;
+}
+
+function residentSamples(bufferId: string): number[] | undefined {
+    const buffer = audioBufferCache.get(bufferId);
+    return buffer ? [...buffer.getChannelData(0)] : undefined;
+}
+
+function entryTypes(entries: readonly UndoHistoryEntry[] | undefined): string[] {
+    return (entries ?? []).map((entry) => (entry.kind === 'action' ? entry.action.type : ''));
+}
+
+function pastEntryTypes(): string[] {
+    return entryTypes(undoHistoryStore.value?.past);
+}
+
+function futureEntryTypes(): string[] {
+    return entryTypes(undoHistoryStore.value?.future);
+}
+
+function liveClipIds(): string[] {
+    return trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id)) ?? [];
+}
+
+/**
+ * The next read-only read of stored audio fails as a storage that cannot be
+ * read does. The test connection installs its own `transaction` on each
+ * database, so the failure is injected one level down, at `objectStore`.
+ */
+function failNextAudioStorageRead(): { mockRestore: () => void } {
+    const objectStore = FakeIDBTransaction.prototype.objectStore;
+    let failed = false;
+    return vi.spyOn(FakeIDBTransaction.prototype, 'objectStore').mockImplementation(function (
+        this: InstanceType<typeof FakeIDBTransaction>,
+        name: string
+    ) {
+        if (!failed && this.mode === 'readonly' && name === 'buffers') {
+            failed = true;
+            throw new DOMException('Storage is unavailable', 'UnknownError');
+        }
+        return objectStore.call(this, name);
+    });
+}
+
+/**
+ * Until restored, rebuilding a buffer of this many frames from its stored
+ * record throws, as Chromium does when a stored blob can no longer be read
+ * back. Storage itself stays readable.
+ */
+function breakStoredAudioOfLength(length: number): { mockRestore: () => void } {
+    class UnreadableAudioBuffer extends TestAudioBuffer {
+        constructor(options: AudioBufferOptions) {
+            if (options.length === length) {
+                throw new DOMException('The stored audio cannot be read', 'NotReadableError');
+            }
+            super(options);
+        }
+    }
+    vi.stubGlobal('AudioBuffer', UnreadableAudioBuffer);
+    return { mockRestore: () => vi.stubGlobal('AudioBuffer', TestAudioBuffer) };
 }
 
 /** Holds the storage lock so every cache write made meanwhile stays not yet durable. */
@@ -165,6 +329,7 @@ describe('undo history audio buffer residency (#6003)', () => {
     beforeAll(() => {
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         vi.stubGlobal('AudioBuffer', TestAudioBuffer);
+        vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
         installation = installTransactionalIndexedDb();
     });
 
@@ -191,6 +356,7 @@ describe('undo history audio buffer residency (#6003)', () => {
             selectedTrackId: TRACK_ID,
             ghostClips: [],
         });
+        missingMediaStore.set(structuredClone(defaultMissingMediaStoreState));
         initAudioBufferCacheAccess();
     });
 
@@ -366,6 +532,230 @@ describe('undo history audio buffer residency (#6003)', () => {
         } finally {
             await persistence.release();
         }
+    });
+
+    it('reads a deleted import back from storage when undo restores it after a reload (#8002)', async () => {
+        await addRecordedClip('import-reloaded', 0.375);
+        await removeClip();
+        await simulateReload();
+        expect(audioBufferCache.has('import-reloaded')).toBe(false);
+
+        await undo();
+        expect(liveBufferIds()).toEqual(['import-reloaded']);
+        expect(residentSample('import-reloaded')).toBe(0.375);
+
+        await redo();
+        expect(liveBufferIds()).toEqual([]);
+        await simulateReload();
+        expect(audioBufferCache.has('import-reloaded')).toBe(false);
+
+        await undo();
+        expect(liveBufferIds()).toEqual(['import-reloaded']);
+        expect(residentSample('import-reloaded')).toBe(0.375);
+    });
+
+    it('reads an undone import back from storage when redo restores it after a reload (#8002)', async () => {
+        await addRecordedClip('import-redone', 0.875);
+        await undo();
+        await simulateReload();
+        expect(audioBufferCache.has('import-redone')).toBe(false);
+
+        await redo();
+        expect(liveBufferIds()).toEqual(['import-redone']);
+        expect(residentSample('import-redone')).toBe(0.875);
+    });
+
+    it('reads the source audio back from storage when undo restores a reversed clip after a reload (#8002)', async () => {
+        cacheAudioBuffer({ buffer: createTwoSampleBuffer(0.125, 0.625), bufferId: 'import-forward' });
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: 'take-clip',
+                    trackId: TRACK_ID,
+                    startBeat: 0,
+                    endBeat: 4,
+                    name: 'Take',
+                    type: 'audio',
+                    audioBufferId: 'import-forward',
+                },
+            },
+            { source: 'manual' }
+        );
+        await executeAppAction({ type: 'reverseClip', payload: { clipId: 'take-clip' } }, { source: 'manual' });
+        const [reversedId] = liveBufferIds();
+        expect(reversedId).not.toBe('import-forward');
+        await simulateReload();
+        expect(audioBufferCache.has('import-forward')).toBe(false);
+
+        await undo();
+        expect(liveBufferIds()).toEqual(['import-forward']);
+        expect(residentSamples('import-forward')).toEqual([0.125, 0.625]);
+    });
+
+    it('restores a clip whose stored audio is gone after a reload as missing media and keeps undo going (#8002)', async () => {
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: { id: 'midi-clip', trackId: TRACK_ID, startBeat: 8, endBeat: 12, name: 'MIDI', type: 'midi' },
+            },
+            { source: 'manual' }
+        );
+        await addRecordedClip('import-lost', 0.5);
+        await removeClip();
+        await simulateReload();
+        await deleteStoredPcm('import-lost');
+        vi.mocked(notifyUser).mockClear();
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(liveClipIds()).toEqual(['midi-clip', 'take-clip']);
+        expect(liveBufferIds()).toContain('import-lost');
+        expect(audioBufferCache.has('import-lost')).toBe(false);
+        expect(pastEntryTypes()).toEqual(['addClip', 'addClip']);
+        expect(futureEntryTypes()).toEqual(['removeClip']);
+        expect(missingMediaStore.value?.items).toEqual([
+            {
+                bufferId: 'import-lost',
+                clipId: 'take-clip',
+                kind: 'clip',
+                label: 'Take',
+                trackId: TRACK_ID,
+                trackName: 'Audio',
+            },
+        ]);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Take'), 'warning');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(liveClipIds()).toEqual([]);
+        expect(pastEntryTypes()).toEqual([]);
+    });
+
+    it('redoes onto a buffer whose stored audio is gone after a reload as missing media (#8002)', async () => {
+        await addRecordedClip('import-lost-redo', 0.5);
+        await undo();
+        await simulateReload();
+        await deleteStoredPcm('import-lost-redo');
+        vi.mocked(notifyUser).mockClear();
+
+        await redo();
+
+        expect(liveBufferIds()).toEqual(['import-lost-redo']);
+        expect(audioBufferCache.has('import-lost-redo')).toBe(false);
+        expect(pastEntryTypes()).toEqual(['addClip']);
+        expect(futureEntryTypes()).toEqual([]);
+        expect(missingMediaStore.value?.items.map((item) => item.bufferId)).toEqual(['import-lost-redo']);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Take'), 'warning');
+    });
+
+    it('refuses an undo while storage cannot be read and loads the audio on retry (#8002)', async () => {
+        await addRecordedClip('import-unreadable', 0.625);
+        await removeClip();
+        await simulateReload();
+        vi.mocked(notifyUser).mockClear();
+        const failedRead = failNextAudioStorageRead();
+
+        try {
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+        } finally {
+            failedRead.mockRestore();
+        }
+
+        expect(liveBufferIds()).toEqual([]);
+        expect(pastEntryTypes()).toEqual(['addClip', 'removeClip']);
+        expect(futureEntryTypes()).toEqual([]);
+        expect(missingMediaStore.value?.items).toEqual([]);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('could not be read from storage'),
+            'warning'
+        );
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(liveBufferIds()).toEqual(['import-unreadable']);
+        expect(residentSample('import-unreadable')).toBe(0.625);
+    });
+
+    it('restores a clip whose stored audio cannot be read back after a reload as missing media and keeps undo going (#8002)', async () => {
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: { id: 'midi-clip', trackId: TRACK_ID, startBeat: 8, endBeat: 12, name: 'MIDI', type: 'midi' },
+            },
+            { source: 'manual' }
+        );
+        await addStoredClip('unreadable-clip', 'import-unreadable-pcm', 'Unreadable', 0, [0.25, 0.5, 0.75]);
+        await removeClip('unreadable-clip');
+        await simulateReload();
+        vi.mocked(notifyUser).mockClear();
+        const unreadable = breakStoredAudioOfLength(3);
+
+        try {
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+            expect(liveClipIds()).toEqual(['midi-clip', 'unreadable-clip']);
+            expect(audioBufferCache.has('import-unreadable-pcm')).toBe(false);
+            expect(missingMediaStore.value?.items.map((item) => item.clipId)).toEqual(['unreadable-clip']);
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Unreadable'), 'warning');
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            expect(liveClipIds()).toEqual([]);
+            expect(pastEntryTypes()).toEqual([]);
+        } finally {
+            unreadable.mockRestore();
+        }
+    });
+
+    it('brings back a deleted offline clip after a reload and lists it as missing media (#8002)', async () => {
+        await addOfflineClip('kept-offline-clip', 'never-stored-kept', 'Kept', 8);
+        await addOfflineClip('offline-clip', 'never-stored', 'Offline', 0);
+        await removeClip('offline-clip');
+        await simulateReload();
+        vi.mocked(notifyUser).mockClear();
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(liveBufferIds()).toEqual(['never-stored-kept', 'never-stored']);
+        // The rescan publishes the whole record: the clip that stayed offline keeps its row.
+        expect(missingMediaStore.value?.items.map((item) => item.clipId)).toEqual([
+            'kept-offline-clip',
+            'offline-clip',
+        ]);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Offline'), 'warning');
+        expect(vi.mocked(notifyUser).mock.calls[0]?.[0]).not.toContain('Kept');
+    });
+
+    it('lists a clip an undo brings back onto audio that was already missing, without a warning (#8002)', async () => {
+        await addOfflineClip('kept-sharing-clip', 'never-stored-shared', 'Kept', 8);
+        await addOfflineClip('restored-sharing-clip', 'never-stored-shared', 'Restored', 0);
+        await removeClip('restored-sharing-clip');
+        await simulateReload();
+        vi.mocked(notifyUser).mockClear();
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(missingMediaStore.value?.items.map((item) => item.clipId)).toEqual([
+            'kept-sharing-clip',
+            'restored-sharing-clip',
+        ]);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('does not refuse an undo over audio that was already missing while storage cannot be read (#8002)', async () => {
+        await addOfflineClip('kept-sharing-clip', 'never-stored-shared', 'Kept', 8);
+        await addOfflineClip('restored-sharing-clip', 'never-stored-shared', 'Restored', 0);
+        await removeClip('restored-sharing-clip');
+        await simulateReload();
+        const failedRead = failNextAudioStorageRead();
+
+        try {
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+        } finally {
+            failedRead.mockRestore();
+        }
+
+        expect(liveClipIds()).toEqual(['kept-sharing-clip', 'restored-sharing-clip']);
     });
 
     it('still evicts a buffer nothing references', () => {
