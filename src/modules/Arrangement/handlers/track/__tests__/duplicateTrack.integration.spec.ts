@@ -159,6 +159,7 @@ import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 import { handleDuplicateTrack } from '../duplicateTrack';
 
 beforeEach(() => {
@@ -196,6 +197,7 @@ function clipScopedLane(laneId: string, trackId: string, clipId: string) {
 }
 
 function hostedPluginSourceTrack() {
+    hostedPluginProjectIdentity.setProvider(() => undefined);
     return TrackDummy.create({
         id: 'track-1',
         name: 'Source',

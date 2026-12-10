@@ -69,7 +69,6 @@ export const handleLoadExternalPlugin = createHandler<'loadExternalPlugin'>({
             didWrite = true;
         }
 
-        const projectId = hostedPluginProjectIdentity.read();
         const committedTrackId: string = trackId;
         const beforeTrack = getTrackStoreState()?.tracks.find((track) => track.id === committedTrackId);
         const before = beforeTrack ? structuredClone(beforeTrack) : null;
@@ -82,6 +81,7 @@ export const handleLoadExternalPlugin = createHandler<'loadExternalPlugin'>({
             return toHandlerExecutionResult(didWrite);
         }
 
+        const projectId = hostedPluginProjectIdentity.read();
         const committedBefore = before;
         const committedDevice = device;
         const after = { ...committedBefore, devices: [...committedBefore.devices, committedDevice] };

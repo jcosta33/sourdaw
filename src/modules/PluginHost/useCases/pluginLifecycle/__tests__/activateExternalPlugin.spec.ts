@@ -4,6 +4,8 @@ import {
     defaultExternalPluginActivationState,
     externalPluginActivationStore,
 } from '../../../stores/externalPluginActivationStore';
+import { externalPluginParameterStore } from '../../../stores/externalPluginParameterStore';
+import { externalPluginTailStore } from '../../../stores/externalPluginTailStore';
 import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearExternalPluginRestoreFailure } from '../clearExternalPluginRestoreFailure';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
@@ -113,7 +115,22 @@ describe('activateExternalPlugin', () => {
             instance_id: 'inst-1',
             disposition: 'adopted',
             engine_plugin_id: 19,
-            parameters: [],
+            parameters: [
+                {
+                    id: 31,
+                    name: 'Drive',
+                    value: -7.5,
+                    default_value: -12,
+                    min_value: -30,
+                    max_value: 12,
+                    unit: 'dB',
+                    is_automatable: true,
+                    display_text: '-7.5 dB',
+                    step_count: 0,
+                    is_list: false,
+                    is_read_only: false,
+                },
+            ],
             latency_ms: 7,
             tail_samples: 120,
             tail_sequence: 2,
@@ -123,6 +140,26 @@ describe('activateExternalPlugin', () => {
             activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-1', stateChunk: SAVED_CHUNK, onLatencyMs })
         ).resolves.toEqual({ status: 'active' });
         expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({ status: 'active' });
+        expect(externalPluginParameterStore.value?.byInstanceId['inst-1']).toEqual({
+            engineAttached: true,
+            parameters: [
+                {
+                    id: 31,
+                    name: 'Drive',
+                    value: -7.5,
+                    defaultValue: -12,
+                    minValue: -30,
+                    maxValue: 12,
+                    unit: 'dB',
+                    isAutomatable: true,
+                    displayText: '-7.5 dB',
+                    stepCount: 0,
+                    isList: false,
+                    isReadOnly: false,
+                },
+            ],
+        });
+        expect(externalPluginTailStore.value?.tailSamplesByInstanceId['inst-1']).toBe(120);
         expect(onLatencyMs).toHaveBeenCalledWith(7);
         expect(mocks.setPluginStateRepo).not.toHaveBeenCalled();
     });

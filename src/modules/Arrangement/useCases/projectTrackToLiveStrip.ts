@@ -49,6 +49,12 @@ type ProjectTrackSendsInput = {
 
 type ProjectTrackSendsResult = { status: 'projected' } | { status: 'rejected'; reason: string };
 
+function hasHostedPluginIdentity(
+    device: Device
+): device is Device & { externalPluginId: string; externalInstanceId: string } {
+    return device.type === 'external-plugin' && !!device.externalPluginId && !!device.externalInstanceId;
+}
+
 type ReplayDeviceToLiveStripInput = {
     trackId: string;
     device: Device;
@@ -66,19 +72,14 @@ function replayDeviceToLiveStrip({
     activateDormantExternalPlugins = false,
     onExternalPluginActivation,
 }: ReplayDeviceToLiveStripInput): void {
-    let instanceId: string | undefined;
-    if (activateDormantExternalPlugins && device.type === 'external-plugin' && device.externalInstanceId) {
-        instanceId = device.externalInstanceId;
-    }
-    const pluginId = device.externalPluginId;
-    if (instanceId && pluginId) {
+    if (activateDormantExternalPlugins && hasHostedPluginIdentity(device)) {
         // Idempotent load + state restore; skips if the instance is already live,
         // so the project-open rebuild and every Play/record rebuild stay cheap.
         // The native engine activates it at its own negotiated rate.
         const reloadIdentity = captureHostedPluginReloadIdentity(projectId, trackId, device);
         const activation = activateExternalPlugin({
-            pluginId,
-            instanceId,
+            pluginId: device.externalPluginId,
+            instanceId: device.externalInstanceId,
             stateChunk: device.externalStateChunk,
             ...(reloadIdentity && { reloadIdentity }),
             onLatencyMs: (latencyMs) => reportLatency(device.id, latencyMs),
@@ -166,7 +167,6 @@ export function projectTrackToLiveStrip(
     input: ProjectTrackToLiveStripInput | ProjectDeviceControlsInput | ProjectTrackSendsInput
 ): ReturnType<typeof initializeTrackStripFromSnapshot> | ProjectTrackSendsResult | undefined {
     const { trackId } = input;
-    const projectId = hostedPluginProjectIdentity.read();
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
         if (input.mode === 'sends') {
@@ -212,7 +212,10 @@ export function projectTrackToLiveStrip(
         replayDeviceToLiveStrip({
             trackId,
             device,
-            projectId,
+            projectId:
+                activateDormantExternalPlugins && hasHostedPluginIdentity(device)
+                    ? hostedPluginProjectIdentity.read()
+                    : undefined,
             activateDormantExternalPlugins,
             onExternalPluginActivation,
         });
@@ -234,6 +237,10 @@ export function projectTrackToLiveStrip(
     if (!snapshot) {
         return undefined;
     }
+    const projectId =
+        activateDormantExternalPlugins && audioDevices.some(hasHostedPluginIdentity)
+            ? hostedPluginProjectIdentity.read()
+            : undefined;
     const initialization = initializeTrackStripFromSnapshot(snapshot);
     if (initialization.acceptance === 'rejected' || initialization.application === 'needs-reconcile') {
         return initialization;
