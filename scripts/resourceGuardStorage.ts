@@ -585,12 +585,10 @@ export function createGuardStorage(input: {
     };
     writeStorageOwner(path, owner);
     let verifiedOwner: StorageOwner = owner;
-    const localReleaseAllowed = (payload: string) => {
-        if (input.ports.localReleaseAllowed !== undefined) {
-            return input.ports.localReleaseAllowed(owner, tempDirectory, join(payload, 'tmp'));
-        }
-        return input.ports.sessionState(owner, tempDirectory, join(payload, 'tmp')) === 'dead';
-    };
+    const localReleaseAllowed = (payload: string) =>
+        input.ports.localReleaseAllowed !== undefined
+            ? input.ports.localReleaseAllowed(owner, tempDirectory, join(payload, 'tmp'))
+            : input.ports.sessionState(owner, tempDirectory, join(payload, 'tmp')) === 'dead';
     let claimed: StorageClaim | undefined;
     let observedRemoval = false;
     return {
