@@ -3127,7 +3127,7 @@ const EXPECTED_GROUNDING = [
         actionType: 'setCountInBars',
         intentPhrases: ['set count-in', 'set the count-in', 'change count-in', 'change the count-in'],
         targetRules: [],
-        valueRules: [{ argument: 'bars', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'bars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' }],
     },
     {
         actionType: 'togglePreRoll',
@@ -3153,7 +3153,7 @@ const EXPECTED_GROUNDING = [
         actionType: 'setPreRollBars',
         intentPhrases: ['set pre-roll', 'set the pre-roll', 'change pre-roll', 'change the pre-roll'],
         targetRules: [],
-        valueRules: [{ argument: 'bars', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'bars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' }],
     },
     {
         actionType: 'setMasterGain',
