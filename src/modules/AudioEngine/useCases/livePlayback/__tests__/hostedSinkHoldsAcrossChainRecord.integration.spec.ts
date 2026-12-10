@@ -197,8 +197,10 @@ describe('a hold on a hosted instrument across a change to the record of carried
         appliedBatches.length = 0;
     });
 
-    afterEach(() => {
+    afterEach(async () => {
         destroyWebMidi();
+        // The teardown releases what the test left held; let the engine take it before the session goes.
+        await drainSessionQueue();
         claimCarriedStrips(new Set());
         clearNativeChains();
         nativeLiveGraphSession.backend = null;
