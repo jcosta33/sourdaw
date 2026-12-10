@@ -658,6 +658,11 @@ fn remove_engine_plugin_record_after_scheduler_removal<EnginePluginRecord>(
 /// can produce was not written by one. The two bounds have to move together, or
 /// the cap quietly stops meaning what it says.
 pub(crate) const MAX_SCAN_CANDIDATES: usize = 256;
+/// How many distinct scan roots one scan opens. Each is held open from
+/// authorization until the walk reaches it, beside the two the walk holds per
+/// folder level, so this bounds the descriptors a request can make the scan
+/// hold at once.
+const MAX_SCAN_ROOTS: usize = 32;
 
 /// The most bytes of one candidate's helper failure text a scan reports.
 ///
@@ -1507,6 +1512,15 @@ fn authorize_scan_roots(
                 continue;
             }
         };
+        if already_authorized.contains(&canonical) {
+            continue;
+        }
+        if authorized.len() == MAX_SCAN_ROOTS {
+            errors.push(format!(
+                "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
+            ));
+            break;
+        }
         // The walk is handed the directory opened here, on the path just
         // authorized, and never resolves that path again.
         let root = match PinnedDirectory::open(&canonical) {
@@ -1525,9 +1539,7 @@ fn authorize_scan_roots(
                 continue;
             }
         };
-        if !already_authorized.insert(canonical) {
-            continue;
-        }
+        already_authorized.insert(canonical);
         authorized.push(root);
     }
 
@@ -11687,6 +11699,31 @@ mod tests {
         );
     }
 
+    /// Every authorized root is held open until the walk reaches it, so the
+    /// number held at once is bounded however many paths a request names.
+    #[test]
+    fn authorize_scan_roots_holds_at_most_the_root_limit_open() {
+        let temp_root = unique_temp_scan_root("authorize-scan-roots-limit");
+        let requested: Vec<PathBuf> = (0..=MAX_SCAN_ROOTS)
+            .map(|index| temp_root.join(format!("Folder{index:03}")))
+            .collect();
+        for folder in &requested {
+            std::fs::create_dir_all(folder).expect("requested folder created");
+        }
+        let policy = PluginScanPolicy::with_allowed_roots(vec![temp_root.clone()]);
+
+        let (ordered, errors) = authorize_scan_roots(&policy, requested);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(ordered.len(), MAX_SCAN_ROOTS, "{errors:?}");
+        assert_eq!(
+            errors,
+            vec![format!(
+                "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
+            )]
+        );
+    }
+
     fn root_paths(roots: &[PinnedDirectory]) -> Vec<PathBuf> {
         roots.iter().map(|root| root.path().to_path_buf()).collect()
     }
@@ -11785,7 +11822,7 @@ mod tests {
         let vendor = pinned_root
             .entries()
             .expect("the root lists")
-            .into_iter()
+            .map(|entry| entry.expect("the entry reads"))
             .find(|entry| entry.name == "Vendor")
             .expect("Vendor is listed");
         let pinned_vendor = pinned_root.open_child(&vendor).expect("Vendor opens");

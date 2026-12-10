@@ -72,6 +72,8 @@ pub struct PinnedDirectory {
     handle: std::os::windows::io::OwnedHandle,
 }
 
+pub use platform::Entries;
+
 impl PinnedDirectory {
     /// The path the directory was reached by, for naming what is under it.
     pub fn path(&self) -> &Path {
@@ -112,21 +114,13 @@ mod platform {
             })
         }
 
-        /// Every entry except `.` and `..`, listed from the open directory.
-        pub fn entries(&self) -> io::Result<Vec<PinnedEntry>> {
-            let stream = DirectoryStream::open(&self.handle)?;
-            let mut entries = Vec::new();
-            while let Some(name) = stream.next_name()? {
-                if name.as_bytes() == b"." || name.as_bytes() == b".." {
-                    continue;
-                }
-                let kind = entry_kind_at(&self.handle, &name);
-                entries.push(PinnedEntry {
-                    name: OsStr::from_bytes(name.as_bytes()).to_os_string(),
-                    kind,
-                });
-            }
-            Ok(entries)
+        /// Every entry except `.` and `..`, read from the open directory one at
+        /// a time.
+        pub fn entries(&self) -> io::Result<Entries<'_>> {
+            Ok(Entries {
+                directory: &self.handle,
+                stream: DirectoryStream::open(&self.handle)?,
+            })
         }
 
         /// Open a directory entry relative to this directory, refusing a link.
@@ -135,6 +129,33 @@ mod platform {
                 path: self.path.join(&entry.name),
                 handle: open_directory_at(&self.handle, &entry.name)?,
             })
+        }
+    }
+
+    /// A pinned directory's entries, read as they are asked for.
+    pub struct Entries<'a> {
+        directory: &'a OwnedFd,
+        stream: DirectoryStream,
+    }
+
+    impl Iterator for Entries<'_> {
+        type Item = io::Result<PinnedEntry>;
+
+        fn next(&mut self) -> Option<Self::Item> {
+            loop {
+                let name = match self.stream.next_name() {
+                    Ok(Some(name)) => name,
+                    Ok(None) => return None,
+                    Err(error) => return Some(Err(error)),
+                };
+                if name.as_bytes() == b"." || name.as_bytes() == b".." {
+                    continue;
+                }
+                return Some(Ok(PinnedEntry {
+                    kind: entry_kind_at(self.directory, &name),
+                    name: OsStr::from_bytes(name.as_bytes()).to_os_string(),
+                }));
+            }
         }
     }
 
@@ -234,9 +255,12 @@ mod platform {
                     _ => Err(error),
                 };
             }
-            // SAFETY: a non-null `readdir` result points at a live entry.
-            let name = unsafe { (*entry).d_name.as_ptr() };
-            // SAFETY: `d_name` is NUL-terminated and valid until the next call.
+            // SAFETY: a non-null `readdir` result points at a live entry, and
+            // the field's address is taken without a reference, which could
+            // span past an entry shorter than the declared `dirent`.
+            let name = unsafe { std::ptr::addr_of!((*entry).d_name) }.cast::<libc::c_char>();
+            // SAFETY: `d_name` is NUL-terminated within the entry and valid
+            // until the next `readdir` on this stream.
             let name = unsafe { CStr::from_ptr(name) };
             Ok(Some(name.to_owned()))
         }
@@ -272,6 +296,7 @@ mod platform {
 #[cfg(windows)]
 mod platform {
     use super::{EntryKind, PinRefusal, PinnedDirectory, PinnedEntry};
+    use std::collections::VecDeque;
     use std::ffi::{c_void, OsStr, OsString};
     use std::fs::{File, OpenOptions};
     use std::io;
@@ -414,34 +439,16 @@ mod platform {
             })
         }
 
-        /// Every entry except `.` and `..`, listed from the open handle.
-        pub fn entries(&self) -> io::Result<Vec<PinnedEntry>> {
-            let mut buffer = vec![0u64; LISTING_BUFFER_WORDS];
-            let buffer_bytes = u32::try_from(std::mem::size_of_val(buffer.as_slice()))
-                .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-            let mut entries = Vec::new();
-            let mut class = FILE_FULL_DIRECTORY_RESTART_INFO;
-            loop {
-                // SAFETY: the handle is open for listing and the buffer is
-                // writable for `buffer_bytes`, 8-byte aligned as records are.
-                let listed = unsafe {
-                    GetFileInformationByHandleEx(
-                        self.handle.as_raw_handle(),
-                        class,
-                        buffer.as_mut_ptr().cast(),
-                        buffer_bytes,
-                    )
-                };
-                if listed == 0 {
-                    let error = io::Error::last_os_error();
-                    if error.raw_os_error() == Some(ERROR_NO_MORE_FILES) {
-                        return Ok(entries);
-                    }
-                    return Err(error);
-                }
-                read_records(&buffer, &mut entries)?;
-                class = FILE_FULL_DIRECTORY_INFO;
-            }
+        /// Every entry except `.` and `..`, read from the open handle one
+        /// listing buffer at a time.
+        pub fn entries(&self) -> io::Result<Entries<'_>> {
+            Ok(Entries {
+                directory: &self.handle,
+                buffer: vec![0u64; LISTING_BUFFER_WORDS],
+                pending: VecDeque::new(),
+                class: FILE_FULL_DIRECTORY_RESTART_INFO,
+                finished: false,
+            })
         }
 
         /// Open a listed entry relative to this directory's handle, so no
@@ -453,6 +460,71 @@ mod platform {
                 path: self.path.join(&entry.name),
                 handle: OwnedHandle::from(file),
             })
+        }
+    }
+
+    /// A pinned directory's entries, read a listing buffer at a time as they
+    /// are asked for.
+    pub struct Entries<'a> {
+        directory: &'a OwnedHandle,
+        buffer: Vec<u64>,
+        pending: VecDeque<PinnedEntry>,
+        class: i32,
+        finished: bool,
+    }
+
+    impl Entries<'_> {
+        /// Read the next buffer of records into `pending`; `false` once the
+        /// listing has ended.
+        fn fill(&mut self) -> io::Result<bool> {
+            let buffer_bytes = u32::try_from(std::mem::size_of_val(self.buffer.as_slice()))
+                .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+            // SAFETY: the handle is open for listing and the buffer is
+            // writable for `buffer_bytes`, 8-byte aligned as records are.
+            let listed = unsafe {
+                GetFileInformationByHandleEx(
+                    self.directory.as_raw_handle(),
+                    self.class,
+                    self.buffer.as_mut_ptr().cast(),
+                    buffer_bytes,
+                )
+            };
+            if listed == 0 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() == Some(ERROR_NO_MORE_FILES) {
+                    return Ok(false);
+                }
+                return Err(error);
+            }
+            self.class = FILE_FULL_DIRECTORY_INFO;
+            read_records(&self.buffer, &mut self.pending)?;
+            Ok(true)
+        }
+    }
+
+    impl Iterator for Entries<'_> {
+        type Item = io::Result<PinnedEntry>;
+
+        fn next(&mut self) -> Option<Self::Item> {
+            loop {
+                if let Some(entry) = self.pending.pop_front() {
+                    return Some(Ok(entry));
+                }
+                if self.finished {
+                    return None;
+                }
+                match self.fill() {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        self.finished = true;
+                        return None;
+                    }
+                    Err(error) => {
+                        self.finished = true;
+                        return Some(Err(error));
+                    }
+                }
+            }
         }
     }
 
@@ -547,7 +619,7 @@ mod platform {
 
     /// Append each record in one listing buffer, refusing a record chain that
     /// would run past the buffer.
-    fn read_records(buffer: &[u64], entries: &mut Vec<PinnedEntry>) -> io::Result<()> {
+    fn read_records(buffer: &[u64], entries: &mut VecDeque<PinnedEntry>) -> io::Result<()> {
         // SAFETY: the bytes are the buffer's own initialized `u64`s.
         let bytes = unsafe {
             std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), std::mem::size_of_val(buffer))
@@ -572,7 +644,7 @@ mod platform {
                 .collect();
             let name = OsString::from_wide(&name_units);
             if name != "." && name != ".." {
-                entries.push(PinnedEntry {
+                entries.push_back(PinnedEntry {
                     name,
                     kind: Ok(record_kind(&record)),
                 });

@@ -22,9 +22,10 @@ use clap_sys::id::CLAP_INVALID_ID;
 use std::ffi::{CStr, CString};
 
 /// How many folders below a scan root the walk descends. The walk keeps every
-/// folder it is inside open and recurses once per level, and a relative open has
-/// no path-length ceiling to stop it, so a deep enough tree would exhaust the
-/// process's descriptors or the thread's stack. Plugin folders nest a few levels.
+/// folder it is inside open, with its listing, and recurses once per level, and
+/// a relative open has no path-length ceiling to stop it, so a deep enough tree
+/// would exhaust the process's descriptors or the thread's stack. Plugin folders
+/// nest a few levels.
 const MAX_WALK_DEPTH: usize = 32;
 const MAX_SCANNED_PARAMETER_DESCRIPTORS: u32 = 256;
 const MAX_SCANNED_PARAMETER_NAME_BYTES: usize = 128;
@@ -982,6 +983,13 @@ fn walk_folder(
         if candidates.len() >= budget.0 || Instant::now() >= budget.1 {
             return false;
         }
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                errors.push(format!("Cannot read {}: {}", dir.path().display(), e));
+                break;
+            }
+        };
         let entry_path = dir.path().join(&entry.name);
         let kind = match &entry.kind {
             Ok(kind) => *kind,
@@ -1266,7 +1274,7 @@ mod tests {
         let vendor = pinned_root
             .entries()
             .expect("the root lists")
-            .into_iter()
+            .map(|entry| entry.expect("the entry reads"))
             .find(|entry| entry.name == "Vendor")
             .expect("Vendor is listed");
         let pinned_vendor = pinned_root.open_child(&vendor).expect("Vendor opens");
