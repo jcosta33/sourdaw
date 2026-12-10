@@ -159,7 +159,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/versionedCommandContract.spec.ts",
-                    "digest": "43df17ba7cd4c55d71801a1cb63620dd0107521954968eb4a72fb2346c4f4a35"
+                    "digest": "bceb4d5876aaeed59bb1879d926478b3cdd3d469c8747443ace46fc9475ace2e"
                 }
             ]
         },
@@ -171,7 +171,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandRegistryCompleteness.spec.ts",
-                    "digest": "f25c16ae81f248c6a03512ad105a70b37150d211322d4e9d03155a11e70596b9"
+                    "digest": "b8216abeb102894de146ff88d9524e4f8d3ea6d6245b350b191aa9598a981a0d"
                 }
             ]
         },
@@ -183,7 +183,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentCommandCoverage.spec.ts",
-                    "digest": "7aba054881784449938a21f42003e23100caabf1be36ad86638703734d16ae65"
+                    "digest": "1f174c167c4945f107d665f1fb61dd9bec56a929b2aa28a4b3b8af8ef07fe930"
                 }
             ]
         },

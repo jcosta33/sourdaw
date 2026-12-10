@@ -17,6 +17,7 @@ operation command addNotes 1 available
 operation command addSection 1 available
 operation command addSend 1 available
 operation command addSidechainRoute 1 available
+operation command addTimeSignatureChange 1 available
 operation command addTrack 1 available
 operation command addYeastProcessor 1 available
 operation command applyGroove 1 available
@@ -25,17 +26,22 @@ operation command arpeggiate 1 available
 operation command assignToVca 1 available
 operation command automateParameterRange 1 available
 operation command bypassDevice 1 available
+operation command clearChordTrack 1 available
 operation command clearSolos 1 available
 operation command copyMidiArticulations 1 available
 operation command createBus 1 available
 operation command createDrumPreviewBranches 1 available
+operation command createPatternInstance 1 available
 operation command createVcaGroup 1 available
 operation command crossfadeClips 1 available
+operation command deleteTime 1 available
+operation command detachPatternInstance 1 available
 operation command disableTrack 1 available
 operation command drawClip 1 available
 operation command duplicateClip 1 available
 operation command duplicateClipAt 1 available
 operation command duplicateClipToNextBar 1 available
+operation command duplicateTimeRange 1 available
 operation command duplicateTrack 1 available
 operation command editMidiNotes 1 available
 operation command extractGroove 1 available
@@ -44,6 +50,7 @@ operation command foldTrack 1 available
 operation command glueClips 1 available
 operation command hideTrack 1 available
 operation command importStemSet 1 available
+operation command insertTime 1 available
 operation command invertAutomation 1 available
 operation command invertNotes 1 available
 operation command lockClip 1 available
@@ -65,6 +72,7 @@ operation command removeSection 1 available
 operation command removeSend 1 available
 operation command removeShortMidiOverlaps 1 available
 operation command removeSidechainRoute 1 available
+operation command removeTimeSignatureChange 1 available
 operation command removeTrack 1 available
 operation command removeYeastProcessor 1 available
 operation command renameClip 1 available
@@ -75,6 +83,7 @@ operation command reorderTrack 1 available
 operation command reorderYeastProcessor 1 available
 operation command retrogradeNotes 1 available
 operation command reverseAutomation 1 available
+operation command reverseClip 1 available
 operation command scaleAllVelocities 1 available
 operation command scaleAutomation 1 available
 operation command seekPlayhead 1 available
@@ -121,9 +130,11 @@ operation command stopPlayback 1 available
 operation command stretchAutomation 1 available
 operation command stripSilence 1 available
 operation command thinAutomation 1 available
+operation command toggleChordTrack 1 available
 operation command transposeNotes 1 available
 operation command trimClipEnd 1 available
 operation command trimClipStart 1 available
+operation command unfreezeTrack 1 available
 operation device-manifest bacteria descriptor-v1:37015492 available
 operation device-manifest builtin-autopan descriptor-v1:f01a4a0f available
 operation device-manifest builtin-bitcrusher descriptor-v1:462ac96a available
