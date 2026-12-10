@@ -1084,6 +1084,14 @@ describe('no disruption strands the pedal or the wheel the player holds on a hos
 
         expect(heldOnAChain()).toEqual(['plugin-1 pedal 0:64 down', 'plugin-1 channel 0 wheel at 12000']);
     });
+
+    it('a swallowed centred bend recentres the wheel and leaves the sustain down', async () => {
+        await holdSustainAndBend();
+
+        await swallowBehindPendingNoteOn(NOTE_ON_CHANNEL_0, [BEND_CENTRE]);
+
+        expect(heldOnAChain()).toEqual(['plugin-1 pedal 0:64 down']);
+    });
 });
 
 const NOTE_ON_CHANNEL_0 = [0x90, 60, 100];
