@@ -25,6 +25,7 @@ pub mod editor_run_loop;
 pub mod output_notes;
 pub mod parameter_events;
 pub mod params;
+pub mod pinned_directory;
 pub mod runtime;
 pub mod scanner;
 pub mod traits;

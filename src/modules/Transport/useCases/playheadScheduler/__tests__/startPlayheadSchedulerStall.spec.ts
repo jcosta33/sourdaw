@@ -244,6 +244,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         registerScheduledSource: vi.fn(),
         scheduleFaustNote: vi.fn(),
         audioEngine: { setTransportInfo: vi.fn() },
+        readAudioEngine: () => ({ setTransportInfo: vi.fn() }),
         stopAllScheduled: vi.fn(),
         startAudioRecording: vi.fn(),
         stopAudioRecording: vi.fn(),

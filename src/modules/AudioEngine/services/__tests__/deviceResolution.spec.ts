@@ -114,7 +114,7 @@ describe('sidechain compressor parameter targets', () => {
 });
 
 describe('resolveDeviceParamTargets stereo widener mono-bass crossover', () => {
-    it('drives the frequency of both high-pass stages so automation moves the whole crossover', () => {
+    it('drives the frequency of every high-pass, steep and legacy, so automation moves the whole crossover', () => {
         const node = createOfflineDeviceNode({
             context: asBaseAudioContext(createMockAudioContext()),
             deviceType: 'builtin-stereo-widener',
@@ -127,7 +127,12 @@ describe('resolveDeviceParamTargets stereo widener mono-bass crossover', () => {
 
         const first = node.namedNodes?.monoBassFilter as BiquadFilterNode;
         const second = node.namedNodes?.monoBassFilterSecondStage as BiquadFilterNode;
-        expect(targets.map((target) => target.audioParam)).toEqual([first.frequency, second.frequency]);
+        const legacy = node.namedNodes?.monoBassLegacyFilter as BiquadFilterNode;
+        expect(targets.map((target) => target.audioParam)).toEqual([
+            first.frequency,
+            second.frequency,
+            legacy.frequency,
+        ]);
     });
 });
 

@@ -151,6 +151,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     return {
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
+        readAudioEngine: vi.fn(),
         readStoredControllerDefault: actual.readStoredControllerDefault,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         hasPadOutputHost: actual.hasPadOutputHost,

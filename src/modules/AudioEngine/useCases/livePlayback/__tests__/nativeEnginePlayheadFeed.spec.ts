@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import {
@@ -141,7 +142,7 @@ describe('the native engine playhead feed', () => {
         nativeLiveGraphSession.loopRegion = null;
         nativeLiveGraphSession.loopEnabled = false;
         updateNativeTunerTelemetry.mockReset();
-        setAudioDeviceRuntimeSink({ updateNativeTunerTelemetry });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), updateNativeTunerTelemetry });
         sessionCarries({ audible: true, carried: [], chains: {} });
     });
 
@@ -151,7 +152,7 @@ describe('the native engine playhead feed', () => {
         nativeClapAuxReturnStatusStore.set({});
         resetClapAuxReturnWitnesses();
         trackStore.set(null);
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         sessionCarries({ audible: false, carried: [], chains: {} });
     });
 

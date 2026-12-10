@@ -1,6 +1,7 @@
 import { clone } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -183,6 +184,7 @@ function quantiseIdentity({ value }: { value: number }): number {
 
 describe('removeAllTracks modulation lifecycle (#5090)', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         // Restoring a removed track rearms its committed input monitoring.
         initInputMonitoringProjectAccess();
         configureAutomergeStoragePort(null);

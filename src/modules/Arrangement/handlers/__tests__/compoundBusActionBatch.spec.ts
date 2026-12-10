@@ -9,6 +9,7 @@ await vi.hoisted(async () => {
     });
 });
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import {
@@ -78,6 +79,7 @@ const BUS_ID = 'bus-ai-00000000-0000-4000-8000-000000000001';
 
 describe('compound bus AppAction batch', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         vi.clearAllMocks();
         audioEngine.resetGraph();
         configureRuntimeGraphProjectRevisionValidator(

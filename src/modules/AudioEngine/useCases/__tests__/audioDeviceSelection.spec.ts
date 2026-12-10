@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { logger } from '#/infra/logger/appLogger';
 
 import { audioEngine } from '../../repositories/createWebAudioEngine';
@@ -26,6 +27,7 @@ vi.mock('../../repositories/createWebAudioEngine', () => ({
 
 describe('audioDeviceSelection injectables', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         const enumerateDevices = vi
             .fn()
             .mockResolvedValue([{ deviceId: 'd1', kind: 'audioinput', label: 'Mic' }] as MediaDeviceInfo[]);

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { Container } from '#/infra/di/Container';
 import { type TrackStoreState } from '#/modules/Arrangement/stores';
@@ -66,6 +67,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 describe('resetModuleStoresToDefault', () => {
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         // The reset seeds the incoming transport from the Recording
         // preferences; pin them to their defaults so the seeded transport
         // expectation below is deterministic.
@@ -119,6 +121,7 @@ describe('resetModuleStoresToDefault', () => {
 describe('verifyAudioBufferReferences', () => {
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         vi.clearAllMocks();
     });
 

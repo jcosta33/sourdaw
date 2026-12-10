@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -216,6 +217,7 @@ function queueKeyboardThenRelease(knob: HTMLElement): void {
 
 describe('Bacteria panel parameter writes', () => {
     beforeEach(async () => {
+        fillAudioEngineToken();
         engineWrites.mockClear();
         notices.mockClear();
         const bus = createEventBus<{

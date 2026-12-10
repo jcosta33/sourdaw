@@ -1,11 +1,11 @@
 use crate::clap_host::create_host_descriptor;
 use crate::clap_module::{ClapModule, ClapModuleError};
+use crate::pinned_directory::{EntryKind, PinRefusal, PinnedDirectory};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
-use std::fs;
 use std::mem;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use clap_sys::entry::clap_plugin_entry;
@@ -21,6 +21,12 @@ use clap_sys::factory::plugin_factory::{clap_plugin_factory, CLAP_PLUGIN_FACTORY
 use clap_sys::id::CLAP_INVALID_ID;
 use std::ffi::{CStr, CString};
 
+/// How many folders below a scan root the walk descends. The walk keeps every
+/// folder it is inside open, with its listing, and recurses once per level, and
+/// a relative open has no path-length ceiling to stop it, so a deep enough tree
+/// would exhaust the process's descriptors or the thread's stack. Plugin folders
+/// nest a few levels.
+const MAX_WALK_DEPTH: usize = 32;
 const MAX_SCANNED_PARAMETER_DESCRIPTORS: u32 = 256;
 const MAX_SCANNED_PARAMETER_NAME_BYTES: usize = 128;
 const MAX_SCANNED_PARAMETER_METADATA_BYTES: usize = 32 * 1024;
@@ -913,6 +919,9 @@ pub struct ScanCandidate {
     pub format: PluginFormat,
 }
 
+/// The bounded walk over `dir`, which must be canonical: a root reached
+/// through a link is refused, and on Windows a spelling other than the
+/// canonical one is refused as moved.
 #[cfg(test)]
 fn scan_directory(
     dir: &Path,
@@ -920,11 +929,23 @@ fn scan_directory(
     errors: &mut Vec<String>,
     notices: &mut Vec<String>,
 ) {
+    let root = match PinnedDirectory::open(dir) {
+        Ok(root) => root,
+        Err(refusal) => {
+            errors.push(open_refusal_row(dir, &refusal));
+            return;
+        }
+    };
     let deadline = Instant::now() + std::time::Duration::from_secs(5);
-    let _ = scan_directory_bounded(dir, candidates, errors, notices, (usize::MAX, deadline));
+    let _ = scan_directory_bounded(&root, candidates, errors, notices, (usize::MAX, deadline));
 }
 
 /// Walk one authorized root, collecting loadable candidates.
+///
+/// The walk lists each directory from the handle it holds and descends only
+/// through children opened relative to it, never by name, so it reaches only
+/// what was under the root when the root was opened. A link is reported and
+/// skipped wherever it sits.
 ///
 /// `errors` and `notices` are two channels because they mean two different
 /// things to the user: something failed, versus something the scan wants them to
@@ -932,7 +953,19 @@ fn scan_directory(
 /// [`ScanResult::notices`] — and routing it through `errors` makes an entirely
 /// healthy scan report as broken.
 pub fn scan_directory_bounded(
-    dir: &Path,
+    dir: &PinnedDirectory,
+    candidates: &mut Vec<ScanCandidate>,
+    errors: &mut Vec<String>,
+    notices: &mut Vec<String>,
+    budget: (usize, Instant),
+) -> bool {
+    walk_folder(dir, 0, candidates, errors, notices, budget)
+}
+
+/// One folder of [`scan_directory_bounded`]'s walk, `depth` levels below its root.
+fn walk_folder(
+    dir: &PinnedDirectory,
+    depth: usize,
     candidates: &mut Vec<ScanCandidate>,
     errors: &mut Vec<String>,
     notices: &mut Vec<String>,
@@ -941,35 +974,10 @@ pub fn scan_directory_bounded(
     if candidates.len() >= budget.0 || Instant::now() >= budget.1 {
         return false;
     }
-    match path_has_symlink_component(dir) {
-        Ok(true) => {
-            errors.push(format!("Skipping symlinked plugin path: {}", dir.display()));
-            return true;
-        }
-        Ok(false) => {}
-        Err(error) => {
-            errors.push(error.to_string());
-            return true;
-        }
-    }
-
-    let dir_metadata = match fs::symlink_metadata(dir) {
-        Ok(metadata) => metadata,
-        Err(e) => {
-            errors.push(format!("Cannot inspect {}: {}", dir.display(), e));
-            return true;
-        }
-    };
-
-    if dir_metadata.file_type().is_symlink() {
-        errors.push(format!("Skipping symlinked plugin path: {}", dir.display()));
-        return true;
-    }
-
-    let entries = match fs::read_dir(dir) {
+    let entries = match dir.entries() {
         Ok(entries) => entries,
         Err(e) => {
-            errors.push(format!("Cannot read {}: {}", dir.display(), e));
+            errors.push(format!("Cannot read {}: {}", dir.path().display(), e));
             return true;
         }
     };
@@ -979,31 +987,26 @@ pub fn scan_directory_bounded(
             return false;
         }
         let entry = match entry {
-            Ok(e) => e,
+            Ok(entry) => entry,
             Err(e) => {
-                errors.push(format!("Error reading entry in {}: {}", dir.display(), e));
-                continue;
+                errors.push(format!("Cannot read {}: {}", dir.path().display(), e));
+                break;
             }
         };
-
-        let entry_path = entry.path();
-        let entry_metadata = match fs::symlink_metadata(&entry_path) {
-            Ok(metadata) => metadata,
+        let entry_path = dir.path().join(&entry.name);
+        let kind = match &entry.kind {
+            Ok(kind) => *kind,
             Err(e) => {
                 errors.push(format!("Cannot inspect {}: {}", entry_path.display(), e));
                 continue;
             }
         };
-
-        if entry_metadata.file_type().is_symlink() {
-            errors.push(format!(
-                "Skipping symlinked plugin path: {}",
-                entry_path.display()
-            ));
+        if kind == EntryKind::Link {
+            errors.push(open_refusal_row(&entry_path, &PinRefusal::Link));
             continue;
         }
 
-        let is_dir = entry_metadata.is_dir();
+        let is_dir = kind == EntryKind::Directory;
 
         if let Some(format) = detect_format(&entry_path, is_dir) {
             match format.scan_support() {
@@ -1023,13 +1026,40 @@ pub fn scan_directory_bounded(
                     format,
                 }),
             }
-        } else if is_dir
-            && !scan_directory_bounded(&entry_path, candidates, errors, notices, budget)
-        {
+            continue;
+        }
+        if !is_dir {
+            continue;
+        }
+        if depth == MAX_WALK_DEPTH {
+            errors.push(format!(
+                "Skipping plugin folder nested deeper than {MAX_WALK_DEPTH} levels: {}",
+                entry_path.display()
+            ));
+            continue;
+        }
+        let child = match dir.open_child(&entry) {
+            Ok(child) => child,
+            Err(refusal) => {
+                errors.push(open_refusal_row(&entry_path, &refusal));
+                continue;
+            }
+        };
+        if !walk_folder(&child, depth + 1, candidates, errors, notices, budget) {
             return false;
         }
     }
     true
+}
+
+/// The walk's row for a directory it would not open. A folder the OS refuses
+/// to open is one the walk cannot read, and says so as a listing failure does.
+fn open_refusal_row(path: &Path, refusal: &PinRefusal) -> String {
+    match refusal {
+        PinRefusal::Link => format!("Skipping symlinked plugin path: {}", path.display()),
+        PinRefusal::Io(error) => format!("Cannot read {}: {error}", path.display()),
+        refusal => format!("Cannot open {}: {refusal}", path.display()),
+    }
 }
 
 /// Why at least one of this plugin's capability fields is not a queried fact,
@@ -1138,38 +1168,10 @@ fn scanned_plugin_with_id(path: &Path, descriptor: ScannedDescriptor, id: String
     }
 }
 
-fn path_has_symlink_component(path: &Path) -> Result<bool, ScanError> {
-    let mut current_path = std::path::PathBuf::new();
-
-    for component in path.components() {
-        current_path.push(component.as_os_str());
-        // A verbatim Windows prefix such as `\\?\C:` is not an inspectable
-        // path. Keep the prefix and root for each named component's check.
-        if matches!(component, Component::Prefix(_) | Component::RootDir) {
-            continue;
-        }
-        match fs::symlink_metadata(&current_path) {
-            Ok(metadata) => {
-                if metadata.file_type().is_symlink() {
-                    return Ok(true);
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(cause) => {
-                return Err(ScanError::CannotInspect {
-                    path: current_path,
-                    cause,
-                });
-            }
-        }
-    }
-
-    Ok(false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::path::PathBuf;
 
     fn unique_temp_scan_root(test_name: &str) -> PathBuf {
@@ -1181,6 +1183,186 @@ mod tests {
             "sourdaw-{test_name}-{}-{unique_suffix}",
             std::process::id()
         ))
+    }
+
+    /// A link to a directory, in each platform's ordinary form: a symlink on
+    /// unix, a junction on Windows (made without the symlink privilege).
+    fn link_directory(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).expect("directory symlink created");
+        #[cfg(windows)]
+        {
+            // `mklink` takes the drive spelling, not the verbatim one.
+            let plain = |path: &Path| {
+                PathBuf::from(
+                    path.to_string_lossy()
+                        .trim_start_matches(r"\\?\")
+                        .to_string(),
+                )
+            };
+            let status = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(plain(link))
+                .arg(plain(target))
+                .status()
+                .expect("cmd runs");
+            assert!(status.success(), "junction {} created", link.display());
+        }
+    }
+
+    /// A canonical temp tree holding `root/Vendor/Kept.clap` and, beside the
+    /// root, `outside/Planted.clap`. Canonical because the walk refuses a
+    /// root reached through any link, and macOS's temp folder sits under one.
+    fn kept_and_planted_tree(test_name: &str) -> PathBuf {
+        let temp_root = unique_temp_scan_root(test_name);
+        fs::create_dir_all(temp_root.join("root").join("Vendor")).expect("root created");
+        fs::create_dir_all(temp_root.join("outside")).expect("outside created");
+        let temp_root = fs::canonicalize(&temp_root).expect("temp tree resolves");
+        fs::write(
+            temp_root.join("root").join("Vendor").join("Kept.clap"),
+            b"kept",
+        )
+        .expect("kept fixture written");
+        fs::write(temp_root.join("outside").join("Planted.clap"), b"planted")
+            .expect("planted fixture written");
+        temp_root
+    }
+
+    /// A test root as the walk must be handed it. macOS's temp folder sits
+    /// under a link, and Windows compares the opened folder's own spelling.
+    fn canonical(root: &Path) -> PathBuf {
+        fs::canonicalize(root).expect("test root resolves")
+    }
+
+    fn walk(root: &PinnedDirectory) -> (Vec<String>, Vec<String>) {
+        let mut candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        let _ = scan_directory_bounded(
+            root,
+            &mut candidates,
+            &mut errors,
+            &mut notices,
+            (usize::MAX, deadline),
+        );
+        let names = candidates
+            .iter()
+            .filter_map(|candidate| candidate.path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        (names, errors)
+    }
+
+    /// The window between authorizing a root and walking it: the root is
+    /// swapped for a link to somewhere else once it is open. The walk lists
+    /// the folder it opened, not the link's target.
+    #[test]
+    fn a_root_swapped_for_a_link_after_it_is_opened_is_walked_as_opened() {
+        let temp_root = kept_and_planted_tree("scanner-root-swap");
+        let root = temp_root.join("root");
+        let pinned = PinnedDirectory::open(&root).expect("the root opens");
+
+        fs::rename(&root, temp_root.join("moved")).expect("root moved aside");
+        link_directory(&temp_root.join("outside"), &root);
+        let (names, errors) = walk(&pinned);
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+    }
+
+    /// The same window one level down: a folder the walk has opened is
+    /// swapped for a link before the walk lists it.
+    #[test]
+    fn a_folder_swapped_for_a_link_after_it_is_opened_is_walked_as_opened() {
+        let temp_root = kept_and_planted_tree("scanner-folder-swap");
+        let root = temp_root.join("root");
+        let pinned_root = PinnedDirectory::open(&root).expect("the root opens");
+        let vendor = pinned_root
+            .entries()
+            .expect("the root lists")
+            .map(|entry| entry.expect("the entry reads"))
+            .find(|entry| entry.name == "Vendor")
+            .expect("Vendor is listed");
+        let pinned_vendor = pinned_root.open_child(&vendor).expect("Vendor opens");
+
+        fs::rename(root.join("Vendor"), root.join("Moved")).expect("Vendor moved aside");
+        link_directory(&temp_root.join("outside"), &root.join("Vendor"));
+        let (names, errors) = walk(&pinned_vendor);
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+    }
+
+    /// A link inside the root, in the platform's own form, is reported and
+    /// never descended into.
+    #[test]
+    fn a_directory_link_inside_the_root_is_skipped() {
+        let temp_root = kept_and_planted_tree("scanner-inner-link");
+        let root = temp_root.join("root");
+        link_directory(&temp_root.join("outside"), &root.join("Linked"));
+
+        let (names, errors) = walk(&PinnedDirectory::open(&root).expect("the root opens"));
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Kept.clap".to_string()], "{errors:?}");
+        assert!(
+            errors.iter().any(
+                |error| error.starts_with("Skipping symlinked plugin path: ")
+                    && error.ends_with("Linked")
+            ),
+            "{errors:?}"
+        );
+    }
+
+    /// A root reached through a link is refused when it is opened, whether
+    /// the link is its last component or one above it.
+    #[test]
+    fn a_root_reached_through_a_link_does_not_open() {
+        let temp_root = kept_and_planted_tree("scanner-linked-root");
+        link_directory(&temp_root.join("root"), &temp_root.join("link"));
+
+        let at_the_link = PinnedDirectory::open(&temp_root.join("link"));
+        let below_the_link = PinnedDirectory::open(&temp_root.join("link").join("Vendor"));
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert!(
+            matches!(at_the_link, Err(PinRefusal::Link)),
+            "{at_the_link:?}"
+        );
+        assert!(
+            matches!(below_the_link, Err(PinRefusal::Link | PinRefusal::Moved)),
+            "{below_the_link:?}"
+        );
+    }
+
+    /// The walk holds every folder it is inside open, and a relative open
+    /// has no path-length ceiling, so nesting is bounded by depth instead.
+    #[test]
+    fn a_folder_nested_deeper_than_the_walk_descends_is_reported_and_not_entered() {
+        let temp_root = unique_temp_scan_root("scanner-depth");
+        let mut deepest = temp_root.join("root");
+        for _ in 0..MAX_WALK_DEPTH {
+            deepest = deepest.join("d");
+        }
+        fs::create_dir_all(deepest.join("d")).expect("nested tree created");
+        fs::write(deepest.join("Shallow.clap"), b"at the limit").expect("plugin written");
+        fs::write(deepest.join("d").join("Deep.clap"), b"past it").expect("plugin written");
+        let temp_root = fs::canonicalize(&temp_root).expect("temp tree resolves");
+
+        let (names, errors) =
+            walk(&PinnedDirectory::open(&temp_root.join("root")).expect("the root opens"));
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Shallow.clap".to_string()], "{errors:?}");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].starts_with("Skipping plugin folder nested deeper than ")
+                && errors[0].ends_with("d"),
+            "{errors:?}"
+        );
     }
 
     #[cfg(windows)]
@@ -1231,7 +1413,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&scan_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&scan_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert!(
@@ -1304,7 +1491,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert_eq!(
@@ -1352,7 +1544,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         let mut collected = plugins
@@ -1395,7 +1592,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         let mut collected = plugins
@@ -1644,7 +1846,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert!(plugins.is_empty());
@@ -1675,7 +1882,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert!(plugins.is_empty());

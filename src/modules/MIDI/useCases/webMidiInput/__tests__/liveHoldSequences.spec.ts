@@ -34,7 +34,12 @@ const send_native_live_midi_channel = vi.hoisted(() =>
 );
 const carried_devices = vi.hoisted(() => new Set<string>());
 const handle_note_on = vi.hoisted(() => vi.fn<() => Promise<void> | void>());
-const audio_clock = vi.hoisted(() => ({ currentTime: 2, sampleRate: 48000, baseLatency: 0, outputLatency: 0 }));
+const engine_double = vi.hoisted(() => ({
+    context: { currentTime: 2, sampleRate: 48000, baseLatency: 0, outputLatency: 0 },
+    getTrackStrip: () => undefined,
+    setTrackGain: () => undefined,
+    setTrackPan: () => undefined,
+}));
 
 vi.mock('../recordingMidiAdmissionPort', () => ({
     recordingMidiAdmissionPort: {
@@ -65,12 +70,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         sendNativeLiveMidiControl: async () => true,
         applyNoteExpression: vi.fn(),
         builtinSynthVoice: { read: () => ({ getSynthParamsFromDevices: () => ({ detune: 0 }) }) },
-        audioEngine: {
-            context: audio_clock,
-            getTrackStrip: () => undefined,
-            setTrackGain: vi.fn(),
-            setTrackPan: vi.fn(),
-        },
+        audioEngine: engine_double,
+        readAudioEngine: () => engine_double,
     };
 });
 

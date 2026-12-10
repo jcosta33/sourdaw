@@ -17,6 +17,8 @@ const start_faust_note = vi.hoisted(() => vi.fn<(...args: unknown[]) => () => vo
 const apply_note_expression = vi.hoisted(() => vi.fn());
 const schedule_device_key_on = vi.hoisted(() => vi.fn());
 const schedule_device_key_off = vi.hoisted(() => vi.fn());
+/** An engine a case fills in after import, to prove the hot path reads it per call. */
+const engine_swap = vi.hoisted(() => ({ replacement: null as null | Record<string, unknown> }));
 /** Stand-in for the PluginHost Faust registry: which device types are Faust instruments. */
 const faust_instrument_types = vi.hoisted(() => ({ value: new Set<string>() }));
 
@@ -54,6 +56,13 @@ vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = {
+        context: audio_clock,
+        ensureTrackStrip: ensure_track_strip,
+        getTrackStrip: get_track_strip,
+        scheduleDeviceKeyOn: schedule_device_key_on,
+        scheduleDeviceKeyOff: schedule_device_key_off,
+    };
     return {
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findMidiTransformDevice: actual.findMidiTransformDevice,
@@ -62,13 +71,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isMidiTransformDevice: actual.isMidiTransformDevice,
         applyNoteExpression: apply_note_expression,
         builtinSynthVoice: { read: () => synthVoices },
-        audioEngine: {
-            context: audio_clock,
-            ensureTrackStrip: ensure_track_strip,
-            getTrackStrip: get_track_strip,
-            scheduleDeviceKeyOn: schedule_device_key_on,
-            scheduleDeviceKeyOff: schedule_device_key_off,
-        },
+        audioEngine: engine_double,
+        readAudioEngine: () => engine_swap.replacement ?? engine_double,
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getFactoryDrumKitByIndex: () => null,
@@ -228,6 +232,39 @@ describe('handleWebMidiNoteOn', () => {
         mpe_enabled.value = false;
         faust_instrument_types.value = new Set();
         audio_clock.currentTime = 2;
+        engine_swap.replacement = null;
+    });
+
+    it('reads the engine at call time, so an engine filled after import receives the note', async () => {
+        const fermenter_note_on = vi.fn<(note: number, velocity: number) => void>();
+        const fn = handleWebMidiNoteOn._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [{ id: 'track-1', devices: [{ id: 'ferm-1', type: 'fermenter' }] }],
+                    selectedTrackId: 'track-1',
+                }),
+            })
+        );
+        engine_swap.replacement = {
+            context: { currentTime: 7, sampleRate: 48000, baseLatency: 0, outputLatency: 0 },
+            ensureTrackStrip: () => ({
+                gainNode: {},
+                deviceNodes: [
+                    {
+                        type: 'fermenter',
+                        deviceId: 'ferm-1',
+                        fermenterControls: { ready: true, noteOn: fermenter_note_on },
+                    },
+                ],
+            }),
+            getTrackStrip: () => undefined,
+        };
+
+        await fn(0, 64, 95);
+
+        // Seven seconds at 48 kHz plus the one-render-quantum scheduling budget: the clock of the engine
+        // filled after import, not the harness default engine that answers while `replacement` is null.
+        expect(fermenter_note_on).toHaveBeenCalledWith(64, 95, 336_128, 0);
     });
 
     it('captures a wrapped native beat at direct note-on before its first await', async () => {

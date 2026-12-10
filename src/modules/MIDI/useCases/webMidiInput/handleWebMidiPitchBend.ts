@@ -1,5 +1,5 @@
 import { inject } from '#/infra/di/inject';
-import { applyNoteExpression, audioEngine } from '#/modules/AudioEngine/useCases';
+import { applyNoteExpression, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import { MPE_FIRST_MEMBER_CHANNEL } from '../../models/MidiControllerState';
@@ -32,7 +32,7 @@ export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
             // its own arrival frame keeps it landing where it was performed.
             const eventTime = resolveInputEventTime({ timeStamp });
             const dispatchFrame = resolveInputDispatchFrame({ eventTime });
-            const dispatchTime = dispatchFrame / audioEngine.context.sampleRate;
+            const dispatchTime = dispatchFrame / readAudioEngine().context.sampleRate;
             const rawBend = (msb << 7) | lsb;
             const bendValue = rawBend - PITCH_BEND_CENTER;
             // MIDI thru to a hosted instrument, the raw 14-bit wheel position,

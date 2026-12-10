@@ -16,6 +16,10 @@ vi.mock('../../../repositories/webMidi/getMpeEnabled', () => ({
     getMpeEnabled: () => mpe_enabled.value,
 }));
 
+const engine_double = vi.hoisted(() => ({
+    context: { currentTime: 2, sampleRate: 48000 },
+}));
+
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
@@ -23,9 +27,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         hasPadOutputHost: actual.hasPadOutputHost,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: vi.fn() },
-        audioEngine: {
-            context: { currentTime: 2, sampleRate: 48000 },
-        },
+        audioEngine: engine_double,
+        readAudioEngine: () => engine_double,
         applyNoteExpression: apply_note_expression,
         getCompensationDelay: () => 0,
         getFactoryDrumKitByIndex: () => null,

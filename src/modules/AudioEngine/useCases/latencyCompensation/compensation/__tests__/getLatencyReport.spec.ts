@@ -23,6 +23,7 @@ vi.mock('../../../../repositories/createWebAudioEngine', () => ({
     audioEngine: { context: mockContext },
 }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { getLatencyReport } from '../getLatencyReport';
@@ -48,6 +49,7 @@ const COMPRESSOR_MS = DYNAMICS_COMPRESSOR_LOOKAHEAD_MS;
 
 describe('getLatencyReport', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         mockTrackStore.value = null;
         ctx.baseLatency = 0;
         delete ctx.outputLatency;

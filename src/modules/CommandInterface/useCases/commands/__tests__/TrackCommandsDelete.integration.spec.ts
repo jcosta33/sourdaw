@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import {
     configureAutomergeStoragePort,
@@ -95,6 +96,7 @@ describe('palette Delete Track commits capture ownership through the registered 
     }
 
     beforeEach(() => {
+        fillAudioEngineToken();
         fillActionDispatchRegisteredPorts();
         actionHarness.opens.length = 0;
         configureAutomergeStoragePort(null);
