@@ -1,6 +1,6 @@
 import { CLIP_GAIN_LAW, type LevelResolution, resolveLevelFields } from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { clampClipGain } from '../../transformers/clampClipGain';
 import { setClipGain } from '../../useCases/clipEditing/setClipGain';
@@ -26,18 +26,35 @@ function requestedGain(action: SetClipGainAction, currentGain: number): LevelRes
     );
 }
 
+function plannedClipFor(clipId: string, context: HandlerValidationContext) {
+    const clip = findClip(clipId);
+    const plannedClip =
+        clip && getPlannedTrackState(context, clip.trackId)?.clips.find((candidate) => candidate.id === clip.id);
+    return plannedClip ?? clip;
+}
+
+/** Why the clip gain law refuses this request, or null when the guard or the law accepts it. */
+function levelRefusal(action: SetClipGainAction, context: HandlerValidationContext): string | null {
+    const previousClip = plannedClipFor(action.payload.clipId, context);
+    if (previousClip === undefined || action.payload.gain !== undefined) {
+        return null;
+    }
+    if (action.payload.expectedGain !== undefined && !Object.is(previousClip.gain, action.payload.expectedGain)) {
+        return null;
+    }
+    const requested = requestedGain(action, previousClip.gain);
+    return requested.ok ? null : requested.reason;
+}
+
 export const handleSetClipGain = createHandler<'setClipGain'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedGain !== undefined,
     validate: (action, context) => {
-        const clip = findClip(action.payload.clipId);
         // A second `setClipGain` on the same clip in one batch must predict from
         // what an earlier action in it will leave the clip at: `validate` runs for
         // every action in the batch before any `execute`, so a live-only read
         // here would reject a legal compounding batch — including a grouped
         // undo's own atomic replay of two `setClipGain` inverses — as conflicted.
-        const plannedClip =
-            clip && getPlannedTrackState(context, clip.trackId)?.clips.find((candidate) => candidate.id === clip.id);
-        const previousClip = plannedClip ?? clip;
+        const previousClip = plannedClipFor(action.payload.clipId, context);
         if (action.payload.expectedGain !== undefined) {
             if (previousClip === undefined || !Object.is(previousClip.gain, action.payload.expectedGain)) {
                 return false;
@@ -53,6 +70,7 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         }
         return requestedGain(action, previousClip.gain).ok;
     },
+    validationRefusalReason: levelRefusal,
     execute: (alpha) => {
         const clip = findClip(alpha.payload.clipId);
         if (alpha.payload.expectedGain !== undefined && (!clip || !Object.is(clip.gain, alpha.payload.expectedGain))) {

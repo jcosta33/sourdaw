@@ -5442,7 +5442,7 @@
     },
     "src/modules/Arrangement/handlers/device/handleSetSend.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/isGeneratedMidiStateCurrent.ts": {

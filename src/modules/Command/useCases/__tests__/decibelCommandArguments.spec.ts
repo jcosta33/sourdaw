@@ -26,7 +26,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { dbToGain, gainToDb } from '#/utils/audioLevelLaw';
 import { type AppAction } from '#/utils/handlerContract';
@@ -737,6 +737,87 @@ describe('decibel arguments on level-bearing commands', () => {
 
         expect(refusal).toContain("above this control's ceiling of 0.0 dB");
         expect(sendLevel()).toBeUndefined();
+    });
+
+    describe('through the batch route, a refused level request names the handler reason', () => {
+        const CEILING = "above this control's ceiling of";
+
+        it.each([
+            {
+                label: 'setTrackGain',
+                setup: () => undefined,
+                action: {
+                    type: 'setTrackGain',
+                    payload: { trackId: TRACK_ID, expectedGain: 0.8, gainDb: 12 },
+                } satisfies AppAction,
+                reason: `${CEILING} 6.0 dB`,
+            },
+            {
+                label: 'setMasterGain',
+                setup: () => undefined,
+                action: { type: 'setMasterGain', payload: { gainDb: 12 } } satisfies AppAction,
+                reason: `${CEILING} 6.0 dB`,
+            },
+            {
+                label: 'setClipGain',
+                setup: () => undefined,
+                action: { type: 'setClipGain', payload: { clipId: CLIP_ID, gainDb: 12 } } satisfies AppAction,
+                reason: `${CEILING} 6.0 dB`,
+            },
+            {
+                label: 'setSend',
+                setup: () => undefined,
+                action: {
+                    type: 'setSend',
+                    payload: { trackId: TRACK_ID, busId: BUS_ID, levelDb: 3 },
+                } satisfies AppAction,
+                reason: `${CEILING} 0.0 dB`,
+            },
+            {
+                label: 'addSend',
+                setup: () => seedProject({ withSend: false }),
+                action: {
+                    type: 'addSend',
+                    payload: { trackId: TRACK_ID, busId: BUS_ID, levelDb: 3 },
+                } satisfies AppAction,
+                reason: `${CEILING} 0.0 dB`,
+            },
+        ])('$label', async ({ setup, action, reason }) => {
+            setup();
+
+            const result = await executeAppActionBatch([action]);
+
+            expect(result.status).toBe('conflicted');
+            expect(result).toMatchObject({ reason: expect.stringContaining(reason) });
+        });
+
+        it('setTempo inside a tempo ramp', async () => {
+            tempoMapStore.set({
+                changes: [
+                    { id: 'tc-a', beat: 0, tempo: 90, curve: 'linear' },
+                    { id: 'tc-b', beat: 8, tempo: 130, curve: 'instant' },
+                ],
+            });
+            transportStore.set({ ...defaultTransportState, playheadPosition: 4 });
+
+            const result = await executeAppActionBatch([{ type: 'setTempo', payload: { bpm: 111 } }]);
+
+            expect(result).toMatchObject({
+                status: 'conflicted',
+                reason: expect.stringContaining('the playhead is inside a tempo ramp'),
+            });
+        });
+
+        it('keeps the generic text when the guard, not the level law, refuses', async () => {
+            const result = await executeAppActionBatch([
+                { type: 'setTrackGain', payload: { trackId: TRACK_ID, expectedGain: 0.1, gainDb: 12 } },
+            ]);
+
+            expect(result).toMatchObject({
+                status: 'conflicted',
+                reason: 'Action conflicts with current project state: setTrackGain',
+            });
+        });
     });
 
     // The lane holds linear amplitudes and already draws 0.5 at beat 1.

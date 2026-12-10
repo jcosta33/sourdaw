@@ -1,6 +1,6 @@
 import { type LevelResolution, resolveSendLevelFields, SEND_LEVEL_LAW } from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { setSend } from '../../useCases/device/sendManagement/setSend';
@@ -20,6 +20,23 @@ function requestedLevel(action: AddSendAction): LevelResolution {
     return resolveSendLevelFields(action.payload, SEND_LEVEL_LAW.unity);
 }
 
+/** Why the send level law refuses this request, or null when it accepts it or validate refuses for another reason. */
+function levelRefusal(action: AddSendAction, context: HandlerValidationContext): string | null {
+    const track = getPlannedTrackState(context, action.payload.trackId);
+    const target = getPlannedTrackState(context, action.payload.busId);
+    if (!track || !target) {
+        return null;
+    }
+    if (!getTrackEligibility(track.kind).acceptsSend || !getTrackEligibility(target.kind).acceptsRoutingEndpoint) {
+        return null;
+    }
+    if (track.sends.some((send) => send.busId === action.payload.busId)) {
+        return null;
+    }
+    const requested = requestedLevel(action);
+    return requested.ok ? null : requested.reason;
+}
+
 export const handleAddSend = createHandler<'addSend'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedAbsent === true,
     validate: (action, context) => {
@@ -36,6 +53,7 @@ export const handleAddSend = createHandler<'addSend'>({
         }
         return requestedLevel(action).ok;
     },
+    validationRefusalReason: levelRefusal,
     execute: (alpha) => {
         const state = getTrackStoreState();
         const track = state?.tracks.find((candidate) => candidate.id === alpha.payload.trackId);

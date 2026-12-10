@@ -1,6 +1,6 @@
 import { type LevelResolution, resolveLevelFields, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { transportStore } from '../../stores/transportStore';
 import { replaceMasterGain } from '../../useCases/replaceMasterGain';
@@ -26,6 +26,20 @@ function requestedGain(action: SetMasterGainAction, currentPercent: number): Lev
     );
 }
 
+/** Why the fader law refuses this request, or null when the guard or the law accepts it. */
+function levelRefusal(action: SetMasterGainAction, context: HandlerValidationContext): string | null {
+    const liveGain = transportStore.value?.masterGain;
+    if (liveGain === undefined) {
+        return null;
+    }
+    const currentGain = projectMasterGainThroughPriorBatchActions(liveGain, context);
+    if (action.payload.expectedPercent !== undefined && currentGain !== action.payload.expectedPercent) {
+        return null;
+    }
+    const requested = requestedGain(action, currentGain);
+    return requested.ok ? null : requested.reason;
+}
+
 export const handleSetMasterGain = createHandler<'setMasterGain'>({
     validate: (action, context) => {
         const liveGain = transportStore.value?.masterGain;
@@ -46,6 +60,7 @@ export const handleSetMasterGain = createHandler<'setMasterGain'>({
         }
         return requestedGain(action, currentGain).ok;
     },
+    validationRefusalReason: levelRefusal,
     execute: (action) => {
         const currentGain = transportStore.value?.masterGain;
         if (currentGain === undefined) {
