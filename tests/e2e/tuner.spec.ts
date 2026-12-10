@@ -1,7 +1,7 @@
-import type { Locator } from '@playwright/test';
-
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+
+import type { Locator } from '@playwright/test';
 
 /**
  * Opens the Scoring (Tuner) device panel on a fresh Audio track and returns
