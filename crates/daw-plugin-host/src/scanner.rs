@@ -919,6 +919,9 @@ pub struct ScanCandidate {
     pub format: PluginFormat,
 }
 
+/// The bounded walk over `dir`, which must be canonical: a root reached
+/// through a link is refused, and on Windows a spelling other than the
+/// canonical one is refused as moved.
 #[cfg(test)]
 fn scan_directory(
     dir: &Path,
@@ -1227,6 +1230,12 @@ mod tests {
         temp_root
     }
 
+    /// A test root as the walk must be handed it. macOS's temp folder sits
+    /// under a link, and Windows compares the opened folder's own spelling.
+    fn canonical(root: &Path) -> PathBuf {
+        fs::canonicalize(root).expect("test root resolves")
+    }
+
     fn walk(root: &PinnedDirectory) -> (Vec<String>, Vec<String>) {
         let mut candidates = Vec::new();
         let mut errors = Vec::new();
@@ -1404,7 +1413,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&scan_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&scan_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert!(
@@ -1477,7 +1491,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert_eq!(
@@ -1525,7 +1544,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         let mut collected = plugins
@@ -1568,7 +1592,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         let mut collected = plugins
@@ -1817,7 +1846,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert!(plugins.is_empty());
@@ -1848,7 +1882,12 @@ mod tests {
         let mut plugins = Vec::new();
         let mut errors = Vec::new();
         let mut notices = Vec::new();
-        scan_directory(&temp_root, &mut plugins, &mut errors, &mut notices);
+        scan_directory(
+            &canonical(&temp_root),
+            &mut plugins,
+            &mut errors,
+            &mut notices,
+        );
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert!(plugins.is_empty());
