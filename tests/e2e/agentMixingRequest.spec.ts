@@ -655,7 +655,7 @@ test('the audition onset tap reads a sub-sample start at its first sounding fram
             return 0;
         });
         // Every onset the tap posts, in order; a repeat after the first is a defect.
-        const renderOnsets = async (data: Float32Array, epsilon: number, threshold: number) => {
+        const renderOnsets = async (data: Float32Array<ArrayBuffer>, epsilon: number, threshold: number) => {
             const context = new OfflineAudioContext(1, 4096, sampleRate);
             const url = URL.createObjectURL(new Blob([onsetSource], { type: 'text/javascript' }));
             try {
@@ -1006,8 +1006,8 @@ test('auditions one genuine retained measured request before Confirm without pro
                     window.__auditionStartLagFrames = lag;
                 }, injectedLag);
                 const seamFrame = await awaitSoundingPassFirstHalf(page);
-                const armedSide = side === 'Baseline' ? 'baseline' : 'preview';
-                await page.evaluate(async (armedSide) => {
+                const armedSide: 'baseline' | 'preview' = side === 'Baseline' ? 'baseline' : 'preview';
+                await page.evaluate(async (armedSide: 'baseline' | 'preview') => {
                     window.measuredAuditionProbe?.reset();
                     await window.measuredAuditionProbe?.armOnset(armedSide);
                 }, armedSide);
