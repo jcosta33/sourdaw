@@ -149,6 +149,25 @@ async function addRecordedClip(bufferId: string, sample = 0.5, clipId = 'take-cl
     );
 }
 
+/** A clip on a buffer that was never cached or stored, as a missing import leaves one. */
+async function addOfflineClip(clipId: string, bufferId: string, name: string, startBeat: number): Promise<void> {
+    await executeAppAction(
+        {
+            type: 'addClip',
+            payload: {
+                id: clipId,
+                trackId: TRACK_ID,
+                startBeat,
+                endBeat: startBeat + 4,
+                name,
+                type: 'audio',
+                audioBufferId: bufferId,
+            },
+        },
+        { source: 'manual' }
+    );
+}
+
 function removeClip(clipId = 'take-clip'): Promise<unknown> {
     return executeAppAction({ type: 'removeClip', payload: { clipId } }, { source: 'manual' });
 }
@@ -626,36 +645,8 @@ describe('undo history audio buffer residency (#6003)', () => {
     });
 
     it('brings back a deleted offline clip after a reload and lists it as missing media (#8002)', async () => {
-        await executeAppAction(
-            {
-                type: 'addClip',
-                payload: {
-                    id: 'kept-offline-clip',
-                    trackId: TRACK_ID,
-                    startBeat: 8,
-                    endBeat: 12,
-                    name: 'Kept',
-                    type: 'audio',
-                    audioBufferId: 'never-stored-kept',
-                },
-            },
-            { source: 'manual' }
-        );
-        await executeAppAction(
-            {
-                type: 'addClip',
-                payload: {
-                    id: 'offline-clip',
-                    trackId: TRACK_ID,
-                    startBeat: 0,
-                    endBeat: 4,
-                    name: 'Offline',
-                    type: 'audio',
-                    audioBufferId: 'never-stored',
-                },
-            },
-            { source: 'manual' }
-        );
+        await addOfflineClip('kept-offline-clip', 'never-stored-kept', 'Kept', 8);
+        await addOfflineClip('offline-clip', 'never-stored', 'Offline', 0);
         await removeClip('offline-clip');
         await simulateReload();
         vi.mocked(notifyUser).mockClear();
@@ -670,6 +661,38 @@ describe('undo history audio buffer residency (#6003)', () => {
         ]);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Offline'), 'warning');
         expect(vi.mocked(notifyUser).mock.calls[0]?.[0]).not.toContain('Kept');
+    });
+
+    it('lists a clip an undo brings back onto audio that was already missing, without a warning (#8002)', async () => {
+        await addOfflineClip('kept-sharing-clip', 'never-stored-shared', 'Kept', 8);
+        await addOfflineClip('restored-sharing-clip', 'never-stored-shared', 'Restored', 0);
+        await removeClip('restored-sharing-clip');
+        await simulateReload();
+        vi.mocked(notifyUser).mockClear();
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(missingMediaStore.value?.items.map((item) => item.clipId)).toEqual([
+            'kept-sharing-clip',
+            'restored-sharing-clip',
+        ]);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('does not refuse an undo over audio that was already missing while storage cannot be read (#8002)', async () => {
+        await addOfflineClip('kept-sharing-clip', 'never-stored-shared', 'Kept', 8);
+        await addOfflineClip('restored-sharing-clip', 'never-stored-shared', 'Restored', 0);
+        await removeClip('restored-sharing-clip');
+        await simulateReload();
+        const failedRead = failNextAudioStorageRead();
+
+        try {
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+        } finally {
+            failedRead.mockRestore();
+        }
+
+        expect(liveClipIds()).toEqual(['kept-sharing-clip', 'restored-sharing-clip']);
     });
 
     it('still evicts a buffer nothing references', () => {

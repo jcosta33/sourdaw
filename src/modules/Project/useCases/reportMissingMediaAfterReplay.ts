@@ -7,13 +7,15 @@ import { summarizeMissingMediaLabels } from './projectPersistence/helpers/summar
  * After an undo, redo or revert has applied while audio it names stayed
  * unloaded because storage no longer holds it, rescan the project so every
  * clip it brought back without audio is listed as missing media (where it can
- * be relinked), and warn once naming those clips. The rescan publishes the
- * whole record, so rows the load found stay listed while their audio is still
- * missing. A replay that brought back nothing on those buffers warns nothing.
+ * be relinked), and warn once naming the clips on `newlyMissingBufferIds`,
+ * the buffers whose audio was not already missing before the replay. The
+ * rescan publishes the whole record, so rows the load found stay listed while
+ * their audio is still missing. A replay that brought back nothing on those
+ * buffers warns nothing.
  */
-export function reportMissingMediaAfterReplay(unloadedBufferIds: readonly string[]): void {
-    const unloaded = new Set(unloadedBufferIds);
-    const restored = publishMissingMediaScan().filter((item) => unloaded.has(item.bufferId));
+export function reportMissingMediaAfterReplay(newlyMissingBufferIds: readonly string[]): void {
+    const newlyMissing = new Set(newlyMissingBufferIds);
+    const restored = publishMissingMediaScan().filter((item) => newlyMissing.has(item.bufferId));
     if (restored.length === 0) {
         return;
     }

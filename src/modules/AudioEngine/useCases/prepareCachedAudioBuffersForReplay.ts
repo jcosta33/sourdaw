@@ -6,20 +6,20 @@ type AudioBufferReplayPreparation =
     | {
           readonly status: 'ready';
           readonly release: () => void;
-          /** Named buffers storage no longer holds, which the replay restores without audio. */
+          /** Named buffers still not resident, which the replay restores without audio. */
           readonly unloadedBufferIds: readonly string[];
+          /** Those of them the arrangement did not already reference without audio. */
+          readonly newlyMissingBufferIds: readonly string[];
       }
     | { readonly status: 'refused'; readonly reason: string };
 
 /**
- * The named buffers that are not resident and that the arrangement does not
- * already reference. A buffer the arrangement references without its audio
- * (missing media) was unplayable before the replay, so the replay does not
- * make it so.
+ * A buffer the arrangement already references without its audio (missing
+ * media) was unplayable before the replay, so the replay does not make it so.
  */
-function findUnloadedBufferIds(bufferIds: readonly string[]): string[] {
+function excludeAlreadyMissing(unloadedBufferIds: readonly string[]): string[] {
     const liveReferences = readLiveAudioBufferReferences();
-    return bufferIds.filter((id) => !audioBufferCache.has(id) && !liveReferences.has(id));
+    return unloadedBufferIds.filter((id) => !liveReferences.has(id));
 }
 
 /**
@@ -34,10 +34,12 @@ function findUnloadedBufferIds(bufferIds: readonly string[]): string[] {
  * applied or failed.
  *
  * Only a storage that could not be read refuses the replay, with nothing
- * held, because a later retry can still load the audio. A buffer storage no
- * longer holds (no record, or one that is invalid, leased or superseded) is
- * gone for good, so the replay applies as it would without this preparation
- * and reports the buffer in `unloadedBufferIds` for its caller to flag.
+ * held, because a later retry can still load the audio; a buffer that was
+ * already missing media never refuses it. A buffer storage no longer holds (no
+ * record, or one that is invalid, leased or superseded) is gone for good, so
+ * the replay applies as it would without this preparation and reports the
+ * buffer in `unloadedBufferIds` for its caller to flag, and in
+ * `newlyMissingBufferIds` unless it was already missing.
  */
 export async function prepareCachedAudioBuffersForReplay(
     bufferIds: readonly string[]
@@ -53,10 +55,11 @@ export async function prepareCachedAudioBuffersForReplay(
         hold.release();
         throw error;
     }
-    const unloadedBufferIds = findUnloadedBufferIds(bufferIds);
-    if (readFailed && unloadedBufferIds.length > 0) {
+    const unloadedBufferIds = bufferIds.filter((id) => !audioBufferCache.has(id));
+    const newlyMissingBufferIds = excludeAlreadyMissing(unloadedBufferIds);
+    if (readFailed && newlyMissingBufferIds.length > 0) {
         hold.release();
         return { status: 'refused', reason: 'the audio it restores could not be read from storage' };
     }
-    return { status: 'ready', release: hold.release, unloadedBufferIds };
+    return { status: 'ready', release: hold.release, unloadedBufferIds, newlyMissingBufferIds };
 }

@@ -5,7 +5,12 @@ import { initAudioBufferCacheAccess } from '../initAudioBufferCacheAccess';
 type TemporaryAsset = { assetId: string; status: 'live' | 'cleanup-pending' | 'released' };
 type OwnershipCensus = { ids: readonly string[]; isCurrent: () => boolean };
 type ReplayPreparation =
-    | { status: 'ready'; release: () => void; unloadedBufferIds: readonly string[] }
+    | {
+          status: 'ready';
+          release: () => void;
+          unloadedBufferIds: readonly string[];
+          newlyMissingBufferIds: readonly string[];
+      }
     | { status: 'refused'; reason: string };
 type ReplayProvider = (entries: readonly unknown[], actions: readonly unknown[]) => Promise<ReplayPreparation>;
 
@@ -122,7 +127,12 @@ describe('initAudioBufferCacheAccess', () => {
     it('prepares the buffers of the entries and actions a replay runs', async () => {
         const provider = readRegistered(registration.setReplayProvider);
         const entries = [{ id: 'entry-1' }];
-        const preparation = { status: 'ready' as const, release: vi.fn(), unloadedBufferIds: [] };
+        const preparation = {
+            status: 'ready' as const,
+            release: vi.fn(),
+            unloadedBufferIds: [],
+            newlyMissingBufferIds: [],
+        };
         const actions = [{ type: 'addClip' }];
         registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['deleted-take']));
         registration.collectActionIds.mockReturnValueOnce(['reverted-take']);
@@ -137,18 +147,20 @@ describe('initAudioBufferCacheAccess', () => {
     /**
      * A buffer storage no longer holds stays unloaded and the replay applies
      * anyway; once it settles (the release), Project rescans so the clip it
-     * brought back is listed as missing media, after the cache's own release.
+     * brought back is listed as missing media, after the cache's own release,
+     * and warns only about the buffers that were not already missing.
      */
     it('reports the buffers a replay left unloaded to Project once it settles', async () => {
         const provider = readRegistered(registration.setReplayProvider);
         const order: string[] = [];
         const release = vi.fn(() => order.push('release'));
         registration.reportMissingMedia.mockImplementationOnce(() => order.push('report'));
-        registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['lost-take']));
+        registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['lost-take', 'offline-take']));
         registration.prepareForReplay.mockResolvedValueOnce({
             status: 'ready',
             release,
-            unloadedBufferIds: ['lost-take'],
+            unloadedBufferIds: ['lost-take', 'offline-take'],
+            newlyMissingBufferIds: ['lost-take'],
         });
 
         const preparation = await provider([{ id: 'entry-1' }], []);

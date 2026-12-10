@@ -45,19 +45,20 @@ async function collectDurableAndHistoryOwnedAudioBufferIds(): Promise<{
 /**
  * Ready the buffers one replay names. A buffer storage no longer holds stays
  * unloaded and the replay still applies, so once it settles the project
- * lists any clip it brought back on that buffer as missing media and warns.
+ * lists any clip it brought back on that buffer as missing media, and warns
+ * about those whose audio was not already missing.
  */
 async function prepareReplayAudio(bufferIds: readonly string[]): ReturnType<typeof prepareCachedAudioBuffersForReplay> {
     const preparation = await prepareCachedAudioBuffersForReplay(bufferIds);
     if (preparation.status === 'refused' || preparation.unloadedBufferIds.length === 0) {
         return preparation;
     }
-    const { release, unloadedBufferIds } = preparation;
+    const { release, newlyMissingBufferIds } = preparation;
     return {
         ...preparation,
         release: () => {
             release();
-            reportMissingMediaAfterReplay(unloadedBufferIds);
+            reportMissingMediaAfterReplay(newlyMissingBufferIds);
         },
     };
 }
