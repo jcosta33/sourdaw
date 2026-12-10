@@ -1698,7 +1698,8 @@ mod tests {
     /// sheds, so the player's half-pedal that arrives claims the pedal even
     /// when the stored press queued behind it is shed. The other way round,
     /// a stored half-press arriving beside the player's shed press claims
-    /// nothing for the player.
+    /// nothing for the player, and one arriving behind the player's press
+    /// that also arrived takes nothing from their claim.
     #[test]
     fn a_live_press_claims_the_pedal_exactly_when_it_arrives_whatever_its_value() {
         let mut pedals = StoredPedals::default();
@@ -1724,6 +1725,35 @@ mod tests {
             vec![(0, sustain_lift())],
             "the player's press was shed, so the stored half-press is lifted"
         );
+
+        let mut pedals = StoredPedals::default();
+        let live_press = control(0, 64, 127);
+        pedals.queue_live(&live_press);
+        pedals.track(&stored_half_press);
+        pedals.confirm_queued_live(&[live_press, stored_half_press]);
+        pedals.owe_lifts();
+        assert!(
+            lifts(&mut pedals).is_empty(),
+            "both arrived, so the player holds the pedal and nothing is lifted"
+        );
+        assert!(!pedals.owes_lifts());
+    }
+
+    /// The player's lift was queued and a bypass discarded it: the lift never
+    /// arrived, but the player let go, so the claim ends and a stored press
+    /// after it is lifted at the next edge.
+    #[test]
+    fn a_discarded_live_lift_ends_the_claim() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(0, 64, 127));
+        pedals.queue_live(&control(0, 64, 0));
+        pedals.forget_queued_live();
+        let stored_press = control(0, 64, 100);
+        pedals.track(&stored_press);
+        pedals.confirm_queued_live(&[stored_press]);
+        pedals.owe_lifts();
+
+        assert_eq!(lifts(&mut pedals), vec![(0, sustain_lift())]);
     }
 
     /// A pedal, bend or channel mode message off the sixteen MIDI channels

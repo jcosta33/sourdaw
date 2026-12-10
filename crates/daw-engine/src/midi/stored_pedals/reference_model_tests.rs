@@ -1,7 +1,7 @@
 //! Every sequence, up to [`MAX_DEPTH`] steps, of what the player, stored
-//! playback, the device's door, a full buffer and the transport can do to one
-//! channel's sustain pedal and wheel, run through the ledger exactly as the
-//! scheduler calls it, and checked against a reference model.
+//! playback, the device's door, a bypass, a full buffer and the transport can
+//! do to one channel's sustain pedal and wheel, run through the ledger exactly
+//! as the scheduler calls it, and checked against a reference model.
 //!
 //! The model is read off the contract in `crates/daw-engine/AGENTS.md` (the
 //! stored-pedal and shedding bullets), never off the ledger's bitfields. It
@@ -29,8 +29,8 @@
 //!   pedal down again, and All Notes Off leaves it where it is.
 //!
 //! The harness calls the ledger in the scheduler's order: the `SendMidiNote`
-//! arm pays owed live releases and then queues or refuses the message; the
-//! drain's end pays owed live releases
+//! arm pays owed live releases and then queues or refuses the message; a
+//! bypass discards the queue unread; the drain's end pays owed live releases
 //! and then the owed edge lifts; the render pushes stored events and tracks
 //! each one it queued, and a loop seam owes and pays the edge lifts between
 //! the events before it and after it; the device is handed the block after
@@ -73,6 +73,7 @@ enum Token {
     LiveAllNotesOff,
     RefuseNext,
     ShedNext,
+    Discard,
     Deliver,
     Wrap,
     Stop,
@@ -82,7 +83,7 @@ enum Token {
 /// Every token but `Stop`: the harness answers a stop and a locate alike
 /// (both owe the stored pedals' lifts, `owe_all_releases`), so `Stop` would
 /// repeat `Locate`'s subtree. The finishes stop.
-const ALPHABET: [Token; 14] = [
+const ALPHABET: [Token; 15] = [
     Token::LivePress,
     Token::LiveHalfPress,
     Token::LiveLift,
@@ -94,6 +95,7 @@ const ALPHABET: [Token; 14] = [
     Token::LiveAllNotesOff,
     Token::RefuseNext,
     Token::ShedNext,
+    Token::Discard,
     Token::Deliver,
     Token::Wrap,
     Token::Locate,
@@ -113,6 +115,7 @@ impl Token {
             Self::LiveAllNotesOff => "live-cc123",
             Self::RefuseNext => "refuse-next",
             Self::ShedNext => "shed-next",
+            Self::Discard => "discard",
             Self::Deliver => "deliver",
             Self::Wrap => "wrap",
             Self::Stop => "stop",
@@ -274,6 +277,14 @@ impl Reference {
         );
         self.moves[self.moves_len] = Some(LiveMove { kind, queued, id });
         self.moves_len += 1;
+    }
+
+    /// A bypass discarded the queue: every move in it is answered as one
+    /// refused at the door.
+    fn discard_moves(&mut self) {
+        for live in self.moves[..self.moves_len].iter_mut().flatten() {
+            live.queued = false;
+        }
     }
 
     /// The player's moves at the head of the block, in the order made.
@@ -493,6 +504,7 @@ impl Run {
             }
             Token::RefuseNext => self.refuse_next = true,
             Token::ShedNext => self.shed_next = true,
+            Token::Discard => self.discard(),
             Token::Deliver => self.deliver(buffer),
             Token::Wrap => {
                 self.rendered.push(Rendered::Seam);
@@ -527,6 +539,13 @@ impl Run {
         self.queued.push(event);
         self.pedals.queue_live(&event);
         true
+    }
+
+    /// A bypass discards the queue unread (`discard_pending_midi`).
+    fn discard(&mut self) {
+        self.queued.clear();
+        self.pedals.forget_queued_live();
+        self.model.discard_moves();
     }
 
     /// A stored event the next render pushes, as the store hands it on.
@@ -717,12 +736,20 @@ impl Run {
     }
 }
 
-/// Deliver, stop, and deliver twice more, with nothing refused or shed and
-/// the player's foot left where it is: nothing stays owed, the wheel is where
-/// the player last put it, and every block and seam had the pedal where the
-/// model put it. Both finishes also check that no edge queued a lift for a
-/// pedal already up where it sat.
-const CLEAN_FINISH: [Token; 4] = [Token::Deliver, Token::Stop, Token::Deliver, Token::Deliver];
+/// Deliver twice, stop, and deliver twice more, with nothing refused or shed
+/// and the player's foot left where it is: nothing stays owed, the wheel is
+/// where the player last put it, and every block and seam had the pedal where
+/// the model put it. The second block before the stop pays whatever the first
+/// left owed, so a debt carried past its edge shows on the pedal before the
+/// stop's own lift could hide it. Both finishes also check that no edge queued
+/// a lift for a pedal already up where it sat.
+const CLEAN_FINISH: [Token; 5] = [
+    Token::Deliver,
+    Token::Deliver,
+    Token::Stop,
+    Token::Deliver,
+    Token::Deliver,
+];
 
 /// The player lifts and recentres, then a stop: whatever came before, the
 /// instrument ends with the pedal up, the wheel centred and nothing owed.
