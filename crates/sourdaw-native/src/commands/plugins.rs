@@ -5,8 +5,8 @@ use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::instance_id::{check_instance_id, InstanceIdRefusal};
 use crate::host::dormant_attach_wake::{self, AttachHold, RuntimeClone};
 use crate::host::native_bridge::{
-    HostedPluginSlot, ParameterWriteError, PluginControlError, PluginControlRefusal,
-    PluginStateError, SharedHostedPlugin, PARAMETER_TEXT_BUDGET,
+    merge_parameter_text, HostedPluginSlot, ParameterWriteError, PluginControlError,
+    PluginControlRefusal, PluginStateError, SharedHostedPlugin, PARAMETER_TEXT_BUDGET,
 };
 use crate::host::plugin_registry_store::{
     plugin_file_fingerprint, plugin_file_path, CompletedScanScope, FileFingerprint,
@@ -4453,15 +4453,9 @@ fn read_plugin_parameters(
     // The lock is released first: the poll runs on the control seam, which can
     // wait on the audio thread, and holding the instance map across that would
     // stall every other command for the same reason.
-    let mut polled_parameters = runtime
+    let polled_parameters = runtime
         .poll_parameters(std::time::Duration::from_secs(2))
         .map_err(PluginCommandError::Control)?;
-    // Text is read after the poll released the gate, one short visit per
-    // parameter, so a writer queued behind this read is never held for the
-    // whole list.
-    if let Some(parameters) = polled_parameters.as_mut() {
-        runtime.fill_parameter_text(parameters, PARAMETER_TEXT_BUDGET);
-    }
 
     let mut engine_plugins = state
         .engine_plugins
@@ -4479,13 +4473,34 @@ fn read_plugin_parameters(
     // overwrites this record's cache nor is answered as this record's values.
     let is_same_runtime = Arc::ptr_eq(&instance.runtime, &runtime);
 
-    if let Some(parameters) = polled_parameters {
-        // A write accepted between the poll and here is newer than the snapshot
-        // and is already in the cache; storing the snapshot would revert it —
-        // the exact knob snap-back this path exists to prevent.
-        if is_same_runtime && !runtime.has_pending_parameter_writes() {
-            instance.parameters = parameters;
-        }
+    let Some(mut parameters) = polled_parameters else {
+        return Ok(instance.parameters.clone());
+    };
+    // A write accepted between the poll and here is newer than the snapshot
+    // and is already in the cache; storing the snapshot would revert it —
+    // the exact knob snap-back this path exists to prevent.
+    if is_same_runtime && !runtime.has_pending_parameter_writes() {
+        instance.parameters = parameters.clone();
+    }
+    drop(engine_plugins);
+
+    // Text is read after the values are cached and the gate released, one short
+    // visit per parameter, so a writer queued behind this read is never held
+    // for the whole list. It is merged only where the value is unchanged.
+    runtime.fill_parameter_text(&mut parameters, PARAMETER_TEXT_BUDGET);
+
+    let mut engine_plugins = state
+        .engine_plugins
+        .lock()
+        .map_err(PluginCommandError::lock("engine_plugins"))?;
+    let instance =
+        engine_plugins
+            .get_mut(&instance_id.0)
+            .ok_or_else(|| PluginCommandError::NoInstance {
+                instance_id: instance_id.0.clone(),
+            })?;
+    if Arc::ptr_eq(&instance.runtime, &runtime) {
+        merge_parameter_text(&mut instance.parameters, &parameters);
     }
     Ok(instance.parameters.clone())
 }
@@ -4640,6 +4655,26 @@ fn write_plugin_state_chunk(
     let mut refreshed_parameters = runtime
         .set_state_invalidating_pending_parameters(std::time::Duration::from_secs(2), plugin_state)
         .map_err(PluginCommandError::StateWrite)?;
+
+    // The values are cached before the text pass: the pass can take half a
+    // second, and a parameter write accepted meanwhile is newer than this
+    // snapshot and must not be overwritten by it.
+    {
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
+        let Some(instance) = engine_plugins.get_mut(instance_id) else {
+            return Ok(());
+        };
+        // An unload+reload during the restore leaves a different runtime under
+        // the same id; the parameters the old one reported are not its values.
+        if !Arc::ptr_eq(&instance.runtime, &runtime) {
+            return Ok(());
+        }
+        instance.parameters = refreshed_parameters.clone();
+    }
+
     runtime.fill_parameter_text(&mut refreshed_parameters, PARAMETER_TEXT_BUDGET);
 
     let mut engine_plugins = state
@@ -4647,10 +4682,8 @@ fn write_plugin_state_chunk(
         .lock()
         .map_err(PluginCommandError::lock("engine_plugins"))?;
     if let Some(instance) = engine_plugins.get_mut(instance_id) {
-        // An unload+reload during the restore leaves a different runtime under
-        // the same id; the parameters the old one reported are not its values.
         if Arc::ptr_eq(&instance.runtime, &runtime) {
-            instance.parameters = refreshed_parameters;
+            merge_parameter_text(&mut instance.parameters, &refreshed_parameters);
         }
     }
     Ok(())
@@ -5099,6 +5132,10 @@ mod tests {
             true,
         );
         wrapper.set_engine_owned_command_fixture_parameters(vec![plugin_parameter(7, 0.25)]);
+        insert_engine_owned_wrapper(state, instance_id, wrapper);
+    }
+
+    fn insert_engine_owned_wrapper(state: &AppState, instance_id: &str, wrapper: ClapWrapper) {
         let parameters = wrapper.get_parameters();
         let runtime = Arc::new(SharedHostedPlugin::new(wrapper.into()));
         let mut engine_plugins = state
@@ -5575,6 +5612,83 @@ mod tests {
             .expect("the instance stays loaded")
             .parameters;
         assert_eq!(texts_of(cached), vec![Some("300 Hz")]);
+    }
+
+    /// The text pass of a restore blocks inside its first text read, a
+    /// parameter write lands, and the pass is released. The write is newer than
+    /// the snapshot the pass was reading.
+    #[test]
+    fn write_plugin_state_chunk_keeps_a_parameter_write_that_lands_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Engine Owned Fixture", Vec::new(), true);
+        wrapper.set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+            7, 0.3, "300 Hz",
+        )]);
+        let vendor_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&vendor_calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = std::sync::Mutex::new(started);
+        let text_read_may_finish = std::sync::Mutex::new(text_read_may_finish);
+        wrapper.observe_engine_owned_command_fixture_vendor_calls(Box::new(move || {
+            // Call 0 is set_state, 1 the enumeration, 2 the first text read.
+            if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 2 {
+                return;
+            }
+            started
+                .lock()
+                .expect("the started channel is free")
+                .send(())
+                .expect("the test thread awaits the text read");
+            text_read_may_finish
+                .lock()
+                .expect("the go channel is free")
+                .recv()
+                .expect("the test thread releases the text read");
+        }));
+        insert_engine_owned_wrapper(&state, "instance-restore-race", wrapper);
+        vendor_calls.store(0, std::sync::atomic::Ordering::SeqCst);
+        let runtime = engine_fixture_runtime(&state, "instance-restore-race");
+
+        let restoring = Arc::clone(&state);
+        let restore = std::thread::spawn(move || {
+            write_plugin_state_chunk("instance-restore-race", &[1, 2, 3], &restoring)
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore reaches its text pass");
+        {
+            let mut engine_plugins = state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock should be available");
+            go.send(()).expect("the text read awaits its release");
+            runtime
+                .enqueue_parameter(7, 0.9)
+                .expect("the write is queued");
+            let instance = engine_plugins
+                .get_mut("instance-restore-race")
+                .expect("the instance stays loaded");
+            update_parameter_cache_after_enqueue(&mut instance.parameters, 7, 0.9, Ok(()))
+                .expect("the cache takes the write");
+        }
+        restore
+            .join()
+            .expect("the restore thread must not panic")
+            .expect("the restore succeeds");
+
+        assert!(runtime.has_pending_parameter_writes());
+        let parameters = crate::block_on_test(get_plugin_parameters(
+            PluginInstanceId("instance-restore-race".to_string()),
+            &state,
+        ))
+        .expect("parameters should resolve");
+        assert_eq!(
+            parameters.first().map(|parameter| parameter.value),
+            Some(0.9),
+            "a write that landed during the text pass is not overwritten by the snapshot"
+        );
     }
 
     #[test]

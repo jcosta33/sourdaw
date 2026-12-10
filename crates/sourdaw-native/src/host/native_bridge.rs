@@ -125,6 +125,28 @@ const CONTROL_GATE_POLL: Duration = Duration::from_millis(2);
 /// is the same answer a plugin with no text gives. One read already under way
 /// is the plugin's to finish.
 pub const PARAMETER_TEXT_BUDGET: Duration = Duration::from_millis(500);
+
+/// Give a cached parameter list the text a text pass read for `texted`.
+///
+/// A text pass runs after the values were cached and can outlast a write, so a
+/// text is merged only into the entry with the same id whose cached value is
+/// still, bit for bit, the value the text was read for. Any other entry keeps
+/// its `display_text`, and so does an entry whose parameter the pass never
+/// reached.
+pub fn merge_parameter_text(cached: &mut [PluginParameter], texted: &[PluginParameter]) {
+    for read in texted {
+        let Some(text) = &read.display_text else {
+            continue;
+        };
+        let Some(entry) = cached.iter_mut().find(|entry| entry.id == read.id) else {
+            continue;
+        };
+        if entry.value.to_bits() != read.value.to_bits() {
+            continue;
+        }
+        entry.display_text = Some(text.clone());
+    }
+}
 /// The start of every refusal from an instance found unresponsive
 /// ([`PluginControlRefusal::Unresponsive`]). A wire contract: TypeScript
 /// classifies the failure by this text
@@ -1724,6 +1746,10 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     /// overtaken by one read. A busy gate is waited for, but only until the one deadline of
     /// `budget` from the call, computed once and monotonic.
     ///
+    /// The pass runs on a snapshot, never on a cache: a caller that cached the
+    /// snapshot's values first merges the text back with
+    /// [`merge_parameter_text`], which keeps it only where the value is unchanged.
+    ///
     /// A parameter the deadline cuts off keeps `display_text` as it was (`None`
     /// after an enumeration), which readers show as the plain number. Any other
     /// refusal ends the pass, since the instance will not answer.
@@ -2589,6 +2615,48 @@ mod tests {
     // these specs is that the two agree.
     use daw_engine::midi_fx::{MidiEventBuffer, MIDI_EVENT_BUFFER_CAPACITY};
     use daw_plugin_host::{AudioPlugin, ClapWrapper, PluginError};
+
+    fn text_fixture_parameter(id: u32, value: f64, text: Option<&str>) -> PluginParameter {
+        PluginParameter {
+            id,
+            name: format!("Param {id}"),
+            value,
+            default_value: 0.0,
+            min_value: 0.0,
+            max_value: 1.0,
+            unit: None,
+            is_automatable: true,
+            display_text: text.map(str::to_string),
+            step_count: 0,
+            is_list: false,
+            is_read_only: false,
+        }
+    }
+
+    #[test]
+    fn merged_text_lands_only_on_the_entry_whose_value_is_unchanged() {
+        let mut cached = vec![
+            text_fixture_parameter(1, 0.25, None),
+            text_fixture_parameter(2, 0.9, None),
+            text_fixture_parameter(3, 0.5, Some("kept")),
+            text_fixture_parameter(4, -0.0, None),
+        ];
+        let texted = vec![
+            text_fixture_parameter(1, 0.25, Some("quarter")),
+            text_fixture_parameter(2, 0.3, Some("stale")),
+            text_fixture_parameter(3, 0.5, None),
+            text_fixture_parameter(4, 0.0, Some("sign differs")),
+            text_fixture_parameter(5, 0.1, Some("not cached")),
+        ];
+
+        merge_parameter_text(&mut cached, &texted);
+
+        let texts: Vec<Option<&str>> = cached
+            .iter()
+            .map(|parameter| parameter.display_text.as_deref())
+            .collect();
+        assert_eq!(texts, vec![Some("quarter"), None, Some("kept"), None]);
+    }
 
     /// A backend that records only what the runtime owner asked of its editor.
     ///
