@@ -19,6 +19,8 @@ type ExecutableAppActionGroundingRules = {
     valueRules: readonly ExecutableAppActionValueRule[];
     /** Set only for an action that declares the time phrases it can honour. */
     timeQualifiers?: readonly ExecutableAppActionTimeQualifier[];
+    /** Set only for an action that names the argument its declared time phrases bind to. */
+    timeArgument?: string;
 };
 
 export function getExecutableAppActionGroundingRules(actionType: string): ExecutableAppActionGroundingRules | null {
@@ -42,6 +44,9 @@ export function getExecutableAppActionGroundingRules(actionType: string): Execut
     }
     if (registration.timeQualifiers) {
         groundingRules.timeQualifiers = registration.timeQualifiers;
+    }
+    if (registration.timeArgument) {
+        groundingRules.timeArgument = registration.timeArgument;
     }
     return structuredClone(groundingRules);
 }

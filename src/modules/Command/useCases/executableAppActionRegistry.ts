@@ -530,6 +530,7 @@ export const executableAppActionDescriptors = [
             },
         ],
         timeQualifiers: ['beat-position'],
+        timeArgument: 'startBeat',
         parameters: {
             properties: {
                 sourceClipId: { type: 'string', description: 'Existing MIDI clip ID to instance' },

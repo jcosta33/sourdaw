@@ -4,16 +4,25 @@ import { parsePromptNumberValue } from './parsePromptNumberValue';
 
 /**
  * What one stated figure measures. A figure right after `beat` or `bar` is where something sits, never
- * how many there are, so it is a position and no count rule reads it.
+ * how many there are, so it is a position and no count rule reads it. `clock` is a time in seconds,
+ * milliseconds or minutes.
  */
-export type QuantityUnit = 'beat' | 'bar' | 'beat-position' | 'bar-position' | 'decibel' | 'percent' | 'other' | 'none';
+export type QuantityUnit =
+    'beat' | 'bar' | 'beat-position' | 'bar-position' | 'clock' | 'decibel' | 'percent' | 'other' | 'none';
 
 export type StatedQuantity = {
-    /** `null` for a count spelled in words ("two bars"), which states the unit but no figure a rule can check. */
+    /**
+     * `null` for a count spelled in words ("two bars") or a figure no single number reads ("1-8"), which states
+     * the unit but no value a rule can check.
+     */
     value: number | null;
+    /** Whether the quantity is written in digits or spelled in words. */
+    written: 'figure' | 'words';
     unit: QuantityUnit;
     /** Where the figure starts in the clause. */
     start: number;
+    /** The stretch of the clause the quantity reads: its figure and its unit or position word. */
+    extent: { start: number; end: number };
 };
 
 const UNITS_AFTER_FIGURE: readonly (readonly [QuantityUnit, RegExp])[] = [
@@ -21,10 +30,8 @@ const UNITS_AFTER_FIGURE: readonly (readonly [QuantityUnit, RegExp])[] = [
     ['bar', /^[-\s]*(?:bars?|measures?)\b/iu],
     ['decibel', DECIBEL_UNIT_PATTERN],
     ['percent', /^\s*(?:%|percent\b|per cent\b)/iu],
-    [
-        'other',
-        /^\s*(?:hz|khz|hertz|kilohertz|ms|milliseconds?|s|secs?|seconds?|minutes?|mins?|st|semitones?|cents?|octaves?|bpm|x|times)\b|^\s*×/iu,
-    ],
+    ['clock', /^[-\s]*(?:ms|milliseconds?|s|secs?|seconds?|minutes?|mins?)\b/iu],
+    ['other', /^\s*(?:hz|khz|hertz|kilohertz|st|semitones?|cents?|octaves?|bpm|x|times)\b|^\s*×/iu],
 ];
 
 const POSITIONS_BEFORE_FIGURE: readonly (readonly [QuantityUnit, RegExp])[] = [
@@ -51,10 +58,19 @@ function readUnitAfter(text: string, end: number): { unit: QuantityUnit; end: nu
     return null;
 }
 
-/** The position word standing right before a figure, in text no earlier figure's unit word took. */
-function readPositionBefore(text: string, from: number, start: number): QuantityUnit | null {
+/**
+ * The position word standing right before a figure, in text no earlier figure's unit word took, and where
+ * that word starts, or null when none does.
+ */
+function readPositionBefore(text: string, from: number, start: number): { unit: QuantityUnit; start: number } | null {
     const prefix = text.slice(from, start);
-    return POSITIONS_BEFORE_FIGURE.find(([, pattern]) => pattern.test(prefix))?.[0] ?? null;
+    for (const [unit, pattern] of POSITIONS_BEFORE_FIGURE) {
+        const match = pattern.exec(prefix);
+        if (match) {
+            return { unit, start: from + match.index };
+        }
+    }
+    return null;
 }
 
 function readFigureValue(raw: string): number | null {
@@ -72,17 +88,23 @@ function readFigureQuantity(
     from: number
 ): { quantity: StatedQuantity; end: number } {
     const value = readFigureValue(number.raw);
+    const start = number.index;
     if (number.raw.endsWith('%')) {
-        return { quantity: { value, unit: 'percent', start: number.index }, end: number.end };
+        return {
+            quantity: { value, unit: 'percent', written: 'figure', start, extent: { start, end: number.end } },
+            end: number.end,
+        };
     }
-    const position = readPositionBefore(text, from, number.index);
+    const position = readPositionBefore(text, from, start);
     if (position !== null) {
-        return { quantity: { value, unit: position, start: number.index }, end: number.end };
+        const extent = { start: position.start, end: number.end };
+        return { quantity: { value, unit: position.unit, written: 'figure', start, extent }, end: number.end };
     }
     const after = readUnitAfter(text, number.end);
+    const end = after?.end ?? number.end;
     return {
-        quantity: { value, unit: after?.unit ?? 'none', start: number.index },
-        end: after?.end ?? number.end,
+        quantity: { value, unit: after?.unit ?? 'none', written: 'figure', start, extent: { start, end } },
+        end,
     };
 }
 
@@ -102,7 +124,13 @@ function readSpelledQuantity(text: string, match: RegExpExecArray): StatedQuanti
     if (after === null) {
         return null;
     }
-    return { value: null, unit: after.unit, start: match.index };
+    return {
+        value: null,
+        unit: after.unit,
+        written: 'words',
+        start: match.index,
+        extent: { start: match.index, end: after.end },
+    };
 }
 
 /** Every quantity one clause states, in the order it states them, each with the unit it is stated in. */

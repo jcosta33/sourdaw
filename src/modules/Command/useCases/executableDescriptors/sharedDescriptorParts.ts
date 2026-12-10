@@ -175,9 +175,13 @@ export type ExecutableAppActionDescriptor = {
     /**
      * The time phrases this action's arguments can honour. Declaring the list opts the action into grounding's
      * time guard, which refuses a call whose clause states any other kind of time phrase rather than letting
-     * the action ignore it; an empty list refuses every one. An action declaring nothing is not guarded.
+     * the action ignore it; an empty list refuses every one. An action declaring nothing is not guarded. No action
+     * can declare a time stated in words, in clock units or as a portion of its target, so the guard refuses those
+     * for every action it guards.
      */
     timeQualifiers?: readonly ExecutableAppActionTimeQualifier[];
+    /** The argument the declared time phrases bind to, which the guard's refusal names. Set only beside `timeQualifiers`. */
+    timeArgument?: string;
     materializedArgumentsValidation?: 'owner-required';
     parameters: {
         properties: Record<string, unknown>;
