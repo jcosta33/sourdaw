@@ -45,12 +45,12 @@ const bend = (time: number, value: number, channel = 0): AudioGraphMidiChannelEv
 function chase(
     stream: readonly AudioGraphMidiChannelEvent[],
     atSeconds: number,
-    includesPositionFrame = true
+    includesPositionFrameSteps = true
 ): AudioGraphMidiChannelEvent[] {
     return chaseHostedChannelState({
         stream,
         atSeconds,
-        includesPositionFrame,
+        includesPositionFrameSteps,
         sampleRate: SAMPLE_RATE,
         projectRegisteredParameters: projectChasedRegisteredParameters,
     });
@@ -228,7 +228,7 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
             chaseHostedChannelState({
                 stream,
                 atSeconds: 4,
-                includesPositionFrame: true,
+                includesPositionFrameSteps: true,
                 sampleRate: SAMPLE_RATE,
                 projectRegisteredParameters: null,
             })
@@ -245,11 +245,37 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         ]);
     });
 
-    it('leaves the position’s own frame to the writer when it is not included, and folds the frames before it', () => {
+    it('folds every absolute message on the position’s own frame, in an entry chase too', () => {
         const stream = [cc(1, 1, 40), cc(2, 1, 90), cc(2.5, 1, 100)];
 
-        expect(chase(stream, 2, false)).toEqual([cc(2, 1, 40)]);
+        expect(chase(stream, 2, false)).toEqual([cc(2, 1, 90)]);
         expect(chase(stream, 2, true)).toEqual([cc(2, 1, 90)]);
+        expect(chase([cc(2, 64, 127)], 2, false)).toEqual([cc(2, 64, 127)]);
+        expect(chase([cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12)], 2, false).map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+        ]);
+    });
+
+    it('leaves a relative step on the position’s own frame out of an entry chase, and keeps it in a wrap’s', () => {
+        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 2), cc(2, 96, 0)];
+        const steps = (events: AudioGraphMidiChannelEvent[]) =>
+            messages(events).filter((message) => message.kind === 'control-change' && message.controller === 96);
+
+        expect(steps(chase(stream, 2, false))).toEqual([]);
+        expect(steps(chase(stream, 2, true))).toHaveLength(1);
+    });
+
+    it('anchors a step before the frame on a machine state that leaves the on-frame step out', () => {
+        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1.5, 96, 0), cc(2, 96, 0)];
+
+        expect(chase(stream, 2, false).map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 3 },
+            { kind: 'control-change', controller: 38, value: 0 },
+        ]);
     });
 
     it('does not fold a message a whole frame after the position', () => {

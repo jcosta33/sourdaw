@@ -1187,8 +1187,11 @@ fn a_chase_in_the_locates_drain_is_lifted_by_the_stored_lift_that_follows_it() {
 /// exactly the commands the renderer sends:
 ///
 /// - play start and locate: one drain holding `SetTransportPlayback`,
-///   `SeekFrames` and the chase, which excludes the target's own frame because
-///   the store plays that frame's messages itself;
+///   `SeekFrames` and the chase, which holds every absolute message through the
+///   target's own frame (a duplicate of one from the store is idempotent, and
+///   a locate beyond the old store's window has no other carrier) and leaves
+///   out only a relative step on that frame, which the store plays and a
+///   second application of would step twice;
 /// - loop wrap: the store holds the chase at the loop start, after that
 ///   frame's stored messages, and it includes the frame because the restore is
 ///   absolute and so lands the same state however often the frame ran.
@@ -1291,8 +1294,8 @@ mod hosted_chase_entry_table {
         Row {
             name: "a sustain press on the target",
             stored: &[(0, 64, 127)],
-            entry_chase: &[],
-            entry_delivered: &[(64, 127)],
+            entry_chase: &[(64, 127)],
+            entry_delivered: &[(64, 127), (64, 127)],
             wrap_chase: &[(64, 127)],
             wrap_delivered: &[(64, 127), (64, 127)],
             expected: DOWN,
@@ -1309,8 +1312,8 @@ mod hosted_chase_entry_table {
         Row {
             name: "a sustain lift on the target",
             stored: &[(-64, 64, 127), (0, 64, 0)],
-            entry_chase: &[(64, 127)],
-            entry_delivered: &[(64, 127), (64, 0)],
+            entry_chase: &[],
+            entry_delivered: &[(64, 0)],
             wrap_chase: &[],
             wrap_delivered: &[(64, 0)],
             expected: UP,
@@ -1345,8 +1348,8 @@ mod hosted_chase_entry_table {
         Row {
             name: "a controller write on the target",
             stored: &[(-64, 1, 40), (0, 1, 90)],
-            entry_chase: &[(1, 40)],
-            entry_delivered: &[(1, 40), (1, 90)],
+            entry_chase: &[(1, 90)],
+            entry_delivered: &[(1, 90), (1, 90)],
             wrap_chase: &[(1, 90)],
             wrap_delivered: &[(1, 90), (1, 90)],
             expected: cc1(90),
@@ -1359,6 +1362,15 @@ mod hosted_chase_entry_table {
             wrap_chase: &[(1, 40)],
             wrap_delivered: &[(1, 40), (1, 90)],
             expected: cc1(90),
+        },
+        Row {
+            name: "a data entry on the target",
+            stored: stored_with_range![(0, 6, 12)],
+            entry_chase: &[(101, 0), (100, 0), (6, 12)],
+            entry_delivered: &[(101, 0), (100, 0), (6, 12), (6, 12)],
+            wrap_chase: &[(101, 0), (100, 0), (6, 12)],
+            wrap_delivered: &[(6, 12), (101, 0), (100, 0), (6, 12)],
+            expected: bend_range(12),
         },
         Row {
             name: "a data increment before the target",
@@ -1445,6 +1457,60 @@ mod hosted_chase_entry_table {
         );
     }
 
+    /// A locate beyond what the old store holds: nothing is stored around the
+    /// target and the re-arm's entries for it arrive after the playhead has
+    /// passed, so the chase alone carries what sits on the target frame.
+    struct FarRow {
+        name: &'static str,
+        chase: &'static [Cc],
+        expected: Instrument,
+    }
+
+    const FAR_ROWS: &[FarRow] = &[
+        FarRow {
+            name: "a sustain press on the target",
+            chase: &[(64, 127)],
+            expected: DOWN,
+        },
+        FarRow {
+            name: "a controller write on the target",
+            chase: &[(1, 90)],
+            expected: cc1(90),
+        },
+        FarRow {
+            name: "a data entry on the target",
+            chase: &[(101, 0), (100, 0), (6, 12)],
+            expected: bend_range(12),
+        },
+        FarRow {
+            name: "a data increment on the target",
+            chase: &[(101, 0), (100, 0), (6, 2)],
+            expected: bend_range(2),
+        },
+    ];
+
+    #[test]
+    fn a_far_locate_and_a_play_start_with_an_empty_store_are_carried_by_the_chase_alone() {
+        for row in FAR_ROWS {
+            for locate in [false, true] {
+                let mut harness = Harness::new(32);
+                let received = track_with_message_recorder(&mut harness, 1, 7);
+                if locate {
+                    harness.playing();
+                    harness.render(BLOCK);
+                }
+                harness.send_in_one_drain(entry_drain(row.chase));
+                for _ in 0..3 {
+                    harness.render(BLOCK);
+                }
+
+                let got = controls(&received);
+                assert_eq!(got, row.chase, "{}: locate {locate}", row.name);
+                assert_eq!(instrument_after(&got), row.expected, "{}", row.name);
+            }
+        }
+    }
+
     #[test]
     fn a_play_start_hands_the_instrument_each_message_once() {
         for row in ROWS {
@@ -1512,12 +1578,12 @@ mod hosted_chase_entry_table {
         }
     }
 
-    /// What the entry chase must not be: folded through the target's own frame,
-    /// it restores the state that frame's stored message writes, and the store
-    /// then writes it again. A data increment steps twice.
+    /// What the entry chase must not be: folded through the target's own frame
+    /// steps, it restores the step that frame's stored message writes, and the
+    /// store then writes it again. A data increment steps twice.
     #[test]
     fn a_play_start_chase_that_includes_the_target_frame_steps_a_data_increment_twice() {
-        let row = &ROWS[10];
+        let row = &ROWS[11];
         let mut harness = Harness::new(32);
         let received = track_with_message_recorder(&mut harness, 1, 7);
         harness.send(schedule(7, stored_entries(row)));

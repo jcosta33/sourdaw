@@ -581,11 +581,12 @@ function scheduledTarget(
         sampleRate: input.sampleRate,
     });
     const positions = input.chaseForStrip?.(target.stripId);
-    // An entry chase stops short of the position's own frame, whose stored
-    // messages play themselves; a wrap's chase is stored after them and includes it.
+    // An entry chase leaves out the relative steps on the position's own frame,
+    // which the store plays itself; a wrap's chase is stored after that frame's
+    // messages and includes them.
     const chaseAt = (
         atSeconds: number | null | undefined,
-        includesPositionFrame: boolean
+        includesPositionFrameSteps: boolean
     ): AudioGraphMidiChannelEvent[] =>
         atSeconds === null || atSeconds === undefined
             ? []
@@ -593,7 +594,7 @@ function scheduledTarget(
                   stream,
                   atSeconds,
                   sampleRate: input.sampleRate,
-                  includesPositionFrame,
+                  includesPositionFrameSteps,
                   projectRegisteredParameters: input.hostedChannelMessages.projectChasedRegisteredParameters,
               });
     const wrapChase = chaseAt(positions?.loopStartSeconds, true);

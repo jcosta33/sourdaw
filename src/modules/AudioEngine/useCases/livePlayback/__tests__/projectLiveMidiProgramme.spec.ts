@@ -580,9 +580,7 @@ describe('projectLiveMidiProgramme', () => {
 
         expect(chaseAt).toBeDefined();
         expect(chaseAt?.(seconds(2) + DELAY_SECONDS - 0.01)).toEqual([]);
-        // The press sits on the note time the position names, so the store plays it: nothing to chase.
-        expect(chaseAt?.(seconds(2) + DELAY_SECONDS)).toEqual([]);
-        expect(chaseAt?.(seconds(3) + DELAY_SECONDS)).toEqual(pressed.map((event) => ({ ...event, time: seconds(3) })));
+        expect(chaseAt?.(seconds(2) + DELAY_SECONDS)).toEqual(pressed.map((event) => ({ ...event, time: seconds(2) })));
     });
 
     it('addresses a voiced strip’s notes to its attached instrument as on/off pairs', () => {
@@ -1638,9 +1636,11 @@ describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
  * the other. The batch each chase rides in is pinned in
  * `nativeLiveGraphSession.spec.ts`, which sends these same chases.
  *
- * A play start and a locate fold the chase from messages strictly before the
- * target frame, because the store plays the target frame's own messages; the
- * loop start's chase includes the frame, because it is stored after them.
+ * A play start and a locate fold every absolute message through the target
+ * frame (a locate beyond the old store's window has no other carrier, and a
+ * duplicate is idempotent) and leave out a relative step on it, which the store
+ * plays and a second application would step twice; the loop start's chase
+ * includes the steps, because it is stored after that frame's messages.
  */
 describe('the hosted chase entry table (#7685)', () => {
     const TARGET_BEAT = 8;
@@ -1674,7 +1674,7 @@ describe('the hosted chase entry table (#7685)', () => {
         {
             name: 'a sustain press on the target',
             stored: [[0, 64, 127]],
-            entryChase: [],
+            entryChase: [[64, 127]],
             wrapDelivered: [
                 [64, 127],
                 [64, 127],
@@ -1692,7 +1692,7 @@ describe('the hosted chase entry table (#7685)', () => {
                 [-1, 64, 127],
                 [0, 64, 0],
             ],
-            entryChase: [[64, 127]],
+            entryChase: [],
             wrapDelivered: [[64, 0]],
         },
         {
@@ -1728,7 +1728,7 @@ describe('the hosted chase entry table (#7685)', () => {
                 [-1, 1, 40],
                 [0, 1, 90],
             ],
-            entryChase: [[1, 40]],
+            entryChase: [[1, 90]],
             wrapDelivered: [
                 [1, 90],
                 [1, 90],
@@ -1744,6 +1744,21 @@ describe('the hosted chase entry table (#7685)', () => {
             wrapDelivered: [
                 [1, 40],
                 [1, 90],
+            ],
+        },
+        {
+            name: 'a data entry on the target',
+            stored: [...SELECT_BEND_RANGE, [0, 6, 12]],
+            entryChase: [
+                [101, 0],
+                [100, 0],
+                [6, 12],
+            ],
+            wrapDelivered: [
+                [6, 12],
+                [101, 0],
+                [100, 0],
+                [6, 12],
             ],
         },
         {
@@ -1811,6 +1826,37 @@ describe('the hosted chase entry table (#7685)', () => {
         expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toEqual(row.entryChase);
         expect((target?.entryChase ?? []).every((event) => event.time === seconds(TARGET_BEAT))).toBe(true);
     });
+
+    /** The far locate and the play start with nothing stored around the target: the chase alone carries the frame. */
+    it.each([
+        ['a sustain press on the target', [[0, 64, 127]], [[64, 127]]],
+        [
+            'a controller write on the target',
+            [
+                [-1, 1, 40],
+                [0, 1, 90],
+            ],
+            [[1, 90]],
+        ],
+        [
+            'a data entry on the target',
+            [...SELECT_BEND_RANGE, [0, 6, 12]],
+            [
+                [101, 0],
+                [100, 0],
+                [6, 12],
+            ],
+        ],
+        ['a data increment on the target', [...SELECT_BEND_RANGE, [0, 96, 0]], SELECTED],
+    ] as const)(
+        '%s: a locate and a play start chase every absolute message on the frame and no step',
+        (_name, stored, chase) => {
+            const target = programmeOf({ name: _name, stored, entryChase: chase, wrapDelivered: [] }).targets[0];
+
+            expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toEqual(chase);
+            expect(controlsOf(target?.entryChase ?? [])).toEqual(chase);
+        }
+    );
 
     it.each(ROWS)('$name: the loop start stores its chase after that frame’s own messages', (row) => {
         const target = programmeOf(row).targets[0];

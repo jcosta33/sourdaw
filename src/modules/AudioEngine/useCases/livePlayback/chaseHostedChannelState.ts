@@ -8,20 +8,26 @@
  * position's frame, comparing frames rather than seconds, so a position and a
  * message the writer would index to one frame are one frame here too.
  *
- * Whether the fold takes the position's own frame depends on who plays that
- * frame's stored messages (`includesPositionFrame`):
- * - a play start and a locate land the playhead on the frame, the engine flushes
- *   the chase at the head of the block that starts there, and the writer then
- *   delivers the frame's own stored messages. The fold stops short of the frame
- *   (exclusive), so each message on it takes effect exactly once, from the
- *   store: a relative message (a Data Increment) in the fold as well would step
- *   twice;
- * - a loop wrap stores the chase at the loop start, ordered after that frame's
- *   stored messages, so the fold includes the frame: the restore is absolute
- *   (a Data Entry resets a value before any step behind it, an unanchored
- *   step is a Data Entry of the value held), so it lands on the same state
- *   whatever the stored messages of that frame did first, and a result that
- *   does not depend on how messages sharing the frame are ordered.
+ * Every absolute message on the position's own frame is in the fold: a
+ * controller, a pedal, a bend, channel pressure, a registered-parameter select
+ * and a Data Entry. At a play start the writer's schedule plays that frame's
+ * stored messages as well, but a locate outside the window the old store still
+ * holds does not: the re-arm's schedule for that frame lands after the playhead
+ * has passed it and the engine drops it as late. The chase is the only thing
+ * that can carry the message there, and a duplicate of an absolute message is
+ * idempotent.
+ *
+ * A relative step (Data Increment, Data Decrement: 96 and 97) on that frame is
+ * the exception when the chase is an entry's (`includesPositionFrameSteps` is
+ * false: a play start and a locate), because a second application of a step is
+ * wrong and the frame's own store plays it. A locate beyond the old store's
+ * window therefore loses an on-frame step as it loses any message in the
+ * re-arm's gap. The steps the fold keeps (before the frame) anchor on a machine
+ * state that leaves the on-frame steps out. A loop wrap stores the chase at the
+ * loop start, ordered after that frame's stored messages, and includes the
+ * steps too: its restore is absolute (a Data Entry resets a value before any
+ * step behind it, an unanchored step is a Data Entry of the value held), so it
+ * lands the same state whatever the frame's stored messages did first.
  *
  * What is told to the instrument:
  * - a controller: its last value, only if one was written (no guessed default);
@@ -70,6 +76,7 @@ import { type HostedChannelMessageSource } from './projectHostedChannelStream';
 
 const PEDALS: readonly number[] = [CC_SUSTAIN_PEDAL, CC_SOSTENUTO_PEDAL, CC_UNA_CORDA_PEDAL];
 const FIRST_CHANNEL_MODE = 120;
+const RELATIVE_STEP_CONTROLLERS: readonly number[] = [96, 97];
 const REGISTERED_PARAMETER_CONTROLLERS: readonly number[] = [99, 98, 101, 100, 6, 38, 96, 97];
 
 type RegisteredParameterProjector = NonNullable<HostedChannelMessageSource['projectChasedRegisteredParameters']>;
@@ -80,8 +87,8 @@ type ChaseInput = Readonly<{
     /** The position, in the same note time the stream is in. */
     atSeconds: number;
     sampleRate: number;
-    /** Whether a message on the position's own frame is in the fold: a wrap's chase, not an entry's. */
-    includesPositionFrame: boolean;
+    /** Whether a relative step on the position's own frame is in the fold: a wrap's chase, not an entry's. */
+    includesPositionFrameSteps: boolean;
     /** `null` where the composition root configured none: no RPN or NRPN state is then chased. */
     projectRegisteredParameters: RegisteredParameterProjector | null;
 }>;
@@ -115,10 +122,17 @@ function isControllerEvent(message: AudioGraphMidiChannelMessage): boolean {
     return message.controller >= FIRST_CHANNEL_MODE;
 }
 
+function isRelativeStep(message: AudioGraphMidiChannelMessage): boolean {
+    return message.kind === 'control-change' && RELATIVE_STEP_CONTROLLERS.includes(message.controller);
+}
+
 function isFolded(input: ChaseInput, event: AudioGraphMidiChannelEvent): boolean {
     const eventFrame = frameAt(event.time, input.sampleRate);
     const positionFrame = frameAt(input.atSeconds, input.sampleRate);
-    return input.includesPositionFrame ? eventFrame <= positionFrame : eventFrame < positionFrame;
+    if (eventFrame !== positionFrame) {
+        return eventFrame < positionFrame;
+    }
+    return input.includesPositionFrameSteps || !isRelativeStep(event.message);
 }
 
 function lastWritesAtOrBefore(input: ChaseInput): Map<string, LastWrite> {
