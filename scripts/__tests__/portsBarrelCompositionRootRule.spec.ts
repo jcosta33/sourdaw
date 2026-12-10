@@ -1,0 +1,128 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { cruise, type IForbiddenRuleType, type IRegularForbiddenRuleType } from 'dependency-cruiser';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+type CruiserConfig = { forbidden: IForbiddenRuleType[] };
+
+const require = createRequire(import.meta.url);
+const mainConfig: CruiserConfig = require('../../.dependency-cruiser.cjs');
+const typeConfig: CruiserConfig = require('../../.dependency-cruiser.types.cjs');
+
+const RULE_NAME = 'ports-barrel-composition-root-only';
+
+// The fixture resolves `#/*` the way the repository's tsconfig does. The
+// Arrangement use case is the issue's edge: a module refilling Levain's zone
+// table builder through Levain's ports barrel. The composition root, test
+// helpers, Levain's own read of its port file, and a foreign read of Levain's
+// useCases barrel are legal edges the rule must leave alone.
+const FIXTURE_FILES: Record<string, string> = {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '#/*': ['./src/*'] } } }),
+    'src/modules/Levain/ports/configureLevainZoneTableBuilder.ts':
+        'export type LevainZoneTableBuilder = () => Promise<void>;\nexport function configureLevainZoneTableBuilder(builder: LevainZoneTableBuilder): void {\n    void builder;\n}\nexport const configuredLevainZoneTableBuilder = { build: (): Promise<void> => Promise.resolve() };\n',
+    'src/modules/Levain/ports/index.ts':
+        "export { configureLevainZoneTableBuilder } from './configureLevainZoneTableBuilder';\nexport type { LevainZoneTableBuilder } from './configureLevainZoneTableBuilder';\n",
+    'src/modules/Levain/useCases/autoLoadSamples.ts':
+        "import { configuredLevainZoneTableBuilder } from '../ports/configureLevainZoneTableBuilder';\nexport const autoLoadSamples = configuredLevainZoneTableBuilder;\n",
+    'src/modules/Levain/useCases/index.ts': "export { autoLoadSamples } from './autoLoadSamples';\n",
+    'src/modules/Arrangement/useCases/refillLevainBuilder.ts':
+        "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nconfigureLevainZoneTableBuilder(() => Promise.reject(new Error('x')));\n",
+    'src/modules/Arrangement/useCases/loadLevain.ts':
+        "import { autoLoadSamples } from '#/modules/Levain/useCases';\nexport const loadLevain = autoLoadSamples;\n",
+    'src/modules/Arrangement/__tests__/fillLevainFixture.ts':
+        "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nexport const fixture = configureLevainZoneTableBuilder;\n",
+    'src/modules/Arrangement/testing/levainHarness.ts':
+        "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nexport const harness = configureLevainZoneTableBuilder;\n",
+    'src/routes/root.ts':
+        "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nexport const root = configureLevainZoneTableBuilder;\n",
+    'src/helpers/builderShape.ts':
+        "import type { LevainZoneTableBuilder } from '../modules/Levain/ports';\nexport function isBuilder(builder: LevainZoneTableBuilder): boolean {\n    return typeof builder === 'function';\n}\n",
+    'src/app/bootstrap.ts':
+        "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nconfigureLevainZoneTableBuilder(() => Promise.resolve());\n",
+};
+
+function findRule(config: CruiserConfig, name: string): IForbiddenRuleType {
+    const rule = config.forbidden.find((candidate) => candidate.name === name);
+    if (!rule) {
+        throw new Error(`No dependency-cruiser rule named ${name}`);
+    }
+    return rule;
+}
+
+function isRegularRule(rule: IForbiddenRuleType): rule is IRegularForbiddenRuleType {
+    return 'to' in rule && !('reachable' in rule.to);
+}
+
+function findRegularRule(config: CruiserConfig, name: string): IRegularForbiddenRuleType {
+    const rule = findRule(config, name);
+    if (!isRegularRule(rule)) {
+        throw new Error(`Dependency-cruiser rule ${name} is not a regular from/to rule`);
+    }
+    return rule;
+}
+
+type Violation = { rule: { name: string }; from: string; to: string };
+
+function parseViolations(output: unknown): Violation[] {
+    if (typeof output !== 'string') {
+        throw new TypeError('Expected dependency-cruiser JSON');
+    }
+    const result: { summary: { violations: Violation[] } } = JSON.parse(output);
+    return result.summary.violations;
+}
+
+describe(RULE_NAME, () => {
+    let fixtureRoot = '';
+
+    beforeAll(() => {
+        fixtureRoot = mkdtempSync(join(tmpdir(), 'ports-barrel-composition-root-'));
+        for (const [path, source] of Object.entries(FIXTURE_FILES)) {
+            mkdirSync(join(fixtureRoot, dirname(path)), { recursive: true });
+            writeFileSync(join(fixtureRoot, path), source);
+        }
+    });
+
+    afterAll(() => {
+        rmSync(fixtureRoot, { recursive: true, force: true });
+    });
+
+    async function cruiseFixture(rules: IForbiddenRuleType[]): Promise<string[]> {
+        const result = await cruise(['src'], {
+            baseDir: fixtureRoot,
+            outputType: 'json',
+            validate: true,
+            ruleSet: { forbidden: rules },
+            tsPreCompilationDeps: 'specify',
+            tsConfig: { fileName: join(fixtureRoot, 'tsconfig.json') },
+        });
+        return parseViolations(result.output)
+            .map((violation) => `${violation.rule.name}: ${violation.from} -> ${violation.to}`)
+            .sort();
+    }
+
+    it('is an error in the main cruise and has a type-only twin', () => {
+        const rule = findRegularRule(mainConfig, RULE_NAME);
+        const typeOnly = findRegularRule(typeConfig, `${RULE_NAME}-type-only`);
+        expect(rule.severity).toBe('error');
+        expect(typeOnly.severity).toBe('error');
+        expect(typeOnly.to.dependencyTypes).toEqual(['type-only']);
+        expect(typeOnly.to.path).toBe(rule.to.path);
+    });
+
+    it('rejects every importer of a ports barrel outside src/app and test helpers, and only those', async () => {
+        await expect(cruiseFixture([findRule(mainConfig, RULE_NAME)])).resolves.toEqual([
+            `${RULE_NAME}: src/helpers/builderShape.ts -> src/modules/Levain/ports/index.ts`,
+            `${RULE_NAME}: src/modules/Arrangement/useCases/refillLevainBuilder.ts -> src/modules/Levain/ports/index.ts`,
+            `${RULE_NAME}: src/routes/root.ts -> src/modules/Levain/ports/index.ts`,
+        ]);
+    });
+
+    it('rejects a type-only import of a ports barrel on the types cruise', async () => {
+        await expect(cruiseFixture([findRule(typeConfig, `${RULE_NAME}-type-only`)])).resolves.toEqual([
+            `${RULE_NAME}-type-only: src/helpers/builderShape.ts -> src/modules/Levain/ports/index.ts`,
+        ]);
+    });
+});

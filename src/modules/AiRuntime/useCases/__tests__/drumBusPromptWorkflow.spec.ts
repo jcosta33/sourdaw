@@ -21,6 +21,7 @@ import {
     getAudioRenderingHandlers,
     retryAgentProjectSectionRenders,
 } from '#/modules/AudioRendering/useCases';
+import * as collaborationPorts from '#/modules/Collaboration/ports';
 import * as collaborationUseCases from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
@@ -1307,7 +1308,7 @@ describe('drum bus prompt workflow', () => {
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(projectRevisionMatchesLiveIgnoringSaveWrites);
         configureCommandBatchIdempotency({ canExecute: () => true });
-        collaborationUseCases.configureCollaborationAssetOwner({
+        collaborationPorts.configureCollaborationAssetOwner({
             captureOwnerId: () => 'project:drum-bus-workflow',
         });
         audioEngineUseCases.configureRuntimeGraphProjectRevisionValidator(

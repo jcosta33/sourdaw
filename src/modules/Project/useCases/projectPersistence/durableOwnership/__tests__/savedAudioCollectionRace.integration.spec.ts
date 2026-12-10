@@ -242,7 +242,7 @@ describe('saved audio collection race', () => {
             import('#/modules/CrdtDocument/useCases'),
             import('../../helpers/resetModuleStoresToDefault'),
             import('../../../createFreshProjectMetadata'),
-            import('#/modules/Collaboration/useCases'),
+            import('#/modules/Collaboration/ports'),
             import('../../../../repositories/project/readNamedProjectJson'),
             import('#/app/registerProjectLifecycle'),
             import('#/app/registerDeviceEnginePorts'),

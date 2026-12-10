@@ -1,4 +1,4 @@
-import { type LevainZoneTableBuilder } from '../repositories/sampleLoader/loadInstrumentFromManifest';
+import { type LevainZoneTableBuilder } from '../models/LevainZoneTables';
 
 let configuredBuilder: LevainZoneTableBuilder | null = null;
 

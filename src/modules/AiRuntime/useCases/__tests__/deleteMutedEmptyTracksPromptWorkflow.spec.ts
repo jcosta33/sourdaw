@@ -12,7 +12,7 @@ import {
     configureRuntimeGraphTopologyValidator,
     type initializeTrackStripFromSnapshot,
 } from '#/modules/AudioEngine/useCases';
-import { configureCollaborationAssetOwner } from '#/modules/Collaboration/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,

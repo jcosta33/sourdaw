@@ -13,7 +13,7 @@ Application composition root: dependency registration, DI container initializati
 
 ## Architecture & Boundary Invariants
 
-- **Contract Barrel Imports Only**: `src/app/` is the composition root and may import from `src/modules/*` exclusively via the 4 public contract barrels (`useCases/`, `stores/`, `events/`, `presentations/views/`) and handler registrations. Deep imports into private module internals are strictly forbidden.
+- **Contract Barrel Imports Only**: `src/app/` is the composition root and may import from `src/modules/*` exclusively via the 4 public contract barrels (`useCases/`, `stores/`, `events/`, `presentations/views/`), handler registrations, and the `ports/` barrels that carry registered-port fills (ADR 0070), which only `src/app/` and test helpers may import. Deep imports into private module internals are strictly forbidden.
 - **Universal Handler Registration**: All domain mutation handlers must register into the `Command` kernel during bootstrap, enabling single-entrypoint execution via `executeAppAction`.
 - **No Circular Bindings**: Handlers and stores registered in bootstrap must avoid direct circular instantiation loops.
 

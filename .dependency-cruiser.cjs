@@ -23,13 +23,14 @@
 //
 // Module boundary model (contract-folder barrels — migration complete):
 //
-//   REALIZED STATE: Each module exposes up to four independently-importable
+//   REALIZED STATE: Each module exposes up to five independently-importable
 //   contract surfaces. There is no module-root index.ts (0 exist).
 //
 //     import { addTrack }        from '#/modules/Arrangement/useCases';
 //     import { trackStore }      from '#/modules/Arrangement/stores';
 //     import type { FooEvent }   from '#/modules/Arrangement/events';
 //     import { ArrangementView } from '#/modules/Arrangement/presentations/views';
+//     import { configureX }      from '#/modules/Arrangement/ports'; // src/app and tests only (ADR 0070)
 //
 //   cross-module-index-only accepts ONLY the contract-folder form
 //   (<module>/<contract>/index.ts). The old root-barrel form (<module>/index.ts,
@@ -129,8 +130,8 @@ module.exports = {
             comment:
                 'Cross-module imports must target a contract-folder barrel: ' +
                 '<module>/useCases/index.ts, <module>/stores/index.ts, ' +
-                '<module>/events/index.ts, or <module>/presentations/views/index.ts. ' +
-                '' +
+                '<module>/events/index.ts, <module>/ports/index.ts (composition root only, ADR 0070), ' +
+                'or <module>/presentations/views/index.ts. ' +
                 'Direct imports into models/, repositories/, handlers/, or any non-barrel path are forbidden.',
             from: {
                 path: MODULE_ROOT,
@@ -140,7 +141,7 @@ module.exports = {
                 pathNot: [
                     '^$1$2/', // same module may import its own internals freely
                     // Only contract-folder barrels are accepted; module-root barrels are not.
-                    '^src/modules/[^/]+/(useCases|events|stores|presentations/views)/index(?:\\.ts)?$',
+                    '^src/modules/[^/]+/(useCases|events|stores|ports|presentations/views)/index(?:\\.ts)?$',
                 ],
             },
         },
@@ -156,7 +157,7 @@ module.exports = {
             },
             to: {
                 path: '^src/modules/',
-                pathNot: '^src/modules/[^/]+/(useCases|events|stores|presentations/views)/index(?:\\.ts)?$',
+                pathNot: '^src/modules/[^/]+/(useCases|events|stores|ports|presentations/views)/index(?:\\.ts)?$',
             },
         },
 
@@ -166,7 +167,7 @@ module.exports = {
             comment:
                 'The architecture checker rejects module-root index.ts files outright. If this config is run ' +
                 'directly, this defense-in-depth rule prevents a reintroduced root barrel from exporting anything ' +
-                'except useCases/, events/, stores/, and presentations/views/ within the same module. ' +
+                'except useCases/, events/, stores/, ports/, and presentations/views/ within the same module. ' +
                 'Importing from handlers/, models/, repositories/, services/, validators/, transformers/, ' +
                 'presentations/hooks/, presentations/components/, presentations/context/, ' +
                 'engine/, runtime/, worklets/, or workers/ is forbidden.',
@@ -175,7 +176,7 @@ module.exports = {
             },
             to: {
                 path: '^$1/',
-                pathNot: ['^$1/(useCases|events|stores|presentations/views)/'],
+                pathNot: ['^$1/(useCases|events|stores|ports|presentations/views)/'],
             },
         },
 
@@ -188,7 +189,7 @@ module.exports = {
                 'Importing from sibling contract folders, models/, repositories/, or other private ' +
                 'folders is forbidden — each barrel has a self-contained scope.',
             from: {
-                path: '^(src/modules/[^/]+)/(useCases|events|stores|presentations/views)/index\\.ts$',
+                path: '^(src/modules/[^/]+)/(useCases|events|stores|ports|presentations/views)/index\\.ts$',
             },
             to: {
                 path: '^$1/',
@@ -204,7 +205,7 @@ module.exports = {
                 'A carrier file beside the barrel re-exporting the same private folders is refused by the static re-export guard in ' +
                 'scripts/check-dependency-boundaries.mjs — dependency edges cannot tell that laundering re-export from a legitimate internal import.',
             from: {
-                path: '^(src/modules/[^/]+)/(useCases|events|stores|presentations/views)/index\\.ts$',
+                path: '^(src/modules/[^/]+)/(useCases|events|stores|ports|presentations/views)/index\\.ts$',
             },
             to: {
                 path: '/(models|repositories|transformers)/',
@@ -251,7 +252,7 @@ module.exports = {
                 'cruise emits type-only edges (tsPreCompilationDeps: specify), and .dependency-cruiser.types.cjs ' +
                 'sources this definition from here by name, so it must stay in this file.',
             from: {
-                path: '^(src/modules/[^/]+)/(index|(useCases|events|stores|presentations/views)/index)\\.ts$',
+                path: '^(src/modules/[^/]+)/(index|(useCases|events|stores|ports|presentations/views)/index)\\.ts$',
             },
             to: {
                 path: '^$1/useCases/',
@@ -305,13 +306,13 @@ module.exports = {
             severity: 'error',
             comment:
                 'Leaf components (module presentations/components and shared src/components) must not ' +
-                'import any module useCases/ (same-module or foreign). Route business operations through ' +
+                'import any module useCases/ or ports/ (same-module or foreign). Route business operations through ' +
                 'hooks or views; pass callbacks into leaves as props.',
             from: {
                 path: `(^${MODULE_ROOT.slice(1)}presentations/components/|^src/components/).+${SOURCE_FILE_RE}`,
             },
             to: {
-                path: 'src/modules/[^/]+/useCases/.+' + SOURCE_FILE_RE,
+                path: 'src/modules/[^/]+/(useCases|ports)/.+' + SOURCE_FILE_RE,
             },
         },
 
@@ -437,7 +438,7 @@ module.exports = {
                 path: '^' + MODULE_ROOT.slice(1) + 'repositories/.+' + SOURCE_FILE_RE,
             },
             to: {
-                path: 'src/modules/[^/]+/(useCases|handlers|presentations|events|stores)/.+' + SOURCE_FILE_RE,
+                path: 'src/modules/[^/]+/(useCases|ports|handlers|presentations|events|stores)/.+' + SOURCE_FILE_RE,
                 pathNot: '^$1$2/stores/',
             },
         },
@@ -471,7 +472,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|repositories|stores|events|handlers|services|validators|transformers|presentations|engine|worklets|workers|runtime)/.+' +
+                    '(useCases|ports|repositories|stores|events|handlers|services|validators|transformers|presentations|engine|worklets|workers|runtime)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -490,7 +491,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|repositories|stores|handlers|presentations|engine|worklets|workers|runtime|services|validators|transformers)/.+' +
+                    '(useCases|ports|repositories|stores|handlers|presentations|engine|worklets|workers|runtime|services|validators|transformers)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -506,7 +507,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(repositories|useCases|stores|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
+                    '(repositories|useCases|ports|stores|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -523,7 +524,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|stores|repositories|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
+                    '(useCases|ports|stores|repositories|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -540,7 +541,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|stores|repositories|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
+                    '(useCases|ports|stores|repositories|events|handlers|presentations|engine|worklets|workers|runtime)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -559,7 +560,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|repositories|stores|services|validators|events|handlers|engine|runtime|workers|presentations)/.+' +
+                    '(useCases|ports|repositories|stores|services|validators|events|handlers|engine|runtime|workers|presentations)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -571,7 +572,9 @@ module.exports = {
                 'Use cases, repositories, stores, handlers, and presentations must not import module worklet internals. ' +
                 'The engine-owned AudioWorkletNode is the only application entrypoint for a worklet module.',
             from: {
-                path: '^src/modules/[^/]+/(useCases|repositories|stores|handlers|presentations)/.+' + SOURCE_FILE_RE,
+                path:
+                    '^src/modules/[^/]+/(useCases|ports|repositories|stores|handlers|presentations)/.+' +
+                    SOURCE_FILE_RE,
             },
             to: {
                 path: '^src/modules/[^/]+/worklets/.+' + SOURCE_FILE_RE,
@@ -601,7 +604,7 @@ module.exports = {
             to: {
                 path:
                     'src/modules/[^/]+/' +
-                    '(useCases|repositories|stores|services|validators|events|handlers|engine|runtime|presentations)/.+' +
+                    '(useCases|ports|repositories|stores|services|validators|events|handlers|engine|runtime|presentations)/.+' +
                     SOURCE_FILE_RE,
             },
         },
@@ -615,7 +618,9 @@ module.exports = {
                 'which is a URL reference rather than an import edge, so the worker spawns gate in ' +
                 'scripts/check-dependency-boundaries.mjs checks that every such target lives in a workers/ folder.',
             from: {
-                path: '^src/modules/[^/]+/(useCases|repositories|stores|handlers|presentations)/.+' + SOURCE_FILE_RE,
+                path:
+                    '^src/modules/[^/]+/(useCases|ports|repositories|stores|handlers|presentations)/.+' +
+                    SOURCE_FILE_RE,
             },
             to: {
                 path: '^src/modules/[^/]+/workers/.+' + SOURCE_FILE_RE,
@@ -646,7 +651,7 @@ module.exports = {
                 path: '^src/modules/([^/]+)/engine/.+' + SOURCE_FILE_RE,
             },
             to: {
-                path: '^src/modules/$1/(useCases|handlers|repositories)/.+' + SOURCE_FILE_RE,
+                path: '^src/modules/$1/(useCases|ports|handlers|repositories)/.+' + SOURCE_FILE_RE,
             },
         },
 
@@ -781,6 +786,22 @@ module.exports = {
             },
             to: {
                 path: '^src/app/',
+            },
+        },
+
+        {
+            name: 'ports-barrel-composition-root-only',
+            severity: 'error',
+            comment:
+                "A module's ports/ barrel exports the fills of its registered ports. Only the composition root " +
+                'fills a port (ADR 0065, ADR 0070), so only src/app and test helpers may import a ports barrel; ' +
+                'any other importer could replace a collaborator the composition root registered.',
+            from: {
+                path: '^src/',
+                pathNot: ['^src/app/', '/__tests__/', '/testing/'],
+            },
+            to: {
+                path: '^src/modules/[^/]+/ports/index(?:\\.ts)?$',
             },
         },
 

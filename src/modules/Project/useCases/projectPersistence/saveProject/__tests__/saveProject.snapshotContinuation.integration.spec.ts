@@ -85,7 +85,7 @@ async function openProjectWithCachedStereoClip() {
         import('#/modules/CrdtDocument/useCases'),
         import('../../helpers/resetModuleStoresToDefault'),
         import('../../../createFreshProjectMetadata'),
-        import('#/modules/Collaboration/useCases'),
+        import('#/modules/Collaboration/ports'),
         import('#/infra/storage/withProjectAudioStorageLock'),
         import('#/modules/Command/stores'),
         import('#/infra/logger/appLogger'),

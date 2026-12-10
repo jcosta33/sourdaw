@@ -1593,7 +1593,7 @@ function hidesSourceFromTheWalk(absolutePath, file) {
 // publication carries its own reason at the site), so the guard's rows go through the same
 // exact-baseline comparison as every cruise: a hop is legal only once registered, and any
 // unregistered hop — the laundering shape — fails the gate naming the edge.
-const contractFolderPath = /^src\/modules\/[^/]+\/(?:useCases|events|stores|presentations\/views)\//;
+const contractFolderPath = /^src\/modules\/[^/]+\/(?:useCases|events|stores|ports|presentations\/views)\//;
 const privateSurfaceSegmentPath = /\/(models|repositories|transformers)\//;
 const contractReexportRule = {
     severity: 'error',

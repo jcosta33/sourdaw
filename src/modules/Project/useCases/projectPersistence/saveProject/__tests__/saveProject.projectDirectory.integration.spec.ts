@@ -18,9 +18,9 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { duplicateArrangement } from '../../../arrangement/duplicateArrangement';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
-import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 
 import type { ProjectDirectoryHandle } from '../../../../repositories/project/projectDirectory';
 
@@ -432,6 +432,7 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
         helpers,
         metadata,
         collaboration,
+        collaborationPorts,
         command,
         plugins,
         automerge,
@@ -445,6 +446,7 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
         import('../../helpers/resetModuleStoresToDefault'),
         import('../../../createFreshProjectMetadata'),
         import('#/modules/Collaboration/useCases'),
+        import('#/modules/Collaboration/ports'),
         import('#/modules/Command/useCases'),
         import('#/modules/PluginHost/useCases'),
         import('@automerge/automerge'),
@@ -497,7 +499,7 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
     registerDeviceEnginePorts();
     const { registerSupportingServicePorts } = await import('#/app/registerSupportingServicePorts');
     registerSupportingServicePorts();
-    collaboration.configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
+    collaborationPorts.configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
     audio.configureDurableAudioBufferOwnership(project.collectDurableOwnedAudioBufferIds);
     const leave = vi.fn(() => Promise.resolve());
     project.setProjectIdentityTransitionDependencies({ leaveCollaborationSession: leave });
@@ -1451,18 +1453,29 @@ describe('project directory save and cold Recent open', () => {
     }, 70_000);
 
     it('writes real document, PCM and original bytes; reopens them after session memory is removed', async () => {
-        const [audio, arrangement, project, projectStores, arrangementStores, crdt, helpers, metadata, collaboration] =
-            await Promise.all([
-                import('#/modules/AudioEngine/useCases'),
-                import('#/modules/Arrangement/useCases'),
-                import('#/modules/Project/useCases'),
-                import('#/modules/Project/stores'),
-                import('#/modules/Arrangement/stores'),
-                import('#/modules/CrdtDocument/useCases'),
-                import('../../helpers/resetModuleStoresToDefault'),
-                import('../../../createFreshProjectMetadata'),
-                import('#/modules/Collaboration/useCases'),
-            ]);
+        const [
+            audio,
+            arrangement,
+            project,
+            projectStores,
+            arrangementStores,
+            crdt,
+            helpers,
+            metadata,
+            collaboration,
+            collaborationPorts,
+        ] = await Promise.all([
+            import('#/modules/AudioEngine/useCases'),
+            import('#/modules/Arrangement/useCases'),
+            import('#/modules/Project/useCases'),
+            import('#/modules/Project/stores'),
+            import('#/modules/Arrangement/stores'),
+            import('#/modules/CrdtDocument/useCases'),
+            import('../../helpers/resetModuleStoresToDefault'),
+            import('../../../createFreshProjectMetadata'),
+            import('#/modules/Collaboration/useCases'),
+            import('#/modules/Collaboration/ports'),
+        ]);
         projectOriginalMediaPort.configure({
             capture: collaboration.captureProjectOriginalMedia,
             restore: collaboration.restoreProjectOriginalMedia,
@@ -1493,7 +1506,7 @@ describe('project directory save and cold Recent open', () => {
         registerDeviceEnginePorts();
         const { registerSupportingServicePorts } = await import('#/app/registerSupportingServicePorts');
         registerSupportingServicePorts();
-        collaboration.configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
+        collaborationPorts.configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
         audio.configureDurableAudioBufferOwnership(project.collectDurableOwnedAudioBufferIds);
         project.setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         crdt.resetCrdtProjectAuthority('Folder');

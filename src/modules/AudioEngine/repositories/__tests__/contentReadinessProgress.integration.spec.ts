@@ -8,10 +8,10 @@ import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDevic
 import { logger } from '#/infra/logger/appLogger';
 import { defaultTrackState } from '#/modules/Arrangement/stores';
 import { createTrack, setTrackState } from '#/modules/Arrangement/useCases';
+import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';
 import { defaultLevainState, levainStore } from '#/modules/Levain/stores';
 import {
     acquireLevainNativeBank,
-    configureLevainZoneTableBuilder,
     getDecodedBankDiagnostics,
     registerLevainDevice,
     unregisterLevainDevice,

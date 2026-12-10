@@ -236,7 +236,7 @@ vi.mock('../helpers/autoSaveHandle', () => ({ setAutoSaveHandle: mocks.setAutoSa
 vi.mock('../migrateActiveProjectIdentity', () => ({
     migrateActiveProjectIdentity: mocks.migrateActiveProjectIdentity,
 }));
-vi.mock('../projectOriginalMediaPort', () => ({
+vi.mock('../../../ports/projectOriginalMediaPort', () => ({
     projectOriginalMediaPort: {
         restore: mocks.restoreOriginalMedia,
         activate: mocks.activateOriginalMedia,

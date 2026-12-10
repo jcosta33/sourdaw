@@ -28,7 +28,8 @@ import {
     getAudioContext,
 } from '#/modules/AudioEngine/useCases';
 import { audioBufferToWav, stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
-import { configureCollaborationAssetOwner, getAssetTransfer } from '#/modules/Collaboration/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
+import { getAssetTransfer } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
