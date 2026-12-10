@@ -22,6 +22,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     gainEnvelopeStore,
     type Device,
@@ -35,6 +36,7 @@ import { type TransportState } from '#/modules/Transport/stores';
 
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
 import { type NativeGraphAvailability } from '../../../repositories/nativeGraph/probeNativeGraphTransport';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { renderOffline } from '../../renderOffline';
 import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../constants';
 import { nativeOfflineDeviceEntries } from '../nativeOfflineDeviceEntries';
@@ -168,6 +170,10 @@ function seedEnvelope(clipId: string, points: GainEnvelopePoint[], enabled: bool
     const current = gainEnvelopeStore.value?.envelopes ?? {};
     gainEnvelopeStore.set({ envelopes: { ...current, [clipId]: { clipId, points, enabled } } });
 }
+
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
 
 describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () => {
     beforeEach(() => {

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { audioDeviceStore } from '../helpers';
 import { setInputDevice } from '../setInputDevice';
 import { setOutputDevice } from '../setOutputDevice';
@@ -81,6 +83,7 @@ vi.mock('../../livePlayback/nativeLiveGraphSessionState', () => ({
 
 describe('setOutputDevice', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         vi.clearAllMocks();
         mocks.programmeCarrier = false;
         mocks.auditionOwner = null;
@@ -207,6 +210,7 @@ describe('setOutputDevice', () => {
 /// naming the output actually still in force.
 describe('setOutputDevice while the native carrier is audible (#3643)', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         vi.clearAllMocks();
         mocks.programmeCarrier = false;
         mocks.auditionOwner = null;
