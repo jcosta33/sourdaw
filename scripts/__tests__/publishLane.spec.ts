@@ -94,8 +94,8 @@ import {
     type RemoteBranchRead,
 } from '../publishLane.ts';
 import { detectAuthorLane, writeGuardFailureReceipt } from '../resourceGuard.ts';
-import { runSharedConfigWrite } from '../sharedGitConfig.ts';
 import { changedReviewPaths, type ReviewChangedPath } from '../reviewDiffSummary.ts';
+import { runSharedConfigWrite } from '../sharedGitConfig.ts';
 import { CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL } from '../testInstructions.ts';
 import { trustedDependencyPaths } from '../trustedGithubWriteBootstrap.ts';
 

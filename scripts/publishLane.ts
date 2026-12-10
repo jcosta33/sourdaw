@@ -7,7 +7,6 @@ import { basename, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readCustomLaneId } from './customLanePath.ts';
-import { enableSharedWorktreeConfig, runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
@@ -79,6 +78,7 @@ import {
     type ReviewChangedPath,
     type ReviewDiffGroup,
 } from './reviewDiffSummary.ts';
+import { enableSharedWorktreeConfig, runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import {
     assertStackAcyclic,
     parseStackParents,
