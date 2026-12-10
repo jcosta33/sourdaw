@@ -344,10 +344,10 @@ const LoopStationSlotCell = ({
                         (slot.layers.at(-1)?.mixedOverdub && slot.overdubHistory !== 'undo')
                     }
                     onClick={() => {
-                        void executeUserAppAction({
-                            type: 'toggleLoopRecord',
-                            payload: { slotId: slot.id, direction: 'undo' },
-                        }).catch((error: unknown) =>
+                        void executeUserAppAction(
+                            { type: 'toggleLoopRecord', payload: { slotId: slot.id, direction: 'undo' } },
+                            { skipMacroRecording: true }
+                        ).catch((error: unknown) =>
                             logger.error(new Error('Loop Station Undo failed', { cause: error }))
                         );
                     }}
@@ -361,10 +361,10 @@ const LoopStationSlotCell = ({
                     aria-label={`Redo last layer on slot ${row + 1}`}
                     disabled={slot.overdubHistory !== 'redo'}
                     onClick={() => {
-                        void executeUserAppAction({
-                            type: 'toggleLoopRecord',
-                            payload: { slotId: slot.id, direction: 'redo' },
-                        }).catch((error: unknown) =>
+                        void executeUserAppAction(
+                            { type: 'toggleLoopRecord', payload: { slotId: slot.id, direction: 'redo' } },
+                            { skipMacroRecording: true }
+                        ).catch((error: unknown) =>
                             logger.error(new Error('Loop Station Redo failed', { cause: error }))
                         );
                     }}

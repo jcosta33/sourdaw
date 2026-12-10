@@ -220,11 +220,24 @@ describe('LoopStationPanel', () => {
         expect(redo).toHaveProperty('disabled', direction !== 'redo');
         if (direction !== 'pending') {
             fireEvent.click(direction === 'undo' ? undo : redo);
-            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
-                type: 'toggleLoopRecord',
-                payload: { slotId: 'slot-1', direction },
-            });
+            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+                { type: 'toggleLoopRecord', payload: { slotId: 'slot-1', direction } },
+                { skipMacroRecording: true }
+            );
         }
+    });
+
+    it('excludes ordinary first-pass Undo from macro recording', () => {
+        renderRecordingSlot({
+            state: 'ready',
+            lengthBeats: 4,
+            layers: [{ id: 'base', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Undo last layer on slot 1' }));
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'toggleLoopRecord', payload: { slotId: 'slot-1', direction: 'undo' } },
+            { skipMacroRecording: true }
+        );
     });
 
     it('dispatches Record only for an armed audio track', () => {

@@ -617,80 +617,97 @@ describe('Loop Station first-pass Record', () => {
         expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
     });
 
-    it('enters and finishes the sounding overdub immediately with bar quantization and admits the stop frame', async () => {
-        const { base, live } = playBase();
-        const input = capture();
-        const startCapture = vi.fn(() => input.handle);
-        injectDependencies(beginLoopStationOverdub, { startCapture });
-        const originalOwner = loopSlotAudio.get('slot-a');
-        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
-        const recorded = createBuffer(2, 80, SAMPLE_RATE);
-        recorded.getChannelData(0).set([0.2], 12);
-        recorded.getChannelData(0).set([0.1], 52);
-        recorded.getChannelData(1).set([0.1], 12);
-        recorded.getChannelData(1).set([-0.2], 52);
+    it.each(['clear', 'reset'] as const)(
+        'retains multi-wrap overdub history until %s releases both holds',
+        async (operation) => {
+            const { base, live } = playBase();
+            const input = capture();
+            const startCapture = vi.fn(() => input.handle);
+            injectDependencies(beginLoopStationOverdub, { startCapture });
+            const originalOwner = loopSlotAudio.get('slot-a');
+            const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+            const recorded = createBuffer(2, 80, SAMPLE_RATE);
+            recorded.getChannelData(0).set([0.2], 12);
+            recorded.getChannelData(0).set([0.1], 52);
+            recorded.getChannelData(1).set([0.1], 12);
+            recorded.getChannelData(1).set([-0.2], 52);
 
-        toggleRecord('slot-a', 50);
-        expect(readSlot('slot-a')?.state).toBe('overdubbing');
-        expect(startCapture).toHaveBeenCalledExactlyOnceWith({
-            slotId: 'slot-a',
-            trackId: 'track-a',
-            inputId: 'chosen-input',
-            prepareLivePreview: expect.any(Function),
-        });
-        expect(live.stop).not.toHaveBeenCalled();
+            toggleRecord('slot-a', 50);
+            expect(readSlot('slot-a')?.state).toBe('overdubbing');
+            expect(startCapture).toHaveBeenCalledExactlyOnceWith({
+                slotId: 'slot-a',
+                trackId: 'track-a',
+                inputId: 'chosen-input',
+                prepareLivePreview: expect.any(Function),
+            });
+            expect(live.stop).not.toHaveBeenCalled();
 
-        live.isSounding.mockReturnValue(false);
-        toggleRecord('slot-a');
-        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
-        live.isSounding.mockReturnValue(true);
-        expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith();
-        expect(live.replaceBuffer).not.toHaveBeenCalled();
-        toggleRecord('slot-a', 0);
-        expect(startCapture).toHaveBeenCalledTimes(1);
+            live.isSounding.mockReturnValue(false);
+            toggleRecord('slot-a');
+            expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+            live.isSounding.mockReturnValue(true);
+            expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith();
+            expect(live.replaceBuffer).not.toHaveBeenCalled();
+            toggleRecord('slot-a', 0);
+            expect(startCapture).toHaveBeenCalledTimes(1);
 
-        // Stopping may reveal the first processor frame before the terminal PCM arrives.
-        input.firstFrame.resolve(frame);
-        input.complete(recorded, frame);
-        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
-        const owner = loopSlotAudio.get('slot-a');
-        expect(owner).toBe(originalOwner);
-        if (owner?.kind !== 'loop' || !owner.history) {
-            throw new Error('The loop has no retained pre-overdub PCM');
+            // Stopping may reveal the first processor frame before the terminal PCM arrives.
+            input.firstFrame.resolve(frame);
+            input.complete(recorded, frame);
+            await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+            const owner = loopSlotAudio.get('slot-a');
+            expect(owner).toBe(originalOwner);
+            if (owner?.kind !== 'loop' || !owner.history) {
+                throw new Error('The loop has no retained pre-overdub PCM');
+            }
+            const snapshot = audio.buffers.get(owner.history.bufferId);
+            if (!snapshot) {
+                throw new Error('Missing snapshot buffer');
+            }
+            const mixed = audio.buffers.get(owner.bufferId);
+            expect(snapshot).not.toBe(base);
+            expect(snapshot).not.toBe(mixed);
+            expect(owner.bufferId).not.toBe('base');
+            expect(mixed?.getChannelData(0)[12]).toBeCloseTo(0.3);
+            expect(mixed?.getChannelData(1)[12]).toBeCloseTo(-0.2);
+            expect(snapshot.getChannelData(0)).toEqual(base.getChannelData(0));
+            expect(snapshot.getChannelData(1)).toEqual(base.getChannelData(1));
+            expect(live.replaceBuffer).toHaveBeenCalledExactlyOnceWith(mixed);
+
+            changeLoopHistory('slot-a', 'undo');
+            expect(readSlot('slot-a')?.layers).toHaveLength(1);
+            expect(residentBuffer('slot-a')).toBe(snapshot);
+            expect(live.replaceBuffer).toHaveBeenLastCalledWith(snapshot);
+            changeLoopHistory('slot-a', 'redo');
+            expect(readSlot('slot-a')?.layers).toHaveLength(2);
+            expect(live.replaceBuffer).toHaveBeenLastCalledWith(mixed);
+            stopSlot('slot-a');
+            changeLoopHistory('slot-a', 'undo');
+            expect(residentBuffer('slot-a')).toBe(snapshot);
+            triggerSlot('slot-a');
+            expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({
+                trackId: 'track-a',
+                buffer: snapshot,
+                volume: 1,
+            });
+            const current = loopSlotAudio.get('slot-a');
+            if (current?.kind !== 'loop' || !current.history) {
+                throw new Error('Missing retained loop history');
+            }
+            const currentHold = current.cacheHold;
+            const alternateHold = current.history.cacheHold;
+            expect(currentHold.release).not.toHaveBeenCalled();
+            expect(alternateHold.release).not.toHaveBeenCalled();
+            if (operation === 'clear') {
+                clearSlot('slot-a');
+            } else {
+                resetLoopStationForProject();
+            }
+            expect(currentHold.release).toHaveBeenCalledExactlyOnceWith();
+            expect(alternateHold.release).toHaveBeenCalledExactlyOnceWith();
+            expect(loopSlotAudio.has('slot-a')).toBe(false);
         }
-        const snapshot = audio.buffers.get(owner.history.bufferId);
-        if (!snapshot) {
-            throw new Error('Missing snapshot buffer');
-        }
-        const mixed = audio.buffers.get(owner.bufferId);
-        expect(snapshot).not.toBe(base);
-        expect(snapshot).not.toBe(mixed);
-        expect(owner.bufferId).not.toBe('base');
-        expect(mixed?.getChannelData(0)[12]).toBeCloseTo(0.3);
-        expect(mixed?.getChannelData(1)[12]).toBeCloseTo(-0.2);
-        expect(snapshot.getChannelData(0)).toEqual(base.getChannelData(0));
-        expect(snapshot.getChannelData(1)).toEqual(base.getChannelData(1));
-        expect(live.replaceBuffer).toHaveBeenCalledExactlyOnceWith(mixed);
-
-        changeLoopHistory('slot-a', 'undo');
-        expect(readSlot('slot-a')?.layers).toHaveLength(1);
-        expect(residentBuffer('slot-a')).toBe(snapshot);
-        expect(live.replaceBuffer).toHaveBeenLastCalledWith(snapshot);
-        changeLoopHistory('slot-a', 'redo');
-        expect(readSlot('slot-a')?.layers).toHaveLength(2);
-        expect(live.replaceBuffer).toHaveBeenLastCalledWith(mixed);
-        stopSlot('slot-a');
-        changeLoopHistory('slot-a', 'undo');
-        expect(residentBuffer('slot-a')).toBe(snapshot);
-        triggerSlot('slot-a');
-        expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({
-            trackId: 'track-a',
-            buffer: snapshot,
-            volume: 1,
-        });
-        clearSlot('slot-a');
-        expect(loopSlotAudio.has('slot-a')).toBe(false);
-    });
+    );
 
     it('retains history across an aborted later Dub and permits retry after a failed swap', async () => {
         const { live } = playBase();
