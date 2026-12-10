@@ -55,6 +55,13 @@ function hasHostedPluginIdentity(
     return device.type === 'external-plugin' && !!device.externalPluginId && !!device.externalInstanceId;
 }
 
+function readProjectIdForHostedReplay(enabled: boolean, devices: readonly Device[]): string | undefined {
+    if (!enabled || !devices.some(hasHostedPluginIdentity)) {
+        return undefined;
+    }
+    return hostedPluginProjectIdentity.read();
+}
+
 type ReplayDeviceToLiveStripInput = {
     trackId: string;
     device: Device;
@@ -209,10 +216,7 @@ export function projectTrackToLiveStrip(
         ) {
             return undefined;
         }
-        let projectId: string | undefined;
-        if (activateDormantExternalPlugins && hasHostedPluginIdentity(device)) {
-            projectId = hostedPluginProjectIdentity.read();
-        }
+        const projectId = readProjectIdForHostedReplay(activateDormantExternalPlugins, [device]);
         replayDeviceToLiveStrip({
             trackId,
             device,
@@ -238,10 +242,7 @@ export function projectTrackToLiveStrip(
     if (!snapshot) {
         return undefined;
     }
-    let projectId: string | undefined;
-    if (activateDormantExternalPlugins && audioDevices.some(hasHostedPluginIdentity)) {
-        projectId = hostedPluginProjectIdentity.read();
-    }
+    const projectId = readProjectIdForHostedReplay(activateDormantExternalPlugins, audioDevices);
     const initialization = initializeTrackStripFromSnapshot(snapshot);
     if (initialization.acceptance === 'rejected' || initialization.application === 'needs-reconcile') {
         return initialization;
