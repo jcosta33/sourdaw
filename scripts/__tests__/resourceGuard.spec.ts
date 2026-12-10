@@ -1,14 +1,17 @@
 import {
     existsSync,
     type linkSync,
+    lstatSync,
     mkdtempSync,
     mkdirSync,
     readdirSync,
     readFileSync,
+    readlinkSync,
     realpathSync,
     renameSync,
     rmSync,
     symlinkSync,
+    statSync,
     utimesSync,
     writeFileSync,
 } from 'node:fs';
@@ -5200,22 +5203,19 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                                     const candidate = `${path}.fixture`;
                                     writeFileSync(candidate, '{broken');
                                     renameSync(candidate, path);
+                                } else if (kind === 'identical bytes') {
+                                    writeGuardFailureReceipt(fixture.repoRoot, fixture.receipt);
                                 } else {
-                                    writeGuardFailureReceipt(
-                                        fixture.repoRoot,
-                                        kind === 'identical bytes'
-                                            ? fixture.receipt
-                                            : {
-                                                  ...fixture.receipt,
-                                                  original: {
-                                                      reason: 'timeout',
-                                                      phase: 'unavailable',
-                                                      run: null,
-                                                      process: 'unknown',
-                                                      storage: 'unavailable',
-                                                  },
-                                              }
-                                    );
+                                    writeGuardFailureReceipt(fixture.repoRoot, {
+                                        ...fixture.receipt,
+                                        original: {
+                                            reason: 'timeout',
+                                            phase: 'unavailable',
+                                            run: null,
+                                            process: 'unknown',
+                                            storage: 'unavailable',
+                                        },
+                                    });
                                 }
                                 replacementBytes = readFileSync(path, 'utf8');
                                 renameSync(source, target);
@@ -5231,6 +5231,40 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                 }
             }
         );
+
+        it('preserves a claimed symlink replacement and its target during recovery', async () => {
+            const fixture = staleReceiptLane('recover-symlink-replacement', ['test:run', 'test.spec.ts']);
+            const path = guardFailureReceiptPath(fixture.repoRoot, fixture.laneName);
+            const target = join(fixture.repoRoot, 'target.txt');
+            const candidate = join(fixture.repoRoot, 'replacement-link');
+            const targetBytes = 'disposable target content';
+            writeFileSync(target, targetBytes);
+            symlinkSync(target, candidate);
+            const targetLinks = statSync(target).nlink;
+            try {
+                const code = await runGuardCli(['--recover'], {
+                    cwd: fixture.lane.worktreePath,
+                    detectLane: () => fixture.lane,
+                    assertModulesPreflight: () => undefined,
+                    runCommand: async () => fakeResult({ code: 0 }),
+                    clearReceiptPorts: {
+                        renameSync: (source, destination) => {
+                            renameSync(candidate, path);
+                            renameSync(source, destination);
+                        },
+                    },
+                    log: () => undefined,
+                    error: () => undefined,
+                });
+                expect(code).toBe(1);
+                expect(lstatSync(path).isSymbolicLink()).toBe(true);
+                expect(readlinkSync(path)).toBe(target);
+                expect(readFileSync(target, 'utf8')).toBe(targetBytes);
+                expect(statSync(target).nlink).toBe(targetLinks);
+            } finally {
+                rmSync(fixture.repoRoot, { recursive: true, force: true });
+            }
+        });
 
         it.each([
             { route: 'recovery', kind: 'legacy' },

@@ -158,6 +158,8 @@ export function forwardTrustedSnapshotSignal(
     }
 }
 
+const prContractSources = ['scripts/prContract.ts', 'scripts/guardFailureReceipt.ts'] as const;
+
 export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly string[]> = {
     'pr:supersede': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -172,7 +174,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/evidenceSafety.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
     ],
     deliver: [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -200,7 +202,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/laneRemovalFetch.ts',
         'scripts/lintLedgerCrossing.ts',
         'scripts/pnpmModulesPreflight.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
         'scripts/processSnapshot.ts',
         'scripts/pullRequestMutationLock.ts',
         'scripts/pullRequestReviewState.ts',
@@ -235,7 +237,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/claimTrackerIssue.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
     ],
     'issue:reconcile': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -243,7 +245,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/trackerIssueReconciliation.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
     ],
     'lane:publish': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -252,7 +254,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         'scripts/isolatedGitTransport.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
         'scripts/testInstructions.ts',
         'scripts/testInstructionVocabulary.ts',
         'scripts/stackedLanes.ts',
@@ -270,7 +272,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         'scripts/isolatedGitTransport.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
         'scripts/testInstructions.ts',
         'scripts/testInstructionVocabulary.ts',
         'scripts/stackedLanes.ts',
@@ -310,7 +312,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         'scripts/isolatedGitTransport.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
         'scripts/reviewApprovalFormat.ts',
         'scripts/reviewApprovalContext.ts',
         'scripts/stackedLanes.ts',
@@ -349,7 +351,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         'scripts/isolatedGitTransport.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
         'scripts/reviewApprovalFormat.ts',
         'scripts/reviewApprovalContext.ts',
         'scripts/stackedLanes.ts',
@@ -392,7 +394,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         'scripts/isolatedGitTransport.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
         'scripts/reviewApprovalFormat.ts',
         'scripts/reviewApprovalContext.ts',
         'scripts/stackedLanes.ts',
@@ -426,7 +428,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/pullRequestMutationLock.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
     ],
     'review:confirm': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -437,15 +439,15 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/pullRequestMutationLock.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
     ],
-    'review:resolve': ['scripts/trustedGithubWriteBootstrap.ts', 'scripts/resolveThread.ts', 'scripts/prContract.ts'],
+    'review:resolve': ['scripts/trustedGithubWriteBootstrap.ts', 'scripts/resolveThread.ts', ...prContractSources],
     'review:shadow-status': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/reviewShadowStatus.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
     ],
     'ruleset:harden': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -453,7 +455,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/canonicalRecord.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
     ],
     'branch:prune': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -463,7 +465,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/lintLedgerCrossing.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
     ],
     'release:cut': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -472,7 +474,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/releaseVersion.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
     ],
     'pr:retire': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -489,7 +491,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/canonicalRecord.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
+        ...prContractSources,
     ],
 };
 

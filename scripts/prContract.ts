@@ -15,6 +15,23 @@ import {
 } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+import {
+    GUARD_FAILURES_DIR,
+    guardFailureReceiptPath,
+    parseGuardFailureReceipt,
+    type GuardFailureReceipt,
+} from './guardFailureReceipt.ts';
+
+export {
+    GUARD_FAILURES_DIR,
+    guardFailureReceiptPath,
+    isGuardFailureReason,
+    parseGuardFailureReceipt,
+    type GuardFailureReason,
+    type GuardFailureReceipt,
+    type GuardOriginalEvidence,
+} from './guardFailureReceipt.ts';
+
 /**
  * The conventional-commit types a change may carry. One list serves three readers: the pull-request
  * title pattern, the type segment of a lane branch, and `lane:open --type`. `style` is deliberately
@@ -687,211 +704,6 @@ export function composeReviewCommentBody(content: ReviewCommentContent, context 
     return body;
 }
 
-export const GUARD_FAILURES_DIR = '.agents/guard-failures';
-export type GuardFailureReason = 'leak' | 'memory' | 'monitor' | 'pressure' | 'timeout';
-
-export type GuardOriginalEvidence = {
-    reason: GuardFailureReason;
-    phase: 'ready' | 'spawning' | 'running' | 'unavailable';
-    run: {
-        token: string;
-        supervisor: { pid: number; startedAt: string; startTicks?: number };
-        directoryIdentity: string;
-    } | null;
-    process: 'exited' | 'unknown' | 'not-started';
-    storage: 'removed' | 'held' | 'unknown' | 'unavailable';
-};
-
-export type GuardFailureReceipt = {
-    version: 1;
-    original?: GuardOriginalEvidence;
-    lane: string;
-    branch: string;
-    headSha: string;
-    failedAt: string;
-    reason: GuardFailureReason;
-    command: string;
-    args: string[];
-    cwd?: string;
-    // The final storage census of a leak, so a stopped lane can be triaged from its receipt.
-    census?: string;
-    profile: string;
-    peakRssBytes: number;
-    maxRssBytes: number;
-    durationMs: number;
-};
-
-const GUARD_FAILURE_REASONS = new Set<GuardFailureReason>(['leak', 'memory', 'monitor', 'pressure', 'timeout']);
-
-export function isGuardFailureReason(value: unknown): value is GuardFailureReason {
-    return typeof value === 'string' && GUARD_FAILURE_REASONS.has(value as GuardFailureReason);
-}
-
-function parseGuardOriginalEvidence(value: unknown, label: string): GuardOriginalEvidence {
-    const bad = (): never => fail(`${label} original evidence is invalid`);
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-        return bad();
-    }
-    const item = value as Record<string, unknown>;
-    const only = (record: Record<string, unknown>, keys: string[]) =>
-        Object.keys(record).every((key) => keys.includes(key));
-    if (
-        !only(item, ['reason', 'phase', 'run', 'process', 'storage']) ||
-        !isGuardFailureReason(item.reason) ||
-        typeof item.phase !== 'string' ||
-        !['ready', 'spawning', 'running', 'unavailable'].includes(item.phase) ||
-        typeof item.process !== 'string' ||
-        !['exited', 'unknown', 'not-started'].includes(item.process) ||
-        typeof item.storage !== 'string' ||
-        !['removed', 'held', 'unknown', 'unavailable'].includes(item.storage)
-    ) {
-        return bad();
-    }
-    if (item.run !== null) {
-        if (typeof item.run !== 'object' || Array.isArray(item.run)) {
-            return bad();
-        }
-        const run = item.run as Record<string, unknown>;
-        if (
-            !only(run, ['token', 'supervisor', 'directoryIdentity']) ||
-            typeof run.token !== 'string' ||
-            !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(run.token) ||
-            typeof run.directoryIdentity !== 'string' ||
-            run.directoryIdentity.length > 100 ||
-            !/^\d+:\d+$/.test(run.directoryIdentity) ||
-            typeof run.supervisor !== 'object' ||
-            run.supervisor === null ||
-            Array.isArray(run.supervisor)
-        ) {
-            return bad();
-        }
-        const supervisor = run.supervisor as Record<string, unknown>;
-        if (
-            !only(supervisor, ['pid', 'startedAt', 'startTicks']) ||
-            !Number.isInteger(supervisor.pid) ||
-            (supervisor.pid as number) <= 0 ||
-            (supervisor.pid as number) > 2 ** 31 - 1 ||
-            typeof supervisor.startedAt !== 'string' ||
-            supervisor.startedAt.length === 0 ||
-            supervisor.startedAt.length > 200 ||
-            supervisor.startedAt.trim() !== supervisor.startedAt ||
-            /[\p{Cc}\p{Zl}\p{Zp}]/u.test(supervisor.startedAt) ||
-            (supervisor.startTicks !== undefined &&
-                (!Number.isSafeInteger(supervisor.startTicks) || (supervisor.startTicks as number) < 0))
-        ) {
-            return bad();
-        }
-    }
-    if (item.run === null && (item.phase !== 'unavailable' || item.storage === 'removed' || item.storage === 'held')) {
-        return bad();
-    }
-    return value as GuardOriginalEvidence;
-}
-
-export function parseGuardFailureReceipt(raw: string, label = 'guard-failure receipt'): GuardFailureReceipt {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(raw);
-    } catch {
-        fail(`${label} is not valid JSON`);
-    }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        fail(`${label} must be a JSON object`);
-    }
-    const candidate = parsed as Record<string, unknown>;
-    if (candidate.version !== 1) {
-        fail(`${label} version must be 1`);
-    }
-    if (!isGuardFailureReason(candidate.reason)) {
-        fail(`${label} reason is invalid`);
-    }
-    if (typeof candidate.lane !== 'string' || candidate.lane.trim() === '') {
-        fail(`${label} lane is invalid`);
-    }
-    if (typeof candidate.branch !== 'string' || candidate.branch.trim() === '') {
-        fail(`${label} branch is invalid`);
-    }
-    if (typeof candidate.headSha !== 'string' || !/^[0-9a-f]{40}$/i.test(candidate.headSha)) {
-        fail(`${label} headSha must be a 40-character hex commit SHA`);
-    }
-    if (typeof candidate.failedAt !== 'string' || candidate.failedAt.trim() === '') {
-        fail(`${label} failedAt is invalid`);
-    }
-    if (typeof candidate.command !== 'string' || candidate.command.trim() === '') {
-        fail(`${label} command is invalid`);
-    }
-    if (!Array.isArray(candidate.args) || !candidate.args.every((arg) => typeof arg === 'string')) {
-        fail(`${label} args must be an array of strings`);
-    }
-    if (candidate.cwd !== undefined && (typeof candidate.cwd !== 'string' || !isAbsolute(candidate.cwd))) {
-        fail(`${label} cwd must be an absolute path`);
-    }
-    if (candidate.census !== undefined && typeof candidate.census !== 'string') {
-        fail(`${label} census must be a string`);
-    }
-    if (typeof candidate.profile !== 'string' || candidate.profile.trim() === '') {
-        fail(`${label} profile is invalid`);
-    }
-    if (
-        typeof candidate.peakRssBytes !== 'number' ||
-        !Number.isFinite(candidate.peakRssBytes) ||
-        candidate.peakRssBytes < 0
-    ) {
-        fail(`${label} peakRssBytes must be a non-negative number`);
-    }
-    if (
-        typeof candidate.maxRssBytes !== 'number' ||
-        !Number.isFinite(candidate.maxRssBytes) ||
-        candidate.maxRssBytes < 0
-    ) {
-        fail(`${label} maxRssBytes must be a non-negative number`);
-    }
-    if (
-        typeof candidate.durationMs !== 'number' ||
-        !Number.isFinite(candidate.durationMs) ||
-        candidate.durationMs < 0
-    ) {
-        fail(`${label} durationMs must be a non-negative number`);
-    }
-    return {
-        version: 1,
-        ...(candidate.original === undefined
-            ? {}
-            : { original: parseGuardOriginalEvidence(candidate.original, label) }),
-        lane: candidate.lane,
-        branch: candidate.branch,
-        headSha: candidate.headSha,
-        failedAt: candidate.failedAt,
-        reason: candidate.reason,
-        command: candidate.command,
-        args: candidate.args,
-        ...(candidate.cwd === undefined ? {} : { cwd: candidate.cwd }),
-        ...(candidate.census === undefined ? {} : { census: candidate.census }),
-        profile: candidate.profile,
-        peakRssBytes: candidate.peakRssBytes,
-        maxRssBytes: candidate.maxRssBytes,
-        durationMs: candidate.durationMs,
-    };
-}
-
-export function guardFailureReceiptPath(primaryRoot: string, laneName: string): string {
-    return join(primaryRoot, GUARD_FAILURES_DIR, `${laneName}.json`);
-}
-
-export function readGuardFailureReceipt(primaryRoot: string, laneName: string): GuardFailureReceipt | undefined {
-    const receiptPath = guardFailureReceiptPath(primaryRoot, laneName);
-    let content: string;
-    try {
-        content = readFileSync(receiptPath, 'utf8');
-    } catch (error: unknown) {
-        if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
-            return undefined;
-        }
-        throw error;
-    }
-    return parseGuardFailureReceipt(content, receiptPath);
-}
-
 export function canonicalPath(path: string, resolveExisting: (path: string) => string): string {
     const absolute = resolve(path);
     try {
@@ -1262,12 +1074,32 @@ function readGuardFailureEvidence(path: string): string {
         throw error;
     }
     try {
-        if (!fstatSync(fd).isFile()) {
+        const descriptor = fstatSync(fd);
+        const current = lstatSync(path);
+        if (
+            !descriptor.isFile() ||
+            !current.isFile() ||
+            current.isSymbolicLink() ||
+            descriptor.dev !== current.dev ||
+            descriptor.ino !== current.ino
+        ) {
             fail('guard failure evidence is redirected');
         }
         return readFileSync(fd, 'utf8');
     } finally {
         closeSync(fd);
+    }
+}
+
+export function readGuardFailureReceipt(primaryRoot: string, laneName: string): GuardFailureReceipt | undefined {
+    const path = guardFailureReceiptPath(primaryRoot, laneName);
+    try {
+        return parseGuardFailureReceipt(readGuardFailureEvidence(path), path);
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+            return undefined;
+        }
+        throw error;
     }
 }
 
