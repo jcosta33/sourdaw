@@ -97,7 +97,7 @@ function readSectionKinds(text: string): TimePhraseSpan[] {
  * before it and the number after it that pick one of a shared name or kind ("the second chorus", "the last Big
  * Finish", "Chorus 2"). A project name is read in the text before object names are blanked and kept unless an
  * object name covers all of it, so the longer name wins: "Verse 2" is the section even beside a clip named
- * "Verse", while a track named "Chorus Vox" names no Chorus section.
+ * "Verse", while a track named "Chorus Lead" names no Chorus section.
  */
 export function readPlaceTimePhrases(
     masked: string,
