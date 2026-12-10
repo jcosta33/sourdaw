@@ -106,4 +106,14 @@ describe('getNamedReferenceSpans gives a range to the name that states it most c
     ])('gives "mute Drums" to Drums once the other is renamed, with %s', (_order, objects) => {
         expect(getNamedReferenceSpans('mute Drums', objects)).toEqual([{ start: 5, end: 10, id: drums.id }]);
     });
+
+    it('keeps a shorter reading inside a tied range from taking it', () => {
+        const objects = [
+            { id: 'track-snare-1', name: 'Snare Drum' },
+            { id: 'track-snare-2', name: 'Snare Drum' },
+            { id: 'track-drum', name: 'Drum' },
+        ];
+
+        expect(getNamedReferenceSpans('mute Snare Drum', objects)).toEqual([]);
+    });
 });
