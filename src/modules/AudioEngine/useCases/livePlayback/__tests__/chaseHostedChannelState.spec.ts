@@ -155,6 +155,16 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         expect(chased).toEqual([cc(3, 64, 127, 0)]);
     });
 
+    it('chases no channel mode message and keeps the controller written before them', () => {
+        const chased = chase([cc(1, 1, 90), cc(2, 123, 0), cc(3, 121, 0), cc(3, 120, 0)], 4);
+
+        expect(chased).toEqual([cc(4, 1, 90)]);
+    });
+
+    it('chases no data increment or decrement', () => {
+        expect(chase([cc(1, 96, 0), cc(2, 97, 0)], 3)).toEqual([]);
+    });
+
     it('folds a message whose seconds fall one ulp after the position but round to its frame', () => {
         const position = 4;
         const justAfter = position + Number.EPSILON * 8;

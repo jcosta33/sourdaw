@@ -653,6 +653,13 @@ pub enum GraphCommand {
     /// next stop, locate or wrap owes it a lift exactly as it owes one for a
     /// pedal a stored event pressed. A note is not chase state and is not
     /// tracked.
+    ///
+    /// The drain only banks it: a chase lands at the head of the next block,
+    /// after every note-off and pedal lift the same drain's edges owe, so a
+    /// locate or stop in the same drain releases the old state before the
+    /// chase restores the new one. A chase arriving with the bank full is
+    /// refused and counted on
+    /// [`crate::midi::diagnostics::ActiveMidiRtDiagnosticsSnapshot::scheduler_event_buffer_overflows`].
     ChaseMidi(usize, MidiNoteEvent),
     /// Address a Grand Boule preview to the exact registered effect ID.
     /// Preview events land in graph command order at the head of the body's
@@ -6109,28 +6116,22 @@ impl ActiveEffect {
     ///
     /// Only what reached the buffer is tracked, the law a stored delivery
     /// keeps: a lift owed for a message the overflow dropped would release a
-    /// pedal that never went down.
-    ///
-    /// A lift the same drain's edge still owes is paid first, ahead of the
-    /// press: the owed lifts are otherwise paid after the whole drain, behind
-    /// the chase, and would take back the very pedal it restores.
+    /// pedal that never went down. The scheduler calls this after the drain's
+    /// owed note-offs and lifts are paid, so the press sits behind them.
     #[inline]
-    fn enqueue_chase(&mut self, event: MidiNoteEvent, diagnostics: &mut ActiveMidiRtDiagnostics) {
-        if event.is_note() || self.receives_no_block() {
-            return;
+    fn enqueue_chase(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        if event.is_note() {
+            return false;
         }
-        if self.stored_pedals.owes_lifts() {
-            let Self {
-                stored_pedals,
-                pending_midi,
-                ..
-            } = self;
-            stored_pedals
-                .pay_owed(|lift| queue_keeping_held_events(pending_midi, lift, diagnostics));
+        if !self.enqueue_midi(event, diagnostics) {
+            return false;
         }
-        if self.enqueue_midi(event, diagnostics) {
-            self.stored_pedals.track(&event);
-        }
+        self.stored_pedals.track(&event);
+        true
     }
 
     /// Queue every stored note the span `block_start..block_start + frames`
@@ -6608,6 +6609,9 @@ pub struct AudioScheduler {
     /// now applying, emptied by [`Self::settle_stripped_note_offs`] once that
     /// drain finishes.
     stripped_note_work: SlotWorkSet,
+    /// Chases banked by the drain in progress, flushed by
+    /// [`Self::flush_chase_queue`] once its edge debts are paid.
+    chase_queue: ChaseQueue,
     /// The explicit, deterministic order of master insert processing.
     master_work: MasterWorkList,
     /// Slots holding a body that must render every callback although no chain
@@ -6700,6 +6704,42 @@ pub struct AudioScheduler {
     rt_work: RtWorkCounters,
 }
 
+/// Most chases one drain can bank, sized to the block-local event buffer a
+/// chase ends up in.
+const CHASE_QUEUE_CAPACITY: usize = 128;
+
+/// Fixed-capacity inline bank of `(effect id, chased message)` pairs, so the
+/// drain arm never touches the heap.
+struct ChaseQueue {
+    entries: [(usize, MidiNoteEvent); CHASE_QUEUE_CAPACITY],
+    len: usize,
+}
+
+impl ChaseQueue {
+    fn new() -> Self {
+        Self {
+            entries: [(
+                0,
+                MidiNoteEvent::channel_message(
+                    0,
+                    crate::plugin_slot::MidiChannelMessage::ChannelPressure { value: 0 },
+                ),
+            ); CHASE_QUEUE_CAPACITY],
+            len: 0,
+        }
+    }
+
+    /// Bank one chase; `false` when the bank is full.
+    fn push(&mut self, id: usize, event: MidiNoteEvent) -> bool {
+        let Some(entry) = self.entries.get_mut(self.len) else {
+            return false;
+        };
+        *entry = (id, event);
+        self.len += 1;
+        true
+    }
+}
+
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct RtWorkCounters {
@@ -6761,6 +6801,7 @@ impl AudioScheduler {
             parameter_work: SlotWorkSet::reserved(EFFECT_TABLE_CAPACITY),
             pending_midi_work: SlotWorkSet::reserved(EFFECT_TABLE_CAPACITY),
             stripped_note_work: SlotWorkSet::reserved(EFFECT_TABLE_CAPACITY),
+            chase_queue: ChaseQueue::new(),
             master_work: MasterWorkList::reserved(EFFECT_TABLE_CAPACITY),
             discard_run_work: SlotWorkSet::reserved(EFFECT_TABLE_CAPACITY),
             discard_scratch_left: vec![0.0; MAX_CALLBACK_FRAMES],
@@ -6978,6 +7019,7 @@ impl AudioScheduler {
         // spent. See [`Self::pay_owed_releases`].
         self.pay_owed_releases();
         self.pay_owed_pedal_lifts();
+        self.flush_chase_queue();
         // After the drain rather than inside it: a batch that adds a bus, its
         // devices and every send into it passes through states no mix should
         // ever be aligned against, and re-aiming per command would also make a
@@ -7356,11 +7398,9 @@ impl AudioScheduler {
                     None
                 }
                 GraphCommand::ChaseMidi(id, event) => {
-                    if let Some(slot) = self.effect_index.lookup(id) {
-                        if let Some(effect) = self.effects.get_mut(slot) {
-                            effect.enqueue_chase(event, &mut self.midi_rt_diagnostics);
-                            self.pending_midi_work.insert(slot);
-                        }
+                    if !self.chase_queue.push(id, event) {
+                        self.midi_rt_diagnostics
+                            .record_scheduler_event_buffer_overflow(1);
                     }
                     None
                 }
@@ -8573,6 +8613,27 @@ impl AudioScheduler {
         for effect in &mut self.effects {
             effect.stored_pedals.owe_lifts();
         }
+    }
+
+    /// Queue the chases the drain banked, in drain order, behind everything
+    /// the same drain's edges owe: a chase lands at the head of the next
+    /// block, after every note-off and pedal lift paid by
+    /// [`Self::pay_owed_releases`] and [`Self::pay_owed_pedal_lifts`]. Each
+    /// target is looked up again because a slot can move within a drain, and a
+    /// device nothing hands a block drops the chase at the door.
+    fn flush_chase_queue(&mut self) {
+        for index in 0..self.chase_queue.len {
+            let (id, event) = self.chase_queue.entries[index];
+            let Some(slot) = self.effect_index.lookup(id) else {
+                continue;
+            };
+            let Some(effect) = self.effects.get_mut(slot) else {
+                continue;
+            };
+            effect.enqueue_chase(event, &mut self.midi_rt_diagnostics);
+            self.pending_midi_work.insert(slot);
+        }
+        self.chase_queue.len = 0;
     }
 
     /// Pay the stored-pedal lifts a stop or a locate owed, at the head of

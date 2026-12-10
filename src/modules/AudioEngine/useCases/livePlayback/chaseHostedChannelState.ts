@@ -20,6 +20,12 @@
  *   only later, because a bend left standing from before would be wrong;
  * - channel pressure: its last value.
  *
+ * Data increment/decrement (96, 97) and channel mode messages (120 to 127: All
+ * Sound Off, Reset All Controllers, All Notes Off and the rest) are events, not
+ * state: replaying one would step a parameter again, sound off or reset every
+ * controller chased ahead of it. They are never chased, and the reset
+ * semantics of RP-015 are not modelled.
+ *
  * Messages come out ordered by where each key was last written in the stream,
  * so an RPN select reaches the instrument ahead of its data entry. Centred
  * bends, which no write precedes, go first.
@@ -34,6 +40,9 @@ const SUSTAIN = 64;
 const SOSTENUTO = 66;
 const UNA_CORDA = 67;
 const SWITCH_ENGAGED = 64;
+const DATA_INCREMENT = 96;
+const DATA_DECREMENT = 97;
+const FIRST_CHANNEL_MODE = 120;
 
 type ChaseInput = Readonly<{
     /** The target's whole stored stream, unfiltered, in posting order. */
@@ -66,11 +75,22 @@ function isReleasedPedal(message: AudioGraphMidiChannelMessage): boolean {
     return false;
 }
 
+function isControllerEvent(message: AudioGraphMidiChannelMessage): boolean {
+    if (message.kind !== 'control-change') {
+        return false;
+    }
+    return (
+        message.controller === DATA_INCREMENT ||
+        message.controller === DATA_DECREMENT ||
+        message.controller >= FIRST_CHANNEL_MODE
+    );
+}
+
 function lastWritesAtOrBefore(input: ChaseInput): Map<string, LastWrite> {
     const positionFrame = frameAt(input.atSeconds, input.sampleRate);
     const lastWrites = new Map<string, LastWrite>();
     input.stream.forEach((event, index) => {
-        if (frameAt(event.time, input.sampleRate) > positionFrame) {
+        if (isControllerEvent(event.message) || frameAt(event.time, input.sampleRate) > positionFrame) {
             return;
         }
         lastWrites.set(keyOf(event), { index, event });

@@ -445,38 +445,109 @@ fn a_chased_message_is_never_read_as_a_release_of_key_zero() {
     );
 }
 
-/// A chase that reaches the engine in the very drain a locate does is still
-/// pressed after the lift the locate owes: the lifts are otherwise paid behind
-/// the whole drain, and would take back the pedal the chase restores.
+/// One delivery, keys and controllers in the order the instrument was handed
+/// them.
+#[derive(Debug, PartialEq)]
+enum Delivered {
+    NoteOn(u8),
+    NoteOff(u8),
+    Control(u8, u8),
+}
+
+fn delivered(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<Delivered> {
+    received
+        .lock()
+        .expect("the received message log")
+        .iter()
+        .filter_map(|(_, _, message, note, is_note_on)| match message {
+            MidiChannelMessage::Note if *is_note_on => Some(Delivered::NoteOn(*note)),
+            MidiChannelMessage::Note => Some(Delivered::NoteOff(*note)),
+            MidiChannelMessage::ControlChange { controller, value } => {
+                Some(Delivered::Control(*controller, *value))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A stored note sounding under a stored sustain, then an edge and a chase in
+/// one drain: the chase lands after every note-off and lift the edge owes, so
+/// the released note does not ring under the restored pedal.
+fn sounding_under_a_stored_sustain(harness: &mut Harness) -> Arc<Mutex<Vec<ReceivedMessage>>> {
+    const BLOCK: usize = 64;
+
+    let received = track_with_message_recorder(harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(
+        7,
+        vec![
+            timed_key(2, 60, true),
+            timed_message(2, 0, control(64, 127)),
+        ],
+    ));
+    harness.render(BLOCK);
+    received
+}
+
+fn chase_sustain() -> GraphCommand {
+    GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, control(64, 127)))
+}
+
+/// A chase that reaches the engine in the very drain a locate does lands
+/// after the note-off and the lift the locate owes, and stays owed a lift.
 #[test]
-fn a_chase_in_the_drain_of_the_locate_presses_after_the_lift_it_owes() {
+fn a_chase_in_the_drain_of_the_locate_lands_after_the_releases_it_owes() {
     const BLOCK: usize = 64;
 
     let mut harness = Harness::new(32);
-    let received = track_with_message_recorder(&mut harness, 1, 7);
-    harness.playing();
-    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
-
-    harness.render(BLOCK);
-    harness.send(GraphCommand::SeekFrames(1_000));
-    harness.send(GraphCommand::ChaseMidi(
-        7,
-        MidiNoteEvent::channel_message(0, control(64, 127)),
-    ));
+    let received = sounding_under_a_stored_sustain(&mut harness);
+    harness.send_in_one_drain([GraphCommand::SeekFrames(1_000), chase_sustain()]);
     harness.render(BLOCK);
     harness.send(GraphCommand::SetTransport(TransportState::default()));
     harness.render(BLOCK);
 
     assert_eq!(
-        messages(&received)
-            .into_iter()
-            .map(|(_, _, message)| message)
-            .collect::<Vec<_>>(),
+        delivered(&received),
         vec![
-            control(64, 127),
-            control(64, 0),
-            control(64, 127),
-            control(64, 0),
-        ]
+            Delivered::NoteOn(60),
+            Delivered::Control(64, 127),
+            Delivered::NoteOff(60),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "stored note and press, then the locate's note-off and lift, the chased press, the stop's lift"
+    );
+}
+
+/// The same law at a stop: the chase follows the stop's releases and its press
+/// stays tracked, so the next start-then-stop pays its lift.
+#[test]
+fn a_chase_in_the_drain_of_a_stop_lands_after_the_releases_it_owes() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = sounding_under_a_stored_sustain(&mut harness);
+    harness.send_in_one_drain([
+        GraphCommand::SetTransport(TransportState::default()),
+        chase_sustain(),
+    ]);
+    harness.render(BLOCK);
+    harness.playing();
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::NoteOn(60),
+            Delivered::Control(64, 127),
+            Delivered::NoteOff(60),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the stop's note-off and lift, the chased press, then the lift the next stop owes it"
     );
 }
