@@ -98,6 +98,11 @@ pub struct StoredPedals {
     /// shedding rule never drops one, so it reaches the instrument unless the
     /// queue is discarded.
     queued_live_held_press: [u16; 3],
+    /// Pedals whose queued live press was in the queue when the drain ended
+    /// and so is never shed after it ([`Self::spare_queued_presses`]): the
+    /// stored presses the render queues behind it are shed first, which the
+    /// count in `stored_presses_behind_live` cannot see.
+    spared_live_press: [u16; 3],
     /// Pedals whose claim a queued live lift, Reset All Controllers or All
     /// Notes Off ends: a press queued after it claims only if it arrives.
     queued_claim_ended: [u16; 3],
@@ -150,8 +155,8 @@ pub struct StoredPedals {
     /// the edge: settled once the instrument has the press.
     edge_spared: [u16; 3],
     /// Of those, the pedals a stored press queued after the edge put down
-    /// again: that press is the next pass's, so it stays engaged, and it
-    /// settles the debt the edge left if the player's press never arrived.
+    /// again: that press is the next pass's, so it stays engaged. It settles
+    /// no debt.
     pressed_after_edge: [u16; 3],
 }
 
@@ -238,6 +243,7 @@ impl StoredPedals {
             return;
         };
         self.queued_live[pedal] |= bit;
+        self.spared_live_press[pedal] &= !bit;
         self.stored_presses_behind_live[pedal][channel] = 0;
         if engaged {
             self.queued_live_down[pedal] |= bit;
@@ -475,13 +481,15 @@ impl StoredPedals {
     /// let go). A lift that arrived answers its debt. A debt spared for the
     /// player's press is settled if the press arrived, and the stored press
     /// under it with it, unless a stored press after the edge is the next
-    /// pass's; if the press never arrived, that next press settles the debt,
-    /// and without one the lift is still owed.
+    /// pass's, which stays engaged. The render never sheds the press the edge
+    /// spared for, so it fails to arrive only when a discard takes the queue,
+    /// which leaves the debt owed: a stored press after the edge settles
+    /// nothing.
     fn settle_edge_lifts(&mut self, pedal: usize, delivered_up: u16) {
         let spared = self.edge_spared[pedal];
         let claimed = spared & self.live[pedal];
         let pressed_after = spared & self.pressed_after_edge[pedal];
-        self.owed[pedal] &= !((self.edge_answered[pedal] & delivered_up) | claimed | pressed_after);
+        self.owed[pedal] &= !((self.edge_answered[pedal] & delivered_up) | claimed);
         self.engaged[pedal] &= !(claimed & !pressed_after);
     }
 
@@ -508,7 +516,41 @@ impl StoredPedals {
             return false;
         }
         self.queued_live_held_press[pedal] & bit != 0
+            || self.spared_live_press[pedal] & bit != 0
             || sheddable_presses > self.stored_presses_behind_live[pedal][channel]
+    }
+
+    /// Note that the presses `queue` holds at the end of the drain are never
+    /// shed afterwards: the render's pushes spare every pedal press already
+    /// queued, so a press that is in `queue` arrives, whatever stored presses
+    /// are queued behind it. Called once the drain's payments and edges have
+    /// run.
+    pub fn spare_queued_presses(&mut self, queue: &[MidiNoteEvent]) {
+        for pedal in 0..PEDALS.len() {
+            let queued_press = self.queued_live[pedal] & self.queued_live_down[pedal];
+            if queued_press == 0 {
+                continue;
+            }
+            for channel in 0..PEDAL_CHANNELS {
+                let bit = 1u16 << channel;
+                if queued_press & bit != 0
+                    && self.live_press_arrives(
+                        pedal,
+                        channel,
+                        sheddable_presses(queue, pedal, channel),
+                    )
+                {
+                    self.spared_live_press[pedal] |= bit;
+                }
+            }
+        }
+    }
+
+    /// Forget which presses are spared: a drain pushes to the queue under the
+    /// ordinary shedding rule, which can shed a press the last drain's end had
+    /// spared if no block delivered the queue between the two.
+    pub fn forget_spared_presses(&mut self) {
+        self.spared_live_press = [0; 3];
     }
 
     /// Whether the player holds `pedal` on `channel` at the end of `queue`:
@@ -601,6 +643,7 @@ impl StoredPedals {
         self.queued_live_lift = [0; 3];
         self.queued_live_pressed = [0; 3];
         self.queued_live_held_press = [0; 3];
+        self.spared_live_press = [0; 3];
         self.queued_claim_ended = [0; 3];
         self.lifted_in_queue = [0; 3];
         self.stored_presses_behind_live = [[0; 16]; 3];
@@ -1589,6 +1632,30 @@ mod tests {
         pedals.owe_lifts();
 
         assert_eq!(lifts(&mut pedals), vec![(0, sustain_lift())]);
+    }
+
+    /// An edge spares its lift for the player's press still queued ahead of
+    /// it, and the render then queues stored presses behind that press, the
+    /// older of them shed. The press is kept (the render never sheds a press
+    /// queued before it), so it arrives whatever the count of stored presses
+    /// behind it says, and the edge's debt is settled: nothing is owed.
+    #[test]
+    fn a_spared_live_press_arrives_though_stored_presses_queue_behind_it() {
+        let live_press = control(0, 64, 127);
+        let stored_press = control(0, 64, 100);
+        let mut pedals = StoredPedals::default();
+        pedals.track(&stored_press);
+        pedals.queue_live(&live_press);
+        pedals.owe_lifts();
+        let mut queue = queue_of(&[live_press]);
+        assert!(pay_edges(&mut pedals, &mut queue).is_empty());
+        pedals.spare_queued_presses(queue.as_slice());
+
+        pedals.track(&stored_press);
+        pedals.track(&stored_press);
+        pedals.confirm_queued_live(&[live_press, stored_press]);
+
+        assert!(!pedals.owes_lifts(), "the player's press arrived");
     }
 
     /// A lift owed for a refused live lift, whose payment the buffer refuses,

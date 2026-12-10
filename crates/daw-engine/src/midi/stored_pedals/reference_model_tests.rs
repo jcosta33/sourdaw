@@ -6,8 +6,10 @@
 //! The alphabet holds the player's presses (full and half), lifts (delivered
 //! and refused at the door), bends, Reset All Controllers and All Notes Off;
 //! stored presses (full and half), lifts and loop wraps; a refusal, a full
-//! buffer's shed, a bypass's discard, a delivery and the transport's stop or
-//! locate. Three finishes follow each sequence: a clean run to a stop, the
+//! buffer's shed at the head of the block (`shed-next`) and a flood of stored
+//! keys the render pushes after the drain-end edges (`shed-late`, which must
+//! not shed a press the drain queued), a bypass's discard, a delivery and the
+//! transport's stop or locate. Three finishes follow each sequence: a clean run to a stop, the
 //! player's own release, and a stored press brought to an edge. A claim the
 //! ledger credits wrongly shows only there. That one keeps the sequence's
 //! armed refusal or shed.
@@ -47,7 +49,9 @@
 //! block buffer and the real shedding rule.
 
 use super::StoredPedals;
-use crate::midi::channel_message_shedding::push_keeping_held_events;
+use crate::midi::channel_message_shedding::{
+    is_sheddable, push_keeping_held_events, push_sparing_pedal_presses,
+};
 use crate::midi_fx::MidiEventBuffer;
 use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent};
 
@@ -86,6 +90,7 @@ enum Token {
     LiveAllNotesOff,
     RefuseNext,
     ShedNext,
+    ShedLate,
     Discard,
     Deliver,
     Wrap,
@@ -96,7 +101,7 @@ enum Token {
 /// Every token but `Stop`: the harness answers a stop and a locate alike
 /// (both owe the stored pedals' lifts, `owe_all_releases`), so `Stop` would
 /// repeat `Locate`'s subtree. The finishes stop.
-const ALPHABET: [Token; 17] = [
+const ALPHABET: [Token; 18] = [
     Token::LivePress,
     Token::LiveHalfPress,
     Token::LiveLift,
@@ -110,6 +115,7 @@ const ALPHABET: [Token; 17] = [
     Token::LiveAllNotesOff,
     Token::RefuseNext,
     Token::ShedNext,
+    Token::ShedLate,
     Token::Discard,
     Token::Deliver,
     Token::Wrap,
@@ -132,6 +138,7 @@ impl Token {
             Self::LiveAllNotesOff => "live-cc123",
             Self::RefuseNext => "refuse-next",
             Self::ShedNext => "shed-next",
+            Self::ShedLate => "shed-late",
             Self::Discard => "discard",
             Self::Deliver => "deliver",
             Self::Wrap => "wrap",
@@ -424,9 +431,38 @@ fn push(buffer: &mut MidiEventBuffer, event: MidiNoteEvent) -> bool {
     push_keeping_held_events(buffer, event).pushed
 }
 
+/// Append keys 0, 1, 2, ... until the buffer is full, and answer the next one,
+/// which no slot is left for.
+fn fill_with_keys(buffer: &mut MidiEventBuffer) -> MidiNoteEvent {
+    let mut note = 0u8;
+    while buffer.len() < buffer.capacity() {
+        assert!(buffer.try_push(key(note)), "a buffer with room takes a key");
+        note += 1;
+    }
+    key(note)
+}
+
+/// The render's push: as [`push`], but a pedal press among the first `prefix`
+/// events, the drain's queue, is never shed for it.
+fn push_after_drain(buffer: &mut MidiEventBuffer, event: MidiNoteEvent, prefix: usize) -> bool {
+    push_sparing_pedal_presses(buffer, event, prefix).pushed
+}
+
 /// Whether a held lift pushed now finds a slot, free or shed.
-fn has_room(buffer: &MidiEventBuffer) -> bool {
-    buffer.len() < buffer.capacity() || buffer.sheddable_count() > 0
+/// The drain's pedal presses (`prefix` events) are not there to be shed.
+fn has_room(buffer: &MidiEventBuffer, prefix: usize) -> bool {
+    buffer.len() < buffer.capacity()
+        || buffer.iter().enumerate().any(|(index, event)| {
+            is_sheddable(event)
+                && !(index < prefix
+                    && matches!(
+                        event.message,
+                        MidiChannelMessage::ControlChange {
+                            controller: SUSTAIN,
+                            ..
+                        }
+                    ))
+        })
 }
 
 /// The first place the instrument's pedal parted from the model's.
@@ -455,6 +491,7 @@ struct Run {
     rendered: List<Rendered, RENDER_CAPACITY>,
     refuse_next: bool,
     shed_next: bool,
+    shed_late: bool,
     next_id: u32,
     /// Whether an edge payment queued a lift for a pedal already up where
     /// it sat: a second lift beside one on its way.
@@ -473,6 +510,7 @@ impl Run {
             rendered: List::new(Rendered::Seam),
             refuse_next: false,
             shed_next: false,
+            shed_late: false,
             next_id: 1,
             redundant_edge_lift: false,
             instrument: Instrument {
@@ -526,6 +564,7 @@ impl Run {
             }
             Token::RefuseNext => self.refuse_next = true,
             Token::ShedNext => self.shed_next = true,
+            Token::ShedLate => self.shed_late = true,
             Token::Discard => self.discard(),
             Token::Deliver => self.deliver(buffer),
             Token::Wrap => {
@@ -585,8 +624,10 @@ impl Run {
     /// The owed edge lifts paid where the edge sits, stamped `frame_offset`
     /// so the instrument can be read there. Each must lift a pedal that is
     /// down where it is queued, by what the instrument had at the block's
-    /// start and the queue so far.
-    fn pay_edges(&mut self, buffer: &mut MidiEventBuffer, frame_offset: u32) {
+    /// start and the queue so far. A lift paid in the render (`prefix` is the
+    /// drain's queue) spares the drain's pedal presses as every render push
+    /// does; one paid at the drain's end passes 0.
+    fn pay_edges(&mut self, buffer: &mut MidiEventBuffer, frame_offset: u32, prefix: usize) {
         if !self.pedals.owes_lifts() {
             return;
         }
@@ -600,7 +641,7 @@ impl Run {
             buffer.iter().for_each(|event| queued_to.receive(event));
             *redundant |= !queued_to.pedal_down;
             lift.frame_offset = frame_offset;
-            push(buffer, lift)
+            push_after_drain(buffer, lift, prefix)
         });
     }
 
@@ -619,8 +660,13 @@ impl Run {
             self.flood(buffer);
         }
         pay_owed_live_releases(&mut self.pedals, |release| push(buffer, release));
-        let drain_room = has_room(buffer);
-        self.pay_edges(buffer, 0);
+        let drain_room = has_room(buffer, 0);
+        self.pay_edges(buffer, 0, 0);
+        let drain_queue = buffer.len();
+        self.pedals.spare_queued_presses(buffer.as_slice());
+        if std::mem::take(&mut self.shed_late) {
+            Self::flood_stored_keys(buffer, drain_queue);
+        }
         let mut seam_rooms = [false; RENDER_CAPACITY];
         let mut seams = 0;
         let rendered = self.rendered;
@@ -628,14 +674,14 @@ impl Run {
             match *item {
                 Rendered::Event(mut event) => {
                     event.frame_offset = 2 * seams as u32;
-                    if push(buffer, event) {
+                    if push_after_drain(buffer, event, drain_queue) {
                         self.pedals.track(&event);
                     }
                 }
                 Rendered::Seam => {
                     self.pedals.owe_lifts();
-                    seam_rooms[seams] = has_room(buffer);
-                    self.pay_edges(buffer, 2 * seams as u32 + 1);
+                    seam_rooms[seams] = has_room(buffer, drain_queue);
+                    self.pay_edges(buffer, 2 * seams as u32 + 1, drain_queue);
                     seams += 1;
                 }
             }
@@ -718,20 +764,27 @@ impl Run {
     /// one more: the shedding rule drops a standing channel message for it,
     /// if one is queued. Keys are never shed, so the buffer stays full for
     /// the rest of the block.
+    ///
+    /// The keys that fit take the buffer's O(1) append, and only the one that
+    /// overflows runs the shedding rule and the ledger, so the flood costs
+    /// one scan however much room was left.
     fn flood(&mut self, buffer: &mut MidiEventBuffer) {
-        for note in 0..=127u8 {
-            let full = buffer.len() == buffer.capacity();
-            pay_owed_live_releases(&mut self.pedals, |release| push(buffer, release));
-            let key = key(note);
-            if push(buffer, key) {
-                self.pedals.queue_live(&key);
-            } else {
-                self.pedals.refuse_live(&key);
-            }
-            if full {
-                return;
-            }
+        pay_owed_live_releases(&mut self.pedals, |release| push(buffer, release));
+        let overflowing = fill_with_keys(buffer);
+        pay_owed_live_releases(&mut self.pedals, |release| push(buffer, release));
+        if push(buffer, overflowing) {
+            self.pedals.queue_live(&overflowing);
+        } else {
+            self.pedals.refuse_live(&overflowing);
         }
+    }
+
+    /// Stored keys the render pushes until the buffer is full, and one more,
+    /// after the drain-end edges and payments: the shedding rule would drop a
+    /// standing pedal press for them, but never one the drain queued.
+    fn flood_stored_keys(buffer: &mut MidiEventBuffer, drain_queue: usize) {
+        let overflowing = fill_with_keys(buffer);
+        push_after_drain(buffer, overflowing, drain_queue);
     }
 
     /// The pedal matched the model at every block end and seam, the wheel is
@@ -810,6 +863,7 @@ fn check_clean_finish(prefix: &Run, buffer: &mut MidiEventBuffer) -> Result<Cove
     let mut run = *prefix;
     run.refuse_next = false;
     run.shed_next = false;
+    run.shed_late = false;
     for token in CLEAN_FINISH {
         run.step(token, buffer);
     }

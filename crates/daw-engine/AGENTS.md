@@ -144,7 +144,13 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   67 below 64) and channel mode messages (120 to 127) are never shed. Room comes first from a
   controller, pressure or wheel value a later message on the same key replaces, then from the
   oldest standing value, bends last. Every shed or refused event is counted. A buffer of held
-  events alone still refuses, and the refused release stays owed as above.
+  events alone still refuses, and the refused release stays owed as above. No push the
+  render makes (a stored event, a loop seam's note-off or edge lift) sheds a live pedal press
+  queued ahead of the render (the drain's queue, its owed payments and edge lifts), because a
+  transport edge decides the player's claim from that queue and no later push may falsify it; with
+  nothing else to shed, the push is refused and counted, and a refused release or lift stays owed.
+  A press the drain's end finds queued therefore arrives unless a discard takes the queue, and an edge's debt spared for it is settled only by that press or a delivered lift, never
+  by a stored press after the edge.
 
 ## Plugin Delay Compensation
 

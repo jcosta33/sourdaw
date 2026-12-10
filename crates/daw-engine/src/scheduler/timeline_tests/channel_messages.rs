@@ -773,6 +773,44 @@ fn a_stop_lifts_a_stored_press_after_a_live_press_the_full_buffer_shed() {
     );
 }
 
+/// A locate decides the player's claim from the press queued ahead of it, and
+/// a block of stored presses at the new position, enough to fill the buffer,
+/// must not shed that press: it reaches the instrument, and the edge's lift
+/// stays spared rather than being left for the stored presses to settle.
+#[test]
+fn a_locate_spares_a_live_press_queued_ahead_of_it_from_a_stored_flood() {
+    const BLOCK: usize = 64;
+    const LOCATE_FRAME: u64 = 1_000;
+    const STORED_PRESSES: u64 = 140;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    let flood = (0..STORED_PRESSES)
+        .map(|index| timed_message(LOCATE_FRAME + index / 4, 0, control(64, 100)))
+        .collect();
+    harness.send(schedule(7, flood));
+    harness.send(live_control(64, 127));
+    harness.send(GraphCommand::SeekFrames(LOCATE_FRAME));
+    harness.render(BLOCK);
+
+    let delivered = delivered(&received);
+    assert_eq!(
+        delivered
+            .iter()
+            .filter(|delivery| **delivery == Delivered::Control(64, 127))
+            .count(),
+        2,
+        "the stored press, then the player's press the flood must not shed"
+    );
+    assert!(
+        !delivered.contains(&Delivered::Control(64, 0)),
+        "no lift under the player's foot"
+    );
+}
+
 /// A pedal the instrument already took from the player stays theirs through
 /// a bypass and an un-bypass: the bypass discards a queue, not the foot.
 #[test]
