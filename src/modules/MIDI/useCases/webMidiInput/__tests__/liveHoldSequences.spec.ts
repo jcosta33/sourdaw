@@ -93,6 +93,7 @@ const { getTargetTrackId } = await import('../../../repositories/webMidi/getTarg
 
 const PEDALS = [64, 66, 67] as const;
 const CC_RESET_ALL_CONTROLLERS = 121;
+const FIRST_CHANNEL_MODE_CONTROLLER = 120;
 const BENT = 12_000;
 
 /** One live channel message, as the engine is handed it or the instrument receives it. */
@@ -108,9 +109,11 @@ type ChannelMessage = Readonly<{ channel: number; message: LiveMessage }>;
  * down, a refused bend owes the channel's latest refused position, and a
  * refused Reset All Controllers owes a centred one. A queue a bypassed or
  * placed-nowhere device discards owes the same for the lifts and the latest bend
- * it swallowed (`queuedLifts`, `queuedBends`). Owed lifts, then owed bends, are
- * queued ahead of anything else whenever the device takes messages again, and
- * stay owed until the instrument receives them.
+ * it swallowed (`queuedLifts`, `queuedBends`). A flood of keys sheds every
+ * queued message that is not held (a pedal lift or a channel mode message), and
+ * a queued bend shed with no bend on its channel arriving in that block is owed.
+ * Owed lifts, then owed bends, are queued ahead of anything else whenever the
+ * device takes messages again, and stay owed until the instrument receives them.
  */
 type FakeDevice = {
     bypassed: boolean;
@@ -218,6 +221,29 @@ function noteQueued(device: FakeDevice, { channel, message }: ChannelMessage): v
     }
     if (isHeldPedal(message.controller) && isPedalControllerLift(message.controller, message.value)) {
         device.queuedLifts.add(pedalKey(channel, message.controller));
+    }
+}
+
+/** Whether a full buffer keeps this message: a pedal lift or a channel mode message (`channel_message_shedding`). */
+function isHeldEvent({ message }: ChannelMessage): boolean {
+    if (message.kind !== 'control-change') {
+        return false;
+    }
+    if (message.controller >= FIRST_CHANNEL_MODE_CONTROLLER) {
+        return true;
+    }
+    return isHeldPedal(message.controller) && isPedalControllerLift(message.controller, message.value);
+}
+
+/** Owe each queued bend a full buffer shed, when no bend on its channel arrived in the block. */
+function oweShedBends(device: FakeDevice, received: readonly ChannelMessage[]): void {
+    const bentChannels = new Set(
+        received.filter(({ message }) => message.kind === 'pitch-bend').map(({ channel }) => channel)
+    );
+    for (const [channel, value] of device.queuedBends) {
+        if (!bentChannels.has(channel)) {
+            device.owedBends.set(channel, value);
+        }
     }
 }
 
@@ -330,6 +356,7 @@ function createFakeEngine() {
                     for (const received of target.queue) {
                         deliver(target, received);
                     }
+                    oweShedBends(target, target.queue);
                     target.queue = [];
                 }
                 target.queuedLifts.clear();
@@ -346,8 +373,11 @@ function createFakeEngine() {
             device(deviceId).placedNowhere = placedNowhere;
             payOwed(device(deviceId));
         },
+        /** A flood of keys: it sheds every queued message that is not held, and refuses the rest until the next block. */
         fillBuffer(deviceId: string): void {
-            device(deviceId).bufferFull = true;
+            const target = device(deviceId);
+            target.queue = target.queue.filter(isHeldEvent);
+            target.bufferFull = true;
         },
     };
 }

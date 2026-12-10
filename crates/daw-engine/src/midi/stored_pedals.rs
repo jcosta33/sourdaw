@@ -25,7 +25,8 @@
 //! latest refused position, and a refused Reset All Controllers owes the
 //! centred wheel it would have set (`owed_bend`). A queue a bypass or a
 //! removal discards unread is answered the same way: the lifts and the latest
-//! bend it swallowed are owed. The renderer sends a
+//! bend it swallowed are owed, and so is a queued bend a full buffer shed
+//! before the instrument read it. The renderer sends a
 //! value-0 pedal and a centred bend when input stops reaching a device. A
 //! controller that is neither a pedal nor the wheel keeps the value it last
 //! applied, on both carriers, and one the device refused stays stale until the
@@ -266,7 +267,9 @@ impl StoredPedals {
     /// the owed bend ahead of the player's later ones, and the buffer sheds a
     /// superseded bend before a standing one, so a bend that arrives is never
     /// older than the one owed. One payment queued and the instrument did not
-    /// receive is paid again.
+    /// receive is paid again. By the same reading, a queued live bend is
+    /// received when any bend on its channel is: one a full buffer shed, with
+    /// none arriving on its channel, is owed as a refused bend is.
     pub fn confirm_queued_live(&mut self, delivered: &[MidiNoteEvent]) {
         if self.queued_live == [0; 3]
             && self.queued_bends == 0
@@ -314,6 +317,7 @@ impl StoredPedals {
             self.owed_live[pedal] &= !(self.paying_live[pedal] & delivered_up[pedal]);
         }
         self.owed_bends &= !(self.paying_bends & delivered_bends);
+        self.owe_queued_bends(self.queued_bends & !delivered_bends);
         self.clear_queued_live();
     }
 
@@ -330,13 +334,18 @@ impl StoredPedals {
             self.owed_live[pedal] |= lifted & self.instrument_down[pedal];
             self.live[pedal] &= !lifted;
         }
-        let queued_bends = self.queued_bends;
+        self.owe_queued_bends(self.queued_bends);
+        self.clear_queued_live();
+    }
+
+    /// Owe the latest queued live bend on each channel in `channels`, which
+    /// the instrument never received.
+    fn owe_queued_bends(&mut self, channels: u16) {
         for channel in 0..MIDI_CHANNELS {
-            if queued_bends & (1u16 << channel) != 0 {
+            if channels & (1u16 << channel) != 0 {
                 self.owe_bend(channel, self.queued_bend[channel as usize]);
             }
         }
-        self.clear_queued_live();
     }
 
     /// Forget the queued live messages and the payments they carried.
@@ -914,6 +923,29 @@ mod tests {
             deliver_owed_live(&mut pedals),
             vec![(0, MidiChannelMessage::PitchBend { value: 8_192 })]
         );
+    }
+
+    #[test]
+    fn a_queued_bend_the_buffer_shed_is_owed() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, bend(0, 12_000));
+        pedals.queue_live(&bend(0, 8_192));
+        pedals.confirm_queued_live(&[]);
+
+        assert_eq!(
+            deliver_owed_live(&mut pedals),
+            vec![(0, MidiChannelMessage::PitchBend { value: 8_192 })]
+        );
+        assert!(!pedals.owes_live_releases());
+    }
+
+    #[test]
+    fn a_queued_bend_superseded_by_a_delivered_one_owes_nothing() {
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&bend(0, 12_000));
+        pedals.queue_live(&bend(0, 8_192));
+        pedals.confirm_queued_live(&[bend(0, 8_192)]);
+        assert!(!pedals.owes_live_releases());
     }
 
     #[test]

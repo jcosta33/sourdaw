@@ -16,8 +16,9 @@
 #   bypass unbypass  the device stops / resumes receiving blocks
 #   remove reinsert  the device is taken off its chain, placed nowhere / put
 #                    back on it
-#   buffer-full      the device's block buffer holds nothing but keys until
-#                    the next block
+#   buffer-full      a flood of keys fills the device's block buffer until the
+#                    next block: it sheds every queued message a full buffer
+#                    may shed (a press, a bend) and refuses the later ones
 #   block            one audio callback: the drain, then the device is handed
 #                    one block, or discards its queue unread when bypassed or
 #                    placed nowhere
@@ -40,7 +41,8 @@
 # handed a block, and stay owed until the instrument receives them. A refused
 # All Notes Off changes nothing. A queue the device discards unread owes what
 # it swallowed as a refusal would: its lifts, and its latest bend unless a
-# bend refused after it is owed already.
+# bend refused after it is owed already. A queued bend a full buffer sheds,
+# with no bend on its channel reaching the instrument, is owed too.
 
 refused-press-claims-nothing | bypass press64 unbypass | held=none wheel=centre delivered=none owed=no owed-bend=no
 refused-lift-is-paid-on-unbypass | press64 block bypass lift64 unbypass | held=none wheel=centre delivered=press64,lift64 owed=no owed-bend=no
@@ -70,3 +72,4 @@ latest-discarded-bend-is-the-one-paid | bend+ bendC remove block reinsert | held
 bend-refused-after-a-discarded-one-is-the-one-paid | bendC remove bend+ block reinsert | held=none wheel=off delivered=bend+ owed=no owed-bend=no
 lift-and-recentre-a-bypass-discards-are-paid-on-unbypass | press64 bend+ block lift64 bendC bypass block unbypass | held=none wheel=centre delivered=press64,bend+,lift64,bendC owed=no owed-bend=no
 discarded-lift-and-recentre-are-paid-when-put-back-before-a-block | press64 bend+ block lift64 bendC remove reinsert | held=none wheel=centre delivered=press64,bend+,lift64,bendC owed=no owed-bend=no
+queued-recentre-shed-by-keys-is-owed-and-paid-next-block | bend+ block bendC buffer-full block | held=none wheel=centre delivered=bend+,bendC owed=no owed-bend=no

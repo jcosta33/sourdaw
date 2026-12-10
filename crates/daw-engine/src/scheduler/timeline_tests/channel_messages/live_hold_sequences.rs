@@ -428,6 +428,27 @@ fn an_owed_lift_and_bend_a_bypass_discards_from_the_queue_are_paid_again() {
     );
 }
 
+/// A recentre the device took, then shed for a flood of keys pushed behind it
+/// in the same drain, never reached the instrument: it is owed, and paid at
+/// the next block.
+#[test]
+fn a_live_recentre_a_flood_of_keys_sheds_is_owed_and_paid() {
+    let harness = &mut Harness::new(32);
+    let received = track_with_roomy_recorder(harness);
+    harness.send(live_bend(BENT));
+    callback(harness, BLOCK);
+
+    harness.send(live_bend(PITCH_BEND_CENTRE));
+    flood_with_keys(harness);
+    render_and_release_flood(harness);
+    callback(harness, BLOCK);
+
+    assert_eq!(
+        InstrumentModel::from_received(&received).stranded(),
+        Vec::<String>::new()
+    );
+}
+
 /// One way the engine stops a live hold reaching the instrument, or moves it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Disruption {
