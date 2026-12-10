@@ -178,10 +178,8 @@ describe('OscillatorSection', () => {
         });
 
         it('falls back to the sawtooth waveform when the index is out of range', () => {
-            // waveform index 99 is out of range → wfKey defaults to 'sawtooth'.
-            // The OscillatorWaveform must still receive a valid key, not undefined.
             render(<OscillatorSection {...defaultProps({ waveform: 99 })} />);
-            expect(screen.getByRole('group', { name: 'Oscillator waveform' })).toBeInTheDocument();
+            expect(screen.getByRole('img', { name: 'sawtooth oscillator waveform', exact: true })).toBeInTheDocument();
         });
     });
 });

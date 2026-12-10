@@ -106,6 +106,13 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         await expect(filter).toBeFocused();
         await page.keyboard.press('Space');
         await expectFilterSelected();
+
+        const search = dialog.getByRole('textbox', { name: 'Search presets', exact: true });
+        await dialog.getByRole('button', { name: 'Presets', exact: true }).click();
+        await expect(dialog.getByRole('complementary', { name: 'Preset bench', exact: true })).toBeFocused();
+        await expect(search).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press('Tab');
+        await expect(search).toBeFocused();
     });
 
     test('Fermenter panel close button hides the panel', async ({ page }) => {

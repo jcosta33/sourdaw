@@ -595,8 +595,11 @@ describe('FermenterPanel', () => {
 
             const presets = screen.getByRole('button', { name: 'Presets' });
             expect(presets).toHaveAttribute('aria-controls', browser.id);
+            const revealBench = vi.fn();
+            Object.defineProperty(browser, 'scrollIntoView', { value: revealBench });
             fireEvent.click(presets);
             expect(browser).toHaveFocus();
+            expect(revealBench).toHaveBeenCalledOnce();
         });
 
         it('keeps the spectrum in the performance region at Lab detail', () => {

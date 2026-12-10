@@ -735,7 +735,15 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                     variant="outline"
                     size="xs"
                     aria-controls={presetsId}
-                    onClick={() => presetsRef.current?.focus()}
+                    onClick={() => {
+                        const bench = presetsRef.current;
+                        if (!bench) {
+                            return;
+                        }
+                        // Align search at the top when the bench is taller than the editor.
+                        bench.focus({ preventScroll: true });
+                        bench.scrollIntoView({ block: 'start', inline: 'nearest' });
+                    }}
                 >
                     Presets
                 </Button>
