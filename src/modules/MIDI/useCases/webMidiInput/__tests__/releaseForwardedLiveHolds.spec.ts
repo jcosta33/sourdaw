@@ -573,6 +573,18 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
             expect(sent).toEqual(expect.arrayContaining([lift(64), lift(66), recentre(), lift(64, 1)]));
         });
 
+        it('keeps the pedal held when the send of the player’s lift fails, so a target switch sends the lift, and reports the failure', async () => {
+            const failure = new Error('apply_graph_commands answered an unknown outcome');
+            pedal(64, 127);
+            await settledSends();
+            send_native_live_midi_channel.mockRejectedValueOnce(failure);
+            pedal(64, 0);
+            await settledSends();
+
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('[MIDI]'), lift(64), failure);
+            expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64)]);
+        });
+
         it('keeps the pedal held when a further press of it is refused', async () => {
             pedal(64, 127);
             await refused(() => pedal(64, 100));
@@ -645,6 +657,26 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
             await settledSends();
             expect([...forwardedLiveHoldState.values()]).toEqual([]);
             expect([...owedForwardedLiveReleaseState.owed.values()]).toEqual([]);
+        });
+
+        it('owes the lift whose send failed after a target switch could not see it, and sends it with the next message', async () => {
+            pedal(64, 127);
+            await settledSends();
+            const answer = Promise.withResolvers<boolean>();
+            send_native_live_midi_channel.mockReturnValueOnce(answer.promise);
+            pedal(64, 0);
+
+            expect(
+                sentDuring(() => setMidiInputTrack('track-2')),
+                'the switch finds nothing held'
+            ).toEqual([]);
+            answer.reject(new Error('apply_graph_commands answered an unknown outcome'));
+            await settledSends();
+
+            expect(
+                sentDuring(() => pedal(1, 40)),
+                'the next message sends the owed lift first'
+            ).toEqual([lift(64)]);
         });
 
         it('sends a release refused on a target switch again once the engine accepts an unrelated batch', async () => {
