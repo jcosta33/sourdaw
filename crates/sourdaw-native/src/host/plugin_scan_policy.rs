@@ -2,6 +2,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+use crate::commands::filesystem::canonicalize_through_missing_tail;
 use crate::host::plugin_folder_grants::{self, ForbiddenRoots};
 
 #[derive(Debug, Clone)]
@@ -157,40 +158,21 @@ impl PluginScanPolicy {
             return Err(ScanPathRefusal::Relative(requested_path.to_path_buf()));
         }
 
-        let requested_path_exists = requested_path.exists();
-        if requested_path_exists {
-            match path_has_symlink_component(requested_path) {
-                Ok(true) if self.is_own_allowed_root(requested_path) => {
-                    return fs::canonicalize(requested_path)
-                        .map_err(|error| unresolvable_scan_path(requested_path, &error));
-                }
-                Ok(true) => {
-                    return Err(ScanPathRefusal::Unauthorized(requested_path.to_path_buf()))
-                }
-                Ok(false) => {}
-                Err(error) => return Err(error),
+        // Every component that exists is inspected, whether or not the whole
+        // path does: a missing tail below a link still resolves through it.
+        match path_has_symlink_component(requested_path) {
+            Ok(true) if self.is_own_allowed_root(requested_path) => {
+                return resolve_scan_path(requested_path);
             }
+            Ok(true) => return Err(ScanPathRefusal::Unauthorized(requested_path.to_path_buf())),
+            Ok(false) => {}
+            Err(error) => return Err(error),
         }
 
-        let requested_path = if requested_path_exists {
-            match fs::canonicalize(requested_path) {
-                Ok(path) => path,
-                Err(error) => return Err(unresolvable_scan_path(requested_path, &error)),
-            }
-        } else {
-            normalize_path_lexically(requested_path)
-        };
+        let requested_path = resolve_scan_path(requested_path)?;
 
         let is_authorized = self.allowed_roots.iter().any(|allowed_root| {
-            let allowed_root = if requested_path_exists {
-                match fs::canonicalize(allowed_root) {
-                    Ok(path) => path,
-                    Err(_) => return false,
-                }
-            } else {
-                normalize_path_lexically(allowed_root)
-            };
-
+            let allowed_root = resolve_allowed_root(allowed_root);
             requested_path == allowed_root || requested_path.starts_with(&allowed_root)
         });
         // Granted roots are stored canonical and re-validated to resolve to
@@ -234,11 +216,34 @@ impl PluginScanPolicy {
     }
 }
 
-/// An allowed root as the checks have to compare it: resolved when it is on
-/// disk, normalized lexically when it is not, because a root the machine does
-/// not have cannot be canonicalized.
+/// An allowed root as the checks have to compare it: resolved as a request
+/// is, and normalized lexically only when no part of it is on disk.
+///
+/// A root that is not absolute is never resolved. On Windows a rooted path
+/// with no drive resolves against the process's current drive, so its answer
+/// would change with the working directory; no request it could match is
+/// authorized anyway, because every request must be absolute.
 fn resolve_allowed_root(allowed_root: &Path) -> PathBuf {
-    fs::canonicalize(allowed_root).unwrap_or_else(|_| normalize_path_lexically(allowed_root))
+    if !allowed_root.is_absolute() {
+        return normalize_path_lexically(allowed_root);
+    }
+    canonicalize_through_missing_tail(allowed_root)
+        .unwrap_or_else(|_| normalize_path_lexically(allowed_root))
+}
+
+/// `path` as a scan would open it: canonical when it exists, otherwise its
+/// deepest existing ancestor canonicalized with the missing names re-appended.
+///
+/// A `..` in the missing part is refused rather than resolved. Past a missing
+/// component the OS resolves nothing, so resolving it by text names some
+/// other path, one that may reach a link this check never inspected.
+fn resolve_scan_path(path: &Path) -> Result<PathBuf, ScanPathRefusal> {
+    match fs::canonicalize(path) {
+        Ok(canonical) => Ok(canonical),
+        Err(error) if path.exists() => Err(unresolvable_scan_path(path, &error)),
+        Err(_) => canonicalize_through_missing_tail(path)
+            .map_err(|_| ScanPathRefusal::Unauthorized(path.to_path_buf())),
+    }
 }
 
 /// Why a path was not authorized as a scan root or plugin file.
@@ -455,6 +460,7 @@ pub(crate) fn path_has_symlink_component(path: &Path) -> Result<bool, ScanPathRe
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::plugin_folder_grants::test_support::TempTree;
 
     #[cfg(unix)]
     fn unique_temp_scan_root(test_name: &str) -> PathBuf {
@@ -599,16 +605,33 @@ mod tests {
         assert!(policy.authorize_scan_root(&child_root).is_ok());
     }
 
+    /// A platform root the machine does not have, below a link the platform
+    /// itself made (a distribution's `/usr/lib64`), still takes the own-root
+    /// arm: it resolves through the link and stays a platform root, so a scan
+    /// skips it quietly rather than reporting it as an unauthorized path.
+    #[cfg(unix)]
+    #[test]
+    fn a_missing_own_root_below_a_platform_link_resolves_through_it() {
+        let tree = TempTree::create("policy-missing-own-root");
+        let target = tree.dir("lib");
+        std::os::unix::fs::symlink(&target, tree.path("lib64")).expect("symlink planted");
+        let own_root = tree.path("lib64").join("vst3");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![own_root.clone()]);
+
+        let authorized = policy.authorize_scan_root(&own_root);
+
+        assert_eq!(authorized, Ok(target.join("vst3")));
+        assert!(policy.is_platform_default_root(&target.join("vst3")));
+    }
+
     /// The path the policy hands back is the one its checks were made against.
     /// Returning the caller's spelling would let a scan walk a directory the
     /// authorization never looked at.
     #[test]
     fn authorization_answers_with_the_path_it_resolved() {
-        // Absolute on every host: a path with no drive is relative on Windows.
-        #[cfg(windows)]
-        let root = PathBuf::from(r"C:\plugins\VST3");
-        #[cfg(not(windows))]
-        let root = PathBuf::from("/plugins/VST3");
+        let tree = TempTree::create("policy-resolved-spelling");
+        let root = tree.dir("VST3");
+        tree.dir("VST3/Vendor");
         let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone()]);
 
         let authorized = policy
@@ -973,6 +996,92 @@ mod tests {
             let result = policy.authorize_scan_root(&link);
 
             assert!(is_unauthorized(&result), "unexpected result {result:?}");
+        }
+
+        /// A request that does not exist is still resolved through the part
+        /// of it that does. Normalized by text, `Link/Missing/..` and
+        /// `Missing/../Link` both collapse to `Link`, a link inside the grant
+        /// that leaves it, which the direct request names and is refused for.
+        #[cfg(unix)]
+        #[test]
+        fn plugin_scan_policy_refuses_a_missing_path_that_steps_back_onto_a_link() {
+            let tree = TempTree::create("policy-missing-step-back");
+            let forbidden = forbidden_in(&tree);
+            let folder = tree.dir("Plugins");
+            let outside = tree.dir("Outside/Scan");
+            write(&outside.join("Planted.clap"), b"plugin");
+            grant_at(&tree.store(), &forbidden, &folder).expect("pick is valid");
+            std::os::unix::fs::symlink(tree.path("Outside"), folder.join("Link"))
+                .expect("symlink planted");
+            let policy = fresh_policy(&tree, &forbidden);
+
+            for path in [
+                folder.join("Link").join("Scan"),
+                folder.join("Link/Missing/../Scan"),
+                folder.join("Missing/../Link/Scan"),
+            ] {
+                let result = policy.authorize_scan_root(&path);
+                assert!(
+                    is_unauthorized(&result),
+                    "{}: unexpected result {result:?}",
+                    path.display()
+                );
+            }
+        }
+
+        /// A link is refused whether or not the request below it exists yet,
+        /// even when its target stays inside the grant: what the link names
+        /// is the link's to change after the check.
+        #[cfg(unix)]
+        #[test]
+        fn plugin_scan_policy_refuses_a_missing_path_below_a_link_inside_its_grant() {
+            let tree = TempTree::create("policy-missing-below-inner-link");
+            let forbidden = forbidden_in(&tree);
+            let folder = tree.dir("Plugins");
+            tree.dir("Plugins/Sub");
+            grant_at(&tree.store(), &forbidden, &folder).expect("pick is valid");
+            std::os::unix::fs::symlink(folder.join("Sub"), folder.join("InnerLink"))
+                .expect("symlink planted");
+            let policy = fresh_policy(&tree, &forbidden);
+
+            for path in [folder.join("InnerLink"), folder.join("InnerLink/Missing")] {
+                let result = policy.authorize_scan_root(&path);
+                assert!(
+                    is_unauthorized(&result),
+                    "{}: unexpected result {result:?}",
+                    path.display()
+                );
+            }
+        }
+
+        /// A folder the grant does not hold yet still authorizes, to the path
+        /// a scan would open once it exists; stepping back out of a missing
+        /// name does not, because no directory answers to that spelling.
+        #[test]
+        fn plugin_scan_policy_resolves_a_missing_folder_in_a_grant() {
+            let tree = TempTree::create("policy-missing-folder");
+            let forbidden = forbidden_in(&tree);
+            let folder = tree.dir("Plugins");
+            tree.dir("Plugins/Vendor");
+            grant_at(&tree.store(), &forbidden, &folder).expect("pick is valid");
+            let policy = fresh_policy(&tree, &forbidden);
+
+            assert_eq!(
+                policy.authorize_scan_root(&folder.join("Missing")),
+                Ok(folder.join("Missing"))
+            );
+            // Spelled as text: on Windows, `join` onto a verbatim path drops the `..`.
+            let step_back = PathBuf::from(format!(
+                "{}{sep}..{sep}Vendor",
+                folder.join("Missing").display(),
+                sep = std::path::MAIN_SEPARATOR
+            ));
+            let result = policy.authorize_scan_root(&step_back);
+            assert!(
+                is_unauthorized(&result),
+                "{}: unexpected result {result:?}",
+                step_back.display()
+            );
         }
 
         #[test]

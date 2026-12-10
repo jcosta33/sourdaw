@@ -140,9 +140,9 @@ describe('GrandBoulePanel reads project truth when it opens', () => {
         render(<GrandBoulePanel deviceId={DEVICE_ID} />);
 
         fireEvent.click(presetButton('Warm Crumb'));
-        expect(presetButton('Warm Crumb')).toHaveClass('bg-neutral-300/10');
+        expect(presetButton('Warm Crumb')).toHaveAttribute('aria-pressed', 'true');
         fireEvent.click(presetButton('Bright Crust'));
-        expect(presetButton('Bright Crust')).toHaveClass('bg-neutral-300/10');
+        expect(presetButton('Bright Crust')).toHaveAttribute('aria-pressed', 'true');
 
         act(() => replayProjectVoicing(WARM));
         expect(createGrandBouleStore(DEVICE_ID).value?.parameters).toEqual(WARM);
@@ -240,7 +240,7 @@ const PRESET_NAMES = ['Warm Crumb', 'Bright Crust', 'Classic Miche'] as const;
 type PresetName = (typeof PRESET_NAMES)[number];
 
 function presetButton(preset: PresetName): HTMLElement {
-    return screen.getByRole('button', { name: (name) => name.startsWith(preset) });
+    return screen.getByRole('button', { name: preset });
 }
 
 function readPresetShelf() {
@@ -248,7 +248,6 @@ function readPresetShelf() {
         const button = presetButton(name);
         return {
             name,
-            highlighted: button.classList.contains('bg-neutral-300/10'),
             pressed: button.getAttribute('aria-pressed'),
         };
     });
@@ -257,7 +256,6 @@ function readPresetShelf() {
 function expectedPresetShelf(active: PresetName | null) {
     return PRESET_NAMES.map((name) => ({
         name,
-        highlighted: name === active,
         pressed: name === active ? 'true' : 'false',
     }));
 }

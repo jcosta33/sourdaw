@@ -186,11 +186,12 @@ use daw_engine::scheduler::{
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry,
-    ClapAuxReturnRoute, ClipFade, ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow,
-    DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, DeviceParam, DeviceParamTarget,
-    RampShape, RouteTarget, TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot,
-    TimelineTrack, AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES,
-    MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    ClapAuxReturnRoute, ClapAuxReturnRoutes, ClipFade, ClipPassScope, ClipPlacement, ClipPlayback,
+    ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, DeviceParam,
+    DeviceParamTarget, RampShape, RouteTarget, TimelineBus, TimelineClip,
+    TimelineRtDiagnosticsSnapshot, TimelineTrack, AUTOMATION_QUEUE_CAPACITY,
+    DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
+    MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
 use daw_plugin_host::traits::Vst3LiveAudioPortId;
@@ -473,7 +474,11 @@ pub enum GraphCommandPayload {
         bus_id: String,
         source: ClapAuxSourcePayload,
     },
-    DisconnectClapAuxReturn,
+    #[serde(rename_all = "camelCase")]
+    DisconnectClapAuxReturn {
+        bus_id: Option<String>,
+        engine_incarnation: Option<String>,
+    },
     #[serde(rename_all = "camelCase")]
     ConnectClapDetector {
         source_strip_id: String,
@@ -481,9 +486,7 @@ pub enum GraphCommandPayload {
         target: ClapDetectorTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
-    DisconnectClapDetector {
-        target: ClapDetectorTargetPayload,
-    },
+    DisconnectClapDetector { target: ClapDetectorTargetPayload },
     #[serde(rename_all = "camelCase")]
     ConnectVst3Detector {
         source_strip_id: String,
@@ -491,18 +494,11 @@ pub enum GraphCommandPayload {
         target: Vst3DetectorTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
-    DisconnectVst3Detector {
-        target: Vst3DetectorTargetPayload,
-    },
+    DisconnectVst3Detector { target: Vst3DetectorTargetPayload },
     #[serde(rename_all = "camelCase")]
-    SetTrackInputMonitoring {
-        track_id: String,
-        enabled: bool,
-    },
+    SetTrackInputMonitoring { track_id: String, enabled: bool },
     #[serde(rename_all = "camelCase")]
-    ReleaseTrackInputCarrier {
-        track_id: String,
-    },
+    ReleaseTrackInputCarrier { track_id: String },
     #[serde(rename_all = "camelCase")]
     AddSend {
         track_id: String,
@@ -511,10 +507,7 @@ pub enum GraphCommandPayload {
         level: f64,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveSend {
-        track_id: String,
-        bus_id: String,
-    },
+    RemoveSend { track_id: String, bus_id: String },
     #[serde(rename_all = "camelCase")]
     InsertDevice {
         track_id: String,
@@ -522,15 +515,9 @@ pub enum GraphCommandPayload {
         index: u32,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveDevice {
-        track_id: String,
-        device_id: String,
-    },
+    RemoveDevice { track_id: String, device_id: String },
     #[serde(rename_all = "camelCase")]
-    SetStripVcaMultiplier {
-        track_id: String,
-        multiplier: f64,
-    },
+    SetStripVcaMultiplier { track_id: String, multiplier: f64 },
     #[serde(rename_all = "camelCase")]
     WriteParameter {
         target: StripParameterTargetPayload,
@@ -767,17 +754,13 @@ pub enum GraphCommandPayload {
         to_time: Option<f64>,
     },
     #[serde(rename_all = "camelCase")]
-    ScheduleClip {
-        playback: ClipPlaybackPayload,
-    },
+    ScheduleClip { playback: ClipPlaybackPayload },
     /// Take every clip this registry scheduled off a track strip, so a
     /// producer can re-place a strip's programme in the same batch — the
     /// loop region moving under a running play re-cuts every compensated clip
     /// at its seam.
     #[serde(rename_all = "camelCase")]
-    ClearClips {
-        track_id: String,
-    },
+    ClearClips { track_id: String },
     #[serde(rename_all = "camelCase")]
     SetTransport {
         playing: bool,
@@ -804,9 +787,7 @@ pub enum GraphCommandPayload {
     /// batch — and because the cutover has to be expressible on a session
     /// that is already rolling.
     #[serde(rename_all = "camelCase")]
-    SetMonitorShadow {
-        shadowed: bool,
-    },
+    SetMonitorShadow { shadowed: bool },
     /// The master fader, as a linear amplitude on the same scale a strip's
     /// `gain` uses (`1.0` is unity, and the ceiling is the fader's headroom
     /// rather than unity). Session-level like the monitor gate: it addresses
@@ -815,9 +796,7 @@ pub enum GraphCommandPayload {
     /// engine takes it as a target to approach rather than as a change stamped
     /// at a frame.
     #[serde(rename_all = "camelCase")]
-    SetMasterGain {
-        gain: f64,
-    },
+    SetMasterGain { gain: f64 },
 }
 
 #[derive(Debug, Deserialize)]
@@ -1997,7 +1976,7 @@ pub struct GraphRegistry {
     input_monitor_tracks: HashSet<usize>,
     devices: HashMap<String, DeviceEntry>,
     detector_route: Option<AdmittedDetectorRoute>,
-    clap_aux_return: Option<ClapAuxReturnRoute>,
+    clap_aux_returns: ClapAuxReturnRoutes,
     track_count: usize,
     bus_count: usize,
     next_node_id: usize,
@@ -2031,7 +2010,7 @@ impl Default for GraphRegistry {
             input_monitor_tracks: HashSet::new(),
             devices: HashMap::new(),
             detector_route: None,
-            clap_aux_return: None,
+            clap_aux_returns: [None; 2],
             track_count: 0,
             bus_count: 0,
             next_node_id: 1,
@@ -2055,11 +2034,16 @@ pub(crate) struct EngineReleaseResult {
 }
 
 impl GraphRegistry {
-    #[cfg(test)]
     pub(crate) fn bus_native_id(&self, id: &str) -> Option<usize> {
         self.strips
             .get(id)
             .and_then(|strip| (strip.kind == StripKind::Bus).then_some(strip.native_id))
+    }
+
+    pub(crate) fn bus_id_for_native_id(&self, native_id: usize) -> Option<&str> {
+        self.strips.iter().find_map(|(id, strip)| {
+            (strip.kind == StripKind::Bus && strip.native_id == native_id).then_some(id.as_str())
+        })
     }
 
     /// Control-side only. Clones and topology replacements keep this namespace;
@@ -2218,8 +2202,10 @@ impl GraphRegistry {
                     }
                 }
             }
-            if let Some(route) = self
-                .clap_aux_return
+            for route in self
+                .clap_aux_returns
+                .iter()
+                .flatten()
                 .filter(|route| route.source_track_id == next_native)
             {
                 stack.push(StripOutput::Bus(route.bus_id));
@@ -2285,11 +2271,10 @@ impl GraphRegistry {
     }
 
     pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
-        if self
-            .clap_aux_return
-            .is_some_and(|route| route.source_effect_id == effect_id)
-        {
-            self.clap_aux_return = None;
+        for route in &mut self.clap_aux_returns {
+            if route.is_some_and(|route| route.source_effect_id == effect_id) {
+                *route = None;
+            }
         }
     }
 
@@ -2352,7 +2337,7 @@ impl GraphRegistry {
         self.input_monitor_tracks.clear();
         self.devices.clear();
         self.detector_route = None;
-        self.clap_aux_return = None;
+        self.clap_aux_returns = [None; 2];
         self.track_count = 0;
         self.bus_count = 0;
         self.automation_pending.clear();
@@ -4798,7 +4783,7 @@ fn is_clap_aux_return_edit(command: &GraphCommandPayload) -> bool {
     matches!(
         command,
         GraphCommandPayload::ConnectClapAuxReturn { .. }
-            | GraphCommandPayload::DisconnectClapAuxReturn
+            | GraphCommandPayload::DisconnectClapAuxReturn { .. }
     )
 }
 
@@ -4972,9 +4957,9 @@ fn connect_clap_aux_return(
     source_track_id: &str,
     bus_id: &str,
     source: &ClapAuxSourcePayload,
-    registry: &mut GraphRegistry,
+    registry: &GraphRegistry,
     hosted: &HostedInstances,
-) -> Result<ClapAuxReturnRoute, GraphRefusal> {
+) -> Result<ClapAuxReturnRoutes, GraphRefusal> {
     let track = registry
         .strips
         .get(source_track_id)
@@ -5013,24 +4998,40 @@ fn connect_clap_aux_return(
         })
         .map_err(|_| GraphRefusal::ClapAuxUnavailable)?;
 
-    // The next edge replaces this one. Exclude the old edge from the cycle
-    // walk, and preserve it if the candidate route fails admission.
-    let old = registry.clap_aux_return.take();
-    let closes_cycle = registry.would_cycle(track, bus.route_target());
-    registry.clap_aux_return = old;
-    if closes_cycle {
+    let candidate = ClapAuxReturnRoute {
+        source_track_id: track.native_id,
+        source_effect_id: device.native_effect_id,
+        bus_id: bus.native_id,
+        port_id: source.port_id,
+        layout: binding.layout,
+        channels: binding.channels,
+    };
+    let mut routes = registry.clap_aux_returns;
+    let destination = routes
+        .iter()
+        .position(|route| route.is_some_and(|route| route.bus_id == candidate.bus_id))
+        .or_else(|| routes.iter().position(Option::is_none))
+        .ok_or(GraphRefusal::ClapAuxCapacity)?;
+    for route in routes
+        .iter()
+        .flatten()
+        .filter(|route| route.bus_id != candidate.bus_id)
+    {
+        if !candidate.shares_instrument_with(*route) {
+            return Err(GraphRefusal::ClapAuxCommonInstrument);
+        }
+        if !candidate.has_distinct_destination_and_port(*route) {
+            return Err(GraphRefusal::ClapAuxDuplicatePort);
+        }
+    }
+    if registry.would_cycle(track, bus.route_target()) {
         return Err(GraphRefusal::ClosesCycle {
             command: "connect-clap-aux-return",
             strip_id: source_track_id.to_owned(),
         });
     }
-    Ok(ClapAuxReturnRoute {
-        source_track_id: track.native_id,
-        source_effect_id: device.native_effect_id,
-        bus_id: bus.native_id,
-        layout: binding.layout,
-        channels: binding.channels,
-    })
+    routes[destination] = Some(candidate);
+    Ok(routes)
 }
 
 fn connect_detector(
@@ -5361,18 +5362,40 @@ fn map_command(
             if hosted.law == HostedBindingLaw::Offline {
                 return Err(GraphRefusal::ClapAuxOffline);
             }
-            let route = connect_clap_aux_return(source_track_id, bus_id, source, registry, hosted)?;
-            registry.clap_aux_return = Some(route);
-            ops.push(GraphCommand::SetClapAuxReturn(Some(route)));
+            let routes =
+                connect_clap_aux_return(source_track_id, bus_id, source, registry, hosted)?;
+            registry.clap_aux_returns = routes;
+            ops.push(GraphCommand::SetClapAuxReturns(routes));
             Ok(())
         }
 
-        GraphCommandPayload::DisconnectClapAuxReturn => {
+        GraphCommandPayload::DisconnectClapAuxReturn {
+            bus_id,
+            engine_incarnation,
+        } => {
             if hosted.law == HostedBindingLaw::Offline {
                 return Err(GraphRefusal::ClapAuxOffline);
             }
-            registry.clap_aux_return = None;
-            ops.push(GraphCommand::SetClapAuxReturn(None));
+            let mut routes = registry.clap_aux_returns;
+            match (bus_id, engine_incarnation) {
+                (Some(bus_id), Some(expected)) => {
+                    if registry.engine_incarnation().as_ref() != Some(expected) {
+                        return Err(GraphRefusal::ClapAuxUnavailable);
+                    }
+                    let Some(native_id) = registry.bus_native_id(bus_id) else {
+                        return Ok(());
+                    };
+                    for route in &mut routes {
+                        if route.is_some_and(|route| route.bus_id == native_id) {
+                            *route = None;
+                        }
+                    }
+                }
+                (None, None) if routes.iter().flatten().count() <= 1 => routes = [None; 2],
+                _ => return Err(GraphRefusal::ClapAuxDisconnectScope),
+            }
+            registry.clap_aux_returns = routes;
+            ops.push(GraphCommand::SetClapAuxReturns(routes));
             Ok(())
         }
 

@@ -216,6 +216,10 @@ pub(crate) enum GraphRefusal {
 
     ClapAuxEndpoint,
     ClapAuxUnavailable,
+    ClapAuxCapacity,
+    ClapAuxCommonInstrument,
+    ClapAuxDuplicatePort,
+    ClapAuxDisconnectScope,
     ClapAuxRequiresStopped,
     ClapAuxStandalone,
     ClapAuxOffline,
@@ -667,6 +671,10 @@ impl fmt::Display for GraphRefusal {
             }
 
             Self::ClapAuxEndpoint => f.write_str("The CLAP instrument or receiving Bus is absent from the native graph"),
+            Self::ClapAuxCapacity => f.write_str("Only two CLAP auxiliary returns can be connected"),
+            Self::ClapAuxCommonInstrument => f.write_str("Connect both auxiliary returns to outputs on the same activated CLAP instrument"),
+            Self::ClapAuxDuplicatePort => f.write_str("This CLAP output is already assigned to another Bus"),
+            Self::ClapAuxDisconnectScope => f.write_str("Disconnect a CLAP auxiliary return by Bus and current engine incarnation"),
             Self::ClapAuxUnavailable => f.write_str("The selected CLAP auxiliary output is stale or unavailable. Select a current mono or stereo output"),
             Self::ClapAuxRequiresStopped => f.write_str("CLAP auxiliary returns require a settled stopped transport"),
             Self::ClapAuxStandalone => f.write_str("A CLAP auxiliary return must be changed after the native topology has settled"),

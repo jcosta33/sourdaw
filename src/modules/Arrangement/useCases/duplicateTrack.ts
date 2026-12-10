@@ -110,7 +110,7 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
             return null;
         }
 
-        // 4. Update track with copied devices, sends, and alternatives
+        // 4. Update track with copied devices, MIDI FX, sends, and alternatives
         updateTrack(newTrack.id, (time) =>
             applyDuplicatedTrackFields(time, source, {
                 devices: source.devices.map((data) => ({
@@ -121,6 +121,10 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
                     // collaborators see it, while the copied externalStateChunk lets the
                     // instance activated after commit hydrate to the same sound (PH-3).
                     externalInstanceId: copyExternalInstanceId(data),
+                })),
+                midiFx: source.midiFx.map((fx) => ({
+                    ...fx,
+                    id: `midifx-dup-${crypto.randomUUID()}`,
                 })),
                 alternatives: newAlternatives,
                 activeAlternativeId: newActiveAlternativeId,

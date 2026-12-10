@@ -111,7 +111,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/agentProjectModelContract.spec.ts",
-                    "digest": "7f06cfc018272886de18f77323d43bcbdbafc06f868d90f26eebda487a63706f"
+                    "digest": "b35fcc54529960371c5f4509cb47ef8d737d35300739bd0c54ed7738f9a2b638"
                 }
             ]
         },

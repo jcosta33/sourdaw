@@ -20,7 +20,7 @@ export function createPlannedTrack(input: {
 
 /**
  * The copy `duplicateTrack` executes: a new track of the source's kind that takes only the fields
- * duplicateTrack copies. Execution mints fresh device, alternative and clip ids; the plan derives
+ * duplicateTrack copies. Execution mints fresh device, MIDI FX, alternative and clip ids; the plan derives
  * distinct ids from the copy's id so no row is planned on two tracks. A hosted plugin device gets a
  * planned instance id distinct from the source's and any other device none, as execution does; a
  * master has no copy.
@@ -57,6 +57,10 @@ export function createPlannedDuplicate(source: Track, trackId: string): Track | 
                 externalInstanceId: isHostedPluginDevice(device)
                     ? `planned-dup-inst-${trackId}-${deviceIndex}`
                     : undefined,
+            })),
+            midiFx: structuredClone(source.midiFx).map((fx, fxIndex) => ({
+                ...fx,
+                id: `planned-dup-midifx-${trackId}-${fxIndex}`,
             })),
             alternatives,
             activeAlternativeId: alternatives[activeIndex]?.id ?? alternatives[0]?.id ?? '',
