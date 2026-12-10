@@ -188,7 +188,9 @@ describe('panicLiveNotes', () => {
         // Raising a pedal before the kill would let the strings ring out rather
         // than stop, so the order is the behaviour, not an incidental.
         track_store.value = grand_boule_tracks();
-        get_track_strip.mockReturnValue(grand_boule_strip());
+        get_track_strip.mockImplementation((trackId: string) =>
+            trackId === 'track-1' ? grand_boule_strip() : undefined
+        );
 
         panicLiveNotes();
 
