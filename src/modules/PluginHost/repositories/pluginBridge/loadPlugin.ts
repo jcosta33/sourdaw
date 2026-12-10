@@ -1,6 +1,28 @@
+import { sha256 } from '@noble/hashes/sha2';
+import { bytesToHex } from '@noble/hashes/utils';
+
+import { base64ToBytes } from '#/utils/base64';
 import { desktopInvoke, isDesktopRuntime } from '#/utils/desktopBridge';
 
 import { type PluginInstance } from './types';
+
+type ReloadIdentity = {
+    projectId: string;
+    deviceId: string;
+    stateChunk?: string;
+};
+
+function savedStateDigest(stateChunk: string | undefined): string | undefined {
+    if (!stateChunk) {
+        return undefined;
+    }
+    try {
+        return bytesToHex(sha256(base64ToBytes(stateChunk)));
+    } catch {
+        // An invalid chunk still goes through the normal restore failure path.
+        return undefined;
+    }
+}
 
 /**
  * Instantiate a native plugin instance.
@@ -8,9 +30,14 @@ import { type PluginInstance } from './types';
  * The native engine activates it at its own negotiated rate and converts its
  * latency against that — never a rate this call supplies. Sends no rate.
  */
-export async function loadPlugin(pluginId: string, instanceId: string): Promise<PluginInstance> {
+export async function loadPlugin(
+    pluginId: string,
+    instanceId: string,
+    identity?: ReloadIdentity
+): Promise<PluginInstance> {
     if (!isDesktopRuntime()) {
         return {
+            disposition: 'loaded',
             instance_id: instanceId,
             plugin_id: pluginId,
             name: 'Unavailable',
@@ -23,5 +50,13 @@ export async function loadPlugin(pluginId: string, instanceId: string): Promise<
             engine_plugin_id: null,
         };
     }
-    return desktopInvoke('load_plugin', { pluginId, instanceId }) as Promise<PluginInstance>;
+    const reload = identity && {
+        projectId: identity.projectId,
+        deviceId: identity.deviceId,
+        savedStateSha256: savedStateDigest(identity.stateChunk),
+    };
+    return desktopInvoke(
+        'load_plugin',
+        reload ? { pluginId, instanceId, reload } : { pluginId, instanceId }
+    ) as Promise<PluginInstance>;
 }

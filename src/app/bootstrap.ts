@@ -30,6 +30,7 @@ import {
     initStalenessDetection,
     initTimelineViewReconciliation,
     setArrangementEventBus,
+    hostedPluginProjectIdentity,
     setClipAudioAssetStager,
     setTimeOperationDependencies,
     setVcaRuntimeProjectionDependencies,
@@ -105,6 +106,7 @@ import {
     setWebMidiRuntimeEventBus,
 } from '#/modules/MIDI/useCases';
 import { registerReleasedStripReportSink } from '#/modules/PluginHost/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
 import {
     agentCapabilityDiscoveryPort,
     getDurableProjectOwnerId,
@@ -171,6 +173,7 @@ function registerCorePorts(): void {
     registerCrdtStorageRuntime();
     registerProjectSlotProjections();
     registerProjectLifecycle();
+    hostedPluginProjectIdentity.setProvider(getSettledProjectId);
     registerDeviceEnginePorts();
     registerSupportingServicePorts();
     registerKernelPorts();

@@ -6,6 +6,7 @@ import { createHandler } from '#/utils/createHandler';
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { type Device } from '../../stores/trackStore';
 import { addTrack } from '../../useCases/addTrack';
+import { captureHostedPluginReloadIdentity } from '../../useCases/captureHostedPluginReloadIdentity';
 import { addExternalDevice } from '../../useCases/device/addExternalDevice';
 import { applyDeviceChainRuntimeDelta } from '../../useCases/device/applyDeviceChainRuntimeDelta';
 import {
@@ -13,6 +14,7 @@ import {
     type RuntimeDeviceDeltaPostCommitError,
 } from '../../useCases/device/runtimeDeviceDeltaPostCommit';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { hostedPluginProjectIdentity } from '../../useCases/hostedPluginProjectIdentity';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 function isCommittedExternalDeviceStillAuthoritative(trackId: string, committedDevice: Device): boolean {
@@ -67,6 +69,7 @@ export const handleLoadExternalPlugin = createHandler<'loadExternalPlugin'>({
             didWrite = true;
         }
 
+        const projectId = hostedPluginProjectIdentity.read();
         const committedTrackId: string = trackId;
         const beforeTrack = getTrackStoreState()?.tracks.find((track) => track.id === committedTrackId);
         const before = beforeTrack ? structuredClone(beforeTrack) : null;
@@ -122,13 +125,18 @@ export const handleLoadExternalPlugin = createHandler<'loadExternalPlugin'>({
                     `External device ${committedDevice.id} is missing its plugin host identity after project commit`
                 );
             }
-            if (!isCommittedExternalDeviceStillAuthoritative(committedTrackId, committedDevice)) {
+            if (
+                (projectId !== undefined && projectId !== hostedPluginProjectIdentity.read()) ||
+                !isCommittedExternalDeviceStillAuthoritative(committedTrackId, committedDevice)
+            ) {
                 pluginActivationSettled = true;
                 return;
             }
+            const reloadIdentity = captureHostedPluginReloadIdentity(projectId, committedTrackId, committedDevice);
             const activation = await activateExternalPlugin({
                 pluginId: externalPluginId,
                 instanceId: externalInstanceId,
+                ...(reloadIdentity && { reloadIdentity }),
                 onLatencyMs: (latencyMs) => reportLatency(committedDevice.id, latencyMs),
             });
             if (activation.status === 'failed') {

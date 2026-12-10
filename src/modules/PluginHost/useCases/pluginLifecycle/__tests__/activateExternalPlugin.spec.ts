@@ -13,7 +13,7 @@ import { hasUnresolvedExternalPluginRestoreFailure } from '../hasUnresolvedExter
 import { loadedExternalInstances } from '../loadedExternalInstances';
 import { readPluginState } from '../readPluginState';
 import { resetExternalPluginRuntimeForGraphRebuild } from '../resetExternalPluginRuntimeForGraphRebuild';
-import { LIFECYCLE_SETTLEMENT_DEADLINE_MS } from '../serializePluginLifecycle';
+import { LIFECYCLE_SETTLEMENT_DEADLINE_MS, pluginLifecycleScheduler } from '../serializePluginLifecycle';
 import { unloadPlugin } from '../unloadPlugin';
 
 import type { PluginLatencyChange } from '../../../repositories/pluginBridge/types';
@@ -106,6 +106,76 @@ describe('activateExternalPlugin', () => {
         expect(mocks.setPluginStateRepo).toHaveBeenCalledTimes(1);
         expect(mocks.setPluginStateRepo).toHaveBeenCalledWith('inst-1', SAVED_BYTES);
         expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({ status: 'active' });
+    });
+
+    it('publishes the adopted runtime without restoring the saved chunk over its live state', async () => {
+        mocks.loadPluginRepo.mockResolvedValueOnce({
+            instance_id: 'inst-1',
+            disposition: 'adopted',
+            engine_plugin_id: 19,
+            parameters: [],
+            latency_ms: 7,
+            tail_samples: 120,
+            tail_sequence: 2,
+        });
+        const onLatencyMs = vi.fn();
+        await expect(
+            activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-1', stateChunk: SAVED_CHUNK, onLatencyMs })
+        ).resolves.toEqual({ status: 'active' });
+        expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({ status: 'active' });
+        expect(onLatencyMs).toHaveBeenCalledWith(7);
+        expect(mocks.setPluginStateRepo).not.toHaveBeenCalled();
+    });
+
+    it('refuses to dispatch an activation whose project or device changed while the rebuild held it', async () => {
+        const rebuild = pluginLifecycleScheduler.beginRebuild();
+        onTestFinished(() => rebuild.end());
+        let current = true;
+        const reloadIdentity = { projectId: 'project', deviceId: 'device', isCurrent: () => current };
+        const activation = activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-1', reloadIdentity });
+        current = false;
+        rebuild.end();
+
+        await expect(activation).resolves.toMatchObject({ status: 'failed', stage: 'attach' });
+        expect(mocks.loadPluginRepo).not.toHaveBeenCalled();
+        expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toBeUndefined();
+    });
+
+    it('refuses a held adoption after a rebuild leaves it behind and the saved chunk changes', async () => {
+        const nativeLoad = Promise.withResolvers<unknown>();
+        onTestFinished(() => nativeLoad.resolve({}));
+        mocks.loadPluginRepo.mockReturnValueOnce(nativeLoad.promise);
+        const reloadIdentity = { projectId: 'project', deviceId: 'device', isCurrent: () => true };
+        const activation = activateExternalPlugin({
+            pluginId: 'p',
+            instanceId: 'inst-1',
+            reloadIdentity,
+            stateChunk: SAVED_CHUNK,
+        });
+        await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledOnce());
+
+        mocks.unloadPluginRepo.mockRejectedValueOnce(new Error('rebuild unload refused'));
+        const rebuild = expect(resetExternalPluginRuntimeForGraphRebuild()).rejects.toThrow(/rebuild unload refused/u);
+        nativeLoad.resolve({
+            instance_id: 'inst-1',
+            plugin_id: 'p',
+            disposition: 'adopted',
+            engine_plugin_id: 19,
+            parameters: [],
+        });
+        await expect(activation).resolves.toMatchObject({ status: 'failed', stage: 'attach' });
+        await rebuild;
+
+        await expect(
+            activateExternalPlugin({
+                pluginId: 'p',
+                instanceId: 'inst-1',
+                reloadIdentity,
+                stateChunk: 'bmV3',
+            })
+        ).resolves.toMatchObject({ status: 'failed', stage: 'load' });
+        expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toMatchObject({ status: 'error' });
+        expect(mocks.setPluginStateRepo).not.toHaveBeenCalled();
     });
 
     it('keeps an out-of-service message the host published while the load was in flight', async () => {

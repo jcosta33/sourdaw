@@ -4,6 +4,8 @@ use crate::commands::graph::{self, StripReportPayload};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::instance_id::{check_instance_id, InstanceIdRefusal};
 use crate::host::dormant_attach_wake::{self, AttachHold, RuntimeClone};
+use crate::host::hosted_reload::{state_digest, HostedReloadReceipt};
+pub use crate::host::hosted_reload::{HostedPluginDocument, HostedReloadRequest};
 use crate::host::native_bridge::{
     HostedPluginSlot, ParameterWriteError, PluginControlError, PluginControlRefusal,
     PluginStateError, SharedHostedPlugin,
@@ -39,7 +41,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLockReadGuard};
 use std::time::{Duration, Instant};
 
 // Re-export PluginParameter from daw-plugin-host for TypeScript binding generation
@@ -84,6 +86,20 @@ pub struct PluginInstance {
     pub engine_plugin_id: Option<usize>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct PluginActivationReply {
+    #[serde(flatten)]
+    pub instance: PluginInstance,
+    pub disposition: PluginActivationDisposition,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginActivationDisposition {
+    Loaded,
+    Adopted,
+}
+
 /// A native `unload_plugin`'s reply.
 ///
 /// `reports` is the final chain of every strip an unloaded instance's release
@@ -114,6 +130,7 @@ pub(crate) enum PluginCommandError {
         cause: String,
     },
     ScanInProgress,
+    HostedDocumentChanged,
     ScanTask(tokio::task::JoinError),
     RegistryLookupTask(tokio::task::JoinError),
     NotInRegistry {
@@ -250,6 +267,7 @@ impl fmt::Display for PluginCommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Lock { store, cause } => write!(f, "Failed to lock {store}: {cause}"),
+            Self::HostedDocumentChanged => f.write_str("The hosted plugin document changed. Try again from the current project."),
             Self::ScanInProgress => f.write_str("Plugin scan already in progress"),
             Self::ScanTask(error) => write!(f, "Plugin scan task failed: {error}"),
             Self::RegistryLookupTask(error) => write!(f, "Plugin registry lookup failed: {error}"),
@@ -2626,13 +2644,18 @@ fn tear_down_runtime_on_ui_thread<Ui: UiThread + ?Sized>(
 pub async fn load_plugin(
     plugin_id: PluginId,
     instance_id: PluginInstanceId,
+    admission: HostedPluginDocument,
+    reload: Option<HostedReloadRequest>,
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
-) -> Result<PluginInstance, String> {
+) -> Result<PluginActivationReply, String> {
     let registry_store = Arc::clone(&state.plugin_registry_store);
-    load_plugin_with_backend(
-        plugin_id,
-        instance_id,
+    activate_plugin_with_backend(
+        PluginActivation {
+            plugin_id,
+            instance_id,
+            scope: Some((&admission, reload.as_ref())),
+        },
         windows_host,
         state,
         PluginScanPolicy::production(),
@@ -2643,6 +2666,38 @@ pub async fn load_plugin(
     )
     .await
     .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+async fn load_plugin_with_backend(
+    plugin_id: PluginId,
+    instance_id: PluginInstanceId,
+    windows_host: &dyn PluginWindowHost,
+    state: &AppState,
+    scan_policy: PluginScanPolicy,
+    rescan: impl PluginRescan,
+    create_runtime: impl RuntimeConstructor,
+) -> Result<PluginInstance, PluginCommandError> {
+    activate_plugin_with_backend(
+        PluginActivation {
+            plugin_id,
+            instance_id,
+            scope: None,
+        },
+        windows_host,
+        state,
+        scan_policy,
+        rescan,
+        create_runtime,
+    )
+    .await
+    .map(|reply| reply.instance)
+}
+
+struct PluginActivation<'a> {
+    plugin_id: PluginId,
+    instance_id: PluginInstanceId,
+    scope: Option<(&'a HostedPluginDocument, Option<&'a HostedReloadRequest>)>,
 }
 
 /// `create_runtime` is a parameter so a test can inject a fixture runtime —
@@ -2659,18 +2714,17 @@ pub async fn load_plugin(
 /// Holds no lock of its own: the runtime and lifecycle guards live inside
 /// [`load_plugin_under_runtime_gate`] and are gone by the time this resumes,
 /// so the sweep below runs with `PLUGIN_RUNTIME_GATE` free.
-async fn load_plugin_with_backend(
-    plugin_id: PluginId,
-    instance_id: PluginInstanceId,
+async fn activate_plugin_with_backend(
+    activation: PluginActivation<'_>,
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
     scan_policy: PluginScanPolicy,
     rescan: impl PluginRescan,
     create_runtime: impl RuntimeConstructor,
-) -> Result<PluginInstance, PluginCommandError> {
-    let instance = load_plugin_under_runtime_gate(
-        plugin_id,
-        instance_id,
+) -> Result<PluginActivationReply, PluginCommandError> {
+    let scope = activation.scope;
+    let reply = load_plugin_under_runtime_gate(
+        activation,
         windows_host,
         state,
         scan_policy,
@@ -2679,7 +2733,9 @@ async fn load_plugin_with_backend(
     )
     .await?;
 
-    if instance.engine_plugin_id.is_some() {
+    if reply.disposition == PluginActivationDisposition::Loaded
+        && reply.instance.engine_plugin_id.is_some()
+    {
         // A load is the moment the process is about to want the memory a
         // previous unload could not free yet. Sweep once the new instance is
         // safely in the scheduler, the engine lock is released, and —
@@ -2690,11 +2746,13 @@ async fn load_plugin_with_backend(
         state.sweep_retired_engine_plugins(windows_host);
     }
 
-    Ok(instance)
+    if let Some((document, _)) = scope {
+        require_current_hosted_document(document, state)?;
+    }
+    Ok(reply)
 }
 
-/// The guarded body of [`load_plugin_with_backend`]: returns the loaded
-/// [`PluginInstance`] without sweeping anything.
+/// Resolve, recover or load a plugin under the lifecycle gate, without sweeping.
 ///
 /// The rate check and the registry resolution run first, holding nothing —
 /// resolution can wait on a bounded child-process rescan, and the gate is fair.
@@ -2708,14 +2766,18 @@ async fn load_plugin_with_backend(
 /// gate. Never call this directly outside that wrapper: the sweep the wrapper
 /// runs afterward depends on this frame, and both guards it took, being gone.
 async fn load_plugin_under_runtime_gate(
-    plugin_id: PluginId,
-    instance_id: PluginInstanceId,
+    activation: PluginActivation<'_>,
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
     scan_policy: PluginScanPolicy,
     rescan: impl PluginRescan,
     create_runtime: impl RuntimeConstructor,
-) -> Result<PluginInstance, PluginCommandError> {
+) -> Result<PluginActivationReply, PluginCommandError> {
+    let PluginActivation {
+        plugin_id,
+        instance_id,
+        scope,
+    } = activation;
     // The id is checked before anything else: a refused load must leave no
     // instance, dormant or live, that the renderer cannot be told about.
     check_instance_id(&instance_id.0).map_err(PluginCommandError::InvalidInstanceId)?;
@@ -2738,6 +2800,19 @@ async fn load_plugin_under_runtime_gate(
     let entry = vetted.entry.clone();
     let _runtime_guard = observe_gate_release(PLUGIN_RUNTIME_GATE.read().await);
     let _lifecycle_guard = lock_plugin_lifecycle(&instance_id.0).await;
+    if let Some((document, request)) = scope {
+        require_current_hosted_document(document, state)?;
+        if let Some(request) = request {
+            if let Some(instance) =
+                recover_hosted_plugin(state, document, request, &plugin_id, &instance_id, &vetted)?
+            {
+                return Ok(PluginActivationReply {
+                    instance,
+                    disposition: PluginActivationDisposition::Adopted,
+                });
+            }
+        }
+    }
     ensure_plugin_instance_id_available(state, &instance_id.0)?;
 
     // The session limit on engine-owned hosted instances comes before any
@@ -2789,6 +2864,32 @@ async fn load_plugin_under_runtime_gate(
         ProcessMode::Realtime,
         create_runtime,
     )?;
+    if let Some((document, _)) = scope {
+        if let Err(reason) = require_current_hosted_document(document, state) {
+            return Err(refuse_load(
+                wrapper,
+                reason,
+                _runtime_guard,
+                windows_host,
+                state,
+            ));
+        }
+    }
+    let reload_receipt = scope.and_then(|(owner, request)| {
+        let request = request?;
+        if !wrapper.supports_clap_state_restore() || check_instance_id(&request.device_id).is_err()
+        {
+            return None;
+        }
+        Some(Arc::new(Mutex::new(HostedReloadReceipt {
+            owner: owner.clone(),
+            project_id: request.project_id()?,
+            device_id: request.device_id.clone(),
+            plugin_id: plugin_id.0.clone(),
+            accepted_state_sha256: None,
+        })))
+    });
+
     let name = wrapper.get_name().to_string();
     // A wrapper is built even when the plugin's own `activate` says no, so this
     // is where a load learns it. Refused whether or not an engine is running,
@@ -2865,6 +2966,18 @@ async fn load_plugin_under_runtime_gate(
         );
     }
 
+    if let Some((document, _)) = scope {
+        if let Err(reason) = require_current_hosted_document(document, state) {
+            return Err(refuse_load(
+                wrapper,
+                reason,
+                _runtime_guard,
+                windows_host,
+                state,
+            ));
+        }
+    }
+
     // Send the plugin to the native audio thread for real-time processing.
     //
     // The engine lock is held for the registration and for nothing else. Both
@@ -2904,6 +3017,8 @@ async fn load_plugin_under_runtime_gate(
                     has_gui,
                     chain_kind: entry.chain_kind,
                     load_resolution: &vetted,
+                    reload_receipt: reload_receipt.as_ref(),
+                    loading_document: scope.map(|(document, _)| document),
                 },
             ) {
                 Ok(registration) => EngineHandover::Registered(registration),
@@ -2965,10 +3080,25 @@ async fn load_plugin_under_runtime_gate(
                     ));
                 }
             };
+            let plugin = wrap_hosted_runtime(wrapper, reload_receipt);
+            let _current_document =
+                match guard_loading_document(scope.map(|(document, _)| document), state) {
+                    Ok(current) => current,
+                    Err(reason) => {
+                        drop(plugins);
+                        return Err(refuse_load(
+                            plugin.into_inner(),
+                            reason,
+                            _runtime_guard,
+                            windows_host,
+                            state,
+                        ));
+                    }
+                };
             plugins.insert(
                 instance_id.0.clone(),
                 PluginInstanceData {
-                    plugin: Arc::new(SharedHostedPlugin::new(wrapper)),
+                    plugin: Arc::new(plugin),
                     name: name.clone(),
                     parameters: params.clone(),
                     has_gui,
@@ -2993,7 +3123,151 @@ async fn load_plugin_under_runtime_gate(
         engine_plugin_id,
     };
 
-    Ok(instance)
+    Ok(PluginActivationReply {
+        instance,
+        disposition: PluginActivationDisposition::Loaded,
+    })
+}
+
+fn require_current_hosted_document(
+    document: &HostedPluginDocument,
+    state: &AppState,
+) -> Result<(), PluginCommandError> {
+    if document.is_current(state) {
+        Ok(())
+    } else {
+        Err(PluginCommandError::HostedDocumentChanged)
+    }
+}
+
+type CurrentHostedDocument<'state> = RwLockReadGuard<'state, Option<HostedPluginDocument>>;
+
+fn guard_loading_document<'state>(
+    document: Option<&HostedPluginDocument>,
+    state: &'state AppState,
+) -> Result<Option<CurrentHostedDocument<'state>>, PluginCommandError> {
+    document
+        .map(|document| {
+            document
+                .guard_current(state)
+                .ok_or(PluginCommandError::HostedDocumentChanged)
+        })
+        .transpose()
+}
+
+fn wrap_hosted_runtime(
+    runtime: HostedRuntime,
+    receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
+) -> SharedHostedPlugin {
+    let mut wrapper = SharedHostedPlugin::new(runtime);
+    wrapper.reload_receipt = receipt;
+    wrapper
+}
+
+fn recover_hosted_plugin(
+    state: &AppState,
+    document: &HostedPluginDocument,
+    request: &HostedReloadRequest,
+    plugin_id: &PluginId,
+    instance_id: &PluginInstanceId,
+    vetted: &VettedRegistryEntry,
+) -> Result<Option<PluginInstance>, PluginCommandError> {
+    let (Some(project_id), Some(saved_state_sha256)) =
+        (request.project_id(), request.saved_state_sha256.as_ref())
+    else {
+        return Ok(None);
+    };
+    let plugins = state
+        .plugins
+        .lock()
+        .map_err(PluginCommandError::lock("plugins"))?;
+    let engine_plugins = state
+        .engine_plugins
+        .lock()
+        .map_err(PluginCommandError::lock("engine_plugins"))?;
+    let (runtime, original, engine_plugin_id) = match (
+        plugins.get(&instance_id.0),
+        engine_plugins.get(&instance_id.0),
+    ) {
+        (None, Some(instance)) => (
+            &instance.runtime,
+            &instance.load_resolution,
+            Some(instance.engine_plugin_id),
+        ),
+        (Some(instance), None) => (&instance.plugin, &instance.load_resolution, None),
+        _ => return Ok(None),
+    };
+    if original.entry.format != "clap"
+        || original.entry.format != vetted.entry.format
+        || original.entry.descriptor_id != vetted.entry.descriptor_id
+        || original.entry.path != vetted.entry.path
+        || original.fingerprint != vetted.fingerprint
+    {
+        return Ok(None);
+    }
+    let runtime = Arc::clone(runtime);
+    drop(engine_plugins);
+    drop(plugins);
+    let Some(receipt) = &runtime.reload_receipt else {
+        return Ok(None);
+    };
+    {
+        let receipt = receipt
+            .lock()
+            .map_err(PluginCommandError::lock("hosted reload receipt"))?;
+        if receipt.owner.window_id != document.window_id
+            || receipt.owner.document_id == document.document_id
+            || receipt.project_id != project_id
+            || receipt.device_id != request.device_id
+            || receipt.plugin_id != plugin_id.0
+            || receipt.accepted_state_sha256.as_ref() != Some(saved_state_sha256)
+        {
+            return Ok(None);
+        }
+    }
+
+    let instance = runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            require_current_hosted_document(document, state)?;
+            if !plugin.is_activated() {
+                return Err(activation_refusal_reason(runtime.name()));
+            }
+            let processing = plugin.processing_gate();
+            if plugin.has_passed_a_block_unprocessed()
+                && processing.wants_processing()
+                && !processing.is_processing()
+            {
+                return Err(PluginCommandError::Recorded(format!(
+                    "Plugin '{}' is out of service: it refused to start processing",
+                    runtime.name()
+                )));
+            }
+            let (tail_samples, tail_sequence) = read_load_tail(plugin);
+            Ok(PluginInstance {
+                instance_id: instance_id.clone(),
+                plugin_id: plugin_id.clone(),
+                name: runtime.name().to_string(),
+                parameters: plugin.get_parameters(),
+                is_active: true,
+                latency_samples: plugin.latency_samples(),
+                latency_ms: plugin.latency_ms(),
+                tail_samples,
+                tail_sequence,
+                engine_plugin_id,
+            })
+        })
+        .map_err(|error| match error {
+            PluginControlError::Operation(reason) => reason,
+            PluginControlError::Refused(refusal) => PluginCommandError::Control(refusal),
+        })?;
+    let _current_document = document
+        .guard_current(state)
+        .ok_or(PluginCommandError::HostedDocumentChanged)?;
+    receipt
+        .lock()
+        .map_err(PluginCommandError::lock("hosted reload receipt"))?
+        .owner = document.clone();
+    Ok(Some(instance))
 }
 
 /// The tail a freshly activated plugin reports, with its place in the host-wide
@@ -3299,6 +3573,8 @@ struct RegisteredPlugin<'a> {
     has_gui: bool,
     chain_kind: DeviceKind,
     load_resolution: &'a VettedRegistryEntry,
+    reload_receipt: Option<&'a Arc<Mutex<HostedReloadReceipt>>>,
+    loading_document: Option<&'a HostedPluginDocument>,
 }
 
 /// Hand one runtime to a running engine: reserve its id, record the instance,
@@ -3333,6 +3609,8 @@ fn register_runtime_with_engine(
         has_gui,
         chain_kind,
         load_resolution,
+        reload_receipt,
+        loading_document,
     } = plugin;
     // The load refuses an unactivated plugin before anything is parked, so
     // reaching this is a runtime that lost its activation after it was built.
@@ -3388,7 +3666,11 @@ fn register_runtime_with_engine(
     // editor can hold.
     let latency_frames = <HostedRuntime as HostedPluginRuntime>::latency_samples(&runtime) as usize;
 
-    let shared_plugin = Arc::new(SharedHostedPlugin::new(runtime));
+    let shared_plugin = Arc::new(wrap_hosted_runtime(runtime, reload_receipt.cloned()));
+    let current_document = match guard_loading_document(loading_document, state) {
+        Ok(current) => current,
+        Err(reason) => return Err(RegistrationRefusal::recovered(reason, shared_plugin, state)),
+    };
 
     // The record insert re-decides the session ceiling inside its own critical
     // section — see `insert_engine_plugin_record`. A refusal there leaves
@@ -3445,6 +3727,7 @@ fn register_runtime_with_engine(
         ));
     }
 
+    drop(current_document);
     // Past the registration, on the same control-thread visit that read the
     // figure, and never before it: the command names an effect id, and the
     // graph refuses one its table does not hold yet. A push that fails leaves
@@ -3739,6 +4022,7 @@ fn reserve_attach_room(state: &AppState, instances: usize) -> Result<(), PluginC
 /// Everything a dormant record holds besides its runtime: what the engine
 /// record is written from, and what a refusal parks again.
 struct DormantRecord {
+    reload_receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
     name: String,
     parameters: Vec<PluginParameter>,
     has_gui: bool,
@@ -3756,9 +4040,11 @@ impl DormantRecord {
             chain_kind,
             load_resolution,
         } = dormant;
+        let reload_receipt = plugin.reload_receipt.clone();
         (
             plugin,
             Self {
+                reload_receipt,
                 name,
                 parameters,
                 has_gui,
@@ -3769,7 +4055,8 @@ impl DormantRecord {
     }
 
     fn parked_with(self, runtime: HostedRuntime) -> PluginInstanceData {
-        self.parked_as(Arc::new(SharedHostedPlugin::new(runtime)))
+        let plugin = Arc::new(wrap_hosted_runtime(runtime, self.reload_receipt.clone()));
+        self.parked_as(plugin)
     }
 
     fn parked_as(self, plugin: Arc<SharedHostedPlugin>) -> PluginInstanceData {
@@ -3790,6 +4077,8 @@ impl DormantRecord {
             has_gui: self.has_gui,
             chain_kind: self.chain_kind,
             load_resolution: &self.load_resolution,
+            reload_receipt: self.reload_receipt.as_ref(),
+            loading_document: None,
         }
     }
 }
@@ -4597,17 +4886,78 @@ pub(crate) fn read_plugin_state_chunk(
 ///
 /// Takes a borrowed slice so the raw IPC body can be handed straight through
 /// without a copy.
+#[cfg(test)]
 fn write_plugin_state_chunk(
     instance_id: &str,
     plugin_state: &[u8],
     state: &AppState,
 ) -> Result<(), PluginCommandError> {
+    write_plugin_state_in_document(instance_id, plugin_state, state, None)
+}
+
+fn begin_hosted_restore(
+    runtime: &SharedHostedPlugin,
+    document: Option<&HostedPluginDocument>,
+) -> Result<(), PluginCommandError> {
+    if let Some(receipt) = &runtime.reload_receipt {
+        let mut receipt = receipt
+            .lock()
+            .map_err(PluginCommandError::lock("hosted reload receipt"))?;
+        if document.is_some_and(|document| receipt.owner != *document) {
+            return Err(PluginCommandError::HostedDocumentChanged);
+        }
+        receipt.accepted_state_sha256 = None;
+    }
+    Ok(())
+}
+
+fn accept_hosted_restore<'state>(
+    runtime: &SharedHostedPlugin,
+    document: Option<&HostedPluginDocument>,
+    state: &'state AppState,
+    plugin_state: &[u8],
+) -> Result<Option<CurrentHostedDocument<'state>>, PluginCommandError> {
+    let Some(document) = document else {
+        return Ok(None);
+    };
+    let digest = runtime
+        .reload_receipt
+        .as_ref()
+        .map(|_| state_digest(plugin_state));
+    let current_document = document
+        .guard_current(state)
+        .ok_or(PluginCommandError::HostedDocumentChanged)?;
+    if let Some(receipt) = &runtime.reload_receipt {
+        receipt
+            .lock()
+            .map_err(PluginCommandError::lock("hosted reload receipt"))?
+            .accepted_state_sha256 = digest;
+    }
+    Ok(Some(current_document))
+}
+
+fn write_plugin_state_in_document(
+    instance_id: &str,
+    plugin_state: &[u8],
+    state: &AppState,
+    document: Option<&HostedPluginDocument>,
+) -> Result<(), PluginCommandError> {
+    let is_current = || document.is_none_or(|document| document.is_current(state));
     if let Some(runtime) = dormant_plugin_runtime(state, instance_id)? {
-        return runtime
-            .with_control(std::time::Duration::from_secs(2), |plugin| {
-                plugin.set_state(plugin_state)
+        begin_hosted_restore(&runtime, document)?;
+        let restored = runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                if !is_current() {
+                    return Ok(false);
+                }
+                plugin.set_state(plugin_state)?;
+                Ok(true)
             })
-            .map_err(PluginCommandError::StateWrite);
+            .map_err(PluginCommandError::StateWrite)?;
+        if !restored {
+            return Err(PluginCommandError::HostedDocumentChanged);
+        }
+        return accept_hosted_restore(&runtime, document, state, plugin_state).map(|_| ());
     }
 
     // Resolve the runtime under the map lock and release it before the restore.
@@ -4629,9 +4979,12 @@ fn write_plugin_state_chunk(
         }
     };
 
+    begin_hosted_restore(&runtime, document)?;
     let refreshed_parameters = runtime
-        .set_state_invalidating_pending_parameters(std::time::Duration::from_secs(2), plugin_state)
-        .map_err(PluginCommandError::StateWrite)?;
+        .set_state_invalidating_pending_parameters(Duration::from_secs(2), plugin_state, is_current)
+        .map_err(PluginCommandError::StateWrite)?
+        .ok_or(PluginCommandError::HostedDocumentChanged)?;
+    let _current_document = accept_hosted_restore(&runtime, document, state, plugin_state)?;
 
     let mut engine_plugins = state
         .engine_plugins
@@ -4672,9 +5025,14 @@ pub async fn get_plugin_state_bytes(
 pub async fn set_plugin_state_bytes(
     instance_id: String,
     plugin_state: &[u8],
+    document: HostedPluginDocument,
     state: &AppState,
 ) -> Result<(), String> {
-    write_plugin_state_chunk(&instance_id, plugin_state, state).map_err(|error| error.to_string())
+    let _runtime_guard = hold_plugin_runtime_gate().await;
+    let _lifecycle_guard = lock_plugin_lifecycle(&instance_id).await;
+    require_current_hosted_document(&document, state).map_err(|error| error.to_string())?;
+    write_plugin_state_in_document(&instance_id, plugin_state, state, Some(&document))
+        .map_err(|error| error.to_string())
 }
 
 /// How long reading one instance's tail may wait for the audio thread to
@@ -5194,6 +5552,8 @@ mod tests {
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
                 load_resolution: &VettedRegistryEntry::fixture(),
+                reload_receipt: None,
+                loading_document: None,
             },
         )
         .err()
@@ -5215,6 +5575,176 @@ mod tests {
                 .expect("engine_plugins lock should be available")
                 .contains_key("mistuned-instance"),
             "a parked runtime leaves no engine registration behind"
+        );
+    }
+
+    #[test]
+    fn hosted_reload_requires_the_same_runtime_and_accepted_saved_state() {
+        let plugins = LoadFixtureRoot::create("hosted-reload-receipt");
+        let state = Arc::new(AppState::default());
+        let (engine, _commands, _retired) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        plugins.publish(
+            &state,
+            &[
+                scanned("aaaa1111", "com.vendor.original", "clap"),
+                scanned("bbbb2222", "com.vendor.other", "clap"),
+            ],
+        );
+        let outgoing = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "first".into(),
+        };
+        let current = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "third".into(),
+        };
+        let overtaking = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "next".into(),
+        };
+        let other_window = HostedPluginDocument {
+            window_id: "other".into(),
+            document_id: "fourth".into(),
+        };
+        let publish = |document: &HostedPluginDocument| {
+            *state.hosted_plugin_document.write().unwrap() = Some(document.clone());
+        };
+        let saved = [9, 74, 101, 3, 225];
+        let identity = |project: &str, device: &str, bytes: &[u8]| HostedReloadRequest {
+            project_id: project.into(),
+            device_id: device.into(),
+            saved_state_sha256: Some(state_digest(bytes)),
+        };
+        let project = "aaaa4050-9999-4368-851f-c754297c6180";
+        let wanted = identity(project, "device", &saved);
+        let sibling = identity(project, "sibling-device", &[57]);
+        let constructions = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let overtake_on_vendor_entry = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let activate = |document: &HostedPluginDocument,
+                        request: &HostedReloadRequest,
+                        plugin: &str,
+                        instance: &str| {
+            let observed = Arc::clone(&constructions);
+            let overtaking_document = overtaking.clone();
+            let flag = Arc::clone(&overtake_on_vendor_entry);
+            let owner = Arc::downgrade(&state);
+            crate::block_on_test(activate_plugin_with_backend(
+                PluginActivation {
+                    plugin_id: PluginId(plugin.into()),
+                    instance_id: PluginInstanceId(instance.into()),
+                    scope: Some((document, Some(request))),
+                },
+                &NoWindowHost,
+                &state,
+                plugins.scan_policy(),
+                unexpected_rescan,
+                move |_, _, _, _, _| {
+                    observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let mut fixture = ClapWrapper::new_engine_owned_command_fixture(
+                        "Receipt fixture",
+                        vec![0],
+                        false,
+                    );
+                    fixture.observe_engine_owned_command_fixture_vendor_calls(Box::new(
+                        move || {
+                            if flag.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                                *owner
+                                    .upgrade()
+                                    .unwrap()
+                                    .hosted_plugin_document
+                                    .write()
+                                    .unwrap() = Some(overtaking_document.clone());
+                            }
+                        },
+                    ));
+                    Ok(fixture.into())
+                },
+            ))
+        };
+        let restore = |document: &HostedPluginDocument, instance: &str, bytes: &[u8]| {
+            crate::block_on_test(set_plugin_state_bytes(
+                instance.into(),
+                bytes,
+                document.clone(),
+                &state,
+            ))
+        };
+        publish(&outgoing);
+        let first = activate(&outgoing, &wanted, "aaaa1111", "instance").unwrap();
+        assert_eq!(first.disposition, PluginActivationDisposition::Loaded);
+        activate(&outgoing, &sibling, "aaaa1111", "sibling").unwrap();
+        restore(&outgoing, "instance", &saved).unwrap();
+        restore(&outgoing, "sibling", &[57]).unwrap();
+        assert!(matches!(
+            activate(&outgoing, &wanted, "aaaa1111", "instance"),
+            Err(PluginCommandError::InstanceAlreadyExists { .. })
+        ));
+
+        publish(&other_window);
+        assert!(matches!(
+            activate(&other_window, &wanted, "aaaa1111", "instance"),
+            Err(PluginCommandError::InstanceAlreadyExists { .. })
+        ));
+        publish(&current);
+        assert!(restore(&outgoing, "instance", &[255]).is_err());
+        assert!(restore(&current, "instance", &[255]).is_err());
+        let wrong_project = identity("a0b35d77-a909-4290-8582-e2031164dc69", "device", &saved);
+        let wrong_device = identity(project, "wrong-device", &saved);
+        let wrong_chunk = identity(project, "device", &[3, 74, 101, 9, 225]);
+        for (request, plugin, instance) in [
+            (&wrong_project, "aaaa1111", "instance"),
+            (&wrong_device, "aaaa1111", "instance"),
+            (&wrong_chunk, "aaaa1111", "instance"),
+            (&wanted, "bbbb2222", "instance"),
+            (&wanted, "aaaa1111", "sibling"),
+        ] {
+            assert!(matches!(
+                activate(&current, request, plugin, instance),
+                Err(PluginCommandError::InstanceAlreadyExists { .. })
+            ));
+        }
+        let adopted = activate(&current, &wanted, "aaaa1111", "instance").unwrap();
+        assert_eq!(adopted.disposition, PluginActivationDisposition::Adopted);
+        assert_eq!(
+            adopted.instance.engine_plugin_id,
+            first.instance.engine_plugin_id
+        );
+        assert_eq!(read_plugin_state_chunk("instance", &state).unwrap(), saved);
+        assert_eq!(
+            read_plugin_state_chunk("sibling", &state).unwrap(),
+            vec![57]
+        );
+        assert_eq!(constructions.load(std::sync::atomic::Ordering::Relaxed), 2);
+        let loaded = activate(&current, &wanted, "aaaa1111", "new-instance").unwrap();
+        assert_eq!(loaded.disposition, PluginActivationDisposition::Loaded);
+        assert_ne!(
+            loaded.instance.engine_plugin_id,
+            first.instance.engine_plugin_id
+        );
+
+        // The vendor was already inside its load when the new document
+        // committed. Its old runtime may finish, but it cannot produce an
+        // accepted restore receipt for either the old or the changed bytes.
+        let overtaken_bytes = [255, 254];
+        overtake_on_vendor_entry.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(restore(&current, "instance", &overtaken_bytes)
+            .expect_err("a restore overtaken inside the vendor must refuse")
+            .contains("document changed"));
+        assert_eq!(
+            read_plugin_state_chunk("instance", &state).unwrap(),
+            overtaken_bytes
+        );
+        for request in [&wanted, &identity(project, "device", &overtaken_bytes)] {
+            assert!(matches!(
+                activate(&overtaking, request, "aaaa1111", "instance"),
+                Err(PluginCommandError::InstanceAlreadyExists { .. })
+            ));
+        }
+        assert_eq!(
+            read_plugin_state_chunk("sibling", &state).unwrap(),
+            vec![57]
         );
     }
 
@@ -6135,6 +6665,8 @@ mod tests {
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
                 load_resolution: &VettedRegistryEntry::fixture(),
+                reload_receipt: None,
+                loading_document: None,
             },
         )
         .err()
@@ -6201,6 +6733,8 @@ mod tests {
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
                 load_resolution: &VettedRegistryEntry::fixture(),
+                reload_receipt: None,
+                loading_document: None,
             },
         );
         let Ok(registration) = registration else {

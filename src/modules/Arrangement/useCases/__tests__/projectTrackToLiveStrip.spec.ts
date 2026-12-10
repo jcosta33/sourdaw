@@ -1,10 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { type initializeTrackStripFromSnapshot } from '#/modules/AudioEngine/useCases';
+import { type activateExternalPlugin } from '#/modules/PluginHost/useCases';
 import { type getAllSidechainRoutes } from '#/modules/Routing/useCases';
 
 import { trackStore } from '../../stores/trackStore';
 import { createTrack } from '../createTrack';
+import { hostedPluginProjectIdentity } from '../hostedPluginProjectIdentity';
 import { projectTrackToLiveStrip } from '../projectTrackToLiveStrip';
 import { applySoloLogic } from '../toggleTrackState/applySoloLogic';
 
@@ -29,7 +31,7 @@ const mocks = vi.hoisted(() => ({
     addDeviceToStrip: vi.fn(),
     updateDeviceParam: vi.fn(),
     updateDeviceBypass: vi.fn(),
-    activateExternalPlugin: vi.fn(),
+    activateExternalPlugin: vi.fn<typeof activateExternalPlugin>(),
     setSend: vi.fn(),
     wireSidechainRoutes: vi.fn(),
     getAllSidechainRoutes: vi.fn<typeof getAllSidechainRoutes>(() => []),
@@ -655,6 +657,9 @@ describe('projectTrackToLiveStrip', () => {
     });
 
     it('defers sends and sidechains while replaying controls and native activation exactly once', () => {
+        let projectId = 'settled-project';
+        hostedPluginProjectIdentity.setProvider(() => projectId);
+        onTestFinished(() => hostedPluginProjectIdentity.setProvider(() => undefined));
         const track = createTrack({ id: 'audio', name: 'Audio', kind: 'audio' });
         track.devices = [
             {
@@ -690,7 +695,17 @@ describe('projectTrackToLiveStrip', () => {
         expect(mocks.setTrackPan).toHaveBeenCalledOnce();
         expect(mocks.updateDeviceParam).toHaveBeenCalledExactlyOnceWith(track.id, 'plugin', 'mix', 0.5);
         expect(mocks.updateDeviceBypass).toHaveBeenCalledExactlyOnceWith(track.id, 'plugin', true);
-        expect(mocks.activateExternalPlugin).toHaveBeenCalledOnce();
+        expect(mocks.activateExternalPlugin).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                pluginId: 'plugin-id',
+                instanceId: 'instance-id',
+                reloadIdentity: { projectId: 'settled-project', deviceId: 'plugin', isCurrent: expect.any(Function) },
+            })
+        );
+        const authority = mocks.activateExternalPlugin.mock.calls[0]?.[0].reloadIdentity?.isCurrent;
+        expect(authority?.()).toBe(true);
+        projectId = 'other-project';
+        expect(authority?.()).toBe(false);
         expect(onExternalPluginActivation).toHaveBeenCalledExactlyOnceWith(activation);
         expect(mocks.wireSidechainRoutes).not.toHaveBeenCalled();
     });

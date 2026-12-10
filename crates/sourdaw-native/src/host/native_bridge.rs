@@ -1,4 +1,5 @@
 use crate::events::EventSink;
+use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::ui_thread::{
     call_on_ui_thread, call_on_ui_thread_within, LentRef, UiThread, UiThreadError,
 };
@@ -1114,6 +1115,9 @@ pub struct LatencyChange {
 pub struct SharedHostedPlugin<Runtime = HostedRuntime> {
     name: String,
     wrapper: UnsafeCell<Runtime>,
+    /// Runtime-only provenance, shared with the replacement owner when a
+    /// dormant runtime is moved into the engine.
+    pub(crate) reload_receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
     access_state: AtomicU8,
     lifecycle: PluginRuntimeLifecycle,
     non_rt_control_lock: Mutex<()>,
@@ -1215,6 +1219,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         Self {
             name,
             wrapper: UnsafeCell::new(wrapper),
+            reload_receipt: None,
             access_state: AtomicU8::new(PLUGIN_ACCESS_IDLE),
             lifecycle: PluginRuntimeLifecycle::new(),
             non_rt_control_lock: Mutex::new(()),
@@ -1530,18 +1535,22 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         })
     }
 
-    pub fn set_state_invalidating_pending_parameters(
+    pub(crate) fn set_state_invalidating_pending_parameters(
         &self,
         timeout: Duration,
         plugin_state: &[u8],
-    ) -> Result<Vec<PluginParameter>, PluginControlError<PluginError>> {
+        admit: impl FnOnce() -> bool,
+    ) -> Result<Option<Vec<PluginParameter>>, PluginControlError<PluginError>> {
         let _non_rt_control_guard = self.lock_non_rt_control()?;
         self.ensure_active_lifecycle()?;
 
         self.with_control_locked(timeout, |plugin| {
+            if !admit() {
+                return Ok(None);
+            }
             plugin.set_state(plugin_state)?;
             self.pending_parameters.clear();
-            Ok(plugin.get_parameters())
+            Ok(Some(plugin.get_parameters()))
         })
     }
 

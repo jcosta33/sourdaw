@@ -27,12 +27,13 @@ import {
     externalPluginActivationOutcomes,
     externalPluginActivationTasks,
     type ExternalPluginActivationResult,
+    type HostedAdoptionWitness,
     type OvertakenExternalPluginActivation,
 } from './externalPluginActivationTasks';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 import { loadedExternalInstancePluginIds, loadedExternalInstances } from './loadedExternalInstances';
-import { loadPlugin } from './loadPlugin';
+import { loadPlugin, SUPERSEDED_HOSTED_ACTIVATION } from './loadPlugin';
 import { markExternalPluginRestoreFailure } from './markExternalPluginRestoreFailure';
 import { pendingKeyedUnloadGenerations, pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { PENDING_UNLOAD_WAIT_TIMEOUT_MS } from './pendingUnloadWaitTimeout';
@@ -55,6 +56,7 @@ type ActivateExternalPluginInput = {
     pluginId: string;
     instanceId: string;
     stateChunk?: string;
+    reloadIdentity?: { projectId: string; deviceId: string; isCurrent: () => boolean };
     /**
      * Sink for this instance's latency in MILLISECONDS (PH-4): the value read at
      * activation, and every runtime change the native host pushes afterwards.
@@ -78,12 +80,13 @@ function isRestoreFailure(outcome: ExternalPluginActivationResult | undefined): 
 async function loadOrTakeHeldInstance(
     pluginId: string,
     instanceId: string,
-    heldInstance: PluginInstance | null
+    heldInstance: PluginInstance | null,
+    identity: Parameters<typeof loadPlugin>[2]
 ): Promise<PluginInstance> {
     if (heldInstance !== null) {
         return heldInstance;
     }
-    return loadPlugin(pluginId, instanceId);
+    return loadPlugin(pluginId, instanceId, identity);
 }
 
 /** Publish what a loaded instance reports about itself; answers the pending attachment when no engine took it. */
@@ -304,8 +307,12 @@ export function activateExternalPlugin({
     pluginId,
     instanceId,
     stateChunk,
+    reloadIdentity,
     onLatencyMs,
 }: ActivateExternalPluginInput): Promise<ExternalPluginActivationResult> {
+    if (reloadIdentity && !reloadIdentity.isCurrent()) {
+        return Promise.resolve(SUPERSEDED_LOAD);
+    }
     const rebuildCompletion = pluginLifecycleScheduler.currentRebuildCompletion();
     if (rebuildCompletion) {
         return rebuildCompletion.then(() =>
@@ -313,16 +320,20 @@ export function activateExternalPlugin({
                 pluginId,
                 instanceId,
                 stateChunk,
+                reloadIdentity,
                 onLatencyMs,
             })
         );
     }
     const pendingUnload = pendingKeyedUnloads.get(instanceId);
     if (pendingUnload) {
-        return activateAfterPendingUnload({ pluginId, instanceId, stateChunk, onLatencyMs }, pendingUnload);
+        return activateAfterPendingUnload(
+            { pluginId, instanceId, stateChunk, reloadIdentity, onLatencyMs },
+            pendingUnload
+        );
     }
     const activationEpoch = externalPluginActivationEpoch.current;
-    const { heldInstance, chunkUnapplied } = settleOvertakenActivation(instanceId);
+    const { heldInstance, adoptedFor, chunkUnapplied } = settleOvertakenActivation(instanceId);
     const activeTask = externalPluginActivationTasks.get(instanceId);
     if (activeTask) {
         return activeTask;
@@ -402,7 +413,8 @@ export function activateExternalPlugin({
         return (
             activationEpoch === externalPluginActivationEpoch.current &&
             externalPluginActivationTasks.get(instanceId) === activationTask &&
-            loadedExternalInstances.has(instanceId)
+            loadedExternalInstances.has(instanceId) &&
+            (reloadIdentity?.isCurrent() ?? true)
         );
     }
 
@@ -413,6 +425,19 @@ export function activateExternalPlugin({
         return externalPluginActivationTasks.get(instanceId) === activationTask;
     }
 
+    function discardOutgoingSlot(): void {
+        if (!activationHoldsInstance() || activationEpoch !== externalPluginActivationEpoch.current) {
+            return;
+        }
+        dropUnpublishedLoad(instanceId);
+        externalPluginActivationStore.update((state) => {
+            const current = state ?? defaultExternalPluginActivationState;
+            const byInstanceId = { ...current.byInstanceId };
+            delete byInstanceId[instanceId];
+            return { ...current, byInstanceId };
+        });
+    }
+
     const activationGuards = { isCurrentActivation, holdsInstance: activationHoldsInstance };
     let restoredCarry: CarriedExternalPluginState | undefined;
     // What this activation has left on the instance, should a rebuild overtake it.
@@ -420,14 +445,43 @@ export function activateExternalPlugin({
     const activationTask = (async (): Promise<ExternalPluginActivationResult> => {
         let attachment: ExternalPluginActivationResult;
         try {
-            const instance = await loadOrTakeHeldInstance(pluginId, instanceId, heldInstance);
+            const identity = reloadIdentity && { ...reloadIdentity, stateChunk };
+            const instance = await loadOrTakeHeldInstance(pluginId, instanceId, heldInstance, identity);
+            if (
+                heldInstance !== null &&
+                instance.disposition === 'adopted' &&
+                (!adoptedFor ||
+                    !identity ||
+                    adoptedFor.projectId !== identity.projectId ||
+                    adoptedFor.deviceId !== identity.deviceId ||
+                    adoptedFor.stateChunk !== identity.stateChunk ||
+                    instance.instance_id !== instanceId ||
+                    instance.plugin_id !== pluginId)
+            ) {
+                throw new Error('The saved plugin identity changed during recovery.');
+            }
             if (!isCurrentActivation()) {
-                // Nothing published yet: remember the instance so a replacing activation can.
-                leftOnInstance = { left: 'unpublished-load', instance };
+                // A rebuild still owns the handoff only if it moved the epoch.
+                discardOutgoingSlot();
+                let witness: HostedAdoptionWitness | undefined;
+                if (instance.disposition === 'adopted' && identity) {
+                    witness = { projectId: identity.projectId, deviceId: identity.deviceId, stateChunk };
+                }
+                leftOnInstance = { left: 'unpublished-load', instance, adoptedFor: witness };
                 return SUPERSEDED_LOAD;
             }
             attachment = publishLoadedInstance(pluginId, instanceId, instance, onLatencyMs);
+            if (instance.disposition === 'adopted') {
+                restoredCarry = takeCarriedState(instanceId, pluginId);
+                clearExternalPluginRestoreFailure(instanceId);
+                return attachment;
+            }
         } catch (error) {
+            if (error === SUPERSEDED_HOSTED_ACTIVATION || (reloadIdentity && !reloadIdentity.isCurrent())) {
+                discardOutgoingSlot();
+                leftOnInstance = { left: 'unpublished-load', instance: null };
+                return SUPERSEDED_LOAD;
+            }
             const reason = String(error);
             const holdsInstance = activationHoldsInstance();
             if (holdsInstance) {
