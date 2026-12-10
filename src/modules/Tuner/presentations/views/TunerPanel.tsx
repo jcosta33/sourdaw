@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { Activity, FileUp, Waves } from 'lucide-react';
 
@@ -78,7 +78,7 @@ function SectionCard({
 }: {
     title: string;
     detail?: string;
-    children: ReactElement | ReactElement[];
+    children: ReactNode;
 }): ReactElement {
     return (
         <DawPluginSectionCard
