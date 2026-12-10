@@ -52,8 +52,8 @@
 # it swallowed as a refusal would: its lifts, and its latest bend unless a
 # bend refused after it is owed already. A queued bend a full buffer sheds,
 # with no bend on its channel reaching the instrument, is owed too. A Reset
-# All Controllers the instrument receives centres the wheel itself and owes no
-# bend.
+# All Controllers the instrument receives centres the wheel, so it counts as
+# the channel's bend.
 
 refused-press-claims-nothing | bypass press64 unbypass | held=none wheel=centre delivered=none owed=no owed-bend=no
 refused-lift-is-paid-on-unbypass | press64 block bypass lift64 unbypass | held=none wheel=centre delivered=press64,lift64 owed=no owed-bend=no

@@ -113,9 +113,10 @@ type ChannelMessage = Readonly<{ channel: number; message: LiveMessage }>;
  * it swallowed (`queuedLifts`, `queuedBends`). A flood of keys sheds every
  * queued message that is not held (a pedal lift or a channel mode message), and
  * a queued bend shed with no bend on its channel arriving in that block is owed;
- * a Reset All Controllers queued after the channel's last bend is never shed, so
- * its centred bend is not (`queuedResets`). Owed lifts, then owed bends, are queued ahead of anything else whenever the
- * device takes messages again, and stay owed until the instrument receives them.
+ * a Reset All Controllers the instrument receives centres the wheel, so it counts
+ * as the channel's bend. Owed lifts, then owed bends, are queued ahead of
+ * anything else whenever the device takes messages again, and stay owed until
+ * the instrument receives them.
  */
 type FakeDevice = {
     bypassed: boolean;
@@ -124,7 +125,6 @@ type FakeDevice = {
     queue: ChannelMessage[];
     queuedLifts: Set<string>;
     queuedBends: Map<number, number>;
-    queuedResets: Set<number>;
     owedLifts: Set<string>;
     owedBends: Map<number, number>;
     payingLifts: Set<string>;
@@ -150,7 +150,6 @@ function createFakeDevice(): FakeDevice {
         queue: [],
         queuedLifts: new Set(),
         queuedBends: new Map(),
-        queuedResets: new Set(),
         owedLifts: new Set(),
         owedBends: new Map(),
         payingLifts: new Set(),
@@ -211,7 +210,6 @@ function refuse(device: FakeDevice, { channel, message }: ChannelMessage): void 
 function noteQueued(device: FakeDevice, { channel, message }: ChannelMessage): void {
     if (message.kind === 'pitch-bend') {
         device.queuedBends.set(channel, message.value);
-        device.queuedResets.delete(channel);
         return;
     }
     if (message.kind !== 'control-change') {
@@ -222,7 +220,6 @@ function noteQueued(device: FakeDevice, { channel, message }: ChannelMessage): v
             device.queuedLifts.add(pedalKey(channel, pedal));
         }
         device.queuedBends.set(channel, PITCH_BEND_CENTER);
-        device.queuedResets.add(channel);
         return;
     }
     if (isHeldPedal(message.controller) && isPedalControllerLift(message.controller, message.value)) {
@@ -241,13 +238,19 @@ function isHeldEvent({ message }: ChannelMessage): boolean {
     return isHeldPedal(message.controller) && isPedalControllerLift(message.controller, message.value);
 }
 
-/** Owe each queued bend a full buffer shed, when no bend on its channel arrived in the block. */
-function oweShedBends(device: FakeDevice, received: readonly ChannelMessage[]): void {
-    const bentChannels = new Set(
-        received.filter(({ message }) => message.kind === 'pitch-bend').map(({ channel }) => channel)
+/** Whether the message sets the channel's wheel: a bend, or a Reset All Controllers, which centres it. */
+function setsWheel(message: LiveMessage): boolean {
+    return (
+        message.kind === 'pitch-bend' ||
+        (message.kind === 'control-change' && message.controller === CC_RESET_ALL_CONTROLLERS)
     );
+}
+
+/** Owe each queued bend a full buffer shed, when nothing setting its channel's wheel arrived in the block. */
+function oweShedBends(device: FakeDevice, received: readonly ChannelMessage[]): void {
+    const bentChannels = new Set(received.filter(({ message }) => setsWheel(message)).map(({ channel }) => channel));
     for (const [channel, value] of device.queuedBends) {
-        if (!bentChannels.has(channel) && !device.queuedResets.has(channel)) {
+        if (!bentChannels.has(channel)) {
             device.owedBends.set(channel, value);
         }
     }
@@ -305,6 +308,9 @@ function deliver(device: FakeDevice, received: ChannelMessage): void {
     }
     if (message.controller === CC_RESET_ALL_CONTROLLERS) {
         device.wheels.set(channel, PITCH_BEND_CENTER);
+        if (device.payingBends.has(channel)) {
+            device.owedBends.delete(channel);
+        }
     }
     if (isHeldPedal(message.controller) && !isPedalControllerLift(message.controller, message.value)) {
         device.pedalsDown.add(pedalKey(channel, message.controller));
@@ -367,7 +373,6 @@ function createFakeEngine() {
                 }
                 target.queuedLifts.clear();
                 target.queuedBends.clear();
-                target.queuedResets.clear();
                 target.payingLifts.clear();
                 target.payingBends.clear();
             }
