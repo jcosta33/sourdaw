@@ -178,6 +178,7 @@ export const plannedTrackByActionType: {
     setLoopEnabled: noPlannedTrack,
     setMetronomeEnabled: noPlannedTrack,
     restoreLoopRegion: noPlannedTrack,
+    restoreTimeSignatureChanges: noPlannedTrack,
     addClip: noPlannedTrack,
     moveClip: noPlannedTrack,
     restoreClipPlacement: noPlannedTrack,

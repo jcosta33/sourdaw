@@ -15,6 +15,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Device, type DeviceStateChunk, type Track } from '#/modules/Arrangement/stores';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
@@ -136,6 +137,7 @@ function pressDamper(address: (typeof PEDALLED_ADDRESSES)[number]): void {
 }
 
 beforeEach(() => {
+    setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     forgetPressedPedals();
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);
@@ -760,13 +762,14 @@ describe('mirrorDeviceChainDelta', () => {
         beforeEach(() => {
             nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['eq', 'lev', 'comp']]]);
             setAudioDeviceRuntimeSink({
+                ...createNoopAudioDeviceRuntimeSink(),
                 nativeSampleBankKey: ({ deviceType, deviceState }) =>
                     deviceType === 'levain' ? bankKeyOf(deviceState) : null,
             });
         });
 
         afterEach(() => {
-            setAudioDeviceRuntimeSink({});
+            setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         });
 
         it('rebuilds the held instance in place, in front of and behind nothing else', async () => {

@@ -1,9 +1,11 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type TimeOperationRestorePlanSnapshot } from '../../events/arrangementClipAppActions';
 import { deleteTime } from '../../useCases/timeOperations/deleteTime';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
 
+import { findBeatRangeRefusal, findTimeOperationProtectionRefusal } from './findTimeOperationRefusal';
 import { isDeleteTimeSessionEntry } from './validateClipEditSessionEntries';
 
 type RestoreTimeOperationStateAction = {
@@ -41,7 +43,18 @@ function toRestorePlanSnapshot(plan: unknown): TimeOperationRestorePlanSnapshot 
     return plan;
 }
 
+type DeleteTimeAction = Extract<AppAction, { type: 'deleteTime' }>;
+
+function findRefusal(action: DeleteTimeAction): string | null {
+    const { startBeat, endBeat } = action.payload;
+    return findBeatRangeRefusal(startBeat, endBeat) ?? findTimeOperationProtectionRefusal({ fromBeat: startBeat });
+}
+
 export const handleDeleteTime = createHandler<'deleteTime'>({
+    // Each run captures its restore plan from the state it actually moved, so it cannot share a batch.
+    batchExecution: 'singleton',
+    validate: (action) => findRefusal(action) === null,
+    validationRefusalReason: findRefusal,
     validateSessionEntry: isDeleteTimeSessionEntry,
     execute: (action) => {
         const result = deleteTime(action.payload.startBeat, action.payload.endBeat);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
@@ -151,6 +152,7 @@ function lanesSnapshot(): string {
 
 describe('automateParameterRange', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         documentState = {};
         configureAutomergeStoragePort({
             getDoc: () => documentState,

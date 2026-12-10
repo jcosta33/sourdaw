@@ -16,6 +16,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 
@@ -55,6 +56,7 @@ const MOVED_TO_PERCENT = 65;
 const UNDONE_TO_PERCENT = 80;
 
 beforeEach(() => {
+    fillAudioEngineToken();
     mocks.setMasterGain.mockReset();
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);

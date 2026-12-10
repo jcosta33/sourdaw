@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 
 import type { ScoringNodeResult, TunerTelemetry } from '../ScoringNode';
@@ -241,11 +242,13 @@ beforeAll(async () => {
     await import('../../worklets/meteringProcessor');
     await import('../../worklets/scoringProcessor');
     runtime.projections.registerProjectSlotProjections();
+    runtime.audio.registerAudioEngine();
     runtime.audio.initEngineDeviceCollaborators();
     setupComplete = true;
 }, 30_000);
 
 beforeEach(async () => {
+    runtime.audio.configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     latestTelemetry = undefined;
     frame = 0;
     workletHosts.length = 0;

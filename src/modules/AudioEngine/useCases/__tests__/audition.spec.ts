@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerFaustDSP } from '#/modules/PluginHost/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 import {
@@ -171,6 +172,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
 
 describe('playAuditionNote', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         mocks.previewIntents.current?.dispose();
         mocks.previewIntents.current = createAudioPreviewIntents();
         mocks.previewReady.current = undefined;
@@ -386,6 +388,7 @@ describe('playAuditionNote device dispatch', () => {
     }
 
     beforeEach(() => {
+        fillAudioEngineToken();
         mocks.trackStoreValue = null;
         mocks.trackStrips.clear();
         mocks.ensureTrackStrip.mockClear();
@@ -873,6 +876,7 @@ describe('playAuditionNote resolves every declared drum kit selection (issue #37
     }
 
     beforeEach(() => {
+        fillAudioEngineToken();
         mocks.trackStoreValue = null;
         mocks.trackStrips.clear();
         mocks.ensureTrackStrip.mockClear();

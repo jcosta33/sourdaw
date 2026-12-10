@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { claimCarriedStrips } from '../claimCarriedStrips';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 
@@ -8,6 +10,7 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({ audioEngine: boun
 
 describe('claimCarriedStrips Cue authority', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         boundary.setCueNativeOwned.mockClear();
         boundary.setNativeCarriedTracks.mockClear();
         nativeLiveGraphSession.backend = null;

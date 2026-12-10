@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 
 import { setProofParam } from '../proofParamBridge/setProofParam';
@@ -15,6 +16,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 describe('setProofParam', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         vi.mocked(resolveEligibleDeviceWriteTarget).mockImplementation((deviceId) => ({
             status: 'eligible',
             trackId: 'track-1',

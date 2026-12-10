@@ -26,6 +26,7 @@ import {
 import { EVIDENCE_SUITE_COMMANDS, EVIDENCE_SUITE_DATA, EVIDENCE_TASK_GROUPINGS } from './evidenceGateContract.ts';
 import {
     EVIDENCE_CAMPAIGN,
+    EVIDENCE_CAPABILITY_INVENTORY_PATH,
     EVIDENCE_CAPABILITY_INVENTORY_SOURCE,
     EVIDENCE_ENVIRONMENT_PATHS,
     EVIDENCE_MANIFEST_PATH,
@@ -53,6 +54,7 @@ import { readSourceExampleReleaseBlockers } from './sourceExamplesCorpus.ts';
 export { SOURCE_EXAMPLES_CORPUS_PATH } from './sourceExamplesCorpus.ts';
 
 export {
+    EVIDENCE_CAPABILITY_INVENTORY_PATH,
     EVIDENCE_MANIFEST_PATH,
     EVIDENCE_RECORDS_DIRECTORY,
     EVIDENCE_SCHEMA_VERSION,
@@ -63,13 +65,6 @@ export {
 };
 
 export type { EvidenceDigestedPath, EvidenceFixture, EvidenceManifest, EvidenceRecord, EvidenceSuite };
-
-/**
- * The two manifest digests that are values of the running application rather than of any file. The
- * `#/` module alias resolves under the test runner, not under plain Node, so the generator takes
- * them as input instead of evaluating them.
- */
-export type AppDerivedDigests = { capabilityInventory: string; census: string };
 
 const FIXTURE_PREFIXES = ['src/', 'scripts/', 'tests/', 'evidence/', 'electron/'] as const;
 
@@ -185,30 +180,25 @@ function requireDigest(root: string, path: string): string {
     return digest;
 }
 
-function carriedAppDigests(root: string): AppDerivedDigests {
-    const absolute = resolve(root, EVIDENCE_MANIFEST_PATH);
-    if (!existsSync(absolute)) {
+/**
+ * The manifest names the capability inventory file without its digest: the file moves with every
+ * registered or retired command, and a run's record carries the digest it observed instead.
+ */
+export function buildEvidenceManifest(root: string): EvidenceManifest {
+    const suites = buildSuites(root);
+    if (!existsSync(resolve(root, EVIDENCE_CAPABILITY_INVENTORY_PATH))) {
         throw new Error(
-            `${EVIDENCE_MANIFEST_PATH}: the capability inventory and census digests are evaluated by the application, ` +
-                'so a first write must supply them with --capability-digest and --census-digest'
+            `${EVIDENCE_CAPABILITY_INVENTORY_PATH}: the evidence manifest names this file, which is missing`
         );
     }
-    const manifest = parseEvidenceManifest(readFileSync(absolute, 'utf8'));
-    return { capabilityInventory: manifest.capabilityInventory.digest, census: manifest.census.digest };
-}
-
-export function buildEvidenceManifest(root: string, appDigests?: AppDerivedDigests): EvidenceManifest {
-    const suites = buildSuites(root);
-    const derived = appDigests ?? carriedAppDigests(root);
     return {
         schemaVersion: EVIDENCE_SCHEMA_VERSION,
         campaign: EVIDENCE_CAMPAIGN,
         thresholds: { path: EVIDENCE_THRESHOLDS_PATH, digest: requireDigest(root, EVIDENCE_THRESHOLDS_PATH) },
         capabilityInventory: {
             source: EVIDENCE_CAPABILITY_INVENTORY_SOURCE,
-            digest: derived.capabilityInventory,
+            path: EVIDENCE_CAPABILITY_INVENTORY_PATH,
         },
-        census: { digest: derived.census },
         environment: [...EVIDENCE_ENVIRONMENT_PATHS],
         tasks: EVIDENCE_TASK_GROUPINGS.map(({ id, gates }) => ({ id, gates: [...gates] })),
         suites,
@@ -222,6 +212,11 @@ export function buildEvidenceManifest(root: string, appDigests?: AppDerivedDiges
  */
 function recordedDigestedPaths(manifest: EvidenceManifest): readonly EvidenceFixture[] {
     return [manifest.thresholds, ...manifest.suites.flatMap((suite) => suite.fixtures)];
+}
+
+/** The digest of the capability inventory file the live tree carries, for one run's record. */
+export function readCapabilityInventoryDigest(root: string, manifest: EvidenceManifest): string {
+    return requireDigest(root, manifest.capabilityInventory.path);
 }
 
 /** The digest each environment input carries in the live tree, for one run's record. */
@@ -289,18 +284,13 @@ function driftedRecordPaths(
     return drifted;
 }
 
-function releaseBlockers(
-    manifest: EvidenceManifest,
-    suite: EvidenceSuite,
-    record: EvidenceRecord,
-    release: ReleaseState
-): readonly string[] {
+function releaseBlockers(suite: EvidenceSuite, record: EvidenceRecord, release: ReleaseState): readonly string[] {
     const { head } = release;
     const blockers: string[] = [];
     if (record.integratedCommit !== head) {
         blockers.push(`${suite.id}: record integrates ${record.integratedCommit}, not the current head ${head}`);
     }
-    if (record.capabilityInventoryDigest !== manifest.capabilityInventory.digest) {
+    if (record.capabilityInventoryDigest !== release.capabilityInventory) {
         blockers.push(`${suite.id}: record capability inventory digest drifted`);
     }
     for (const path of driftedRecordPaths(suite, record, release.environment)) {
@@ -314,11 +304,12 @@ function releaseBlockers(
 }
 
 /**
- * The head a release answers to, the environment digests the live tree carries for it, and the
- * live closure of every suite whose record carries one.
+ * The head a release answers to, the capability inventory and environment digests the live tree
+ * carries for it, and the live closure of every suite whose record carries one.
  */
 export type ReleaseState = {
     head: string;
+    capabilityInventory: string;
     environment: readonly EvidenceDigestedPath[];
     closures: ReadonlyMap<string, EvidenceClosure>;
 };
@@ -336,7 +327,7 @@ export function evaluateRelease(
             blockers.push(`${suite.id}: no record at ${EVIDENCE_RECORDS_DIRECTORY}/${suite.id}.json`);
             continue;
         }
-        blockers.push(...releaseBlockers(manifest, suite, record, release));
+        blockers.push(...releaseBlockers(suite, record, release));
     }
     return { blockers };
 }
@@ -476,9 +467,13 @@ function activeGates(): readonly string[] {
 }
 
 function liveProblems(root: string, manifest: EvidenceManifest): readonly string[] {
-    return compareDigests(manifest, readLiveDigests(root, manifest)).map(
+    const stale = compareDigests(manifest, readLiveDigests(root, manifest)).map(
         (path) => `${path}: recorded digest differs from the live tree`
     );
+    if (computeFixtureDigest(root, manifest.capabilityInventory.path) === null) {
+        return [...stale, `${manifest.capabilityInventory.path}: the capability inventory is missing`];
+    }
+    return stale;
 }
 
 function report(problems: readonly string[]): number {
@@ -529,8 +524,13 @@ function runBlockedGate(
         console.error(`${suite.id}: fixture ${path} does not exist`);
     }
     const run = { startedAt: new Date().toISOString(), durationMs: 0, exitCode: 0, outcome: 'blocked' } as const;
-    const observed = { head: headCommit(root), environment: readEnvironmentDigests(root, manifest), closure: null };
-    writeRecord(root, newEvidenceRecord(manifest, suite, observed, run));
+    const observed = {
+        head: headCommit(root),
+        capabilityInventory: readCapabilityInventoryDigest(root, manifest),
+        environment: readEnvironmentDigests(root, manifest),
+        closure: null,
+    };
+    writeRecord(root, newEvidenceRecord(suite, observed, run));
     return BLOCKED_EXIT_CODE;
 }
 
@@ -558,7 +558,11 @@ async function runGate(
     if (stale.length > 0) {
         return report(stale);
     }
-    const observed = { head: headCommit(root), environment: readEnvironmentDigests(root, manifest) };
+    const observed = {
+        head: headCommit(root),
+        capabilityInventory: readCapabilityInventoryDigest(root, manifest),
+        environment: readEnvironmentDigests(root, manifest),
+    };
     const startedAt = new Date().toISOString();
     const run = await runAgainstStableClosure(root, suite, io);
     if (run.kind === 'drifted') {
@@ -566,7 +570,7 @@ async function runGate(
     }
     const outcome: EvidenceOutcome = run.exitCode === 0 ? 'passed' : 'failed';
     const result = { startedAt, durationMs: run.durationMs, exitCode: run.exitCode, outcome };
-    writeRecord(root, newEvidenceRecord(manifest, suite, { ...observed, closure: run.closure }, result));
+    writeRecord(root, newEvidenceRecord(suite, { ...observed, closure: run.closure }, result));
     return run.exitCode;
 }
 
@@ -578,7 +582,12 @@ async function runRelease(root: string, manifest: EvidenceManifest, io: ClosureI
         manifest.suites.filter(({ id }) => recorded.has(id)),
         io
     );
-    const release = { head: headCommit(root), environment: readEnvironmentDigests(root, manifest), closures };
+    const release = {
+        head: headCommit(root),
+        capabilityInventory: readCapabilityInventoryDigest(root, manifest),
+        environment: readEnvironmentDigests(root, manifest),
+        closures,
+    };
     const { blockers } = evaluateRelease(manifest, records, release);
     return report([...blockers, ...sourceExampleReleaseBlockers(root), ...acceptanceCorpusReleaseBlockers(root)]);
 }
@@ -589,18 +598,7 @@ type EvidenceGateOptions = {
     gate: string | undefined;
     release: boolean;
     write: boolean;
-    appDigests: AppDerivedDigests | undefined;
 };
-
-function parseAppDigests(capability: string | undefined, census: string | undefined): AppDerivedDigests | undefined {
-    if (capability === undefined && census === undefined) {
-        return undefined;
-    }
-    if (capability === undefined || census === undefined) {
-        throw new Error('--capability-digest and --census-digest are given together');
-    }
-    return { capabilityInventory: capability, census };
-}
 
 function parseOptions(argv: readonly string[]): EvidenceGateOptions {
     const { values } = parseArgs({
@@ -611,8 +609,6 @@ function parseOptions(argv: readonly string[]): EvidenceGateOptions {
             gate: { type: 'string' },
             release: { type: 'boolean' },
             write: { type: 'boolean' },
-            'capability-digest': { type: 'string' },
-            'census-digest': { type: 'string' },
         },
         allowPositionals: false,
     });
@@ -631,7 +627,6 @@ function parseOptions(argv: readonly string[]): EvidenceGateOptions {
         gate: values.gate,
         release: values.release === true,
         write: values.write === true,
-        appDigests: parseAppDigests(values['capability-digest'], values['census-digest']),
     };
 }
 
@@ -641,7 +636,7 @@ export async function main(argv: readonly string[], io: GateRunIo = DEFAULT_GATE
     const manifestPath = resolve(process.cwd(), options.manifest);
     const root = repositoryRootFor(manifestPath);
     if (options.write) {
-        await writeManifestFile(manifestPath, buildEvidenceManifest(root, options.appDigests));
+        await writeManifestFile(manifestPath, buildEvidenceManifest(root));
         return 0;
     }
     const manifest = parseEvidenceManifest(readFileSync(manifestPath, 'utf8'));

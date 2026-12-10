@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -216,6 +217,7 @@ function queueKeyboardThenRelease(knob: HTMLElement): void {
 
 describe('Bacteria panel parameter writes', () => {
     beforeEach(async () => {
+        fillAudioEngineToken();
         engineWrites.mockClear();
         notices.mockClear();
         const bus = createEventBus<{
@@ -281,8 +283,8 @@ describe('Bacteria panel parameter writes', () => {
         });
 
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Lab', pressed: false }));
-        expect(screen.getByRole('button', { name: 'Lab', pressed: true })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Mod', pressed: false }));
+        expect(screen.getByRole('button', { name: 'Mod', pressed: true })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'LFO1 Sq', pressed: true })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'LFO2 Saw', pressed: true })).toBeInTheDocument();
 

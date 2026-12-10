@@ -16,10 +16,15 @@ describe('Session Launcher Handlers', () => {
 
     it('handleToggleLoopRecord delegates to use case with slot id', async () => {
         await handleToggleLoopRecord.execute({ type: 'toggleLoopRecord', payload: { slotId: 'slot-1' } });
-        expect(mocks.toggleRecord).toHaveBeenCalledWith('slot-1');
+        expect(mocks.toggleRecord).toHaveBeenCalledWith('slot-1', undefined);
         expect(handleToggleLoopRecord.describe({ type: 'toggleLoopRecord', payload: { slotId: 'slot-1' } })).toEqual({
             label: 'Toggle Loop Record',
         });
+    });
+
+    it('forwards optional overdub feedback on the existing Record action', async () => {
+        await handleToggleLoopRecord.execute({ type: 'toggleLoopRecord', payload: { slotId: 'slot-1', feedback: 45 } });
+        expect(mocks.toggleRecord).toHaveBeenCalledExactlyOnceWith('slot-1', 45);
     });
 
     it('handleTriggerScene delegates to use case with column', async () => {

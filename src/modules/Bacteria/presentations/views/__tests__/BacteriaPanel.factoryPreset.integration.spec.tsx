@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -137,6 +138,7 @@ function publishPeerBitDepth(transaction: object): void {
 
 describe('Bacteria factory preset history', () => {
     beforeEach(async () => {
+        fillAudioEngineToken();
         scalar.mockClear();
         patch.mockClear();
         setNotificationEventBus(
@@ -197,6 +199,7 @@ describe('Bacteria factory preset history', () => {
 
         const factoryScalars = { bandCount: 3, crossoverFreq1: 400, crossoverFreq2: 4000, band2_bitDepth: 4 };
         const factoryPatch = expect.objectContaining({ ...factoryScalars, modAssignments: [] });
+        fireEvent.focus(screen.getByRole('searchbox', { name: 'Search Bacteria presets' }));
         fireEvent.click(screen.getByRole('button', { name: /Bitcrush Cascade/ }));
         await waitFor(() =>
             expect(rawDevice().parameterValues).toHaveProperty('band2_bitDepth', factoryScalars.band2_bitDepth)

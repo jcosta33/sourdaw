@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import * as subject from '../decodeAudioFile';
 
 const mocks = vi.hoisted(() => ({
@@ -40,6 +42,7 @@ function makeFile(name: string): File {
 
 describe('decodeAudioFile', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         vi.clearAllMocks();
         mocks.decodeAudioData.mockResolvedValue({ duration: 2 });
         mocks.decodeAudioBytesWasm.mockResolvedValue(null);

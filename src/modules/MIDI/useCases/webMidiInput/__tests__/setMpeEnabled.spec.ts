@@ -24,11 +24,16 @@ vi.mock('../captureEventBeat', () => ({
     captureEventPositionAt: () => ({ beat: 6, passIndex: 0 }),
 }));
 
+const engine_double = vi.hoisted(() => ({
+    context: { currentTime: 2, sampleRate: 48_000, baseLatency: 0, outputLatency: 0 },
+}));
+
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     resolveStoredControllerHosting: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>())
         .resolveStoredControllerHosting,
     builtinSynthVoice: { read: vi.fn() },
-    audioEngine: { context: { currentTime: 2, sampleRate: 48_000, baseLatency: 0, outputLatency: 0 } },
+    audioEngine: engine_double,
+    readAudioEngine: () => engine_double,
     getCompensationDelay: () => 0,
     getFactoryDrumKitByIndex: () => null,
     isDeviceCarriedByNativeSession: () => false,

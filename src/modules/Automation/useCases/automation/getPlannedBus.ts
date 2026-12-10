@@ -135,6 +135,7 @@ const plannedBusByActionType: {
     setLoopEnabled: unchangedBus,
     setMetronomeEnabled: unchangedBus,
     restoreLoopRegion: unchangedBus,
+    restoreTimeSignatureChanges: unchangedBus,
     addClip: unchangedBus,
     moveClip: unchangedBus,
     restoreClipPlacement: unchangedBus,

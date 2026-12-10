@@ -50,6 +50,7 @@ export const paletteColoredByActionType: { readonly [Type in AppActionType]: boo
     setLoopEnabled: false,
     setMetronomeEnabled: false,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: false,
     moveClip: false,
     restoreClipPlacement: false,

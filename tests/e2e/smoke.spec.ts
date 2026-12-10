@@ -986,7 +986,8 @@ test.describe('Offline project smoke', () => {
                     index * windowBytes,
                     Math.min((index + 1) * windowBytes, pcm.byteLength),
                 ]);
-                expect(evidence.ranges).toEqual(expectedRanges);
+                // Playback decoding and cache persistence each verify the complete PCM file.
+                expect(evidence.ranges).toEqual([...expectedRanges, ...expectedRanges]);
                 if (!evidence.played) {
                     throw new Error('The reopened PCM source did not start');
                 }
@@ -1167,7 +1168,7 @@ test.describe('Crust runtime lifecycle', () => {
                                 worklet: node.inputNode instanceof AudioWorkletNode,
                                 nativeControls: Boolean(node.nativeDspControls),
                             })) ?? [],
-                        readiness: audio.getDeviceReadinessDiagnostics().devices,
+                        readiness: audio.readAudioEngine().getDeviceReadinessDiagnostics().devices,
                         past: entries(undoHistoryStore.value?.past ?? []),
                         future: entries(undoHistoryStore.value?.future ?? []),
                     };

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
     createCrdtDoc,
@@ -87,6 +88,7 @@ function createSnapshot(trackId: string, trackIndex: number) {
 describe('handleRemoveAllTracks', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
     });
 
     describe('execute', () => {
@@ -171,6 +173,7 @@ describe('handleRemoveAllTracks', () => {
                 '../../../useCases/removeTrack'
             );
             injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
+            fillAudioEngineToken();
             mocks.removeTrack.mockImplementation(actual.removeTrack);
             onTestFinished(() => {
                 mocks.removeTrack.mockReset();

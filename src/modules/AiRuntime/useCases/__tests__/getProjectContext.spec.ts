@@ -301,6 +301,8 @@ describe('getProjectContext', () => {
         expect(context.punchInBeat).toBe(0);
         expect(context.punchOutBeat).toBe(16);
         expect(context.metronomeEnabled).toBe(false);
+        expect(context.countInEnabled).toBe(false);
+        expect(context.preRollEnabled).toBe(false);
         expect(context.metronomeVolume).toBe(0.5);
         expect(context.masterGain).toBe(0.8);
         expect(context.availableDeviceTypes).toEqual([
@@ -438,6 +440,8 @@ describe('getProjectContext', () => {
             punchInBeat: 6,
             punchOutBeat: 10,
             metronomeEnabled: true,
+            countInEnabled: true,
+            preRollEnabled: true,
             metronomeVolume: 0.25,
             masterGain: 65,
         };
@@ -477,6 +481,8 @@ describe('getProjectContext', () => {
         expect(context.punchInBeat).toBe(6);
         expect(context.punchOutBeat).toBe(10);
         expect(context.metronomeEnabled).toBe(true);
+        expect(context.countInEnabled).toBe(true);
+        expect(context.preRollEnabled).toBe(true);
         expect(context.metronomeVolume).toBe(0.25);
         expect(context.masterGain).toBe(0.65);
         expect(context.selectedTrackId).toBe('t1');

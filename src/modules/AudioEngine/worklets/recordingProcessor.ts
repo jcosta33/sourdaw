@@ -91,9 +91,13 @@ export function writeRingRelease(
     return nextHead;
 }
 
+/** Web Audio's render quantum: the most frames one `process` call carries. */
+const RENDER_QUANTUM_FRAMES = 128;
+
 class RecordingWorkletProcessor extends AudioWorkletProcessor {
     _target: RingTarget | null = null;
     _range: InputRange = { from: 0, until: 0, firstFrame: 0 };
+    _silence = new Float32Array(RENDER_QUANTUM_FRAMES);
     _channelCount: 1 | 2 = 1;
     _publishedSampleCount = 0;
     _nextContextFrame: number | null = null;
@@ -145,12 +149,27 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         }
         const inputBus = inputs[0];
         const input = inputBus?.[0];
-        if (!input || input.length === 0) {
-            return true;
+        if (!inputBus || !input || input.length === 0) {
+            return this.recordSilentQuantum(target);
         }
 
         const right = this._channelCount === 2 ? inputBus[1] : undefined;
         return this.recordRange(target, input, right);
+    }
+
+    /**
+     * Web Audio hands a node no channels for a quantum in which nothing upstream is actively
+     * processing, which is silence. Once a take is placed on the frame clock, that quantum is
+     * recorded as silence on its own frames, so the take stays contiguous and a timed Finish
+     * inside it is still reached. An untimed take before its first frame skips it, keeping its
+     * sample zero on the first frame that carried input.
+     */
+    private recordSilentQuantum(target: RingTarget): boolean {
+        if (this._nextContextFrame === null && this._startFrame === undefined) {
+            return true;
+        }
+        const silence = this._silence;
+        return this.recordRange(target, silence, this._channelCount === 2 ? silence : undefined);
     }
 
     private recordRange(target: RingTarget, left: Float32Array, right: Float32Array | undefined): boolean {

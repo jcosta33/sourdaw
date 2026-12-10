@@ -73,7 +73,7 @@ describe('serializeAudioGraphCommandBatch', () => {
         expect(wire.commands[0]).not.toHaveProperty('write.value');
     });
 
-    it('keeps the hosted return endpoint on connection and only the command tag on release', () => {
+    it('keeps the hosted endpoint on connection and the Bus and incarnation on release', () => {
         const wire = serializeAudioGraphCommandBatch({
             schemaVersion: 1,
             commands: [
@@ -83,7 +83,7 @@ describe('serializeAudioGraphCommandBatch', () => {
                     busId: 'return',
                     source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portId: 12 },
                 },
-                { kind: 'disconnect-clap-aux-return' },
+                { kind: 'disconnect-clap-aux-return', busId: 'return', engineIncarnation: 'test-incarnation' },
             ],
         });
 
@@ -94,8 +94,32 @@ describe('serializeAudioGraphCommandBatch', () => {
                 busId: 'return',
                 source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portId: 12 },
             },
-            { kind: 'disconnect-clap-aux-return' },
+            { kind: 'disconnect-clap-aux-return', busId: 'return', engineIncarnation: 'test-incarnation' },
         ]);
+    });
+
+    it('keeps the legacy singleton release destinationless', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [{ kind: 'disconnect-clap-aux-return' }],
+        });
+        expect(wire.commands).toStrictEqual([{ kind: 'disconnect-clap-aux-return' }]);
+    });
+
+    it.each([
+        { missing: 'busId', expected: { kind: 'disconnect-clap-aux-return', engineIncarnation: 'active-engine' } },
+        { missing: 'engineIncarnation', expected: { kind: 'disconnect-clap-aux-return', busId: 'return' } },
+    ])('preserves a disconnect missing $missing for native validation', ({ missing, expected }) => {
+        const command = {
+            kind: 'disconnect-clap-aux-return',
+            busId: 'return',
+            engineIncarnation: 'active-engine',
+        } satisfies AudioGraphCommandBatch['commands'][number];
+        expect(Reflect.deleteProperty(command, missing)).toBe(true);
+
+        const wire = serializeAudioGraphCommandBatch({ schemaVersion: 1, commands: [command] });
+
+        expect(wire.commands).toStrictEqual([expected]);
     });
 
     it('serializes every command kind onto the graph.rs wire spellings', () => {

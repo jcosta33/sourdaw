@@ -33,6 +33,9 @@ type ToneRender = { left: number[]; right: number[] };
 
 type StereoPhase = 'side' | 'mid';
 
+/** A parameter write made while the render runs, on a render-quantum frame as `suspend` requires. */
+type MidRenderWrite = { frame: number; params: Record<string, number> };
+
 let pagePromise: Promise<Page | null> | null = null;
 let launchFailure: string | null = null;
 
@@ -140,14 +143,15 @@ async function renderWidener(
     phase: StereoPhase,
     toneHz: number,
     params: Record<string, number>,
-    stored = false
+    stored = false,
+    writes: readonly MidRenderWrite[] = []
 ): Promise<ToneRender> {
     const page = await pageOnce();
     if (!page) {
         throw new Error(launchFailure ?? 'Chromium page unavailable');
     }
     return page.evaluate(
-        async ({ phase, toneHz, params, stored, amplitude, sampleRate, frames }) => {
+        async ({ phase, toneHz, params, stored, writes, amplitude, sampleRate, frames }) => {
             const widener = (globalThis as unknown as { __sourdawStereoWidener: PageWidener }).__sourdawStereoWidener;
             const ctx = new OfflineAudioContext(2, frames, sampleRate);
             const device = widener.createStereoWidener(ctx);
@@ -170,27 +174,51 @@ async function renderWidener(
             merger.connect(device.inputNode);
             device.outputNode.connect(ctx.destination);
             source.start(0);
+            for (const write of writes) {
+                // The render stops on the write's frame, the write lands as a hand edit would, then it resumes.
+                void ctx.suspend(write.frame / sampleRate).then(() => {
+                    widener.applyStereoWidenerParams(device, write.params);
+                    return ctx.resume();
+                });
+            }
             const rendered = await ctx.startRendering();
             return {
                 left: Array.from(rendered.getChannelData(0)),
                 right: Array.from(rendered.getChannelData(1)),
             };
         },
-        { phase, toneHz, params, stored, amplitude: SIDE_AMPLITUDE, sampleRate: SAMPLE_RATE, frames: FRAMES }
+        { phase, toneHz, params, stored, writes, amplitude: SIDE_AMPLITUDE, sampleRate: SAMPLE_RATE, frames: FRAMES }
     );
 }
 
-/** Single-bin DFT magnitude over the settled half; the factor 2 restores a sine's peak amplitude. */
-function binMagnitude(signal: readonly number[], frequency: number): number {
+/** Single-bin DFT magnitude over [from, to), the settled half by default; the factor 2 restores a sine's peak amplitude. */
+function binMagnitude(signal: readonly number[], frequency: number, from = SETTLE_FRAMES, to = signal.length): number {
     let real = 0;
     let imaginary = 0;
-    for (let index = SETTLE_FRAMES; index < signal.length; index++) {
+    for (let index = from; index < to; index++) {
         const angle = (2 * Math.PI * frequency * index) / SAMPLE_RATE;
         real += signal[index]! * Math.cos(angle);
         imaginary -= signal[index]! * Math.sin(angle);
     }
-    const count = signal.length - SETTLE_FRAMES;
-    return (2 * Math.hypot(real, imaginary)) / count;
+    return (2 * Math.hypot(real, imaginary)) / (to - from);
+}
+
+/** The largest difference between two signals over [from, to). */
+function largestDeviation(signal: readonly number[], reference: readonly number[], from: number, to: number): number {
+    let largest = 0;
+    for (let index = from; index < to; index++) {
+        largest = Math.max(largest, Math.abs(signal[index]! - reference[index]!));
+    }
+    return largest;
+}
+
+/** The largest sample-to-sample step of a signal over [from, to). */
+function largestStep(signal: readonly number[], from: number, to: number): number {
+    let largest = 0;
+    for (let index = from + 1; index < to; index++) {
+        largest = Math.max(largest, Math.abs(signal[index]! - signal[index - 1]!));
+    }
+    return largest;
 }
 
 function sideOf(render: ToneRender): number[] {
@@ -322,6 +350,108 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
             expect(steep).toBeLessThanOrEqual(0.5 + GAIN_TOLERANCE);
         },
         RENDER_BUDGET_MS
+    );
+
+    // A hand toggle during playback (#7727). Both toggles sit on render-quantum frames, as `suspend`
+    // requires, and each steady window is a whole number of periods of both tones.
+    const TOGGLE_OFF_FRAME = 188 * 128;
+    const TOGGLE_ON_FRAME = 282 * 128;
+    const STEADY_WINDOW_FRAMES = 9_600;
+    /** Room for the crossfade and a render quantum either side of it, at any fade length up to 20 ms. */
+    const TRANSITION_FRAMES = 1_152;
+    /** How far a toggle's largest step may exceed the largest steady step on either side of it. */
+    const STEP_HEADROOM = 1.5;
+    const SWITCH_CROSSOVER_HZ = 200;
+
+    it.for([100, 200])(
+        'toggles Steep Mono Bass off and on under a %i Hz side tone without a step in the waveform',
+        { timeout: RENDER_BUDGET_MS },
+        async (toneHz, ctx) => {
+            if (!(await pageOnce())) {
+                skipWithoutRender(ctx);
+            }
+            const params = { ...baseParams, 'width-mono-bass': SWITCH_CROSSOVER_HZ };
+            const render = await renderWidener('side', toneHz, params, false, [
+                { frame: TOGGLE_OFF_FRAME, params: { 'width-mono-bass-steep': 0 } },
+                { frame: TOGGLE_ON_FRAME, params: { 'width-mono-bass-steep': 1 } },
+            ]);
+            const side = sideOf(render);
+            const steadyWindows = [
+                [TOGGLE_OFF_FRAME - STEADY_WINDOW_FRAMES, TOGGLE_OFF_FRAME],
+                [TOGGLE_ON_FRAME - STEADY_WINDOW_FRAMES, TOGGLE_ON_FRAME],
+                [FRAMES - STEADY_WINDOW_FRAMES, FRAMES],
+            ] as const;
+            const [steepBefore, legacyBetween, steepAfter] = steadyWindows.map(
+                ([from, to]) => binMagnitude(side, toneHz, from, to) / SIDE_AMPLITUDE
+            );
+            const steadyStep = Math.max(...steadyWindows.map(([from, to]) => largestStep(side, from, to)));
+            const toggleSteps = [TOGGLE_OFF_FRAME, TOGGLE_ON_FRAME].map((frame) =>
+                largestStep(side, frame - 128, frame + TRANSITION_FRAMES)
+            );
+
+            // Each toggle really switched the sound: the legacy filter passes more side bass than the steep one.
+            expect(legacyBetween).toBeGreaterThan(2 * steepBefore!);
+            expect(steepAfter).toBeCloseTo(steepBefore!, 3);
+            for (const step of toggleSteps) {
+                expect(step).toBeLessThanOrEqual(STEP_HEADROOM * steadyStep);
+            }
+        }
+    );
+
+    // Toggling back while the first fade still runs must turn the fade around where it is. The reference
+    // slope is the larger of the two positions' steady slopes, since a fade mixes the two.
+    /** The 10 ms crossfade at the render's 48 kHz. */
+    const FADE_FRAMES = 480;
+    /**
+     * How much of the first fade's peak share must show against a render that never left steep. The fade
+     * peaks at `quanta * 128 / FADE_FRAMES` of the full switch and stays above half of that for at least a
+     * render quantum, long enough for a 100 or 200 Hz difference to reach most of its peak, so a quarter
+     * of the peak share leaves margin while a switch that ignored the toggle shows none.
+     */
+    const ADMITTED_SHARE_OF_PEAK = 0.25;
+    it.for([
+        [100, 1],
+        [100, 2],
+        [200, 1],
+        [200, 2],
+    ] as const)(
+        'turns a %i Hz side tone back %i render quanta into the fade without a step in the waveform',
+        { timeout: RENDER_BUDGET_MS },
+        async ([toneHz, quanta], ctx) => {
+            if (!(await pageOnce())) {
+                skipWithoutRender(ctx);
+            }
+            const params = { ...baseParams, 'width-mono-bass': SWITCH_CROSSOVER_HZ };
+            const retoggleFrame = TOGGLE_OFF_FRAME + quanta * 128;
+            const render = await renderWidener('side', toneHz, params, false, [
+                { frame: TOGGLE_OFF_FRAME, params: { 'width-mono-bass-steep': 0 } },
+                { frame: retoggleFrame, params: { 'width-mono-bass-steep': 1 } },
+            ]);
+            const legacy = sideOf(await renderWidener('side', toneHz, { ...params, 'width-mono-bass-steep': 0 }));
+            const steep = sideOf(await renderWidener('side', toneHz, params));
+            const side = sideOf(render);
+            const pathGap = largestDeviation(legacy, steep, FRAMES - STEADY_WINDOW_FRAMES, FRAMES);
+            const peakShare = (quanta * 128) / FADE_FRAMES;
+            const toggledAway = largestDeviation(side, steep, TOGGLE_OFF_FRAME, retoggleFrame + TRANSITION_FRAMES);
+            const steepWindows = [
+                [TOGGLE_OFF_FRAME - STEADY_WINDOW_FRAMES, TOGGLE_OFF_FRAME],
+                [FRAMES - STEADY_WINDOW_FRAMES, FRAMES],
+            ] as const;
+            const [steepBefore, steepAfter] = steepWindows.map(
+                ([from, to]) => binMagnitude(side, toneHz, from, to) / SIDE_AMPLITUDE
+            );
+            const steadyStep = Math.max(
+                ...steepWindows.map(([from, to]) => largestStep(side, from, to)),
+                largestStep(legacy, FRAMES - STEADY_WINDOW_FRAMES, FRAMES)
+            );
+
+            // The first toggle really faded towards legacy before the second turned it back.
+            expect(toggledAway).toBeGreaterThanOrEqual(ADMITTED_SHARE_OF_PEAK * peakShare * pathGap);
+            expect(steepAfter).toBeCloseTo(steepBefore!, 3);
+            expect(largestStep(side, TOGGLE_OFF_FRAME - 128, retoggleFrame + TRANSITION_FRAMES)).toBeLessThanOrEqual(
+                STEP_HEADROOM * steadyStep
+            );
+        }
     );
 
     // `it.for` hands the test context as the second argument; `it.each` would pass none.

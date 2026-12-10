@@ -1368,11 +1368,11 @@
             "run": "cargo test --package daw-core --package daw-dsp --package daw-engine --all-features"
           },
           {
-            "name": "Test scanning canonical Windows paths",
+            "name": "Test the plugin host crate",
             "env": {
               "CARGO_NET_OFFLINE": "${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}"
             },
-            "run": "cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact"
+            "run": "cargo test --locked --package daw-plugin-host --all-features"
           }
         ]
       },
@@ -2403,6 +2403,29 @@
             "with": {
               "name": "desktop-crumbs-sampler-${{ github.sha }}-${{ github.run_attempt }}",
               "path": "${{ runner.temp }}/sourdaw-crumbs-sampler-${{ github.run_id }}-${{ github.run_attempt }}.json",
+              "retention-days": 7,
+              "if-no-files-found": "error"
+            }
+          },
+          {
+            "name": "Diagnose the Grand Boule reference across Core Audio",
+            "id": "diagnose-grand-boule-reference",
+            "if": "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && steps.prove-grand-boule-audition.outcome == 'failure' }}",
+            "continue-on-error": true,
+            "timeout-minutes": 8,
+            "env": {
+              "FERMENTER_CAPTURE_OUTCOME": "${{ steps.capture-fermenter.outcome }}"
+            },
+            "run": "node scripts/diagnoseDesktopGrandBouleReference.ts --receipt \"$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\" \\\n  --canonical \"$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\" \\\n  --json \"$RUNNER_TEMP/sourdaw-grand-boule-reference-witness-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\"\n"
+          },
+          {
+            "name": "Upload the Grand Boule reference witness record",
+            "if": "${{ !cancelled() && steps.diagnose-grand-boule-reference.outcome == 'success' }}",
+            "continue-on-error": true,
+            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "with": {
+              "name": "desktop-grand-boule-reference-witness-${{ github.sha }}-${{ github.run_attempt }}",
+              "path": "${{ runner.temp }}/sourdaw-grand-boule-reference-witness-${{ github.run_id }}-${{ github.run_attempt }}.json",
               "retention-days": 7,
               "if-no-files-found": "error"
             }
@@ -3680,6 +3703,7 @@
           "scripts/flipElectronFuses.ts",
           "scripts/installHarnessPlugin.ts",
           "scripts/packagedAppSession.ts",
+          "scripts/packagedLegalPayload.ts",
           "scripts/setupPnpm.ts",
           "scripts/smokeDesktopPackage.ts",
           "scripts/verifyPackagedNativeArtifacts.ts",
