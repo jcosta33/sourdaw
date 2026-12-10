@@ -1743,9 +1743,14 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     /// caller's registration ends when it takes the gate, so this is an
     /// ordering the waiter wins however long a poll or a sleep overruns.
     fn stand_aside_for_waiters(&self, deadline: Instant) {
-        while self.control_gate_waiters.load(Ordering::Acquire) > 0 && Instant::now() < deadline {
-            thread::sleep(CONTROL_GATE_POLL);
-        }
+        // One hand-off for the whole wait: this is reached from async command
+        // bodies and can last the pass's entire budget.
+        without_stalling_async_worker(|| {
+            while self.control_gate_waiters.load(Ordering::Acquire) > 0 && Instant::now() < deadline
+            {
+                thread::sleep(CONTROL_GATE_POLL);
+            }
+        });
     }
 
     /// Whether any host-side parameter write is still queued for the audio
@@ -3805,6 +3810,81 @@ mod tests {
                 .access_state
                 .store(PLUGIN_ACCESS_IDLE, Ordering::Release);
             let _ = waiter.await;
+        });
+    }
+
+    /// A text pass is reached from async command bodies, and while a waiter is
+    /// queued it stands aside for up to its whole budget. That wait must release
+    /// its worker like every other blocking wait on the control path, or
+    /// unrelated commands queued on the worker stall behind it.
+    #[test]
+    fn a_text_pass_standing_aside_does_not_park_unrelated_work_on_the_runtime() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .expect("multi-threaded test runtime");
+
+        runtime.block_on(async {
+            let (shared, mut parameters) = instance_with_observed_text(1, || {});
+            let (release, holder) = hold_control_gate_until_released(&shared);
+
+            let waiting = Arc::clone(&shared);
+            let waiter = thread::spawn(move || {
+                waiting
+                    .with_control(Duration::from_secs(2), |_| {
+                        Ok::<_, std::convert::Infallible>(())
+                    })
+                    .map_err(PluginControlError::into_refusal)
+            });
+            let queued_deadline = Instant::now() + Duration::from_secs(5);
+            while shared.control_gate_waiters.load(Ordering::Acquire) == 0 {
+                assert!(
+                    Instant::now() < queued_deadline,
+                    "the waiter never queued on the gate"
+                );
+                thread::sleep(Duration::from_millis(1));
+            }
+
+            let (pass_started, pass_has_started) = std::sync::mpsc::channel();
+            let filling = Arc::clone(&shared);
+            let pass = tokio::spawn(async move {
+                let _ = pass_started.send(());
+                filling.fill_parameter_text(&mut parameters, Duration::from_secs(30));
+            });
+            pass_has_started
+                .recv_timeout(Duration::from_secs(5))
+                .expect("the text pass never started on the runtime's only worker");
+
+            let (unrelated_done, unrelated_answered) = std::sync::mpsc::channel();
+            tokio::spawn(async move {
+                let _ = unrelated_done.send(());
+            });
+            // Waited on this thread, not the runtime's timer: a parked worker
+            // is the one that would drive it.
+            let unrelated_ran = unrelated_answered
+                .recv_timeout(Duration::from_secs(5))
+                .is_ok();
+            let pass_finished_first = pass.is_finished();
+
+            let _ = release.send(());
+            holder
+                .join()
+                .expect("the holder must not panic")
+                .expect("the holder is admitted");
+            waiter
+                .join()
+                .expect("the waiter must not panic")
+                .expect("the waiter is admitted");
+            let _ = pass.await;
+
+            assert!(
+                unrelated_ran,
+                "unrelated runtime work never ran while a text pass stood aside: the pass parked the runtime's only worker"
+            );
+            assert!(
+                !pass_finished_first,
+                "the text pass finished before the unrelated work, so it never stood aside"
+            );
         });
     }
 
