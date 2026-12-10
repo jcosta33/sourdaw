@@ -70,14 +70,23 @@ const FIXTURE_FILES: Record<string, string> = {
         "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nexport const harness = configureLevainZoneTableBuilder;\n",
     'src/modules/Arrangement/useCases/loadLevainHarness.ts':
         "import { harness } from '../testing/levainHarness';\nexport const loadLevainHarness = harness;\n",
+    // A ports file is application code: it may not reach IO, worklets or workers directly.
+    'src/modules/Levain/ports/zoneRuntimeReach.ts':
+        "import { zoneStore } from '../repositories/zoneStore';\nimport { zoneProcessor } from '../worklets/zoneProcessor';\nimport { zoneDecoder } from '../workers/zoneDecoder';\nexport const zoneRuntimeReach = [zoneStore, zoneProcessor, zoneDecoder];\n",
+    'src/modules/Levain/repositories/zoneStore.ts': 'export const zoneStore = 1;\n',
+    'src/modules/Levain/worklets/zoneProcessor.ts': 'export const zoneProcessor = 2;\n',
+    'src/modules/Levain/workers/zoneDecoder.ts': 'export const zoneDecoder = 3;\n',
+    // A ports barrel re-exports its own folder only.
+    'src/modules/Project/ports/index.ts':
+        "export { projectOriginalMediaPort } from './projectOriginalMediaPort';\nexport type { OriginalMediaProvider } from './projectOriginalMediaPort';\nexport { projectMediaReader } from '../useCases/projectMediaReader';\n",
+    'src/modules/Project/useCases/projectMediaReader.ts':
+        "import { projectOriginalMediaPort } from '../ports/projectOriginalMediaPort';\nexport const projectMediaReader = projectOriginalMediaPort;\n",
     'src/routes/root.ts':
         "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nexport const root = configureLevainZoneTableBuilder;\n",
     'src/helpers/builderShape.ts':
         "import type { LevainZoneTableBuilder } from '../modules/Levain/ports';\nexport function isBuilder(builder: LevainZoneTableBuilder): boolean {\n    return typeof builder === 'function';\n}\n",
     'src/modules/Project/ports/projectOriginalMediaPort.ts':
         'export type OriginalMediaProvider = () => string;\nexport const projectOriginalMediaPort = { configure: (provider: OriginalMediaProvider): void => void provider };\n',
-    'src/modules/Project/ports/index.ts':
-        "export { projectOriginalMediaPort } from './projectOriginalMediaPort';\nexport type { OriginalMediaProvider } from './projectOriginalMediaPort';\n",
     'src/modules/Arrangement/useCases/refillProjectMedia.ts':
         "import { projectOriginalMediaPort } from '#/modules/Project/ports';\nprojectOriginalMediaPort.configure(() => 'x');\n",
     'src/helpers/mediaShape.ts':
@@ -189,5 +198,37 @@ describe(RULE_NAME, () => {
             .sort();
 
         await expect(cruiseFixture(ruleNames.map((name) => findRule(mainConfig, name)))).resolves.toEqual(expected);
+    });
+
+    // The whole main ruleset pins every rule that names ports/: each forbidden edge
+    // appears once, and the composition root's and the module's own legal edges
+    // (bootstrap to both barrels, Levain's use case reading its port file) stay clean.
+    it('flags exactly the ports edges the ADR forbids under the whole main ruleset', async () => {
+        const portFile = 'src/modules/Levain/ports/configureLevainZoneTableBuilder.ts';
+        await expect(cruiseFixture(mainConfig.forbidden)).resolves.toEqual([
+            `components-no-usecase-access: src/modules/Levain/presentations/components/ZoneBadge.ts -> ${portFile}`,
+            'contract-barrel-scope: src/modules/Project/ports/index.ts -> src/modules/Project/useCases/projectMediaReader.ts',
+            `engine-no-own-application-layers: src/modules/Levain/engine/zoneEngine.ts -> ${portFile}`,
+            `events-are-pure: src/modules/Levain/events/zoneEvent.ts -> ${portFile}`,
+            'helpers-no-module-imports: src/helpers/builderShape.ts -> src/modules/Levain/ports/index.ts',
+            'helpers-no-module-imports: src/helpers/mediaShape.ts -> src/modules/Project/ports/index.ts',
+            `models-are-pure: src/modules/Levain/models/zoneShape.ts -> ${portFile}`,
+            'module-runtime-no-worker-imports: src/modules/Levain/ports/zoneRuntimeReach.ts -> src/modules/Levain/workers/zoneDecoder.ts',
+            'module-runtime-no-worklet-imports: src/modules/Levain/ports/zoneRuntimeReach.ts -> src/modules/Levain/worklets/zoneProcessor.ts',
+            'not-to-test-helper: src/modules/Arrangement/useCases/loadLevainHarness.ts -> src/modules/Arrangement/testing/levainHarness.ts',
+            'not-to-test-helper: src/modules/Levain/useCases/index.ts -> src/modules/Levain/useCases/__tests__/fillRelay.ts',
+            `${RULE_NAME}: src/helpers/builderShape.ts -> src/modules/Levain/ports/index.ts`,
+            `${RULE_NAME}: src/helpers/mediaShape.ts -> src/modules/Project/ports/index.ts`,
+            `${RULE_NAME}: src/modules/Arrangement/useCases/refillLevainBuilder.ts -> src/modules/Levain/ports/index.ts`,
+            `${RULE_NAME}: src/modules/Arrangement/useCases/refillProjectMedia.ts -> src/modules/Project/ports/index.ts`,
+            `${RULE_NAME}: src/routes/root.ts -> src/modules/Levain/ports/index.ts`,
+            `repositories-no-business: src/modules/Levain/repositories/zoneRepository.ts -> ${portFile}`,
+            `services-must-stay-pure: src/modules/Levain/services/zoneService.ts -> ${portFile}`,
+            `transformers-must-stay-pure: src/modules/Levain/transformers/zoneTransformer.ts -> ${portFile}`,
+            'usecases-only-write-boundary-to-repositories: src/modules/Levain/ports/zoneRuntimeReach.ts -> src/modules/Levain/repositories/zoneStore.ts',
+            `validators-must-stay-pure: src/modules/Levain/validators/zoneValidator.ts -> ${portFile}`,
+            `workers-no-module-runtime-imports: src/modules/Levain/workers/zoneWorker.ts -> ${portFile}`,
+            `worklets-no-module-runtime-imports: src/modules/Levain/worklets/zoneWorklet.ts -> ${portFile}`,
+        ]);
     });
 });
