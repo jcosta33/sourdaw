@@ -3688,27 +3688,28 @@ describe('storage ownership recovery', { timeout: GUARDED_CASE_TIMEOUT_MS }, () 
                 })
             );
             const { initial } = observed;
-            const expectedInspected = [
-                initial.departed,
-                ...(second === 'departed-only' ? [] : [initial.liveOrUnknown]),
-                ...(second === 'live' ? [initial.unknownTail] : []),
-            ];
+            const inspectedCount = { live: 3, unknown: 2, 'departed-only': 1 }[second];
+            const expectedInspected = [initial.departed, initial.liveOrUnknown, initial.unknownTail].slice(
+                0,
+                inspectedCount
+            );
             const departedDetail = `pid=${initial.departed}:fd=txt:type=missing:name=text:match=operation-not-permitted`;
             const stableDetail = `pid=${initial.liveOrUnknown}:fd=3:type=REG:name=text:match=permission-denied`;
+            const noInspectionDiagnostic = expect.not.arrayContaining([
+                expect.stringContaining('file-inspection-diagnostic'),
+            ]);
+            let expectedReasons = noInspectionDiagnostic;
+            if (second !== 'departed-only') {
+                expectedReasons = [
+                    `lsof-${route === 'scoped' ? 'scoped-' : ''}fields-unusable:file-inspection-diagnostic:${stableDetail}`,
+                ];
+            } else if (route === 'whole') {
+                expectedReasons = [`lsof-inspected-pid-left:${departedDetail}`];
+            }
             expect(initial.state).toBe('unknown');
             expect(initial.inspected).toEqual(expectedInspected);
-            if (second === 'departed-only') {
-                expect(initial.transient).toBe(true);
-                expect(initial.reasons.some((reason) => reason.includes('file-inspection-diagnostic'))).toBe(false);
-                if (route === 'whole') {
-                    expect(initial.reasons).toEqual([`lsof-inspected-pid-left:${departedDetail}`]);
-                }
-            } else {
-                expect(initial.transient).toBe(false);
-                expect(initial.reasons).toEqual([
-                    `lsof-${route === 'scoped' ? 'scoped-' : ''}fields-unusable:file-inspection-diagnostic:${stableDetail}`,
-                ]);
-            }
+            expect(initial.transient).toBe(second === 'departed-only');
+            expect(initial.reasons).toEqual(expectedReasons);
             expect(observed.released).toBe(false);
             expect(observed.retained).toBe(true);
         }
