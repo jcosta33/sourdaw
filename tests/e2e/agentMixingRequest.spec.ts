@@ -191,11 +191,16 @@ async function fixtureState(page: Page, subjects: FixtureSubjects) {
     }, subjects);
 }
 
+const MAX_ARMING_ATTEMPTS = 3;
 type ProbeBlock = { frame: number; selected: number[]; upstream: number[]; markerFrame: number | null };
 type SourceStart = {
     side: 'baseline' | 'preview';
     frame: number;
+    callTime: number;
+    requestedWhen: number | null;
+    leadFrames: number;
     scheduledFrame: number;
+    armed: boolean;
     audioFrame: number | null;
     gain: number;
     expectedGain: number;
@@ -206,6 +211,7 @@ type SourceStart = {
 };
 declare global {
     var __auditionStartLagFrames: number | undefined;
+    var __auditionScheduleProbe: boolean | undefined;
     var measuredAuditionProbe:
         | {
               blocks: ProbeBlock[];
@@ -221,6 +227,7 @@ declare global {
                   residual: number;
                   bestShift: number;
                   scheduledFrame: number;
+                  leadFrames: number;
                   audioFrame: number;
                   startLagFrames: number;
                   outputEnergy: number;
@@ -233,15 +240,15 @@ declare global {
 }
 
 /**
- * Wait until the looping programme is in the first half of a pass that is already sounding, and
+ * Wait until the looping programme is in the first `passFraction` of a pass that is already sounding, and
  * return the audio frame of that pass's seam. A scheduled pass is one buffer source per clip, which
  * no main-thread stall interrupts. Only the seam needs the main-thread scheduler again: when a
  * stall outlasts its look-ahead there, the next pass starts at the first late tick and the
  * programme is silent until then (the late policy in startPlayheadScheduler.ts). An action taken
  * here keeps a programme window read just after it inside audio that is already scheduled.
  */
-async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
-    return page.evaluate(async () => {
+async function awaitSoundingPassEarlyWindow(page: Page, passFraction = 0.5): Promise<number> {
+    return page.evaluate(async (fraction) => {
         const transport: typeof import('../../src/modules/Transport/stores') =
             await import('/src/modules/Transport/stores/index.ts');
         const audio: typeof import('../../src/modules/AudioEngine/useCases') =
@@ -255,7 +262,7 @@ async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
             }
             // The scheduler's committed anchor: a beat and the audio instant it is for.
             const { beat, audioTimeSeconds } = transport.playheadClockRef;
-            if (beat >= state.loopStart && beat < (state.loopStart + state.loopEnd) / 2) {
+            if (beat >= state.loopStart && beat < state.loopStart + (state.loopEnd - state.loopStart) * fraction) {
                 const secondsToSeam = ((state.loopEnd - beat) * 60) / state.tempo;
                 return Math.round((audioTimeSeconds + secondsToSeam) * sampleRate);
             }
@@ -264,7 +271,7 @@ async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
             }
             await new Promise((resolve) => setTimeout(resolve, 5));
         }
-    });
+    }, passFraction);
 }
 
 /** Actual browser software output; this deliberately makes no physical-device claim. */
@@ -360,13 +367,15 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         tap.connect(silentPull);
         silentPull.connect(context.destination);
         tap.port.onmessage = (event: MessageEvent<ProbeBlock>) => {
-            if (blocks.length < 256) {
+            if (blocks.length < 2048) {
                 blocks.push(event.data);
             }
         };
         const markers: ConstantSourceNode[] = [];
-        // Gives the source's and the marker's start messages time to arrive before their shared `when`.
-        const START_MARGIN_FRAMES = 4096;
+        // Leaves both start messages time to reach the audio thread before `when`, even on a stalled runner.
+        const START_LEAD_SECONDS = 0.5;
+        // Covers the main-thread clock lagging the audio thread when judging whether the starts were in time.
+        const ARMING_GUARD_SECONDS = 0.1;
         const originalFactory = context.createBufferSource;
         context.createBufferSource = new Proxy(originalFactory, {
             apply(factory, receiver, args) {
@@ -392,12 +401,18 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                             return Reflect.apply(start, node, startArgs);
                         }
                         const now = context.currentTime;
-                        const when =
-                            now + (START_MARGIN_FRAMES + (window.__auditionStartLagFrames ?? 0)) / context.sampleRate;
-                        starts.push({
+                        const lagFrames = window.__auditionStartLagFrames ?? 0;
+                        const leadFrames = Math.round(START_LEAD_SECONDS * context.sampleRate);
+                        const probing = window.__auditionScheduleProbe === true;
+                        const when = now + (leadFrames + lagFrames) / context.sampleRate;
+                        const record: SourceStart = {
                             side,
                             frame: Math.round(now * context.sampleRate),
-                            scheduledFrame: Math.round(when * context.sampleRate),
+                            callTime: now,
+                            requestedWhen: typeof startArgs[0] === 'number' ? startArgs[0] : null,
+                            leadFrames: probing ? leadFrames : 0,
+                            scheduledFrame: Math.round((probing ? when : now) * context.sampleRate),
+                            armed: false,
                             audioFrame: null,
                             gain,
                             expectedGain: expectedGains[side],
@@ -405,13 +420,18 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                             duration: typeof startArgs[2] === 'number' ? startArgs[2] : null,
                             frames: source.buffer!.length,
                             expectedFrames: (side === 'baseline' ? baseline : proposal).frameCount,
-                        });
+                        };
+                        starts.push(record);
+                        if (!probing) {
+                            return Reflect.apply(start, node, startArgs);
+                        }
                         // Starts apply in call order, so a marker that starts on `when` shows the source did too.
                         const started = Reflect.apply(start, node, [when, ...startArgs.slice(1)]);
                         const marker = new ConstantSourceNode(context, { offset: 1 });
                         marker.connect(tap, 0, 2);
                         marker.start(when);
                         markers.push(marker);
+                        record.armed = context.currentTime < when - ARMING_GUARD_SECONDS;
                         return started;
                     },
                 });
@@ -476,6 +496,11 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             gateCuts: () => gateCuts,
             resumeCalls: () => resumeCalls,
             reset: () => {
+                // A marker still pending from an abandoned attempt must not be read as the next start.
+                for (const marker of markers.splice(0)) {
+                    marker.stop();
+                    marker.disconnect();
+                }
                 blocks.length = 0;
                 starts.length = 0;
             },
@@ -531,6 +556,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                     residual,
                     bestShift,
                     scheduledFrame: start.scheduledFrame,
+                    leadFrames: start.leadFrames,
                     audioFrame,
                     startLagFrames: audioFrame - start.frame,
                     count: 1024,
@@ -832,13 +858,28 @@ test('auditions one genuine retained measured request before Confirm without pro
                 const injectedLag = passIndex === 2 ? 1500 : 0;
                 await page.evaluate((lag) => {
                     window.__auditionStartLagFrames = lag;
+                    window.__auditionScheduleProbe = true;
                 }, injectedLag);
-                const seamFrame = await awaitSoundingPassFirstHalf(page);
-                await page.evaluate(() => window.measuredAuditionProbe?.reset());
-                await comparison.getByRole('button', { name: side, exact: true }).click();
-                await expect(comparison.getByRole('status')).toHaveText(
-                    side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
-                );
+                let armed = false;
+                let seamFrame = 0;
+                for (let attempt = 1; attempt <= MAX_ARMING_ATTEMPTS && !armed; attempt++) {
+                    seamFrame = await awaitSoundingPassEarlyWindow(page, 0.25);
+                    await page.evaluate(() => window.measuredAuditionProbe?.reset());
+                    await comparison.getByRole('button', { name: side, exact: true }).click();
+                    await expect(comparison.getByRole('status')).toHaveText(
+                        side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
+                    );
+                    await expect.poll(() => page.evaluate(() => window.measuredAuditionProbe?.starts.length)).toBe(1);
+                    armed = (await page.evaluate(() => window.measuredAuditionProbe?.starts[0]?.armed)) === true;
+                    if (!armed) {
+                        const description = `pass ${passIndex + 1} attempt ${attempt}`;
+                        console.log(`audition re-armed: ${description}`);
+                        test.info().annotations.push({ type: 'audition re-armed', description });
+                        await comparison.getByRole('button', { name: 'Stop comparison' }).click();
+                        await expect(comparison.getByRole('status')).toHaveText('Stopped');
+                    }
+                }
+                expect(armed, `the audition never armed in ${MAX_ARMING_ATTEMPTS} attempts`).toBe(true);
                 await expect
                     .poll(() => page.evaluate(() => window.measuredAuditionProbe?.residual() ?? null))
                     .not.toBeNull();
@@ -847,6 +888,12 @@ test('auditions one genuine retained measured request before Confirm without pro
                     starts: window.measuredAuditionProbe?.starts,
                 }));
                 expect(observed.starts).toHaveLength(1);
+                expect(
+                    observed.starts?.[0]?.requestedWhen === null ||
+                        (observed.starts?.[0]?.requestedWhen ?? Number.NaN) <=
+                            (observed.starts?.[0]?.callTime ?? Number.NaN),
+                    'the product asked for a delayed start'
+                ).toBe(true);
                 expect(observed.starts?.[0]?.side).toBe(side === 'Baseline' ? 'baseline' : 'preview');
                 expect(observed.starts?.[0]?.gain).toBe(Math.fround(observed.starts?.[0]?.expectedGain ?? Number.NaN));
                 expect(observed.starts?.[0]?.offset).toBe(0);
@@ -867,14 +914,15 @@ test('auditions one genuine retained measured request before Confirm without pro
                 ).toBeLessThanOrEqual(1);
                 expect(observed.result?.residual).toBeLessThan(0.00001);
                 expect(observed.result?.bestShift).toBe(0);
-                if (injectedLag > 0) {
-                    expect(observed.result?.startLagFrames).toBeGreaterThanOrEqual(injectedLag);
-                }
+                expect(observed.result?.startLagFrames).toBeGreaterThanOrEqual(
+                    (observed.result?.leadFrames ?? Number.NaN) + injectedLag
+                );
                 expect(await projectTruth(page)).toEqual(beforeAudition);
             }
         } finally {
             await page.evaluate(() => {
                 window.__auditionStartLagFrames = 0;
+                window.__auditionScheduleProbe = false;
             });
         }
         const groups = comparison.locator('..').getByRole('checkbox', { name: /^Include group / });
@@ -888,7 +936,7 @@ test('auditions one genuine retained measured request before Confirm without pro
         // Resume is genuinely invoked in the click, but its completion is held.
         // This observes the gate cut before the actual invocation and real software silence
         // while upstream programme/metronome continue, then cancels by selection.
-        const heldSeamFrame = await awaitSoundingPassFirstHalf(page);
+        const heldSeamFrame = await awaitSoundingPassEarlyWindow(page);
         await page.evaluate(async () => {
             await window.measuredAuditionProbe?.holdResume();
             window.measuredAuditionProbe?.reset();
