@@ -4182,33 +4182,39 @@ fn enter_then_read_live_state(
 }
 
 /// A capture waiting on the live instance's held control gate ends once the
-/// render is cancelled, instead of waiting out the control timeout.
+/// render is cancelled, instead of waiting out the gate's deadline.
+///
+/// The observable is the deadline's verdict, not a wall-clock bound: a wait
+/// that ignored the cancel would run to the deadline with the gate still held
+/// and mark the live instance unresponsive, while a wait the cancel ended
+/// leaves no verdict. The waiter reads the cancel before its deadline on every
+/// poll, so once the cancel has landed no scheduling delay can bring the
+/// verdict; the render thread's teardown and a loaded runner are not timed.
 #[test]
 fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
-    const HELD_FOR: Duration = Duration::from_secs(10);
-    const CUT_SHORT_WITHIN: Duration = Duration::from_millis(500);
+    const GATE_DEADLINE: Duration = Duration::from_secs(5);
+    const HELD_FOR: Duration = Duration::from_secs(30);
     let fx = InstalledFx::create("cancel-held-gate");
-    let (state, live) = state_with_live_fx(&fx, Format::Clap);
+    let (state, _first) = state_with_live_fx(&fx, Format::Clap);
+    let descriptor = processing_class(Format::Clap);
+    let live = Arc::new(
+        SharedHostedPlugin::new(live_runtime(&fx, Format::Clap, &descriptor))
+            .with_control_gate_deadline(GATE_DEADLINE),
+    );
+    record_engine_instance(
+        &state,
+        Arc::clone(&live),
+        fx.load_resolution(Format::Clap, &descriptor),
+        DeviceKind::Effect,
+        ENGINE_PLUGIN_ID,
+    );
     let ui = RecordingUiThread::start();
     CAPTURE_ENTERED.store(false, Ordering::SeqCst);
     let mut seams = fx.seams();
     seams.capture_state = enter_then_read_live_state;
-    let (holding, hold_reached) = mpsc::channel::<()>();
-    let (release_hold, hold_released) = mpsc::channel::<()>();
 
-    let (outcome, cut_short_in) = thread::scope(|scope| {
-        let held = &live;
-        scope.spawn(move || {
-            held.with_control(OFFLINE_CONTROL_TIMEOUT, |_| {
-                holding.send(()).expect("the test is watching the hold");
-                let _ = hold_released.recv_timeout(HELD_FOR);
-                Ok::<_, std::convert::Infallible>(())
-            })
-            .expect("the hold runs");
-        });
-        hold_reached
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the live control gate is held");
+    let (outcome, verdict) = thread::scope(|scope| {
+        let release = hold_control_gate(scope, &live, HELD_FOR);
         let rendering = scope.spawn(|| {
             render(
                 batch(impulse_track(json!([fx_device()]))),
@@ -4223,18 +4229,24 @@ fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
             thread::yield_now();
         }
         cancel_graph_offline("render-held-gate".to_string(), &state).expect("the cancel lands");
-        let cancelled_at = std::time::Instant::now();
         let outcome = rendering.join().expect("the render thread returns");
-        let cut_short_in = cancelled_at.elapsed();
-        release_hold.send(()).expect("the hold is waiting");
-        (outcome, cut_short_in)
+        let verdict = live.try_with_control(Duration::from_millis(10), |_| {
+            Ok::<_, std::convert::Infallible>(())
+        });
+        let _ = release.send(());
+        (outcome, verdict)
     });
 
     let refusal = outcome.expect_err("a render cancelled while capturing returns no print");
     assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
     assert!(
-        cut_short_in < CUT_SHORT_WITHIN,
-        "the cancel ended the wait on the held gate: {cut_short_in:?}"
+        matches!(
+            verdict,
+            Err(crate::host::native_bridge::PluginControlError::Refused(
+                PluginControlRefusal::GateBusy { .. }
+            ))
+        ),
+        "the render ended with the gate still held and no deadline verdict: {verdict:?}"
     );
     assert_eq!(ui.tasks_run(), 0, "no instance was constructed");
 }
