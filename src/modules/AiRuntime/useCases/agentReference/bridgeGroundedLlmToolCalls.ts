@@ -149,6 +149,7 @@ import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCom
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { getReferencedCancellationAction } from './groundingStrategies/getReferencedCancellationAction';
 import { getReferenceRanges, type ReferenceRange } from './groundingStrategies/getReferenceRanges';
+import { getSectionNameSlot } from './groundingStrategies/getSectionNameSlot';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
@@ -184,7 +185,6 @@ import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseAc
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
-import { stripSectionRangeLeadIn } from './groundingStrategies/stripSectionRangeLeadIn';
 import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
@@ -3195,76 +3195,8 @@ function parseExplicitSectionName(value: string): string | null {
     return trimmed.replace(/[,:;.?!]+$/u, '').trim() || null;
 }
 
-type SectionNameSlot = {
-    /** Whether the slot also holds the new name of a rename, as "Chorus to Hook". */
-    holdsNewName: boolean;
-    /** Whether the name runs to the end of the clause, as a range-first name or a label after the range does. */
-    readsToClauseEnd: boolean;
-    text: string;
-};
-
-const SECTION_INTENT_PATTERN = /\b(?:add|create|remove|delete|rename)(?:\s+the|\s+a)?\s+section\b/iu;
-
-const NAMES_EXISTING_SECTION_PATTERN = /^(?:remove|delete|rename)\b/iu;
-
-/** A leading section intent of a command that names an existing section, never an add or create. */
-const LEADING_EXISTING_SECTION_INTENT_PATTERN = new RegExp(
-    `${NAMES_EXISTING_SECTION_PATTERN.source}(?:\\s+the)?\\s+section\\b`,
-    'iu'
-);
-
 /** Where a stated reason opens after a rename's section name, so the reason is never read as part of it. */
 const RENAME_RATIONALE_BOUNDARY_PATTERN = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu;
-
-/**
- * The slot of a removal or rename that opens on its beat range, in the one form the start gate admits:
- * the range, then the section intent, then the name. Null for any other clause.
- */
-function getRangeFirstSectionNameSlot(promptText: string): SectionNameSlot | null {
-    const remainder = stripSectionRangeLeadIn(promptText);
-    const intent = remainder === null ? null : LEADING_EXISTING_SECTION_INTENT_PATTERN.exec(remainder);
-    if (remainder === null || intent === null) {
-        return null;
-    }
-    return {
-        holdsNewName: /^rename/iu.test(intent[0]),
-        readsToClauseEnd: true,
-        text: remainder.slice(intent[0].length).trim(),
-    };
-}
-
-/**
- * The text that names the section the command's own section intent acts on, read beside its beat range:
- * between the intent and the range, or, when the range comes first, after the intent; or, when the
- * intent leaves the first empty, a "named" or "called" label after the range. Null when the clause holds
- * no intent or range, or the range overlaps the intent.
- */
-function getSectionNameSlot(promptText: string): SectionNameSlot | null {
-    const rangeFirstSlot = getRangeFirstSectionNameSlot(promptText);
-    if (rangeFirstSlot !== null) {
-        return rangeFirstSlot;
-    }
-    const intent = SECTION_INTENT_PATTERN.exec(promptText);
-    const range = readSectionRange(promptText);
-    if (!intent || !range || range.endIndex <= intent.index) {
-        return null;
-    }
-    const intentEnd = intent.index + intent[0].length;
-    const between = promptText.slice(intentEnd, range.startIndex).trim();
-    if (between.length > 0) {
-        return { holdsNewName: false, readsToClauseEnd: false, text: between };
-    }
-    if (!NAMES_EXISTING_SECTION_PATTERN.test(intent[0])) {
-        return { holdsNewName: false, readsToClauseEnd: false, text: '' };
-    }
-    const renames = /^rename/iu.test(intent[0]);
-    const label = /^\s+((?:named|called)\s+.+)$/iu.exec(promptText.slice(range.endIndex));
-    return {
-        holdsNewName: label !== null && renames,
-        readsToClauseEnd: label !== null,
-        text: label?.[1]?.trim() ?? '',
-    };
-}
 
 /** The text after a leading "named" or "called" label in a section name slot, or null without one. */
 function getLabeledSectionName(slot: string): string | null {
