@@ -13,6 +13,7 @@ const EXPECTED_TEMPLATE_IDS = [
     'singer-songwriter',
     'ambient',
     'demo-nebula-drift',
+    'demo-concrete-pulse',
 ] as const;
 
 describe('previewLoops', () => {
@@ -63,5 +64,15 @@ describe('previewLoops', () => {
         const preview = getPreviewLoop('pop-song');
         expect(preview).not.toBeNull();
         expect(preview?.bpm).toBe(100);
+    });
+
+    it('previews Concrete Pulse at the demo tempo with a two-bar club groove', () => {
+        const preview = getPreviewLoop('demo-concrete-pulse');
+
+        expect(preview).toMatchObject({ bpm: 132, bars: 2 });
+        expect(preview?.events.filter((event) => event.voice === 'kick').map((event) => event.beat)).toEqual([
+            0, 1, 2, 3, 4, 5, 6, 7,
+        ]);
+        expect(preview?.events.some((event) => event.voice === 'lead' && event.pitch === 68)).toBe(true);
     });
 });

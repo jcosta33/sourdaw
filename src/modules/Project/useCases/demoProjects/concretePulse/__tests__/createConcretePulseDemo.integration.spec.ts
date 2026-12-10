@@ -1,0 +1,143 @@
+import { assert, expect, it, vi } from 'vitest';
+
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { markerStore, trackStore } from '#/modules/Arrangement/stores';
+import { automationStore } from '#/modules/Automation/stores';
+import { registerHandlerMap } from '#/modules/Command/stores';
+import { executeAppAction } from '#/modules/Command/useCases';
+import { chordTrackStore, midiStore } from '#/modules/MIDI/stores';
+import { transportStore } from '#/modules/Transport/stores';
+
+import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
+import { arrangementStore } from '../../../../stores/arrangementStore';
+import { projectStore } from '../../../../stores/projectStore';
+
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
+    projectTrackToLiveStrip: vi.fn(),
+}));
+
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [] })),
+}));
+
+it('loads Concrete Pulse as an editable techno arrangement with its intended groove and automation', async () => {
+    fillActionDispatchRegisteredPorts();
+    registerDeviceEnginePorts();
+    registerProjectLifecycle();
+    registerHandlerMap({ createProjectFromTemplate: handleCreateProjectFromTemplate });
+
+    await executeAppAction({ type: 'createProjectFromTemplate', payload: { templateId: 'demo-concrete-pulse' } });
+
+    expect(projectStore.value).toMatchObject({ name: 'Concrete Pulse (Demo)', keyRoot: 5, scaleName: 'minor' });
+    expect(transportStore.value).toMatchObject({ tempo: 132, loopEnd: 320, isLooping: true });
+
+    const tracks = trackStore.value?.tracks ?? [];
+    const kick = tracks.find((track) => track.name === 'Kick');
+    const bass = tracks.find((track) => track.name === 'Rolling Bass');
+    const sequence = tracks.find((track) => track.name === 'Hypnotic Sequence');
+    const dubChords = tracks.find((track) => track.name === 'Dub Chords');
+    assert.isDefined(kick);
+    assert.isDefined(bass);
+    assert.isDefined(sequence);
+    assert.isDefined(dubChords);
+
+    const absoluteNotes = (track: NonNullable<typeof kick>) =>
+        track.clips.flatMap((clip) => {
+            const notes = midiStore.value?.notesByClipId[clip.id];
+            assert.isDefined(notes, clip.name);
+            return notes.map((note) => ({ ...note, absoluteStart: clip.startBeat + note.startBeat }));
+        });
+
+    const kickNotes = absoluteNotes(kick);
+    expect(kickNotes.slice(0, 8).map((note) => note.absoluteStart)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(kickNotes.filter((note) => note.absoluteStart >= 128 && note.absoluteStart < 160)).toEqual([]);
+    expect(kickNotes.some((note) => note.absoluteStart === 176)).toBe(true);
+    expect(kickNotes.some((note) => note.absoluteStart === 312)).toBe(false);
+
+    const bassNotes = absoluteNotes(bass);
+    expect(bassNotes.slice(0, 8).map((note) => note.absoluteStart)).toEqual([
+        32.5, 32.75, 33.5, 33.75, 34.5, 34.75, 35.5, 35.75,
+    ]);
+    expect(bassNotes.every((note) => note.absoluteStart % 1 === 0.5 || note.absoluteStart % 1 === 0.75)).toBe(true);
+    expect(bassNotes.some((note) => note.absoluteStart >= 176 && note.absoluteStart < 177)).toBe(true);
+
+    const sequenceNotes = absoluteNotes(sequence);
+    expect(sequenceNotes.slice(0, 6).map((note) => [note.absoluteStart, note.pitch])).toEqual([
+        [0, 65],
+        [0.25, 60],
+        [0.5, 63],
+        [0.75, 65],
+        [1, 68],
+        [1.25, 72],
+    ]);
+
+    expect(
+        chordTrackStore.value?.events
+            .slice(0, 4)
+            .map((event) => [event.beat, event.root, event.quality, event.duration])
+    ).toEqual([
+        [0, 5, 'min7', 16],
+        [16, 1, 'maj7', 16],
+        [32, 8, 'major', 16],
+        [48, 3, 'major', 16],
+    ]);
+    const dubChordNotes = absoluteNotes(dubChords);
+    const chordPitchesAt = (beat: number) =>
+        dubChordNotes.filter((note) => note.absoluteStart === beat).map((note) => note.pitch);
+    expect(chordPitchesAt(33.5)).toEqual([56, 60, 63, 68]);
+    expect(chordPitchesAt(65.5)).toEqual([53, 56, 60, 63]);
+    expect(chordPitchesAt(144)).toEqual([49, 53, 56, 60]);
+    expect(chordPitchesAt(160)).toEqual([56, 60, 63, 68]);
+    expect(chordPitchesAt(177.5)).toEqual([51, 55, 58, 63]);
+
+    for (const track of tracks) {
+        for (const clip of track.clips) {
+            const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+            for (const note of notes) {
+                expect(note.startBeat, `${track.name}: ${clip.name}`).toBeGreaterThanOrEqual(0);
+                expect(note.startBeat + note.duration, `${track.name}: ${clip.name}`).toBeLessThanOrEqual(
+                    clip.endBeat - clip.startBeat
+                );
+            }
+        }
+    }
+
+    const arrangementState = arrangementStore.value;
+    const arrangement = arrangementState?.arrangements.find(({ id }) => id === arrangementState.activeArrangementId);
+    assert.isDefined(arrangement);
+    expect(arrangement.midi.notesByClipId).toEqual(midiStore.value?.notesByClipId);
+    expect(arrangement.tracks.tracks.map((track) => track.id)).toEqual(tracks.map((track) => track.id));
+
+    expect(markerStore.value?.sections.map((section) => [section.name, section.startBeat, section.endBeat])).toEqual([
+        ['Signal', 0, 32],
+        ['Contact', 32, 96],
+        ['Overdrive', 96, 128],
+        ['Weightless', 128, 160],
+        ['Ignition', 160, 176],
+        ['Full Circuit', 176, 272],
+        ['Decay', 272, 320],
+    ]);
+
+    const sequenceFilter = automationStore.value?.lanes.find(
+        (lane) => lane.trackId === sequence.id && lane.parameterId === 'filterCutoff'
+    );
+    assert.isDefined(sequenceFilter);
+    expect(sequenceFilter.points.map((point) => [point.beat, point.value])).toEqual([
+        [0, 520],
+        [32, 900],
+        [96, 2800],
+        [124, 7200],
+        [128, 620],
+        [160, 760],
+        [172, 7800],
+        [176, 3600],
+        [240, 6200],
+        [272, 2400],
+        [312, 680],
+        [320, 480],
+    ]);
+});

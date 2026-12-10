@@ -282,6 +282,46 @@ const nebulaDrift: TemplatePreview = {
     ],
 };
 
+const concretePulse: TemplatePreview = {
+    templateId: 'demo-concrete-pulse',
+    bpm: 132,
+    bars: 2,
+    events: [
+        ...Array.from({ length: 8 }, (_, beat) => ({
+            beat,
+            duration: 0.22,
+            pitch: 36,
+            velocity: 118,
+            voice: 'kick' as const,
+        })),
+        ...Array.from({ length: 8 }, (_, index) => ({
+            beat: index + 0.5,
+            duration: 0.16,
+            pitch: 41,
+            velocity: 96,
+            voice: 'bass' as const,
+        })),
+        ...Array.from({ length: 16 }, (_, index) => ({
+            beat: index * 0.5,
+            duration: 0.08,
+            pitch: 42,
+            velocity: index % 2 === 0 ? 52 : 76,
+            voice: 'hat' as const,
+        })),
+        ...[65, 60, 63, 65, 68, 72, 65, 63, 60, 68, 65, 61, 63, 60, 63, 68].map((pitch, index) => ({
+            beat: index * 0.5,
+            duration: 0.2,
+            pitch,
+            velocity: index % 4 === 0 ? 96 : 74,
+            voice: 'lead' as const,
+        })),
+        { beat: 1.5, duration: 0.35, pitch: 53, velocity: 72, voice: 'chord' },
+        { beat: 1.5, duration: 0.35, pitch: 60, velocity: 66, voice: 'chord' },
+        { beat: 5.5, duration: 0.35, pitch: 56, velocity: 72, voice: 'chord' },
+        { beat: 5.5, duration: 0.35, pitch: 63, velocity: 66, voice: 'chord' },
+    ],
+};
+
 export const previewLoops: Record<string, TemplatePreview> = {
     'pop-song': popSong,
     'hiphop-trap': hipHopTrap,
@@ -293,6 +333,7 @@ export const previewLoops: Record<string, TemplatePreview> = {
     'singer-songwriter': singerSongwriter,
     ambient,
     'demo-nebula-drift': nebulaDrift,
+    'demo-concrete-pulse': concretePulse,
 };
 
 export function getPreviewLoop(templateId: string): TemplatePreview | null {
