@@ -16,8 +16,12 @@ import {
  * it becomes live tracks (`restoreTrackSnapshot`). The slot's inbound sanitizer
  * must not repair it too: the loss detector demands every raw scalar survive,
  * so a cleared `parentId` would hold the whole project in repair-required.
+ *
+ * The rows omit `alternatives` and `activeAlternativeId`, which normalization
+ * fills without losing anything. That keeps the state off the sanitizer's exact
+ * branch, so the rows really reach `normalize_track_rows`.
  */
-function folder(id: string, parentId: string): Record<string, unknown> {
+function folder(id: string, parentId: string | null): Record<string, unknown> {
     return {
         id,
         name: id,
@@ -46,15 +50,16 @@ function folder(id: string, parentId: string): Record<string, unknown> {
         soloSafe: false,
         notes: '',
         inputId: null,
-        activeAlternativeId: `${id}-alt-default`,
-        alternatives: [{ id: `${id}-alt-default`, name: 'Alternative 1', clips: [] }],
         vcaGroupId: null,
         midiOutputTrackId: null,
         followChordTrack: false,
     };
 }
 
-function document(tracks: readonly Record<string, unknown>[]): Record<string, unknown> {
+function document(
+    tracks: readonly Record<string, unknown>[],
+    tracksExtras: Record<string, unknown> = {}
+): Record<string, unknown> {
     return {
         arrangements: {
             activeArrangementId: defaultArrangementId,
@@ -62,7 +67,7 @@ function document(tracks: readonly Record<string, unknown>[]): Record<string, un
                 {
                     id: defaultArrangementId,
                     name: 'Arrangement 1',
-                    tracks: { tracks, selectedTrackId: null },
+                    tracks: { tracks, selectedTrackId: null, ...tracksExtras },
                     automation: { lanes: [] },
                     midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
                 },
@@ -90,9 +95,20 @@ describe('arrangement parent cycles and the raw projection loss detector', () =>
     it('reports no loss for the acyclic control', () => {
         const losses = findAutomergeStorageRawProjectionLosses({
             docId: 'root',
-            document: document([{ ...folder('folder-a', 'x'), parentId: null }, folder('folder-b', 'folder-a')]),
+            document: document([folder('folder-a', null), folder('folder-b', 'folder-a')]),
         });
 
         expect(losses).toEqual([]);
+    });
+
+    it('still reports a key the slot keeps and cannot read, so the detector is observing this document', () => {
+        const losses = findAutomergeStorageRawProjectionLosses({
+            docId: 'root',
+            document: document([folder('folder-a', 'folder-b'), folder('folder-b', 'folder-a')], {
+                foo: 'unreadable',
+            }),
+        });
+
+        expect(losses).toEqual(['arrangements']);
     });
 });
