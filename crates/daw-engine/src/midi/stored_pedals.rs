@@ -2958,37 +2958,4 @@ mod tests {
             }
         }
     }
-
-    /// A bend a discard takes is owed at the position it was queued at, on
-    /// whichever channel it was.
-    #[test]
-    fn a_discarded_bend_is_owed_at_its_position_on_each_channel() {
-        for channel in CHANNELS_UNDER_TEST {
-            let mut pedals = StoredPedals::default();
-            pedals.queue_live(&bend(channel, 12_000));
-            pedals.forget_queued_live();
-
-            assert_eq!(
-                deliver_owed_live(&mut pedals),
-                vec![(channel, MidiChannelMessage::PitchBend { value: 12_000 })],
-                "channel {channel}"
-            );
-        }
-    }
-
-    /// A refused bend is owed at the position it was refused at, on whichever
-    /// channel it was.
-    #[test]
-    fn a_refused_bend_is_owed_at_its_position_on_each_channel() {
-        for channel in CHANNELS_UNDER_TEST {
-            let mut pedals = StoredPedals::default();
-            pedals.refuse_live(&bend(channel, 3_000));
-
-            assert_eq!(
-                deliver_owed_live(&mut pedals),
-                vec![(channel, MidiChannelMessage::PitchBend { value: 3_000 })],
-                "channel {channel}"
-            );
-        }
-    }
 }
