@@ -91,15 +91,24 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   instrument) or All Notes Off (which leaves a pedal down but ends the player's claim for the
   transport's edges) on the channel, clear the note, and the renderer sends a lift when a target
   switch, a sink move, an input reset or an unplug, or a teardown stops input reaching the device,
-  so a mark is never stranded. A player's lift (by the engaged reading) or Reset All Controllers
-  that the device refuses at the door, bypassed, placed nowhere, or behind a buffer full of held
-  events, still ends the claim on its pedal and channel (every pedal of the channel for Reset All
-  Controllers). Each pedal the claim covered is owed a lift (value 0), paid at the head of the
-  first block the device is next handed, ahead of anything else queued for it. A lift the buffer
-  refuses stays owed. A refused All Notes Off changes nothing, because it would not have lifted
-  the pedal and the player's foot may still be down. No edge moves the player's other controls
-  either: a bend, pressure or controller played live stays where the player left it through a
-  stop, a locate and a wrap.
+  so a mark is never stranded. Apart from that claim, the engine notes each pedal the instrument
+  has down from a live press it received; only a lift or Reset All Controllers the instrument
+  receives (the player's, an owed one or an edge's) lets it go, so All Notes Off ends the claim
+  but not that. A player's lift (by the engaged reading) or Reset All Controllers that the device
+  refuses at the door, bypassed, placed nowhere, or behind a buffer full of held events, still
+  ends the claim on its pedal and channel (every pedal of the channel for Reset All Controllers),
+  and owes a lift (value 0) for each pedal it covered that the instrument has down from a live
+  press, a press still queued included. A refused live bend is owed as the channel's latest
+  refused position, and a refused Reset All Controllers also owes a centred bend (8192, MIDI
+  RP-015). Owed lifts, then owed bends, are queued at the head of the first block the device is
+  next handed, ahead of anything else queued for it, and each stays owed until the instrument
+  receives it: one the buffer refuses, a bypass discards or a full buffer sheds is queued again
+  at the next block. A refused All Notes Off changes nothing, because it would not have lifted the
+  pedal and the player's foot may still be down. A refused live controller that is neither a pedal
+  nor Reset All Controllers, or refused channel pressure, is not owed: the instrument keeps the
+  value it last received until the player moves that control again. No edge moves the player's
+  other controls either: a bend, pressure or controller played live stays where the player left
+  it through a stop, a locate and a wrap.
   Built-in bodies voice keys alone and pass every channel message by.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
   note-off found room, so the note stays in the sounding set and the next stop, locate, wrap or
