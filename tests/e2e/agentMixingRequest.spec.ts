@@ -210,7 +210,7 @@ declare global {
         | {
               blocks: ProbeBlock[];
               starts: SourceStart[];
-              armOnset: () => Promise<void>;
+              armOnset: (side: 'baseline' | 'preview') => Promise<void>;
               reset: () => void;
               close: () => void;
               holdResume: () => Promise<void>;
@@ -351,18 +351,19 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         } registerProcessor('measured-audition-tap', AuditionTap);
         class AuditionOnset extends AudioWorkletProcessor {
             found = false;
-            constructor() {
+            constructor(options) {
                 super();
+                this.threshold = options.processorOptions.threshold;
                 this.port.postMessage({ ready: true });
             }
             process(inputs) {
-                // The first sample the source's raw output is not exactly 0 is the frame it sounded.
+                // The first sample of the source's raw output at the threshold is the frame it sounded.
                 if (this.found) {
                     return true;
                 }
                 const samples = inputs[0]?.[0] ?? [];
                 for (let index = 0; index < samples.length; index++) {
-                    if (samples[index] !== 0) {
+                    if (Math.abs(samples[index]) >= this.threshold) {
                         this.found = true;
                         this.port.postMessage({ onsetFrame: currentFrame + index });
                         break;
@@ -403,12 +404,21 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             onsetNode = null;
             onsetFrame = null;
         };
-        const armOnset = async () => {
+        const sideBuffer = (side: 'baseline' | 'preview') => (side === 'baseline' ? baseline : proposal).buffer;
+        const firstSoundingIndex = (side: 'baseline' | 'preview') =>
+            sideBuffer(side)
+                .getChannelData(0)
+                .findIndex((sample) => sample !== 0);
+        const armOnset = async (side: 'baseline' | 'preview') => {
             disconnectOnset();
+            // Half the first sounding sample: an exact-zero test on a tiny first sample turns any sub-sample
+            // sliver into a one-frame-early onset, while an integer start reproduces the sample exactly.
+            const threshold = Math.abs(sideBuffer(side).getChannelData(0)[firstSoundingIndex(side)]) / 2;
             const node = new AudioWorkletNode(context, 'measured-audition-onset', {
                 numberOfInputs: 1,
                 numberOfOutputs: 1,
                 outputChannelCount: [1],
+                processorOptions: { threshold },
             });
             const ready = Promise.withResolvers<void>();
             node.port.onmessage = (event: MessageEvent<{ ready?: true; onsetFrame?: number }>) => {
@@ -569,10 +579,9 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 if (onsetFrame === null) {
                     return null;
                 }
-                const expected = (start.side === 'baseline' ? baseline : proposal).buffer.getChannelData(0);
-                const firstSoundingIndex = expected.findIndex((sample) => sample !== 0);
+                const expected = sideBuffer(start.side).getChannelData(0);
                 // The onset is where the first non-zero source sample sounded, so the buffer starts that much earlier.
-                const audioFrame = onsetFrame - firstSoundingIndex;
+                const audioFrame = onsetFrame - firstSoundingIndex(start.side);
                 const selectedBlocks = blocks.filter((block) => block.frame >= audioFrame + 512).slice(0, 8);
                 if (selectedBlocks.length !== 8) {
                     return null;
@@ -901,10 +910,11 @@ test('auditions one genuine retained measured request before Confirm without pro
                     window.__auditionStartLagFrames = lag;
                 }, injectedLag);
                 const seamFrame = await awaitSoundingPassFirstHalf(page);
-                await page.evaluate(async () => {
+                const armedSide = side === 'Baseline' ? 'baseline' : 'preview';
+                await page.evaluate(async (armedSide) => {
                     window.measuredAuditionProbe?.reset();
-                    await window.measuredAuditionProbe?.armOnset();
-                });
+                    await window.measuredAuditionProbe?.armOnset(armedSide);
+                }, armedSide);
                 await comparison.getByRole('button', { name: side, exact: true }).click();
                 await expect(comparison.getByRole('status')).toHaveText(
                     side === 'Baseline' ? 'Playing baseline' : 'Playing proposal'
