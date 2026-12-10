@@ -287,9 +287,34 @@ async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
     });
 }
 
+const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcessor {
+    found = false;
+    constructor(options) {
+        super();
+        this.threshold = options.processorOptions.threshold;
+        this.port.postMessage({ ready: true });
+    }
+    process(inputs) {
+        // The first sample of the source's raw output at the threshold is the frame it sounded.
+        if (this.found) {
+            return true;
+        }
+        const samples = inputs[0]?.[0] ?? [];
+        for (let index = 0; index < samples.length; index++) {
+            if (Math.abs(samples[index]) >= this.threshold) {
+                this.found = true;
+                this.port.postMessage({ onsetFrame: currentFrame + index });
+                break;
+            }
+        }
+        return true;
+    }
+} registerProcessor('measured-audition-onset', AuditionOnset);`;
+
 /** Actual browser software output; this deliberately makes no physical-device claim. */
 async function installOutputProbe(page: Page, confirmationId: string) {
-    await page.evaluate(async (id) => {
+    const probeArguments = { id: confirmationId, onsetSource: ONSET_PROCESSOR_SOURCE };
+    await page.evaluate(async ({ id, onsetSource }) => {
         const audio: typeof import('../../src/modules/AudioEngine/useCases') =
             await import('/src/modules/AudioEngine/useCases/index.ts');
         const engineRepository: typeof import('../../src/modules/AudioEngine/repositories/createWebAudioEngine') =
@@ -348,30 +373,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 this.port.postMessage({ frame: currentFrame, selected: Array.from(inputs[0]?.[0] ?? []), upstream: Array.from(inputs[1]?.[0] ?? []) });
                 return true;
             }
-        } registerProcessor('measured-audition-tap', AuditionTap);
-        class AuditionOnset extends AudioWorkletProcessor {
-            found = false;
-            constructor(options) {
-                super();
-                this.threshold = options.processorOptions.threshold;
-                this.port.postMessage({ ready: true });
-            }
-            process(inputs) {
-                // The first sample of the source's raw output at the threshold is the frame it sounded.
-                if (this.found) {
-                    return true;
-                }
-                const samples = inputs[0]?.[0] ?? [];
-                for (let index = 0; index < samples.length; index++) {
-                    if (Math.abs(samples[index]) >= this.threshold) {
-                        this.found = true;
-                        this.port.postMessage({ onsetFrame: currentFrame + index });
-                        break;
-                    }
-                }
-                return true;
-            }
-        } registerProcessor('measured-audition-onset', AuditionOnset);`,
+        } registerProcessor('measured-audition-tap', AuditionTap);`,
+                onsetSource,
             ],
             { type: 'text/javascript' }
         );
@@ -580,7 +583,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                     return null;
                 }
                 const expected = sideBuffer(start.side).getChannelData(0);
-                // The onset is where the first non-zero source sample sounded, so the buffer starts that much earlier.
+                // The onset is where the buffer's first sounding sample sounded, so the buffer starts that much earlier.
                 const audioFrame = onsetFrame - firstSoundingIndex(start.side);
                 const selectedBlocks = blocks.filter((block) => block.frame >= audioFrame + 512).slice(0, 8);
                 if (selectedBlocks.length !== 8) {
@@ -623,8 +626,70 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 };
             },
         };
-    }, confirmationId);
+    }, probeArguments);
 }
+
+test('the audition onset tap reads a sub-sample start at its first sounding frame', async ({ page }) => {
+    await page.goto('/');
+    const onsets = await page.evaluate(async (onsetSource) => {
+        const sampleRate = 48_000;
+        const startFrame = 1000;
+        const data = Float32Array.from({ length: 64 }, (_, index) => 5.195439e-5 * index * index);
+        const half = data[1] / 2;
+        const renderOnset = async (epsilon: number, threshold: number) => {
+            const context = new OfflineAudioContext(1, 4096, sampleRate);
+            const url = URL.createObjectURL(new Blob([onsetSource], { type: 'text/javascript' }));
+            try {
+                await context.audioWorklet.addModule(url);
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+            const buffer = context.createBuffer(1, data.length, sampleRate);
+            buffer.copyToChannel(data, 0);
+            const source = context.createBufferSource();
+            source.buffer = buffer;
+            const node = new AudioWorkletNode(context, 'measured-audition-onset', {
+                numberOfInputs: 1,
+                numberOfOutputs: 1,
+                outputChannelCount: [1],
+                processorOptions: { threshold },
+            });
+            const onset = new Promise<number>((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('The onset tap never reported a frame.')), 10_000);
+                node.port.onmessage = (event: MessageEvent<{ ready?: true; onsetFrame?: number }>) => {
+                    if (event.data.onsetFrame === undefined) {
+                        return;
+                    }
+                    clearTimeout(timer);
+                    resolve(event.data.onsetFrame);
+                };
+            });
+            source.connect(node);
+            node.connect(context.destination);
+            source.start((startFrame - epsilon) / sampleRate);
+            await context.startRendering();
+            return onset;
+        };
+        return {
+            integer: await renderOnset(0, half),
+            subSampleExactZero: await renderOnset(1e-6, Number.MIN_VALUE),
+            subSampleHalf: await renderOnset(1e-6, half),
+            quarterFrameHalf: await renderOnset(0.25, half),
+        };
+    }, ONSET_PROCESSOR_SOURCE);
+    expect(onsets.integer, 'an integer start reads its first sounding frame').toBe(1001);
+    expect(
+        onsets.subSampleExactZero,
+        'control: an exact-zero threshold reads a sub-sample sliver one frame early'
+    ).toBe(1000);
+    expect(onsets.subSampleHalf, 'a sub-sample start under the half threshold reads its first sounding frame').toBe(
+        1001
+    );
+    expect(
+        onsets.quarterFrameHalf,
+        'a quarter-frame start under the half threshold reads its first sounding frame'
+    ).toBe(1001);
+});
 
 test('auditions one genuine retained measured request before Confirm without project or PCM mutation', async ({
     page,
