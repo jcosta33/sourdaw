@@ -1,5 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
+import { batchStoreUpdates } from '#/infra/store/createStore';
 import { getTrackStoreState, startRecording, discardRecording, commitRecording } from '#/modules/Arrangement/useCases';
+import { readNativeClapAuxReturnRecordingRefusal } from '#/modules/AudioEngine/stores';
 import {
     readAudioEngine,
     resumeEngine,
@@ -494,6 +496,36 @@ function bindManualRecordingOwners(
     }
 }
 
+async function finishManualRecordingStart(input: {
+    startToken: number;
+    openClips: () => void;
+    detachReaders: () => void;
+    bindOwners: () => void;
+}): Promise<boolean> {
+    const { startToken, openClips, detachReaders, bindOwners } = input;
+    try {
+        openClips();
+        if (await releaseStartWithoutTakeTarget(detachReaders)) {
+            recordingLifecycle.completePendingRecordingStart(startToken);
+            return false;
+        }
+        // A native graph admission must see either the pending start or the
+        // active take, including through synchronous store notifications.
+        return batchStoreUpdates(() => {
+            if (!recordingLifecycle.completePendingRecordingStart(startToken)) {
+                detachReaders();
+                return false;
+            }
+            bindOwners();
+            updateTransportState({ isRecording: true });
+            return true;
+        });
+    } catch (error) {
+        recordingLifecycle.completePendingRecordingStart(startToken);
+        throw error;
+    }
+}
+
 async function beginActualRecording(
     startToken: number,
     anchorBeat: number | undefined,
@@ -582,27 +614,30 @@ async function beginActualRecording(
         }
     }
 
-    if (!recordingLifecycle.completePendingRecordingStart(startToken)) {
+    if (!recordingLifecycle.ownsPendingRecordingStart(startToken)) {
         detachReaders();
         await stopAudioRecording();
         return false;
     }
-    // Record engaged while the transport is already rolling: anchor the clips at
-    // the live playhead. The transport store is written on discrete events only,
-    // so during playback its `playheadPosition` still holds the beat playback
-    // started at — `startRecording`'s default would open the clip back there.
-    // Otherwise an armed count-in hands in the boundary beat it counted to;
-    // `undefined` keeps the stationary default.
-    const admitted = readManualRecordingAdmission();
-    admissionTempo = admitted.tempo;
-    admissionChanges = admitted.changes;
-    clips = openManualRecordingClips(admitted.rolling, anchorBeat, transportHold, admissionChanges, admissionTempo);
-    if (await releaseStartWithoutTakeTarget(detachReaders)) {
-        return false;
-    }
-    bindManualRecordingOwners(clips, captureOwners);
-    updateTransportState({ isRecording: true });
-    return true;
+    // A take joining playback starts at the audible playhead. A stopped take
+    // keeps the requested count-in boundary or the stationary default.
+    return finishManualRecordingStart({
+        startToken,
+        detachReaders,
+        openClips: () => {
+            const admitted = readManualRecordingAdmission();
+            admissionTempo = admitted.tempo;
+            admissionChanges = admitted.changes;
+            clips = openManualRecordingClips(
+                admitted.rolling,
+                anchorBeat,
+                transportHold,
+                admissionChanges,
+                admissionTempo
+            );
+        },
+        bindOwners: () => bindManualRecordingOwners(clips, captureOwners),
+    });
 }
 
 function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
@@ -719,6 +754,15 @@ function armCountInRecordingStart(countInEndTimeSec: number, countInDurationSec:
     recordingLifecycle.setCountInTimerId(wakeTimerId);
 }
 
+function refusesWhileDisconnectingClapReturn(): boolean {
+    const reason = readNativeClapAuxReturnRecordingRefusal();
+    if (!reason) {
+        return false;
+    }
+    notifyUser(reason, 'warning');
+    return true;
+}
+
 export function toggleRecording(): void {
     const preview = readAudioEngine().beginAudioPreviewIntent();
     preview.release();
@@ -728,13 +772,12 @@ export function toggleRecording(): void {
         return;
     }
 
-    if (recordingLifecycle.hasPendingRecordingStart()) {
+    if (recordingLifecycle.hasPendingRecordingStart() || state.isRecording) {
         void stopActiveRecording();
         return;
     }
 
-    if (state.isRecording) {
-        void stopActiveRecording();
+    if (refusesWhileDisconnectingClapReturn()) {
         return;
     }
 

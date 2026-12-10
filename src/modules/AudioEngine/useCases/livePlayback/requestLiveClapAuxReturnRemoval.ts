@@ -2,8 +2,9 @@ import { type ClapAuxReturn } from '#/modules/Routing/events';
 import { clapAuxReturnKey, readClapAuxReturnWitness } from '#/modules/Routing/stores';
 import { readRecordingEngaged, transportStore } from '#/modules/Transport/stores';
 
-import { type AudioGraphCommandBatch } from '../../models/AudioGraphBackend';
+import { type AudioGraphApplyResult, type AudioGraphCommandBatch } from '../../models/AudioGraphBackend';
 import {
+    excludeRecordingForNativeClapAuxReturnRemoval,
     readNativeClapAuxReturnStatus,
     setNativeClapAuxReturnStatus,
 } from '../../stores/nativeClapAuxReturnStatusStore';
@@ -50,7 +51,13 @@ type BoundReturn = {
 };
 
 function ordinaryPlayback(): boolean {
-    return nativeLiveGraphSession.rolling && transportStore.value?.isPlaying === true && !readRecordingEngaged();
+    const transport = transportStore.value;
+    return (
+        nativeLiveGraphSession.rolling &&
+        transport?.isPlaying === true &&
+        !transport.punchInEnabled &&
+        !readRecordingEngaged()
+    );
 }
 
 function refused(reason: string): Removal {
@@ -97,12 +104,40 @@ function publishReconciliation(bound: BoundReturn, currentProject: () => boolean
 
 type CallbackOutcome = { outcome: 'acknowledged' | 'unconfirmed' } | { outcome: 'refused'; reason: string };
 
+async function awaitLiveRemoval(bound: BoundReturn, result: AudioGraphApplyResult): Promise<CallbackOutcome> {
+    const {
+        route: { busId },
+        admission,
+        ownsSession,
+    } = bound;
+    if (result.application === 'not-applied') {
+        return { outcome: 'refused', reason: result.reason };
+    }
+    if (
+        result.application !== 'applied' ||
+        result.engineIncarnation !== admission.engineIncarnation ||
+        typeof result.admittedBatch !== 'number' ||
+        result.admittedBatch <= admission.connectedBatch
+    ) {
+        return { outcome: 'unconfirmed' };
+    }
+    const acknowledged = await waitForNativeMonitorFence(
+        result,
+        ownsSession,
+        (position) =>
+            Number.isSafeInteger(position.batchesApplied) &&
+            position.batchesApplied >= 0 &&
+            position.clapAuxReturnReadinessComplete === true &&
+            !Object.hasOwn(position.clapAuxReturnReadiness ?? {}, busId)
+    );
+    return { outcome: acknowledged ? 'acknowledged' : 'unconfirmed' };
+}
+
 async function submitLiveRemoval(bound: BoundReturn, checkAdmission: () => string | null): Promise<CallbackOutcome> {
     const {
         route: { busId },
         admission,
         backend,
-        ownsSession,
     } = bound;
     const batch = {
         schemaVersion: 1,
@@ -115,36 +150,24 @@ async function submitLiveRemoval(bound: BoundReturn, checkAdmission: () => strin
             },
         ],
     } satisfies AudioGraphCommandBatch;
+    const hold: { current?: ReturnType<typeof excludeRecordingForNativeClapAuxReturnRemoval> } = {};
     pendingAdmissions.set(batch, () => {
         const reason = checkAdmission();
         if (reason) {
             throw new Error(reason);
         }
+        hold.current = excludeRecordingForNativeClapAuxReturnRemoval();
     });
     try {
-        const result = await backend.apply(batch);
-        if (result.application === 'not-applied') {
-            return { outcome: 'refused', reason: result.reason };
+        const outcome = await awaitLiveRemoval(bound, await backend.apply(batch));
+        if (outcome.outcome === 'unconfirmed') {
+            hold.current?.markUnconfirmed();
+        } else {
+            hold.current?.release();
         }
-        if (
-            result.application !== 'applied' ||
-            result.engineIncarnation !== admission.engineIncarnation ||
-            typeof result.admittedBatch !== 'number' ||
-            result.admittedBatch <= admission.connectedBatch
-        ) {
-            return { outcome: 'unconfirmed' };
-        }
-        const acknowledged = await waitForNativeMonitorFence(
-            result,
-            ownsSession,
-            (position) =>
-                Number.isSafeInteger(position.batchesApplied) &&
-                position.batchesApplied >= 0 &&
-                position.clapAuxReturnReadinessComplete === true &&
-                !Object.hasOwn(position.clapAuxReturnReadiness ?? {}, busId)
-        );
-        return { outcome: acknowledged ? 'acknowledged' : 'unconfirmed' };
+        return outcome;
     } catch {
+        hold.current?.markUnconfirmed();
         return { outcome: 'unconfirmed' };
     } finally {
         pendingAdmissions.delete(batch);

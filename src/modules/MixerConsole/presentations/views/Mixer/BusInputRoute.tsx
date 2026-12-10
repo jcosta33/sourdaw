@@ -202,7 +202,7 @@ export function BusInputRoute({
         route: selected,
         native,
         witness,
-        playing: transport.isPlaying,
+        playing: transport.isPlaying && !transport.punchInEnabled,
         recording,
     });
     const status = readBusInputStatus(displayed, witness, native, { live: liveError, stopped: selectionError });

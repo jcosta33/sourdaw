@@ -133,6 +133,7 @@ fn verify_rolling_disconnect(
     crumbs: &CrumbsState,
     output: &mut daw_engine::CaptureLifecycleDriver,
     admitted: &Value,
+    sibling_admission: &Value,
     arrival: usize,
 ) {
     let submit = |commands| {
@@ -232,6 +233,25 @@ fn verify_rolling_disconnect(
 
     let mut stale = removal.clone();
     stale["connectedBatch"] = json!(admitted_batch - 1);
+    let sibling_connect = sibling_admission["admittedBatch"]
+        .as_u64()
+        .expect("sibling connect fence");
+    // Direct playback connects the sibling after A. In the delayed fixture,
+    // where B connects first, the already witnessed Play fence is newer.
+    let newer_fence = if sibling_connect > admitted_batch {
+        sibling_connect
+    } else {
+        before.batches_applied
+    };
+    assert!(newer_fence > admitted_batch);
+    let mut newer = removal.clone();
+    newer["connectedBatch"] = json!(newer_fence);
+    let wrong_newer = submit(vec![newer]);
+    assert_eq!(wrong_newer["application"], "not-applied", "{wrong_newer}");
+    assert!(wrong_newer["reason"]
+        .as_str()
+        .unwrap()
+        .contains("stale or unavailable"));
     let mut ambiguous = removal.clone();
     ambiguous["otherBus"] = json!("spare");
     let mut incomplete = removal.clone();
@@ -462,9 +482,9 @@ fn native_clap_auxiliary_return_aligns_at_bus_input_across_callbacks() {
     output.render(1).expect("settle zero-depth return");
     verify(&mut output, zero);
 
-    apply(vec![return_b()]);
+    let sibling = apply(vec![return_b()]);
     output.render(1).expect("settle the zero-depth sibling");
-    verify_rolling_disconnect(&state, &crumbs, &mut output, &first_connection, 0);
+    verify_rolling_disconnect(&state, &crumbs, &mut output, &first_connection, &sibling, 0);
     apply(vec![json!({
         "kind": "disconnect-clap-aux-return", "busId": "spare",
         "engineIncarnation": incarnation
@@ -553,11 +573,11 @@ fn native_clap_auxiliary_return_aligns_at_bus_input_across_callbacks() {
 
     // Install B in the first return slot. When it later needs the same hold,
     // slot order must leave the already aligned A available.
-    apply(vec![return_b()]);
+    let sibling = apply(vec![return_b()]);
     output.render(1).expect("settle the spare Bus return");
     let admitted = apply(vec![return_a()]);
     output.render(1).expect("settle the second return");
-    verify_rolling_disconnect(&state, &crumbs, &mut output, &admitted, 64);
+    verify_rolling_disconnect(&state, &crumbs, &mut output, &admitted, &sibling, 64);
     apply(vec![return_a()]);
     output.render(1).expect("settle the reselected return");
     verify(

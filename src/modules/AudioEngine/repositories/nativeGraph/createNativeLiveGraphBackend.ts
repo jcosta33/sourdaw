@@ -117,6 +117,12 @@ async function submitGraphCommands(
     }
 }
 
+function canRejectAfterMaterialClosed(batch: AudioGraphCommandBatch): boolean {
+    return !batch.commands.some(
+        (command) => command.kind === 'disconnect-clap-aux-return' && command.connectedBatch !== undefined
+    );
+}
+
 function rejectUnsent(error: unknown): AudioGraphApplyResult {
     if (error instanceof UnconfirmedLiveDisconnect) {
         throw error;
@@ -451,7 +457,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                 }
             })
             .catch((error: unknown) => {
-                if (material.isClosed()) {
+                if (material.isClosed() && canRejectAfterMaterialClosed(batch)) {
                     return rejectUnsent(error);
                 }
                 throw error;

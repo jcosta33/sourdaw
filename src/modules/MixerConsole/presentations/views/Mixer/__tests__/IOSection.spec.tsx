@@ -272,7 +272,7 @@ describe('IOSection', () => {
         });
     });
 
-    it('offers the admitted disconnect during playback and hides it during recording admission', async () => {
+    it('offers the admitted disconnect in ordinary playback and hides it for recording and punch', async () => {
         const { bus } = seedAuxReturnTracks();
         const route = {
             busId: bus.id,
@@ -306,6 +306,8 @@ describe('IOSection', () => {
         act(() => recordingStartStore.set(true));
         expect(screen.queryByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeNull();
         act(() => recordingStartStore.set(false));
+        act(() => transportStore.set({ ...defaultTransportState, isPlaying: true, punchInEnabled: true }));
+        expect(screen.queryByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeNull();
     });
 
     it('shows the stopped-only reason without querying instruments when opening the menu during playback', () => {

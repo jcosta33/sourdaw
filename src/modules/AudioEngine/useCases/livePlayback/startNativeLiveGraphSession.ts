@@ -96,6 +96,7 @@ import { type createNativeLiveGraphBackend } from '../../repositories/nativeGrap
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from '../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
+import { captureNativeClapAuxReturnRecordingRelease } from '../../stores/nativeClapAuxReturnStatusStore';
 
 import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
 import { claimCarriedStrips } from './claimCarriedStrips';
@@ -926,6 +927,22 @@ async function cleanUpFailedStart(
     abandonSessionStart(backend);
 }
 
+async function reconcileClapRecordingAfterTopologyReplacement(
+    result: AudioGraphApplyResult,
+    release: () => void
+): Promise<void> {
+    const epoch = nativeLiveGraphSession.rearmEpoch;
+    if (
+        await waitForNativeMonitorFence(
+            result,
+            () => nativeLiveGraphSession.rearmEpoch === epoch,
+            (position) => !position.playing
+        )
+    ) {
+        release();
+    }
+}
+
 async function settleInputMonitorStart(input: {
     prepared: PreparedSession;
     installed: InstalledProjection;
@@ -969,6 +986,10 @@ async function settleInputMonitorStart(input: {
             installed = { ...installed, programme };
             rebound = fallback;
         }
+    }
+    const releaseClapRecording = captureNativeClapAuxReturnRecordingRelease();
+    if (releaseClapRecording) {
+        await reconcileClapRecordingAfterTopologyReplacement(rebound.result, releaseClapRecording);
     }
     await admitNativeClapAuxReturn(prepared.backend, rebound.result);
     reconcileStartedCarriers(prepared, rebound.commands, installed);
