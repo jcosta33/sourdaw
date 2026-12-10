@@ -97,18 +97,19 @@ export function ensureTrackStrips(input?: {
                 if (input.collectExternalPluginActivations) {
                     externalPluginActivations.push(activation);
                 }
-                if (input.collectHostedEffectActivations) {
-                    const device = track.devices.find((candidate) => candidate.externalInstanceId === instanceId);
-                    const reference = device?.externalPluginId;
-                    const plugin =
-                        reference === undefined
-                            ? undefined
-                            : pluginScanStore.value?.scannedPlugins.find(
-                                  (candidate) => candidate.id === reference || candidate.descriptor_id === reference
-                              );
-                    if (plugin && isSupportedPluginFormat(plugin.format) && plugin.category !== 'instrument') {
-                        hostedEffectActivations.push({ instanceId, activation });
-                    }
+                if (!input.collectHostedEffectActivations) {
+                    return;
+                }
+                const device = track.devices.find((candidate) => candidate.externalInstanceId === instanceId);
+                const reference = device?.externalPluginId;
+                if (reference === undefined) {
+                    return;
+                }
+                const plugin = pluginScanStore.value?.scannedPlugins.find(
+                    (candidate) => candidate.id === reference || candidate.descriptor_id === reference
+                );
+                if (plugin && isSupportedPluginFormat(plugin.format) && plugin.category !== 'instrument') {
+                    hostedEffectActivations.push({ instanceId, activation });
                 }
             };
         }
@@ -141,9 +142,8 @@ export function ensureTrackStrips(input?: {
     // so the compression is silently absent. The engine ignores routes whose
     // target strip/device is missing, so this must run after the loop above.
     wireSidechainRoutes();
-    return {
-        status: 'ready',
-        externalPluginActivations,
-        ...(input?.collectHostedEffectActivations ? { hostedEffectActivations } : {}),
-    };
+    if (input?.collectHostedEffectActivations) {
+        return { status: 'ready', externalPluginActivations, hostedEffectActivations };
+    }
+    return { status: 'ready', externalPluginActivations };
 }

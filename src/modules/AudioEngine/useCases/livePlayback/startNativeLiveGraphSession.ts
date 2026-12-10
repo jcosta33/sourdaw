@@ -108,7 +108,7 @@ import { isHostedPluginDevice } from './isHostedPluginDevice';
 import { latchedPedalCommands } from './latchedPedalCommands';
 import { nativeInputMonitorTrackIds } from './nativeInputMonitorTrackIds';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
-import { nativeLiveGraphSessionSplice } from './nativeLiveGraphSessionSplice';
+import { prepareHostedEffectSplices, type HostedEffectActivations } from './prepareHostedEffectSplices';
 import { prepareNativeSessionStart } from './prepareNativeSessionStart';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
 import { type LiveGraphMonitorMode } from './projectLiveGraphTopology';
@@ -174,11 +174,6 @@ const DEFAULT_MONITOR: LiveGraphMonitorMode = 'audible';
 export type NativeSessionTransport = Parameters<typeof rollNativeSessionTransport>[0]['transport'];
 
 export type StartNativeLiveGraphSessionInput = Readonly<{
-    /** Host completion is joined only after the native roll is admitted. */
-    hostedEffectActivations?: readonly {
-        instanceId: string;
-        activation: Promise<{ status: 'active'; attachment?: 'pending' } | { status: 'failed'; reason: string }>;
-    }[];
     recordingGeometry?: NativeRecordingGeometry;
     recordingOwner?: NativeRecordingRootWitness;
     /** Where playback begins, on the engine's clock. */
@@ -214,7 +209,8 @@ export type StartNativeLiveGraphSessionInput = Readonly<{
      * the engine to hold this session's material without sounding any of it.
      */
     monitor?: LiveGraphMonitorMode;
-}>;
+}> &
+    HostedEffectActivations;
 
 export type NativeLiveGraphSessionResult =
     | Readonly<{ outcome: 'started'; runtimeRevision: number; reports: readonly AudioGraphStripReport[] }>
@@ -1010,19 +1006,7 @@ export function startNativeLiveGraphSession(
     // is itself a start (see `nativeLiveGraphSessionState.ts`).
     const materialOwner = nativeTimelineMaterialLeases.captureOwner();
     nativeLiveGraphSession.rearmEpoch += 1;
-    const epoch = nativeLiveGraphSession.rearmEpoch;
-    const activations = (input.hostedEffectActivations ?? []).flatMap(({ instanceId, activation }) => {
-        const track = trackStore.value?.tracks.find((candidate) =>
-            candidate.devices.some((device) => device.externalInstanceId === instanceId)
-        );
-        const device = track?.devices.find((candidate) => candidate.externalInstanceId === instanceId);
-        const settled = activation.then(
-            (result) => result,
-            () => null
-        );
-        if (!track || !device?.externalPluginId) return [];
-        return [{ instanceId, trackId: track.id, deviceId: device.id, pluginId: device.externalPluginId, settled }];
-    });
+    const finishNativeStart = prepareHostedEffectSplices(input, nativeLiveGraphSession.rearmEpoch);
     // And the pending count with it, synchronously for the same reason: a
     // retire already queued ahead of this start would otherwise read an epoch
     // this bump has left standing still and publish a re-arm offer for the play
@@ -1117,30 +1101,5 @@ export function startNativeLiveGraphSession(
             nativeLiveGraphSession.startsPending -= 1;
         }
     });
-    return start.then((result) => {
-        if (result.outcome !== 'started' || nativeLiveGraphSession.rearmEpoch !== epoch) return result;
-        const backend = nativeLiveGraphSession.backend;
-        for (const { instanceId, trackId, deviceId, pluginId, settled } of activations) {
-            void settled
-                .then((activation) => {
-                    if (activation?.status !== 'active' || activation.attachment === 'pending') return;
-                    return nativeLiveGraphSessionSplice({
-                        instanceId,
-                        ownership: {
-                            trackId,
-                            deviceId,
-                            pluginId,
-                            isCurrent: () =>
-                                nativeLiveGraphSession.rearmEpoch === epoch &&
-                                nativeLiveGraphSession.backend === backend &&
-                                (input.recordingOwner?.isCurrent() ?? true),
-                        },
-                    });
-                })
-                .catch((error: unknown) =>
-                    logger.warn(`[AudioEngine] splicing restored instance ${instanceId} failed: ${String(error)}`)
-                );
-        }
-        return result;
-    });
+    return finishNativeStart(start);
 }

@@ -585,8 +585,12 @@ describe('ensureTrackStrips', () => {
                 mode?: string;
                 onExternalPluginActivation?: (promise: typeof activation, id: string) => void;
             }) => {
-                if (input.mode === 'sends') return { status: 'projected' };
-                for (const item of devices) input.onExternalPluginActivation?.(activation, item.externalInstanceId);
+                if (input.mode === 'sends') {
+                    return { status: 'projected' };
+                }
+                for (const item of devices) {
+                    input.onExternalPluginActivation?.(activation, item.externalInstanceId);
+                }
                 return { acceptance: 'accepted', application: 'applied', runtimeRevision: 1 };
             }
         );

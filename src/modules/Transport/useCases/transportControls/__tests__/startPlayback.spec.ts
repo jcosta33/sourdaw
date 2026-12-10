@@ -179,7 +179,8 @@ describe('startPlayback', () => {
                 },
             }),
         }));
-        vi.mocked(ensureTrackStrips).mockClear();
+        vi.mocked(ensureTrackStrips).mockReset();
+        vi.mocked(ensureTrackStrips).mockReturnValue({ status: 'ready', externalPluginActivations: [] });
         vi.mocked(opensPunchIn).mockReset();
         vi.mocked(opensPunchIn).mockReturnValue(false);
         vi.mocked(stopPlayback).mockClear();

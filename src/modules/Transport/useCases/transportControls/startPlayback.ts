@@ -60,6 +60,13 @@ function awaitsClosingTake(state: TransportState, startBeat: number): boolean {
     return recordingLifecycle.isClosingRecording() && opensPunchIn(state, startBeat);
 }
 
+function hostedEffectsForPlayback(strips: ReturnType<typeof ensureTrackStrips>) {
+    if (strips.status === 'ready') {
+        return strips.hostedEffectActivations;
+    }
+    return undefined;
+}
+
 async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
     const state = getTransportState();
     if (!state) {
@@ -163,7 +170,7 @@ async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: numb
                 kind: 'held',
                 webAudioRollingSince: () => release.contextSeconds,
             },
-            strips?.status === 'ready' ? strips.hostedEffectActivations : undefined
+            hostedEffectsForPlayback(strips)
         );
         await startSchedulerWhenNativeSessionSettles(session, generation, release, onRoll);
     } catch (error) {

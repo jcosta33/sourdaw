@@ -24,8 +24,8 @@ import { nativeInsertIndex } from './nativeChainIndex';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { notifyDeferredChainChange } from './notifyDeferredChainChange';
 import { projectDeviceForNativeBody } from './projectDeviceForNativeBody';
-import { readNativeChain } from './readNativeChain';
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
+import { readNativeChain } from './readNativeChain';
 import { recordNativeChains } from './recordNativeChains';
 import { requestNativeLiveAutomationWriterRearm } from './requestNativeLiveAutomationWriterRearm';
 import { requestNativeLiveMidiWriterRearm } from './requestNativeLiveMidiWriterRearm';
@@ -53,6 +53,19 @@ function findDeviceHolding(instanceId: string): PlacedDevice | undefined {
     return undefined;
 }
 
+function matchesAttachedPlacement(input: NativeLiveGraphSessionSpliceInput, placed: PlacedDevice): boolean {
+    const ownership = input.ownership;
+    if (!ownership) {
+        return true;
+    }
+    return (
+        placed.track.id === ownership.trackId &&
+        placed.device.id === ownership.deviceId &&
+        placed.device.externalPluginId === ownership.pluginId &&
+        readAttachedEngineInstanceIds().has(input.instanceId)
+    );
+}
+
 /**
  * Splice one attached instance into its strip's chain.
  *
@@ -78,13 +91,7 @@ export function nativeLiveGraphSessionSplice(
         if (!placed) {
             return { outcome: 'skipped', reason: 'no device holds this instance' };
         }
-        if (
-            input.ownership &&
-            (placed.track.id !== input.ownership.trackId ||
-                placed.device.id !== input.ownership.deviceId ||
-                placed.device.externalPluginId !== input.ownership.pluginId ||
-                !readAttachedEngineInstanceIds().has(input.instanceId))
-        ) {
+        if (!matchesAttachedPlacement(input, placed)) {
             return { outcome: 'skipped', reason: 'attachment or placement changed' };
         }
         const nativeChain = readNativeChain(placed.track.id);

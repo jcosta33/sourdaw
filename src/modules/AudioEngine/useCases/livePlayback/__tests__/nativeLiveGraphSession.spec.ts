@@ -1311,10 +1311,12 @@ describe('startNativeLiveGraphSession', () => {
         mocks.programmeOverride = PLAYING_PROGRAMME;
         mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
             const wire = batch as NativeGraphWireBatch;
-            if (wire.replaceTopology)
+            if (wire.replaceTopology) {
                 return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [gain.id] }] };
-            if (wire.commands.some((command) => command.kind === 'insert-device'))
+            }
+            if (wire.commands.some((command) => command.kind === 'insert-device')) {
                 return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [second.id, gain.id] }] };
+            }
             return APPLIED;
         });
         const request = {
@@ -1367,10 +1369,12 @@ describe('startNativeLiveGraphSession', () => {
         mocks.programmeOverride = PLAYING_PROGRAMME;
         mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
             const wire = batch as NativeGraphWireBatch;
-            if (wire.replaceTopology)
+            if (wire.replaceTopology) {
                 return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [gain.id] }] };
-            if (wire.commands.some((command) => command.kind === 'insert-device'))
+            }
+            if (wire.commands.some((command) => command.kind === 'insert-device')) {
                 return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [newDevice.id, gain.id] }] };
+            }
             return APPLIED;
         });
         const base = { positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE };
@@ -1395,6 +1399,61 @@ describe('startNativeLiveGraphSession', () => {
         );
         expect(inserts).toEqual([{ kind: 'insert-device', trackId: 'audio-1', device: newDevice, index: 0 }]);
         expect(nativeLiveGraphSession.rolling).toBe(true);
+    });
+
+    it('does not splice an outgoing project activation into an equivalent replacement root', async () => {
+        const activation = Promise.withResolvers<{ status: 'active' }>();
+        const plugin = externalPluginDevice('same-instance');
+        const gain: Device = {
+            id: 'saved-gain',
+            name: 'Gain',
+            type: 'builtin-gain',
+            bypassed: false,
+            parameterValues: { 'gain-level': -6 },
+        };
+        const track = createTrack({ id: 'audio-1', devices: [plugin, gain] });
+        trackStore.set({ tracks: [track], selectedTrackId: null, ghostClips: [] });
+        mocks.programmeOverride = PLAYING_PROGRAMME;
+        mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
+            const wire = batch as NativeGraphWireBatch;
+            if (wire.replaceTopology) {
+                return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [gain.id] }] };
+            }
+            return APPLIED;
+        });
+        let root = 'outgoing';
+        const isCurrent = vi.fn(() => root === 'outgoing');
+        const request = {
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            recordingOwner: { identity: 'outgoing', isCurrent },
+            hostedEffectActivations: [{ instanceId: 'same-instance', activation: activation.promise }],
+        };
+        expect((await startHeldSession(request)).outcome).toBe('started');
+        const epoch = nativeLiveGraphSession.rearmEpoch;
+        const backend = nativeLiveGraphSession.backend;
+        expect(nativeLiveGraphSession.nativeChainByStripId.get('audio-1')).toEqual([gain.id]);
+        isCurrent.mockClear();
+
+        // A replacement may retain every saved id, so only root authority changes.
+        root = 'replacement';
+        trackStore.set({ tracks: [structuredClone(track)], selectedTrackId: null, ghostClips: [] });
+        externalPluginParameterStore.set({
+            byInstanceId: { 'same-instance': { engineAttached: true, parameters: [] } },
+        });
+        activation.resolve({ status: 'active' });
+        await vi.waitFor(() => expect(isCurrent).toHaveBeenCalled());
+
+        expect(nativeLiveGraphSession.rearmEpoch).toBe(epoch);
+        expect(nativeLiveGraphSession.backend).toBe(backend);
+        expect(nativeLiveGraphSession.rolling).toBe(true);
+        expect(nativeLiveGraphSession.nativeChainByStripId.get('audio-1')).toEqual([gain.id]);
+        expect(
+            appliedBatches()
+                .flatMap((batch) => batch.commands)
+                .filter((command) => command.kind === 'insert-device')
+        ).toEqual([]);
     });
 
     it('corrects nothing when the start attached no instances', async () => {
