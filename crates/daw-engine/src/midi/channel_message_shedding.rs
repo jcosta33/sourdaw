@@ -717,6 +717,79 @@ mod tests {
         assert!(!messages(&events).contains(&unprotected.message));
     }
 
+    /// A full buffer: `first`, then keys.
+    fn full_buffer_with_first(first: MidiNoteEvent) -> MidiEventBuffer {
+        let mut events = MidiEventBuffer::new();
+        assert!(events.try_push(first));
+        for note in 1..MIDI_EVENT_BUFFER_CAPACITY as u8 {
+            assert!(events.try_push(key(note, true)));
+        }
+        events
+    }
+
+    /// A full buffer of keys behind one queued `first` event, pushed into
+    /// with a key under a one-event spared prefix.
+    fn push_a_key_behind(first: MidiNoteEvent) -> (PushOutcome, MidiEventBuffer) {
+        let mut events = full_buffer_with_first(first);
+        let outcome = push_sparing_pedal_presses(&mut events, key(0, false), 1);
+        (outcome, events)
+    }
+
+    /// Room made for a caller with no spared prefix (the arpeggiator) takes a
+    /// pedal press like any other sheddable value, and so does a plain push.
+    #[test]
+    fn room_and_plain_pushes_shed_a_pedal_press_like_any_other_value() {
+        let press = control(64, 127);
+        let mut room = full_buffer_with_first(press);
+        assert_eq!(shed_channel_messages_for_room(&mut room, 1), 1);
+        assert!(!messages(&room).contains(&press.message));
+
+        let mut plain = full_buffer_with_first(press);
+        let outcome = push_keeping_held_events(&mut plain, key(0, false));
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: true,
+                shed: 1
+            }
+        );
+        assert!(!messages(&plain).contains(&press.message));
+    }
+
+    /// Only a pedal press is spared: any other controller, even at the top of
+    /// its range, is an ordinary sheddable value inside the prefix.
+    #[test]
+    fn a_controller_that_is_no_pedal_in_the_spared_prefix_is_shed() {
+        let wheel = control(1, 127);
+
+        let (outcome, events) = push_a_key_behind(wheel);
+
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: true,
+                shed: 1
+            }
+        );
+        assert!(!messages(&events).contains(&wheel.message));
+    }
+
+    /// All three pedals are spared, from the 64 that engages a switch pedal:
+    /// the first value above a half press.
+    #[test]
+    fn every_pedal_press_from_64_up_is_spared_in_the_prefix() {
+        for controller in [64, 66, 67] {
+            for value in [64, 127] {
+                let press = control(controller, value);
+
+                let (outcome, events) = push_a_key_behind(press);
+
+                assert!(!outcome.pushed, "pedal {controller} at {value}");
+                assert_eq!(events.as_slice()[0].message, press.message);
+            }
+        }
+    }
+
     /// The counter above observes the scan: a full buffer with one sheddable
     /// message is scanned whole.
     #[test]
