@@ -95,7 +95,7 @@ function parseLsofFile(
     knownTypes: Set<string>,
     pid: number,
     report: (reason: string, detail?: string, pid?: number) => void
-): { path?: string; missingType: boolean } | undefined {
+): { path?: string; missingType: boolean; inspectionRefusal?: boolean } | undefined {
     const unavailable = (reason: string) => {
         report(reason);
         return undefined;
@@ -119,7 +119,7 @@ function parseLsofFile(
     const inspectionMatch = lsofInspectionMatch(name, type);
     if (inspectionMatch !== undefined) {
         report('file-inspection-diagnostic', describeLsofInspection(pid, fields[0], type, name, inspectionMatch), pid);
-        return undefined;
+        return { missingType: false, inspectionRefusal: true };
     }
     if (fields[0] === 'ferr') {
         return unavailable('invalid-descriptor');
@@ -151,7 +151,9 @@ export function parseLsofCensus(
     const files: { pid: number; path: string }[] = [];
     let fileCount = 0;
     let missingType = false;
+    let inspectionRefusal = false;
     let currentPid = 0;
+    const reportedInspectionPids = new Set<number>();
     const knownTypes = new Set([
         'REG',
         'DIR',
@@ -190,10 +192,19 @@ export function parseLsofCensus(
         if (pids.size === 0) {
             return unavailable('invalid-descriptor');
         }
-        const file = parseLsofFile(fields, knownTypes, currentPid, report);
+        const file = parseLsofFile(fields, knownTypes, currentPid, (reason, detail, pid) => {
+            if (reason === 'file-inspection-diagnostic' && pid !== undefined) {
+                if (reportedInspectionPids.has(pid)) {
+                    return;
+                }
+                reportedInspectionPids.add(pid);
+            }
+            report(reason, detail, pid);
+        });
         if (file === undefined) {
             return undefined;
         }
+        inspectionRefusal ||= file.inspectionRefusal === true;
         missingType ||= file.missingType;
         if (file.path !== undefined) {
             files.push({ pid: currentPid, path: file.path });
@@ -202,6 +213,9 @@ export function parseLsofCensus(
     }
     if (fileCount === 0) {
         return unavailable('process-without-files');
+    }
+    if (inspectionRefusal) {
+        return undefined;
     }
     return missingType ? unavailable('descriptor-type-missing') : { pids, files };
 }
