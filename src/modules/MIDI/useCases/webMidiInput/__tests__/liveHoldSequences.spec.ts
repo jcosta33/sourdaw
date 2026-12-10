@@ -1036,21 +1036,65 @@ describe('no disruption strands the pedal or the wheel the player holds on a hos
 
     it('a stop or a locate with a note-on pending does not swallow the lift and recentre queued behind it', async () => {
         await holdSustainAndBend();
-        let finishNoteOn: () => void = () => {};
-        handle_note_on.mockReturnValueOnce(
-            new Promise<void>((resolve) => {
-                finishNoteOn = resolve;
-            })
-        );
 
-        const noteOn = play([0x90, 60, 100]);
-        const lift = play(LIFT_SUSTAIN);
-        const recentre = play(BEND_CENTRE);
-        resetMidiState();
-        finishNoteOn();
-        await Promise.all([noteOn, lift, recentre]);
-        engine.block();
+        await swallowBehindPendingNoteOn(NOTE_ON_CHANNEL_0, [LIFT_SUSTAIN, BEND_CENTRE]);
 
         expect(heldOnAChain()).toEqual([]);
     });
+
+    it('a stop or a locate does not swallow a Reset All Controllers queued behind a pending note-on', async () => {
+        await holdSustainAndBend();
+
+        await swallowBehindPendingNoteOn(NOTE_ON_CHANNEL_0, [[0xb0, CC_RESET_ALL_CONTROLLERS, 0]]);
+
+        expect(heldOnAChain()).toEqual([]);
+    });
+
+    it('a swallowed lift on another channel leaves the hold on this one', async () => {
+        await holdSustainAndBend();
+
+        await swallowBehindPendingNoteOn([0x91, 60, 100], [[0xb1, 64, 0]]);
+
+        expect(heldOnAChain()).toEqual(['plugin-1 pedal 0:64 down', 'plugin-1 channel 0 wheel at 12000']);
+    });
+
+    it('a swallowed lift of another pedal leaves the sustain held', async () => {
+        await holdSustainAndBend();
+
+        await swallowBehindPendingNoteOn(NOTE_ON_CHANNEL_0, [[0xb0, 66, 0]]);
+
+        expect(heldOnAChain()).toEqual(['plugin-1 pedal 0:64 down', 'plugin-1 channel 0 wheel at 12000']);
+    });
+
+    it('a swallowed bend that is still off centre leaves the wheel where the instrument has it', async () => {
+        await holdSustainAndBend();
+
+        await swallowBehindPendingNoteOn(NOTE_ON_CHANNEL_0, [[0xe0, 0x00, 0x20]]);
+
+        expect(heldOnAChain()).toEqual(['plugin-1 pedal 0:64 down', 'plugin-1 channel 0 wheel at 12000']);
+    });
 });
+
+const NOTE_ON_CHANNEL_0 = [0x90, 60, 100];
+
+/**
+ * The keyboard sends `messages` behind a note-on still pending on its channel,
+ * and a stop or a locate resets the input before the note-on settles, so the
+ * queued messages never reach the instrument.
+ */
+async function swallowBehindPendingNoteOn(
+    noteOn: readonly number[],
+    messages: readonly (readonly number[])[]
+): Promise<void> {
+    let finishNoteOn: () => void = () => {};
+    handle_note_on.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+            finishNoteOn = resolve;
+        })
+    );
+    const sent = [play(noteOn), ...messages.map((bytes) => play(bytes))];
+    resetMidiState();
+    finishNoteOn();
+    await Promise.all(sent);
+    engine.block();
+}
