@@ -11,21 +11,11 @@ import {
     installPunchRecordingBackingObserver,
 } from './punchRecordingBackingObserver';
 
-import type { ConsoleMessage, Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 type RenderBlock = { frame: number; output: Float32Array[]; input: Float32Array[]; reference: Float32Array[] };
 type Launch = { frame: number; frames: number; channels: number; offset: number };
 type FinalizedTake = { frame: number; rate: number; channels: 1 | 2; frames: number; tempFile: string };
-type CaptureFrames = { frame: number; count: number };
-type CaptureHeader = {
-    sequenceBefore: number;
-    sequenceAfter: number;
-    originPresent: number;
-    originLow: number;
-    originHigh: number;
-    countLow: number;
-    countHigh: number;
-};
 type CaptureProbe = {
     node: AudioWorkletNode;
     readFrames: () => CaptureFrames | null;
@@ -85,9 +75,21 @@ type LoopWitness = {
 
 type WitnessWindow = Window & { __firstPassWitness?: LoopWitness };
 
+type CaptureFrames = { frame: number; count: number };
+type CaptureHeader = {
+    sequenceBefore: number;
+    sequenceAfter: number;
+    originPresent: number;
+    originLow: number;
+    originHigh: number;
+    countLow: number;
+    countHigh: number;
+};
+type ConsoleMessage = import('@playwright/test').ConsoleMessage;
+
 async function attachOverdubCaptureHeader(
     page: Page,
-    testInfo: TestInfo,
+    testInfo: import('@playwright/test').TestInfo,
     trackId: string,
     warnings: ConsoleMessage[]
 ): Promise<void> {
