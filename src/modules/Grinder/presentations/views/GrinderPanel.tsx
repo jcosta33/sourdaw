@@ -978,6 +978,10 @@ function BrowserRail({
     return (
         <Grid as="aside" gap={3} aria-label="Grinder presets" className="min-w-0 auto-rows-max content-start">
             <Grid gap={2.5} className="grinder-window min-w-0 p-3">
+                <div className="min-w-0 text-compact wrap-anywhere text-text-primary">
+                    Current preset: {patch.name} ·{' '}
+                    {AMP_MODELS.find((amp) => amp.id === patch.ampModel)?.label ?? 'Custom amp'}
+                </div>
                 <Row
                     justify="between"
                     wrap
@@ -1073,11 +1077,9 @@ function BrowserRail({
 function SectionTabs({
     section,
     onSelect,
-    onNavigate,
 }: {
     section: GrinderUiSection;
     onSelect: (section: GrinderUiSection) => void;
-    onNavigate: () => void;
 }): ReactElement {
     return (
         <Row
@@ -1089,7 +1091,6 @@ function SectionTabs({
             className="[&>button]:min-h-6 [&>button]:transform-none [&>button]:px-2 [&>button]:py-0.5 [&>button]:text-xs"
         >
             {SECTION_TABS.map((tab) => {
-                const Icon = tab.icon;
                 const active = section === tab.id;
                 return (
                     <Button
@@ -1099,12 +1100,8 @@ function SectionTabs({
                         type="button"
                         aria-pressed={active}
                         className={`grinder-tab ${active ? 'grinder-tab-active' : ''}`}
-                        onClick={() => {
-                            onSelect(tab.id);
-                            onNavigate();
-                        }}
+                        onClick={() => onSelect(tab.id)}
                     >
-                        <Icon className="size-3.5" />
                         <span>{tab.label}</span>
                     </Button>
                 );
@@ -1338,7 +1335,7 @@ function ControlDeck({
     patch: GrinderPatch;
     replacePatch: (next: GrinderPatch) => void;
     section: GrinderUiSection;
-}): ReactElement {
+}): ReactElement | null {
     const neural_library_state =
         useStore(grinderNeuralLibraryStore, DEFAULT_GRINDER_NEURAL_LIBRARY_STATE) ??
         DEFAULT_GRINDER_NEURAL_LIBRARY_STATE;
@@ -1948,7 +1945,7 @@ function ControlDeck({
         );
     }
 
-    return <></>;
+    return null;
 }
 
 function HeroStage({
@@ -1959,7 +1956,7 @@ function HeroStage({
     deviceId: string;
     patch: GrinderPatch;
     section: GrinderUiSection;
-}): ReactElement {
+}): ReactElement | null {
     if (section === 'amp') {
         return <ToneResponseStage deviceId={deviceId} patch={patch} />;
     }
@@ -1976,7 +1973,7 @@ function HeroStage({
         return <LabStage deviceId={deviceId} patch={patch} />;
     }
 
-    return <></>;
+    return null;
 }
 
 function StatusStrip({ deviceId }: { deviceId: string }): ReactElement {
@@ -2118,8 +2115,8 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                 />
                 <SectionTabs
                     section={section}
-                    onSelect={selectSection}
-                    onNavigate={() => {
+                    onSelect={(next) => {
+                        selectSection(next);
                         if (controlsRef.current) controlsRef.current.scrollTop = 0;
                     }}
                 />

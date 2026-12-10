@@ -588,6 +588,17 @@ describe('GrinderPanel', () => {
         await waitFor(() => expect(gain).toHaveAttribute('aria-valuenow', String(DEFAULT_PATCH.gain)));
     });
 
+    it('shows the current preset and loaded amp in Presets', () => {
+        grinderStore.set({
+            [device_id]: {
+                patch: { ...DEFAULT_PATCH, uiSection: 'browse', name: 'My Rig', ampModel: 'ac30-tb' },
+                basePatch: DEFAULT_PATCH,
+            },
+        });
+        render(<GrinderPanel deviceId={device_id} />);
+        expect(screen.getByText('Current preset: My Rig · AC30 Top Boost')).toBeVisible();
+    });
+
     it('keeps preset search and filters when switching to the amp lineup', () => {
         render(<GrinderPanel deviceId={device_id} />);
         const search = screen.getByRole('searchbox', { name: 'Search Grinder presets' });
