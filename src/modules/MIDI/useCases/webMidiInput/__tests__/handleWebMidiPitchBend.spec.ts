@@ -33,11 +33,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     const engine_double = { context: audio_clock };
     return {
-        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
-        findPadOutputHost: actual.findPadOutputHost,
-        hasPadOutputHost: actual.hasPadOutputHost,
-        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
-        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
+        ...actual,
         builtinSynthVoice: { read: () => synthVoices },
         writeNativeBuiltinParameters: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
@@ -48,7 +44,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: () => 0,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
-        findMidiTransformDevice: actual.findMidiTransformDevice,
         sendNativeLiveMidiChannel: async () => true,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,

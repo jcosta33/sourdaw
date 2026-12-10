@@ -20,26 +20,20 @@ const engine_double = vi.hoisted(() => ({
     context: { currentTime: 2, sampleRate: 48000 },
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
-    return {
-        findPadOutputHost: actual.findPadOutputHost,
-        hasPadOutputHost: actual.hasPadOutputHost,
-        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
-        builtinSynthVoice: { read: vi.fn() },
-        audioEngine: engine_double,
-        readAudioEngine: () => engine_double,
-        applyNoteExpression: apply_note_expression,
-        getCompensationDelay: () => 0,
-        getFactoryDrumKitByIndex: () => null,
-        isDeviceCarriedByNativeSession: () => false,
-        findMidiTransformDevice: actual.findMidiTransformDevice,
-        sendNativeLiveMidiChannel: async () => true,
-        sendNativeLiveMidiControl: async () => true,
-        sendNativeLiveMidiNote: async () => true,
-        takesCarriedNativeNotes: () => false,
-    };
-});
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    builtinSynthVoice: { read: vi.fn() },
+    audioEngine: engine_double,
+    readAudioEngine: () => engine_double,
+    applyNoteExpression: apply_note_expression,
+    getCompensationDelay: () => 0,
+    getFactoryDrumKitByIndex: () => null,
+    isDeviceCarriedByNativeSession: () => false,
+    sendNativeLiveMidiChannel: async () => true,
+    sendNativeLiveMidiControl: async () => true,
+    sendNativeLiveMidiNote: async () => true,
+    takesCarriedNativeNotes: () => false,
+}));
 
 const { handleWebMidiChannelPressure } = await import('../handleWebMidiChannelPressure');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
