@@ -1,13 +1,61 @@
-/** Find mount options only for the exact filesystem and mountpoint reported by df. */
-export function checkpointMountOptions(df: string | null, mounts: string | null): string | null {
-    if (!df || !mounts) {
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+
+type CheckpointDiscoveryCommand = (executable: string, args: string[]) => string | null;
+type CheckpointDfTarget = { filesystem: string; mountPoint: string };
+
+function checkpointDfTarget(df: string | null): CheckpointDfTarget | null {
+    if (!df) {
         return null;
     }
     const lines = df.split('\n');
-    const row = lines[1]?.match(/^(\S+)\s+\d+\s+\d+\s+\d+\s+\d+%\s+(.+?)\s*$/);
-    if (!row) {
+    if (lines.length !== 2) {
         return null;
     }
-    const prefix = `${row[1]} on ${row[2]} (`;
+    if (!/^Filesystem[ \t]+\d+-blocks[ \t]+Used[ \t]+Available[ \t]+Capacity[ \t]+Mounted on$/.test(lines[0])) {
+        return null;
+    }
+    // The capacity column is the final fixed-width field; the mount point may contain spaces.
+    const row = lines[1].match(/^(\S+)[ \t]+\d+[ \t]+\d+[ \t]+\d+[ \t]+\d+%[ \t]+(.+?)[ \t]*$/);
+    if (!row || !isAbsolute(row[2])) {
+        return null;
+    }
+    return { filesystem: row[1], mountPoint: row[2] };
+}
+
+export function checkpointReceiptRoot(
+    override: string | undefined,
+    home: string,
+    command: CheckpointDiscoveryCommand
+): string {
+    if (override !== undefined) {
+        return override;
+    }
+    const common = command('git', ['rev-parse', '--git-common-dir']);
+    if (!common || common.includes('\n')) {
+        throw new Error('cannot discover the primary checkout; set SOURDAW_CHECKPOINT_DIR explicitly');
+    }
+    const primary = dirname(resolve(common));
+    const primaryTarget = checkpointDfTarget(command('df', ['-P', primary]));
+    if (!primaryTarget) {
+        throw new Error('cannot discover the primary checkout mount; set SOURDAW_CHECKPOINT_DIR explicitly');
+    }
+    if (resolve(primaryTarget.mountPoint) === primary) {
+        throw new Error('primary checkout is its filesystem mount point; set SOURDAW_CHECKPOINT_DIR explicitly');
+    }
+    const homeTarget = checkpointDfTarget(command('df', ['-P', home]));
+    if (!homeTarget) {
+        throw new Error('cannot discover the home mount; set SOURDAW_CHECKPOINT_DIR explicitly');
+    }
+    const root = resolve(primaryTarget.mountPoint) === resolve(homeTarget.mountPoint) ? home : primaryTarget.mountPoint;
+    return join(root, '.agents', 'artifacts', 'sourdaw', 'git-checkpoints');
+}
+
+/** Find mount options only for the exact filesystem and mountpoint reported by df. */
+export function checkpointMountOptions(df: string | null, mounts: string | null): string | null {
+    const target = checkpointDfTarget(df);
+    if (!target || !mounts) {
+        return null;
+    }
+    const prefix = `${target.filesystem} on ${target.mountPoint} (`;
     return mounts.split('\n').find((line) => line.startsWith(prefix)) ?? null;
 }

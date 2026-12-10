@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 import { checkpointArguments } from './gitCheckpointArguments.ts';
 import { checkpointDiscovery, selectCheckpointSources } from './gitCheckpointDiscovery.ts';
-import { checkpointMountOptions } from './gitCheckpointMount.ts';
+import { checkpointMountOptions, checkpointReceiptRoot } from './gitCheckpointMount.ts';
 import { command, diagnosticEnv, processIdentity, runCheckpointSample } from './gitCheckpointProcess.ts';
 
 import type { Readable } from 'node:stream';
@@ -439,8 +439,14 @@ async function main(args: string[]) {
         process.exitCode = 2;
         return;
     }
-    const root =
-        process.env.SOURDAW_CHECKPOINT_DIR ?? join(homedir(), '.agents', 'artifacts', 'sourdaw', 'git-checkpoints');
+    let root: string;
+    try {
+        root = checkpointReceiptRoot(process.env.SOURDAW_CHECKPOINT_DIR, homedir(), command);
+    } catch (error) {
+        console.error(`checkpoint: ${error instanceof Error ? error.message : 'artifact discovery failed'}`);
+        process.exitCode = 1;
+        return;
+    }
     mkdirSync(root, { recursive: true, mode: 0o700 });
     const directory = mkdtempSync(join(root, 'checkpoint-'));
     chmodSync(directory, 0o700);
