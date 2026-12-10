@@ -4,6 +4,7 @@ import {
     load as loadAutomergeDoc,
     save as saveAutomergeDoc,
 } from '@automerge/automerge';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -16,6 +17,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { activeRecordingRef, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     admitRecordingMidiExpression,
@@ -149,6 +151,7 @@ const hardware = vi.hoisted(() => ({
     forwardAuthorized: true,
     nativeStampUnavailable: false,
     outputContextOffset: 0,
+    outputTimestampUnavailable: false,
     outputLatency: 0,
     trackLatency: 0,
     nativeWraps: 0,
@@ -172,10 +175,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
             baseLatency: hardware.latencySeconds,
             outputLatency: hardware.outputLatency,
             state: 'running',
-            getOutputTimestamp: () => ({
-                contextTime: hardware.now + hardware.outputContextOffset,
-                performanceTime: hardware.now * 1000,
-            }),
+            getOutputTimestamp: () => {
+                if (hardware.outputTimestampUnavailable) {
+                    return {};
+                }
+                return {
+                    contextTime: hardware.now + hardware.outputContextOffset,
+                    performanceTime: hardware.now * 1000,
+                };
+            },
             get currentTime() {
                 return hardware.now;
             },
@@ -580,6 +588,7 @@ function reloadSavedRecordingGeometryWithLiveHistory(): void {
 
 describe('punch audio capture loop placement', () => {
     beforeEach(async () => {
+        vi.mocked(notifyUser).mockClear();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('punch audio capture loop placement');
         removeCrdtDoc('root');
@@ -647,6 +656,7 @@ describe('punch audio capture loop placement', () => {
         hardware.forwardAuthorized = true;
         hardware.nativeStampUnavailable = false;
         hardware.outputContextOffset = 0;
+        hardware.outputTimestampUnavailable = false;
         hardware.outputLatency = 0;
         hardware.trackLatency = 0;
         hardware.nativeWraps = 0;
@@ -1987,6 +1997,59 @@ describe('punch audio capture loop placement', () => {
             expectProjectProjection();
         }
     );
+
+    it.each([
+        { case: 'beyond the last date with local output timing', lastDate: 51.625, localTiming: true, muted: true },
+        { case: 'beyond the last date without local output timing', lastDate: 51.625, localTiming: false, muted: true },
+        { case: 'within the last date without local output timing', lastDate: 52, localTiming: false, muted: false },
+    ])('closes Stop $case after native presentation stamps disappear', async ({ lastDate, localTiming, muted }) => {
+        vi.stubGlobal('indexedDB', new IDBFactory());
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        const ensureDurable = vi.spyOn(audioBufferCache, 'ensureDurable');
+        hardware.now = 51;
+        hardware.latencySeconds = 0;
+        hardware.nativeCursorBeat = (now) => 10 + (now - 51) * 2;
+        transportStore.set({ ...transportStore.value!, isLooping: false, isPlaying: true, playheadPosition: 10 });
+        playheadClockRef.beat = 10;
+        playheadClockRef.audioTimeSeconds = 51;
+        playheadPositionRef.current = 10;
+        toggleRecording();
+        await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(1));
+        const clipId = activeRecordingRef.current[0]!;
+        startPlayheadScheduler();
+        hardware.now = 51.625;
+        hardware.nativePresentationLead = lastDate - hardware.now;
+        expect(recordingLifecycle.readNativeCaptureClock()).toMatchObject({
+            carrier: 'native',
+            status: 'available',
+            snapshot: { contextSeconds: lastDate },
+        });
+
+        hardware.nativeStampUnavailable = true;
+        hardware.outputTimestampUnavailable = !localTiming;
+        hardware.now = 51.875;
+        await stopPlayback();
+
+        const clip = recordedClips()[0]!;
+        expect(clip).toMatchObject({ id: clipId, muted, startBeat: muted ? 0 : 10, endBeat: muted ? 1.75 : 11.75 });
+        const pcm = audioBufferCache.get(clip.audioBufferId!);
+        expect(pcm?.length).toBe(42000);
+        expect(pcm?.getChannelData(0)[41999]).toBe(41999);
+        expect(vi.mocked(notifyUser)).toHaveBeenCalledWith(
+            expect.stringContaining('timing could not be verified'),
+            'warning'
+        );
+        const recoveryNotices = vi
+            .mocked(notifyUser)
+            .mock.calls.filter(([message]) => message.includes('kept as a muted recording'));
+        expect(recoveryNotices).toHaveLength(muted ? 1 : 0);
+        const expectedDurabilityCalls = muted ? [[[clip.audioBufferId], undefined]] : [];
+        expect(ensureDurable.mock.calls).toEqual(expectedDurabilityCalls);
+        const durableReceipt = expect.objectContaining({ status: 'durable' });
+        const expectedDurabilityResults = muted ? [{ type: 'fulfilled', value: durableReceipt }] : [];
+        expect(ensureDurable.mock.settledResults).toEqual(expectedDurabilityResults);
+        expectProjectProjection();
+    });
 
     it('keeps full PCM muted when only a later edited epoch can be dated', async () => {
         hardware.now = 51;

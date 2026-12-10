@@ -241,7 +241,7 @@ class RecordingCaptureClocks {
     }
 
     private endingFor(clock: CaptureClock, finalizing = false): CaptureEnding {
-        const carrier = this.nativeClock.read(this.context);
+        const carrier = this.readCarrier();
         const snapshot = this.nativeClock.last;
         if (carrier.carrier === 'browser' || !snapshot) {
             return undefined;
@@ -253,7 +253,12 @@ class RecordingCaptureClocks {
             // A temporarily missing platform clock cannot replace the owner's
             // retained native date with a browser anchor.
         }
-        let audibleNow = snapshot.audibleContextSeconds;
+        // A cached audible-now reading cannot cap a later Stop across a native
+        // date gap. Ask history about the actual gesture if the local clock is
+        // also missing, so an unproved tail goes through full PCM recovery.
+        let audibleNow = clock.nativeHistory.isProjectionBoundedByObservedDates()
+            ? Infinity
+            : snapshot.audibleContextSeconds;
         if (timestamp?.contextTime && timestamp.performanceTime) {
             audibleNow = timestamp.contextTime + (performance.now() / 1000 - timestamp.performanceTime / 1000);
         }
@@ -469,11 +474,23 @@ class RecordingCaptureClocks {
         // Its observer remains owned until the synchronous ending detaches it.
     };
 
+    private readCarrier() {
+        const read = this.nativeClock.read(this.context);
+        // Admission remains present when only the Web Audio timestamp needed
+        // to map a valid native date is temporarily missing.
+        if (read.carrier === 'native' && read.status === 'unavailable' && !this.nativeClock.admission) {
+            for (const clock of this.clocks.values()) {
+                clock.nativeHistory.boundProjectionByObservedDates();
+            }
+        }
+        return read;
+    }
+
     private readonly readNative = (): ReturnType<ReturnType<typeof createNativeRecordingCaptureClock>['read']> => {
         if (!this.isOwnerCurrent()) {
             return { carrier: 'native', status: 'unavailable' };
         }
-        const read = this.nativeClock.read(this.context);
+        const read = this.readCarrier();
         if (read.carrier === 'browser') {
             for (const clock of this.clocks.values()) {
                 clock.nativeOwned = false;
