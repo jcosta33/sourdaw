@@ -262,7 +262,7 @@ function failNextAudioStorageRead(): { mockRestore: () => void } {
     const objectStore = FakeIDBTransaction.prototype.objectStore;
     let failed = false;
     return vi.spyOn(FakeIDBTransaction.prototype, 'objectStore').mockImplementation(function (
-        this: FakeIDBTransaction,
+        this: InstanceType<typeof FakeIDBTransaction>,
         name: string
     ) {
         if (!failed && this.mode === 'readonly' && name === 'buffers') {

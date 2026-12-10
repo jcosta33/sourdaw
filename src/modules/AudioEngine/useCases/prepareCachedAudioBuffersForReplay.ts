@@ -48,18 +48,20 @@ export async function prepareCachedAudioBuffersForReplay(
     for (const id of bufferIds) {
         hold.retain(id);
     }
-    let readFailed: boolean;
+    // Only a ready result hands the hold to the caller; every other exit releases it here.
+    let handedOff = false;
     try {
-        ({ readFailed } = await audioBufferCache.restoreUnpinned(bufferIds));
-    } catch (error) {
-        hold.release();
-        throw error;
+        const { readFailed } = await audioBufferCache.restoreUnpinned(bufferIds);
+        const unloadedBufferIds = bufferIds.filter((id) => !audioBufferCache.has(id));
+        const newlyMissingBufferIds = excludeAlreadyMissing(unloadedBufferIds);
+        if (readFailed && newlyMissingBufferIds.length > 0) {
+            return { status: 'refused', reason: 'the audio it restores could not be read from storage' };
+        }
+        handedOff = true;
+        return { status: 'ready', release: hold.release, unloadedBufferIds, newlyMissingBufferIds };
+    } finally {
+        if (!handedOff) {
+            hold.release();
+        }
     }
-    const unloadedBufferIds = bufferIds.filter((id) => !audioBufferCache.has(id));
-    const newlyMissingBufferIds = excludeAlreadyMissing(unloadedBufferIds);
-    if (readFailed && newlyMissingBufferIds.length > 0) {
-        hold.release();
-        return { status: 'refused', reason: 'the audio it restores could not be read from storage' };
-    }
-    return { status: 'ready', release: hold.release, unloadedBufferIds, newlyMissingBufferIds };
 }
