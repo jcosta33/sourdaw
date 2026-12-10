@@ -160,18 +160,22 @@ it('aborts listeners on replacement, blur, and unmount', () => {
     const initial = signal();
     expectSuppressed(deliver(pointer('pointerdown')));
 
-    rerender({ point: { ...openingPointer } });
+    const replacementPoint = { ...openingPointer, x: 46 };
+    rerender({ point: replacementPoint });
     const replacement = signal();
     expect(initial.aborted).toBe(true);
     expect(replacement.aborted).toBe(false);
+    expectSuppressed(deliver(pointer('pointerdown', { clientX: replacementPoint.x })));
 
     window.dispatchEvent(new Event('blur'));
     expect(replacement.aborted).toBe(true);
-    expectAdmitted(deliver(pointer('pointerdown')));
+    expectAdmitted(deliver(pointer('pointerdown', { clientX: replacementPoint.x })));
 
-    rerender({ point: { ...openingPointer } });
+    const reopenedPoint = { ...openingPointer, y: 66 };
+    rerender({ point: reopenedPoint });
     const beforeUnmount = signal();
     expect(beforeUnmount.aborted).toBe(false);
+    expectSuppressed(deliver(pointer('pointerdown', { clientY: reopenedPoint.y })));
     unmount();
     expect(beforeUnmount.aborted).toBe(true);
 });
