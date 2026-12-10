@@ -63,22 +63,26 @@ import {
     SPLIT_VERB_HEAD_WORD,
     SPLIT_VERB_PARTICLE,
     SPLIT_VERB_PARTICLE_WORD,
+    UNMEASURED_COMPARATIVE,
     WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
 import { normalizeObjectName } from './normalizeObjectName';
 import { nounConstraintId } from './nounConstraintId';
-import { describeSkippedMembers, UNMEASURED_MEMBERS } from './readSkippedTerms';
+import { describeUnmeasuredTerms, UNMEASURED_MEMBERS, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
+import { readUnmeasuredTerms } from './readUnmeasuredTerms';
 
 /**
  * One object's holds inside a clause: the holds it states, its object and where that object's words
- * begin. `unreadable` says why the part cannot be held on any one scope.
+ * begin. `unreadable` says why the part cannot be held on any one scope. `unmeasured` is the comparative
+ * a part moves its object by that no measurement reads, which holds nothing: "punchier".
  */
 export type HoldPart = {
     start: number;
     constraintIds: MeasuredConstraintId[];
     object: string | null;
     unreadable: string | null;
+    unmeasured: string | null;
 };
 /** The members a direction list ends on that name no measured quality: why they hold nothing, and where they end. */
 export type SkippedMembers = { reason: string; end: number };
@@ -136,14 +140,28 @@ const SKIPPED_MEMBERS = new RegExp(UNMEASURED_MEMBERS, 'dyiu');
  * vocal bright"), and before unmeasured members ending it.
  */
 const DIRECTION_CLAUSE_END = String.raw`(?:${DIRECTION_CLAUSE_STOP}|${NEXT_DIRECTION_AHEAD}|${UNMEASURED_LIST_END})`;
-const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}${DIRECTION_CLAUSE_END}`;
+const MEASURED_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}${DIRECTION_CLAUSE_END}`;
+/**
+ * The direction clause a protection opens on, which may open on a move no measurement reads ("don't make
+ * the drums punchier, harsher, or muddier"); a continuation reads only measured moves, its unmeasured
+ * members ending the clause as a tail.
+ */
+const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}(?:${DIRECTION_LIST}|${UNMEASURED_OPENING_MOVE})${DIRECTION_CLAUSE_END}`;
 /**
  * A later object under the same negation, joined as every list is: "don't make the mix louder, and the
  * vocal quieter", "don't make the mix wider, or the vocal brighter", "don't make it louder, nor make the
  * vocal quieter", "I don't want the drums to get louder or the vocal to get wider".
  */
 const DIRECTION_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${OBJECT_LIST}(?:\s+${TO})?\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${OBJECT_LIST}(?:\s+${TO})?\s+${MEASURED_DIRECTION_CLAUSE}`,
+    'dyiu'
+);
+/**
+ * A later object that restates the request's negation: "make sure the vocal doesn't get louder and the
+ * drums don't get punchier".
+ */
+const RESTATED_CONTINUATION = new RegExp(
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
@@ -186,6 +204,8 @@ function holdPattern(source: string, continuations: readonly RegExp[]): HoldPatt
 
 /** What may follow a move named through a comparative or a causing verb: an object with its own move, or one that takes this move. */
 const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
+/** What may follow a request asked for through "make sure": a later object restating the negation, or any direction continuation. */
+const ASSURED_CONTINUATIONS = [RESTATED_CONTINUATION, ...DIRECTION_CONTINUATIONS];
 /** What may follow a level verb: another verb, or an object that takes the move before it. */
 const VERB_CONTINUATIONS = [VERB_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a split level verb: its own verb, an object with only its particle, or an object that takes the move. */
@@ -236,7 +256,7 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     // "make sure the vocal isn't any louder": after "make sure" a copula negation asks for a bound
     holdPattern(
         String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATIONS
+        ASSURED_CONTINUATIONS
     ),
     // "without the mix getting louder", "without the drums really getting louder": "without" may name the
     // subject of the move it rules out
@@ -292,7 +312,7 @@ const IN_CLAUSE = String.raw`(?:(?!\b${NEGATION}${WORD_END}|${CLAUSE_OPENING_AHE
  * louder"): recorded unsupported rather than held on a guessed scope or dropped.
  */
 const UNREADABLE_DIRECTION = new RegExp(
-    String.raw`\b${OPENING_NEGATION}\s+${CAUSING_VERB}\s+(?<object>${IN_CLAUSE}+?(?:\s+${LIST_JOINER})?)\s+${DIRECTION_CLAUSE}`,
+    String.raw`\b${OPENING_NEGATION}\s+${CAUSING_VERB}\s+(?<object>${IN_CLAUSE}+?(?:\s+${LIST_JOINER})?)\s+${MEASURED_DIRECTION_CLAUSE}`,
     'dgiu'
 );
 
@@ -362,6 +382,7 @@ function readNounPart(match: RegExpExecArray, verb: string | undefined, prompt: 
         constraintIds: nounConstraintIds(nouns, verb),
         object,
         unreadable: others.length > 0 ? `“${clause}” names more than one scope for one hold.` : null,
+        unmeasured: null,
     };
 }
 
@@ -370,6 +391,10 @@ function readNounPart(match: RegExpExecArray, verb: string | undefined, prompt: 
  * ("turn … up"), or else the level it keeps ("keep the Keys at the same level").
  */
 function directionPartIds(match: RegExpExecArray, head: string | undefined): MeasuredConstraintId[] {
+    if (match.groups?.unmeasured !== undefined) {
+        const trailing = match.groups.trailing;
+        return trailing === undefined ? [] : directionConstraintIds(trailing);
+    }
     const direction = match.groups?.direction ?? verbOf(match) ?? gappedVerbOf(match, head);
     return direction === undefined ? [FAMILY_IDS.loudness.held] : directionConstraintIds(direction);
 }
@@ -388,11 +413,28 @@ function readListedNounPart(match: RegExpExecArray, verb: string | undefined, pr
         constraintIds: id === undefined ? [] : [id],
         object: spanText(prompt, match.indices?.groups?.object),
         unreadable: null,
+        unmeasured: null,
     };
 }
 
 /** What every part of one clause reads under: the opening verb and its first word, the prompt and the clause quoted. */
 type PartLead = { verb: string | undefined; head: string | undefined; prompt: string; clause: string };
+
+function readDirectionPart(match: RegExpExecArray, lead: PartLead, previous: HoldPart | undefined): HoldPart {
+    const object = spanText(lead.prompt, match.indices?.groups?.object);
+    // An object with no move of its own is held to the move before it.
+    if (match.groups?.shared !== undefined && previous !== undefined) {
+        const { constraintIds, unmeasured } = previous;
+        return { start: match.index, constraintIds, object, unreadable: null, unmeasured };
+    }
+    return {
+        start: match.index,
+        constraintIds: directionPartIds(match, lead.head),
+        object,
+        unreadable: null,
+        unmeasured: match.groups?.unmeasured ?? null,
+    };
+}
 
 function readPart(match: RegExpExecArray, lead: PartLead, previous: HoldPart | undefined): HoldPart {
     const { prompt, clause } = lead;
@@ -402,14 +444,7 @@ function readPart(match: RegExpExecArray, lead: PartLead, previous: HoldPart | u
     if (match.groups?.listedNoun !== undefined) {
         return readListedNounPart(match, lead.verb, prompt);
     }
-    // An object with no move of its own is held to the move before it.
-    const shared = match.groups?.shared !== undefined && previous !== undefined;
-    return {
-        start: match.index,
-        constraintIds: shared ? previous.constraintIds : directionPartIds(match, lead.head),
-        object: spanText(prompt, match.indices?.groups?.object),
-        unreadable: null,
-    };
+    return readDirectionPart(match, lead, previous);
 }
 
 /** The match and every continuation that follows it under the same verb or negation. */
@@ -429,10 +464,16 @@ function withContinuations(
     return matches;
 }
 
-/** The first continuation, in the order they are listed, that reads right at `end`. */
-function nextContinuation(continuations: readonly RegExp[], end: number, masked: string): RegExpExecArray | null {
+/** Where the unmeasured members the list ends on at `end` stop, or `end` when it names none. */
+function skipUnmeasuredMembers(masked: string, end: number): number {
+    SKIPPED_MEMBERS.lastIndex = end;
+    const tail = SKIPPED_MEMBERS.exec(masked);
+    return tail === null ? end : end + tail[0].length;
+}
+
+function continuationAt(continuations: readonly RegExp[], at: number, masked: string): RegExpExecArray | null {
     for (const continuation of continuations) {
-        continuation.lastIndex = end;
+        continuation.lastIndex = at;
         const next = continuation.exec(masked);
         if (next !== null) {
             return next;
@@ -441,14 +482,48 @@ function nextContinuation(continuations: readonly RegExp[], end: number, masked:
     return null;
 }
 
-/** The unmeasured members the clause's list ended on, which no hold or bound covers, or none. */
-function readSkippedMembers(masked: string, end: number, prompt: string): SkippedMembers | null {
-    SKIPPED_MEMBERS.lastIndex = end;
-    const tail = SKIPPED_MEMBERS.exec(masked);
-    if (tail === null) {
+/**
+ * The first continuation, in the order they are listed, that reads right at `end`, or right after the
+ * unmeasured members standing there: "or harsher and the drums don't get punchier".
+ */
+function nextContinuation(continuations: readonly RegExp[], end: number, masked: string): RegExpExecArray | null {
+    const direct = continuationAt(continuations, end, masked);
+    if (direct !== null) {
+        return direct;
+    }
+    const afterTail = skipUnmeasuredMembers(masked, end);
+    return afterTail === end ? null : continuationAt(continuations, afterTail, masked);
+}
+
+/**
+ * The comparatives no measurement reads in a clause, in the order it states them: each part's own, then
+ * the members between and after its parts, read on the masked text so a member naming a track with no
+ * determiner ("or Verb Bus punchier") is a member. A clause that states one such move and nothing else
+ * ("don't make the intro longer") holds nothing and records nothing.
+ */
+function readUnmeasuredMembers(
+    matches: readonly RegExpExecArray[],
+    parts: readonly HoldPart[],
+    masked: string
+): SkippedMembers | null {
+    const terms: string[] = [];
+    let end = 0;
+    for (const [index, match] of matches.entries()) {
+        const own = parts[index]?.unmeasured ?? null;
+        if (own !== null) {
+            terms.push(own);
+        }
+        end = match.index + match[0].length;
+        const following = matches[index + 1]?.index ?? skipUnmeasuredMembers(masked, end);
+        terms.push(...readUnmeasuredTerms(masked.slice(end, following)));
+    }
+    const listsMoreThanOne = terms.length > 1;
+    const statesMeasuredMove = parts.some((part) => part.unmeasured === null || part.constraintIds.length > 0);
+    if (terms.length === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
         return null;
     }
-    return { reason: describeSkippedMembers(prompt.slice(end, end + tail[0].length)), end: end + tail[0].length };
+    // A later object that takes the move before it repeats that move's term.
+    return { reason: describeUnmeasuredTerms([...new Set(terms)]), end: skipUnmeasuredMembers(masked, end) };
 }
 
 /**
@@ -473,7 +548,7 @@ function readHoldMatch(matches: readonly RegExpExecArray[], masked: string, prom
         const part = readPart(match, lead, inherited);
         parts.push(part.object === null && inherited !== undefined ? { ...part, object: inherited.object } : part);
     }
-    return { clause, start, end, parts, skipped: readSkippedMembers(masked, end, prompt) };
+    return { clause, start, end, parts, skipped: readUnmeasuredMembers(matches, parts, masked) };
 }
 
 function readUnreadableDirection(match: RegExpExecArray, masked: string, prompt: string): HoldClause {
@@ -490,10 +565,11 @@ function readUnreadableDirection(match: RegExpExecArray, masked: string, prompt:
 
 /**
  * Every hold pattern, the unreadable fallback included, requires a direction, a quality verb, a split
- * verb or a held noun, so a request naming none holds nothing and never pays to compile the patterns.
+ * verb, a held noun or a comparative no measurement reads, so a request naming none holds nothing and
+ * never pays to compile the patterns.
  */
 const HOLD_WORD = new RegExp(
-    String.raw`${DIRECTION}|${QUALITY_VERB}|${PASSIVE_MOVE_WORD}|${SPLIT_VERB_HEAD_WORD}|${HOLD_NOUN_WORD}|${LOUDNESS_NOUN_WORD}`,
+    String.raw`${DIRECTION}|${UNMEASURED_COMPARATIVE}|${QUALITY_VERB}|${PASSIVE_MOVE_WORD}|${SPLIT_VERB_HEAD_WORD}|${HOLD_NOUN_WORD}|${LOUDNESS_NOUN_WORD}`,
     'iu'
 );
 
