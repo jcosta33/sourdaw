@@ -78,16 +78,26 @@ describe('chord names grounded in the request', () => {
     });
 
     it.each([
-        ['a root that contradicts the request', { beat: 8, root: 0, quality: 'minor' }, F_MINOR],
-        ['a quality that contradicts the request', { beat: 8, root: 5, quality: 'major' }, F_MINOR],
-        ['both, as the C major the model defaults to', { beat: 8, root: 0, quality: 'major' }, F_MINOR],
-        ['a root the request leaves unstated', { beat: 8, root: 0, quality: 'minor' }, 'add a minor chord at beat 8'],
-        ['a quality the request leaves unstated', { beat: 8, root: 5, quality: 'major' }, 'add an F chord at beat 8'],
-    ])('refuses %s', (_label, args, prompt) => {
+        ['a root that contradicts the request', 'root', { beat: 8, root: 0, quality: 'minor' }, F_MINOR],
+        ['a quality that contradicts the request', 'quality', { beat: 8, root: 5, quality: 'major' }, F_MINOR],
+        ['both, as the C major the model defaults to', 'root', { beat: 8, root: 0, quality: 'major' }, F_MINOR],
+        [
+            'a root the request leaves unstated',
+            'root',
+            { beat: 8, root: 0, quality: 'minor' },
+            'add a chord at beat 8, minor',
+        ],
+        [
+            'a quality the request leaves unstated',
+            'quality',
+            { beat: 8, root: 5, quality: 'major' },
+            'add a chord at beat 8, F',
+        ],
+    ])('refuses %s', (_label, argument, args, prompt) => {
         const result = ground('addChordEvent', args, prompt);
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).not.toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.reason).join(' ')).toContain(argument);
     });
 
     describe('a quoted name', () => {
@@ -174,12 +184,13 @@ describe('chord names grounded in the request', () => {
             ['a duration that contradicts the stated length', { duration: 16 }, `${C_MAJOR}, 2 beats long`],
             ['a duration the request leaves unstated', { duration: 16 }, C_MAJOR],
             ['the beat figure read as a duration', { duration: 8 }, C_MAJOR],
+            ['a duration for a beat count that is not bound as a length', { duration: 2 }, `${C_MAJOR}, 2 beats`],
             ['an omitted duration when the stated length is not bound', {}, `${C_MAJOR}, 2 beats`],
         ])('refuses %s', (_label, extra, prompt) => {
             const result = ground('addChordEvent', { ...base, ...extra }, prompt);
 
             expect(result.actions).toEqual([]);
-            expect(result.rejections).not.toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.reason).join(' ')).toContain('duration');
         });
     });
 
@@ -191,7 +202,7 @@ describe('chord names grounded in the request', () => {
         );
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).not.toEqual([]);
+        expect(result.rejections.map((rejection) => rejection.reason).join(' ')).toContain('quality');
     });
 
     it('does not read the article "a" or the unit dB as a note name', () => {
