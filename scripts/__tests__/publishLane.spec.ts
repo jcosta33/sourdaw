@@ -5958,8 +5958,11 @@ describe('shared config contention in publisher ports', () => {
         const f = fixture();
         try {
             writeFileSync(f.lock, 'competing writer');
-            if (route === 'publish') f.port.saveAuthorModel('fix/12/example', 'gpt-6.1-terra');
-            else f.adoption.saveModel('fix/12/example', 'gpt-6.1-terra');
+            if (route === 'publish') {
+                f.port.saveAuthorModel('fix/12/example', 'gpt-6.1-terra');
+            } else {
+                f.adoption.saveModel('fix/12/example', 'gpt-6.1-terra');
+            }
             expect(f.git(['config', '--local', '--get', 'branch.fix/12/example.sourdaw-author-model'])).toBe(
                 'gpt-6.1-terra'
             );

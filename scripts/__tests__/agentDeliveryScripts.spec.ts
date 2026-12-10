@@ -1650,6 +1650,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
                     'scripts/publishLane.ts',
+                    'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
@@ -2625,6 +2626,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',
             'scripts/tokenBearingChildPlacement.ts',
