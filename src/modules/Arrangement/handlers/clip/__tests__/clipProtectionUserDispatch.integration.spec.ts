@@ -149,9 +149,11 @@ function seedProject(): void {
                         startBeat: 40,
                         endBeat: 48,
                         locked: true,
+                        parentClipId: 'head',
                     }),
                 ],
             }),
+            TrackDummy.create({ id: 'frozen-midi', kind: 'midi', frozen: true }),
         ],
         selectedTrackId: null,
         ghostClips: [],
@@ -278,6 +280,34 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         expect(undoDepth()).toBe(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
             expect.stringContaining('Clip "locked" is locked'),
+            'warning'
+        );
+    });
+
+    it('refuses Detach of a linked instance whose clip is locked, naming the clip and leaving the link', async () => {
+        const before = JSON.stringify(trackStore.value?.tracks);
+
+        await executeUserAppAction({ type: 'detachPatternInstance', payload: { clipId: 'tail' } });
+
+        expect(JSON.stringify(trackStore.value?.tracks)).toBe(before);
+        expect(readClip('tail')).toMatchObject({ parentClipId: 'head', locked: true });
+        expect(undoDepth()).toBe(0);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Clip "tail" is locked'), 'warning');
+    });
+
+    it('refuses Create Pattern Instance onto a frozen track, naming the track and adding nothing', async () => {
+        const before = JSON.stringify(trackStore.value?.tracks);
+
+        await executeUserAppAction({
+            type: 'createPatternInstance',
+            payload: { sourceClipId: 'head', targetTrackId: 'frozen-midi', startBeat: 8 },
+        });
+
+        expect(JSON.stringify(trackStore.value?.tracks)).toBe(before);
+        expect(trackStore.value?.tracks.find((track) => track.id === 'frozen-midi')?.clips).toHaveLength(0);
+        expect(undoDepth()).toBe(0);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('Track "frozen-midi" is frozen'),
             'warning'
         );
     });
