@@ -224,6 +224,15 @@ Split out (a stance matching one carries that file, not this one): replay agains
     behind an older unrelated entry, save, reload, reset projections and hydrate the mirror, then require both
     entries in order and exact state after each Undo and Redo; removing the new contract must fail the case.
     Reviewing a new command, list its inverse types and check each against `getInternalUndoSessionReplayContracts`.
+16. **History that treats one device type differently reads an exhaustive table (ADR 0063, #7393).** Failure: a
+    removal, restoration or reorder guard compares a raw `type` string to one device id inline, so no compiler or
+    census sees the decision and a new built-in id, or a second device needing the same treatment, silently gets the
+    other branch of the undo path. #7393 shipped six `'grinder'` comparisons in `handleRemoveDevice` and
+    `captureDeviceHistoryCommitValidation`, and #7922 moved them onto `DevicePatchOwnerTrackingByDeviceType`.
+    Probe: search the diff's history, inverse and commit-validation code for a string literal compared to a device
+    `type` or `deviceType`. Each one must read a `Record<BuiltinDeviceType, …>` owned by the module that owns the
+    behaviour. Then swap that table's entry for the affected device: a removal, Undo and Redo round trip in the owning
+    spec must fail.
 
 ## Retired lessons
 
