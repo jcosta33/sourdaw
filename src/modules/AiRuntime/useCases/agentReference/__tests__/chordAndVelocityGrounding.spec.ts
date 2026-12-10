@@ -119,6 +119,26 @@ describe('chord names grounded in the request', () => {
         });
     });
 
+    describe('two chords in one request', () => {
+        const JOINED = 'add a chord at beat 8, F minor, and a chord at beat 12, C major';
+
+        it('refuses a root taken from the second chord', () => {
+            const result = ground('addChordEvent', { beat: 8, root: 0, quality: 'minor' }, JOINED);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((rejection) => rejection.reason).join(' ')).toContain('root');
+        });
+
+        it('grounds the first chord in its own name', () => {
+            const result = ground('addChordEvent', { beat: 8, root: 5, quality: 'minor' }, JOINED);
+
+            expect(result.rejections.map((rejection) => rejection.reason)).toEqual([]);
+            expect(result.actions).toMatchObject([
+                { type: 'addChordEvent', payload: { beat: 8, root: 5, quality: 'minor' } },
+            ]);
+        });
+    });
+
     it.each([
         ['C# major', 'add a chord at beat 8, C# major', 1, 'major'],
         ['D flat minor', 'add a chord at beat 8, D flat minor', 1, 'minor'],
