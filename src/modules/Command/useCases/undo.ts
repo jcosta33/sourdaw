@@ -80,8 +80,16 @@ type ExecuteUndoInput = {
 type AppliedUndoOutcome =
     Exclude<UndoOutcome, { status: 'undone' }> | { readonly status: 'undone'; readonly applied: boolean };
 
-function executeUndo(input: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
-    return runPreparedUndoReplay({ entries: [input.entry] }, () => applyUndo(input));
+async function executeUndo(input: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
+    try {
+        return await runPreparedUndoReplay({ entries: [input.entry] }, () => applyUndo(input));
+    } catch (error) {
+        // `applyUndo` settles its own refusals, so only a refused preparation reaches here.
+        if (error instanceof AppActionBlockedError) {
+            return { status: 'conflict', blocked: true };
+        }
+        throw error;
+    }
 }
 
 async function applyUndo({ entry, runExecuteAppAction }: ExecuteUndoInput): Promise<AppliedUndoOutcome> {

@@ -17,7 +17,7 @@ const registration = vi.hoisted(() => {
         configureLiveReferences: vi.fn<(reader: () => readonly string[]) => void>(),
         configureHistoryReferences: vi.fn<(reader: () => ReadonlySet<string>) => void>(),
         setReplayProvider: vi.fn<(provider: ReplayProvider | null) => void>(),
-        prepareForReplay: vi.fn<(ids: readonly string[]) => Promise<() => void>>(),
+        prepareForReplay: vi.fn<(ids: readonly string[]) => Promise<{ status: 'ready'; release: () => void }>>(),
         isProjectCurrent,
         collectDurableOwnedIds: vi.fn<() => Promise<OwnershipCensus>>(() =>
             Promise.resolve({ ids: ['saved-take'], isCurrent: isProjectCurrent })
@@ -112,18 +112,18 @@ describe('initAudioBufferCacheAccess', () => {
      * Before an undo, redo or revert applies, the buffers it restores are put
      * back from storage and held until the replay settles; the provider must read
      * the ids of exactly the entries and actions the replay runs (a revert's
-     * retained inverse outlives its undo entry) and return the cache's release.
+     * retained inverse outlives its undo entry) and return the cache's preparation.
      */
     it('prepares the buffers of the entries and actions a replay runs', async () => {
         const provider = readRegistered(registration.setReplayProvider);
         const entries = [{ id: 'entry-1' }];
-        const release = vi.fn();
+        const preparation = { status: 'ready' as const, release: vi.fn() };
         const actions = [{ type: 'addClip' }];
         registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['deleted-take']));
         registration.collectActionIds.mockReturnValueOnce(['reverted-take']);
-        registration.prepareForReplay.mockResolvedValueOnce(release);
+        registration.prepareForReplay.mockResolvedValueOnce(preparation);
 
-        await expect(provider(entries, actions)).resolves.toBe(release);
+        await expect(provider(entries, actions)).resolves.toBe(preparation);
         expect(registration.readUndoEntriesIds).toHaveBeenCalledExactlyOnceWith(entries);
         expect(registration.collectActionIds).toHaveBeenCalledExactlyOnceWith(actions);
         expect(registration.prepareForReplay).toHaveBeenCalledExactlyOnceWith(['deleted-take', 'reverted-take']);

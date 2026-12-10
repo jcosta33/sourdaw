@@ -511,6 +511,22 @@ describe('undo history audio buffer residency (#6003)', () => {
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('audio'), 'warning');
     });
 
+    it('refuses a redo whose stored audio is gone after a reload and keeps the entry (#8002)', async () => {
+        await addRecordedClip('import-lost-redo', 0.5);
+        await undo();
+        await simulateReload();
+        await deleteStoredPcm('import-lost-redo');
+        vi.mocked(notifyUser).mockClear();
+
+        await redo();
+
+        expect(liveBufferIds()).toEqual([]);
+        expect(audioBufferCache.has('import-lost-redo')).toBe(false);
+        expect(pastEntryTypes()).toEqual([]);
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('audio'), 'warning');
+    });
+
     it('still evicts a buffer nothing references', () => {
         cacheAudioBuffer({ buffer: createAudioBuffer(), bufferId: 'orphan' });
         fillCacheWithUnrelatedBuffers('library');
