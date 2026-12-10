@@ -1280,6 +1280,16 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
             });
         });
 
+        it('lifts only the pedal a mapping takes, and leaves the other pedal held on its channel', () => {
+            hosted_handler()(0, 64, 127);
+            hosted_handler()(0, 66, 127);
+            send_native_live_midi_channel.mockClear();
+
+            mappedHandler(mapping(0, 66))(0, 66, 0);
+
+            expect(sentMessages()).toEqual([[0, { kind: 'control-change', controller: 66, value: 0 }]]);
+        });
+
         it('lifts a held pedal on the instrument when MIDI Learn captures its lift', () => {
             hosted_handler()(0, 64, 127);
             hosted_handler()(1, 64, 127);
