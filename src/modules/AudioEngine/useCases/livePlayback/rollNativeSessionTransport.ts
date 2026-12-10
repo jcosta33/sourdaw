@@ -16,6 +16,7 @@ import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
 import { projectRollPosition } from './projectRollPosition';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
+import { secondsToFrames } from './secondsToFrames';
 
 type NativeSessionTransport =
     | Readonly<{
@@ -44,10 +45,16 @@ function reasonOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-function finalRollTransport(positionSeconds: number, priorPosition: number, opensInputMonitor?: boolean) {
+function finalRollTransport(
+    positionSeconds: number,
+    priorPosition: number,
+    sampleRate: number,
+    opensInputMonitor?: boolean
+) {
     return {
         positionSeconds,
-        locate: positionSeconds !== priorPosition,
+        // The engine rolls from a whole frame, so only a different frame moves it.
+        locate: secondsToFrames(positionSeconds, sampleRate) !== secondsToFrames(priorPosition, sampleRate),
         monitorShadowed: opensInputMonitor ? nativeLiveGraphSession.auditionOwner !== null : undefined,
         followingCommands: entryChaseCommands(positionSeconds),
     };
@@ -119,7 +126,10 @@ async function rollNativeTransport(
 }
 
 function readRollPosition(
-    input: Pick<Parameters<typeof rollNativeSessionTransport>[0], 'transport' | 'positionSeconds' | 'transportMaps'>,
+    input: Pick<
+        Parameters<typeof rollNativeSessionTransport>[0],
+        'transport' | 'positionSeconds' | 'transportMaps' | 'sampleRate'
+    >,
     loopEnabled: boolean
 ): number {
     let webAudioAtPositionSince: number | null;
@@ -138,6 +148,7 @@ function readRollPosition(
         loopRegion: input.transportMaps.loopRegion,
         // Only the engine's answer says whether the region wraps.
         loopEnabled,
+        sampleRate: input.sampleRate,
     });
 }
 
@@ -243,7 +254,12 @@ export async function rollNativeSessionTransport(input: {
         modelRollAdmission?.validate();
         rollPositionSeconds = readRollPosition(input, loopEnabled);
         modelRollAdmission?.claim();
-        return finalRollTransport(rollPositionSeconds, input.positionSeconds, input.opensInputMonitor);
+        return finalRollTransport(
+            rollPositionSeconds,
+            input.positionSeconds,
+            input.sampleRate,
+            input.opensInputMonitor
+        );
     });
     nativeLiveGraphSession.rolling = rolled.rolling;
     capture.rollSettled(rolled.rolling, rolled.provenAfterBatch);
