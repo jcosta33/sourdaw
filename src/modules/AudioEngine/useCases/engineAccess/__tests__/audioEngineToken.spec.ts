@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 
-import { createAudioEngine } from '../createAudioEngine';
 import { registerAudioEngine } from '../audioEngineToken';
+import { createAudioEngine } from '../createAudioEngine';
 import { readAudioEngine } from '../readAudioEngine';
 
 describe('audioEngineToken', () => {

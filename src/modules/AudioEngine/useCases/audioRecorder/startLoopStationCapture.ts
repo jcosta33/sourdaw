@@ -1,7 +1,6 @@
 import { inject } from '#/infra/di/inject';
 
 import { startLoopStationCapture as capture } from '../../repositories/audioRecorder/startLoopStationCapture';
-
 import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 
 type StartCapture = (input: Parameters<typeof capture>[0]) => ReturnType<typeof capture>;

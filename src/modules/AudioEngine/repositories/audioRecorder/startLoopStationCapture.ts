@@ -13,9 +13,9 @@ import { releaseSharedMediaStream } from './releaseSharedMediaStream';
 import { removeRecordingTempFile } from './removeRecordingTempFile';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
 
+import type { AudioEngine } from '../../models/AudioEngineState';
 import type { OverdubCaptureRing } from '../../models/LoopStationOverdubPages';
 import type { RecordingPublication } from '../../models/RecordingRingProtocol';
-import type { AudioEngine } from '../../models/AudioEngineState';
 
 type LoopCaptureInput = {
     slotId: string;

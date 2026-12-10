@@ -2,13 +2,13 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
     forgetLatchedLiveMidiControls,
     noteLiveMidiControl,
     readLatchedLiveMidiControls,
 } from '../../../services/liveMidiControlLatch';
 import { externalLatencyRegistry } from '../../latencyCompensation/compensation/externalLatencyRegistry';
-import { type AudioEngine } from '../../../models/AudioEngineState';
 import { resetAudioGraph } from '../resetAudioGraph';
 
 const resetGraphMock = vi.fn();

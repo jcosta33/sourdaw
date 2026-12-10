@@ -19,6 +19,7 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
+import { AudioEngineToken } from '../../models/AudioEngineToken';
 import {
     isRecordingSampleCount,
     readRecordingPublication,
@@ -26,7 +27,6 @@ import {
 } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 import { audioRecordingStore } from '../../stores/audioRecordingStore';
-import { AudioEngineToken } from '../../models/AudioEngineToken';
 
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';

@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
-import { readNativeEngineMasterPeak } from '../../livePlayback/readNativeEngineMasterPeak';
 import { type AudioEngine } from '../../../models/AudioEngineState';
+import { readNativeEngineMasterPeak } from '../../livePlayback/readNativeEngineMasterPeak';
 import { getMasterPeakLevel } from '../getMasterPeakLevel';
 
 const webPeak = { value: null as number | null };

@@ -8,8 +8,8 @@ import { captureDeviceParameterRuntimeWriteReceipt } from '../deviceControls/cap
 import { applyParams } from '../deviceResolvers/applyParams';
 import { createBuiltinDeviceNode } from '../deviceResolvers/createBuiltinDeviceNode';
 import { createFaustDeviceNode } from '../deviceResolvers/createFaustDeviceNode';
-import { engineDeviceCollaborators } from '../engineDeviceCollaborators';
 import { readAudioEngine } from '../engineAccess/readAudioEngine';
+import { engineDeviceCollaborators } from '../engineDeviceCollaborators';
 import { initEngineDeviceCollaborators } from '../initEngineDeviceCollaborators';
 import { clearReportedLatency } from '../latencyCompensation/compensation/clearReportedLatency';
 import { reportLatency } from '../latencyCompensation/compensation/reportLatency';
