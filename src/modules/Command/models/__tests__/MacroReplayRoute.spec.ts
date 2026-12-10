@@ -27,6 +27,7 @@ describe('macroReplayRouteByActionType', () => {
             'setAuditionOutput',
             { kind: 'refuse', reason: 'Audition output is a session listening choice.', precedence: 4 },
         ],
+        ['editLoopStationSlot', { kind: 'refuse', reason: 'Loop slots belong to the open project.', precedence: 5 }],
         ['togglePlayback', { kind: 'replay' }],
     ] as const)('routes %s', (type, expected) => {
         expect(macroReplayRouteByActionType[type]).toEqual(expected);
@@ -41,6 +42,7 @@ describe('macroReplayRouteByActionType', () => {
             'setToasterMasterGain',
             'editMidiNotes',
             'setAuditionOutput',
+            'editLoopStationSlot',
         ]);
         const others = Object.entries(macroReplayRouteByActionType).filter(([type]) => !special.has(type));
         expect(others.length).toBeGreaterThan(300);
