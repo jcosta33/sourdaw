@@ -433,6 +433,12 @@ function captureStderr(
     });
     return () => ({ path: stderrPath, base64: Buffer.concat(stderr).toString('base64'), omittedBytes: omitted });
 }
+function checkpointWriterExit(child: ChildProcess) {
+    return new Promise<{ code: number | null; signal: NodeJS.Signals | null; error?: string }>((resolve) => {
+        child.on('error', (error) => resolve({ code: null, signal: null, error: error.message }));
+        child.on('close', (code, signal) => resolve({ code, signal }));
+    });
+}
 async function main(args: string[]) {
     if (args[0] !== 'add' && args[0] !== 'commit') {
         console.error('Usage: node scripts/gitCheckpoint.ts add|commit [git arguments]');
@@ -517,12 +523,7 @@ async function main(args: string[]) {
         save,
         join(directory, 'stall-partial.json')
     );
-    const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; error?: string }>(
-        (resolve) => {
-            child.on('error', (error) => resolve({ code: null, signal: null, error: error.message }));
-            child.on('close', (code, signal) => resolve({ code, signal }));
-        }
-    );
+    const exit = await checkpointWriterExit(child);
     clearTimeout(timer);
     evidence.writerExitedAtMonotonicNs = process.hrtime.bigint().toString();
     evidence.writerExitedAtUtc = new Date().toISOString();

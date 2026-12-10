@@ -96,20 +96,21 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/mock 10
 `,
         { mode: 0o755 }
     );
+    const discoveryEnv: NodeJS.ProcessEnv = {
+        ...env,
+        HOME: home,
+        PATH: `${bin}:${env.PATH}`,
+        CHECKPOINT_TEST_COMMON: join(primary, '.git'),
+        CHECKPOINT_TEST_DF: 'valid',
+        CHECKPOINT_TEST_GIT: 'supported',
+        CHECKPOINT_TEST_HOME: home,
+        CHECKPOINT_TEST_HOME_MOUNT: homeMount,
+        CHECKPOINT_TEST_PRIMARY_MOUNT: primaryMount,
+        CHECKPOINT_TEST_WRITER_LOG: writerLog,
+    };
     return {
         root,
-        env: {
-            ...env,
-            HOME: home,
-            PATH: `${bin}:${env.PATH}`,
-            CHECKPOINT_TEST_COMMON: join(primary, '.git'),
-            CHECKPOINT_TEST_DF: 'valid',
-            CHECKPOINT_TEST_GIT: 'supported',
-            CHECKPOINT_TEST_HOME: home,
-            CHECKPOINT_TEST_HOME_MOUNT: homeMount,
-            CHECKPOINT_TEST_PRIMARY_MOUNT: primaryMount,
-            CHECKPOINT_TEST_WRITER_LOG: writerLog,
-        },
+        env: discoveryEnv,
         primary,
         primaryMount,
         home,

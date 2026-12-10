@@ -10,18 +10,22 @@ function checkpointDfTarget(df: string | null): CheckpointDfTarget | null {
         return null;
     }
     const lines = df.split('\n');
-    if (lines.length !== 2) {
+    const header = lines[0];
+    const rowText = lines[1];
+    if (lines.length !== 2 || header === undefined || rowText === undefined) {
         return null;
     }
-    if (!/^Filesystem[ \t]+\d+-blocks[ \t]+Used[ \t]+Available[ \t]+Capacity[ \t]+Mounted on$/.test(lines[0])) {
+    if (!/^Filesystem[ \t]+\d+-blocks[ \t]+Used[ \t]+Available[ \t]+Capacity[ \t]+Mounted on$/.test(header)) {
         return null;
     }
     // The capacity column is the final fixed-width field; the mount point may contain spaces.
-    const row = lines[1].match(/^(\S+)[ \t]+\d+[ \t]+\d+[ \t]+\d+[ \t]+\d+%[ \t]+(.+?)[ \t]*$/);
-    if (!row || !isAbsolute(row[2])) {
+    const row = rowText.match(/^(\S+)[ \t]+\d+[ \t]+\d+[ \t]+\d+[ \t]+\d+%[ \t]+(.+?)[ \t]*$/);
+    const filesystem = row?.[1];
+    const mountPoint = row?.[2];
+    if (!filesystem || !mountPoint || !isAbsolute(mountPoint)) {
         return null;
     }
-    return { filesystem: row[1], mountPoint: row[2] };
+    return { filesystem, mountPoint };
 }
 
 export function checkpointReceiptRoot(
