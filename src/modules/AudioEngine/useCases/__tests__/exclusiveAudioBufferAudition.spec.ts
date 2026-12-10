@@ -2,17 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
-import { Container } from '#/infra/di/Container';
 import { logger } from '#/infra/logger/appLogger';
 
-import { type AudioEngine } from '../../models/AudioEngineState';
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../models/AudioGraphBackend';
 import { stoppedEngineTransportPosition } from '../../models/EngineTransportPosition';
 import { composeWebAudioEngine } from '../../repositories/createWebAudioEngine';
 import { getEngineTransportPosition } from '../../repositories/engineTransport/getEngineTransportPosition';
 import { type createNativeLiveGraphBackend } from '../../repositories/nativeGraph/createNativeLiveGraphBackend';
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
-import { AudioEngineToken } from '../engineAccess/audioEngineToken';
+import { registerAudioEngine } from '../engineAccess/audioEngineToken';
 import { abandonNativeLiveGraphSession } from '../livePlayback/abandonNativeLiveGraphSession';
 import { nativeLiveGraphSessionOffered } from '../livePlayback/nativeLiveGraphSessionOffered';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../livePlayback/nativeLiveGraphSessionState';
@@ -31,9 +29,6 @@ const fixture = vi.hoisted(() => {
     return current;
 });
 
-function installEngine(engine: AudioEngine): void {
-    Container.set(AudioEngineToken, engine);
-}
 vi.mock('../../repositories/engineTransport/getEngineTransportPosition', () => ({
     getEngineTransportPosition: vi.fn(),
 }));
@@ -171,7 +166,7 @@ function contextFixture() {
     // Same structural context boundary as the existing listening-path model;
     // no hardware readiness is supplied by this cast or asserted by these tests.
     const engine = composeWebAudioEngine(context as unknown as AudioContext).engine;
-    installEngine(engine);
+    registerAudioEngine(engine);
     const gate = analysers[0]?.connections[0];
     if (gate === undefined) {
         throw new Error('The real constructor must wire its programme gate.');

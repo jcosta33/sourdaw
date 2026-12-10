@@ -70,7 +70,8 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
-    mocks.previewEngine = actual.createAudioEngine();
+    actual.registerAudioEngine(actual.createAudioEngine());
+    mocks.previewEngine = actual.readAudioEngine();
     return {
         beginAudioPreviewIntent: () => {
             if (mocks.previewEngine === null) {

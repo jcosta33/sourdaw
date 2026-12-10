@@ -11,7 +11,8 @@ const fixture = vi.hoisted(() => ({
 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
-    fixture.engine = actual.createAudioEngine();
+    actual.registerAudioEngine(actual.createAudioEngine());
+    fixture.engine = actual.readAudioEngine();
     return {
         playAuditionNote: fixture.play,
         beginAudioPreviewIntent: () => {
