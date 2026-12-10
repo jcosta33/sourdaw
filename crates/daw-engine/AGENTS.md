@@ -75,7 +75,10 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
 - **A stop, a locate and a loop wrap lift the pedals the store pressed, never the player's**: a
   sustain, sostenuto or soft pedal a scheduled channel message pressed is arrangement material, so
   a stop, a locate or a loop wrap owes it a lift (value 0) after the stored notes' releases, exactly
-  as it owes a stored note its note-off; a lift the event buffer refuses stays owed. Each leaves
+  as it owes a stored note its note-off; a lift the event buffer refuses stays owed. A lift of the
+  pedal, or a Reset All Controllers on its channel, that the instrument receives answers a stored
+  press whoever sent it (the player, an owed payment, stored playback or an edge), so the edge owes
+  that press nothing; a lift discarded before it arrives answers nothing. Each leaves
   behind the frame the pedal's written lift was for, so without it a pedal pressed late in a loop,
   with its lift past the loop end, would stay down through a pass where the arrangement has it up.
   The wrap pays on the seam, as its note-offs are paid; a pass that presses the pedal again

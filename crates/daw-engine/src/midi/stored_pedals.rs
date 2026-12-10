@@ -60,8 +60,14 @@ const PITCH_BEND_CENTRE: u16 = 8_192;
 /// controller it delivers and walks them on a stop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StoredPedals {
-    /// Pedals stored playback has pressed and not yet lifted.
+    /// Pedals stored playback has pressed and the instrument has not since
+    /// received a lift of, whoever sent the lift.
     engaged: [u16; 3],
+    /// Pedals a queued lift or Reset All Controllers, the player's or an owed
+    /// payment's, will lift with no stored press queued behind it. Once it is
+    /// delivered the stored press is answered (`engaged` drops it); a discard
+    /// forgets the mark, so a lift that never arrived settles nothing.
+    lifted_in_queue: [u16; 3],
     /// Pedals a stop or a locate owes a lift, paid at the head of the first
     /// block the device is handed.
     owed: [u16; 3],
@@ -139,6 +145,7 @@ impl StoredPedals {
             return;
         }
         self.engaged[pedal] |= bit;
+        self.lifted_in_queue[pedal] &= !bit;
         if self.queued_live[pedal] & self.queued_live_down[pedal] & bit != 0 {
             let behind = &mut self.stored_presses_behind_live[pedal][event.channel as usize];
             *behind = behind.saturating_add(1);
@@ -190,6 +197,7 @@ impl StoredPedals {
             self.queued_live_down[pedal] &= !bit;
             self.queued_live_pressed[pedal] &= !bit;
             self.queued_live_lift[pedal] |= bit;
+            self.lifted_in_queue[pedal] |= bit;
         }
     }
 
@@ -211,6 +219,9 @@ impl StoredPedals {
         };
         for lift in &mut self.queued_live_lift {
             *lift |= bit;
+        }
+        for lifted in &mut self.lifted_in_queue {
+            *lifted |= bit;
         }
         for pressed in &mut self.queued_live_pressed {
             *pressed &= !bit;
@@ -300,7 +311,12 @@ impl StoredPedals {
     /// ends the claim.
     ///
     /// Every pedal event the instrument is handed moves the pedal it has down,
-    /// in the order it is handed them ([`Self::follow_instrument`]).
+    /// in the order it is handed them ([`Self::follow_instrument`]). A lift
+    /// or Reset All Controllers it receives, the player's or an owed one,
+    /// answers a stored press queued ahead of it, so an edge owes that press
+    /// nothing: the instrument has the pedal up. Lifts and channel mode
+    /// messages are never shed, so one queued is one received unless a
+    /// discard took the queue.
     ///
     /// An owed lift is settled by any lift of its pedal the instrument
     /// receives, and by a live press of it: the pedal is down again under the
@@ -320,6 +336,7 @@ impl StoredPedals {
     pub fn confirm_queued_live(&mut self, delivered: &[MidiNoteEvent]) {
         self.follow_instrument(delivered);
         if self.queued_live == [0; 3]
+            && self.lifted_in_queue == [0; 3]
             && self.queued_bends == 0
             && self.paying_live == [0; 3]
             && self.paying_bends == 0
@@ -369,6 +386,7 @@ impl StoredPedals {
             self.live[pedal] |= live_press_delivered;
             self.owed_live[pedal] &=
                 !((self.paying_live[pedal] & delivered_up[pedal]) | live_press_delivered);
+            self.engaged[pedal] &= !(self.lifted_in_queue[pedal] & delivered_up[pedal]);
         }
         self.owed_bends &= !(self.paying_bends & delivered_bends);
         self.owe_queued_bends(self.queued_bends & !delivered_bends);
@@ -455,6 +473,7 @@ impl StoredPedals {
         self.queued_live_down = [0; 3];
         self.queued_live_lift = [0; 3];
         self.queued_live_pressed = [0; 3];
+        self.lifted_in_queue = [0; 3];
         self.stored_presses_behind_live = [[0; 16]; 3];
         self.queued_bends = 0;
         self.reset_is_latest_bend = 0;
@@ -528,9 +547,9 @@ impl StoredPedals {
     /// messages left owed and no queue yet carries, answering whether any was
     /// queued. Each stays owed until [`Self::confirm_queued_live`] finds the
     /// instrument received it, and one `push` refuses waits for the next
-    /// payment, as [`Self::pay_owed`] keeps it. A queued lift also settles a
-    /// stored press of the same pedal, because the instrument has it up once
-    /// it arrives.
+    /// payment, as [`Self::pay_owed`] keeps it. A lift that arrives also
+    /// answers a stored press of the same pedal queued ahead of it, because
+    /// the instrument then has the pedal up ([`Self::confirm_queued_live`]).
     pub fn pay_owed_live_releases(&mut self, mut push: impl FnMut(MidiNoteEvent) -> bool) -> bool {
         let lifts_queued = self.pay_owed_live_lifts(&mut push);
         let bends_queued = self.pay_owed_bends(&mut push);
@@ -579,7 +598,7 @@ impl StoredPedals {
                     continue;
                 }
                 self.paying_live[pedal] |= bit;
-                self.engaged[pedal] &= !bit;
+                self.lifted_in_queue[pedal] |= bit;
                 queued = true;
             }
         }
@@ -1181,6 +1200,60 @@ mod tests {
             );
             assert!(!pedals.owes_live_releases());
         }
+    }
+
+    /// A stored press is down, the player lifts, presses again and sends All
+    /// Notes Off. Their lift reached the instrument, whether delivered at once
+    /// or refused and paid ahead of the press, so the stored press is
+    /// answered: the stop owes nothing and the player's later press stays down.
+    #[test]
+    fn a_live_lift_the_instrument_receives_answers_a_stored_press_whatever_its_fate() {
+        for refused in [false, true] {
+            let mut pedals = StoredPedals::default();
+            let stored_press = control(0, 64, 100);
+            pedals.track(&stored_press);
+            pedals.confirm_queued_live(&[stored_press]);
+
+            let lift = control(0, 64, 0);
+            let mut block = Vec::new();
+            if refused {
+                pedals.refuse_live(&lift);
+                block = pay_owed_live(&mut pedals);
+            } else {
+                pedals.queue_live(&lift);
+                block.push(lift);
+            }
+            for event in [control(0, 64, 127), control(0, CC_ALL_NOTES_OFF, 0)] {
+                pedals.queue_live(&event);
+                block.push(event);
+            }
+            pedals.confirm_queued_live(&block);
+            pedals.owe_lifts();
+
+            assert!(lifts(&mut pedals).is_empty(), "lift refused: {refused}");
+            assert!(!pedals.owes_lifts());
+            assert!(!pedals.owes_live_lifts());
+        }
+    }
+
+    /// A lift payment a bypass discards never reached the instrument, so the
+    /// stored press under it stays engaged and the stop still lifts it.
+    #[test]
+    fn a_discarded_lift_payment_leaves_the_stored_press_engaged() {
+        let mut pedals = StoredPedals::default();
+        let stored_press = control(0, 64, 100);
+        pedals.track(&stored_press);
+        pedals.confirm_queued_live(&[stored_press]);
+        pedals.refuse_live(&control(0, 64, 0));
+        assert_eq!(pay_owed_live(&mut pedals).len(), 1);
+        pedals.forget_queued_live();
+        pedals.owe_lifts();
+
+        assert_eq!(lifts(&mut pedals), vec![(0, sustain_lift())]);
+        assert!(
+            pedals.owes_live_lifts(),
+            "the discarded payment is owed again"
+        );
     }
 
     /// Reset All Controllers and then a bend are queued, and a full buffer
