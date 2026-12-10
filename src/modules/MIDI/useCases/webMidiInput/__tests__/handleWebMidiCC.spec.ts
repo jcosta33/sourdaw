@@ -1186,6 +1186,18 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
         });
     });
 
+    it('sends an unmapped LSB under its own controller number, never the MSB number it resolves to', () => {
+        const fn = hosted_handler();
+
+        fn(0, 1, 64);
+        fn(0, 33, 20);
+
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => sent.message)).toEqual([
+            { kind: 'control-change', controller: 1, value: 64 },
+            { kind: 'control-change', controller: 33, value: 20 },
+        ]);
+    });
+
     describe('with MIDI Learn mappings', () => {
         const mapping = (channel: number, cc: number) => ({
             id: `mapping-${channel}-${cc}`,
@@ -1292,6 +1304,28 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
             { kind: 'control-change', controller: 101, value: 0 },
             { kind: 'control-change', controller: 100, value: 0 },
             { kind: 'control-change', controller: 6, value: 12 },
+        ]);
+    });
+
+    it('sends All Sound Off and All Notes Off on to the instrument although the input panics its own notes on them', () => {
+        const fn = hosted_handler();
+
+        fn(4, 120, 0);
+        fn(4, 123, 0);
+
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => [sent.channel, sent.message])).toEqual([
+            [4, { kind: 'control-change', controller: 120, value: 0 }],
+            [4, { kind: 'control-change', controller: 123, value: 0 }],
+        ]);
+    });
+
+    it('sends an MPE member channel slide controller on to the instrument as well as to its note', () => {
+        mpe_enabled.value = true;
+
+        hosted_handler()(2, 74, 55);
+
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => [sent.channel, sent.message])).toEqual([
+            [2, { kind: 'control-change', controller: 74, value: 55 }],
         ]);
     });
 

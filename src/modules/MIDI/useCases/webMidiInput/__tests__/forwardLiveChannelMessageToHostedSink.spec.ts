@@ -150,6 +150,19 @@ describe('forwardLiveChannelMessageToHostedSink', () => {
         expect(logger_warn).not.toHaveBeenCalled();
     });
 
+    it('sends nothing, and does not throw, when the target track is not in the track store', async () => {
+        target_track_id.value = 'removed-track';
+        const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => true);
+
+        expect(() =>
+            forwardLiveChannelMessageToHostedSink(make_dependencies(send), { channel: 0, message: MOD_WHEEL })
+        ).not.toThrow();
+        await settle_sends(send);
+
+        expect(send).not.toHaveBeenCalled();
+        expect(logger_warn).not.toHaveBeenCalled();
+    });
+
     it('sends nothing to a built-in instrument sink', async () => {
         const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => true);
         const deps = make_dependencies(send, {
