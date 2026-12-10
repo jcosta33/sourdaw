@@ -154,13 +154,12 @@ impl StoredPedals {
     }
 
     /// End the claim on one pedal and channel, owing a lift if it held one.
-    /// The pedal is marked queued up, so a press queued ahead of the refusal
-    /// does not claim it again once delivered.
+    /// A press queued ahead of the refusal is marked up, so it does not claim
+    /// the pedal again once delivered.
     fn end_live_claim_owing_lift(&mut self, pedal: usize, bit: u16) {
         let claimed = self.live[pedal] | (self.queued_live[pedal] & self.queued_live_down[pedal]);
         self.owed_live[pedal] |= claimed & bit;
         self.live[pedal] &= !bit;
-        self.queued_live[pedal] |= bit;
         self.queued_live_down[pedal] &= !bit;
     }
 

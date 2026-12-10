@@ -527,6 +527,103 @@ fn a_stop_lifts_a_stored_press_after_a_live_press_a_bypass_in_its_drain_discarde
     );
 }
 
+fn message_recorder() -> (
+    Box<MessageRecordingInstrument>,
+    Arc<Mutex<Vec<ReceivedMessage>>>,
+) {
+    let received = Arc::new(Mutex::new(Vec::with_capacity(256)));
+    let instrument = Box::new(MessageRecordingInstrument {
+        processed: 0,
+        received: Arc::clone(&received),
+    });
+    (instrument, received)
+}
+
+/// A live press queued in the drain that ends with `discard` is discarded
+/// unread at the site `discard` sends the device to, and claims nothing: once
+/// `restore` hands the device a block again, a stored press is the
+/// arrangement's and the stop lifts it. The stored press falls due in the
+/// first block after `restore`, so a press whose queued mark outlived its
+/// discard would be confirmed against it.
+fn assert_a_live_press_discarded_by_claims_nothing(
+    harness: &mut Harness,
+    received: &Arc<Mutex<Vec<ReceivedMessage>>>,
+    discard: GraphCommand,
+    restore: GraphCommand,
+) {
+    const BLOCK: usize = 64;
+
+    harness.playing();
+    harness.send_in_one_drain([live_control(64, 127), discard]);
+    harness.render(BLOCK);
+    harness.send(restore);
+    harness.send(schedule(7, vec![timed_message(140, 0, control(64, 127))]));
+    harness.render(BLOCK * 2);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(received),
+        vec![Delivered::Control(64, 127), Delivered::Control(64, 0)],
+        "only the stored press reached the instrument, and the stop lifts it"
+    );
+}
+
+/// The master insert chain's bypass discards the queue.
+#[test]
+fn a_live_press_a_master_insert_bypass_discarded_claims_nothing() {
+    let mut harness = Harness::new(32);
+    let (instrument, received) = message_recorder();
+    harness.send(GraphCommand::AddPlugin(
+        7,
+        instrument,
+        Some(MidiNoteStore::new()),
+    ));
+    assert_a_live_press_discarded_by_claims_nothing(
+        &mut harness,
+        &received,
+        GraphCommand::SetBypass(7, true),
+        GraphCommand::SetBypass(7, false),
+    );
+}
+
+/// A track chain's bypass of a device placed as an effect discards the queue.
+#[test]
+fn a_live_press_a_track_effect_bypass_discarded_claims_nothing() {
+    let mut harness = Harness::new(32);
+    track_with_constant_clip(&mut harness, 1, 101, 1.0, 8_192);
+    let (instrument, received) = message_recorder();
+    harness.send(GraphCommand::AddHostedPlugin(
+        7,
+        instrument,
+        MidiNoteStore::new(),
+    ));
+    harness.send(insert_track_device(1, effect(7), 0));
+    assert_a_live_press_discarded_by_claims_nothing(
+        &mut harness,
+        &received,
+        GraphCommand::SetBypass(7, true),
+        GraphCommand::SetBypass(7, false),
+    );
+}
+
+/// Taking the device off its chain leaves it placed nowhere, and the pending
+/// cleanup discards its queue.
+#[test]
+fn a_live_press_a_device_placed_nowhere_discarded_claims_nothing() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    assert_a_live_press_discarded_by_claims_nothing(
+        &mut harness,
+        &received,
+        GraphCommand::RemoveTrackDevice {
+            track_id: 1,
+            effect_id: 7,
+        },
+        insert_track_device(1, generator(7), 0),
+    );
+}
+
 /// A full buffer sheds a pedal press ahead of any key, so a live press the
 /// keys behind it pushed out never reached the instrument and claims nothing.
 #[test]
