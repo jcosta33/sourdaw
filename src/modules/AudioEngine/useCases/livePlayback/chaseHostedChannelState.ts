@@ -5,10 +5,23 @@
  * A play start from a position, a locate and a loop wrap land the playhead where
  * the stored messages that set the state lie behind it. The state in force is a
  * fold of the target's whole stored stream over every message at or before the
- * position's frame. The fold is inclusive of that frame, so the result does not
- * depend on how messages sharing it are ordered, and it compares frames rather
- * than seconds, so a position and a message the writer would index to one frame
- * are one frame here too.
+ * position's frame, comparing frames rather than seconds, so a position and a
+ * message the writer would index to one frame are one frame here too.
+ *
+ * Whether the fold takes the position's own frame depends on who plays that
+ * frame's stored messages (`includesPositionFrame`):
+ * - a play start and a locate land the playhead on the frame, the engine flushes
+ *   the chase at the head of the block that starts there, and the writer then
+ *   delivers the frame's own stored messages. The fold stops short of the frame
+ *   (exclusive), so each message on it takes effect exactly once, from the
+ *   store: a relative message (a Data Increment) in the fold as well would step
+ *   twice;
+ * - a loop wrap stores the chase at the loop start, ordered after that frame's
+ *   stored messages, so the fold includes the frame: the restore is absolute
+ *   (a Data Entry resets a value before any step behind it, an unanchored
+ *   step is a Data Entry of the value held), so it lands on the same state
+ *   whatever the stored messages of that frame did first, and a result that
+ *   does not depend on how messages sharing the frame are ordered.
  *
  * What is told to the instrument:
  * - a controller: its last value, only if one was written (no guessed default);
@@ -23,7 +36,8 @@
  * Channel mode messages (120 to 127: All Sound Off, Reset All Controllers, All
  * Notes Off and the rest) are events, not state: replaying one would sound off
  * or reset every controller chased ahead of it. They are never chased, and the
- * reset semantics of RP-015 are not modelled.
+ * reset semantics of RP-015 are not modelled. Folding a stored Reset All
+ * Controllers (it would cut the fold) is deferred to a separate #7685 slice.
  *
  * RPN and NRPN selects, Data Entry and Data Increment/Decrement (controllers
  * 99, 98, 101, 100, 6, 38, 96 and 97) are not one value per controller: a Data
@@ -41,16 +55,20 @@
  * block goes last so the selection it ends on is the last word.
  */
 
+import { PITCH_BEND_CENTER } from '#/utils/midiData';
+import {
+    CC_SOSTENUTO_PEDAL,
+    CC_SUSTAIN_PEDAL,
+    CC_UNA_CORDA_PEDAL,
+    isPedalControllerLift,
+} from '#/utils/pianoPedalController';
+
 import { type AudioGraphMidiChannelEvent, type AudioGraphMidiChannelMessage } from '../../models/AudioGraphBackend';
 
 import { frameAt } from './frameAt';
 import { type HostedChannelMessageSource } from './projectHostedChannelStream';
 
-const PITCH_BEND_CENTRE = 8192;
-const SUSTAIN = 64;
-const SOSTENUTO = 66;
-const UNA_CORDA = 67;
-const SWITCH_ENGAGED = 64;
+const PEDALS: readonly number[] = [CC_SUSTAIN_PEDAL, CC_SOSTENUTO_PEDAL, CC_UNA_CORDA_PEDAL];
 const FIRST_CHANNEL_MODE = 120;
 const REGISTERED_PARAMETER_CONTROLLERS: readonly number[] = [99, 98, 101, 100, 6, 38, 96, 97];
 
@@ -62,6 +80,8 @@ type ChaseInput = Readonly<{
     /** The position, in the same note time the stream is in. */
     atSeconds: number;
     sampleRate: number;
+    /** Whether a message on the position's own frame is in the fold: a wrap's chase, not an entry's. */
+    includesPositionFrame: boolean;
     /** `null` where the composition root configured none: no RPN or NRPN state is then chased. */
     projectRegisteredParameters: RegisteredParameterProjector | null;
 }>;
@@ -77,16 +97,11 @@ function keyOf(event: AudioGraphMidiChannelEvent): string {
 }
 
 function isReleasedPedal(message: AudioGraphMidiChannelMessage): boolean {
-    if (message.kind !== 'control-change') {
-        return false;
-    }
-    if (message.controller === SUSTAIN) {
-        return message.value <= 0;
-    }
-    if (message.controller === SOSTENUTO || message.controller === UNA_CORDA) {
-        return message.value < SWITCH_ENGAGED;
-    }
-    return false;
+    return (
+        message.kind === 'control-change' &&
+        PEDALS.includes(message.controller) &&
+        isPedalControllerLift(message.controller, message.value)
+    );
 }
 
 function isRegisteredParameterMessage(message: AudioGraphMidiChannelMessage): boolean {
@@ -100,12 +115,17 @@ function isControllerEvent(message: AudioGraphMidiChannelMessage): boolean {
     return message.controller >= FIRST_CHANNEL_MODE;
 }
 
-function lastWritesAtOrBefore(input: ChaseInput): Map<string, LastWrite> {
+function isFolded(input: ChaseInput, event: AudioGraphMidiChannelEvent): boolean {
+    const eventFrame = frameAt(event.time, input.sampleRate);
     const positionFrame = frameAt(input.atSeconds, input.sampleRate);
+    return input.includesPositionFrame ? eventFrame <= positionFrame : eventFrame < positionFrame;
+}
+
+function lastWritesAtOrBefore(input: ChaseInput): Map<string, LastWrite> {
     const lastWrites = new Map<string, LastWrite>();
     input.stream.forEach((event, index) => {
         const isFoldedElsewhere = isControllerEvent(event.message) || isRegisteredParameterMessage(event.message);
-        if (isFoldedElsewhere || frameAt(event.time, input.sampleRate) > positionFrame) {
+        if (isFoldedElsewhere || !isFolded(input, event)) {
             return;
         }
         lastWrites.set(keyOf(event), { index, event });
@@ -130,11 +150,8 @@ function registeredParameterEvents(input: ChaseInput): AudioGraphMidiChannelEven
     if (!projectRegisteredParameters) {
         return [];
     }
-    const positionFrame = frameAt(input.atSeconds, input.sampleRate);
     const messages = input.stream.flatMap((event) =>
-        event.message.kind === 'control-change' &&
-        isRegisteredParameterMessage(event.message) &&
-        frameAt(event.time, input.sampleRate) <= positionFrame
+        event.message.kind === 'control-change' && isRegisteredParameterMessage(event.message) && isFolded(input, event)
             ? [{ channel: event.channel, controller: event.message.controller, value: event.message.value }]
             : []
     );
@@ -150,7 +167,7 @@ export function chaseHostedChannelState(input: ChaseInput): AudioGraphMidiChanne
     const centred = centredBendChannels(input, lastWrites).map((channel): AudioGraphMidiChannelEvent => ({
         time: input.atSeconds,
         channel,
-        message: { kind: 'pitch-bend', value: PITCH_BEND_CENTRE },
+        message: { kind: 'pitch-bend', value: PITCH_BEND_CENTER },
     }));
     const written = [...lastWrites.values()]
         .filter(({ event }) => !isReleasedPedal(event.message))

@@ -58,6 +58,7 @@ import {
     isValidMidiTimeStateRestorePlan,
     prepareMidiGlobalTimeTransaction,
     prepareMidiTimeStateRestore,
+    projectChasedRegisteredParameters,
     resolveMidiNoteArticulationId,
     shouldPlayMidiEvent,
 } from '#/modules/MIDI/useCases';
@@ -579,7 +580,9 @@ describe('projectLiveMidiProgramme', () => {
 
         expect(chaseAt).toBeDefined();
         expect(chaseAt?.(seconds(2) + DELAY_SECONDS - 0.01)).toEqual([]);
-        expect(chaseAt?.(seconds(2) + DELAY_SECONDS)).toEqual(pressed.map((event) => ({ ...event, time: seconds(2) })));
+        // The press sits on the note time the position names, so the store plays it: nothing to chase.
+        expect(chaseAt?.(seconds(2) + DELAY_SECONDS)).toEqual([]);
+        expect(chaseAt?.(seconds(3) + DELAY_SECONDS)).toEqual(pressed.map((event) => ({ ...event, time: seconds(3) })));
     });
 
     it('addresses a voiced strip’s notes to its attached instrument as on/off pairs', () => {
@@ -1624,5 +1627,196 @@ describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
         expect(noteOns.filter((event) => event.isNoteOn).map((event) => [event.note, event.velocity])).toEqual([
             [60, 50],
         ]);
+    });
+});
+
+/**
+ * The hosted chase entry table (#7685), renderer half. Its engine half is
+ * `hosted_chase_entry_table` in `crates/daw-engine` `channel_messages.rs`; the
+ * rows carry the same names, the same stored messages (a beat is 64 frames
+ * there) and the same chase, so a row that changes on one side must change on
+ * the other. The batch each chase rides in is pinned in
+ * `nativeLiveGraphSession.spec.ts`, which sends these same chases.
+ *
+ * A play start and a locate fold the chase from messages strictly before the
+ * target frame, because the store plays the target frame's own messages; the
+ * loop start's chase includes the frame, because it is stored after them.
+ */
+describe('the hosted chase entry table (#7685)', () => {
+    const TARGET_BEAT = 8;
+    type Control = readonly [controller: number, value: number];
+    type Row = Readonly<{
+        name: string;
+        /** Beats from the target, controller, value. */
+        stored: readonly (readonly [number, number, number])[];
+        entryChase: readonly Control[];
+        wrapDelivered: readonly Control[];
+    }>;
+
+    const SELECT_BEND_RANGE = [
+        [-3, 101, 0],
+        [-3, 100, 0],
+        [-2, 6, 2],
+    ] as const;
+    const SELECTED = [
+        [101, 0],
+        [100, 0],
+        [6, 2],
+    ] as const satisfies readonly Control[];
+
+    const ROWS: readonly Row[] = [
+        {
+            name: 'a sustain press before the target',
+            stored: [[-1, 64, 127]],
+            entryChase: [[64, 127]],
+            wrapDelivered: [[64, 127]],
+        },
+        {
+            name: 'a sustain press on the target',
+            stored: [[0, 64, 127]],
+            entryChase: [],
+            wrapDelivered: [
+                [64, 127],
+                [64, 127],
+            ],
+        },
+        {
+            name: 'a sustain press after the target',
+            stored: [[1, 64, 127]],
+            entryChase: [],
+            wrapDelivered: [[64, 127]],
+        },
+        {
+            name: 'a sustain lift on the target',
+            stored: [
+                [-1, 64, 127],
+                [0, 64, 0],
+            ],
+            entryChase: [[64, 127]],
+            wrapDelivered: [[64, 0]],
+        },
+        {
+            name: 'a sustain lift after the target',
+            stored: [
+                [-1, 64, 127],
+                [1, 64, 0],
+            ],
+            entryChase: [[64, 127]],
+            wrapDelivered: [
+                [64, 127],
+                [64, 0],
+            ],
+        },
+        {
+            name: 'a sustain lift before the target',
+            stored: [
+                [-2, 64, 127],
+                [-1, 64, 0],
+            ],
+            entryChase: [],
+            wrapDelivered: [],
+        },
+        {
+            name: 'a controller write before the target',
+            stored: [[-1, 1, 40]],
+            entryChase: [[1, 40]],
+            wrapDelivered: [[1, 40]],
+        },
+        {
+            name: 'a controller write on the target',
+            stored: [
+                [-1, 1, 40],
+                [0, 1, 90],
+            ],
+            entryChase: [[1, 40]],
+            wrapDelivered: [
+                [1, 90],
+                [1, 90],
+            ],
+        },
+        {
+            name: 'a controller write after the target',
+            stored: [
+                [-1, 1, 40],
+                [1, 1, 90],
+            ],
+            entryChase: [[1, 40]],
+            wrapDelivered: [
+                [1, 40],
+                [1, 90],
+            ],
+        },
+        {
+            name: 'a data increment before the target',
+            stored: [...SELECT_BEND_RANGE, [-1, 96, 0]],
+            entryChase: [...SELECTED, [96, 0]],
+            wrapDelivered: [...SELECTED, [96, 0]],
+        },
+        {
+            name: 'a data increment on the target',
+            stored: [...SELECT_BEND_RANGE, [0, 96, 0]],
+            entryChase: SELECTED,
+            wrapDelivered: [[96, 0], ...SELECTED, [96, 0]],
+        },
+        {
+            name: 'a data increment after the target',
+            stored: [...SELECT_BEND_RANGE, [1, 96, 0]],
+            entryChase: SELECTED,
+            wrapDelivered: [...SELECTED, [96, 0]],
+        },
+    ];
+
+    function programmeOf(row: Row): ReturnType<typeof projectLiveMidiProgramme> {
+        const controllers = row.stored.map(([offset, controller, value], index) => ({
+            id: `cc-${index}`,
+            beat: TARGET_BEAT + offset,
+            channel: 0,
+            controller,
+            value,
+        }));
+        return projectProgramme({
+            stripTracks: [voicedTrack([midiClip({ id: 'clip-1', trackId: 'midi-1', startBeat: 0, endBeat: 16 })])],
+            notesByClipId: { 'clip-1': [] },
+            hostedChannelMessages: {
+                ccByClipId: { 'clip-1': controllers },
+                pitchBendByClipId: {},
+                projectClipControllers: () =>
+                    controllers.map((controller) => ({
+                        beat: controller.beat,
+                        channel: controller.channel,
+                        controller: controller.controller,
+                        value: controller.value,
+                        closesClip: false,
+                    })),
+                projectChannelBend: null,
+                projectChasedRegisteredParameters,
+            },
+            chaseForStrip: () => ({
+                entrySeconds: seconds(TARGET_BEAT),
+                loopStartSeconds: seconds(TARGET_BEAT),
+                compensationDelaySeconds: 0,
+            }),
+            span: { startSeconds: seconds(TARGET_BEAT), endSeconds: seconds(TARGET_BEAT + 4) },
+        });
+    }
+
+    function controlsOf(events: readonly { message: { kind: string; controller?: number; value?: number } }[]) {
+        return events.map(({ message }): Control => [message.controller ?? -1, message.value ?? -1]);
+    }
+
+    it.each(ROWS)('$name: a play start and a locate chase only what the target frame leaves out', (row) => {
+        const target = programmeOf(row).targets[0];
+
+        expect(controlsOf(target?.entryChase ?? [])).toEqual(row.entryChase);
+        expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toEqual(row.entryChase);
+        expect((target?.entryChase ?? []).every((event) => event.time === seconds(TARGET_BEAT))).toBe(true);
+    });
+
+    it.each(ROWS)('$name: the loop start stores its chase after that frame’s own messages', (row) => {
+        const target = programmeOf(row).targets[0];
+
+        expect(controlsOf((target?.events ?? []).filter((event) => !isMidiNoteEvent(event)))).toEqual(
+            row.wrapDelivered
+        );
     });
 });

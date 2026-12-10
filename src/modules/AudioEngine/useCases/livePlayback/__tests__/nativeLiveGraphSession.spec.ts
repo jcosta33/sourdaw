@@ -739,6 +739,7 @@ beforeEach(async () => {
     mocks.programmeOverride = null;
     mocks.midiNoteSeconds = [0];
     mocks.foldedAt = [];
+    mocks.hostedChase = [{ channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } }];
     mocks.warn.mockClear();
     mocks.markExternalPluginEngineAttached.mockReset();
     mocks.openedBackends = [];
@@ -4873,7 +4874,7 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
         expect(mocks.foldedAt).toEqual([expect.closeTo(2.58, 9)]);
     });
 
-    it('chases a locate in the opening batch of the arm that follows it, at the position it located to', async () => {
+    it('sends a locate’s chase in the locate’s own batch, right after its set-transport, and in no batch after it', async () => {
         await startHostedSession({ positionSeconds: 0 });
         mocks.applyGraphCommands.mockClear();
         mocks.foldedAt = [];
@@ -4881,11 +4882,78 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
         await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
 
         const batches = wireBatches();
-        expect(batches[0]).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: 12.5 }]);
-        expect(batches.slice(1).flatMap((commands) => commands.filter((c) => c.kind === 'chase-midi-channel'))).toEqual(
-            [CHASED_PEDAL]
-        );
+        expect(batches[0]).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: 12.5 }, CHASED_PEDAL]);
+        expect(batches.slice(1).map(chaseCommandCount)).toEqual(batches.slice(1).map(() => 0));
         expect(mocks.foldedAt).toEqual([12.5]);
+    });
+
+    /**
+     * The batch each chase of the hosted chase entry table rides in
+     * (`projectLiveMidiProgramme.spec.ts` owns its content): the batch that
+     * moves the transport, in the chase's own order, right after the
+     * `set-transport`, with nothing of it in any other batch.
+     */
+    const ENTRY_CHASES: readonly (readonly [name: string, chase: readonly (readonly [number, number])[]])[] = [
+        ['a sustain press', [[64, 127]]],
+        ['a controller write', [[1, 40]]],
+        [
+            'a registered parameter and its data increment',
+            [
+                [101, 0],
+                [100, 0],
+                [6, 2],
+                [96, 0],
+            ],
+        ],
+        ['nothing', []],
+    ];
+
+    function chasedBy(chase: readonly (readonly [number, number])[]): NativeGraphWireBatch['commands'] {
+        return chase.map(([controller, value]) => ({
+            kind: 'chase-midi-channel',
+            trackId: 'midi-1',
+            deviceId: 'device-i-midi',
+            channel: 0,
+            message: { kind: 'control-change', controller, value },
+        }));
+    }
+
+    function setChase(chase: readonly (readonly [number, number])[]): void {
+        mocks.hostedChase = chase.map(([controller, value]) => ({
+            channel: 0,
+            message: { kind: 'control-change', controller, value },
+        }));
+    }
+
+    it.each(ENTRY_CHASES)('rides a play start’s batch after its set-transport: %s', async (_name, chase) => {
+        setChase(chase);
+
+        await startHostedSession({ positionSeconds: 2.5 });
+
+        const batches = wireBatches();
+        const rollIndex = batches.findIndex((commands) =>
+            commands.some((command) => command.kind === 'set-transport' && command.playing)
+        );
+        expect(batches[rollIndex]).toEqual([
+            { kind: 'set-transport', playing: true, positionSeconds: 2.5, locate: false },
+            ...chasedBy(chase),
+        ]);
+        expect(batches.map(chaseCommandCount).reduce((sum, count) => sum + count, 0)).toBe(chase.length);
+    });
+
+    it.each(ENTRY_CHASES)('rides a locate’s batch after its set-transport: %s', async (_name, chase) => {
+        await startHostedSession({ positionSeconds: 0 });
+        mocks.applyGraphCommands.mockClear();
+        setChase(chase);
+
+        await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
+
+        const batches = wireBatches();
+        expect(batches[0]).toEqual([
+            { kind: 'set-transport', playing: true, positionSeconds: 12.5 },
+            ...chasedBy(chase),
+        ]);
+        expect(batches.map(chaseCommandCount).reduce((sum, count) => sum + count, 0)).toBe(chase.length);
     });
 
     it('chases nothing when a loop region edit re-arms the pass, because the playhead already holds the state', async () => {

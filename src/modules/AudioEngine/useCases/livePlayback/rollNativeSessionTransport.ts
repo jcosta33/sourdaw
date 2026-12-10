@@ -10,9 +10,8 @@ import { getAudioContext } from '../engineAccess/getAudioContext';
 
 import { armNativeLiveAutomationWriter } from './armNativeLiveAutomationWriter';
 import { armNativeLiveMidiWriter } from './armNativeLiveMidiWriter';
-import { chaseCommandsOf } from './chaseCommandsOf';
+import { entryChaseCommands } from './entryChaseCommands';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
-import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
 import { projectRollPosition } from './projectRollPosition';
@@ -52,21 +51,6 @@ function finalRollTransport(positionSeconds: number, priorPosition: number, open
         monitorShadowed: opensInputMonitor ? nativeLiveGraphSession.auditionOwner !== null : undefined,
         followingCommands: entryChaseCommands(positionSeconds),
     };
-}
-
-/**
- * The state each hosted instrument holds where the engine actually rolls
- * from, as `chase-midi-channel` commands for the roll's own batch. Folded here,
- * at final admission, because a start that was asked for at one position can
- * roll from another (a projected roll, a loop wrap), and a chase folded at the
- * asked-for position would restore the wrong state. It rides after the
- * `set-transport`: the engine banks it in the drain that rolls it, behind the
- * lifts a locate owes, so the roll's own seek cannot take back what it presses.
- */
-function entryChaseCommands(rolledSeconds: number): AudioGraphCommand[] {
-    return (nativeLiveMidiWriter.pass?.targets ?? []).flatMap((slot) =>
-        slot.chaseAt ? chaseCommandsOf(slot.target, slot.chaseAt(rolledSeconds)) : []
-    );
 }
 
 /**

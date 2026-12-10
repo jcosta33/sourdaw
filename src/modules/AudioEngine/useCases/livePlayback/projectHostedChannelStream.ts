@@ -6,6 +6,7 @@
  */
 
 import { resolveFrozenMidiControllerPasses, type MidiStoreState } from '#/modules/MIDI/stores';
+import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import { type AudioGraphMidiChannelEvent } from '../../models/AudioGraphBackend';
 import {
@@ -16,9 +17,6 @@ import {
 import { type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
 import { frameAt } from './frameAt';
-
-/** The unsigned wheel position a signed 14-bit bend delta of `0` sits on. */
-const PITCH_BEND_CENTRE = 8192;
 
 export type HostedChannelMessageSource = Readonly<{
     ccByClipId: MidiStoreState['ccByClipId'];
@@ -107,7 +105,7 @@ function bendMessages(input: ProjectHostedChannelStreamInput): AudioGraphMidiCha
     }).map((point) => ({
         time: input.projectBeatToSeconds(point.beat),
         channel: point.channel,
-        message: { kind: 'pitch-bend', value: point.value + PITCH_BEND_CENTRE },
+        message: { kind: 'pitch-bend', value: point.value + PITCH_BEND_CENTER },
     }));
 }
 

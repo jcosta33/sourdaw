@@ -42,10 +42,15 @@ const bend = (time: number, value: number, channel = 0): AudioGraphMidiChannelEv
     message: { kind: 'pitch-bend', value },
 });
 
-function chase(stream: readonly AudioGraphMidiChannelEvent[], atSeconds: number): AudioGraphMidiChannelEvent[] {
+function chase(
+    stream: readonly AudioGraphMidiChannelEvent[],
+    atSeconds: number,
+    includesPositionFrame = true
+): AudioGraphMidiChannelEvent[] {
     return chaseHostedChannelState({
         stream,
         atSeconds,
+        includesPositionFrame,
         sampleRate: SAMPLE_RATE,
         projectRegisteredParameters: projectChasedRegisteredParameters,
     });
@@ -223,6 +228,7 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
             chaseHostedChannelState({
                 stream,
                 atSeconds: 4,
+                includesPositionFrame: true,
                 sampleRate: SAMPLE_RATE,
                 projectRegisteredParameters: null,
             })
@@ -237,6 +243,13 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         expect(messages(chase([cc(justAfter, 64, 127)], position))).toEqual([
             { kind: 'control-change', controller: 64, value: 127 },
         ]);
+    });
+
+    it('leaves the position’s own frame to the writer when it is not included, and folds the frames before it', () => {
+        const stream = [cc(1, 1, 40), cc(2, 1, 90), cc(2.5, 1, 100)];
+
+        expect(chase(stream, 2, false)).toEqual([cc(2, 1, 40)]);
+        expect(chase(stream, 2, true)).toEqual([cc(2, 1, 90)]);
     });
 
     it('does not fold a message a whole frame after the position', () => {

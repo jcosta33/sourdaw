@@ -999,8 +999,14 @@ fn a_locate_lifts_a_stored_press_that_follows_the_players_own_lift() {
     harness.render(BLOCK);
 
     assert_eq!(
-        delivered(&received).last(),
-        Some(&Delivered::Control(64, 0))
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the player's press and lift, the stored press, then the lift the locate owes it"
     );
 }
 
@@ -1028,7 +1034,498 @@ fn a_loop_wrap_lifts_a_stored_press_that_follows_the_players_own_lift() {
     }
 
     assert_eq!(
-        delivered(&received).last(),
-        Some(&Delivered::Control(64, 0))
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the player's press and lift, the stored press, then the lift the seam owes it"
     );
+}
+
+/// A stop that finds the player's foot on a pedal a stored press also pressed
+/// settles that pedal as paid without lifting it. The settlement must clear the
+/// stored press too: left engaged, the next stop would owe it again and lift it
+/// once the player has let go, a lift nobody wrote.
+#[test]
+fn a_stop_that_spared_the_players_pedal_owes_nothing_at_the_next_stop() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.playing();
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the stored press, the player's press and the player's own lift; the second stop lifts nothing"
+    );
+}
+
+fn pressures_delivered(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<u8> {
+    received
+        .lock()
+        .expect("the received message log")
+        .iter()
+        .filter_map(|(_, _, message, _, _)| match message {
+            MidiChannelMessage::ChannelPressure { value } => Some(*value),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A live pressure is the newer word for a pressure banked earlier on its
+/// channel, as a live bend is for a bend.
+#[test]
+fn a_live_pressure_beats_a_chased_pressure_banked_earlier_in_the_same_drain() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        GraphCommand::ChaseMidi(
+            7,
+            MidiNoteEvent::channel_message(0, MidiChannelMessage::ChannelPressure { value: 30 }),
+        ),
+        GraphCommand::SendMidiNote(
+            7,
+            MidiNoteEvent::channel_message(0, MidiChannelMessage::ChannelPressure { value: 90 }),
+        ),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(pressures_delivered(&received), vec![90]);
+}
+
+/// The locate's chase rides the locate's own drain, so a stored lift a frame
+/// after the target still lands behind the press the chase restored. Banked in
+/// a drain of its own after the block that played the lift, the same press is
+/// stranded: nothing is left to lift it but the next stop.
+#[test]
+fn a_chase_in_the_locates_drain_is_lifted_by_the_stored_lift_that_follows_it() {
+    const BLOCK: usize = 64;
+    const TARGET: u64 = 1_000;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(
+        7,
+        vec![
+            timed_message(2, 0, control(64, 127)),
+            timed_message(TARGET + 3, 0, control(64, 0)),
+        ],
+    ));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([GraphCommand::SeekFrames(TARGET), chase_sustain()]);
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+        ],
+        "the stored press, the locate's lift, the chased press, the stored lift; the stop owes nothing"
+    );
+
+    let mut late = Harness::new(32);
+    let stranded = track_with_message_recorder(&mut late, 1, 7);
+    late.playing();
+    late.send(schedule(
+        7,
+        vec![
+            timed_message(2, 0, control(64, 127)),
+            timed_message(TARGET + 3, 0, control(64, 0)),
+        ],
+    ));
+    late.render(BLOCK);
+    late.send(GraphCommand::SeekFrames(TARGET));
+    late.render(BLOCK);
+    late.send(chase_sustain());
+    late.render(BLOCK);
+
+    assert_eq!(
+        delivered(&stranded).last(),
+        Some(&Delivered::Control(64, 127)),
+        "a chase sent after the locate's block leaves the press down"
+    );
+}
+
+/// The hosted chase entry table (#7685), engine half. Its renderer half is
+/// `the hosted chase entry table` in `livePlayback/__tests__/projectLiveMidiProgramme.spec.ts`
+/// (the chase each row builds) with the batches it rides in pinned by
+/// `nativeLiveGraphSession.spec.ts`; the rows carry the same names, the same
+/// stored messages (a beat there is 64 frames here) and the same chase, so a
+/// row that changes on one side must change on the other.
+///
+/// Each row stores messages around a target frame (offsets in frames from it)
+/// and names the chase the renderer builds for it. The engine is driven with
+/// exactly the commands the renderer sends:
+///
+/// - play start and locate: one drain holding `SetTransportPlayback`,
+///   `SeekFrames` and the chase, which excludes the target's own frame because
+///   the store plays that frame's messages itself;
+/// - loop wrap: the store holds the chase at the loop start, after that
+///   frame's stored messages, and it includes the frame because the restore is
+///   absolute and so lands the same state however often the frame ran.
+mod hosted_chase_entry_table {
+    use super::*;
+
+    const SAMPLE_RATE: f64 = 48_000.0;
+    const TARGET: u64 = 1_024;
+    const LOOP_FRAMES: u64 = 512;
+    const BLOCK: usize = 64;
+
+    type Cc = (u8, u8);
+
+    struct Row {
+        name: &'static str,
+        /// Stored messages: signed frame offset from the target, controller, value.
+        stored: &'static [(i64, u8, u8)],
+        /// The chase of a play start and a locate.
+        entry_chase: &'static [Cc],
+        /// What the instrument is handed at a play start and a locate.
+        entry_delivered: &'static [Cc],
+        /// The chase stored at the loop start.
+        wrap_chase: &'static [Cc],
+        /// What the instrument is handed from the loop start on.
+        wrap_delivered: &'static [Cc],
+        /// The instrument's state once the three blocks played.
+        expected: Instrument,
+    }
+
+    #[derive(Debug, PartialEq, Clone, Copy)]
+    struct Instrument {
+        sustain_down: bool,
+        cc1: u8,
+        bend_range: i32,
+    }
+
+    /// What the instrument held before the entry: a controller and a bend range
+    /// from the pass that was left, selected on registered parameter 0.
+    const STALE: Instrument = Instrument {
+        sustain_down: false,
+        cc1: 7,
+        bend_range: 50,
+    };
+
+    const SELECT_BEND_RANGE: [(i64, u8, u8); 3] = [(-192, 101, 0), (-192, 100, 0), (-128, 6, 2)];
+
+    fn instrument_after(controls: &[Cc]) -> Instrument {
+        let mut instrument = STALE;
+        let (mut msb, mut lsb) = (0, 0);
+        for &(controller, value) in controls {
+            match controller {
+                64 => instrument.sustain_down = value > 0,
+                1 => instrument.cc1 = value,
+                101 => msb = value,
+                100 => lsb = value,
+                6 if (msb, lsb) == (0, 0) => instrument.bend_range = i32::from(value),
+                96 if (msb, lsb) == (0, 0) => instrument.bend_range += 1,
+                _ => {}
+            }
+        }
+        instrument
+    }
+
+    const DOWN: Instrument = Instrument {
+        sustain_down: true,
+        ..STALE
+    };
+    const UP: Instrument = STALE;
+
+    const fn cc1(value: u8) -> Instrument {
+        Instrument {
+            cc1: value,
+            ..STALE
+        }
+    }
+
+    const fn bend_range(value: i32) -> Instrument {
+        Instrument {
+            bend_range: value,
+            ..STALE
+        }
+    }
+
+    macro_rules! stored_with_range {
+        ($($extra:expr),*) => {
+            &[SELECT_BEND_RANGE[0], SELECT_BEND_RANGE[1], SELECT_BEND_RANGE[2], $($extra),*]
+        };
+    }
+
+    const ROWS: &[Row] = &[
+        Row {
+            name: "a sustain press before the target",
+            stored: &[(-64, 64, 127)],
+            entry_chase: &[(64, 127)],
+            entry_delivered: &[(64, 127)],
+            wrap_chase: &[(64, 127)],
+            wrap_delivered: &[(64, 127)],
+            expected: DOWN,
+        },
+        Row {
+            name: "a sustain press on the target",
+            stored: &[(0, 64, 127)],
+            entry_chase: &[],
+            entry_delivered: &[(64, 127)],
+            wrap_chase: &[(64, 127)],
+            wrap_delivered: &[(64, 127), (64, 127)],
+            expected: DOWN,
+        },
+        Row {
+            name: "a sustain press after the target",
+            stored: &[(64, 64, 127)],
+            entry_chase: &[],
+            entry_delivered: &[(64, 127)],
+            wrap_chase: &[],
+            wrap_delivered: &[(64, 127)],
+            expected: DOWN,
+        },
+        Row {
+            name: "a sustain lift on the target",
+            stored: &[(-64, 64, 127), (0, 64, 0)],
+            entry_chase: &[(64, 127)],
+            entry_delivered: &[(64, 127), (64, 0)],
+            wrap_chase: &[],
+            wrap_delivered: &[(64, 0)],
+            expected: UP,
+        },
+        Row {
+            name: "a sustain lift after the target",
+            stored: &[(-64, 64, 127), (64, 64, 0)],
+            entry_chase: &[(64, 127)],
+            entry_delivered: &[(64, 127), (64, 0)],
+            wrap_chase: &[(64, 127)],
+            wrap_delivered: &[(64, 127), (64, 0)],
+            expected: UP,
+        },
+        Row {
+            name: "a sustain lift before the target",
+            stored: &[(-128, 64, 127), (-64, 64, 0)],
+            entry_chase: &[],
+            entry_delivered: &[],
+            wrap_chase: &[],
+            wrap_delivered: &[],
+            expected: UP,
+        },
+        Row {
+            name: "a controller write before the target",
+            stored: &[(-64, 1, 40)],
+            entry_chase: &[(1, 40)],
+            entry_delivered: &[(1, 40)],
+            wrap_chase: &[(1, 40)],
+            wrap_delivered: &[(1, 40)],
+            expected: cc1(40),
+        },
+        Row {
+            name: "a controller write on the target",
+            stored: &[(-64, 1, 40), (0, 1, 90)],
+            entry_chase: &[(1, 40)],
+            entry_delivered: &[(1, 40), (1, 90)],
+            wrap_chase: &[(1, 90)],
+            wrap_delivered: &[(1, 90), (1, 90)],
+            expected: cc1(90),
+        },
+        Row {
+            name: "a controller write after the target",
+            stored: &[(-64, 1, 40), (64, 1, 90)],
+            entry_chase: &[(1, 40)],
+            entry_delivered: &[(1, 40), (1, 90)],
+            wrap_chase: &[(1, 40)],
+            wrap_delivered: &[(1, 40), (1, 90)],
+            expected: cc1(90),
+        },
+        Row {
+            name: "a data increment before the target",
+            stored: stored_with_range![(-64, 96, 0)],
+            entry_chase: &[(101, 0), (100, 0), (6, 2), (96, 0)],
+            entry_delivered: &[(101, 0), (100, 0), (6, 2), (96, 0)],
+            wrap_chase: &[(101, 0), (100, 0), (6, 2), (96, 0)],
+            wrap_delivered: &[(101, 0), (100, 0), (6, 2), (96, 0)],
+            expected: bend_range(3),
+        },
+        Row {
+            name: "a data increment on the target",
+            stored: stored_with_range![(0, 96, 0)],
+            entry_chase: &[(101, 0), (100, 0), (6, 2)],
+            entry_delivered: &[(101, 0), (100, 0), (6, 2), (96, 0)],
+            wrap_chase: &[(101, 0), (100, 0), (6, 2), (96, 0)],
+            wrap_delivered: &[(96, 0), (101, 0), (100, 0), (6, 2), (96, 0)],
+            expected: bend_range(3),
+        },
+        Row {
+            name: "a data increment after the target",
+            stored: stored_with_range![(64, 96, 0)],
+            entry_chase: &[(101, 0), (100, 0), (6, 2)],
+            entry_delivered: &[(101, 0), (100, 0), (6, 2), (96, 0)],
+            wrap_chase: &[(101, 0), (100, 0), (6, 2)],
+            wrap_delivered: &[(101, 0), (100, 0), (6, 2), (96, 0)],
+            expected: bend_range(3),
+        },
+    ];
+
+    fn at(offset: i64) -> u64 {
+        TARGET
+            .checked_add_signed(offset)
+            .expect("a frame on the timeline")
+    }
+
+    fn stored_entries(row: &Row) -> Vec<TimedMidiNote> {
+        row.stored
+            .iter()
+            .map(|&(offset, controller, value)| {
+                timed_message(at(offset), 0, control(controller, value))
+            })
+            .collect()
+    }
+
+    fn entry_drain(chase: &[Cc]) -> Vec<GraphCommand> {
+        let mut commands = vec![
+            GraphCommand::SetTransportPlayback {
+                is_playing: true,
+                song_pos_seconds: TARGET as f64 / SAMPLE_RATE,
+            },
+            GraphCommand::SeekFrames(TARGET),
+        ];
+        commands.extend(chase.iter().map(|&(controller, value)| {
+            GraphCommand::ChaseMidi(
+                7,
+                MidiNoteEvent::channel_message(0, control(controller, value)),
+            )
+        }));
+        commands
+    }
+
+    fn controls(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<Cc> {
+        delivered(received)
+            .into_iter()
+            .map(|entry| match entry {
+                Delivered::Control(controller, value) => (controller, value),
+                other => panic!("a row stores no key, and {other:?} was delivered"),
+            })
+            .collect()
+    }
+
+    fn assert_row(row: &Row, entry: &str, got: &[Cc], expected: &[Cc]) {
+        assert_eq!(
+            got, expected,
+            "{}: {entry}: what the instrument is handed",
+            row.name
+        );
+        assert_eq!(
+            instrument_after(got),
+            row.expected,
+            "{}: {entry}: the instrument's state, each stored message applied once",
+            row.name
+        );
+    }
+
+    #[test]
+    fn a_play_start_hands_the_instrument_each_message_once() {
+        for row in ROWS {
+            let mut harness = Harness::new(32);
+            let received = track_with_message_recorder(&mut harness, 1, 7);
+            harness.send(schedule(7, stored_entries(row)));
+            harness.send_in_one_drain(entry_drain(row.entry_chase));
+            for _ in 0..3 {
+                harness.render(BLOCK);
+            }
+
+            assert_row(row, "play start", &controls(&received), row.entry_delivered);
+        }
+    }
+
+    #[test]
+    fn a_locate_during_playback_hands_the_instrument_each_message_once() {
+        for row in ROWS {
+            let mut harness = Harness::new(32);
+            let received = track_with_message_recorder(&mut harness, 1, 7);
+            harness.send(schedule(7, stored_entries(row)));
+            harness.playing();
+            for _ in 0..4 {
+                harness.render(BLOCK);
+            }
+            harness.send_in_one_drain(entry_drain(row.entry_chase));
+            for _ in 0..3 {
+                harness.render(BLOCK);
+            }
+
+            assert_row(row, "locate", &controls(&received), row.entry_delivered);
+        }
+    }
+
+    #[test]
+    fn a_loop_wrap_restores_the_state_at_the_loop_start_whatever_the_old_store_held() {
+        for row in ROWS {
+            let mut harness = Harness::new(32);
+            let received = track_with_message_recorder(&mut harness, 1, 7);
+            harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+                enabled: true,
+                start_frame: TARGET,
+                end_frame: TARGET + LOOP_FRAMES,
+            }));
+            harness.send_in_one_drain([
+                GraphCommand::SetTransportPlayback {
+                    is_playing: true,
+                    song_pos_seconds: (TARGET + LOOP_FRAMES - BLOCK as u64) as f64 / SAMPLE_RATE,
+                },
+                GraphCommand::SeekFrames(TARGET + LOOP_FRAMES - BLOCK as u64),
+            ]);
+            let mut entries = stored_entries(row);
+            entries.extend(
+                row.wrap_chase.iter().map(|&(controller, value)| {
+                    timed_message(TARGET, 0, control(controller, value))
+                }),
+            );
+            entries.sort_by_key(|entry| entry.at_frame);
+            harness.send(schedule(7, entries));
+            for _ in 0..(1 + 3) {
+                harness.render(BLOCK);
+            }
+
+            assert_row(row, "loop wrap", &controls(&received), row.wrap_delivered);
+        }
+    }
+
+    /// What the entry chase must not be: folded through the target's own frame,
+    /// it restores the state that frame's stored message writes, and the store
+    /// then writes it again. A data increment steps twice.
+    #[test]
+    fn a_play_start_chase_that_includes_the_target_frame_steps_a_data_increment_twice() {
+        let row = &ROWS[10];
+        let mut harness = Harness::new(32);
+        let received = track_with_message_recorder(&mut harness, 1, 7);
+        harness.send(schedule(7, stored_entries(row)));
+        harness.send_in_one_drain(entry_drain(row.wrap_chase));
+        for _ in 0..3 {
+            harness.render(BLOCK);
+        }
+
+        assert_eq!(instrument_after(&controls(&received)), bend_range(4));
+    }
 }

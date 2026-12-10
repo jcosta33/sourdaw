@@ -581,21 +581,27 @@ function scheduledTarget(
         sampleRate: input.sampleRate,
     });
     const positions = input.chaseForStrip?.(target.stripId);
-    const chaseAt = (atSeconds: number | null | undefined): AudioGraphMidiChannelEvent[] =>
+    // An entry chase stops short of the position's own frame, whose stored
+    // messages play themselves; a wrap's chase is stored after them and includes it.
+    const chaseAt = (
+        atSeconds: number | null | undefined,
+        includesPositionFrame: boolean
+    ): AudioGraphMidiChannelEvent[] =>
         atSeconds === null || atSeconds === undefined
             ? []
             : chaseHostedChannelState({
                   stream,
                   atSeconds,
                   sampleRate: input.sampleRate,
+                  includesPositionFrame,
                   projectRegisteredParameters: input.hostedChannelMessages.projectChasedRegisteredParameters,
               });
-    const wrapChase = chaseAt(positions?.loopStartSeconds);
+    const wrapChase = chaseAt(positions?.loopStartSeconds, true);
     const delay = positions?.compensationDelaySeconds ?? 0;
     return {
         events: mergeChannelMessages(events, [...channelMessagesInSpan(stream, span), ...wrapChase]),
-        entryChase: chaseAt(positions?.entrySeconds),
-        chaseAt: positions ? (engineSeconds) => chaseAt(engineSeconds - delay) : undefined,
+        entryChase: chaseAt(positions?.entrySeconds, false),
+        chaseAt: positions ? (engineSeconds) => chaseAt(engineSeconds - delay, false) : undefined,
         storesChannelState: positions !== undefined && stream.length > 0,
     };
 }
