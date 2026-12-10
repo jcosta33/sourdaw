@@ -62,6 +62,18 @@ function beginConfirmation(diagnostic: RecordingAcquireDiagnostic | undefined): 
     }
 }
 
+function readAcquirePublication(
+    control: Int32Array,
+    diagnostic: RecordingAcquireDiagnostic | undefined
+): RecordingPublication {
+    beginAcquire(diagnostic);
+    const publication = readRecordingPublication(control, diagnostic?.before);
+    if (publication.status !== 'stable') {
+        recordAcquirePredicate(diagnostic, diagnostic?.before.predicate ?? null);
+    }
+    return publication;
+}
+
 /**
  * Acquire-read of the SPSC ring's currently-published samples.
  *
@@ -85,18 +97,6 @@ function beginConfirmation(diagnostic: RecordingAcquireDiagnostic | undefined): 
  * Exported so the acquire ordering, wrap-around copy, and overrun detection are
  * testable without OPFS.
  */
-function readAcquirePublication(
-    control: Int32Array,
-    diagnostic: RecordingAcquireDiagnostic | undefined
-): RecordingPublication {
-    beginAcquire(diagnostic);
-    const publication = readRecordingPublication(control, diagnostic?.before);
-    if (publication.status !== 'stable') {
-        recordAcquirePredicate(diagnostic, diagnostic?.before.predicate ?? null);
-    }
-    return publication;
-}
-
 export function acquireRingChunk(
     ring: Float32Array,
     control: Int32Array,

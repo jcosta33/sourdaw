@@ -7,6 +7,7 @@ import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
+    publishInvalidRecordingInput,
     readRecordingPublication,
     RECORDING_RING_CONTROL_INTS,
     RECORDING_RING_SAMPLE_ZERO_FRAME_HIGH_INDEX,
@@ -65,6 +66,78 @@ describe('RecordingRingProtocol', () => {
             snapshot: { sequenceBefore: 2, sequenceAfter: 2, framePresent: -1, sampleCount: 12 },
             predicate:
                 'high > MAX_SAFE_HIGH_WORD || frameHigh > MAX_SAFE_HIGH_WORD || (framePresent !== 0 && framePresent !== 1)',
+        });
+    });
+
+    it('retains distinct stable before and rejecting after publications when the producer fails during copy', () => {
+        const control = makeControl();
+        const ring = new Float32Array(new SharedArrayBuffer(16 * Float32Array.BYTES_PER_ELEMENT));
+        ring.set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        beginRecordingRingWrite(control);
+        storeRecordingSampleZeroContextFrame(control, 0x1_0000_0000 + 7);
+        storeRecordingSampleCount(control, 12);
+        completeRecordingRingWrite(control);
+        let injected = false;
+        const observedRing = new Proxy(ring, {
+            get(target, property): unknown {
+                const value = Reflect.get(target, property, target);
+                if (!injected && typeof property === 'string' && /^\d+$/.test(property)) {
+                    injected = true;
+                    publishInvalidRecordingInput(control);
+                }
+                return value;
+            },
+        });
+        const diagnostic: RecordingAcquireDiagnostic = {
+            stage: 'preflight',
+            predicate: null,
+            before: { snapshot: null, predicate: null },
+            after: null,
+            readFrom: 4,
+            ringSize: 16,
+            beforeCount: null,
+            afterCount: null,
+        };
+
+        const result = acquireRingChunk(observedRing, control, 4, diagnostic);
+
+        expect(injected).toBe(true);
+        expect(result).toEqual({ status: 'protocol-error' });
+        expect(diagnostic).toEqual({
+            stage: 'after-copy',
+            predicate:
+                'high > MAX_SAFE_HIGH_WORD || frameHigh > MAX_SAFE_HIGH_WORD || (framePresent !== 0 && framePresent !== 1)',
+            readFrom: 4,
+            ringSize: 16,
+            beforeCount: 12,
+            afterCount: null,
+            before: {
+                predicate: null,
+                snapshot: {
+                    sequenceBefore: 2,
+                    sequenceAfter: 2,
+                    countLow: 12,
+                    countHigh: 0,
+                    frameLow: 7,
+                    frameHigh: 1,
+                    framePresent: 1,
+                    sampleCount: 12,
+                },
+            },
+            after: {
+                predicate:
+                    'high > MAX_SAFE_HIGH_WORD || frameHigh > MAX_SAFE_HIGH_WORD || (framePresent !== 0 && framePresent !== 1)',
+                snapshot: {
+                    sequenceBefore: 4,
+                    sequenceAfter: 4,
+                    countLow: 12,
+                    countHigh: 0,
+                    frameLow: 7,
+                    frameHigh: 1,
+                    framePresent: -1,
+                    sampleCount: 12,
+                },
+            },
         });
     });
 
