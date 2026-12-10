@@ -1,5 +1,7 @@
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
+import { artifactWorkspaceRootIfOutsideCheckout } from './resourceGuardDisk.ts';
+
 type CheckpointDiscoveryCommand = (executable: string, args: string[]) => string | null;
 type CheckpointDfTarget = { filesystem: string; mountPoint: string };
 
@@ -46,8 +48,15 @@ export function checkpointReceiptRoot(
     if (!homeTarget) {
         throw new Error('cannot discover the home mount; set SOURDAW_CHECKPOINT_DIR explicitly');
     }
-    const root = resolve(primaryTarget.mountPoint) === resolve(homeTarget.mountPoint) ? home : primaryTarget.mountPoint;
-    return join(root, '.agents', 'artifacts', 'sourdaw', 'git-checkpoints');
+    const artifactsRoot =
+        resolve(primaryTarget.mountPoint) === resolve(homeTarget.mountPoint) ? home : primaryTarget.mountPoint;
+    const workspace = artifactWorkspaceRootIfOutsideCheckout(primary, artifactsRoot);
+    if (workspace === undefined) {
+        throw new Error(
+            'artifact workspace would land inside the primary checkout; set SOURDAW_CHECKPOINT_DIR explicitly'
+        );
+    }
+    return join(workspace, 'git-checkpoints');
 }
 
 /** Find mount options only for the exact filesystem and mountpoint reported by df. */

@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { checkpointArguments } from '../gitCheckpointArguments';
-import { checkpointMountOptions } from '../gitCheckpointMount';
+import { checkpointMountOptions, checkpointReceiptRoot } from '../gitCheckpointMount';
 import { checkpointSamplePayload, runCheckpointSample } from '../gitCheckpointProcess';
 import { checkpointSocketRows } from '../gitCheckpointSocket';
 
@@ -541,6 +541,18 @@ exit 23
             join(home, '.agents', 'artifacts', 'sourdaw', 'git-checkpoints', 'checkpoint-')
         );
     });
+    it.each([
+        { layout: 'equal to', relativeHome: '' },
+        { layout: 'nested within', relativeHome: 'private/home' },
+    ])('refuses same-mount home $layout primary before receipt creation or Git writes', async ({ relativeHome }) => {
+        const { root, env, primary, primaryMount, writerLog } = discoveryFixture();
+        const home = resolve(primary, relativeHome);
+        env.HOME = home;
+        env.CHECKPOINT_TEST_HOME = home;
+        env.CHECKPOINT_TEST_HOME_MOUNT = primaryMount;
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expectDiscoveryRefusal(result, home, primary, writerLog);
+    });
     it('defaults different-mount discovery to the primary checkout mount', async () => {
         const { root, env, primaryMount } = discoveryFixture();
         writeFileSync(join(root, 'song.txt'), 'source');
@@ -551,8 +563,13 @@ exit 23
         );
     });
     it('bypasses unsupported discovery with an explicit checkpoint directory', async () => {
-        const { root, env, sandbox } = discoveryFixture();
+        const { root, env, sandbox, home } = discoveryFixture();
         const override = join(sandbox, 'explicit-receipts');
+        const discovery = vi.fn((_executable: string, _args: string[]): string | null => {
+            throw new Error('discovery must not run with an explicit checkpoint directory');
+        });
+        expect(checkpointReceiptRoot(override, home, discovery)).toBe(override);
+        expect(discovery).not.toHaveBeenCalled();
         env.SOURDAW_CHECKPOINT_DIR = override;
         env.CHECKPOINT_TEST_DF = 'malformed';
         env.CHECKPOINT_TEST_GIT = 'unsupported';

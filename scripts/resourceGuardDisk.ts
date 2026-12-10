@@ -74,6 +74,12 @@ function isWithin(path: string, directory: string): boolean {
     return offset === '' || (offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset));
 }
 
+// Every artifact consumer uses this layout and stays outside the primary checkout.
+export function artifactWorkspaceRootIfOutsideCheckout(primary: string, artifactsRoot: string): string | undefined {
+    const workspace = join(artifactsRoot, '.agents', 'artifacts', 'sourdaw');
+    return isWithin(workspace, primary) ? undefined : workspace;
+}
+
 function verifyStorageAncestors(
     storage: string,
     primary: string,
@@ -114,12 +120,13 @@ export function guardStorageRootFor(
     const primaryDevice = filesystem.device(primary);
     const sharesHomeDrive = filesystem.device(home) === primaryDevice;
     const artifactsRoot = sharesHomeDrive ? home : mountPoint(primary, primaryDevice, filesystem.device);
-    const storage = join(artifactsRoot, '.agents', 'artifacts', 'sourdaw', 'guard-storage');
-    if (isWithin(storage, primary)) {
+    const workspace = artifactWorkspaceRootIfOutsideCheckout(primary, artifactsRoot);
+    if (workspace === undefined) {
         throw new Error(
             `guard storage would land inside the checkout ${primary}: its artifacts root ${artifactsRoot} must lie outside every checkout`
         );
     }
+    const storage = join(workspace, 'guard-storage');
     verifyStorageAncestors(storage, primary, primaryDevice, filesystem);
     return storage;
 }
