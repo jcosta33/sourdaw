@@ -15,7 +15,7 @@ const engine_double = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: engine_double,
+    AudioEngineToken: engine_double,
     readAudioEngine: () => engine_double,
     applyNoteExpression: apply_note_expression,
 }));

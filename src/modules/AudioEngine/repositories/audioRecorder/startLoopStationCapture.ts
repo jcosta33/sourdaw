@@ -14,7 +14,7 @@ import { removeRecordingTempFile } from './removeRecordingTempFile';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
 
 import type { RecordingPublication } from '../../models/RecordingRingProtocol';
-import type { audioEngine } from '../createWebAudioEngine';
+import type { AudioEngine } from '../../models/AudioEngineState';
 
 type LoopCaptureInput = { slotId: string; trackId: string; inputId: string | null; startFrame?: number };
 type CaptureFrame = { sampleZeroContextFrame: number; sampleRate: number };
@@ -44,7 +44,7 @@ type WorkerReply =
     | { type: 'error'; message: string };
 
 type StoppedCapture = CaptureFrame & { sampleCount: number };
-type CaptureEngine = Pick<typeof audioEngine, 'context' | 'isAudioAvailable' | 'resume'>;
+type CaptureEngine = Pick<AudioEngine, 'context' | 'isAudioAvailable' | 'resume'>;
 type CaptureSession = {
     context: AudioContext;
     resources: CaptureResources;

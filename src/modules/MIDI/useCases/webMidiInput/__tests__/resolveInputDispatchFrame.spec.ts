@@ -5,7 +5,7 @@ const engine = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: engine,
+    AudioEngineToken: engine,
     readAudioEngine: () => engine,
 }));
 

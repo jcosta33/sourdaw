@@ -26,7 +26,7 @@ import {
 } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 import { audioRecordingStore } from '../../stores/audioRecordingStore';
-import { audioEngine } from '../createWebAudioEngine';
+import { AudioEngineToken } from '../../models/AudioEngineToken';
 
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
@@ -60,7 +60,7 @@ type StartAudioRecording = (
     ) => void
 ) => Promise<boolean>;
 
-export const startAudioRecording: StartAudioRecording = inject({ audioEngine, logger })(
+export const startAudioRecording: StartAudioRecording = inject({ audioEngine: AudioEngineToken, logger })(
     ({ audioEngine, logger }) =>
         async function startAudioRecording(
             trackId: string,

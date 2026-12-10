@@ -45,9 +45,9 @@ import { installTransactionalIndexedDb } from '#/infra/testing/installTransactio
 import { persistDeviceParam, resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
     configureAudioDeviceRuntimeSink,
     initEngineDeviceCollaborators,
+    readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
@@ -86,8 +86,8 @@ describe('two Levain patches across a named-project reopen', () => {
 
     beforeEach(async () => {
         fillActionDispatchRegisteredPorts();
-        audioEngine.resetGraph();
         fillAudioEngineToken();
+        readAudioEngine().resetGraph();
         initEngineDeviceCollaborators();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         frameCallbacks = [];
@@ -126,8 +126,8 @@ describe('two Levain patches across a named-project reopen', () => {
     });
 
     afterEach(async () => {
-        audioEngine.resetGraph();
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().resetGraph();
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         configureLevainDeviceStateProjectAccess(null);
         clearUndoHistory();
         resetActionReplayAuthority();

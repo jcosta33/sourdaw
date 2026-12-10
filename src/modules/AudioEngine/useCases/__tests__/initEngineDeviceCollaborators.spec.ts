@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { asAudioNode, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 
-import { audioEngine, composeWebAudioEngine } from '../../repositories/createWebAudioEngine';
+import { composeWebAudioEngine } from '../../repositories/createWebAudioEngine';
 import { captureDeviceParameterRuntimeWriteReceipt } from '../deviceControls/captureDeviceParameterRuntimeWriteReceipt';
 import { applyParams } from '../deviceResolvers/applyParams';
 import { createBuiltinDeviceNode } from '../deviceResolvers/createBuiltinDeviceNode';
 import { createFaustDeviceNode } from '../deviceResolvers/createFaustDeviceNode';
 import { engineDeviceCollaborators } from '../engineDeviceCollaborators';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 import { initEngineDeviceCollaborators } from '../initEngineDeviceCollaborators';
 import { clearReportedLatency } from '../latencyCompensation/compensation/clearReportedLatency';
 import { reportLatency } from '../latencyCompensation/compensation/reportLatency';
@@ -48,8 +49,8 @@ describe('engine device collaborators', () => {
         });
     });
 
-    it('wires the live engine singleton with that bundle', () => {
-        const wire = vi.spyOn(audioEngine, 'setUseCaseDeviceCollaborators');
+    it('wires the registered engine with that bundle', () => {
+        const wire = vi.spyOn(readAudioEngine(), 'setUseCaseDeviceCollaborators');
         initEngineDeviceCollaborators();
         expect(wire).toHaveBeenCalledExactlyOnceWith(engineDeviceCollaborators);
     });

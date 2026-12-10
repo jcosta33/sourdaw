@@ -120,7 +120,7 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
                 import('/src/app/registerCommandPorts.ts'),
             ]);
 
-            await audio.restoreCachedAudioBuffersFromIdb({ audioContext: audio.audioEngine.context });
+            await audio.restoreCachedAudioBuffersFromIdb({ audioContext: audio.getAudioContext() });
             arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
             command.clearHandlerRegistry();
             command.registerHandlerMap(arrangement.getArrangementHandlers());
@@ -147,7 +147,7 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
                 dirty: true,
             });
 
-            const sampleRate = audio.audioEngine.context.sampleRate;
+            const sampleRate = audio.getAudioContext().sampleRate;
             const bytesPerSample = Int16Array.BYTES_PER_ELEMENT;
             const bytes = new ArrayBuffer(44 + pcmWords.length * bytesPerSample);
             const view = new DataView(bytes);

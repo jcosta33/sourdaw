@@ -239,7 +239,7 @@ async function awaitSoundingPassFirstHalf(page: Page): Promise<number> {
             await import('/src/modules/Transport/stores/index.ts');
         const audio: typeof import('../../src/modules/AudioEngine/useCases') =
             await import('/src/modules/AudioEngine/useCases/index.ts');
-        const sampleRate = audio.audioEngine.context.sampleRate;
+        const sampleRate = audio.readAudioEngine().context.sampleRate;
         const deadline = performance.now() + 10_000;
         for (;;) {
             const state = transport.transportStore.value;
@@ -267,6 +267,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             await import('/src/modules/AudioEngine/useCases/index.ts');
         const engineRepository: typeof import('../../src/modules/AudioEngine/repositories/createWebAudioEngine') =
             await import('/src/modules/AudioEngine/repositories/createWebAudioEngine.ts');
+        const container: typeof import('../../src/infra/di/Container') = await import('/src/infra/di/Container.ts');
         const runtime: typeof import('../../src/modules/AiRuntime/stores') =
             await import('/src/modules/AiRuntime/stores/index.ts');
         const rendering: typeof import('../../src/modules/AudioRendering/useCases') =
@@ -307,7 +308,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             baseline: 10 ** ((match - baselineLufs.value) / 20),
             preview: 10 ** ((match - proposedLufs.value) / 20),
         };
-        const context = audio.audioEngine.context;
+        const context = audio.readAudioEngine().context;
         // This deterministic fixture uses one known rate; production accepts differing formats.
         if (baseline.sampleRate !== context.sampleRate || proposal.sampleRate !== context.sampleRate) {
             throw new Error('Unexpected software oracle fixture sample rate.');
@@ -338,8 +339,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         });
         const silentPull = context.createGain();
         silentPull.gain.value = 0;
-        audio.audioEngine.audioPreviewOutput.connect(tap, 0, 0);
-        audio.audioEngine.masterAnalyser.connect(tap, 0, 1);
+        audio.readAudioEngine().audioPreviewOutput.connect(tap, 0, 0);
+        audio.readAudioEngine().masterAnalyser.connect(tap, 0, 1);
         tap.connect(silentPull);
         silentPull.connect(context.destination);
         tap.port.onmessage = (event: MessageEvent<ProbeBlock>) => {
@@ -394,7 +395,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         const originalResume = context.resume;
         const holdResume = async () => {
             await context.suspend();
-            const gate = engineRepository.audioEngineInternals.previewProgrammeGate;
+            const gate = container.Container.get(engineRepository.AudioEngineInternalsToken).previewProgrammeGate;
             if (!(gate instanceof GainNode)) {
                 throw new TypeError('Missing actual programme gate.');
             }
@@ -402,7 +403,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             gate.disconnect = new Proxy(originalDisconnect, {
                 apply(disconnect, receiver, args) {
                     gateCuts.push({
-                        toPreviewOutput: args[0] === audio.audioEngine.audioPreviewOutput,
+                        toPreviewOutput: args[0] === audio.readAudioEngine().audioPreviewOutput,
                         time: context.currentTime,
                         calledAt: performance.now(),
                         stack: new Error('Programme gate disconnect caller').stack ?? '',
@@ -452,8 +453,8 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 releaseGateObserver();
                 releaseResume();
                 context.createBufferSource = originalFactory;
-                audio.audioEngine.audioPreviewOutput.disconnect(tap);
-                audio.audioEngine.masterAnalyser.disconnect(tap);
+                audio.readAudioEngine().audioPreviewOutput.disconnect(tap);
+                audio.readAudioEngine().masterAnalyser.disconnect(tap);
                 tap.disconnect();
                 silentPull.disconnect();
                 tap.port.close();

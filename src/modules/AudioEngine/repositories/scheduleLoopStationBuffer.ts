@@ -1,6 +1,6 @@
 import { runAllEffects } from '#/utils/runEffects';
 
-import { audioEngine } from './createWebAudioEngine';
+import type { AudioEngine } from '../models/AudioEngineState';
 
 type ScheduleLoopStationBufferInput = {
     trackId: string;
@@ -11,7 +11,12 @@ type ScheduleLoopStationBufferInput = {
 // Leave time for the graph connection and start command to reach the rendering thread.
 const LAUNCH_LEAD_SECONDS = 0.01;
 
-export function scheduleLoopStationBuffer({ trackId, buffer, volume }: ScheduleLoopStationBufferInput) {
+type LoopStationEngine = Pick<AudioEngine, 'context' | 'getTrackStrip' | 'isAudioAvailable'>;
+
+export function scheduleLoopStationBuffer(
+    { trackId, buffer, volume }: ScheduleLoopStationBufferInput,
+    audioEngine: LoopStationEngine
+) {
     const context = audioEngine.context;
     const strip = audioEngine.getTrackStrip(trackId);
     if (!strip || strip.nativeCarried || !audioEngine.isAudioAvailable() || context.state === 'closed') {
