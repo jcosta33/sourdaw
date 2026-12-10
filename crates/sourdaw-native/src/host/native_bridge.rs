@@ -4083,17 +4083,10 @@ mod tests {
         let writing = Arc::clone(&shared);
         let counted = Arc::clone(&reads);
         let (wrote, written) = std::sync::mpsc::channel();
-        let (writer_has_gate, writer_took_gate) = std::sync::mpsc::channel::<()>();
-        let (let_writer_finish, writer_may_finish) = std::sync::mpsc::channel::<()>();
         thread::spawn(move || {
             let reads_when_it_got_the_gate = writing
                 .with_control(Duration::from_secs(2), |_| {
-                    let reads = counted.load(Ordering::SeqCst);
-                    // The writer keeps the gate, so the pass finds it busy
-                    // right after the writer's registration ends.
-                    let _ = writer_has_gate.send(());
-                    let _ = writer_may_finish.recv();
-                    Ok::<_, std::convert::Infallible>(reads)
+                    Ok::<_, std::convert::Infallible>(counted.load(Ordering::SeqCst))
                 })
                 .map_err(PluginControlError::into_refusal);
             let _ = wrote.send(reads_when_it_got_the_gate);
@@ -4107,13 +4100,6 @@ mod tests {
             thread::sleep(Duration::from_millis(1));
         }
         let _ = let_first_read_finish.send(());
-        writer_took_gate
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the writer never took the gate");
-        // Time for the pass to meet the busy gate; a slower pass only makes
-        // this check weaker, never wrong.
-        thread::sleep(Duration::from_millis(100));
-        let _ = let_writer_finish.send(());
 
         let reads_when_it_got_the_gate = written
             .recv_timeout(Duration::from_secs(5))
@@ -4140,6 +4126,52 @@ mod tests {
                 .map(|id| Some(format!("text {id}")))
                 .collect::<Vec<_>>(),
             "the pass resumes after the writer and every parameter carries its text"
+        );
+    }
+
+    /// A busy gate is waited for, not given up on: the gate is taken before the
+    /// pass starts, so its first attempt must meet it busy.
+    #[test]
+    fn a_text_pass_behind_a_busy_gate_reads_every_parameter_once_the_gate_frees() {
+        const PARAMETERS: usize = 4;
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counting = Arc::clone(&reads);
+        let (shared, mut parameters) = instance_with_observed_text(PARAMETERS as u32, move || {
+            counting.fetch_add(1, Ordering::SeqCst);
+        });
+        let (release, holder) = hold_control_gate_until_released(&shared);
+
+        let filling = Arc::clone(&shared);
+        let (pass_done, pass_answered) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            filling.fill_parameter_text(&mut parameters, Duration::from_secs(30));
+            let _ = pass_done.send(parameters);
+        });
+        let _ = release.send(());
+        holder
+            .join()
+            .expect("the holding thread must not panic")
+            .expect("the hold must succeed");
+
+        // The watchdog only stops a hang; the observation is the text below.
+        let parameters = pass_answered
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a text pass behind a busy gate never finished once it freed");
+        let texts: Vec<Option<String>> = parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        assert_eq!(
+            texts,
+            (0..PARAMETERS)
+                .map(|id| Some(format!("text {id}")))
+                .collect::<Vec<_>>(),
+            "every parameter carries its text once the busy gate freed"
+        );
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            PARAMETERS,
+            "each parameter's text is read exactly once"
         );
     }
 
