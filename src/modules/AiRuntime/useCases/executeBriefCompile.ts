@@ -171,8 +171,9 @@ function refuseReading(alternative: CatalogBriefMixAlternative, why: string): Re
 
 /**
  * Prepares every reading the way a vibe run begins, before anything is measured, and retains each
- * one's plan. The first reading no plan can be prepared for is refused with the stage's own reason.
- * Preparation is CPU only: it renders nothing, reserves no budget and writes nothing.
+ * one's plan. Under `refuse`, the first reading no plan can be prepared for is refused with the
+ * stage's own reason; under `omit`, only those readings are left out. An invalid catalog selection
+ * always refuses. Preparation is CPU only: it renders nothing, reserves no budget and writes nothing.
  */
 function prepareReadings(input: {
     alternatives: readonly CatalogBriefMixAlternative[];
@@ -182,6 +183,7 @@ function prepareReadings(input: {
     reading: PerceptualConstraintReading;
     brief: ProjectContextProductionBrief;
     sourceRunId: string | null;
+    onUnplannable: 'refuse' | 'omit';
 }): ReadingPreparation {
     if (input.alternatives.length === 0) {
         return { status: 'prepared', alternatives: [] };
@@ -213,9 +215,15 @@ function prepareReadings(input: {
             priorReceipts,
         });
         if (prepared.status === 'none') {
+            if (input.onUnplannable === 'omit') {
+                continue;
+            }
             return refuseReading(alternative, "has no authored recipe that plans on this project's tracks");
         }
         if (prepared.status === 'unscheduled') {
+            if (input.onUnplannable === 'omit') {
+                continue;
+            }
             return refuseReading(alternative, `cannot be planned on this project: ${prepared.lines.join(' ')}`);
         }
         planned.push({
@@ -236,9 +244,10 @@ function prepareReadings(input: {
 }
 
 /**
- * The readings a request retains: the provider's own, or, for one selection whose characters oppose
- * and so could never run as one batch, the ones the application derives, used only when each plans.
- * Otherwise the run refuses at its card naming the opposing pair.
+ * The readings a request retains: the provider's own, held to all-or-nothing planning, or, for one
+ * selection whose characters oppose and so could never run as one batch, the ones the application
+ * derives. Derived readings that cannot plan are omitted; when none survives, the original selection
+ * remains so the pooled run refuses at its card naming the opposing pair.
  */
 function chooseReadings(input: {
     alternatives: readonly CatalogBriefMixAlternative[];
@@ -250,7 +259,12 @@ function chooseReadings(input: {
     sourceRunId: string | null;
 }): { readings: ReadingPreparation; retainedIntent: CatalogBriefMixIntent } {
     const { alternatives, mixIntent, ...preparation } = input;
-    const provided = prepareReadings({ ...preparation, catalogId: mixIntent.catalogId, alternatives });
+    const provided = prepareReadings({
+        ...preparation,
+        catalogId: mixIntent.catalogId,
+        alternatives,
+        onUnplannable: 'refuse',
+    });
     if (alternatives.length > 0) {
         return { readings: provided, retainedIntent: mixIntent };
     }
@@ -263,6 +277,7 @@ function chooseReadings(input: {
             brief: input.brief,
             mixIntent,
         }),
+        onUnplannable: 'omit',
     });
     if (derived.status === 'prepared' && derived.alternatives.length > 0) {
         return { readings: derived, retainedIntent: { ...mixIntent, requestedDescriptors: [] } };

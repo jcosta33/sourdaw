@@ -502,6 +502,20 @@ describe('a single selection whose characters oppose', () => {
         );
     });
 
+    it('offers the original warm and bright readings within the name cap beside neutral characters', () => {
+        cheapRecipes.enabled = true;
+        const characters = ['warm', 'bright', 'intimate', 'controlled', 'glued'];
+        const result = compileOpposing(
+            characters,
+            'make the bass warm, bright, intimate, controlled and glued',
+            createLiveRun()
+        );
+
+        const names = result.mixAlternatives?.map(({ name }) => name);
+        expect(names).toEqual(['warm and intimate', 'bright and controlled']);
+        expect(names?.every((name) => name.length <= BRIEF_ALTERNATIVE_NAME_MAX_LENGTH)).toBe(true);
+    });
+
     it('offers a reading whose name is exactly as long as a card holds', () => {
         cheapRecipes.enabled = true;
         const characters = ['warm', 'dark', 'vintage', 'controlled', 'tight', 'bright', 'airy', 'intimate'];
@@ -538,6 +552,18 @@ describe('a single selection whose characters oppose', () => {
         ).resolves.toEqual({ status: 'chosen' });
 
         expect(scheduledDescriptors(card.runId)).toEqual([['tight'], ['tight'], ['tight']]);
+    });
+
+    it('omits derived readings that exceed twelve renders and offers the warm reading that fits', () => {
+        const characters = ['warm', 'tight', 'bright'];
+        const runId = createLiveRun({ maxRenderJobs: 12 });
+        const result = compileOpposing(characters, 'make this mix warm, tight and bright', runId);
+
+        expect(result.receipt.status).toBe('success');
+        expect(
+            result.mixAlternatives?.map(({ name, requestedDescriptors }) => ({ name, requestedDescriptors }))
+        ).toEqual([{ name: 'warm', requestedDescriptors: ['warm'] }]);
+        expect(result.mixIntent?.requestedDescriptors).toEqual([]);
     });
 
     it('refuses the run, naming the pair, when no reading fits the run', () => {
