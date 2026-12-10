@@ -136,7 +136,7 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
         );
 
         // Device state a module keeps under the device id does not travel with the device row.
-        rollbacks.push(...copyDeviceStates(source.devices, copiedDevices));
+        copyDeviceStates(source.devices, copiedDevices, (rollback) => rollbacks.push(rollback));
         if (midiClipCopies.length > 0) {
             rollbacks.push(duplicateMidiClipData({ copies: midiClipCopies }));
         }
