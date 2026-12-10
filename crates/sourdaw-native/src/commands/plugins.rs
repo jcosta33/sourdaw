@@ -1500,7 +1500,7 @@ fn authorize_scan_roots(
     policy: &PluginScanPolicy,
     requested: Vec<PathBuf>,
 ) -> (Vec<PinnedDirectory>, Vec<String>) {
-    let mut authorized = Vec::new();
+    let mut ranked = Vec::new();
     let mut already_authorized = HashSet::new();
     let mut errors = Vec::new();
 
@@ -1512,9 +1512,16 @@ fn authorize_scan_roots(
                 continue;
             }
         };
-        if already_authorized.contains(&canonical) {
-            continue;
+        if already_authorized.insert(canonical.clone()) {
+            ranked.push((path, canonical));
         }
+    }
+    // Ranked before the limit applies, so the folders dropped are the
+    // lowest-ranked ones, never the platform's own ahead of a user's.
+    ranked.sort_by_key(|(_, canonical)| policy.root_rank(canonical).unwrap_or(usize::MAX));
+
+    let mut authorized = Vec::new();
+    for (path, canonical) in ranked {
         if authorized.len() == MAX_SCAN_ROOTS {
             errors.push(format!(
                 "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
@@ -1539,11 +1546,8 @@ fn authorize_scan_roots(
                 continue;
             }
         };
-        already_authorized.insert(canonical);
         authorized.push(root);
     }
-
-    authorized.sort_by_key(|root| policy.root_rank(root.path()).unwrap_or(usize::MAX));
     (authorized, errors)
 }
 
@@ -11720,6 +11724,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp_root);
 
         assert_eq!(ordered.len(), MAX_SCAN_ROOTS, "{errors:?}");
+        assert_eq!(
+            errors,
+            vec![format!(
+                "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
+            )]
+        );
+    }
+
+    /// The limit drops the lowest-ranked folders, so a request that names a
+    /// full limit of the user's folders ahead of the platform's own still
+    /// scans the platform's.
+    #[test]
+    fn authorize_scan_roots_keeps_platform_roots_when_custom_folders_fill_the_limit() {
+        let temp_root = unique_temp_scan_root("authorize-scan-roots-ranked-limit");
+        std::fs::create_dir_all(&temp_root).expect("temp root created");
+        let temp_root = std::fs::canonicalize(&temp_root).expect("temp root resolves");
+        let defaults = vec![temp_root.join("DefaultA"), temp_root.join("DefaultB")];
+        let grant = temp_root.join("Custom");
+        let custom: Vec<PathBuf> = (0..MAX_SCAN_ROOTS)
+            .map(|index| grant.join(format!("Folder{index:03}")))
+            .collect();
+        for folder in defaults.iter().chain(&custom) {
+            std::fs::create_dir_all(folder).expect("folder created");
+        }
+        let policy = PluginScanPolicy::with_granted_roots(defaults.clone(), vec![grant]);
+        let requested = custom.iter().chain(&defaults).cloned().collect();
+
+        let (ordered, errors) = authorize_scan_roots(&policy, requested);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        let held = root_paths(&ordered);
+        assert_eq!(held.len(), MAX_SCAN_ROOTS, "{errors:?}");
+        assert_eq!(held[..defaults.len()], defaults[..], "{held:?}");
         assert_eq!(
             errors,
             vec![format!(
