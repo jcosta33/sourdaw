@@ -32,6 +32,7 @@ const REVIEW_TOOLING = new Set([
     'cleanupLanesCli',
     'installCleanupLanes',
     'laneActivity',
+    'laneOperationProbe',
     'confirmReviewRepairs',
     'deliverPullRequest',
     'fileTrackerIssue',

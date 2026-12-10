@@ -197,6 +197,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/guardRecoveryProof.ts',
         'scripts/isolatedGitTransport.ts',
         'scripts/laneActivity.ts',
+        'scripts/laneOperationProbe.ts',
         'scripts/laneRemovalFetch.ts',
         'scripts/lintLedgerCrossing.ts',
         'scripts/pnpmModulesPreflight.ts',
