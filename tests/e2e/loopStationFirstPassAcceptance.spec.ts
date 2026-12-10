@@ -33,6 +33,7 @@ type CaptureProbe = {
     stoppedSamples: number | null;
 };
 type OverdubAdmission = {
+    observedAt: number;
     probe: CaptureProbe;
     previous: CaptureFrames;
     readHeader: () => CaptureHeader | null;
@@ -88,38 +89,50 @@ async function attachOverdubCaptureHeader(
     page: Page,
     testInfo: TestInfo,
     trackId: string,
-    warnings: { message: ConsoleMessage; observedAt: number }[],
-    admissionObservedAt: number
+    warnings: ConsoleMessage[]
 ): Promise<void> {
     try {
         const captureWarning =
             /^\[DEV\]\[WARN\] Error: Loop Station capture (\S+) on track (\S+): Recording ring protocol became invalid; take abandoned$/;
-        const matchingWarnings = warnings.flatMap(({ message, observedAt }) => {
+        const matchingWarnings = warnings.flatMap((message) => {
             const line = message.text().split('\n', 1)[0] ?? '';
             const match = captureWarning.exec(line);
-            return match?.[2] === trackId ? [{ line, observedAt }] : [];
+            return match?.[2] === trackId && message.worker() === null
+                ? [{ line, emittedAt: message.timestamp() }]
+                : [];
         });
         const warning = matchingWarnings[0];
-        if (matchingWarnings.length !== 1 || !warning || warning.observedAt <= admissionObservedAt) {
+        if (matchingWarnings.length !== 1 || !warning) {
             return;
         }
 
-        const snapshotRequestedAt = performance.now();
-        const snapshot = await page.evaluate(() => {
+        const snapshot = await page.evaluate((warningEmittedAt) => {
             const witness = (window as WitnessWindow).__firstPassWitness;
             const admission = witness?.overdubAdmission;
-            if (!witness || !admission) {
+            // Console delivery can lag behind evaluation. Compare browser epoch timestamps.
+            const snapshotStartedAt = performance.timeOrigin + performance.now();
+            if (
+                !witness ||
+                !admission ||
+                !(admission.observedAt < warningEmittedAt && warningEmittedAt < snapshotStartedAt)
+            ) {
                 return null;
             }
             const sameCapture = witness.captures.length === 2 && witness.captures[1] === admission.probe;
+            const header = sameCapture ? admission.readHeader() : null;
             return {
+                ordering: {
+                    admissionObservedAt: admission.observedAt,
+                    warningEmittedAt,
+                    snapshotStartedAt,
+                    snapshotCompletedAt: performance.timeOrigin + performance.now(),
+                },
                 sameCapture,
                 previous: admission.previous,
-                header: sameCapture ? admission.readHeader() : null,
+                header,
                 stoppedSamples: sameCapture ? admission.probe.stoppedSamples : null,
             };
-        });
-        const snapshotReceivedAt = performance.now();
+        }, warning.emittedAt);
         if (!snapshot) {
             return;
         }
@@ -133,12 +146,6 @@ async function attachOverdubCaptureHeader(
             body: JSON.stringify(
                 {
                     finding: producerInvalidationObserved ? 'producer-invalidation-observed' : 'unresolved',
-                    ordering: {
-                        admissionObservedAt,
-                        warningObservedAt: warning.observedAt,
-                        snapshotRequestedAt,
-                        snapshotReceivedAt,
-                    },
                     warning: warning.line,
                     ...snapshot,
                 },
@@ -1404,10 +1411,10 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
         .poll(() => page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[1]?.readFrames()))
         .toBeTruthy();
 
-    const warnings: { message: ConsoleMessage; observedAt: number }[] = [];
+    const warnings: ConsoleMessage[] = [];
     function recordWarning(message: ConsoleMessage): void {
         if (message.type() === 'warning') {
-            warnings.push({ message, observedAt: performance.now() });
+            warnings.push(message);
         }
     }
     page.on('console', recordWarning);
@@ -1426,7 +1433,12 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
         ) {
             const readHeader = probe.retainHeader();
             if (readHeader) {
-                witness.overdubAdmission = { probe, previous: capture, readHeader };
+                witness.overdubAdmission = {
+                    observedAt: performance.timeOrigin + performance.now(),
+                    probe,
+                    previous: capture,
+                    readHeader,
+                };
             }
         }
         const compensation = witness.offsetFrames;
@@ -1440,13 +1452,11 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
         input.schedule(markers);
         return { compensation, firstFull, markers };
     }, base);
-    // A warning received before the stable-read round trip completes is ambiguous.
-    const admissionObservedAt = performance.now();
     await waitForWitnessFrame(page, program.firstFull + 4 * base.frames);
     try {
         await expect(region.getByText('Dub', { exact: true })).toBeVisible();
     } catch (error) {
-        await attachOverdubCaptureHeader(page, testInfo, trackId, warnings, admissionObservedAt);
+        await attachOverdubCaptureHeader(page, testInfo, trackId, warnings);
         throw error;
     } finally {
         page.off('console', recordWarning);
