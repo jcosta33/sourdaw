@@ -44,7 +44,7 @@ describe('projectChasedRegisteredParameters', () => {
         ).toEqual([cc(101, 0), cc(100, 2), cc(6, 9), cc(99, 0), cc(98, 2), cc(6, 70)]);
     });
 
-    it('treats a Data Entry no parameter was selected for as an ordinary controller, not state', () => {
+    it('leaves a Data Entry no parameter was selected for out of the chase', () => {
         expect(projectChasedRegisteredParameters([cc(6, 3), cc(101, 127), cc(100, 127), cc(6, 4)])).toEqual([
             cc(101, 127),
             cc(100, 127),
@@ -122,6 +122,16 @@ describe('projectChasedRegisteredParameters', () => {
             expect(rangeAfter([...stream, ...chased, ...chased])).toBe(rangeAfter(stream));
         }
     );
+
+    it('keeps an NRPN step between its Data Entry MSB and LSB raw, in the order it was sent', () => {
+        expect(projectChasedRegisteredParameters([cc(99, 1), cc(98, 2), cc(6, 5), cc(96, 0), cc(38, 3)])).toEqual([
+            cc(99, 1),
+            cc(98, 2),
+            cc(6, 5),
+            cc(96, 0),
+            cc(38, 3),
+        ]);
+    });
 
     it('drops an increment a fresh Data Entry follows', () => {
         expect(projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(6, 2), cc(96, 0), cc(6, 5)])).toEqual([

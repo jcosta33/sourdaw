@@ -16,16 +16,17 @@ import { applyRegisteredParameterChange } from '../../services/applyRegisteredPa
 
 type ChannelControllerMessage = Readonly<{ channel: number; controller: number; value: number }>;
 
+type DataMessage = Readonly<{ controller: number; value: number }>;
+
 type ParameterData = {
     kind: SelectedParameterKind;
     msb: number;
     lsb: number;
     dataMsb: number | undefined;
-    dataLsb: number | undefined;
     /** Whether a Data Entry was written to this parameter, which the steps after it are measured from. */
     anchored: boolean;
-    /** The Data Increment and Decrement written since the latest Data Entry, as sent. */
-    steps: ChannelControllerMessage[];
+    /** The Data Entry LSB and the Data Increment and Decrement written after the data MSB, in order, as sent. */
+    trail: DataMessage[];
 };
 
 function parameterKey(kind: SelectedParameterKind, msb: number, lsb: number): string {
@@ -46,14 +47,15 @@ function selectMessages(
 }
 
 function dataMessages(channel: number, data: ParameterData): ChannelControllerMessage[] {
-    const messages: ChannelControllerMessage[] = [];
-    if (data.dataMsb !== undefined) {
-        messages.push({ channel, controller: CC_DATA_ENTRY_MSB, value: data.dataMsb });
+    const trail = data.trail.map((message) => ({ channel, ...message }));
+    if (data.dataMsb === undefined) {
+        return trail;
     }
-    if (data.dataLsb !== undefined) {
-        messages.push({ channel, controller: CC_DATA_ENTRY_LSB, value: data.dataLsb });
-    }
-    return [...messages, ...data.steps.map((step) => ({ ...step, channel }))];
+    return [{ channel, controller: CC_DATA_ENTRY_MSB, value: data.dataMsb }, ...trail];
+}
+
+function isStep(message: DataMessage): boolean {
+    return message.controller === CC_DATA_INCREMENT || message.controller === CC_DATA_DECREMENT;
 }
 
 /**
@@ -61,11 +63,14 @@ function dataMessages(channel: number, data: ParameterData): ChannelControllerMe
  * parameter it was selected to.
  *
  * A Data Entry MSB supersedes the fractional half the way the machine does, so
- * it clears the pending LSB, and either Data Entry ends the run of steps taken
- * before it. A step is kept as sent: the machine moves a parameter by it, and
- * replaying it after the parameter's data reproduces that. A fresh select does
- * not end the run, because the select resets the machine's data bytes but not
- * the value it stepped.
+ * it clears the pending LSB and ends the run of steps taken before it. A step
+ * is kept as sent: replaying it after the parameter's data reproduces what it
+ * did. A Data Entry LSB after steps differs by parameter: the machine steps the
+ * bend range (RPN 0) itself, so its LSB re-sends the whole-unit half the steps
+ * moved and the steps end there; it steps nothing else, so any other
+ * parameter keeps its MSB, steps and LSB raw, in the order they were sent. A
+ * fresh select does not end the run, because the select resets the machine's
+ * data bytes but not the value it stepped.
  */
 function recordDataEntry(
     dataByParameter: Map<string, ParameterData>,
@@ -82,9 +87,8 @@ function recordDataEntry(
         msb: state.selectedParameterMsb,
         lsb: state.selectedParameterLsb,
         dataMsb: undefined,
-        dataLsb: undefined,
         anchored: false,
-        steps: [],
+        trail: [],
     };
     const { controller, value } = message;
     if (controller === CC_DATA_ENTRY_MSB || controller === CC_DATA_ENTRY_LSB) {
@@ -92,21 +96,32 @@ function recordDataEntry(
     }
     if (controller === CC_DATA_ENTRY_MSB) {
         data.dataMsb = value;
-        data.dataLsb = undefined;
-        data.steps = [];
+        data.trail = [];
     } else if (controller === CC_DATA_ENTRY_LSB) {
-        if (data.steps.length > 0) {
-            // The steps moved the whole-unit half this fraction sits on.
-            data.dataMsb = state.dataEntryMsb;
-        }
-        data.dataLsb = value;
-        data.steps = [];
+        recordDataEntryLsb(data, state, { controller, value });
     } else {
-        data.steps.push(message);
+        data.trail.push({ controller, value });
     }
     // Reinserted so the parameter written last is restored last.
     dataByParameter.delete(key);
     dataByParameter.set(key, data);
+}
+
+/**
+ * A Data Entry LSB. Steps a data MSB anchors on a parameter the machine does
+ * not step stay raw ahead of it; otherwise the steps end here, and the MSB is
+ * re-sent where the machine's steps took it.
+ */
+function recordDataEntryLsb(data: ParameterData, state: MidiChannelControllerState, lsb: DataMessage): void {
+    const stepped = data.trail.some(isStep);
+    if (stepped && !isPitchBendSensitivity(data) && data.dataMsb !== undefined) {
+        data.trail = [...data.trail, lsb];
+        return;
+    }
+    if (stepped) {
+        data.dataMsb = state.dataEntryMsb;
+    }
+    data.trail = [lsb];
 }
 
 function isDataController(controller: number): boolean {
@@ -129,7 +144,7 @@ function isPitchBendSensitivity(data: ParameterData): boolean {
  * `stepBendRange` itself stores; any other parameter has no value to restore.
  */
 function anchorSteps(data: ParameterData, state: MidiChannelControllerState): ParameterData | null {
-    if (data.anchored || data.steps.length === 0) {
+    if (data.anchored || data.trail.length === 0) {
         return data;
     }
     if (!isPitchBendSensitivity(data) || state.bendRangeSemitones === null) {
@@ -139,9 +154,8 @@ function anchorSteps(data: ParameterData, state: MidiChannelControllerState): Pa
     return {
         ...data,
         dataMsb: semitones,
-        dataLsb: Math.round((state.bendRangeSemitones - semitones) * 100),
         anchored: true,
-        steps: [],
+        trail: [{ controller: CC_DATA_ENTRY_LSB, value: Math.round((state.bendRangeSemitones - semitones) * 100) }],
     };
 }
 
