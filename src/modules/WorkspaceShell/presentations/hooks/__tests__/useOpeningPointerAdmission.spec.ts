@@ -47,7 +47,8 @@ function setup() {
     dialog.append(control);
     container.append(dialog, outside);
 
-    const addListener = vi.spyOn(window, 'addEventListener');
+    const browserWindow: Window = window;
+    const addListener = vi.spyOn(browserWindow, 'addEventListener');
     const dialogRef = { current: dialog };
     const hook = renderHook(({ point }) => useOpeningPointerAdmission(dialogRef, point), {
         initialProps: { point: openingPointer },
@@ -67,7 +68,7 @@ function setup() {
     function deliver(event: Event, target: Node = control, isTrusted = true): Event {
         const { listener, signal } = registered(event.type);
         if (!signal.aborted) {
-            listener.call(window, deliveredEvent(event, target, isTrusted));
+            listener.call(browserWindow, deliveredEvent(event, target, isTrusted));
         }
         return event;
     }
