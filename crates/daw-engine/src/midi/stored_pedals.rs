@@ -830,13 +830,15 @@ impl StoredPedals {
 
     /// Whether a refused live message left any lift the instrument has not
     /// received.
-    pub fn owes_live_lifts(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn owes_live_lifts(&self) -> bool {
         self.owed_live.iter().any(|owed| *owed != 0)
     }
 
     /// Whether a refused live message left any bend the instrument has not
     /// received.
-    pub fn owes_live_bends(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn owes_live_bends(&self) -> bool {
         self.owed_bends != 0
     }
 }
@@ -2320,5 +2322,192 @@ mod tests {
         assert!(lifts(&mut pedals).is_empty());
         assert!(!pedals.owes_live_releases());
         assert_eq!(pedals, StoredPedals::default());
+    }
+
+    const LAST_CHANNEL: i16 = 15;
+    const ALL_PEDALS: [u8; 3] = [CC_SUSTAIN, CC_SOSTENUTO, CC_SOFT];
+
+    fn pedal_lift(controller: u8) -> (i16, MidiChannelMessage) {
+        (
+            LAST_CHANNEL,
+            MidiChannelMessage::ControlChange {
+                controller,
+                value: 0,
+            },
+        )
+    }
+
+    fn deliver_all_pedal_presses_on_last_channel(pedals: &mut StoredPedals) {
+        for controller in ALL_PEDALS {
+            deliver_live(pedals, control(LAST_CHANNEL, controller, 127));
+        }
+    }
+
+    /// A live lift a discard takes owes the lift of the pedal it names, for
+    /// every pedal and on the last channel.
+    #[test]
+    fn a_discarded_live_lift_owes_the_lift_of_each_pedal_on_the_last_channel() {
+        for controller in ALL_PEDALS {
+            let mut pedals = StoredPedals::default();
+            deliver_live(&mut pedals, control(LAST_CHANNEL, controller, 127));
+            pedals.queue_live(&control(LAST_CHANNEL, controller, 0));
+            pedals.forget_queued_live();
+
+            assert_eq!(
+                deliver_owed_live(&mut pedals),
+                vec![pedal_lift(controller)],
+                "pedal {controller}"
+            );
+        }
+    }
+
+    /// A lift the device refused is owed, whatever the pedal and channel,
+    /// until the instrument receives its payment.
+    #[test]
+    fn a_refused_lift_of_each_pedal_is_owed_until_the_instrument_receives_it() {
+        for controller in ALL_PEDALS {
+            let mut pedals = StoredPedals::default();
+            deliver_live(&mut pedals, control(LAST_CHANNEL, controller, 127));
+            pedals.refuse_live(&control(LAST_CHANNEL, controller, 0));
+
+            assert!(pedals.owes_live_lifts(), "pedal {controller}: owed");
+            assert!(pedals.owes_live_releases(), "pedal {controller}: unpaid");
+            assert_eq!(deliver_owed_live(&mut pedals), vec![pedal_lift(controller)]);
+            assert!(!pedals.owes_live_lifts(), "pedal {controller}: received");
+            assert!(!pedals.owes_live_releases());
+        }
+    }
+
+    /// An edge owes the stored press of each pedal on the last channel a lift,
+    /// and owes it until the lift reaches the instrument.
+    #[test]
+    fn an_edge_owes_the_stored_press_of_each_pedal_on_the_last_channel() {
+        for controller in ALL_PEDALS {
+            let mut pedals = StoredPedals::default();
+            pedals.track(&control(LAST_CHANNEL, controller, 100));
+            pedals.owe_lifts();
+
+            assert!(pedals.owes_lifts(), "pedal {controller}: owed");
+            assert_eq!(lifts(&mut pedals), vec![pedal_lift(controller)]);
+            assert!(!pedals.owes_lifts(), "pedal {controller}: paid");
+        }
+    }
+
+    /// A Reset All Controllers a discard takes lifts every pedal of its
+    /// channel on the instrument, so each one the instrument has down is owed.
+    #[test]
+    fn a_discarded_reset_owes_every_held_pedal_of_the_last_channel() {
+        let mut pedals = StoredPedals::default();
+        deliver_all_pedal_presses_on_last_channel(&mut pedals);
+        pedals.queue_live(&control(LAST_CHANNEL, CC_RESET_ALL_CONTROLLERS, 0));
+        pedals.forget_queued_live();
+
+        assert_eq!(
+            deliver_owed_live(&mut pedals),
+            vec![
+                pedal_lift(CC_SUSTAIN),
+                pedal_lift(CC_SOSTENUTO),
+                pedal_lift(CC_SOFT),
+                (LAST_CHANNEL, MidiChannelMessage::PitchBend { value: 8_192 }),
+            ]
+        );
+    }
+
+    /// A Reset All Controllers the instrument receives lets go of every pedal
+    /// it has down on the channel, so a refused lift owes none of them.
+    #[test]
+    fn a_received_reset_lets_every_pedal_of_the_last_channel_go() {
+        let mut pedals = StoredPedals::default();
+        deliver_all_pedal_presses_on_last_channel(&mut pedals);
+        pedals.confirm_queued_live(&[control(LAST_CHANNEL, CC_RESET_ALL_CONTROLLERS, 0)]);
+        for controller in ALL_PEDALS {
+            pedals.refuse_live(&control(LAST_CHANNEL, controller, 0));
+        }
+
+        assert!(!pedals.owes_live_lifts());
+    }
+
+    /// A live press queued at the drain's end is spared whatever stored
+    /// presses queue behind it, for every pedal and on the last channel.
+    #[test]
+    fn a_live_press_queued_at_the_drains_end_is_spared_for_each_pedal() {
+        for controller in ALL_PEDALS {
+            let live_press = control(LAST_CHANNEL, controller, 127);
+            let stored_press = control(LAST_CHANNEL, controller, 100);
+            let mut pedals = StoredPedals::default();
+            pedals.track(&stored_press);
+            pedals.queue_live(&live_press);
+            pedals.owe_lifts();
+            let mut queue = queue_of(&[live_press]);
+            assert!(pay_edges(&mut pedals, &mut queue).is_empty());
+            pedals.spare_queued_presses(queue.as_slice());
+
+            pedals.track(&stored_press);
+            pedals.track(&stored_press);
+            pedals.confirm_queued_live(&[live_press, stored_press]);
+
+            assert!(
+                !pedals.owes_lifts(),
+                "pedal {controller}: the press arrived"
+            );
+        }
+    }
+
+    /// Reset All Controllers and All Notes Off each end the player's claim on
+    /// every pedal of the channel, so a stored press after either is lifted at
+    /// the next edge.
+    #[test]
+    fn reset_and_all_notes_off_end_the_claim_on_every_pedal_of_the_last_channel() {
+        for ending in [CC_RESET_ALL_CONTROLLERS, CC_ALL_NOTES_OFF] {
+            let mut pedals = StoredPedals::default();
+            deliver_all_pedal_presses_on_last_channel(&mut pedals);
+            deliver_live(&mut pedals, control(LAST_CHANNEL, ending, 0));
+            for controller in ALL_PEDALS {
+                pedals.track(&control(LAST_CHANNEL, controller, 100));
+            }
+            pedals.owe_lifts();
+
+            assert_eq!(
+                lifts(&mut pedals),
+                vec![
+                    pedal_lift(CC_SUSTAIN),
+                    pedal_lift(CC_SOSTENUTO),
+                    pedal_lift(CC_SOFT),
+                ],
+                "controller {ending}"
+            );
+        }
+    }
+
+    /// A live Reset All Controllers the instrument receives answers the stored
+    /// presses of its channel on every pedal, so the edge owes them nothing.
+    #[test]
+    fn a_received_live_reset_answers_every_stored_pedal_press_of_its_channel() {
+        let mut pedals = StoredPedals::default();
+        for controller in ALL_PEDALS {
+            pedals.track(&control(LAST_CHANNEL, controller, 100));
+        }
+        let reset = control(LAST_CHANNEL, CC_RESET_ALL_CONTROLLERS, 0);
+        pedals.queue_live(&reset);
+        pedals.confirm_queued_live(&[reset]);
+        pedals.owe_lifts();
+
+        assert!(lifts(&mut pedals).is_empty());
+    }
+
+    /// A press the player's own queued Reset All Controllers follows is up by
+    /// the time a later refusal is read, for every pedal of the channel.
+    #[test]
+    fn every_pedal_press_reset_in_the_queue_is_owed_no_lift_by_a_later_refusal() {
+        let mut pedals = StoredPedals::default();
+        for controller in ALL_PEDALS {
+            pedals.queue_live(&control(LAST_CHANNEL, controller, 127));
+        }
+        pedals.queue_live(&control(LAST_CHANNEL, CC_RESET_ALL_CONTROLLERS, 0));
+        for controller in ALL_PEDALS {
+            pedals.refuse_live(&control(LAST_CHANNEL, controller, 0));
+        }
+
+        assert!(!pedals.owes_live_lifts());
     }
 }
