@@ -170,7 +170,7 @@ export const clipDestinationTrackIdsByActionType: ClipDestinationLookup = {
     clearChordTrack: noDestinationTracks,
     connectPush: noDestinationTracks,
     addAdjustmentRegion: noDestinationTracks,
-    createPatternInstance: (action) => [action.payload.targetTrackId],
+    createPatternInstance: noDestinationTracks,
     createVcaGroup: noDestinationTracks,
     deleteMacro: noDestinationTracks,
     deleteTrackTemplate: noDestinationTracks,
