@@ -16,15 +16,16 @@ const RULE_NAME = 'production-code-no-composition-root';
 
 // The fixture resolves `#/*` the way the repository's tsconfig does, so the
 // issue's edge is cruised in the alias form production code writes. The same
-// store's import of src/utils, and the router root's import of src/app, are
-// legal edges the rule must leave alone.
+// store's import of src/utils, the router root's import of src/app and the
+// composition root's imports of its own files are legal edges the rule must
+// leave alone.
 const FIXTURE_FILES: Record<string, string> = {
     'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '#/*': ['./src/*'] } } }),
     'src/app/registerLiveMidiInputPorts.ts': 'export function registerLiveMidiInputPorts(): void {}\n',
     'src/app/appTypes.ts': 'export type AppShape = { ready: boolean };\n',
     'src/app/__tests__/fillTransportPorts.ts': 'export function fillTransportPorts(): void {}\n',
     'src/app/bootstrap.ts':
-        "import { captureGestureBeat } from '../modules/Transport/stores/captureGestureBeat';\nvoid captureGestureBeat;\n",
+        "import { captureGestureBeat } from '../modules/Transport/stores/captureGestureBeat';\nimport { registerLiveMidiInputPorts } from './registerLiveMidiInputPorts';\nvoid [captureGestureBeat, registerLiveMidiInputPorts];\n",
     'src/modules/Transport/stores/captureGestureBeat.ts':
         "import { registerLiveMidiInputPorts } from '#/app/registerLiveMidiInputPorts';\nimport { clock } from '#/utils/clock';\nexport const captureGestureBeat = [registerLiveMidiInputPorts, clock];\n",
     'src/components/SharedControl.ts':
