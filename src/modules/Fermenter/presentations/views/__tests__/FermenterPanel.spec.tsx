@@ -697,7 +697,7 @@ describe('FermenterPanel', () => {
             expect(revealBench).toHaveBeenCalledOnce();
         });
 
-        it('keeps the spectrum task reachable at every saved legacy tier', () => {
+        it('mounts the Spectrum analyzer only in its active task', () => {
             storeState.value = makeState({ uiLevel: 1 });
             renderPanel();
 
