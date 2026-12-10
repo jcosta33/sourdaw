@@ -102,6 +102,8 @@ pub struct StoredPedals {
     /// until the instrument receives a lift of that pedal, or a bend, on its
     /// channel: a bypass can discard the queue and a full buffer can shed a
     /// bend after payment, and a debt settled at the push would then be lost.
+    /// A bend owed anew while one is queued drops its channel's mark, so the
+    /// older payment's arrival does not settle the newer position.
     paying_live: [u16; 3],
     paying_bends: u16,
 }
@@ -233,6 +235,8 @@ impl StoredPedals {
     /// Owe `value` as the channel's wheel position, replacing any bend the
     /// channel already owes. It is later than any bend still queued on the
     /// channel, so a discard of that queue does not owe the older one over it.
+    /// A payment already queued carries an older position, so its arrival
+    /// settles nothing: this one is paid behind it.
     fn owe_bend(&mut self, channel: i16, value: u16) {
         let Some(bit) = channel_bit(channel) else {
             return;
@@ -240,6 +244,7 @@ impl StoredPedals {
         self.owed_bend[channel as usize] = value;
         self.owed_bends |= bit;
         self.queued_bends &= !bit;
+        self.paying_bends &= !bit;
     }
 
     /// End the claim on one pedal and channel, owing a lift if the instrument
@@ -266,8 +271,8 @@ impl StoredPedals {
     /// An owed lift is settled by any lift of its pedal the instrument
     /// receives, and by a live press of it: the pedal is down again under the
     /// player's foot, and their own lift will lift it, so paying the old lift
-    /// would lift the pedal they hold. An owed bend is settled by any bend on
-    /// its channel: payment queues
+    /// would lift the pedal they hold. An owed bend whose payment is queued is
+    /// settled by any bend on its channel: payment queues
     /// the owed bend ahead of the player's later ones, and the buffer sheds a
     /// superseded bend before a standing one, so a bend that arrives is never
     /// older than the one owed. One payment queued and the instrument did not
@@ -1092,6 +1097,32 @@ mod tests {
             vec![(0, sustain_lift())],
             "the stored press is lifted: the player's foot is off"
         );
+    }
+
+    /// An older owed bend is being paid when the player's next bend is
+    /// refused, or their Reset All Controllers with its centred wheel: the
+    /// older payment arriving alone leaves the wheel short of the newer
+    /// position, so that one stays owed until it arrives.
+    #[test]
+    fn a_bend_owed_while_an_older_payment_is_in_flight_stays_owed_until_it_arrives() {
+        for refused in [bend(0, 8_192), control(0, CC_RESET_ALL_CONTROLLERS, 0)] {
+            let mut pedals = StoredPedals::default();
+            pedals.refuse_live(&bend(0, 12_000));
+            let older_payment = pay_owed_live(&mut pedals);
+            pedals.refuse_live(&refused);
+            pedals.confirm_queued_live(&older_payment);
+
+            assert!(
+                pedals.owes_live_bends(),
+                "{:?} is still owed",
+                refused.message
+            );
+            assert_eq!(
+                deliver_owed_live(&mut pedals),
+                vec![(0, MidiChannelMessage::PitchBend { value: 8_192 })]
+            );
+            assert!(!pedals.owes_live_releases());
+        }
     }
 
     /// A lift owed for a refused live lift, whose payment the buffer refuses,
