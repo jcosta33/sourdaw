@@ -34,11 +34,9 @@ const { mockTrackStore, mockExecuteAppActionBatch, mockNotifyUser, mockSetClipSe
         mockNotifyUser: vi.fn(),
     }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({ trackStore: mockTrackStore }));
-vi.mock('#/modules/Arrangement/useCases', () => ({
-    prepareDuplicateClipTargetId: mockPrepareTargetId,
-    setClipSelection: mockSetClipSelection,
-}));
+vi.mock('../../../stores/trackStore', () => ({ trackStore: mockTrackStore }));
+vi.mock('../prepareDuplicateClipTargetId', () => ({ prepareDuplicateClipTargetId: mockPrepareTargetId }));
+vi.mock('../../clipSelection/setClipSelection', () => ({ setClipSelection: mockSetClipSelection }));
 vi.mock('#/modules/Command/useCases', () => ({ executeAppActionBatch: mockExecuteAppActionBatch }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mockNotifyUser }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: vi.fn() } }));
