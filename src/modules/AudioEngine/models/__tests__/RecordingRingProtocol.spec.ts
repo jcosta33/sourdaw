@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { acquireRingChunk } from '../RecordingRingChunk';
-import type { RecordingAcquireDiagnostic } from '../RecordingRingChunk';
-
 import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
@@ -16,6 +14,8 @@ import {
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../RecordingRingProtocol';
+
+import type { RecordingAcquireDiagnostic } from '../RecordingRingChunk';
 
 function makeControl(): Int32Array {
     return new Int32Array(new SharedArrayBuffer(RECORDING_RING_CONTROL_INTS * Int32Array.BYTES_PER_ELEMENT));

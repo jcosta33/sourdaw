@@ -1,13 +1,14 @@
 /// <reference lib="webworker" />
 
 import { acquireRingChunk } from '../models/RecordingRingChunk';
-import type { RecordingAcquireDiagnostic } from '../models/RecordingRingChunk';
 import {
     isRecordingSampleCount,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
 } from '../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../models/RecordingWavLimits';
+
+import type { RecordingAcquireDiagnostic } from '../models/RecordingRingChunk';
 /**
  * Recording OPFS Worker — drains the SAB ring buffer to an OPFS temp file
  * during capture, then reports the finalized capture metadata to the main

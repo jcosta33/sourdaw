@@ -11,8 +11,8 @@ import {
     installPunchRecordingBackingObserver,
 } from './punchRecordingBackingObserver';
 
-import type { Page } from '@playwright/test';
 import type { RecordingAcquireDiagnostic } from '../../src/modules/AudioEngine/models/RecordingRingChunk';
+import type { Page } from '@playwright/test';
 
 type RenderBlock = { frame: number; output: Float32Array[]; input: Float32Array[]; reference: Float32Array[] };
 type Launch = { frame: number; frames: number; channels: number; offset: number };
