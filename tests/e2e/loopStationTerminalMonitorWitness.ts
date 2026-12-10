@@ -300,14 +300,14 @@ function callbackNeighborhood(ledger: Int32Array, frame: number, bounds: WriterB
         }
     }
     const bracketed = label.covering > 0 || (label.before > 0 && label.after > 0);
-    const status =
-        bounds.status === 'unstable'
-            ? 'unstable'
-            : lostRow || (firstRetained > 1 && !bracketed)
-              ? 'lapped'
-              : bounds.entered === 0 || ordinals.size === 0
-                ? 'unavailable'
-                : 'retained';
+    let status: 'unstable' | 'lapped' | 'unavailable' | 'retained' = 'retained';
+    if (bounds.status === 'unstable') {
+        status = 'unstable';
+    } else if (lostRow || (firstRetained > 1 && !bracketed)) {
+        status = 'lapped';
+    } else if (bounds.entered === 0 || ordinals.size === 0) {
+        status = 'unavailable';
+    }
     return {
         status,
         firstRetained,
