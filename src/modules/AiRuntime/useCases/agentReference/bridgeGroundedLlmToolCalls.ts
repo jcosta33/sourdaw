@@ -144,6 +144,7 @@ import { getAnchorReferences } from './groundingStrategies/getAnchorReferences';
 import { getAnchorValueScope } from './groundingStrategies/getAnchorValueScope';
 import { getCallOrderingRejection } from './groundingStrategies/getCallOrderingRejection';
 import { getCancellationCues } from './groundingStrategies/getCancellationCues';
+import { getChordNameScopeText } from './groundingStrategies/getChordNameScopeText';
 import { getGlueClipPairTargetPattern } from './groundingStrategies/getGlueClipPairTargetPattern';
 import { getIntentPhraseIndex } from './groundingStrategies/getIntentPhraseIndex';
 import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCommandPrefixLength';
@@ -179,6 +180,8 @@ import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseAc
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
+import { validateChordQualityValue } from './groundingStrategies/validateChordQualityValue';
+import { validatePitchClassValue } from './groundingStrategies/validatePitchClassValue';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withoutCarriedTimelineEditFigures } from './groundingStrategies/withoutCarriedTimelineEditFigures';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
@@ -3670,11 +3673,17 @@ function validateNumberValue(
         expectedValueOverride === undefined
             ? getExpectedNumbers(actionScope, valueRule, automationLane, referenceBoundFigures)
             : [expectedValueOverride];
+    // A phrase-bound figure the request leaves unbound is simply not stated here, so omitting it invents nothing.
+    const leavesFigureUnbound = expectedNumbers === null && (valueRule.keywords || valueRule.connector) !== undefined;
+    if (
+        assertedValue === undefined &&
+        valueRule.mayOmitWhenUnmentioned === true &&
+        (leavesFigureUnbound || expectedNumbers?.length === 0)
+    ) {
+        return null;
+    }
     if (expectedNumbers === null) {
         return getValueMismatchReason(valueRule.argument);
-    }
-    if (assertedValue === undefined && valueRule.mayOmitWhenUnmentioned === true && expectedNumbers.length === 0) {
-        return null;
     }
     if (typeof assertedValue !== 'number') {
         return getValueMismatchReason(valueRule.argument);
@@ -3991,6 +4000,10 @@ function validateGroundedValue(
             return validateStringLiteralValue(valueRule, assertedValue, actionScope, groundedArguments, context);
         case 'enum-if-present':
             return validateEnumValue(valueRule, assertedValue, actionScope);
+        case 'pitch-class':
+            return validatePitchClassValue(valueRule, assertedValue, actionScope.chordNameText ?? actionScope.text);
+        case 'chord-quality':
+            return validateChordQualityValue(valueRule, assertedValue, actionScope.chordNameText ?? actionScope.masked);
         case 'text-after-keyword-if-present':
             return validateTextAfterKeywordValue(valueRule, assertedValue, actionScope);
         case 'marker-name': {
@@ -4747,6 +4760,10 @@ function resolvePlanCreatedRideAlong(input: {
         : { status: 'refused', reason: input.creativeReason };
 }
 
+function namesChord(groundingRules: GroundingRules): boolean {
+    return groundingRules.valueRules.some((rule) => rule.kind === 'pitch-class' || rule.kind === 'chord-quality');
+}
+
 function groundToolCall({
     actionOrdinal,
     admitsPlanCreatedObjects,
@@ -4860,9 +4877,13 @@ function groundToolCall({
             plannedActionNames,
             statedNames,
         });
-    const actionScope =
+    const baseActionScope =
         resolvedActionScope ??
         (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
+    const actionScope =
+        baseActionScope !== null && namesChord(groundingRules)
+            ? { ...baseActionScope, chordNameText: getChordNameScopeText(prompt, baseActionScope) }
+            : baseActionScope;
     const instruction = getInstructionRange(resolvedActionScope);
     if (!actionScope) {
         return rejection(index, call.name, readUngroundedReason(call.name, ranges));

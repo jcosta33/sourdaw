@@ -24,6 +24,7 @@ import {
     MIDI_NOTE_MIN_DURATION_BEATS,
 } from '#/utils/midiNoteBatchLimits';
 
+import { CHORD_QUALITY_PHRASES, PITCH_CLASS_NAMES } from '../executableDescriptors/chordNameWords';
 import { getAppActionExecutionPolicy } from '../getAppActionExecutionPolicy';
 import { getExecutableAppActionGroundingCatalog } from '../getExecutableAppActionGroundingCatalog';
 import { getExecutableAppActionGroundingRules } from '../getExecutableAppActionGroundingRules';
@@ -2668,6 +2669,22 @@ const EXPECTED_GROUNDING = [
                 values: ['linear', 'exponential', 'logarithmic', 's-curve', 'compress', 'expand'],
                 requiredInPrompt: true,
             },
+            {
+                argument: 'minVelocity',
+                kind: 'number-if-present',
+                mayOmitWhenUnmentioned: true,
+                match: 'exact',
+                keywords: ['min', 'minimum', 'min velocity', 'minimum velocity', 'minVelocity', 'floor'],
+                connector: 'from',
+            },
+            {
+                argument: 'maxVelocity',
+                kind: 'number-if-present',
+                mayOmitWhenUnmentioned: true,
+                match: 'exact',
+                keywords: ['max', 'maximum', 'max velocity', 'maximum velocity', 'maxVelocity', 'ceiling'],
+                connector: 'to',
+            },
         ],
     },
     {
@@ -2682,6 +2699,14 @@ const EXPECTED_GROUNDING = [
                 match: 'exact',
                 scale: 'percentage-only',
             },
+            {
+                argument: 'velocityAmount',
+                kind: 'number-if-present',
+                mayOmitWhenUnmentioned: true,
+                match: 'exact',
+                scale: 'percentage-only',
+                keywords: ['velocity', 'velocity by', 'velocity amount', 'velocities', 'velocities by'],
+            },
         ],
     },
     {
@@ -2690,6 +2715,8 @@ const EXPECTED_GROUNDING = [
         targetRules: [],
         valueRules: [
             { argument: 'beat', kind: 'number-if-present', requiredInPrompt: true, match: 'exact', connector: 'beat' },
+            { argument: 'root', kind: 'pitch-class', names: PITCH_CLASS_NAMES },
+            { argument: 'quality', kind: 'chord-quality', phrases: CHORD_QUALITY_PHRASES },
         ],
     },
     {

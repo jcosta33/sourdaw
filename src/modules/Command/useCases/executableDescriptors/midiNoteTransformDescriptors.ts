@@ -13,6 +13,22 @@ export const midiNoteTransformDescriptors = [
         targetRules: editableMidiClipTargetRules,
         valueRules: [
             { argument: 'curve', kind: 'enum-if-present', values: [...MIDI_VELOCITY_CURVES], requiredInPrompt: true },
+            {
+                argument: 'minVelocity',
+                kind: 'number-if-present',
+                mayOmitWhenUnmentioned: true,
+                match: 'exact',
+                keywords: ['min', 'minimum', 'min velocity', 'minimum velocity', 'minVelocity', 'floor'],
+                connector: 'from',
+            },
+            {
+                argument: 'maxVelocity',
+                kind: 'number-if-present',
+                mayOmitWhenUnmentioned: true,
+                match: 'exact',
+                keywords: ['max', 'maximum', 'max velocity', 'maximum velocity', 'maxVelocity', 'ceiling'],
+                connector: 'to',
+            },
         ],
         parameters: {
             properties: {
@@ -48,6 +64,14 @@ export const midiNoteTransformDescriptors = [
                 requiredInPrompt: true,
                 match: 'exact',
                 scale: 'percentage-only',
+            },
+            {
+                argument: 'velocityAmount',
+                kind: 'number-if-present',
+                mayOmitWhenUnmentioned: true,
+                match: 'exact',
+                scale: 'percentage-only',
+                keywords: ['velocity', 'velocity by', 'velocity amount', 'velocities', 'velocities by'],
             },
         ],
         parameters: {

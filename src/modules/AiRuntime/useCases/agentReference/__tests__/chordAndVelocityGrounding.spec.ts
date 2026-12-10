@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+
+import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack } from '../../../models/ProjectContext';
+import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
+
+const song: ProjectContextClip = {
+    id: 'clip-song',
+    name: 'Song',
+    type: 'midi',
+    startBeat: 0,
+    endBeat: 64,
+    gain: 1,
+    locked: false,
+    noteCount: 4,
+};
+
+const lead: ProjectContextTrack = {
+    id: 'track-lead',
+    name: 'Lead',
+    kind: 'midi',
+    muted: false,
+    soloed: false,
+    soloSafe: false,
+    armed: false,
+    gain: 0.8,
+    pan: 0,
+    automationMode: 'read',
+    outputId: 'master',
+    clipCount: 1,
+    deviceCount: 0,
+    clips: [song],
+    devices: [],
+    sends: [],
+};
+
+const context: ProjectContext = {
+    tempo: 120,
+    timeSignature: [4, 4],
+    isPlaying: false,
+    isRecording: false,
+    isLooping: false,
+    loopStart: 0,
+    loopEnd: 0,
+    punchInEnabled: false,
+    punchInBeat: 0,
+    punchOutBeat: 0,
+    metronomeEnabled: false,
+    metronomeVolume: 0,
+    masterGain: 1,
+    tracks: [lead],
+    selectedTrackId: 'track-lead',
+    selectedClipId: 'clip-song',
+    selectedClipIds: ['clip-song'],
+    activeView: 'arrange',
+    playheadPosition: 0,
+};
+
+function ground(name: string, args: Record<string, unknown>, prompt: string) {
+    return bridgeGroundedLlmToolCalls({
+        calls: [{ name, arguments: args }],
+        prompt,
+        context,
+        markerSignatures: [],
+        sectionSignatures: [],
+    });
+}
+
+describe('chord names grounded in the request', () => {
+    const F_MINOR = 'add a chord at beat 8, F minor';
+
+    it('grounds the root and quality the request states', () => {
+        const result = ground('addChordEvent', { beat: 8, root: 5, quality: 'minor' }, F_MINOR);
+
+        expect(result.rejections.map((rejection) => rejection.reason)).toEqual([]);
+        expect(result.actions).toMatchObject([
+            { type: 'addChordEvent', payload: { beat: 8, root: 5, quality: 'minor' } },
+        ]);
+    });
+
+    it.each([
+        ['a root that contradicts the request', { beat: 8, root: 0, quality: 'minor' }, F_MINOR],
+        ['a quality that contradicts the request', { beat: 8, root: 5, quality: 'major' }, F_MINOR],
+        ['both, as the C major the model defaults to', { beat: 8, root: 0, quality: 'major' }, F_MINOR],
+        ['a root the request leaves unstated', { beat: 8, root: 0, quality: 'minor' }, 'add a minor chord at beat 8'],
+        ['a quality the request leaves unstated', { beat: 8, root: 5, quality: 'major' }, 'add an F chord at beat 8'],
+    ])('refuses %s', (_label, args, prompt) => {
+        const result = ground('addChordEvent', args, prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it.each([
+        ['C# major', 'add a chord at beat 8, C# major', 1, 'major'],
+        ['D flat minor', 'add a chord at beat 8, D flat minor', 1, 'minor'],
+        ['Bb major', 'add a chord at beat 8, Bb major', 10, 'major'],
+        ['A minor', 'add a chord at beat 8, A minor', 9, 'minor'],
+        ['an F minor 7', 'add a chord at beat 8, F minor 7', 5, 'min7'],
+        ['a G sus4', 'add a chord at beat 8, G sus4', 7, 'sus4'],
+        ['an E diminished', 'add a chord at beat 8, E diminished', 4, 'dim'],
+    ])('grounds %s', (_label, prompt, root, quality) => {
+        const result = ground('addChordEvent', { beat: 8, root, quality }, prompt);
+
+        expect(result.rejections.map((rejection) => rejection.reason)).toEqual([]);
+        expect(result.actions).toMatchObject([{ type: 'addChordEvent', payload: { beat: 8, root, quality } }]);
+    });
+
+    it('refuses the plain minor when the request states a minor seventh', () => {
+        const result = ground(
+            'addChordEvent',
+            { beat: 8, root: 5, quality: 'minor' },
+            'add a chord at beat 8, F minor 7'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it('does not read the article "a" or the unit dB as a note name', () => {
+        const result = ground(
+            'addChordEvent',
+            { beat: 8, root: 9, quality: 'minor' },
+            'add a minor chord at beat 8 at -6 dB'
+        );
+
+        expect(result.actions).toEqual([]);
+    });
+});
+
+describe('velocity figures grounded in the request', () => {
+    const SCALE = 'apply velocity curve expand to the selected clip';
+
+    it('grounds the bounds the request states and accepts omitted bounds', () => {
+        const stated = ground(
+            'scaleVelocities',
+            { clipId: 'clip-song', curve: 'expand', minVelocity: 40, maxVelocity: 100 },
+            `${SCALE} from 40 to 100`
+        );
+        expect(stated.rejections.map((rejection) => rejection.reason)).toEqual([]);
+        expect(stated.actions).toMatchObject([
+            { type: 'scaleVelocities', payload: { minVelocity: 40, maxVelocity: 100 } },
+        ]);
+
+        const omitted = ground('scaleVelocities', { clipId: 'clip-song', curve: 'expand' }, SCALE);
+        expect(omitted.rejections.map((rejection) => rejection.reason)).toEqual([]);
+        expect(omitted.actions).toHaveLength(1);
+    });
+
+    it.each([
+        ['a minimum that contradicts the request', { minVelocity: 20, maxVelocity: 100 }, `${SCALE} from 40 to 100`],
+        ['a maximum that contradicts the request', { minVelocity: 40, maxVelocity: 90 }, `${SCALE} from 40 to 100`],
+        ['a minimum the request leaves unstated', { minVelocity: 30 }, SCALE],
+        ['a maximum the request leaves unstated', { maxVelocity: 110 }, SCALE],
+    ])('refuses %s', (_label, bounds, prompt) => {
+        const result = ground('scaleVelocities', { clipId: 'clip-song', curve: 'expand', ...bounds }, prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    // The one figure the request states is also the timing amount: `amount` reads a lone figure.
+    it('grounds a velocity amount the request states and accepts it omitted', () => {
+        const stated = ground(
+            'humanizeNotes',
+            { clipId: 'clip-song', amount: 0.1, velocityAmount: 0.1 },
+            'humanize notes of the selected clip velocity 10%'
+        );
+        expect(stated.rejections.map((rejection) => rejection.reason)).toEqual([]);
+        expect(stated.actions).toMatchObject([
+            { type: 'humanizeNotes', payload: { amount: 0.1, velocityAmount: 0.1 } },
+        ]);
+
+        const omitted = ground(
+            'humanizeNotes',
+            { clipId: 'clip-song', amount: 0.3 },
+            'humanize notes of the selected clip by 30%'
+        );
+        expect(omitted.rejections.map((rejection) => rejection.reason)).toEqual([]);
+        expect(omitted.actions).toHaveLength(1);
+    });
+
+    it.each([
+        [
+            'a velocity amount that contradicts the request',
+            { amount: 0.1, velocityAmount: 0.5 },
+            'humanize notes of the selected clip velocity 10%',
+        ],
+        [
+            'a velocity amount the request leaves unstated',
+            { amount: 0.3, velocityAmount: 0.8 },
+            'humanize notes of the selected clip by 30%',
+        ],
+    ])('refuses %s', (_label, amounts, prompt) => {
+        const result = ground('humanizeNotes', { clipId: 'clip-song', ...amounts }, prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+});

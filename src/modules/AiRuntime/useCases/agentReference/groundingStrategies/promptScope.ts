@@ -10,6 +10,8 @@ export type PromptRoleTexts = {
 };
 
 export type ActionPromptScope = PromptClause & {
+    /** Set for a command that names a chord: the clause with the text after it that names the chord (see `getChordNameScopeText`). */
+    chordNameText?: string;
     directional: boolean;
     matchedIntentPhrase: string;
     /** Set when a referenced level phrase named the scope's action: the text of the reference in its slot. */

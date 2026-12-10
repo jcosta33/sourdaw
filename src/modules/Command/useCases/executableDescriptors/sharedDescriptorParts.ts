@@ -104,6 +104,8 @@ export type ExecutableAppActionValueRule =
           };
       }
     | { argument: string; kind: 'string-literal' }
+    | { argument: string; kind: 'pitch-class'; names: readonly (readonly string[])[] }
+    | { argument: string; kind: 'chord-quality'; phrases: Readonly<Record<string, readonly string[]>> }
     | { argument: string; kind: 'marker-name' }
     | { argument: string; kind: 'marker-reference' }
     | { argument: string; kind: 'marker-beat' }

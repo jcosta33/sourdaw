@@ -1,24 +1,6 @@
-import type { ExecutableAppActionDescriptor } from './sharedDescriptorParts';
+import { CHORD_QUALITIES, CHORD_QUALITY_PHRASES, PITCH_CLASS_NAMES } from './chordNameWords';
 
-const CHORD_QUALITIES = [
-    'major',
-    'minor',
-    'dim',
-    'aug',
-    'sus2',
-    'sus4',
-    '7',
-    'maj7',
-    'min7',
-    'dim7',
-    'aug7',
-    '6',
-    'min6',
-    '9',
-    'add9',
-    'min9',
-    '7sus4',
-] as const;
+import type { ExecutableAppActionDescriptor } from './sharedDescriptorParts';
 
 /** Chord-track edits change the project's harmonic reference, never a clip's notes. */
 export const chordTrackDescriptors = [
@@ -30,6 +12,8 @@ export const chordTrackDescriptors = [
         targetRules: [],
         valueRules: [
             { argument: 'beat', kind: 'number-if-present', requiredInPrompt: true, match: 'exact', connector: 'beat' },
+            { argument: 'root', kind: 'pitch-class', names: PITCH_CLASS_NAMES },
+            { argument: 'quality', kind: 'chord-quality', phrases: CHORD_QUALITY_PHRASES },
         ],
         parameters: {
             properties: {
