@@ -86,7 +86,7 @@ function SectionCard({
             title={title}
             detail={detail}
             detailMode="badge"
-            titleClassName="text-text-secondary"
+            titleClassName="text-text-secondary [:root.light_&]:text-[var(--color-accent-indigo)]"
             detailClassName="text-[10px] text-text-secondary"
         >
             {children}
