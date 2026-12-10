@@ -21,7 +21,7 @@ export function projectEnabledThroughPriorBatchActions(
     let projected = live;
     for (const action of priorActions(context)) {
         if (action.type === toggleType) {
-            projected = action.payload.enabled;
+            projected = action.payload?.enabled ?? !projected;
         }
     }
     return projected;

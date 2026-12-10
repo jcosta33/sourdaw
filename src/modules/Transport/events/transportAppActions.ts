@@ -128,8 +128,12 @@ export type TransportAppAction =
     | { type: 'togglePunch'; payload?: undefined }
     | {
           type: 'toggleCountIn';
-          /** `enabled` is the wanted state. `expectedEnabled` is the internal compare-and-swap guard that AiRuntime payload validation rejects. */
-          payload: { enabled: boolean; expectedEnabled?: boolean };
+          /**
+           * `enabled` is the wanted state; a saved action without it flips the live state, and `describe` pins the flip
+           * into the action. `expectedEnabled` is the internal compare-and-swap guard that AiRuntime payload validation
+           * rejects, and that validation also requires `enabled`.
+           */
+          payload?: { enabled?: boolean; expectedEnabled?: boolean };
       }
     | {
           type: 'setCountInBars';
@@ -138,8 +142,12 @@ export type TransportAppAction =
       }
     | {
           type: 'togglePreRoll';
-          /** `enabled` is the wanted state. `expectedEnabled` is the internal compare-and-swap guard that AiRuntime payload validation rejects. */
-          payload: { enabled: boolean; expectedEnabled?: boolean };
+          /**
+           * `enabled` is the wanted state; a saved action without it flips the live state, and `describe` pins the flip
+           * into the action. `expectedEnabled` is the internal compare-and-swap guard that AiRuntime payload validation
+           * rejects, and that validation also requires `enabled`.
+           */
+          payload?: { enabled?: boolean; expectedEnabled?: boolean };
       }
     | {
           type: 'setPreRollBars';

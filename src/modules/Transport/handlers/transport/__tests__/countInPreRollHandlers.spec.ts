@@ -10,6 +10,7 @@ import {
     executeAppAction,
     executeAppActionBatch,
     isAppActionConflictError,
+    redo,
     undo,
 } from '#/modules/Command/useCases';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
@@ -380,6 +381,44 @@ describe('count-in and pre-roll undo divergence through Command dispatch', () =>
             expect(undoStore.value?.past).toHaveLength(2);
         }
     );
+
+    it.each([
+        { bare: { type: 'toggleCountIn' } satisfies AppAction, key: 'countInEnabled' as const },
+        { bare: { type: 'toggleCountIn', payload: {} } satisfies AppAction, key: 'countInEnabled' as const },
+        { bare: { type: 'togglePreRoll' } satisfies AppAction, key: 'preRollEnabled' as const },
+        { bare: { type: 'togglePreRoll', payload: {} } satisfies AppAction, key: 'preRollEnabled' as const },
+    ])('replays saved payload-less $bare.type as a flip with an exact undo and redo', async ({ bare, key }) => {
+        await executeAppAction(structuredClone(bare));
+        expect(transportStore.value?.[key]).toBe(true);
+        expect(undoStore.value?.past).toHaveLength(1);
+
+        await executeAppAction(structuredClone(bare));
+        expect(transportStore.value?.[key]).toBe(false);
+
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(transportStore.value?.[key]).toBe(true);
+        await redo();
+        expect(transportStore.value?.[key]).toBe(false);
+
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(transportStore.value?.[key]).toBe(false);
+        await redo();
+        expect(transportStore.value?.[key]).toBe(true);
+    });
+
+    it.each([
+        { type: 'toggleCountIn' as const, key: 'countInEnabled' as const },
+        { type: 'togglePreRoll' as const, key: 'preRollEnabled' as const },
+    ])('flips $type twice in one batch from the state its earlier action leaves', async ({ type, key }) => {
+        expect(await executeAppActionBatch([{ type }, { type }, { type }], { groupId: `bare-${type}` })).toMatchObject({
+            status: 'committed',
+        });
+        expect(transportStore.value?.[key]).toBe(true);
+
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(transportStore.value?.[key]).toBe(false);
+    });
 
     it.each([
         { type: 'setCountInBars' as const, key: 'countInBars' as const, bars: 20 },

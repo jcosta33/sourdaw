@@ -43,9 +43,13 @@ export function projectChordTrackAction(state: ChordTrackState, action: ChordMut
     } else if (action.type === 'removeChordEvent') {
         projected.events = projected.events.filter((event) => event.id !== action.payload.eventId);
     } else if (action.type === 'toggleChordTrack') {
-        projected.enabled = action.payload.enabled;
+        projected.enabled = resolveToggledEnabled(action.payload?.enabled, projected.enabled);
     } else {
         projected.events = [];
     }
     return projected;
+}
+
+function resolveToggledEnabled(wanted: boolean | undefined, current: boolean): boolean {
+    return wanted ?? !current;
 }

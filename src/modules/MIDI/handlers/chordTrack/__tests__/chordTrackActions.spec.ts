@@ -63,6 +63,28 @@ describe('chord-track action authority', () => {
         expect(chordTrackStore.value).toEqual(expected);
     });
 
+    it.each([{ type: 'toggleChordTrack' }, { type: 'toggleChordTrack', payload: {} }] satisfies AppAction[])(
+        'replays a saved toggle that states no wanted value as a flip with an exact undo and redo',
+        async (saved) => {
+            await executeAppAction(structuredClone(saved));
+            expect(chordTrackStore.value).toEqual({ ...beforeState, enabled: false });
+
+            await executeAppAction(structuredClone(saved));
+            expect(chordTrackStore.value).toEqual(beforeState);
+
+            await undo();
+            expect(chordTrackStore.value).toEqual({ ...beforeState, enabled: false });
+            await redo();
+            expect(chordTrackStore.value).toEqual(beforeState);
+
+            await undo();
+            await undo();
+            expect(chordTrackStore.value).toEqual(beforeState);
+            await redo();
+            expect(chordTrackStore.value).toEqual({ ...beforeState, enabled: false });
+        }
+    );
+
     it('refuses to redo a clear over a chord a collaborator added after the undo', async () => {
         await executeAppAction({ type: 'clearChordTrack' });
         await undo();
