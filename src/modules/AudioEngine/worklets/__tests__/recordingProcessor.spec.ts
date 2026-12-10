@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import {
+    readRecordingProducerDiagnostic,
     readRecordingPublication,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
@@ -240,6 +241,36 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
         expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(0);
         expect(proc.port.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('publishes the first producer rejection operands before the terminal ring fault', () => {
+        const { sab, control } = makeSab(8);
+        const sideband = new Int32Array(new SharedArrayBuffer(23 * Int32Array.BYTES_PER_ELEMENT));
+        send(proc, { type: 'init', sab, channelCount: 2, ringDiagnosticSab: sideband.buffer });
+        const start = 0x1_0000_0000 + 23;
+        send(proc, { type: 'start', startFrame: start });
+        vi.stubGlobal('currentFrame', start);
+        expect(proc.process([[new Float32Array([1, 2]), new Float32Array([3])]])).toBe(false);
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+        expect(Array.from(sideband)).toEqual([
+            2, 23, 1, 2, 0, 1, 0, 23, 1, 25, 1, 23, 1, -1, -1, 23, 1, 2, 0, 8, 0, 0, 0,
+        ]);
+        expect(proc.process([[new Float32Array([1]), new Float32Array([])]])).toBe(true);
+        expect(Atomics.load(sideband, 0)).toBe(2);
+        expect(readRecordingProducerDiagnostic(sideband)).toMatchObject({
+            reason: 'unequal or missing stereo channels',
+            currentFrame: start,
+            leftLength: 2,
+            rightLength: 1,
+            firstFrame: start,
+            lastFrameExclusive: start + 2,
+            startFrame: start,
+            endFrame: null,
+            expectedFrame: start,
+            channelCount: 2,
+            ringCapacity: 8,
+            publishedSampleCount: 0,
+        });
     });
 
     it('rejects a discontinuity rather than dating later stereo frames to the discarded interval', () => {

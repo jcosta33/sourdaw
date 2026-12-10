@@ -12,14 +12,30 @@ import {
 } from './punchRecordingBackingObserver';
 
 import type { Page } from '@playwright/test';
+import type { RecordingAcquireDiagnostic } from '../../src/modules/AudioEngine/models/RecordingRingChunk';
 
 type RenderBlock = { frame: number; output: Float32Array[]; input: Float32Array[]; reference: Float32Array[] };
 type Launch = { frame: number; frames: number; channels: number; offset: number };
 type FinalizedTake = { frame: number; rate: number; channels: 1 | 2; frames: number; tempFile: string };
+type RingReceipt = {
+    diagnostic: RecordingAcquireDiagnostic;
+    localReadHead: number;
+    totalSamplesWritten: number;
+    phase: 'poll' | 'final';
+    stopRequested: boolean;
+    expectedStopCount: number | null;
+};
 type CaptureProbe = {
     node: AudioWorkletNode;
     readFrames: () => { frame: number; count: number } | null;
     stoppedSamples: number | null;
+    ringReceipt?: {
+        sideband: Int32Array;
+        start: { type?: string; startFrame?: number; endFrame?: number } | null;
+        stop: { type?: string; startFrame?: number; endFrame?: number } | null;
+        workerStop: number | null;
+        rejection: RingReceipt | null;
+    };
 };
 type SharedTap = { pcm: Float32Array; stamps: Int32Array };
 type TerminalMonitorRead = {
@@ -222,6 +238,8 @@ async function attachAudioWitness(
             };
             (window as WitnessWindow).__firstPassWitness = witness;
 
+            const capturesBySab =
+                useSharedTap === 'three-beat-evidence' ? new WeakMap<SharedArrayBuffer, CaptureProbe>() : null;
             const OriginalWorklet = AudioWorkletNode;
             window.AudioWorkletNode = class extends OriginalWorklet {
                 constructor(nodeContext: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
@@ -259,7 +277,24 @@ async function attachAudioWitness(
                             const message = args[0] as { type?: string; sab?: unknown } | undefined;
                             if (message?.type === 'init' && message.sab instanceof SharedArrayBuffer) {
                                 control = new Int32Array(message.sab, 0, clock.RECORDING_RING_CONTROL_INTS);
+                                if (useSharedTap === 'three-beat-evidence') {
+                                    probe.ringReceipt = {
+                                        sideband: new Int32Array(
+                                            new SharedArrayBuffer(
+                                                clock.RECORDING_DIAGNOSTIC.words * Int32Array.BYTES_PER_ELEMENT
+                                            )
+                                        ),
+                                        start: null,
+                                        stop: null,
+                                        workerStop: null,
+                                        rejection: null,
+                                    };
+                                    capturesBySab?.set(message.sab, probe);
+                                    args[0] = { ...message, ringDiagnosticSab: probe.ringReceipt.sideband.buffer };
+                                }
                             }
+                            if (probe.ringReceipt && message?.type === 'start') probe.ringReceipt.start = message;
+                            if (probe.ringReceipt && message?.type === 'stop') probe.ringReceipt.stop = message;
                             Reflect.apply(post, receiver, args);
                         },
                     });
@@ -291,12 +326,22 @@ async function attachAudioWitness(
                         return;
                     }
                     let tempFile: string | undefined;
+                    let capture: CaptureProbe | undefined;
                     this.postMessage = new Proxy(this.postMessage, {
                         apply(post, receiver, args) {
-                            const message = args[0] as { type?: string; tempFile?: string } | undefined;
+                            const message = args[0] as
+                                | { type?: string; tempFile?: string; sab?: unknown; expectedFinalSampleCount?: number }
+                                | undefined;
                             if (message?.type === 'init') {
                                 tempFile = message.tempFile;
+                                capture =
+                                    message.sab instanceof SharedArrayBuffer
+                                        ? capturesBySab?.get(message.sab)
+                                        : undefined;
+                                if (capture?.ringReceipt) args[0] = { ...message, ringDiagnostics: true };
                             }
+                            if (message?.type === 'stop' && capture?.ringReceipt)
+                                capture.ringReceipt.workerStop = message.expectedFinalSampleCount ?? null;
                             Reflect.apply(post, receiver, args);
                         },
                     });
@@ -310,7 +355,17 @@ async function attachAudioWitness(
                             sampleRate?: number;
                             frameCount?: number;
                             channelCount?: 1 | 2;
+                            message?: string;
+                            ringReceipt?: RingReceipt;
                         }>) => {
+                            if (
+                                data.type === 'error' &&
+                                data.message === 'Recording ring protocol became invalid; take abandoned' &&
+                                capture?.ringReceipt &&
+                                capture.ringReceipt.rejection === null
+                            ) {
+                                capture.ringReceipt.rejection = data.ringReceipt ?? null;
+                            }
                             if (
                                 data.type !== 'finalized' ||
                                 data.sampleZeroContextFrame === undefined ||
@@ -640,15 +695,52 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         return { start, end, startBeat, period, rate, markers };
     });
 
-    await record.click();
-    await expect(region.getByText('Record queued', { exact: true })).toBeVisible();
-    await expect(region.getByRole('button', { name: 'Play slot 1', exact: true })).toBeDisabled();
-    await expect(region.getByText('Rec', { exact: true })).toBeVisible();
-    await expect.poll(async () => (await readAnchor()).beat).toBeGreaterThan(expected.startBeat + 0.8);
-    expect((await readAnchor()).beat).toBeLessThan(expected.startBeat + 3);
-    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
-    await expect(region.getByText('Finish queued', { exact: true })).toBeVisible();
-    await expect(region.getByText('Ready', { exact: true })).toBeVisible();
+    try {
+        await record.click();
+        await expect(region.getByText('Record queued', { exact: true })).toBeVisible();
+        await expect(region.getByRole('button', { name: 'Play slot 1', exact: true })).toBeDisabled();
+        await expect(region.getByText('Rec', { exact: true })).toBeVisible();
+        await expect.poll(async () => (await readAnchor()).beat).toBeGreaterThan(expected.startBeat + 0.8);
+        expect((await readAnchor()).beat).toBeLessThan(expected.startBeat + 3);
+        await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+        await expect(region.getByText('Finish queued', { exact: true })).toBeVisible();
+        await expect(region.getByText('Ready', { exact: true })).toBeVisible();
+    } catch (error) {
+        try {
+            const receipt = await page.evaluate(async () => {
+                const clock: typeof import('../../src/modules/AudioEngine/models/RecordingRingProtocol') =
+                    await import('/src/modules/AudioEngine/models/RecordingRingProtocol.ts');
+                const capture = (window as WitnessWindow).__firstPassWitness?.captures.find(
+                    (item) => item.ringReceipt?.rejection
+                );
+                const receipt = capture?.ringReceipt;
+                if (!capture || !receipt) return null;
+                const rejectedRead =
+                    receipt.rejection?.diagnostic.stage === 'after-copy'
+                        ? receipt.rejection.diagnostic.after
+                        : receipt.rejection?.diagnostic.before;
+                return {
+                    start: receipt.start,
+                    stop: receipt.stop,
+                    stoppedSamples: capture.stoppedSamples,
+                    expectedFinalSampleCount: receipt.workerStop,
+                    rejection: receipt.rejection,
+                    producer:
+                        rejectedRead?.snapshot?.framePresent === -1
+                            ? clock.readRecordingProducerDiagnostic(receipt.sideband)
+                            : null,
+                };
+            });
+            if (receipt)
+                await testInfo.attach('recording-ring-first-rejection', {
+                    body: JSON.stringify(receipt, null, 2),
+                    contentType: 'application/json',
+                });
+        } catch {
+            // Evidence is best-effort; retain the original Ready failure.
+        }
+        throw error;
+    }
     expect(await page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.launches.length)).toBe(0);
 
     await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();

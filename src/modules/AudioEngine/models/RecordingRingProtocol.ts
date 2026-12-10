@@ -7,9 +7,73 @@ export const RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX = 5;
 export const RECORDING_RING_CONTROL_INTS = 6;
 export const RECORDING_RING_CONTROL_BYTES = RECORDING_RING_CONTROL_INTS * Int32Array.BYTES_PER_ELEMENT;
 
+// Producer diagnostics are opt-in. Word zero is the release-published reason;
+// each following value is unsigned low/high, with -1/-1 denoting absence.
+export const RECORDING_DIAGNOSTIC = {
+    words: 23,
+    reason: 0,
+    currentFrame: 1,
+    leftLength: 3,
+    rightLength: 5,
+    firstFrame: 7,
+    lastFrameExclusive: 9,
+    startFrame: 11,
+    endFrame: 13,
+    expectedFrame: 15,
+    channelCount: 17,
+    ringCapacity: 19,
+    publishedSampleCount: 21,
+    emptyRange: 1,
+    stereoChannels: 2,
+    stereoCapacity: 3,
+    continuity: 4,
+} as const;
+
+export function readRecordingProducerDiagnostic(words: Int32Array) {
+    const reason = Atomics.load(words, RECORDING_DIAGNOSTIC.reason);
+    if (reason === 0) return null;
+    const value = (index: number): number | null => {
+        const low = Atomics.load(words, index);
+        const high = Atomics.load(words, index + 1);
+        return low === -1 && high === -1 ? null : (high >>> 0) * UINT32_RADIX + (low >>> 0);
+    };
+    return {
+        reason: [
+            'none',
+            'empty chosen range',
+            'unequal or missing stereo channels',
+            'stereo ring capacity',
+            'continuity',
+        ][reason],
+        currentFrame: value(RECORDING_DIAGNOSTIC.currentFrame),
+        leftLength: value(RECORDING_DIAGNOSTIC.leftLength),
+        rightLength: value(RECORDING_DIAGNOSTIC.rightLength),
+        firstFrame: value(RECORDING_DIAGNOSTIC.firstFrame),
+        lastFrameExclusive: value(RECORDING_DIAGNOSTIC.lastFrameExclusive),
+        startFrame: value(RECORDING_DIAGNOSTIC.startFrame),
+        endFrame: value(RECORDING_DIAGNOSTIC.endFrame),
+        expectedFrame: value(RECORDING_DIAGNOSTIC.expectedFrame),
+        channelCount: value(RECORDING_DIAGNOSTIC.channelCount),
+        ringCapacity: value(RECORDING_DIAGNOSTIC.ringCapacity),
+        publishedSampleCount: value(RECORDING_DIAGNOSTIC.publishedSampleCount),
+    };
+}
+
 const INVALID_RECORDING_INPUT = -1;
 const UINT32_RADIX = 0x1_0000_0000;
 const MAX_SAFE_HIGH_WORD = Math.floor(Number.MAX_SAFE_INTEGER / UINT32_RADIX);
+
+export type RecordingPublicationSnapshot = {
+    sequenceBefore: number | null;
+    sequenceAfter: number | null;
+    countLow: number | null;
+    countHigh: number | null;
+    frameLow: number | null;
+    frameHigh: number | null;
+    framePresent: number | null;
+    sampleCount: number | null;
+};
+export type RecordingReadDiagnostic = { snapshot: RecordingPublicationSnapshot | null; predicate: string | null };
 
 export type RecordingPublication =
     | { status: 'stable'; sequence: number; sampleCount: number; sampleZeroContextFrame: number | null }
@@ -56,8 +120,12 @@ export function publishInvalidRecordingInput(control: Int32Array): void {
     completeRecordingRingWrite(control);
 }
 
-export function readRecordingPublication(control: Int32Array): RecordingPublication {
+export function readRecordingPublication(
+    control: Int32Array,
+    diagnostic?: RecordingReadDiagnostic
+): RecordingPublication {
     if (control.length < RECORDING_RING_CONTROL_INTS) {
+        if (diagnostic) diagnostic.predicate = 'control.length < RECORDING_RING_CONTROL_INTS';
         return { status: 'protocol-error' };
     }
 
@@ -75,16 +143,36 @@ export function readRecordingPublication(control: Int32Array): RecordingPublicat
     if (sequenceBefore !== sequenceAfter || (sequenceAfter & 1) !== 0) {
         return { status: 'retry' };
     }
+    if (diagnostic) {
+        diagnostic.snapshot = {
+            sequenceBefore,
+            sequenceAfter,
+            countLow: low,
+            countHigh: high,
+            frameLow,
+            frameHigh,
+            framePresent,
+            sampleCount:
+                high <= MAX_SAFE_HIGH_WORD && Number.isSafeInteger(high * UINT32_RADIX + low)
+                    ? high * UINT32_RADIX + low
+                    : null,
+        };
+    }
     if (high > MAX_SAFE_HIGH_WORD || frameHigh > MAX_SAFE_HIGH_WORD || (framePresent !== 0 && framePresent !== 1)) {
+        if (diagnostic)
+            diagnostic.predicate =
+                'high > MAX_SAFE_HIGH_WORD || frameHigh > MAX_SAFE_HIGH_WORD || (framePresent !== 0 && framePresent !== 1)';
         return { status: 'protocol-error' };
     }
 
     const sampleCount = high * UINT32_RADIX + low;
     if (!isRecordingSampleCount(sampleCount)) {
+        if (diagnostic) diagnostic.predicate = '!isRecordingSampleCount(sampleCount)';
         return { status: 'protocol-error' };
     }
     if (framePresent === 0) {
         if (sampleCount !== 0 || frameLow !== 0 || frameHigh !== 0) {
+            if (diagnostic) diagnostic.predicate = 'sampleCount !== 0 || frameLow !== 0 || frameHigh !== 0';
             return { status: 'protocol-error' };
         }
         return { status: 'stable', sequence: sequenceAfter, sampleCount, sampleZeroContextFrame: null };
@@ -92,6 +180,7 @@ export function readRecordingPublication(control: Int32Array): RecordingPublicat
 
     const sampleZeroContextFrame = frameHigh * UINT32_RADIX + frameLow;
     if (sampleCount === 0 || !isRecordingSampleCount(sampleZeroContextFrame)) {
+        if (diagnostic) diagnostic.predicate = 'sampleCount === 0 || !isRecordingSampleCount(sampleZeroContextFrame)';
         return { status: 'protocol-error' };
     }
     return { status: 'stable', sequence: sequenceAfter, sampleCount, sampleZeroContextFrame };

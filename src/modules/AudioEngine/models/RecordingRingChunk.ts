@@ -1,6 +1,17 @@
 import { isRecordingSampleCount, readRecordingPublication } from './RecordingRingProtocol';
 
-import type { RecordingPublication } from './RecordingRingProtocol';
+import type { RecordingPublication, RecordingReadDiagnostic } from './RecordingRingProtocol';
+
+export type RecordingAcquireDiagnostic = {
+    stage: 'preflight' | 'before-copy' | 'after-copy';
+    predicate: string | null;
+    before: RecordingReadDiagnostic;
+    after: RecordingReadDiagnostic | null;
+    readFrom: number;
+    ringSize: number;
+    beforeCount: number | null;
+    afterCount: number | null;
+};
 
 /**
  * The result of an acquire-read of the recording ring.
@@ -47,18 +58,24 @@ export function acquireRingChunk(
     ring: Float32Array,
     control: Int32Array,
     readFrom: number,
-    maxSamples = ring.length
+    maxSamples = ring.length,
+    diagnostic?: RecordingAcquireDiagnostic
 ): AcquiredRingChunk {
     if (!isRecordingSampleCount(readFrom) || ring.length === 0) {
+        if (diagnostic) diagnostic.predicate = '!isRecordingSampleCount(readFrom) || ring.length === 0';
         return { status: 'protocol-error' };
     }
 
-    const before = readRecordingPublication(control);
+    if (diagnostic) diagnostic.stage = 'before-copy';
+    const before = readRecordingPublication(control, diagnostic?.before);
     if (before.status !== 'stable') {
+        if (diagnostic) diagnostic.predicate = diagnostic.before.predicate;
         return before;
     }
+    if (diagnostic) diagnostic.beforeCount = before.sampleCount;
     const pending = before.sampleCount - readFrom;
     if (pending < 0) {
+        if (diagnostic) diagnostic.predicate = 'before.sampleCount - readFrom < 0';
         return { status: 'protocol-error' };
     }
     if (pending === 0) {
@@ -89,7 +106,17 @@ export function acquireRingChunk(
         samples[index] = ring[(readFrom + index) % ringSize] ?? 0;
     }
 
-    const confirmation = confirmCopy(before, readRecordingPublication(control), readFrom, ringSize);
+    if (diagnostic) {
+        diagnostic.stage = 'after-copy';
+        diagnostic.after = { snapshot: null, predicate: null };
+    }
+    const confirmation = confirmCopy(
+        before,
+        readRecordingPublication(control, diagnostic?.after ?? undefined),
+        readFrom,
+        ringSize,
+        diagnostic
+    );
     if (confirmation) {
         return confirmation;
     }
@@ -105,13 +132,17 @@ function confirmCopy(
     before: Extract<RecordingPublication, { status: 'stable' }>,
     after: RecordingPublication,
     readFrom: number,
-    ringSize: number
+    ringSize: number,
+    diagnostic?: RecordingAcquireDiagnostic
 ): Exclude<AcquiredRingChunk, { status: 'ok' }> | undefined {
     if (after.status !== 'stable') {
+        if (diagnostic) diagnostic.predicate = diagnostic.after?.predicate ?? null;
         return after;
     }
+    if (diagnostic) diagnostic.afterCount = after.sampleCount;
     const afterAvailable = after.sampleCount - readFrom;
     if (afterAvailable < 0) {
+        if (diagnostic) diagnostic.predicate = 'after.sampleCount - readFrom < 0';
         return { status: 'protocol-error' };
     }
     if (afterAvailable > ringSize) {

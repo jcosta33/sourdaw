@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { acquireRingChunk } from '../RecordingRingChunk';
+import type { RecordingAcquireDiagnostic } from '../RecordingRingChunk';
+
 import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
@@ -18,6 +21,53 @@ function makeControl(): Int32Array {
 }
 
 describe('RecordingRingProtocol', () => {
+    it('captures the rejecting stable publication and reader predicate without changing the result', () => {
+        const control = makeControl();
+        const ring = new Float32Array(new SharedArrayBuffer(64));
+        beginRecordingRingWrite(control);
+        storeRecordingSampleZeroContextFrame(control, 0x1_0000_0000 + 7);
+        storeRecordingSampleCount(control, 12);
+        completeRecordingRingWrite(control);
+        const diagnostic: RecordingAcquireDiagnostic = {
+            stage: 'before-copy',
+            predicate: null,
+            before: { snapshot: null, predicate: null },
+            after: null,
+            readFrom: 13,
+            ringSize: 16,
+            beforeCount: null,
+            afterCount: null,
+        };
+        expect(acquireRingChunk(ring, control, 13, ring.length, diagnostic)).toEqual({ status: 'protocol-error' });
+        expect(diagnostic).toMatchObject({
+            stage: 'before-copy',
+            predicate: 'before.sampleCount - readFrom < 0',
+            readFrom: 13,
+            ringSize: 16,
+            beforeCount: 12,
+            before: {
+                snapshot: {
+                    sequenceBefore: 2,
+                    sequenceAfter: 2,
+                    countLow: 12,
+                    countHigh: 0,
+                    frameLow: 7,
+                    frameHigh: 1,
+                    framePresent: 1,
+                    sampleCount: 12,
+                },
+            },
+        });
+        Atomics.store(control, RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX, -1);
+        const invalid = { snapshot: null, predicate: null };
+        expect(readRecordingPublication(control, invalid)).toEqual({ status: 'protocol-error' });
+        expect(invalid).toMatchObject({
+            snapshot: { sequenceBefore: 2, sequenceAfter: 2, framePresent: -1, sampleCount: 12 },
+            predicate:
+                'high > MAX_SAFE_HIGH_WORD || frameHigh > MAX_SAFE_HIGH_WORD || (framePresent !== 0 && framePresent !== 1)',
+        });
+    });
+
     it('distinguishes an absent sample-zero receipt from frame zero', () => {
         const control = makeControl();
         clearRecordingSampleZeroContextFrame(control);
