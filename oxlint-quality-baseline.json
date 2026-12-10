@@ -9761,7 +9761,7 @@
     },
     "src/modules/AudioEngine/workers/recordingWorker.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/AudioEngine/worklets/__tests__/bacteriaProcessor.spec.ts": {
@@ -10709,7 +10709,7 @@
             "count": 2
         },
         "typescript/no-non-null-assertion": {
-            "count": 6
+            "count": 3
         }
     },
     "src/modules/Bacteria/presentations/views/__tests__/BacteriaPanel.routing.spec.tsx": {

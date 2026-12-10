@@ -152,9 +152,18 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 }));
 
 vi.mock('#/modules/Routing/stores', () => ({
+    clapAuxReturnKey: () => 'null',
+    readClapAuxReturn: (busId: string) => {
+        const route = offlineRenderMocks.clapAuxReturnStore.value.route;
+        return route?.busId === busId ? route : null;
+    },
     readClapAuxReturnWitness: vi.fn(() => undefined),
     sidechainStore: offlineRenderMocks.sidechainStore,
-    clapAuxReturnStore: offlineRenderMocks.clapAuxReturnStore,
+    getClapAuxReturns: () => {
+        const route = offlineRenderMocks.clapAuxReturnStore.value.route;
+        return route ? [route] : [];
+    },
+    readPersistedClapAuxReturn: () => offlineRenderMocks.clapAuxReturnStore.value.route ?? undefined,
 }));
 
 vi.mock('../../repositories/offlineRouting/connectOfflineSidechainRoutes', () => ({
@@ -339,6 +348,24 @@ describe('exportStems', () => {
                 durationSeconds: endPpq - startPpq,
             }),
         });
+    });
+
+    it('refuses a paired capture when the first return is dormant and the second Bus is active', async () => {
+        const { source, ordinary } = clapAuxExportTracks();
+        const second = { ...clapAuxReturn, busId: 'return-b', portId: 81 };
+        const bus = createTrack({ id: second.busId, name: 'Return B', kind: 'bus' });
+        const project = {
+            ...capturedClapAuxProject([source, bus, ordinary]),
+            clapAuxReturn: [clapAuxReturn, second] as const,
+        };
+
+        const { resolveRenderContext } = await vi.importActual<typeof import('../offlineRender/resolveRenderContext')>(
+            '../offlineRender/resolveRenderContext'
+        );
+        offlineRenderMocks.resolveRenderContext.mockImplementationOnce(resolveRenderContext);
+        expect(() => captureOfflineRenderInput({ durationBeats: 4 }, { project })).toThrow(
+            'Audio export cannot include the CLAP auxiliary return on Return B.'
+        );
     });
 
     it('refuses stems with both live auxiliary return endpoints', async () => {

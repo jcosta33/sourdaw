@@ -20,6 +20,7 @@ import type { BigIntStats } from 'node:fs';
 
 // Matches the producer's JSON limit for release-proof contents and corresponding-source records.
 const PROOF_JSON_BYTES = 8 * 1024 * 1024;
+const CHECKSUM_NAME = 'SHA256SUMS';
 const PACKAGE_MANIFEST = 'desktop-release-assets.json';
 const RELEASE_PROOF = 'release-proof.json';
 const CONTENTS_MANIFEST = 'desktop/desktop-contents-manifest.json';
@@ -167,12 +168,12 @@ function inputRoot(selection: Json, field: string, directory: string): string {
     return resolve(directory, configuredRoot);
 }
 
-async function preflight(selection: Json, directory: string): Promise<Selected[]> {
+async function preflight(selection: Json, directory: string, checksums: boolean): Promise<Selected[]> {
     if (selection.schemaVersion !== 1 || !Array.isArray(selection.attachments) || selection.attachments.length === 0) {
         fail('expected a nonempty schemaVersion 1 attachment selection');
     }
     const attachments: unknown[] = selection.attachments;
-    const names = new Set<string>();
+    const names = new Set<string>(checksums ? [CHECKSUM_NAME.toLowerCase()] : []);
     const selected = [];
     for (const value of attachments) {
         const { kind, name, path } = record(value, 'attachment selection');
@@ -438,9 +439,17 @@ function verifyStage(stage: string, plan: string, admitted: { name: string; size
     return { schemaVersion: 1, stagingPath: stage, attachments: admitted };
 }
 
+function attachmentNames(selected: Selected[], checksums: boolean): string[] {
+    const names = selected.map(({ name }) => name);
+    if (checksums) {
+        names.push(CHECKSUM_NAME);
+    }
+    return names;
+}
+
 async function main(args: string[]) {
     const usage =
-        'Usage: node scripts/stageDesktopReleaseAttachments.ts <selection.json> <stage-parent> <X.Y.Z> <40-hex-sha>';
+        'Usage: node scripts/stageDesktopReleaseAttachments.ts <selection.json> <stage-parent> <X.Y.Z> <40-hex-sha> [--checksums]';
     if (args.length === 1 && args[0] === '--help') {
         console.log(usage);
         console.log('Selection schemaVersion 1: attachments [{ kind, path, name }] and roots for selected inputs.');
@@ -456,7 +465,7 @@ async function main(args: string[]) {
         stageParent === undefined ||
         version === undefined ||
         revision === undefined ||
-        extra.length > 0
+        (extra.length > 0 && (extra.length !== 1 || extra[0] !== '--checksums'))
     ) {
         fail(usage);
     }
@@ -468,8 +477,9 @@ async function main(args: string[]) {
     }
     const directory = await realpath(dirname(resolve(selectionPath)));
     const selection = await readJson(directory, basename(selectionPath));
-    const selected = await preflight(selection, directory);
-    const plan = JSON.stringify({ schemaVersion: 1, attachments: selected.map(({ name }) => name) });
+    const checksums = extra.length === 1;
+    const selected = await preflight(selection, directory, checksums);
+    const plan = JSON.stringify({ schemaVersion: 1, attachments: attachmentNames(selected, checksums) });
     if (Buffer.byteLength(plan) > MAX_JSON_BYTES) {
         fail(`attachment plan exceeds ${MAX_JSON_BYTES} bytes`);
     }
@@ -481,6 +491,16 @@ async function main(args: string[]) {
             fail(`${path}: SHA-256 does not match the manifest or proof`);
         }
         admitted.push({ name, ...data });
+    }
+
+    let checksumBytes: Buffer | undefined;
+    if (checksums) {
+        checksumBytes = Buffer.from(admitted.map(({ name, sha256 }) => `${sha256} *${name}\n`).join(''));
+        admitted.push({
+            name: CHECKSUM_NAME,
+            size: checksumBytes.length,
+            sha256: createHash('sha256').update(checksumBytes).digest('hex'),
+        });
     }
 
     if (!(await lstat(stageParent)).isDirectory()) {
@@ -495,6 +515,9 @@ async function main(args: string[]) {
                 inputChunks(root, path, stat),
                 createWriteStream(join(stage, name), { flags: 'wx', mode: 0o600 })
             );
+        }
+        if (checksumBytes !== undefined) {
+            await writeFile(join(stage, CHECKSUM_NAME), checksumBytes, { flag: 'wx', mode: 0o600 });
         }
         const planPath = join(work, 'attachment-plan.json');
         await writeFile(planPath, plan, { flag: 'wx', mode: 0o600 });
