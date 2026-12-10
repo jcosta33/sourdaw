@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { cruise, type IForbiddenRuleType } from 'dependency-cruiser';
+import { cruise, type IForbiddenRuleType, type IRegularForbiddenRuleType } from 'dependency-cruiser';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 type CruiserConfig = { forbidden: IForbiddenRuleType[] };
@@ -43,6 +43,18 @@ function findRule(config: CruiserConfig, name: string): IForbiddenRuleType {
     const rule = config.forbidden.find((candidate) => candidate.name === name);
     if (!rule) {
         throw new Error(`No dependency-cruiser rule named ${name}`);
+    }
+    return rule;
+}
+
+function isRegularRule(rule: IForbiddenRuleType): rule is IRegularForbiddenRuleType {
+    return 'to' in rule && !('reachable' in rule.to);
+}
+
+function findRegularRule(config: CruiserConfig, name: string): IRegularForbiddenRuleType {
+    const rule = findRule(config, name);
+    if (!isRegularRule(rule)) {
+        throw new Error(`Dependency-cruiser rule ${name} is not a regular from/to rule`);
     }
     return rule;
 }
@@ -87,8 +99,8 @@ describe(RULE_NAME, () => {
     }
 
     it('is an error in the main cruise and has a type-only twin', () => {
-        const rule = findRule(mainConfig, RULE_NAME);
-        const typeOnly = findRule(typeConfig, `${RULE_NAME}-type-only`);
+        const rule = findRegularRule(mainConfig, RULE_NAME);
+        const typeOnly = findRegularRule(typeConfig, `${RULE_NAME}-type-only`);
         expect(rule.severity).toBe('error');
         expect(typeOnly.severity).toBe('error');
         expect(typeOnly.to.dependencyTypes).toEqual(['type-only']);
