@@ -43,3 +43,9 @@ export class AppActionBlockedError extends AppActionConflictError {}
  * It keeps the parent's `name` so name-based checks still treat it as a conflict.
  */
 export class AppActionAdmissionRefusedError extends AppActionConflictError {}
+
+/**
+ * The handler's own `validate` refused a newly requested action before anything ran, so nothing was written
+ * and no history recorded. `reason` is the handler's `validationRefusalReason` when it states one.
+ */
+export class AppActionValidationRefusedError extends AppActionConflictError {}

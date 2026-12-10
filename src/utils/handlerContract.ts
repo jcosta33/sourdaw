@@ -170,16 +170,20 @@ export type HandlerDeferredEffectAttempt =
  *  handler map by each `get<Module>Handlers` factory. */
 type ActionHandlerCommon<Action extends AppAction> = {
     describe: (action: Action, context?: HandlerValidationContext) => HandlerDescribeResult;
-    /** Side-effect-free authoritative domain validation run for the whole batch before its first effect. */
+    /**
+     * Side-effect-free authoritative domain validation run for the whole batch before its first effect, and by
+     * `executeAppAction` for a new request before it is described or written. Undo, redo, revert and macro
+     * replay re-run recorded actions and skip it.
+     */
     validate?: (action: Action, context: HandlerValidationContext) => boolean;
-    /** Why `validate` refused, read only after it has, so the batch conflict names the owner's reason rather than the bare operation. */
+    /** Why `validate` refused, read only after it has, so the conflict names the owner's reason rather than the bare operation. */
     validationRefusalReason?: (action: Action, context: HandlerValidationContext) => string | null;
     /** Explicit action-specific proof that authoritative validation can safely reapply this action after target divergence. */
     canReapplyAfterDivergence?: (action: Action, context?: HandlerValidationContext) => boolean;
     /**
      * Whether this handler's `execute` can genuinely refuse to write against a diverged
      * document — some path returns `{ status: 'conflict' }` or throws `AppActionConflictError`.
-     * `executeAppAction` never calls `validate` at dispatch, so conflict capability is only
+     * An undo or redo replayed through `executeAppAction` never calls `validate`, so conflict capability is only
      * knowable from the handler that will actually run: many undoable handlers route through
      * `toHandlerExecutionResult` (`no-write | written`) and can never refuse. Undo step-over
      * (#2881) may advance onto an entry only when its inverse resolves to a flagged handler;

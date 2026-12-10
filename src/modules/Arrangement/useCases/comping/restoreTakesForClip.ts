@@ -42,8 +42,8 @@ export function restoreTakesForClip(retiredLanes: readonly RetiredTakeLaneSnapsh
         // material to resolve against: re-inserting either strands state nothing can
         // read — the orphan this retirement work exists to prevent. The guard belongs
         // here rather than at each caller because a single-action undo dispatches its
-        // inverse through `executeAppAction`, which never runs the handler's
-        // live-state validation, so no caller's own guard is on that path.
+        // inverse through `executeAppAction`, which skips the handler's live-state
+        // validation on a replay, so no caller's own guard is on that path.
         if (!laneTrackExists(lane.trackId)) {
             continue;
         }

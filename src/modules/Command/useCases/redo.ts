@@ -202,6 +202,7 @@ async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
         undoEntryId: entry.id,
         skipUndo: true,
         skipMacroRecording: true,
+        replaysRecordedAction: true,
         source: entry.source,
     };
     let committed = false;
@@ -336,8 +337,8 @@ type StepOverRedoInput = {
  * — never a silently wrong one — which is what made stepping over safe in
  * undo.
  *
- * The gate is still what draws the line: `executeAppAction` never calls
- * `validate` on the single dispatch, and handlers routed through
+ * The gate is still what draws the line: a redo replayed through
+ * `executeAppAction` never calls `validate`, and handlers routed through
  * `toHandlerExecutionResult` (`no-write` | `written`) can never refuse, so
  * replaying one over a document that never received the conflicted unit's
  * changes could silently overwrite the very divergence that caused the
