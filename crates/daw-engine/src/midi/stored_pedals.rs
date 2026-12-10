@@ -50,7 +50,9 @@ const CC_RESET_ALL_CONTROLLERS: u8 = 121;
 const CC_ALL_NOTES_OFF: u8 = 123;
 
 const PEDALS: [u8; 3] = [CC_SUSTAIN, CC_SOSTENUTO, CC_SOFT];
-const MIDI_CHANNELS: i16 = 16;
+/// The sixteen MIDI channels, by index.
+const CHANNELS: [i16; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+const PEDAL_CHANNELS: usize = CHANNELS.len();
 /// The wheel at rest, where Reset All Controllers returns it.
 const PITCH_BEND_CENTRE: u16 = 8_192;
 
@@ -129,6 +131,15 @@ pub struct StoredPedals {
     paying_bends: u16,
 }
 
+/// What one pedal message does: which pedal, on which channel, and whether
+/// it holds the pedal.
+struct PedalReading {
+    pedal: usize,
+    channel: usize,
+    bit: u16,
+    engaged: bool,
+}
+
 impl StoredPedals {
     /// Record what one delivered stored event does to the pedals.
     ///
@@ -137,7 +148,13 @@ impl StoredPedals {
     /// switch controller — the same reading stored playback gives a pedal on
     /// the Web Audio carrier (`isPianoPedalMoveEngaged`).
     pub fn track(&mut self, event: &MidiNoteEvent) {
-        let Some((pedal, bit, engaged)) = pedal_reading(event) else {
+        let Some(PedalReading {
+            pedal,
+            channel,
+            bit,
+            engaged,
+        }) = pedal_reading(event)
+        else {
             return;
         };
         if !engaged {
@@ -147,7 +164,7 @@ impl StoredPedals {
         self.engaged[pedal] |= bit;
         self.lifted_in_queue[pedal] &= !bit;
         if self.queued_live[pedal] & self.queued_live_down[pedal] & bit != 0 {
-            let behind = &mut self.stored_presses_behind_live[pedal][event.channel as usize];
+            let behind = &mut self.stored_presses_behind_live[pedal][channel];
             *behind = behind.saturating_add(1);
         }
     }
@@ -185,11 +202,17 @@ impl StoredPedals {
     }
 
     fn queue_live_pedal(&mut self, event: &MidiNoteEvent) {
-        let Some((pedal, bit, engaged)) = pedal_reading(event) else {
+        let Some(PedalReading {
+            pedal,
+            channel,
+            bit,
+            engaged,
+        }) = pedal_reading(event)
+        else {
             return;
         };
         self.queued_live[pedal] |= bit;
-        self.stored_presses_behind_live[pedal][event.channel as usize] = 0;
+        self.stored_presses_behind_live[pedal][channel] = 0;
         if engaged {
             self.queued_live_down[pedal] |= bit;
             self.queued_live_pressed[pedal] |= bit;
@@ -229,10 +252,10 @@ impl StoredPedals {
     }
 
     fn queue_live_bend(&mut self, channel: i16, value: u16) {
-        let Some(bit) = channel_bit(channel) else {
+        let Some((index, bit)) = channel_slot(channel) else {
             return;
         };
-        self.queued_bend[channel as usize] = value;
+        self.queued_bend[index] = value;
         self.queued_bends |= bit;
         self.reset_is_latest_bend &= !bit;
     }
@@ -255,7 +278,13 @@ impl StoredPedals {
                 ..
             } => self.refuse_reset_all_controllers(event.channel),
             _ => {
-                if let Some((pedal, bit, false)) = pedal_reading(event) {
+                if let Some(PedalReading {
+                    pedal,
+                    bit,
+                    engaged: false,
+                    ..
+                }) = pedal_reading(event)
+                {
                     self.end_live_claim_owing_lift(pedal, bit);
                 }
             }
@@ -278,10 +307,10 @@ impl StoredPedals {
     /// A payment already queued carries an older position, so its arrival
     /// settles nothing: this one is paid behind it.
     fn owe_bend(&mut self, channel: i16, value: u16) {
-        let Some(bit) = channel_bit(channel) else {
+        let Some((index, bit)) = channel_slot(channel) else {
             return;
         };
-        self.owed_bend[channel as usize] = value;
+        self.owed_bend[index] = value;
         self.owed_bends |= bit;
         self.queued_bends &= !bit;
         self.paying_bends &= !bit;
@@ -335,12 +364,7 @@ impl StoredPedals {
     /// can arrive older than the bend the buffer shed.
     pub fn confirm_queued_live(&mut self, delivered: &[MidiNoteEvent]) {
         self.follow_instrument(delivered);
-        if self.queued_live == [0; 3]
-            && self.lifted_in_queue == [0; 3]
-            && self.queued_bends == 0
-            && self.paying_live == [0; 3]
-            && self.paying_bends == 0
-        {
+        if self.queue_carries_nothing() {
             return;
         }
         let mut delivered_presses = [[0u8; 16]; 3];
@@ -365,11 +389,21 @@ impl StoredPedals {
                     }
                 }
                 _ => match pedal_reading(event) {
-                    Some((pedal, _, true)) => {
-                        let presses = &mut delivered_presses[pedal][event.channel as usize];
+                    Some(PedalReading {
+                        pedal,
+                        channel,
+                        engaged: true,
+                        ..
+                    }) => {
+                        let presses = &mut delivered_presses[pedal][channel];
                         *presses = presses.saturating_add(1);
                     }
-                    Some((pedal, bit, false)) => delivered_up[pedal] |= bit,
+                    Some(PedalReading {
+                        pedal,
+                        bit,
+                        engaged: false,
+                        ..
+                    }) => delivered_up[pedal] |= bit,
                     None => {}
                 },
             }
@@ -391,6 +425,15 @@ impl StoredPedals {
         self.owed_bends &= !(self.paying_bends & delivered_bends);
         self.owe_queued_bends(self.queued_bends & !delivered_bends);
         self.clear_queued_live();
+    }
+
+    /// Whether no live message or payment waits on the queue.
+    fn queue_carries_nothing(&self) -> bool {
+        self.queued_live == [0; 3]
+            && self.lifted_in_queue == [0; 3]
+            && self.queued_bends == 0
+            && self.paying_live == [0; 3]
+            && self.paying_bends == 0
     }
 
     /// The channels whose queued live press of `pedal` reached the
@@ -424,8 +467,18 @@ impl StoredPedals {
                 continue;
             }
             match pedal_reading(event) {
-                Some((pedal, bit, true)) => self.instrument_down[pedal] |= bit,
-                Some((pedal, bit, false)) => self.instrument_down[pedal] &= !bit,
+                Some(PedalReading {
+                    pedal,
+                    bit,
+                    engaged: true,
+                    ..
+                }) => self.instrument_down[pedal] |= bit,
+                Some(PedalReading {
+                    pedal,
+                    bit,
+                    engaged: false,
+                    ..
+                }) => self.instrument_down[pedal] &= !bit,
                 None => {}
             }
         }
@@ -448,6 +501,9 @@ impl StoredPedals {
     /// queued bend on each channel is owed, a centred one for Reset All
     /// Controllers, and an owed lift or bend the queue carried is owed again.
     pub fn forget_queued_live(&mut self) {
+        if self.queue_carries_nothing() {
+            return;
+        }
         for pedal in 0..PEDALS.len() {
             let lifted = self.queued_live_lift[pedal];
             self.owed_live[pedal] |= lifted & self.instrument_down[pedal];
@@ -460,9 +516,9 @@ impl StoredPedals {
     /// Owe the latest queued live bend on each channel in `channels`, which
     /// the instrument never received.
     fn owe_queued_bends(&mut self, channels: u16) {
-        for channel in 0..MIDI_CHANNELS {
-            if channels & (1u16 << channel) != 0 {
-                self.owe_bend(channel, self.queued_bend[channel as usize]);
+        for (index, number) in CHANNELS.into_iter().enumerate() {
+            if channels & (1u16 << index) != 0 {
+                self.owe_bend(number, self.queued_bend[index]);
             }
         }
     }
@@ -498,7 +554,7 @@ impl StoredPedals {
     pub fn pay_owed(&mut self, mut push: impl FnMut(MidiNoteEvent) -> bool) -> bool {
         let mut queued = false;
         for (pedal, controller) in PEDALS.into_iter().enumerate() {
-            for channel in 0..MIDI_CHANNELS {
+            for (channel, number) in CHANNELS.into_iter().enumerate() {
                 let bit = 1u16 << channel;
                 if self.owed[pedal] & bit == 0 {
                     continue;
@@ -521,7 +577,7 @@ impl StoredPedals {
                     continue;
                 }
                 let lift = MidiNoteEvent::channel_message(
-                    channel,
+                    number,
                     MidiChannelMessage::ControlChange {
                         controller,
                         value: 0,
@@ -558,15 +614,15 @@ impl StoredPedals {
 
     fn pay_owed_bends(&mut self, mut push: impl FnMut(MidiNoteEvent) -> bool) -> bool {
         let mut queued = false;
-        for channel in 0..MIDI_CHANNELS {
+        for (channel, number) in CHANNELS.into_iter().enumerate() {
             let bit = 1u16 << channel;
             if self.owed_bends & !self.paying_bends & bit == 0 {
                 continue;
             }
             let bend = MidiNoteEvent::channel_message(
-                channel,
+                number,
                 MidiChannelMessage::PitchBend {
-                    value: self.owed_bend[channel as usize],
+                    value: self.owed_bend[channel],
                 },
             );
             if !push(bend) {
@@ -582,13 +638,13 @@ impl StoredPedals {
     fn pay_owed_live_lifts(&mut self, mut push: impl FnMut(MidiNoteEvent) -> bool) -> bool {
         let mut queued = false;
         for (pedal, controller) in PEDALS.into_iter().enumerate() {
-            for channel in 0..MIDI_CHANNELS {
+            for (channel, number) in CHANNELS.into_iter().enumerate() {
                 let bit = 1u16 << channel;
                 if self.owed_live[pedal] & !self.paying_live[pedal] & bit == 0 {
                     continue;
                 }
                 let lift = MidiNoteEvent::channel_message(
-                    channel,
+                    number,
                     MidiChannelMessage::ControlChange {
                         controller,
                         value: 0,
@@ -629,31 +685,38 @@ impl StoredPedals {
     }
 }
 
-/// The pedal, channel bit and engaged reading of a pedal message, or `None`
+/// The reading of a pedal message on one of the sixteen channels, or `None`
 /// for anything else.
-fn pedal_reading(event: &MidiNoteEvent) -> Option<(usize, u16, bool)> {
+fn pedal_reading(event: &MidiNoteEvent) -> Option<PedalReading> {
     let MidiChannelMessage::ControlChange { controller, value } = event.message else {
         return None;
     };
-    let (pedal, bit) = pedal_bit(controller, event.channel)?;
+    let pedal = PEDALS.iter().position(|pedal| *pedal == controller)?;
+    let (channel, bit) = channel_slot(event.channel)?;
     let engaged = if controller == CC_SUSTAIN {
         value > 0
     } else {
         value >= SWITCH_ENGAGED
     };
-    Some((pedal, bit, engaged))
+    Some(PedalReading {
+        pedal,
+        channel,
+        bit,
+        engaged,
+    })
 }
 
-fn pedal_bit(controller: u8, channel: i16) -> Option<(usize, u16)> {
-    let pedal = PEDALS.iter().position(|pedal| *pedal == controller)?;
-    Some((pedal, channel_bit(channel)?))
+/// The index and bit of a MIDI channel, or `None` off the sixteen channels.
+fn channel_slot(channel: i16) -> Option<(usize, u16)> {
+    let index = usize::try_from(channel).ok()?;
+    if index >= PEDAL_CHANNELS {
+        return None;
+    }
+    Some((index, 1u16 << index))
 }
 
 fn channel_bit(channel: i16) -> Option<u16> {
-    if !(0..MIDI_CHANNELS).contains(&channel) {
-        return None;
-    }
-    Some(1u16 << channel)
+    channel_slot(channel).map(|(_, bit)| bit)
 }
 
 #[cfg(test)]
@@ -1393,5 +1456,27 @@ mod tests {
             "no lift under the player's foot"
         );
         assert!(!pedals.owes_live_lifts());
+    }
+
+    /// A pedal, bend or channel mode message off the sixteen MIDI channels
+    /// names no channel the ledger holds: it moves nothing and owes nothing.
+    #[test]
+    fn a_message_off_the_sixteen_channels_moves_nothing() {
+        let mut pedals = StoredPedals::default();
+        for channel in [-1, 16, i16::MAX] {
+            let press = control(channel, 64, 127);
+            pedals.track(&press);
+            pedals.queue_live(&press);
+            pedals.queue_live(&bend(channel, 12_000));
+            pedals.queue_live(&control(channel, CC_RESET_ALL_CONTROLLERS, 0));
+            pedals.confirm_queued_live(&[press]);
+            pedals.refuse_live(&control(channel, 64, 0));
+            pedals.refuse_live(&bend(channel, 3_000));
+        }
+        pedals.owe_lifts();
+
+        assert!(lifts(&mut pedals).is_empty());
+        assert!(!pedals.owes_live_releases());
+        assert_eq!(pedals, StoredPedals::default());
     }
 }
