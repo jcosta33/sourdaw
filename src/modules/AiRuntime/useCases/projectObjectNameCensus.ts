@@ -109,7 +109,6 @@ const PROJECT_OBJECT_NAMES: ObjectNameCensus<ProjectContext> = {
     selectedClipIds: { notAName: 'the selection repeats clip ids the tracks already read' },
     glueEligibleClipPairs: { notAName: 'a glue pair repeats clip ids the tracks already read' },
     timeSignature: { notAName: 'the meter is two numbers, not an object' },
-    timeSignatureChanges: { notAName: 'a meter change is a beat and a meter, not an object' },
 };
 
 /** Every name and literal id of an object the request can cite, as the census reads them. */

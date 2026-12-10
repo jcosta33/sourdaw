@@ -9,14 +9,7 @@ import {
 export type ProjectContext = {
     productionBrief?: ProjectContextProductionBrief;
     tempo: number;
-    /** The meter before the first entry of {@link timeSignatureChanges}, and everywhere when there is none. */
     timeSignature: [number, number];
-    /**
-     * Every meter change the project's time-signature map holds, in beats. Optional so a context
-     * assembled by hand may leave it out; a reader that needs to know which meter holds at a beat refuses
-     * such a context rather than assume the project has none.
-     */
-    timeSignatureChanges?: ProjectContextTimeSignatureChange[];
     isPlaying: boolean;
     isRecording: boolean;
     isLooping: boolean;
@@ -63,12 +56,6 @@ export type ProjectContext = {
     glueEligibleClipPairs?: Array<[string, string]>;
     activeView: 'arrange' | 'automation' | 'clip' | 'mix';
     playheadPosition: number;
-};
-
-export type ProjectContextTimeSignatureChange = {
-    beat: number;
-    numerator: number;
-    denominator: number;
 };
 
 export type ProjectContextLevelLaw = {
