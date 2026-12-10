@@ -359,6 +359,7 @@ impl StoredPedals {
         self.paying_live[pedal] &= !owed;
         self.live[pedal] &= !bit;
         self.queued_live_down[pedal] &= !bit;
+        self.queued_live_held_press[pedal] &= !bit;
     }
 
     /// Settle the queued live messages against the events the instrument was
@@ -1566,6 +1567,28 @@ mod tests {
             assert_eq!(lifts(&mut pedals), expected_lifts, "{case}");
             assert!(!pedals.owes_lifts());
         }
+    }
+
+    /// The player's half-press is queued, then a refused lift ends the claim
+    /// and its payment is queued, then a full press is queued and a full
+    /// buffer sheds it. The half-press mark the refusal ended must not credit
+    /// the shed press: the instrument took the half-press and the lift, so the
+    /// player holds nothing and a later stored press meets the edge's lift.
+    #[test]
+    fn a_refused_lift_ends_the_half_press_mark_so_a_shed_press_claims_nothing() {
+        let half_press = control(0, 64, 30);
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&half_press);
+        pedals.refuse_live(&control(0, 64, 0));
+        let mut delivered = vec![half_press];
+        delivered.extend(pay_owed_live(&mut pedals));
+        pedals.queue_live(&control(0, 64, 127));
+
+        pedals.confirm_queued_live(&delivered);
+        pedals.track(&control(0, 64, 100));
+        pedals.owe_lifts();
+
+        assert_eq!(lifts(&mut pedals), vec![(0, sustain_lift())]);
     }
 
     /// A lift owed for a refused live lift, whose payment the buffer refuses,

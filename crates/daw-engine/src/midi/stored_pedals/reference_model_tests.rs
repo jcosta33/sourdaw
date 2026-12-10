@@ -3,6 +3,15 @@
 //! do to one channel's sustain pedal and wheel, run through the ledger exactly
 //! as the scheduler calls it, and checked against a reference model.
 //!
+//! The alphabet holds the player's presses (full and half), lifts (delivered
+//! and refused at the door), bends, Reset All Controllers and All Notes Off;
+//! stored presses (full and half), lifts and loop wraps; a refusal, a full
+//! buffer's shed, a bypass's discard, a delivery and the transport's stop or
+//! locate. Three finishes follow each sequence: a clean run to a stop, the
+//! player's own release, and a stored press brought to an edge. A claim the
+//! ledger credits wrongly shows only there. That one keeps the sequence's
+//! armed refusal or shed.
+//!
 //! The model is read off the contract in `crates/daw-engine/AGENTS.md` (the
 //! stored-pedal and shedding bullets), never off the ledger's bitfields. It
 //! plays each block in musical order: the player's moves at its head, then a
@@ -51,6 +60,8 @@ const LIVE_PRESS: u8 = 127;
 /// A sustain half-press: a held event the buffer never sheds.
 const LIVE_HALF_PRESS: u8 = 30;
 const STORED_PRESS: u8 = 100;
+/// A stored sustain half-press: a held event the buffer never sheds.
+const STORED_HALF_PRESS: u8 = 30;
 const BENT: u16 = 12_000;
 const CENTRE: u16 = 8_192;
 /// Live messages and payments one block can queue before it is delivered.
@@ -65,7 +76,9 @@ enum Token {
     LivePress,
     LiveHalfPress,
     LiveLift,
+    RefusedLiveLift,
     StoredPress,
+    StoredHalfPress,
     StoredLift,
     LiveBendOff,
     LiveBendCentre,
@@ -83,11 +96,13 @@ enum Token {
 /// Every token but `Stop`: the harness answers a stop and a locate alike
 /// (both owe the stored pedals' lifts, `owe_all_releases`), so `Stop` would
 /// repeat `Locate`'s subtree. The finishes stop.
-const ALPHABET: [Token; 15] = [
+const ALPHABET: [Token; 17] = [
     Token::LivePress,
     Token::LiveHalfPress,
     Token::LiveLift,
+    Token::RefusedLiveLift,
     Token::StoredPress,
+    Token::StoredHalfPress,
     Token::StoredLift,
     Token::LiveBendOff,
     Token::LiveBendCentre,
@@ -107,7 +122,9 @@ impl Token {
             Self::LivePress => "live-press",
             Self::LiveHalfPress => "live-half-press",
             Self::LiveLift => "live-lift",
+            Self::RefusedLiveLift => "refused-live-lift",
             Self::StoredPress => "stored-press",
+            Self::StoredHalfPress => "stored-half-press",
             Self::StoredLift => "stored-lift",
             Self::LiveBendOff => "live-bend-12000",
             Self::LiveBendCentre => "live-bend-8192",
@@ -488,7 +505,12 @@ impl Run {
                 self.send_pedal_move(PedalMove::Press, sustain(LIVE_HALF_PRESS));
             }
             Token::LiveLift => self.send_pedal_move(PedalMove::Lift, sustain(0)),
+            Token::RefusedLiveLift => {
+                self.refuse_next = true;
+                self.send_pedal_move(PedalMove::Lift, sustain(0));
+            }
             Token::StoredPress => self.store(sustain(STORED_PRESS)),
+            Token::StoredHalfPress => self.store(sustain(STORED_HALF_PRESS)),
             Token::StoredLift => self.store(sustain(0)),
             Token::LiveBendOff => self.send_bend(BENT),
             Token::LiveBendCentre => self.send_bend(CENTRE),
@@ -712,6 +734,15 @@ impl Run {
         }
     }
 
+    /// The pedal matched the model at every block end and seam, the wheel is
+    /// where the model put it, nothing is owed and no edge lift was redundant.
+    fn is_settled(&self) -> bool {
+        self.mismatch.is_none()
+            && !self.owes_anything()
+            && !self.redundant_edge_lift
+            && self.instrument.wheel == self.model.wheel
+    }
+
     fn owes_anything(&self) -> bool {
         self.pedals.owes_lifts() || self.pedals.owes_live_lifts() || self.pedals.owes_live_bends()
     }
@@ -751,6 +782,19 @@ const CLEAN_FINISH: [Token; 5] = [
     Token::Deliver,
 ];
 
+/// A stored press, then a stop, delivered with the prefix's armed refusal or
+/// shed still in force. A claim the ledger credits wrongly shows only when a
+/// stored press meets an edge after it: the edge spares the press for a foot
+/// the player does not have, and the pedal stays down.
+const CLAIM_PROBE: [Token; 6] = [
+    Token::Deliver,
+    Token::StoredPress,
+    Token::Deliver,
+    Token::Stop,
+    Token::Deliver,
+    Token::Deliver,
+];
+
 /// The player lifts and recentres, then a stop: whatever came before, the
 /// instrument ends with the pedal up, the wheel centred and nothing owed.
 const PLAYER_RELEASES: [Token; 6] = [
@@ -769,14 +813,24 @@ fn check_clean_finish(prefix: &Run, buffer: &mut MidiEventBuffer) -> Result<Cove
     for token in CLEAN_FINISH {
         run.step(token, buffer);
     }
-    let settled = run.mismatch.is_none()
-        && !run.owes_anything()
-        && !run.redundant_edge_lift
-        && run.instrument.wheel == run.model.wheel;
-    if settled {
+    if run.is_settled() {
         return Ok(run.coverage);
     }
     Err(format!("after a clean finish: {}", run.state()))
+}
+
+fn check_claim_probe(prefix: &Run, buffer: &mut MidiEventBuffer) -> Result<Coverage, String> {
+    let mut run = *prefix;
+    for token in CLAIM_PROBE {
+        run.step(token, buffer);
+    }
+    if run.is_settled() {
+        return Ok(run.coverage);
+    }
+    Err(format!(
+        "after a stored press meets an edge: {}",
+        run.state()
+    ))
 }
 
 fn check_player_releases(prefix: &Run, buffer: &mut MidiEventBuffer) -> Result<Coverage, String> {
@@ -818,10 +872,14 @@ impl Enumeration {
         let verdict = check_clean_finish(run, &mut self.buffer).and_then(|clean| {
             check_player_releases(run, &mut self.buffer).map(|released| (clean, released))
         });
+        let verdict = verdict.and_then(|(clean, released)| {
+            check_claim_probe(run, &mut self.buffer).map(|probed| (clean, released, probed))
+        });
         match verdict {
-            Ok((clean, released)) => {
+            Ok((clean, released, probed)) => {
                 self.coverage.merge(clean);
                 self.coverage.merge(released);
+                self.coverage.merge(probed);
             }
             Err(reason) => {
                 self.record(depth, reason);
