@@ -161,16 +161,13 @@ function fixture() {
     };
 }
 
-function run(input: ReturnType<typeof fixture>, expected = { version, revision }, preload?: string) {
+function run(input: ReturnType<typeof fixture>, expected = { version, revision }, preload?: string, checksums = false) {
     const nodeArgs = preload === undefined ? [] : ['--import', preload];
-    return spawnSync(
-        process.execPath,
-        [...nodeArgs, cli, input.selectionPath, input.parent, expected.version, expected.revision],
-        {
-            encoding: 'utf8',
-            timeout: 5000,
-        }
-    );
+    const args = [...nodeArgs, cli, input.selectionPath, input.parent, expected.version, expected.revision];
+    if (checksums) {
+        args.push('--checksums');
+    }
+    return spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 5000 });
 }
 
 function refuse(input: ReturnType<typeof fixture>, result: ReturnType<typeof run>, reason: string): void {
@@ -209,6 +206,33 @@ it('stages only the selected mixed set and reports the verified bytes and SHA-25
     for (const [name, bytes] of expected) {
         expect(readFileSync(join(stage, name), 'utf8')).toBe(bytes);
     }
+});
+
+it('adds deterministic checksums for the selected mixed set', () => {
+    const input = fixture();
+    const result = run(input, { version, revision }, undefined, true);
+    expect(result.status, result.stderr).toBe(0);
+    const receipt = parseJsonWithUniqueKeys<{ stagingPath: string; attachments: unknown[] }>(result.stdout, 'receipt');
+    const entries = [
+        [packageName, packageBytes],
+        ['Sourdaw-source.tar.gz', archiveBytes],
+        ['NOTICE.txt', noticeBytes],
+        ['source-evidence.json', evidenceBytes],
+    ] as const;
+    const bytes = entries.map(([name, contents]) => `${digest(contents)} *${name}\n`).join('');
+    expect(readFileSync(join(receipt.stagingPath, 'SHA256SUMS'), 'utf8')).toBe(bytes);
+    expect(receipt.attachments).toEqual([
+        ...entries.map(([name, contents]) => ({ name, size: Buffer.byteLength(contents), sha256: digest(contents) })),
+        { name: 'SHA256SUMS', size: Buffer.byteLength(bytes), sha256: digest(bytes) },
+    ]);
+});
+
+it('reserves the checksum name only when checksums are enabled', () => {
+    const input = fixture();
+    input.selection.attachments[3] = { kind: 'evidence', path: evidencePath, name: 'sha256sums' };
+    write(input.selectionPath, JSON.stringify(input.selection));
+    refuse(input, run(input, { version, revision }, undefined, true), 'duplicate attachment name');
+    expect(run(input).status).toBe(0);
 });
 
 it('binds a selected Windows/Linux corresponding-source archive to the source-only producer record', () => {
@@ -413,6 +437,7 @@ it.each([
     ['missing', 'NOTICE.txt: missing attachment'],
     ['extra', 'unexpected attachment: "extra.txt"'],
     ['changed', 'NOTICE.txt: staged attachment differs from admitted input'],
+    ['checksum', 'SHA256SUMS: staged attachment differs from admitted input'],
 ])('refuses a %s final entry after running the real attachment verifier', (mutation, reason) => {
     const input = fixture();
     const preload = join(input.root, 'mutate-stage.mjs');
@@ -431,6 +456,11 @@ fs.writeFile = async (path, ...args) => {
         await fs.rm(join(stage, 'NOTICE.txt'));
     } else if (${JSON.stringify(mutation)} === 'extra') {
         await write(join(stage, 'extra.txt'), 'unselected final entry');
+    } else if (${JSON.stringify(mutation)} === 'checksum') {
+        const path = join(stage, 'SHA256SUMS');
+        const bytes = await fs.readFile(path);
+        bytes[0] = bytes[0] === 48 ? 49 : 48;
+        await write(path, bytes);
     } else {
         await write(join(stage, 'NOTICE.txt'), ${JSON.stringify(noticeBytes.toUpperCase())});
     }
@@ -439,5 +469,5 @@ syncBuiltinESMExports();
 `
     );
 
-    refuse(input, run(input, { version, revision }, preload), reason);
+    refuse(input, run(input, { version, revision }, preload, true), reason);
 });

@@ -49,6 +49,7 @@ import { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumen
 import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
+import { recordedHistoryExecutionContext } from './recordedHistoryExecutionContext';
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
 import { rollbackAbortedActions } from './rollbackAbortedActions';
 import { traceAppAction } from './traceAppAction';
@@ -367,8 +368,10 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 actions: [action],
                 actionIndex: 0,
             };
+            const replayContext = recordedHistoryExecutionContext(undoEntryId);
             const executionContext: HandlerValidationContext = {
                 ...runtimeAuthorityContext,
+                ...replayContext,
                 actions: [action],
                 actionIndex: 0,
                 undoEntryId: undoEntryId ?? command.envelope.commandId,

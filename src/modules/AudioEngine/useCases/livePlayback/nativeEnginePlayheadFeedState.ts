@@ -54,13 +54,15 @@
  */
 
 import { logger } from '#/infra/logger/appLogger';
-import { clapAuxReturnStore } from '#/modules/Routing/stores';
+import { clapAuxReturnKey, readClapAuxReturn, readClapAuxReturnWitness } from '#/modules/Routing/stores';
 
 import { type EngineTransportPosition } from '../../models/EngineTransportPosition';
 import { getEngineTransportPosition } from '../../repositories/engineTransport/getEngineTransportPosition';
 import {
     invalidatedClapAuxReturnReason,
     nativeClapAuxReturnStatusStore,
+    readNativeClapAuxReturnStatus,
+    setNativeClapAuxReturnStatus,
 } from '../../stores/nativeClapAuxReturnStatusStore';
 
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
@@ -131,21 +133,39 @@ function takePendingMidiRearm(writerEpoch: number, positionSeconds: number): num
     return nativeLiveMidiWriter.epoch;
 }
 
+function ownsClapAuxReturnStatus(
+    busId: string,
+    status: NonNullable<ReturnType<typeof readNativeClapAuxReturnStatus>>
+): boolean {
+    return (
+        status === readNativeClapAuxReturnStatus(busId) &&
+        status.witness !== undefined &&
+        status.witness === readClapAuxReturnWitness(status.route) &&
+        clapAuxReturnKey(status.route) === clapAuxReturnKey(readClapAuxReturn(busId))
+    );
+}
+
 function publishClapAuxReturnInvalidation(
     reading: EngineTransportPosition,
     auxiliary: typeof nativeClapAuxReturnStatusStore.value
 ): void {
-    if (
-        reading.clapAuxReturnReadiness === 'activation-invalidated' &&
-        reading.running &&
-        auxiliary?.active &&
-        auxiliary.admission &&
-        reading.engineIncarnation === auxiliary.admission.engineIncarnation &&
-        reading.batchesApplied >= auxiliary.admission.batchesApplied &&
-        auxiliary === nativeClapAuxReturnStatusStore.value &&
-        auxiliary.route === clapAuxReturnStore.value?.route
-    ) {
-        nativeClapAuxReturnStatusStore.set({ ...auxiliary, active: false, reason: invalidatedClapAuxReturnReason });
+    if (!reading.running) {
+        return;
+    }
+    for (const [busId, readiness] of Object.entries(reading.clapAuxReturnReadiness ?? {})) {
+        if (readiness !== 'activation-invalidated') {
+            continue;
+        }
+        const status = readNativeClapAuxReturnStatus(busId, auxiliary);
+        if (
+            status?.active &&
+            status.admission &&
+            reading.engineIncarnation === status.admission.engineIncarnation &&
+            reading.batchesApplied >= status.admission.batchesApplied &&
+            ownsClapAuxReturnStatus(busId, status)
+        ) {
+            setNativeClapAuxReturnStatus(busId, { ...status, active: false, reason: invalidatedClapAuxReturnReason });
+        }
     }
 }
 
