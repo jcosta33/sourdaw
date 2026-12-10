@@ -112,8 +112,8 @@ pub struct StoredPedals {
     /// until the instrument receives a lift of that pedal, or a bend, on its
     /// channel: a bypass can discard the queue and a full buffer can shed a
     /// bend after payment, and a debt settled at the push would then be lost.
-    /// A bend owed anew while one is queued drops its channel's mark, so the
-    /// older payment's arrival does not settle the newer position.
+    /// A lift or a bend owed anew while one is queued drops its mark, so the
+    /// older payment's arrival does not settle the newer debt.
     paying_live: [u16; 3],
     paying_bends: u16,
 }
@@ -270,10 +270,13 @@ impl StoredPedals {
     /// End the claim on one pedal and channel, owing a lift if the instrument
     /// has it down or a press queued ahead of the refusal will put it down,
     /// All Notes Off queued after that press included. The press is marked
-    /// up, so it does not claim the pedal again once delivered.
+    /// up, so it does not claim the pedal again once delivered. A lift
+    /// payment already queued may land before that press, so its arrival
+    /// settles nothing: this lift is paid behind it.
     fn end_live_claim_owing_lift(&mut self, pedal: usize, bit: u16) {
-        let down = self.instrument_down[pedal] | self.queued_live_pressed[pedal];
-        self.owed_live[pedal] |= down & bit;
+        let owed = (self.instrument_down[pedal] | self.queued_live_pressed[pedal]) & bit;
+        self.owed_live[pedal] |= owed;
+        self.paying_live[pedal] &= !owed;
         self.live[pedal] &= !bit;
         self.queued_live_down[pedal] &= !bit;
     }
@@ -1179,6 +1182,26 @@ mod tests {
         }
         pedals.refuse_live(&control(0, 64, 0));
         pedals.confirm_queued_live(&queued);
+
+        assert_eq!(deliver_owed_live(&mut pedals), vec![(0, sustain_lift())]);
+        assert!(!pedals.owes_live_releases());
+    }
+
+    /// The player's lift is refused and its owed lift is queued ahead of their
+    /// next press, and then their next lift is refused too. The older payment
+    /// lifts the pedal before that press puts it down again, so its arrival
+    /// does not settle the newer debt, which is paid behind the press.
+    #[test]
+    fn a_lift_owed_while_an_older_lift_payment_is_in_flight_stays_owed_until_paid() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(0, 64, 127));
+        pedals.refuse_live(&control(0, 64, 0));
+        let mut block = pay_owed_live(&mut pedals);
+        let press = control(0, 64, 127);
+        pedals.queue_live(&press);
+        block.push(press);
+        pedals.refuse_live(&control(0, 64, 0));
+        pedals.confirm_queued_live(&block);
 
         assert_eq!(deliver_owed_live(&mut pedals), vec![(0, sustain_lift())]);
         assert!(!pedals.owes_live_releases());
