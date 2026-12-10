@@ -174,6 +174,22 @@ function createAcquireDiagnostic(ringSize: number): RecordingAcquireDiagnostic |
     };
 }
 
+function acquireWorkerRing(
+    ring: Float32Array,
+    control: Int32Array,
+    phase: 'poll' | 'final'
+): ReturnType<typeof acquireRingChunk> {
+    const diagnostic = createAcquireDiagnostic(ring.length);
+    const acquired = acquireRingChunk(ring, control, localReadHead, diagnostic ?? ring.length);
+    if (acquired.status === 'protocol-error') {
+        abandonTake(
+            'Recording ring protocol became invalid; take abandoned',
+            diagnostic && { diagnostic, localReadHead, totalSamplesWritten, phase, stopRequested, expectedStopCount }
+        );
+    }
+    return acquired;
+}
+
 async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     if (!ring || !control || !opfsWritable || takeAbandoned) {
         return 'failed';
@@ -188,8 +204,7 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     }
 
     // Acquire-read the published samples out of the ring (handles wrap-around).
-    const diagnostic = createAcquireDiagnostic(ring.length);
-    const acquired = acquireRingChunk(ring, control, localReadHead, diagnostic ?? ring.length);
+    const acquired = acquireWorkerRing(ring, control, phase);
     if (acquired.status === 'retry') {
         return 'retry';
     }
@@ -200,10 +215,6 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
         return 'failed';
     }
     if (acquired.status === 'protocol-error') {
-        abandonTake(
-            'Recording ring protocol became invalid; take abandoned',
-            diagnostic && { diagnostic, localReadHead, totalSamplesWritten, phase, stopRequested, expectedStopCount }
-        );
         return 'failed';
     }
     const { chunk, nextReadHead, sampleZeroContextFrame: acquiredSampleZeroContextFrame } = acquired;
