@@ -20,6 +20,7 @@
  * read at the moment the write lands, not when the reply arrived.
  */
 
+import { announceNativeCarriedChainChange } from './announceNativeCarriedChainChange';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
 /**
@@ -60,4 +61,5 @@ function narrowHeldNativeChains(reports: readonly NativeChainRelease[]): void {
     }
     nativeLiveGraphSession.nativeChainByStripId = next;
     nativeLiveGraphSession.grandBoulePreviewTargetsByStripId = previewTargets;
+    announceNativeCarriedChainChange();
 }

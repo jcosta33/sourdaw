@@ -7,6 +7,7 @@
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { setNativeCarriedTracks } from '../trackAudioControls/setNativeCarriedTracks';
 
+import { announceNativeCarriedChainChange } from './announceNativeCarriedChainChange';
 import { isNativeProgrammeOutputOwned } from './isNativeProgrammeOutputOwned';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
@@ -64,4 +65,5 @@ export function claimCarriedStrips(stripIds: ReadonlySet<string>, topology?: rea
         stripIds,
         () => nativeLiveGraphSession.carriedStripIds.size > 0 || isNativeProgrammeOutputOwned()
     );
+    announceNativeCarriedChainChange();
 }

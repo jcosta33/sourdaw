@@ -1,5 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { trackStore } from '#/modules/Arrangement/stores';
+import { nativeCarriedChainStore } from '#/modules/AudioEngine/stores';
 
 import { forwardedLiveHoldState } from '../../repositories/webMidi/forwardedLiveHoldState';
 
@@ -29,6 +30,12 @@ function releaseMovedHostedSinkHolds(deps: LiveChannelForwardDependencies): void
  * built-in or MIDI transform device, or the device removed. The player's own
  * lift or recentre would go to the new sink, so the old one is sent it now,
  * without waiting for further input.
+ *
+ * The sink is resolved as a live note resolves it, over the devices the native
+ * session carries, and that record changes after the track store does: a chain
+ * edit is applied to the engine and recorded only once the engine has realized
+ * it. So both are followed, and the old instrument is released when the change
+ * that moves the notes away from it lands, never while they still go to it.
  */
 export const subscribeToHostedSinkMoves = inject(midiMessageHandlerDependencies)(
     (deps) =>
@@ -36,8 +43,12 @@ export const subscribeToHostedSinkMoves = inject(midiMessageHandlerDependencies)
             if (webMidiSubscriptionState.disposeHostedSinkSubscription) {
                 return;
             }
-            webMidiSubscriptionState.disposeHostedSinkSubscription = trackStore.subscribe(() => {
-                releaseMovedHostedSinkHolds(deps);
-            });
+            const release = () => releaseMovedHostedSinkHolds(deps);
+            const disposeTrackSubscription = trackStore.subscribe(release);
+            const disposeCarriedChainSubscription = nativeCarriedChainStore.subscribe(release);
+            webMidiSubscriptionState.disposeHostedSinkSubscription = () => {
+                disposeTrackSubscription();
+                disposeCarriedChainSubscription();
+            };
         }
 );

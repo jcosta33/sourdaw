@@ -12,9 +12,9 @@ import { resetChannelControllerState } from './resetChannelControllerState';
  * pedal or wheel held through a stop or a seek is still held when the next take
  * begins.
  *
- * The reset is announced first (`notifyInputReset`), while the state it drops
- * still stands, so the use case answering it can release what the input held
- * on hosted devices it no longer reaches.
+ * The reset is announced (`notifyInputReset`) so the use case answering it can
+ * release the pedals and wheels the input held on hosted devices. Those are
+ * kept apart (`forwardedLiveHoldState`) and this reset does not drop them.
  */
 export function resetInputDeviceControllerState(): void {
     notifyInputReset();

@@ -40,6 +40,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 
+const { isDeviceCarriedByNativeSession } = await import('#/modules/AudioEngine/useCases');
+const { nativeCarriedChainStore } = await import('#/modules/AudioEngine/stores');
 const { forwardLiveChannelMessageToHostedSink } = await import('../forwardLiveChannelMessageToHostedSink');
 const { setWebMidiEventBus } = await import('../../../repositories/webMidi/webMidiEventBus');
 const { initWebMidi } = await import('../initWebMidi');
@@ -330,6 +332,36 @@ describe('releasing the pedals and wheels the player holds on a hosted instrumen
 
             expect(sentBy(insertPlugin0Ahead)).toEqual([]);
         } finally {
+            disposeWebMidiSubscriptions();
+            trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        }
+    });
+
+    it('lifts a pedal on the old sink only once the session carries the instrument inserted ahead of it, which it records after the track store changes', () => {
+        const carried = new Set(['plugin-1']);
+        vi.mocked(isDeviceCarriedByNativeSession).mockImplementation((_trackId, deviceId) => carried.has(deviceId));
+        const setTrackDevices = (devices: Device[]) =>
+            trackStore.set({ tracks: [instrumentTrack(devices)], selectedTrackId: 'track-1', ghostClips: [] });
+        const recordCarriedChains = () =>
+            nativeCarriedChainStore.update((state) => ({ revision: (state?.revision ?? 0) + 1 }));
+        try {
+            disposeWebMidiSubscriptions();
+            setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
+            void initWebMidi();
+            setTrackDevices([hostedDevice('plugin-1', 'i-1')]);
+            pedal(64, 127);
+
+            expect(
+                sentBy(() => setTrackDevices([hostedDevice('plugin-0', 'i-0'), hostedDevice('plugin-1', 'i-1')])),
+                'the live notes still go to plugin-1 until the session carries plugin-0'
+            ).toEqual([]);
+
+            carried.add('plugin-0');
+
+            expect(sentBy(recordCarriedChains)).toEqual([lift(64)]);
+            expect(sentBy(recordCarriedChains)).toEqual([]);
+        } finally {
+            vi.mocked(isDeviceCarriedByNativeSession).mockImplementation(() => true);
             disposeWebMidiSubscriptions();
             trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         }

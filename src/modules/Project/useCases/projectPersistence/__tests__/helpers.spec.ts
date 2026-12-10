@@ -56,6 +56,7 @@ vi.mock('#/modules/AudioEngine/stores', () => ({
     engineRtDiagnosticsStore: { value: null, subscribe: () => () => {} },
     audioBufferCache: { has: vi.fn(() => false) },
     nativeEngineRearmStore: { subscribe: vi.fn(() => vi.fn()) },
+    nativeCarriedChainStore: { subscribe: vi.fn(() => vi.fn()) },
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({

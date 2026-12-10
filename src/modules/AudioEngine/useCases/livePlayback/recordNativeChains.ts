@@ -14,6 +14,7 @@
 
 import { type AudioGraphStripReport } from '../../models/AudioGraphBackend';
 
+import { announceNativeCarriedChainChange } from './announceNativeCarriedChainChange';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
 export function recordNativeChains(reports: readonly AudioGraphStripReport[]): void {
@@ -32,4 +33,5 @@ export function recordNativeChains(reports: readonly AudioGraphStripReport[]): v
     }
     nativeLiveGraphSession.nativeChainByStripId = next;
     nativeLiveGraphSession.grandBoulePreviewTargetsByStripId = previewTargets;
+    announceNativeCarriedChainChange();
 }
