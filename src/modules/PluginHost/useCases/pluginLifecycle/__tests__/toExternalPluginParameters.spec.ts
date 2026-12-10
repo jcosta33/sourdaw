@@ -67,4 +67,15 @@ describe('toExternalPluginParameters', () => {
 
         expect(parameter).toMatchObject({ value: 0.25, defaultValue: -1, minValue: -2, maxValue: 3 });
     });
+
+    it('keeps a real zero in every numeric field and does not read it as a non-finite number', () => {
+        const [parameter] = toExternalPluginParameters([
+            wireParameter({ value: 0, default_value: 0, min_value: 0, max_value: 0 }),
+        ]);
+
+        expect(parameter?.value).toBe(0);
+        expect(parameter?.defaultValue).toBe(0);
+        expect(parameter?.minValue).toBe(0);
+        expect(parameter?.maxValue).toBe(0);
+    });
 });

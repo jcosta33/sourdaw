@@ -126,6 +126,35 @@ const CONTROL_GATE_POLL: Duration = Duration::from_millis(2);
 /// is the plugin's to finish.
 pub const PARAMETER_TEXT_BUDGET: Duration = Duration::from_millis(500);
 
+/// The fresh, text-less `snapshot` of a parameter list, with the text already
+/// cached for every entry whose id and value, bit for bit, are unchanged.
+///
+/// A text pass runs after the values are cached and can take up to
+/// [`PARAMETER_TEXT_BUDGET`], so caching the bare snapshot would blank every
+/// text for that long, and for good where the pass never reaches. A value that
+/// changed keeps no text: it described the old value. Only a poll or a state
+/// restore carries text forward; a rescan means the plugin may have renamed or
+/// rescaled its controls, so the cached text is suspect and is not carried.
+pub fn with_unchanged_text_carried(
+    cached: &[PluginParameter],
+    snapshot: &[PluginParameter],
+) -> Vec<PluginParameter> {
+    snapshot
+        .iter()
+        .map(|fresh| {
+            let mut entry = fresh.clone();
+            let unchanged = cached
+                .iter()
+                .find(|previous| previous.id == fresh.id)
+                .filter(|previous| previous.value.to_bits() == fresh.value.to_bits());
+            if let Some(previous) = unchanged {
+                entry.display_text = previous.display_text.clone();
+            }
+            entry
+        })
+        .collect()
+}
+
 /// Give a cached parameter list the text a text pass read for `texted`.
 ///
 /// A text pass runs after the values were cached and can outlast a write, so a
@@ -2640,13 +2669,14 @@ mod tests {
             text_fixture_parameter(2, 0.9, None),
             text_fixture_parameter(3, 0.5, Some("kept")),
             text_fixture_parameter(4, -0.0, None),
+            text_fixture_parameter(6, 0.7, None),
         ];
         let texted = vec![
             text_fixture_parameter(1, 0.25, Some("quarter")),
             text_fixture_parameter(2, 0.3, Some("stale")),
             text_fixture_parameter(3, 0.5, None),
             text_fixture_parameter(4, 0.0, Some("sign differs")),
-            text_fixture_parameter(5, 0.1, Some("not cached")),
+            text_fixture_parameter(5, 0.7, Some("id not cached")),
         ];
 
         merge_parameter_text(&mut cached, &texted);
@@ -2655,7 +2685,39 @@ mod tests {
             .iter()
             .map(|parameter| parameter.display_text.as_deref())
             .collect();
-        assert_eq!(texts, vec![Some("quarter"), None, Some("kept"), None]);
+        assert_eq!(texts, vec![Some("quarter"), None, Some("kept"), None, None]);
+    }
+
+    #[test]
+    fn unchanged_text_is_carried_only_to_the_entry_with_the_same_id_and_value_bits() {
+        let cached = vec![
+            text_fixture_parameter(1, 0.25, Some("quarter")),
+            text_fixture_parameter(2, 0.9, Some("stale")),
+            text_fixture_parameter(3, -0.0, Some("negative zero")),
+            text_fixture_parameter(4, 0.7, Some("other id")),
+        ];
+        let snapshot = vec![
+            text_fixture_parameter(1, 0.25, None),
+            text_fixture_parameter(2, 0.3, None),
+            text_fixture_parameter(3, 0.0, None),
+            text_fixture_parameter(5, 0.7, None),
+        ];
+
+        let carried = with_unchanged_text_carried(&cached, &snapshot);
+
+        let texts: Vec<Option<&str>> = carried
+            .iter()
+            .map(|parameter| parameter.display_text.as_deref())
+            .collect();
+        assert_eq!(texts, vec![Some("quarter"), None, None, None]);
+        assert_eq!(
+            carried
+                .iter()
+                .map(|parameter| parameter.value)
+                .collect::<Vec<_>>(),
+            vec![0.25, 0.3, 0.0, 0.7],
+            "the snapshot's values are what is cached"
+        );
     }
 
     /// A backend that records only what the runtime owner asked of its editor.

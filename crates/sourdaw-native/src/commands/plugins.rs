@@ -5,8 +5,9 @@ use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::instance_id::{check_instance_id, InstanceIdRefusal};
 use crate::host::dormant_attach_wake::{self, AttachHold, RuntimeClone};
 use crate::host::native_bridge::{
-    merge_parameter_text, HostedPluginSlot, ParameterWriteError, PluginControlError,
-    PluginControlRefusal, PluginStateError, SharedHostedPlugin, PARAMETER_TEXT_BUDGET,
+    merge_parameter_text, with_unchanged_text_carried, HostedPluginSlot, ParameterWriteError,
+    PluginControlError, PluginControlRefusal, PluginStateError, SharedHostedPlugin,
+    PARAMETER_TEXT_BUDGET,
 };
 use crate::host::plugin_registry_store::{
     plugin_file_fingerprint, plugin_file_path, CompletedScanScope, FileFingerprint,
@@ -4481,7 +4482,7 @@ fn read_plugin_parameters(
     // and is already in the cache; storing the snapshot would revert it —
     // the exact knob snap-back this path exists to prevent.
     if is_same_runtime && !runtime.has_pending_parameter_writes() {
-        instance.parameters = parameters.clone();
+        instance.parameters = with_unchanged_text_carried(&instance.parameters, &parameters);
     }
     drop(engine_plugins);
 
@@ -4673,7 +4674,8 @@ fn write_plugin_state_chunk(
         if !Arc::ptr_eq(&instance.runtime, &runtime) {
             return Ok(());
         }
-        instance.parameters = refreshed_parameters.clone();
+        instance.parameters =
+            with_unchanged_text_carried(&instance.parameters, &refreshed_parameters);
     }
 
     runtime.fill_parameter_text(&mut refreshed_parameters, PARAMETER_TEXT_BUDGET);
@@ -5836,6 +5838,148 @@ mod tests {
         );
     }
 
+    /// Cache `text` on the first parameter of a loaded record, as an earlier
+    /// text pass would have.
+    fn seed_cached_text(state: &AppState, instance_id: &str, text: &str) {
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        engine_plugins
+            .get_mut(instance_id)
+            .expect("the instance is loaded")
+            .parameters[0]
+            .display_text = Some(text.to_string());
+    }
+
+    /// The text pass of a parameter read blocks inside its first text read.
+    /// The cache already holds this value's text, so the read must not blank it
+    /// for the length of the pass.
+    #[test]
+    fn get_plugin_parameters_keeps_the_cached_text_of_an_unchanged_value_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is the poll's enumeration, 1 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-read-carry", 1);
+        seed_cached_text(&state, "instance-read-carry", "seeded");
+
+        let reading = Arc::clone(&state);
+        let read = std::thread::spawn(move || {
+            read_plugin_parameters(
+                PluginInstanceId("instance-read-carry".to_string()),
+                &reading,
+            )
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read reaches its text pass");
+        let during_the_pass = cached_texts_of(&state, "instance-read-carry");
+        go.send(()).expect("the text read awaits its release");
+        read.join()
+            .expect("the read thread must not panic")
+            .expect("the read succeeds");
+
+        assert_eq!(
+            during_the_pass,
+            vec![Some("seeded".to_string())],
+            "the cached text stays until the pass reads fresh text"
+        );
+        assert_eq!(
+            cached_texts_of(&state, "instance-read-carry"),
+            vec![Some("300 Hz".to_string())],
+            "the fresh text replaces the carried one"
+        );
+    }
+
+    /// The restore's text pass blocks inside its first text read. The cache
+    /// already holds this value's text, so the restore must not blank it for
+    /// the length of the pass.
+    #[test]
+    fn write_plugin_state_chunk_keeps_the_cached_text_of_an_unchanged_value_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is set_state, 1 the enumeration, 2 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-restore-carry", 2);
+        seed_cached_text(&state, "instance-restore-carry", "seeded");
+
+        let restoring = Arc::clone(&state);
+        let restore = std::thread::spawn(move || {
+            write_plugin_state_chunk("instance-restore-carry", &[1, 2, 3], &restoring)
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore reaches its text pass");
+        let during_the_pass = cached_texts_of(&state, "instance-restore-carry");
+        go.send(()).expect("the text read awaits its release");
+        restore
+            .join()
+            .expect("the restore thread must not panic")
+            .expect("the restore succeeds");
+
+        assert_eq!(
+            during_the_pass,
+            vec![Some("seeded".to_string())],
+            "the cached text stays until the pass reads fresh text"
+        );
+        assert_eq!(
+            cached_texts_of(&state, "instance-restore-carry"),
+            vec![Some("300 Hz".to_string())],
+            "the fresh text replaces the carried one"
+        );
+    }
+
+    /// The read's text pass blocks inside its first text read, a parameter
+    /// write lands, and the pass is released. The write is newer than the
+    /// snapshot the pass was reading.
+    #[test]
+    fn get_plugin_parameters_keeps_a_parameter_write_that_lands_during_its_text_pass() {
+        let state = Arc::new(AppState::default());
+        // Call 0 is the poll's enumeration, 1 the first text read.
+        let (text_read_started, go) =
+            insert_fixture_parked_at_vendor_call(&state, "instance-read-race", 1);
+        let runtime = engine_fixture_runtime(&state, "instance-read-race");
+
+        let reading = Arc::clone(&state);
+        let read = std::thread::spawn(move || {
+            read_plugin_parameters(PluginInstanceId("instance-read-race".to_string()), &reading)
+        });
+        text_read_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read reaches its text pass");
+        {
+            let mut engine_plugins = state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock should be available");
+            go.send(()).expect("the text read awaits its release");
+            runtime
+                .enqueue_parameter(7, 0.9)
+                .expect("the write is queued");
+            let instance = engine_plugins
+                .get_mut("instance-read-race")
+                .expect("the instance stays loaded");
+            update_parameter_cache_after_enqueue(&mut instance.parameters, 7, 0.9, Ok(()))
+                .expect("the cache takes the write");
+        }
+        read.join()
+            .expect("the read thread must not panic")
+            .expect("the read succeeds");
+
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        let cached = &engine_plugins
+            .get("instance-read-race")
+            .expect("the instance stays loaded")
+            .parameters;
+        assert_eq!(
+            cached.first().map(|parameter| parameter.value),
+            Some(0.9),
+            "a write that landed during the text pass is not overwritten by the snapshot"
+        );
+    }
+
     #[test]
     fn format_plugin_parameter_value_refuses_a_non_finite_value() {
         let state = AppState::default();
@@ -5925,6 +6069,51 @@ mod tests {
             answered,
             Some(Ok(None)),
             "a busy gate answers no text without waiting for it"
+        );
+    }
+
+    /// A dormant instance is read per inspector row too, so behind a held gate
+    /// it answers no text at once rather than wait out the gate's deadline.
+    #[test]
+    fn format_plugin_parameter_value_answers_no_text_while_a_dormant_gate_is_held() {
+        let state = Arc::new(AppState::default());
+        let wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Dormant Text Busy", Vec::new(), false);
+        state
+            .plugins
+            .lock()
+            .expect("plugins lock should be available")
+            .insert(
+                "dormant-text-busy".to_string(),
+                PluginInstanceData::dormant_fixture(wrapper.into()),
+            );
+        let runtime = Arc::clone(
+            &state
+                .plugins
+                .lock()
+                .expect("plugins lock should be available")
+                .get("dormant-text-busy")
+                .expect("the dormant fixture is loaded")
+                .plugin,
+        );
+        let _held_gate = runtime
+            .control_visit()
+            .expect("an idle fixture admits a control visit");
+
+        let reading = Arc::clone(&state);
+        let answered = answer_within(move || {
+            crate::block_on_test(format_plugin_parameter_value(
+                PluginInstanceId("dormant-text-busy".to_string()),
+                7,
+                0.5,
+                &reading,
+            ))
+        });
+
+        assert_eq!(
+            answered,
+            Some(Ok(None)),
+            "a busy dormant gate answers no text without waiting for it"
         );
     }
 

@@ -1377,6 +1377,80 @@ mod tests {
         );
     }
 
+    /// The rescan's text pass blocks inside its first text read. A rescan means
+    /// the plugin may have renamed or rescaled its controls, so the text cached
+    /// for an entry whose value is unchanged is suspect and is not carried
+    /// into the cache while the pass runs.
+    #[test]
+    fn a_rescan_does_not_carry_the_cached_text_of_an_unchanged_value_during_its_text_pass() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        {
+            let mut guard = engine_plugins.lock().expect("engine_plugins lock");
+            let instance = guard.get_mut("inst-1").expect("the instance is in the map");
+            let mut seeded = fixture_parameter(3);
+            seeded.display_text = Some("old text".to_string());
+            instance.parameters = vec![seeded];
+        }
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(&runtime, "inst-1", &engine_plugins, sink.as_ref())
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        let during_the_pass: Vec<Option<String>> = engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .get("inst-1")
+            .expect("the instance is in the map")
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        go.send(()).expect("the text read awaits its release");
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        assert_eq!(
+            during_the_pass,
+            vec![None],
+            "a rescanned contract is cached without the text of the one it replaced"
+        );
+    }
+
     /// The rescan's text pass blocks inside its first text read, the instance
     /// is unloaded and reloaded under the same id, and the pass is released.
     /// The new record holds a different runtime, so text read from the old one
