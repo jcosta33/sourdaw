@@ -1,12 +1,15 @@
+import {
+    CC_SOSTENUTO_PEDAL,
+    CC_SUSTAIN_PEDAL,
+    CC_UNA_CORDA_PEDAL,
+    isPedalControllerLift,
+} from '#/utils/pianoPedalController';
+
 import { forwardedLivePedalKey } from './forwardedLivePedalKey';
 import { forwardedLivePedalState } from './forwardedLivePedalState';
 
-const SUSTAIN = 64;
-const SOSTENUTO = 66;
-const UNA_CORDA = 67;
-const SWITCH_ENGAGED = 64;
 const RESET_ALL_CONTROLLERS = 121;
-const PEDALS = [SUSTAIN, SOSTENUTO, UNA_CORDA];
+const PEDALS: readonly number[] = [CC_SUSTAIN_PEDAL, CC_SOSTENUTO_PEDAL, CC_UNA_CORDA_PEDAL];
 
 type ForwardedLiveMessage = Readonly<{
     trackId: string;
@@ -14,10 +17,6 @@ type ForwardedLiveMessage = Readonly<{
     channel: number;
     message: Readonly<{ kind: string; controller?: number; value?: number }>;
 }>;
-
-function isEngaged(controller: number, value: number): boolean {
-    return controller === SUSTAIN ? value > 0 : value >= SWITCH_ENGAGED;
-}
 
 /**
  * Note what a live channel message just forwarded to a hosted device does to the
@@ -41,7 +40,7 @@ export function recordForwardedLiveMessage({ trackId, deviceId, channel, message
         return;
     }
     const pedal = { trackId, deviceId, channel, controller };
-    if (isEngaged(controller, value)) {
+    if (!isPedalControllerLift(controller, value)) {
         forwardedLivePedalState.set(forwardedLivePedalKey(pedal), pedal);
         return;
     }

@@ -8,23 +8,36 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const send_native_live_midi_channel = vi.hoisted(() => vi.fn(async () => true));
+import type { Device, Track } from '#/modules/Arrangement/stores';
+import type { sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
+
+import type { LiveChannelForwardDependencies } from '../forwardLiveChannelMessageToHostedSink';
+
+type LiveChannelSend = Parameters<typeof sendNativeLiveMidiChannel>[0];
+
+const send_native_live_midi_channel = vi.hoisted(() =>
+    vi.fn<(input: LiveChannelSend) => Promise<boolean>>(async () => true)
+);
+const initialize_web_midi = vi.hoisted(() => vi.fn(async () => true));
+
+vi.mock('../../../repositories/webMidi/lifecycle/initWebMidi', () => ({
+    initWebMidi: initialize_web_midi,
+}));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
-        findMidiTransformDevice: actual.findMidiTransformDevice,
-        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
-        isMidiTransformDevice: actual.isMidiTransformDevice,
-        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        ...actual,
         sendNativeLiveMidiChannel: send_native_live_midi_channel,
         sendNativeLiveMidiNote: vi.fn(async () => true),
         sendNativeLiveMidiControl: vi.fn(async () => true),
-        audioEngine: { context: { currentTime: 0 }, getTrackStrip: () => null },
     };
 });
 
 const { forwardLiveChannelMessageToHostedSink } = await import('../forwardLiveChannelMessageToHostedSink');
+const { setWebMidiEventBus } = await import('../../../repositories/webMidi/webMidiEventBus');
+const { initWebMidi } = await import('../initWebMidi');
+const { disposeWebMidiSubscriptions } = await import('../disposeWebMidiSubscriptions');
 const { registerLivePedalRelease } = await import('../registerLivePedalRelease');
 const { setMidiInputTrack } = await import('../setMidiInputTrack');
 const { destroyWebMidi } = await import('../destroyWebMidi');
@@ -35,15 +48,74 @@ const { detachActiveInput } = await import('../../../repositories/webMidi/lifecy
 const { setActiveInput } = await import('../../../repositories/webMidi/setActiveInput');
 const { setTargetTrackId } = await import('../../../repositories/webMidi/setTargetTrackId');
 
-const deps = {
-    getTrackStoreState: () => ({
-        tracks: [{ id: 'track-1', devices: [{ id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' }] }],
-        selectedTrackId: 'track-1',
-    }),
+function hostedDevice(id: string, externalInstanceId: string): Device {
+    return { id, name: id, type: 'external-plugin', bypassed: false, parameterValues: {}, externalInstanceId };
+}
+
+/** Field-identical replica of Arrangement's TrackDummy fixture: specs keep their own copy of a foreign `__tests__` helper. */
+function instrumentTrack(devices: Device[]): Track {
+    return {
+        id: 'track-1',
+        name: 'Track 1',
+        kind: 'midi',
+        muted: false,
+        soloed: false,
+        armed: false,
+        gain: 0.8,
+        pan: 0,
+        color: '#ff0000',
+        clips: [],
+        devices,
+        sends: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        parentId: null,
+        collapsed: false,
+        inputMonitoring: 'auto',
+        hidden: false,
+        disabled: false,
+        height: 80,
+        outputId: 'master',
+        automationMode: 'read',
+        groupId: null,
+        soloSafe: false,
+        notes: '',
+        inputId: null,
+        activeAlternativeId: 'alt-1',
+        alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+        midiFx: [],
+    };
+}
+
+let trackDevices: Device[] = [hostedDevice('plugin-1', 'i-1')];
+
+const deps: LiveChannelForwardDependencies = {
+    getTrackStoreState: () => ({ tracks: [instrumentTrack(trackDevices)], selectedTrackId: 'track-1' }),
     isDeviceCarriedByNativeSession: () => true,
     takesCarriedNativeNotes: () => false,
     sendNativeLiveMidiChannel: send_native_live_midi_channel,
-} as unknown as Parameters<typeof forwardLiveChannelMessageToHostedSink>[0];
+};
+
+class FakeMidiInput extends EventTarget implements MIDIInput {
+    readonly id = 'input-1';
+    readonly manufacturer = null;
+    readonly name = null;
+    readonly type = 'input';
+    readonly version = null;
+    readonly state = 'connected';
+    readonly connection = 'open';
+    onmidimessage: MIDIInput['onmidimessage'] = null;
+    onstatechange: MIDIInput['onstatechange'] = null;
+    open(): Promise<MIDIInput> {
+        return Promise.resolve(this);
+    }
+    close(): Promise<MIDIInput> {
+        return Promise.resolve(this);
+    }
+}
 
 const pedal = (controller: number, value: number, channel = 0) =>
     forwardLiveChannelMessageToHostedSink(deps, {
@@ -51,9 +123,9 @@ const pedal = (controller: number, value: number, channel = 0) =>
         message: { kind: 'control-change', controller, value },
     });
 
-const lift = (controller: number, channel = 0) => ({
+const lift = (controller: number, channel = 0, deviceId = 'plugin-1'): LiveChannelSend => ({
     trackId: 'track-1',
-    deviceId: 'plugin-1',
+    deviceId,
     channel,
     message: { kind: 'control-change', controller, value: 0 },
 });
@@ -62,8 +134,10 @@ const lift = (controller: number, channel = 0) => ({
 function sentBy(trigger: () => void) {
     send_native_live_midi_channel.mockClear();
     trigger();
-    return send_native_live_midi_channel.mock.calls.map(([sent]) => sent as ReturnType<typeof lift>);
+    return send_native_live_midi_channel.mock.calls.map(([sent]) => sent);
 }
+
+let disposeLivePedalRelease: () => void = () => {};
 
 describe('releasing the pedals the player holds on a hosted instrument (#7685)', () => {
     beforeEach(() => {
@@ -71,7 +145,8 @@ describe('releasing the pedals the player holds on a hosted instrument (#7685)',
         send_native_live_midi_channel.mockClear();
         setActiveInput(null);
         setTargetTrackId('track-1');
-        registerLivePedalRelease();
+        trackDevices = [hostedDevice('plugin-1', 'i-1')];
+        disposeLivePedalRelease = registerLivePedalRelease();
     });
 
     it('lifts the pedal on the old device when the target track switches', () => {
@@ -88,7 +163,7 @@ describe('releasing the pedals the player holds on a hosted instrument (#7685)',
 
     it('lifts the pedal when the active input is unplugged', () => {
         pedal(64, 127);
-        setActiveInput({ removeEventListener: () => {}, onmidimessage: null } as unknown as MIDIInput);
+        setActiveInput(new FakeMidiInput());
 
         expect(sentBy(detachActiveInput)).toEqual([lift(64)]);
     });
@@ -135,5 +210,49 @@ describe('releasing the pedals the player holds on a hosted instrument (#7685)',
         pedal(123, 0, 0);
 
         expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64, 0), lift(64, 1)]);
+    });
+
+    it('releases through the listener the production initWebMidi registers, with none registered by the spec', () => {
+        disposeLivePedalRelease();
+        pedal(64, 127);
+        expect(sentBy(resetInputDeviceControllerState)).toEqual([]);
+        pedal(64, 127);
+
+        setWebMidiEventBus({ emit: async () => {}, on: () => () => {} });
+        void initWebMidi();
+
+        try {
+            expect(sentBy(resetInputDeviceControllerState)).toEqual([lift(64)]);
+        } finally {
+            disposeWebMidiSubscriptions();
+        }
+    });
+
+    it('lifts the pedals held on the old sink when the track’s hosted sink moves to another device', () => {
+        pedal(64, 127);
+        trackDevices = [hostedDevice('plugin-0', 'i-0'), hostedDevice('plugin-1', 'i-1')];
+
+        const sent = sentBy(() => pedal(1, 40));
+
+        expect(sent).toEqual([
+            lift(64, 0, 'plugin-1'),
+            {
+                trackId: 'track-1',
+                deviceId: 'plugin-0',
+                channel: 0,
+                message: { kind: 'control-change', controller: 1, value: 40 },
+            },
+        ]);
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([]);
+    });
+
+    it('holds a sustain at any value above zero and a switch pedal from 64, and lifts nothing below', () => {
+        pedal(64, 1, 0);
+        pedal(66, 63, 0);
+        pedal(67, 64, 0);
+        pedal(66, 64, 1);
+        pedal(66, 63, 1);
+
+        expect(sentBy(() => setMidiInputTrack('track-2'))).toEqual([lift(64, 0), lift(67, 0)]);
     });
 });

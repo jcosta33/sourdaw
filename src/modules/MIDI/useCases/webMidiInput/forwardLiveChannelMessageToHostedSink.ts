@@ -2,6 +2,7 @@ import { findMidiTransformDevice, type sendNativeLiveMidiChannel } from '#/modul
 
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 import { recordForwardedLiveMessage } from '../../repositories/webMidi/recordForwardedLiveMessage';
+import { takeStrandedForwardedLivePedals } from '../../repositories/webMidi/takeStrandedForwardedLivePedals';
 
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveNativeNoteSink, type NativeNoteSinkDependencies } from './resolveNativeNoteSink';
@@ -43,6 +44,20 @@ export function forwardLiveChannelMessageToHostedSink(
     const sink = instrumentTrack ? resolveNativeNoteSink(instrumentTrack, deps) : null;
     if (!instrumentTrack || !sink || sink.externalInstanceId === undefined) {
         return;
+    }
+    // The track's hosted sink can move (a device inserted ahead, a chain edit)
+    // while a pedal is down: the lift would reach the new sink only, so free the
+    // old one's pedals through the same route first.
+    for (const { deviceId, channel, controller } of takeStrandedForwardedLivePedals({
+        trackId: instrumentTrack.id,
+        deviceId: sink.id,
+    })) {
+        void deps.sendNativeLiveMidiChannel({
+            trackId: instrumentTrack.id,
+            deviceId,
+            channel,
+            message: { kind: 'control-change', controller, value: 0 },
+        });
     }
     recordForwardedLiveMessage({
         trackId: instrumentTrack.id,
