@@ -16,6 +16,7 @@ import {
     OWNER_EDITOR_DETACH_TIMEOUT_MS,
     registerPluginWindowHost,
     type CreateEditorWindowRequest,
+    type CreateEditorWindowResponse,
     type EditorSize,
     type EditorWindow,
     type EditorWindowBounds,
@@ -355,6 +356,65 @@ describe('createPluginWindowHost', () => {
         expect(response.error).toContain('already exists');
         expect(response.handle).toBeNull();
         expect(windows).toHaveLength(1);
+    });
+
+    // The addon reads `handle` and `error` as optional fields of a napi object,
+    // and napi maps only an absent or `undefined` property to `None`: a `null`
+    // reaches the inner type's converter and fails the whole open with
+    // "Failed to convert JavaScript value `Null` into rust type `String`".
+    describe('answers the addon with absent optional fields, never null', () => {
+        const nullFields = (response: CreateEditorWindowResponse): string[] =>
+            Object.entries(response)
+                .filter(([, value]) => value === null)
+                .map(([field]) => field);
+
+        it('on a successful open', () => {
+            const { host } = createHarness();
+
+            const response = host.create(request());
+
+            expect(response.handle).toEqual(Buffer.alloc(8, 1));
+            expect(nullFields(response)).toEqual([]);
+        });
+
+        it('on a refused duplicate label', () => {
+            const { host } = createHarness();
+            host.create(request());
+
+            const response = host.create(request());
+
+            expect(response.error).toContain('already exists');
+            expect(nullFields(response)).toEqual([]);
+        });
+
+        it('when the platform cannot create any window', () => {
+            const { host } = createHarness({
+                createWindow: () => {
+                    throw new Error('no window system');
+                },
+            });
+
+            const response = host.create(request());
+
+            expect(response.error).toContain('no window system');
+            expect(nullFields(response)).toEqual([]);
+        });
+
+        it('when the handle cannot be read', () => {
+            const { host } = createHarness({
+                createWindow: (options) => ({
+                    ...createFakeWindow(options),
+                    getNativeWindowHandle: () => {
+                        throw new Error('no handle');
+                    },
+                }),
+            });
+
+            const response = host.create(request());
+
+            expect(response.error).toContain('no handle');
+            expect(nullFields(response)).toEqual([]);
+        });
     });
 
     it('answers the existence probe from the live registry', () => {
