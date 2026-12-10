@@ -8,6 +8,7 @@ import { type ReactElement, useRef, useEffect } from 'react';
 import { DawDiagramFrame } from '#/components/daw/DawDiagramFrame';
 
 import { ENGINE_NAMES, FILTER_MODEL_NAMES, WARP_MODE_NAMES, type FermenterPatch } from '../../models/FermenterPatch';
+
 import type { FermenterSection } from './SectionNav';
 
 type SignalFlowDestination = Extract<FermenterSection, 'osc' | 'filter' | 'fx'>;
