@@ -1,9 +1,11 @@
 import { clearParkedNativeClapAuxReturn } from '#/modules/AudioEngine/useCases';
+import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { readRecordingEngaged, transportStore } from '#/modules/Transport/stores';
 import { createHandler } from '#/utils/createHandler';
-import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { type HandlerCommitValidation, type HandlerValidationContext } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
-import { type RoutingAppAction } from '../../events/routingAppActions';
+import { type ClapAuxReturn, type RoutingAppAction } from '../../events/routingAppActions';
 import { clapAuxReturnKey } from '../../stores/clapAuxReturnKey';
 import {
     clapAuxReturnStore,
@@ -11,10 +13,13 @@ import {
     getClapAuxReturns,
     isClapAuxReturn,
     readClapAuxReturn,
+    readClapAuxReturnRowIds,
 } from '../../stores/clapAuxReturnStore';
+import { readClapAuxReturnWitness } from '../../stores/clapAuxReturnWitnessStore';
 import { describeClapAuxReturnEndpointRefusal } from '../../useCases/clapAuxReturn/describeClapAuxReturnEndpointRefusal';
 
-type ReturnPayload = Extract<RoutingAppAction, { type: 'setClapAuxReturn' }>['payload'];
+type ReturnAction = Extract<RoutingAppAction, { type: 'setClapAuxReturn' }>;
+type ReturnPayload = ReturnAction['payload'];
 
 function hasStableRoutes({ route, expectedRoute }: ReturnPayload): boolean {
     return (route === null || isClapAuxReturn(route)) && (expectedRoute === null || isClapAuxReturn(expectedRoute));
@@ -22,9 +27,100 @@ function hasStableRoutes({ route, expectedRoute }: ReturnPayload): boolean {
 
 type RoutesByBusId = NonNullable<typeof clapAuxReturnStore.value>['routesByBusId'];
 
-type ReturnEdit = { routes: RoutesByBusId; reason?: never } | { reason: string; routes?: never };
+type PromotionWitness = {
+    project: string;
+    restoredKey: string;
+    promoted: ClapAuxReturn;
+    rowIds: readonly string[];
+    liveWitness: ReturnType<typeof readClapAuxReturnWitness>;
+};
 
-function projectEdit(routes: RoutesByBusId, { route, expectedRoute }: ReturnPayload): ReturnEdit {
+type ReplayContext = Pick<HandlerValidationContext, 'replaysRecordedHistory'>;
+type ReturnEdit =
+    { routes: RoutesByBusId; promotion?: PromotionWitness; reason?: never } | { reason: string; routes?: never };
+
+const promotionByInverse = new WeakMap<ReturnAction, PromotionWitness>();
+
+function omitBus(routes: RoutesByBusId, busId: string): RoutesByBusId {
+    return Object.fromEntries(Object.entries(routes).filter(([id]) => id !== busId));
+}
+
+function readRowIds(route: ClapAuxReturn): string[] {
+    const doc = getCrdtDoc('root');
+    return doc ? readClapAuxReturnRowIds(doc, route) : [];
+}
+
+function capturePromotion(action: ReturnAction, routes: RoutesByBusId): PromotionWitness | undefined {
+    const { route, expectedRoute } = action.payload;
+    if (
+        route ||
+        !expectedRoute ||
+        clapAuxReturnKey(readClapAuxReturn(expectedRoute.busId, routes)) !== clapAuxReturnKey(expectedRoute)
+    ) {
+        return undefined;
+    }
+    const promoted = getClapAuxReturns(omitBus(routes, expectedRoute.busId)).find(
+        (candidate) => clapAuxReturnKey(candidate) === clapAuxReturnKey({ ...expectedRoute, busId: candidate.busId })
+    );
+    if (!promoted) {
+        return undefined;
+    }
+    const rowIds = readRowIds(promoted);
+    if (rowIds.length === 0) {
+        return undefined;
+    }
+    return {
+        project: captureProjectRootIdentity(),
+        restoredKey: clapAuxReturnKey(expectedRoute),
+        promoted,
+        rowIds,
+        liveWitness: readClapAuxReturnWitness(promoted),
+    };
+}
+
+function isPromotionCurrent(witness: PromotionWitness): boolean {
+    return (
+        captureProjectRootIdentity() === witness.project &&
+        readClapAuxReturnWitness(witness.promoted) === witness.liveWitness &&
+        valuesEqual(readRowIds(witness.promoted), witness.rowIds)
+    );
+}
+
+function replayPromotion(
+    action: ReturnAction,
+    routes: RoutesByBusId,
+    siblings: ClapAuxReturn[],
+    context?: ReplayContext
+): PromotionWitness | undefined {
+    if (!context?.replaysRecordedHistory) {
+        return undefined;
+    }
+    const witness = promotionByInverse.get(action);
+    const { route, expectedRoute } = action.payload;
+    if (!witness || !route || expectedRoute || Object.hasOwn(routes, route.busId)) {
+        return undefined;
+    }
+    if (clapAuxReturnKey(route) !== witness.restoredKey) {
+        return undefined;
+    }
+    const promotedKey = clapAuxReturnKey(witness.promoted);
+    if (siblings.some((sibling) => clapAuxReturnKey(sibling) === promotedKey) && isPromotionCurrent(witness)) {
+        return witness;
+    }
+    return undefined;
+}
+
+function guardPromotion(witness: PromotionWitness): HandlerCommitValidation {
+    return {
+        documentId: 'root',
+        beforeCommit: () => (isPromotionCurrent(witness) ? null : 'The promoted CLAP auxiliary return changed.'),
+        validateDocument: () => null,
+        release: () => {},
+    };
+}
+
+function projectEdit(routes: RoutesByBusId, action: ReturnAction, context?: ReplayContext): ReturnEdit {
+    const { route, expectedRoute } = action.payload;
     const busId = expectedRoute?.busId ?? route?.busId;
     if (busId === undefined) {
         return { routes };
@@ -38,22 +134,25 @@ function projectEdit(routes: RoutesByBusId, { route, expectedRoute }: ReturnPayl
     ) {
         return { reason: 'The selected CLAP auxiliary return changed.' };
     }
-    const next = Object.fromEntries(Object.entries(routes).filter(([id]) => id !== busId));
-    if (route) {
-        const reason = describeClapAuxReturnPairRefusal(route, getClapAuxReturns(next));
-        if (reason) {
-            return { reason };
-        }
-        return { routes: { ...next, [route.busId]: route } };
+    const next = omitBus(routes, busId);
+    if (!route) {
+        return { routes: next };
     }
-    return { routes: next };
+    const siblings = getClapAuxReturns(next);
+    const promotion = replayPromotion(action, routes, siblings, context);
+    const retained = promotion ? siblings.filter((sibling) => sibling.busId !== promotion.promoted.busId) : siblings;
+    const reason = describeClapAuxReturnPairRefusal(route, retained);
+    if (reason) {
+        return { reason };
+    }
+    return { routes: { ...next, [route.busId]: route }, promotion };
 }
 
 function routesBeforeAction(context?: HandlerValidationContext): RoutesByBusId {
     let routes = clapAuxReturnStore.value?.routesByBusId ?? {};
     for (const action of context?.actions.slice(0, context.actionIndex) ?? []) {
         if (action.type === 'setClapAuxReturn' && hasStableRoutes(action.payload)) {
-            routes = projectEdit(routes, action.payload).routes ?? routes;
+            routes = projectEdit(routes, action, context).routes ?? routes;
         }
     }
     return routes;
@@ -63,12 +162,13 @@ export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
     canReapplyAfterDivergence: () => true,
     validate: (action, context) =>
         hasStableRoutes(action.payload) &&
-        projectEdit(routesBeforeAction(context), action.payload).routes !== undefined,
-    execute: ({ payload }) => {
+        projectEdit(routesBeforeAction(context), action, context).routes !== undefined,
+    execute: (action, context) => {
+        const { payload } = action;
         if (transportStore.value?.isPlaying || readRecordingEngaged()) {
             return { status: 'conflict', reason: 'Stop playback to change a CLAP auxiliary return.', blocked: true };
         }
-        const edit = projectEdit(routesBeforeAction(), payload);
+        const edit = projectEdit(routesBeforeAction(), action, context);
         if (!edit.routes) {
             return { status: 'conflict', reason: edit.reason };
         }
@@ -82,22 +182,30 @@ export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
         const clearParked = () => (previous ? clearParkedNativeClapAuxReturn(previous) : undefined);
         return {
             status: 'written',
+            commitValidation: edit.promotion ? guardPromotion(edit.promotion) : undefined,
             postCommitEffect: { kind: 'runtime-graph', remediation: 'retry' },
             afterCommit: clearParked,
             afterAmbiguousCommit: clearParked,
         };
     },
-    isNoop: ({ payload }) =>
-        clapAuxReturnKey(payload.route) === clapAuxReturnKey(payload.expectedRoute) &&
-        projectEdit(routesBeforeAction(), payload).routes !== undefined,
-    describe: (action) => ({
-        label: action.payload.route ? 'Set CLAP auxiliary return' : 'Disconnect CLAP auxiliary return',
-        inverseAction: {
+    isNoop: (action) =>
+        clapAuxReturnKey(action.payload.route) === clapAuxReturnKey(action.payload.expectedRoute) &&
+        projectEdit(routesBeforeAction(), action).routes !== undefined,
+    describe: (action, context) => {
+        const inverseAction: ReturnAction = {
             type: 'setClapAuxReturn',
             payload: { route: action.payload.expectedRoute, expectedRoute: action.payload.route },
-        },
-        redoAction: action,
-    }),
+        };
+        const promotion = capturePromotion(action, routesBeforeAction(context));
+        if (promotion) {
+            promotionByInverse.set(inverseAction, promotion);
+        }
+        return {
+            label: action.payload.route ? 'Set CLAP auxiliary return' : 'Disconnect CLAP auxiliary return',
+            inverseAction,
+            redoAction: action,
+        };
+    },
     validateSessionEntry: ({ action, inverseAction, redoAction }) => {
         if (
             action.type !== 'setClapAuxReturn' ||

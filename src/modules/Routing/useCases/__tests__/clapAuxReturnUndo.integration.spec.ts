@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -27,6 +28,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { applyImportedProjectData, runProjectLoadTransaction } from '#/modules/Project/useCases';
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type ClapAuxReturn } from '../../events/routingAppActions';
 import { clapAuxReturnStore, readPersistedClapAuxReturn } from '../../stores/clapAuxReturnStore';
@@ -87,6 +89,7 @@ describe('CLAP auxiliary return history', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         fillCommandRegisteredPorts();
+        injectDependencies(notifyUser, { eventBus: { emit: vi.fn(() => Promise.resolve()) } });
         clearHandlerRegistry();
         clearUndoHistory();
         sessionStorage.removeItem(UNDO_SESSION_KEY);
@@ -258,6 +261,164 @@ describe('CLAP auxiliary return history', () => {
         expect(clapAuxReturnStore.value).toEqual(both);
     });
 
+    it('undoes and redoes the winning Bus disconnect without authorizing a fresh duplicate', async () => {
+        const competing = { ...second, portId: route.portId };
+        const shared = currentRouteDocument();
+        const first = await selectInPeer(shared, firstActor, route);
+        const other = await selectInPeer(shared, secondActor, competing);
+        hydratePeer(merge(clone(first), other));
+        const original = { routesByBusId: { [route.busId]: route, [competing.busId]: competing } };
+        expect(clapAuxReturnStore.value).toEqual(original);
+        expect(readPersistedClapAuxReturn()).toEqual(route);
+
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } });
+        expect(readPersistedClapAuxReturn()).toEqual(competing);
+        const recorded = undoHistoryStore.value?.past.at(-1);
+        if (recorded?.kind !== 'action' || !recorded.inverseAction) {
+            throw new Error('Expected the recorded disconnect inverse');
+        }
+        await expect(executeAppAction(recorded.inverseAction)).rejects.toThrow();
+
+        await undo();
+        expect(readPersistedClapAuxReturn()).toEqual(route);
+        expect(clapAuxReturnStore.value).toEqual(original);
+        expect(readClapAuxReturnWitness(competing)).toBeUndefined();
+        await redo();
+        expect(readPersistedClapAuxReturn()).toEqual(competing);
+        expect(clapAuxReturnStore.value).toEqual({ routesByBusId: { [competing.busId]: competing } });
+    });
+
+    it('replays the winning Bus disconnect in a real grouped Undo and Redo', async () => {
+        const competing = { ...second, portId: route.portId };
+        const unrelated = { ...second, busId: 'third' };
+        const shared = currentRouteDocument();
+        const first = await selectInPeer(shared, firstActor, route);
+        const other = await selectInPeer(shared, secondActor, competing);
+        hydratePeer(merge(clone(first), other));
+        const original = { routesByBusId: { [route.busId]: route, [competing.busId]: competing } };
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } },
+                { type: 'setClapAuxReturn', payload: { route: unrelated, expectedRoute: null } },
+            ],
+            { groupId: 'paired-return-edit', groupLabel: 'Change both Bus inputs' }
+        );
+        expect(result.status).toBe('committed');
+        expect(readPersistedClapAuxReturn()).toEqual([competing, unrelated]);
+
+        await undo();
+        expect(readPersistedClapAuxReturn()).toEqual(route);
+        expect(clapAuxReturnStore.value).toEqual(original);
+        await redo();
+        expect(readPersistedClapAuxReturn()).toEqual([competing, unrelated]);
+    });
+
+    it.each(['refresh', 'replace'])(
+        'keeps a newly selected live promoted Bus after %s of the captured intent',
+        async (edit) => {
+            const competing = { ...second, portId: route.portId };
+            const shared = currentRouteDocument();
+            const first = await selectInPeer(shared, firstActor, route);
+            const other = await selectInPeer(shared, secondActor, competing);
+            hydratePeer(merge(clone(first), other));
+            await executeAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } });
+            expect(readPersistedClapAuxReturn()).toEqual(competing);
+
+            if (edit === 'refresh') {
+                rememberClapAuxReturnWitness(competing, {
+                    instanceId: 'loaded-a',
+                    layoutWitness: '57',
+                    name: 'Return',
+                });
+            } else {
+                await executeAppAction(
+                    { type: 'setClapAuxReturn', payload: { route: null, expectedRoute: competing } },
+                    { skipUndo: true }
+                );
+                await executeAppAction(
+                    { type: 'setClapAuxReturn', payload: { route: competing, expectedRoute: null } },
+                    { skipUndo: true }
+                );
+            }
+
+            await undo();
+            expect(readPersistedClapAuxReturn()).toEqual(competing);
+            expect(clapAuxReturnStore.value).toEqual({ routesByBusId: { [competing.busId]: competing } });
+        }
+    );
+
+    it('requires an original sibling witness for exceptional Undo after history reload', async () => {
+        const competing = { ...second, portId: route.portId };
+        const shared = currentRouteDocument();
+        const first = await selectInPeer(shared, firstActor, route);
+        const other = await selectInPeer(shared, secondActor, competing);
+        hydratePeer(merge(clone(first), other));
+        clearUndoHistory();
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } });
+
+        const saved = await vi.waitFor(() => {
+            const history = sessionStorage.getItem(UNDO_SESSION_KEY);
+            if (!history) {
+                throw new Error('Waiting for the disconnect history to be mirrored');
+            }
+            expect(history).toContain('Disconnect CLAP auxiliary return');
+            return history;
+        });
+        clearUndoHistory();
+        clearHandlerRegistry();
+        sessionStorage.setItem(UNDO_SESSION_KEY, saved);
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+        await undo();
+        expect(readPersistedClapAuxReturn()).toEqual(competing);
+        expect(clapAuxReturnStore.value).toEqual({ routesByBusId: { [competing.busId]: competing } });
+    });
+
+    it('refuses Undo when a collaborator chose the vacant port after the disconnect', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } });
+        const competing = { ...second, portId: route.portId };
+        await executeAppAction(
+            { type: 'setClapAuxReturn', payload: { route: competing, expectedRoute: null } },
+            { skipUndo: true }
+        );
+
+        await undo();
+        expect(readPersistedClapAuxReturn()).toEqual(competing);
+        expect(clapAuxReturnStore.value).toEqual({ routesByBusId: { [competing.busId]: competing } });
+    });
+
+    it.each([false, true])(
+        'keeps a legacy disconnect when its peer selects an independent port with actor swap %s',
+        async (swap) => {
+            mutateCrdtDoc({
+                id: 'root',
+                changeFn: (doc) => {
+                    doc.clapAuxReturn = { route };
+                },
+            });
+            const shared = currentRouteDocument();
+            hydratePeer(clone(shared, { actor: swap ? secondActor : firstActor }));
+            expect(readPersistedClapAuxReturn()).toEqual(route);
+            await executeAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } });
+            const removed = currentRouteDocument();
+            expect(readPersistedClapAuxReturn()).toBeUndefined();
+            const added = await selectInPeer(shared, swap ? firstActor : secondActor, second);
+            expect(readPersistedClapAuxReturn()).toEqual([route, second]);
+
+            for (const merged of [merge(clone(removed), added), merge(clone(added), removed)]) {
+                hydratePeer(merged);
+                expect(readPersistedClapAuxReturn()).toEqual(second);
+                expect(clapAuxReturnStore.value).toEqual({ routesByBusId: { [second.busId]: second } });
+            }
+
+            await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+            expect(readPersistedClapAuxReturn()).toEqual([route, second]);
+        }
+    );
+
     it('requires fresh explicit selection before a suppressed return can reattach', async () => {
         const competing = { ...second, portId: route.portId };
         const shared = currentRouteDocument();
@@ -289,7 +450,7 @@ describe('CLAP auxiliary return history', () => {
         expect(readPersistedClapAuxReturn()).toEqual(route);
         await executeAppAction({ type: 'setClapAuxReturn', payload: { route: second, expectedRoute: null } });
 
-        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(both);
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ ...both, route });
         expect(readPersistedClapAuxReturn()).toEqual([route, second]);
     });
 

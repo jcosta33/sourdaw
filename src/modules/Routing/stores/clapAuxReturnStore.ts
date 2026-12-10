@@ -1,4 +1,4 @@
-import { getConflicts, getObjectId } from '@automerge/automerge';
+import { getBackend, getConflicts, getHeads, getObjectId, type Doc } from '@automerge/automerge';
 
 import { createStore } from '#/infra/store/createStore';
 import { AutomergeStorageWriteConflictError } from '#/infra/store/storage/automergeStorageErrors';
@@ -15,7 +15,7 @@ type RoutesByBusId = Readonly<Partial<Record<string, ClapAuxReturn>>>;
 
 type ClapAuxReturnState = {
     routesByBusId: RoutesByBusId;
-    // Retained in the hydrated base until the next edit removes the old CRDT field.
+    // A canonical table can name the row it copied unchanged from a legacy singleton.
     route?: ClapAuxReturn | null;
 };
 
@@ -148,17 +148,75 @@ function sanitize(value: unknown): ClapAuxReturnState {
     return value.route === null ? { ...empty, route: null } : empty;
 }
 
+function readAlternativeRowId(document: Doc<Record<string, unknown>>, slotId: string, busId: string): string | null {
+    // getConflicts() only materializes plain rows for alternatives outside a change.
+    const backend = getBackend(document);
+    const heads = getHeads(document);
+    const rows = backend.getWithType(slotId, 'routesByBusId', heads);
+    if (rows?.[0] !== 'map') {
+        return null;
+    }
+    const row = backend.getWithType(rows[1], busId, heads);
+    return row?.[0] === 'map' ? row[1] : null;
+}
+
+export function readClapAuxReturnRowIds(document: Doc<Record<string, unknown>>, route: ClapAuxReturn): string[] {
+    const conflicts = getConflicts(document, 'clapAuxReturn');
+    let entries: readonly (readonly [string | null, unknown])[] = [[null, document.clapAuxReturn]];
+    if (conflicts) {
+        entries = Object.entries(conflicts);
+    }
+    const ids: string[] = [];
+    const key = clapAuxReturnKey(route);
+    for (const [slotId, slot] of entries) {
+        if (!isRecord(slot) || !isRecord(slot.routesByBusId) || !Object.hasOwn(slot.routesByBusId, route.busId)) {
+            continue;
+        }
+        const row = slot.routesByBusId[route.busId];
+        if (isRecord(row) && clapAuxReturnKey(readStoredRoute(row)) === key) {
+            const id = slotId ? readAlternativeRowId(document, slotId, route.busId) : getObjectId(row);
+            if (id) {
+                ids.push(id);
+            }
+        }
+    }
+    return ids.sort();
+}
+
+function readConflictSlot(value: unknown) {
+    const state = sanitize(value);
+    const copiedLegacy = isRecord(value) && isRecord(value.routesByBusId) ? state.route : null;
+    return { routes: state.routesByBusId, copiedLegacy };
+}
+
 function resolveSlotConflicts(values: readonly unknown[]): ClapAuxReturnState {
+    const slots = values.map(readConflictSlot);
     const rows = new Map<string, ClapAuxReturn>();
-    for (const value of values) {
-        for (const route of Object.values(sanitize(value).routesByBusId).filter(isClapAuxReturn)) {
+    for (const { routes, copiedLegacy } of slots) {
+        for (const route of Object.values(routes).filter(isClapAuxReturn)) {
+            const key = clapAuxReturnKey(route);
+            // A copied legacy row contributes nothing against a concurrent edit or removal of that row.
+            if (
+                key === clapAuxReturnKey(copiedLegacy) &&
+                slots.some((slot) => clapAuxReturnKey(slot.routes[route.busId]) !== key)
+            ) {
+                continue;
+            }
             const previous = rows.get(route.busId);
-            if (!previous || clapAuxReturnKey(route) < clapAuxReturnKey(previous)) {
+            if (!previous || key < clapAuxReturnKey(previous)) {
                 rows.set(route.busId, route);
             }
         }
     }
     return { routesByBusId: Object.fromEntries(rows) };
+}
+
+function convertLegacySlot(current: ClapAuxReturnState, value: ClapAuxReturnState): ClapAuxReturnState {
+    const copied = current.route;
+    if (copied && valuesEqual(copied, value.routesByBusId[copied.busId])) {
+        return { routesByBusId: value.routesByBusId, route: copied };
+    }
+    return value;
 }
 
 function writeReturnRow(maps: Record<string, unknown>[], busId: string, route: ClapAuxReturn | undefined): void {
@@ -190,7 +248,7 @@ export const clapAuxReturnStore = createStore<ClapAuxReturnState>({
             const maps = slots.map((slot) => slot.routesByBusId).filter(isRecord);
             if (maps.length === 0) {
                 // A first edit of an absent or legacy slot must expose each concurrent new map at the outer slot.
-                doc[key] = value;
+                doc[key] = convertLegacySlot(current, value);
                 return;
             }
             writeChangedRows(slots, maps, current.routesByBusId, value.routesByBusId);
