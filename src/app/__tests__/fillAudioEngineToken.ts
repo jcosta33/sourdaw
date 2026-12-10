@@ -1,10 +1,4 @@
-import { Container } from '#/infra/di/Container';
-import {
-    AudioEngineToken,
-    createAudioEngine,
-    type readAudioEngine,
-    registerAudioEngine,
-} from '#/modules/AudioEngine/useCases';
+import { createAudioEngine, type readAudioEngine, registerAudioEngine } from '#/modules/AudioEngine/useCases';
 
 type AudioEngine = ReturnType<typeof readAudioEngine>;
 
@@ -17,10 +11,10 @@ let defaultEngine: AudioEngine | null = null;
  * this again after it.
  */
 export function fillAudioEngineToken(engine?: AudioEngine): void {
-    if (engine === undefined) {
-        defaultEngine ??= createAudioEngine();
-        registerAudioEngine(defaultEngine);
+    if (engine !== undefined) {
+        registerAudioEngine(engine);
         return;
     }
-    Container.set(AudioEngineToken, engine);
+    defaultEngine ??= createAudioEngine();
+    registerAudioEngine(defaultEngine);
 }
