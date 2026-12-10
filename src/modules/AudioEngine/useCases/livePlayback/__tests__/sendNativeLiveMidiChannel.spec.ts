@@ -1,0 +1,82 @@
+/**
+ * The renderer's one route for a live channel message to a native-carried
+ * hosted instrument (#7685).
+ *
+ * What decides whether the message sounds is that the batch carries the
+ * message the caller stated, as a `send-midi-channel` and never a chase (a
+ * chase is stored material a stop owes a lift, the player's pedal is not), and
+ * that a caller with no session is told so rather than believing the engine
+ * took it.
+ */
+
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+
+import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../../models/AudioGraphBackend';
+import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { sendNativeLiveMidiChannel } from '../sendNativeLiveMidiChannel';
+
+const APPLIED: AudioGraphApplyResult = {
+    acceptance: 'accepted',
+    application: 'applied',
+    runtimeRevision: 1,
+    reports: [],
+};
+
+function armedSession(): Mock<AudioGraphBackend['apply']> {
+    const apply = vi.fn<AudioGraphBackend['apply']>(async () => APPLIED);
+    nativeLiveGraphSession.backend = {
+        backendId: 'stub-backend',
+        apply,
+        dispose: () => {},
+    };
+    return apply;
+}
+
+describe('sendNativeLiveMidiChannel', () => {
+    afterEach(() => {
+        nativeLiveGraphSession.backend = null;
+        nativeLiveGraphSession.pending = Promise.resolve();
+    });
+
+    it('sends one send-midi-channel batch carrying the stated message while a session is armed', async () => {
+        const apply = armedSession();
+
+        await expect(
+            sendNativeLiveMidiChannel({
+                trackId: 'track-1',
+                deviceId: 'device-a',
+                channel: 5,
+                message: { kind: 'control-change', controller: 64, value: 127 },
+            })
+        ).resolves.toBe(true);
+
+        expect(apply).toHaveBeenCalledTimes(1);
+        expect(apply).toHaveBeenCalledWith({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'send-midi-channel',
+                    target: { trackId: 'track-1', deviceId: 'device-a' },
+                    channel: 5,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+            ],
+        });
+    });
+
+    it('sends nothing and answers false with no session armed', async () => {
+        const apply = armedSession();
+        nativeLiveGraphSession.backend = null;
+
+        await expect(
+            sendNativeLiveMidiChannel({
+                trackId: 'track-1',
+                deviceId: 'device-a',
+                channel: 0,
+                message: { kind: 'pitch-bend', value: 9000 },
+            })
+        ).resolves.toBe(false);
+
+        expect(apply).not.toHaveBeenCalled();
+    });
+});

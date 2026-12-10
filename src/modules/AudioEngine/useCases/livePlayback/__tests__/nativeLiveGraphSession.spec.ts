@@ -142,6 +142,17 @@ const mocks = vi.hoisted(() => ({
      */
     programmeOverride: null as unknown,
     midiNoteSeconds: [0],
+    /**
+     * The state a hosted target holds wherever the engine enters, as the
+     * mocked programme folds it. `foldedAt` records each engine-clock position
+     * a fold was asked for: the eager entry fold of an arm made for a locate,
+     * and the roll's own fold at the position it rolls from.
+     */
+    hostedChase: [{ channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } }] as {
+        channel: number;
+        message: { kind: 'control-change'; controller: number; value: number };
+    }[],
+    foldedAt: [] as number[],
     warn: vi.fn<(message: string) => void>(),
     /** Every bridge call this session made, in order. */
     wireCalls: [] as string[],
@@ -254,6 +265,7 @@ vi.mock('../readLiveMidiProgramme', () => ({
         stripTracks: readonly Track[];
         attachedInstanceIds: ReadonlySet<string>;
         carriedStripIds: ReadonlySet<string>;
+        entrySeconds?: number;
     }) => ({
         targets: input.stripTracks.flatMap((track) => {
             if (track.kind !== 'midi' || !input.carriedStripIds.has(track.id)) {
@@ -268,6 +280,11 @@ vi.mock('../readLiveMidiProgramme', () => ({
             if (!sink) {
                 return [];
             }
+            const hosted = sink.externalInstanceId !== undefined;
+            const foldAt = (engineSeconds: number) => {
+                mocks.foldedAt.push(engineSeconds);
+                return mocks.hostedChase.map((entry) => ({ ...entry, time: engineSeconds }));
+            };
             return [
                 {
                     target: { trackId: track.id, deviceId: sink.id },
@@ -278,6 +295,8 @@ vi.mock('../readLiveMidiProgramme', () => ({
                         channel: 0,
                         isNoteOn: true,
                     })),
+                    entryChase: hosted && input.entrySeconds !== undefined ? foldAt(input.entrySeconds) : [],
+                    ...(hosted ? { chaseAt: foldAt } : {}),
                 },
             ];
         }),
@@ -719,6 +738,7 @@ beforeEach(async () => {
     mocks.topologyOverride = null;
     mocks.programmeOverride = null;
     mocks.midiNoteSeconds = [0];
+    mocks.foldedAt = [];
     mocks.warn.mockClear();
     mocks.markExternalPluginEngineAttached.mockReset();
     mocks.openedBackends = [];
@@ -4771,5 +4791,118 @@ describe('native NAM initial ownership requires actual model drain', () => {
         ).resolves.toMatchObject({ outcome: 'declined', reason: expect.stringContaining('engine') });
         expect(nativeLiveGraphSession.backend).toBeNull();
         expect(mocks.carriedClaims.flatMap((claim) => claim.ids)).not.toContain('audio-1');
+    });
+});
+
+describe('the state a hosted instrument is chased to at each edge (#7685)', () => {
+    /** A MIDI strip whose only instrument is an attached hosted plugin, so its target is hosted. */
+    async function startHostedSession(
+        input: Partial<StartNativeLiveGraphSessionInput> & { positionSeconds: number }
+    ): Promise<void> {
+        attachReportedInstancesInStore();
+        offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
+        offlinePpqEndpointProjectorState.resolveTempoAtBeat = () => 120;
+        trackStore.set({
+            tracks: [
+                createTrack({
+                    id: 'midi-1',
+                    kind: 'midi',
+                    devices: [externalPluginDevice('i-midi')],
+                    clips: [midiClip('clip-1', 'midi-1')],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, attachedPlugins: [{ instanceId: 'i-midi' }] });
+        await startNativeLiveGraphSession({
+            transport: { kind: 'held', webAudioRollingSince: () => null },
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            ...input,
+        });
+    }
+
+    /** Every wire command of every batch the engine was handed, in order, batch by batch. */
+    function wireBatches(): NativeGraphWireBatch['commands'][] {
+        return mocks.applyGraphCommands.mock.calls.map(([input]) => (input.batch as NativeGraphWireBatch).commands);
+    }
+
+    const CHASED_PEDAL = {
+        kind: 'chase-midi-channel',
+        trackId: 'midi-1',
+        deviceId: 'device-i-midi',
+        channel: 0,
+        message: { kind: 'control-change', controller: 64, value: 127 },
+    } as const;
+
+    function chaseCommandCount(commands: NativeGraphWireBatch['commands']): number {
+        return commands.filter((command) => command.kind === 'chase-midi-channel').length;
+    }
+
+    it('sends a play start’s chase in the roll’s own batch, after its set-transport, and in no earlier batch', async () => {
+        await startHostedSession({ positionSeconds: 2.5 });
+
+        const batches = wireBatches();
+        const rollIndex = batches.findIndex((commands) =>
+            commands.some((command) => command.kind === 'set-transport' && command.playing)
+        );
+        expect(batches[rollIndex]).toEqual([
+            { kind: 'set-transport', playing: true, positionSeconds: 2.5, locate: false },
+            CHASED_PEDAL,
+        ]);
+        expect(batches.slice(0, rollIndex).map(chaseCommandCount)).toEqual(batches.slice(0, rollIndex).map(() => 0));
+    });
+
+    it('folds a locating roll’s chase at the position the engine rolls from, not the one the start asked for', async () => {
+        mocks.contextSeconds = 10;
+        mocks.mapsInstallSeconds = 0.08;
+
+        await startHostedSession({
+            positionSeconds: 2.5,
+            transport: { kind: 'rolling', anchoredAtContextSeconds: 10 },
+        });
+
+        const roll = wireBatches().find((commands) =>
+            commands.some((command) => command.kind === 'set-transport' && command.playing)
+        );
+        expect(roll).toEqual([
+            { kind: 'set-transport', playing: true, positionSeconds: expect.closeTo(2.58, 9) },
+            CHASED_PEDAL,
+        ]);
+        expect(mocks.foldedAt).toEqual([expect.closeTo(2.58, 9)]);
+    });
+
+    it('chases a locate in the opening batch of the arm that follows it, at the position it located to', async () => {
+        await startHostedSession({ positionSeconds: 0 });
+        mocks.applyGraphCommands.mockClear();
+        mocks.foldedAt = [];
+
+        await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
+
+        const batches = wireBatches();
+        expect(batches[0]).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: 12.5 }]);
+        expect(batches.slice(1).flatMap((commands) => commands.filter((c) => c.kind === 'chase-midi-channel'))).toEqual(
+            [CHASED_PEDAL]
+        );
+        expect(mocks.foldedAt).toEqual([12.5]);
+    });
+
+    it('chases nothing when a loop region edit re-arms the pass, because the playhead already holds the state', async () => {
+        mocks.midiNoteSeconds = [3];
+        await startHostedSession({ positionSeconds: 0 });
+        mocks.applyGraphCommands.mockClear();
+        mocks.foldedAt = [];
+        nativeEnginePlayheadFeed.reading = rollingReading(3.25);
+
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: LOOPED_MAPS });
+
+        expect(wireBatches().map(chaseCommandCount)).toEqual(wireBatches().map(() => 0));
+        expect(mocks.foldedAt).toEqual([]);
+        expect(
+            wireBatches()
+                .flat()
+                .some((command) => command.kind === 'schedule-midi')
+        ).toBe(true);
     });
 });
