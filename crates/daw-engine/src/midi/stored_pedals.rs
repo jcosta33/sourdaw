@@ -657,6 +657,9 @@ fn channel_bit(channel: i16) -> Option<u16> {
 }
 
 #[cfg(test)]
+mod reference_model_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
