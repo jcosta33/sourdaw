@@ -4887,14 +4887,10 @@ function groundToolCall({
             plannedActionNames,
             statedNames,
         });
-    const actionScope = withChordNameText(
+    const wholeOrResolvedScope =
         resolvedActionScope ??
-            (admitsPlanCreatedObject || admitsCreativeWholePrompt
-                ? buildWholePromptActionScope(prompt, context)
-                : null),
-        prompt,
-        groundingRules
-    );
+        (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
+    const actionScope = withChordNameText(wholeOrResolvedScope, prompt, groundingRules);
     const instruction = getInstructionRange(resolvedActionScope);
     if (!actionScope) {
         return rejection(index, call.name, readUngroundedReason(call.name, ranges));
