@@ -1210,6 +1210,8 @@ const continueOnErrorStepPins = new Set([
     'nightly.ymldesktop-measureUpload the Grand Boule buffer comparison record',
     'nightly.ymldesktop-measureObserve Crumbs Sampler in the packaged app',
     'nightly.ymldesktop-measureUpload the Crumbs Sampler record',
+    'nightly.ymldesktop-measureDiagnose the Grand Boule reference across Core Audio',
+    'nightly.ymldesktop-measureUpload the Grand Boule reference witness record',
 ]);
 const isSetupNodeCacheStep = (step) =>
     typeof step?.uses === 'string' &&
