@@ -2,6 +2,7 @@ import * as Automerge from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
@@ -63,6 +64,7 @@ describe('Inspector device automation target admission', () => {
     const scrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
 
     beforeEach(async () => {
+        fillAudioEngineToken();
         Object.assign(audioEngine.context, createMockAudioContext());
         initEngineDeviceCollaborators();
         setAutomationParameterRangeResolver(getAutomationParameterRange);

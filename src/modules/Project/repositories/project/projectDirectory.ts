@@ -1,3 +1,8 @@
+import {
+    prepareRegularProjectPcm,
+    ProjectPcmDestinationError,
+    type ProjectPcmDurabilitySource,
+} from './prepareRegularProjectPcm';
 import { projectOriginalMedia, type ProjectMediaFile } from './projectOriginalMedia';
 import { readProjectPcmChannel, type ProjectFileSnapshot } from './readProjectPcmChannel';
 import { type ProjectPcmDirectory, writeProjectPcmChannel } from './writeProjectPcmChannel';
@@ -45,11 +50,10 @@ export type ProjectDirectoryContent = ProjectDirectoryGeneration<Map<string, Sto
 type ReopenedPcm = {
     decoded: Map<string, AudioBuffer>;
     frozen: Map<string, StoredPcm & { freezeProjectId: number }>;
+    durabilitySources: Map<string, ProjectPcmDurabilitySource>;
 };
 
 type CreateAudioBuffer = (channels: number, length: number, sampleRate: number) => AudioBuffer;
-
-class ProjectPcmDestinationError extends Error {}
 
 type WriteProjectDirectoryInput = {
     directory: ProjectDirectoryHandle;
@@ -407,38 +411,6 @@ async function verifySavedPcm(
     }
 }
 
-async function readRegularPcm(
-    directory: ProjectDirectoryHandle,
-    entry: ProjectPcmBuffer,
-    checkCurrent: () => void,
-    createBuffer: CreateAudioBuffer
-): Promise<AudioBuffer> {
-    const byteLength = pcmChannelLength(entry);
-
-    let buffer: AudioBuffer | undefined;
-    for (const [index, channel] of entry.channels.entries()) {
-        const file = await openStoredFile(directory, channel, checkCurrent);
-        await readProjectPcmChannel(file, channel, checkCurrent, (frames, startFrame) => {
-            try {
-                buffer ??= createBuffer(
-                    entry.channels.length,
-                    byteLength / Float32Array.BYTES_PER_ELEMENT,
-                    entry.sampleRate
-                );
-                buffer.copyToChannel(frames, index, startFrame);
-            } catch (error) {
-                throw new ProjectPcmDestinationError('Could not prepare a resident project PCM buffer', {
-                    cause: error,
-                });
-            }
-        });
-    }
-    if (!buffer) {
-        throw new Error(`Project directory PCM has no samples: ${entry.bufferId}`);
-    }
-    return buffer;
-}
-
 /** Read and verify the committed generation, falling back to the previous valid manifest. */
 async function readDirectoryGeneration<Pcm>(
     directory: ProjectDirectoryHandle,
@@ -520,15 +492,26 @@ async function readProjectDirectoryForReopen(
         async (entries): Promise<ReopenedPcm> => {
             const decoded = new Map<string, AudioBuffer>();
             const frozen: ReopenedPcm['frozen'] = new Map();
+            const durabilitySources: ReopenedPcm['durabilitySources'] = new Map();
             for (const entry of entries) {
                 if (entry.freezeProjectId === undefined) {
-                    decoded.set(entry.bufferId, await readRegularPcm(directory, entry, checkCurrent, createBuffer));
+                    const { buffer, durabilitySource } = await prepareRegularProjectPcm(
+                        entry,
+                        pcmChannelLength(entry),
+                        checkCurrent,
+                        {
+                            createBuffer,
+                            openChannel: (channel, current) => openStoredFile(directory, channel, current),
+                        }
+                    );
+                    decoded.set(entry.bufferId, buffer);
+                    durabilitySources.set(entry.bufferId, durabilitySource);
                 } else {
                     const pcm = await readStoredPcm(directory, entry, checkCurrent);
                     frozen.set(entry.bufferId, { ...pcm, freezeProjectId: entry.freezeProjectId });
                 }
             }
-            return { decoded, frozen };
+            return { decoded, frozen, durabilitySources };
         },
         {
             checkCurrent,

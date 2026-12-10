@@ -480,6 +480,8 @@ const CONTINUE_ON_ERROR_STEP_PINS: readonly SoftenedStepPin[] = [
         GRAND_BOULE_COMPARISON_UPLOAD,
         'Observe Crumbs Sampler in the packaged app',
         'Upload the Crumbs Sampler record',
+        'Diagnose the Grand Boule reference across Core Audio',
+        'Upload the Grand Boule reference witness record',
     ].map((step) => ({
         workflow: 'nightly.yml',
         job: 'desktop-measure',
@@ -1470,29 +1472,61 @@ function runAddonPresenceGuard(script: string, artifactPresent: boolean): number
 }
 
 /**
- * Discovered once per run. The parity test reaches this through `assertNativeParityJob` several
- * times, and re-reading every spec file under `src` on each call put the test past Vitest's default
- * timeout on a loaded shared volume while the tree it reads cannot change during a run.
+ * Discovered once per run: the parity test reaches this through `assertNativeParityJob` several
+ * times, and the tree it reads cannot change during a run.
  */
 const addonLoadingSpecCache = new Map<string, readonly string[]>();
 
+/**
+ * Ceiling for the addon discovery. It reads every spec under `src` (about 60 MB), which took 6.5 s
+ * on a cold cache at load 12, so the per-process SPAWN_CEILING_MS would fail a slow read rather
+ * than a hang.
+ */
+const ADDON_DISCOVERY_CEILING_MS = 30_000;
+
+/**
+ * Every spec under `directory`, tracked or not (ignored files excepted), that names the addon.
+ * `git grep` reads the files in parallel: 0.16 s warm against 1.1 s for a single-threaded walk,
+ * which took 17.9 s cold on a loaded machine (#7695).
+ */
 function addonLoadingSpecs(directory: string): string[] {
     const cached = addonLoadingSpecCache.get(directory);
     if (cached !== undefined) {
         return [...cached];
     }
-    const discovered = readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-        const path = join(directory, entry.name);
-        if (entry.isDirectory()) {
-            return addonLoadingSpecs(path);
-        }
-        if (!/\.spec\.tsx?$/u.test(entry.name) || !readFileSync(path, 'utf8').includes(NATIVE_ADDON_IMPORT)) {
-            return [];
-        }
-        return [relative(repositoryRoot, path).split(sep).join('/')];
-    });
+    const scope = relative(repositoryRoot, directory).split(sep).join('/');
+    const result = spawnBoundedSync(
+        'git',
+        [
+            '-C',
+            repositoryRoot,
+            'grep',
+            '--untracked',
+            '--files-with-matches',
+            '--fixed-strings',
+            NATIVE_ADDON_IMPORT,
+            '--',
+            `${scope}/*.spec.ts`,
+            `${scope}/*.spec.tsx`,
+        ],
+        { encoding: 'utf8', env: environmentWithoutGitOverrides() },
+        ADDON_DISCOVERY_CEILING_MS
+    );
+    // git grep exits 1 when nothing matches; the caller refuses an empty discovery.
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+        throw new Error(`addon spec discovery failed: ${result.error?.message ?? result.stderr}`);
+    }
+    const discovered = result.stdout.split('\n').filter((line) => line !== '');
     addonLoadingSpecCache.set(directory, discovered);
     return [...discovered];
+}
+
+/**
+ * The process environment without the `GIT_*` variables a hook sets (`GIT_DIR`, `GIT_INDEX_FILE`),
+ * which would point a nested git command at the hook's repository instead of `-C`.
+ */
+function environmentWithoutGitOverrides(): NodeJS.ProcessEnv {
+    return Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
 }
 
 function assertNativeParityJob(candidate: UnknownRecord): void {
@@ -1848,11 +1882,9 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
         'cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features'
     );
     expect(recordAt(windowsLint, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
-    const windowsScanner = stepNamed(windowsConsumer, 'Test scanning canonical Windows paths');
-    expect(windowsScanner.run).toBe(
-        'cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact'
-    );
-    expect(recordAt(windowsScanner, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
+    const windowsPluginHost = stepNamed(windowsConsumer, 'Test the plugin host crate');
+    expect(windowsPluginHost.run).toBe('cargo test --locked --package daw-plugin-host --all-features');
+    expect(recordAt(windowsPluginHost, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
     const windowsNames = arrayAt(windowsConsumer, 'steps').map((step) => asRecord(step, 'step').name);
     expect(windowsNames.indexOf('Lint the Windows audio crates')).toBeLessThan(
         windowsNames.indexOf('Test the audio crates')
@@ -5793,11 +5825,9 @@ describe('health gates workflow contract', () => {
         expect(recordAt(run, 'env').VITEST_MAX_WORKERS).toBe(2);
     });
 
-    // Measured budget, not the 5 s default: discovering addon-loading specs
-    // reads every spec under src once per process — 7.2 s on a cold external-SSD
-    // file cache under load (#5106), 19 s on a loaded lane — and no narrower
-    // scan exists, because any spec under src may import the addon.
-    it('builds the native addon and runs every spec that loads it, unsoftened', { timeout: 60_000 }, () => {
+    // Timeout: ADDON_DISCOVERY_CEILING_MS plus 6 spawns x SPAWN_CEILING_MS (two
+    // presence-guard runs for each of the three workflows that reach them).
+    it('builds the native addon and runs every spec that loads it, unsoftened', { timeout: 90_000 }, () => {
         expect(() => assertNativeParityJob(validationWorkflow)).not.toThrow();
         expect(addonLoadingSpecs(join(repositoryRoot, 'src'))).toContain(
             'src/modules/AudioEngine/useCases/livePlayback/__tests__/projectLiveGraphProgrammeParity.spec.ts'
@@ -5831,9 +5861,9 @@ describe('health gates workflow contract', () => {
         expect(() => assertNativeParityJob(droppedSpec)).toThrow(`native parity must run ${dropped}`);
     });
 
-    // Same measured budget: both assertions reach the addon discovery through
-    // assertNativeParityJob, whose scan is cold whenever this row runs alone.
-    it('refuses an addon presence guard that cannot fail', { timeout: 60_000 }, () => {
+    // Timeout: 3 spawns x SPAWN_CEILING_MS (both refusals come from the presence
+    // guard, before the addon discovery).
+    it('refuses an addon presence guard that cannot fail', { timeout: 30_000 }, () => {
         // Executed, not read: each of these bodies names the artifact exactly as
         // the real step does, and each would let the parity specs skip on every
         // hosted run while a substring pin reported the leg intact.

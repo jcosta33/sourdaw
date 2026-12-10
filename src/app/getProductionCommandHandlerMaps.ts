@@ -34,6 +34,7 @@ import { getProofHandlers } from '#/modules/Proof/useCases';
 import { getPunchRecordingHandlers } from '#/modules/PunchRecording/useCases';
 import { getRoutingHandlers } from '#/modules/Routing/useCases';
 import { getSampleLibraryHandlers } from '#/modules/SampleLibrary/useCases';
+import { loopStationStore } from '#/modules/SessionLauncher/stores';
 import { getSessionLauncherHandlers } from '#/modules/SessionLauncher/useCases';
 import { getSetlistHandlers } from '#/modules/Setlist/useCases';
 import { getToasterHandlers } from '#/modules/Toaster/useCases';
@@ -45,7 +46,17 @@ export function getProductionCommandHandlerMaps(input: { canMutateBranchMetadata
     return [
         getArrangementHandlers(),
         getSampleLibraryHandlers(),
-        getTransportHandlers(),
+        // A queued finish still records to its boundary; finishing waits for its terminal capture.
+        getTransportHandlers(
+            () =>
+                loopStationStore.value?.slots.some(
+                    ({ state }) =>
+                        state === 'recording' ||
+                        state === 'overdubbing' ||
+                        state === 'queuedFinish' ||
+                        state === 'finishing'
+                ) ?? false
+        ),
         getSessionLauncherHandlers(),
         getSetlistHandlers(),
         getPunchRecordingHandlers(),

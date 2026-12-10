@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { asAudioNode, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 
 import { audioEngine, composeWebAudioEngine } from '../../repositories/createWebAudioEngine';
@@ -28,6 +29,10 @@ function engineWithOneControlledDevice() {
 }
 
 describe('engine device collaborators', () => {
+    beforeEach(() => {
+        fillAudioEngineToken();
+    });
+
     afterEach(() => {
         vi.restoreAllMocks();
     });

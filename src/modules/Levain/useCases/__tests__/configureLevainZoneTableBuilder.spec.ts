@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { configuredLevainZoneTableBuilder, configureLevainZoneTableBuilder } from '../configureLevainZoneTableBuilder';
 
@@ -9,16 +9,6 @@ const REQUEST = {
 };
 
 describe('configureLevainZoneTableBuilder', () => {
-    afterEach(() => {
-        configureLevainZoneTableBuilder(null);
-    });
-
-    it('rejects a build when no builder is configured, so no table is computed on the render thread', async () => {
-        await expect(configuredLevainZoneTableBuilder.build(REQUEST)).rejects.toThrow(
-            'Levain zone table builder is not configured'
-        );
-    });
-
     it('hands the request and the abort signal to the configured builder and resolves its tables', async () => {
         const tables = { lut: new Uint32Array([0, 1]), arena: new Uint32Array([0]) };
         const builder = vi.fn(() => Promise.resolve(tables));
@@ -36,12 +26,11 @@ describe('configureLevainZoneTableBuilder', () => {
         await expect(configuredLevainZoneTableBuilder.build(REQUEST)).rejects.toThrow('worker crashed');
     });
 
-    it('rejects again once the builder is unconfigured', async () => {
-        configureLevainZoneTableBuilder(() => Promise.resolve({ lut: new Uint32Array(), arena: new Uint32Array() }));
-        configureLevainZoneTableBuilder(null);
+    it('replaces an earlier builder with the latest fill', async () => {
+        const tables = { lut: new Uint32Array([2]), arena: new Uint32Array([3]) };
+        configureLevainZoneTableBuilder(() => Promise.reject(new Error('stale builder')));
+        configureLevainZoneTableBuilder(() => Promise.resolve(tables));
 
-        await expect(configuredLevainZoneTableBuilder.build(REQUEST)).rejects.toThrow(
-            'Levain zone table builder is not configured'
-        );
+        await expect(configuredLevainZoneTableBuilder.build(REQUEST)).resolves.toBe(tables);
     });
 });

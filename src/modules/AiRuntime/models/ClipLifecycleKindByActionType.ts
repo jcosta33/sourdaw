@@ -55,6 +55,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     setLoopEnabled: 'none',
     setMetronomeEnabled: 'none',
     restoreLoopRegion: 'none',
+    restoreTimeSignatureChanges: 'none',
     addClip: 'none',
     moveClip: 'none',
     restoreClipPlacement: 'none',

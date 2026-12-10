@@ -37,6 +37,12 @@ const apply_note_expression = vi.hoisted(() => vi.fn());
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = {
+        context: audio_clock,
+        getTrackStrip: get_track_strip,
+        setTrackGain: set_track_gain,
+        setTrackPan: set_track_pan,
+    };
     return {
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
@@ -50,12 +56,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         builtinSynthVoice: { read: vi.fn() },
         writeNativeBuiltinParameters: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
-        audioEngine: {
-            context: audio_clock,
-            getTrackStrip: get_track_strip,
-            setTrackGain: set_track_gain,
-            setTrackPan: set_track_pan,
-        },
+        audioEngine: engine_double,
+        readAudioEngine: () => engine_double,
         applyNoteExpression: apply_note_expression,
         getDefaultBendRangeSemitones: () => 48,
         getCompensationDelay: () => 0,

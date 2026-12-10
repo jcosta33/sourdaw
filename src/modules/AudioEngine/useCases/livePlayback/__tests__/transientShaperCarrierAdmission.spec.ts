@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Device, type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { type LiveGraphProgramme } from '../projectLiveGraphProgramme';
 import { projectLiveGraphTopology } from '../projectLiveGraphTopology';
 import { projectStripCarriers } from '../stripCarriers';
@@ -60,6 +62,10 @@ function project(tracks: Track[], attached = new Set(['attached'])) {
         }),
     };
 }
+
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
 
 describe('Transient Shaper native carrier admission', () => {
     it('keeps attached native-only plugin chains representable in both orders across own, output and send routes', () => {

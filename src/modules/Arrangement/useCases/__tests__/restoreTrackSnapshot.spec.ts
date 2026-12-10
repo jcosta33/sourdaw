@@ -72,4 +72,19 @@ describe('restoreTrackSnapshot', () => {
             renderProgress: 0.5,
         });
     });
+
+    it('breaks a parent cycle in a saved arrangement as it becomes the live tracks, keeping every track', () => {
+        restoreTrackSnapshot({
+            tracks: [
+                { id: 'folder-b', name: 'B', kind: 'folder', parentId: 'folder-a' },
+                { id: 'folder-a', name: 'A', kind: 'folder', parentId: 'folder-b' },
+            ],
+            selectedTrackId: null,
+        });
+
+        expect(trackStore.value?.tracks.map((track) => [track.id, track.parentId])).toEqual([
+            ['folder-b', 'folder-a'],
+            ['folder-a', null],
+        ]);
+    });
 });

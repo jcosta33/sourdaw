@@ -1,5 +1,5 @@
 import { inject } from '#/infra/di/inject';
-import { applyNoteExpression, audioEngine } from '#/modules/AudioEngine/useCases';
+import { applyNoteExpression, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import { MPE_FIRST_MEMBER_CHANNEL } from '../../models/MidiControllerState';
@@ -31,7 +31,7 @@ export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
             // its own arrival frame keeps it landing where it was performed.
             const eventTime = resolveInputEventTime({ timeStamp });
             const dispatchFrame = resolveInputDispatchFrame({ eventTime });
-            const dispatchTime = dispatchFrame / audioEngine.context.sampleRate;
+            const dispatchTime = dispatchFrame / readAudioEngine().context.sampleRate;
             const bendValue = ((msb << 7) | lsb) - PITCH_BEND_CENTER;
             const mpeEnabled = getMpeEnabled();
             // The range used to be two hard-coded constants here (±2 and ±48),

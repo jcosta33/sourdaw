@@ -3,7 +3,8 @@ import { runAllEffects } from '#/utils/runEffects';
 
 import { type AudioPreviewIntent } from '../models/AudioPreviewIntent';
 
-import { audioEngine, getAudioContext } from './engineAccess/getAudioContext';
+import { getAudioContext } from './engineAccess/getAudioContext';
+import { readAudioEngine } from './engineAccess/readAudioEngine';
 import { createBufferSource } from './scheduling/createBufferSource';
 
 type PreviewSegment = {
@@ -166,9 +167,9 @@ function schedulePreviewGain(param: AudioParam, value: number, now: number, star
 
 function resolvePreviewDestination(input: BufferPreviewInput, intent: AudioPreviewIntent): AudioNode | null {
     if (input.route === 'cue') {
-        return audioEngine.resolveCuePreview(intent);
+        return readAudioEngine().resolveCuePreview(intent);
     }
-    return input.destination ?? audioEngine.auditionMainOutput;
+    return input.destination ?? readAudioEngine().auditionMainOutput;
 }
 
 function validatePreviewInput(input: BufferPreviewInput): void {
@@ -182,7 +183,7 @@ export function playAudioBufferPreview(
     input: BufferPreviewInput
 ): { stop: () => void; setGain: (gain: number) => void; ready: Promise<void> } | null {
     validatePreviewInput(input);
-    const intent = input.intent ?? audioEngine.beginAudioPreviewIntent();
+    const intent = input.intent ?? readAudioEngine().beginAudioPreviewIntent();
     if (!intent.isCurrent()) {
         return null;
     }

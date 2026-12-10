@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createAppError } from '#/infra/errors/createAppError';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -9,6 +11,7 @@ import {
     restoreTransportSnapshot,
 } from '#/modules/Transport/useCases';
 
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../configureOfflinePpqEndpointProjection';
 import { exportStems } from '../exportStems';
@@ -149,9 +152,18 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 }));
 
 vi.mock('#/modules/Routing/stores', () => ({
+    clapAuxReturnKey: () => 'null',
+    readClapAuxReturn: (busId: string) => {
+        const route = offlineRenderMocks.clapAuxReturnStore.value.route;
+        return route?.busId === busId ? route : null;
+    },
     readClapAuxReturnWitness: vi.fn(() => undefined),
     sidechainStore: offlineRenderMocks.sidechainStore,
-    clapAuxReturnStore: offlineRenderMocks.clapAuxReturnStore,
+    getClapAuxReturns: () => {
+        const route = offlineRenderMocks.clapAuxReturnStore.value.route;
+        return route ? [route] : [];
+    },
+    readPersistedClapAuxReturn: () => offlineRenderMocks.clapAuxReturnStore.value.route ?? undefined,
 }));
 
 vi.mock('../../repositories/offlineRouting/connectOfflineSidechainRoutes', () => ({
@@ -309,6 +321,8 @@ function capturedClapAuxProject(tracks: Track[]): OfflineRenderProjectSource {
 describe('exportStems', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
         offlineRenderMocks.sidechainStore.value = { routes: [] };
         configureOfflineMidiEventProjection({
@@ -334,6 +348,24 @@ describe('exportStems', () => {
                 durationSeconds: endPpq - startPpq,
             }),
         });
+    });
+
+    it('refuses a paired capture when the first return is dormant and the second Bus is active', async () => {
+        const { source, ordinary } = clapAuxExportTracks();
+        const second = { ...clapAuxReturn, busId: 'return-b', portId: 81 };
+        const bus = createTrack({ id: second.busId, name: 'Return B', kind: 'bus' });
+        const project = {
+            ...capturedClapAuxProject([source, bus, ordinary]),
+            clapAuxReturn: [clapAuxReturn, second] as const,
+        };
+
+        const { resolveRenderContext } = await vi.importActual<typeof import('../offlineRender/resolveRenderContext')>(
+            '../offlineRender/resolveRenderContext'
+        );
+        offlineRenderMocks.resolveRenderContext.mockImplementationOnce(resolveRenderContext);
+        expect(() => captureOfflineRenderInput({ durationBeats: 4 }, { project })).toThrow(
+            'Audio export cannot include the CLAP auxiliary return on Return B.'
+        );
     });
 
     it('refuses stems with both live auxiliary return endpoints', async () => {
@@ -1361,6 +1393,7 @@ describe('exportStems', () => {
 describe('exportStems — option parsing, validation & control flow', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         // A row that fails while holding the lock must not fail every row after it.
         exportCancellationState.renderLock = null;
         exportCancellationState.queuedMusicianExport = null;

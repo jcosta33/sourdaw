@@ -1893,6 +1893,20 @@ describe('bridgeGroundedLlmToolCalls', () => {
         expect(unsafe.every((result) => result.actions.length === 0)).toBe(true);
     });
 
+    it.each([
+        ['a figure the request states that targetDb cannot bind', 'normalize the Intro clip so it hits -3 dB'],
+        ['alternative figures', 'normalize the Intro clip to either -3 or -6 dB'],
+    ])('refuses an omitted normalization target when the request states %s', (_label, prompt) => {
+        const result = bridge(
+            [{ name: 'normalizeClip', arguments: { clipId: 'clip-intro' } }],
+            prompt,
+            createClipContext()
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections[0]?.reason).toContain('does not match');
+    });
+
     it('grounds clip normalization mode and target without allowing provider-invented values', () => {
         const context = createClipContext();
         const defaultPeak = bridge(

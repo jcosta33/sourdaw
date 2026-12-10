@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
@@ -36,6 +37,7 @@ function projectHolding(device: Device): void {
 
 describe('updateDeviceBypass', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         vi.mocked(audioEngine.updateDeviceBypass).mockClear();
         vi.mocked(sendNativeDeviceBypass).mockClear();
         vi.mocked(isDeviceCarriedByNativeSession).mockReset();

@@ -2404,23 +2404,26 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
                 });
                 let midi = &event_buf[..count];
                 let parameters = &self.pending_parameter_scratch[..parameter_count];
-                if let Some(auxiliary) = ports.auxiliary {
-                    wrapper.process_with_clap_aux_output(
+                if ports.auxiliary.iter().any(Option::is_some) {
+                    let auxiliary = ports.auxiliary.map(|destination| {
+                        destination.map(|output| HostedClapAuxOutput {
+                            binding: ClapAuxOutputBinding {
+                                layout: output.layout,
+                                channels: output.channels,
+                            },
+                            mix_enabled: output.mix_enabled,
+                            activation_invalidated: output.activation_invalidated,
+                            left: output.left,
+                            right: output.right,
+                        })
+                    });
+                    wrapper.process_with_clap_aux_outputs(
                         &inputs,
                         &mut outputs,
                         n,
                         midi,
                         parameters,
-                        HostedClapAuxOutput {
-                            binding: ClapAuxOutputBinding {
-                                layout: auxiliary.layout,
-                                channels: auxiliary.channels,
-                            },
-                            mix_enabled: auxiliary.mix_enabled,
-                            activation_invalidated: auxiliary.activation_invalidated,
-                            left: auxiliary.left,
-                            right: auxiliary.right,
-                        },
+                        auxiliary,
                     );
                 } else {
                     wrapper.process_with_detector(

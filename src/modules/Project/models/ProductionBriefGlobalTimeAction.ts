@@ -50,6 +50,7 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     setLoopEnabled: false,
     setMetronomeEnabled: false,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: false,
     moveClip: false,
     restoreClipPlacement: false,

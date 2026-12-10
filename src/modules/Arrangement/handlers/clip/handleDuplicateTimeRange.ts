@@ -1,8 +1,12 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type TimeOperationRestorePlanSnapshot } from '../../events/arrangementClipAppActions';
 import { duplicateTimeRange } from '../../useCases/timeOperations/duplicateTimeRange';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
+
+import { findBeatRangeRefusal, findTimeOperationProtectionRefusal } from './findTimeOperationRefusal';
+import { isDuplicateTimeRangeSessionEntry } from './validateClipEditSessionEntries';
 
 type RestoreTimeOperationStateAction = {
     type: 'restoreTimeOperationState';
@@ -39,7 +43,19 @@ function toRestorePlanSnapshot(plan: unknown): TimeOperationRestorePlanSnapshot 
     return plan;
 }
 
+type DuplicateTimeRangeAction = Extract<AppAction, { type: 'duplicateTimeRange' }>;
+
+function findRefusal(action: DuplicateTimeRangeAction): string | null {
+    const { startBeat, endBeat } = action.payload;
+    return findBeatRangeRefusal(startBeat, endBeat) ?? findTimeOperationProtectionRefusal({ fromBeat: startBeat });
+}
+
 export const handleDuplicateTimeRange = createHandler<'duplicateTimeRange'>({
+    // Each run captures its restore plan from the state it actually moved, so it cannot share a batch.
+    batchExecution: 'singleton',
+    validate: (action) => findRefusal(action) === null,
+    validationRefusalReason: findRefusal,
+    validateSessionEntry: isDuplicateTimeRangeSessionEntry,
     execute: (action) => {
         const result = duplicateTimeRange(action.payload.startBeat, action.payload.endBeat);
         const pending = pendingDescriptions.get(action);
