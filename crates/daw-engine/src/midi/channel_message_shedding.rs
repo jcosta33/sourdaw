@@ -275,7 +275,7 @@ pub fn push_keeping_held_events(events: &mut MidiEventBuffer, event: MidiNoteEve
 /// player's claim on a pedal from the press queued ahead of it, so a later
 /// push must not take that press away: with nothing else to shed, `event` is
 /// refused.
-pub fn push_sparing_pedal_presses(
+pub(crate) fn push_sparing_pedal_presses(
     events: &mut MidiEventBuffer,
     event: MidiNoteEvent,
     spared_prefix: usize,
@@ -306,7 +306,7 @@ pub fn queue_keeping_held_events(
 
 /// [`push_sparing_pedal_presses`], counting every event the push lost as
 /// scheduler buffer overflow. Answers whether `event` was queued.
-pub fn queue_sparing_pedal_presses(
+pub(crate) fn queue_sparing_pedal_presses(
     events: &mut MidiEventBuffer,
     event: MidiNoteEvent,
     spared_prefix: usize,

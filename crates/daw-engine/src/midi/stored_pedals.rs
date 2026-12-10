@@ -1658,6 +1658,77 @@ mod tests {
         assert!(!pedals.owes_lifts(), "the player's press arrived");
     }
 
+    /// The player's sustain press on channel 0 queued, and the drain-end queue
+    /// holds `others` but not that press (a full buffer shed it). The edge's
+    /// lift for a stored press on channel 0 is paid unless one of `others`
+    /// counts as the player's press, which only a press of that pedal on that
+    /// channel does.
+    fn lifts_paid_with_the_players_press_shed_from_a_queue_of(
+        others: &[MidiNoteEvent],
+    ) -> Vec<(i16, MidiChannelMessage)> {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&control(0, 64, 127));
+        pedals.queue_live(&control(0, 64, 127));
+        pedals.owe_lifts();
+        let mut queue = queue_of(others);
+        pay_edges(&mut pedals, &mut queue)
+    }
+
+    fn sustain_lift_on_channel_0() -> Vec<(i16, MidiChannelMessage)> {
+        vec![(
+            0,
+            MidiChannelMessage::ControlChange {
+                controller: 64,
+                value: 0,
+            },
+        )]
+    }
+
+    /// The model enumerates one channel and sustain only, so the filters that
+    /// tell one channel's presses and one pedal's presses apart are held here.
+    #[test]
+    fn a_press_of_the_same_pedal_on_another_channel_is_not_the_players_press() {
+        assert_eq!(
+            lifts_paid_with_the_players_press_shed_from_a_queue_of(&[control(1, 64, 127)]),
+            sustain_lift_on_channel_0()
+        );
+    }
+
+    #[test]
+    fn a_press_of_another_pedal_on_the_same_channel_is_not_the_players_press() {
+        for other_pedal in [66, 67] {
+            assert_eq!(
+                lifts_paid_with_the_players_press_shed_from_a_queue_of(&[control(
+                    0,
+                    other_pedal,
+                    127
+                )]),
+                sustain_lift_on_channel_0(),
+                "pedal {other_pedal}"
+            );
+        }
+    }
+
+    /// A half press is never shed, so it is not a sheddable press the player's
+    /// press could be among.
+    #[test]
+    fn a_held_half_press_of_the_pedal_is_not_the_players_press() {
+        assert_eq!(
+            lifts_paid_with_the_players_press_shed_from_a_queue_of(&[control(0, 64, 30)]),
+            sustain_lift_on_channel_0()
+        );
+    }
+
+    /// The same count with the press queued: it is spared, so a press of its
+    /// own pedal and channel is what makes the edge keep its lift.
+    #[test]
+    fn a_queued_press_of_the_pedal_on_its_channel_is_the_players_press() {
+        assert!(
+            lifts_paid_with_the_players_press_shed_from_a_queue_of(&[control(0, 64, 127)])
+                .is_empty()
+        );
+    }
+
     /// A lift owed for a refused live lift, whose payment the buffer refuses,
     /// and then the player presses that pedal again and the instrument takes
     /// it. The instrument has the pedal down under the player's foot, so the

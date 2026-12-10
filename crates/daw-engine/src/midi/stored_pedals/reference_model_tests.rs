@@ -14,6 +14,19 @@
 //! ledger credits wrongly shows only there. That one keeps the sequence's
 //! armed refusal or shed.
 //!
+//! The alphabet is one channel and the sustain pedal only: widening it would
+//! multiply the depth-5 runtime (about 50 s in debug) past what a unit run can
+//! carry. What it cannot see is held by point tests: that a press of another
+//! channel or another pedal (66, 67) is no press of the player's
+//! (`a_press_of_the_same_pedal_on_another_channel_is_not_the_players_press`,
+//! `a_press_of_another_pedal_on_the_same_channel_is_not_the_players_press` and
+//! `a_held_half_press_of_the_pedal_is_not_the_players_press` in
+//! `stored_pedals`), that channels settle apart
+//! (`a_reset_on_one_channel_ends_the_players_claim_there_and_leaves_channel_0s`,
+//! `a_debt_answered_on_one_channel_leaves_another_channels_lift_owed`), and
+//! the scheduler's call order, such as which seam sees a device's drain-end
+//! queue, by the `channel_messages` scheduler tests.
+//!
 //! The model is read off the contract in `crates/daw-engine/AGENTS.md` (the
 //! stored-pedal and shedding bullets), never off the ledger's bitfields. It
 //! plays each block in musical order: the player's moves at its head, then a

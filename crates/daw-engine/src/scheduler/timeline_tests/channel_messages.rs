@@ -811,6 +811,116 @@ fn a_locate_spares_a_live_press_queued_ahead_of_it_from_a_stored_flood() {
     );
 }
 
+/// Block length and loop end of the seam tests below: the wrap falls at the
+/// end of the block that renders frames 960 to 1024.
+const SEAM_BLOCK: usize = 64;
+const SEAM_LOOP_END: u64 = 1_024;
+
+/// A looping harness with a master-insert instrument one block short of its
+/// seam, with `stored` scheduled and rendered through, then the player's
+/// sustain press queued ahead of the seam behind keys that fill the block
+/// buffer: nothing but the press is sheddable, so any push the seam makes
+/// either spares it or takes its slot. A master insert is drained once per
+/// callback, so the seam's pushes meet the queue the drain left; a track
+/// device is drained per span and meets an empty one.
+fn harness_one_block_before_a_seam_with_the_players_press_queued_in_a_full_buffer(
+    stored: Vec<TimedMidiNote>,
+    live_notes: impl Iterator<Item = u8>,
+) -> (Harness, Arc<Mutex<Vec<ReceivedMessage>>>) {
+    let mut harness = Harness::new(32);
+    let (instrument, received) = message_recorder();
+    harness.send(GraphCommand::AddPlugin(
+        7,
+        instrument,
+        Some(MidiNoteStore::new()),
+    ));
+    harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+        enabled: true,
+        start_frame: 0,
+        end_frame: SEAM_LOOP_END,
+    }));
+    harness.playing();
+    harness.send(schedule(7, stored));
+    for _ in 0..(SEAM_LOOP_END as usize / SEAM_BLOCK) - 1 {
+        harness.render(SEAM_BLOCK);
+    }
+    harness.send(live_control(64, 127));
+    for note in live_notes {
+        harness.send(GraphCommand::SendMidiNote(7, note_on(note)));
+    }
+    (harness, received)
+}
+
+fn controls_delivered(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<Delivered> {
+    delivered(received)
+        .into_iter()
+        .filter(|delivery| matches!(delivery, Delivered::Control(..)))
+        .collect()
+}
+
+/// The seam pays a stored pedal's lift through the same push rule as any
+/// stored event: the player's press queued ahead of it, in a buffer full of
+/// keys, is not shed for the lift. The lift is refused, stays owed, and is
+/// paid at the next block.
+#[test]
+fn a_loop_seam_lift_does_not_shed_the_players_press_queued_ahead_of_it() {
+    let (mut harness, received) =
+        harness_one_block_before_a_seam_with_the_players_press_queued_in_a_full_buffer(
+            vec![timed_message(900, 0, control(66, 127))],
+            0..127,
+        );
+
+    harness.render(SEAM_BLOCK);
+
+    assert_eq!(
+        controls_delivered(&received),
+        vec![Delivered::Control(66, 127), Delivered::Control(64, 127)],
+        "the stored press, then the player's press the seam's lift must not shed"
+    );
+
+    // A drain pays what is owed; this one changes nothing else.
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(SEAM_BLOCK);
+
+    assert_eq!(
+        controls_delivered(&received).last(),
+        Some(&Delivered::Control(66, 0)),
+        "the refused lift is paid at the next block"
+    );
+}
+
+/// The seam's note-off is a push like any other: it does not shed the player's
+/// press queued ahead of it either. Refused, it leaves the note held, and the
+/// next stop releases it.
+#[test]
+fn a_loop_seam_note_off_does_not_shed_the_players_press_queued_ahead_of_it() {
+    let (mut harness, received) =
+        harness_one_block_before_a_seam_with_the_players_press_queued_in_a_full_buffer(
+            vec![timed_key(896, 60, true)],
+            (0..128).filter(|note| *note != 60),
+        );
+
+    harness.render(SEAM_BLOCK);
+
+    let seam_block = delivered(&received);
+    assert!(
+        seam_block.contains(&Delivered::Control(64, 127)),
+        "the player's press reaches the instrument"
+    );
+    assert!(
+        !seam_block.contains(&Delivered::NoteOff(60)),
+        "the note-off found no room that does not cost the press"
+    );
+
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(SEAM_BLOCK);
+
+    assert!(
+        delivered(&received).contains(&Delivered::NoteOff(60)),
+        "the note the seam could not release is released by the stop"
+    );
+}
+
 /// A pedal the instrument already took from the player stays theirs through
 /// a bypass and an un-bypass: the bypass discards a queue, not the foot.
 #[test]
