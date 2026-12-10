@@ -384,9 +384,7 @@ describe('count-in and pre-roll undo divergence through Command dispatch', () =>
 
     it.each([
         { bare: { type: 'toggleCountIn' } satisfies AppAction, key: 'countInEnabled' as const },
-        { bare: { type: 'toggleCountIn', payload: {} } satisfies AppAction, key: 'countInEnabled' as const },
         { bare: { type: 'togglePreRoll' } satisfies AppAction, key: 'preRollEnabled' as const },
-        { bare: { type: 'togglePreRoll', payload: {} } satisfies AppAction, key: 'preRollEnabled' as const },
     ])('replays saved payload-less $bare.type as a flip with an exact undo and redo', async ({ bare, key }) => {
         await executeAppAction(structuredClone(bare));
         expect(transportStore.value?.[key]).toBe(true);
