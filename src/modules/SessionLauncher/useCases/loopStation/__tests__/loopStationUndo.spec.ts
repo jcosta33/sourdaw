@@ -15,6 +15,7 @@ const { executeUserAppAction, pushUndoEntryMock } = vi.hoisted(() => ({
 vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction,
     pushUndoEntry: pushUndoEntryMock,
+    resetActionReplayAuthority: vi.fn(),
 }));
 
 const loopStationStoreMock = vi.hoisted(() => ({
