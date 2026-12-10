@@ -1,5 +1,4 @@
-import { forwardedLiveHoldKey } from '../../repositories/webMidi/forwardedLiveHoldKey';
-import { forwardedLiveHoldState } from '../../repositories/webMidi/forwardedLiveHoldState';
+import { releaseMatchingForwardedHolds } from './releaseMatchingForwardedHolds';
 
 import type { sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
@@ -15,16 +14,11 @@ export function releaseWithheldForwardedHold(
     send: typeof sendNativeLiveMidiChannel,
     withheld: Readonly<{ channel: number; controller: number }>
 ): void {
-    const held = Array.from(forwardedLiveHoldState.values()).filter(
+    releaseMatchingForwardedHolds(
+        send,
         ({ channel, release }) =>
             channel === withheld.channel &&
             release.kind === 'control-change' &&
             release.controller === withheld.controller
     );
-    for (const hold of held) {
-        forwardedLiveHoldState.delete(forwardedLiveHoldKey(hold));
-    }
-    for (const { trackId, deviceId, channel, release } of held) {
-        void send({ trackId, deviceId, channel, message: release });
-    }
 }

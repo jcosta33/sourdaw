@@ -1,0 +1,868 @@
+/**
+ * Sequences that try to strand a pedal or a bent wheel the player holds on a
+ * hosted instrument (#7685), driven through the production input use cases.
+ *
+ * Each case holds a sustain and an off-centre wheel, runs one disruption or an
+ * adjacent pair of them, then sends the player's lift and recentre, hands the
+ * device back, and asserts that no instrument on a chain is left holding
+ * anything. A device input no longer reaches must also be released as soon as
+ * the disruption lands, without waiting for the player's next message.
+ *
+ * The engine is a fake that keeps the refusal contract the engine keeps. That
+ * contract is read from the fixture the engine's own runner reads too
+ * (`crates/daw-engine/src/midi/fixtures/live_hold_refusal_cases.txt`), so the
+ * two cannot drift apart.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { trackStore } from '#/modules/Arrangement/stores';
+import { nativeCarriedChainStore } from '#/modules/AudioEngine/stores';
+import { PITCH_BEND_CENTER } from '#/utils/midiData';
+import { isPedalControllerLift } from '#/utils/pianoPedalController';
+
+import refusalCases from '../../../../../../crates/daw-engine/src/midi/fixtures/live_hold_refusal_cases.txt?raw';
+
+import type { Device, Track } from '#/modules/Arrangement/stores';
+import type { sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
+
+type LiveChannelSend = Parameters<typeof sendNativeLiveMidiChannel>[0];
+type LiveMessage = LiveChannelSend['message'];
+
+const send_native_live_midi_channel = vi.hoisted(() =>
+    vi.fn<(input: LiveChannelSend) => Promise<boolean>>(async () => true)
+);
+const carried_devices = vi.hoisted(() => new Set<string>());
+const handle_note_on = vi.hoisted(() => vi.fn<() => Promise<void> | void>());
+const audio_clock = vi.hoisted(() => ({ currentTime: 2, sampleRate: 48000, baseLatency: 0, outputLatency: 0 }));
+
+vi.mock('../recordingMidiAdmissionPort', () => ({
+    recordingMidiAdmissionPort: {
+        isRecordingMidiInputExcluded: () => false,
+        admitRecordingMidiNoteOn: () => null,
+        admitRecordingMidiNoteOff: () => undefined,
+        admitRecordingMidiExpression: () => undefined,
+        findOpenRecordingMidiAdmission: () => undefined,
+        findOpenRecordingMidiMemberAdmission: () => undefined,
+        takeOwnsRecordingRoot: () => true,
+    },
+}));
+
+// A note-on that waits, as one does on a Yeast round-trip, holds back the
+// expression queued behind it on its channel.
+vi.mock('../handleWebMidiNoteOn', () => ({
+    handleWebMidiNoteOn: handle_note_on,
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        ...actual,
+        sendNativeLiveMidiChannel: send_native_live_midi_channel,
+        isDeviceCarriedByNativeSession: (_trackId: string, deviceId: string) => carried_devices.has(deviceId),
+        takesCarriedNativeNotes: () => false,
+        sendNativeLiveMidiNote: async () => true,
+        sendNativeLiveMidiControl: async () => true,
+        applyNoteExpression: vi.fn(),
+        builtinSynthVoice: { read: () => ({ getSynthParamsFromDevices: () => ({ detune: 0 }) }) },
+        audioEngine: {
+            context: audio_clock,
+            getTrackStrip: () => undefined,
+            setTrackGain: vi.fn(),
+            setTrackPan: vi.fn(),
+        },
+    };
+});
+
+const { handleWebMidiMessage } = await import('../handleWebMidiMessage');
+const { midiLearnRouting } = await import('../midiLearnRouting');
+const { registerLiveHoldRelease } = await import('../registerLiveHoldRelease');
+const { subscribeToHostedSinkMoves } = await import('../subscribeToHostedSinkMoves');
+const { disposeWebMidiSubscriptions } = await import('../disposeWebMidiSubscriptions');
+const { setMidiInputTrack } = await import('../setMidiInputTrack');
+const { resetMidiState } = await import('../resetMidiState');
+const { resolveHostedLiveSink } = await import('../resolveHostedLiveSink');
+const { forwardedLiveHoldState } = await import('../../../repositories/webMidi/forwardedLiveHoldState');
+const { resetInputDeviceControllerState } =
+    await import('../../../repositories/webMidi/resetInputDeviceControllerState');
+const { detachActiveInput } = await import('../../../repositories/webMidi/lifecycle/detachActiveInput');
+const { setActiveInput } = await import('../../../repositories/webMidi/setActiveInput');
+const { setTargetTrackId } = await import('../../../repositories/webMidi/setTargetTrackId');
+const { getTargetTrackId } = await import('../../../repositories/webMidi/getTargetTrackId');
+
+const PEDALS = [64, 66, 67] as const;
+const CC_RESET_ALL_CONTROLLERS = 121;
+const BENT = 12_000;
+
+/** One live channel message, as the engine is handed it or the instrument receives it. */
+type ChannelMessage = Readonly<{ channel: number; message: LiveMessage }>;
+
+/**
+ * One hosted device as the engine holds it, and the instrument behind it.
+ *
+ * The engine side keeps the refusal contract (`StoredPedals` in
+ * `crates/daw-engine`): a message the device refuses at the door (bypassed,
+ * placed nowhere, or behind a buffer of keys alone) is not queued; a refused
+ * lift or Reset All Controllers owes a lift for each pedal the instrument has
+ * down, a refused bend owes the channel's latest refused position, and a
+ * refused Reset All Controllers owes a centred one. Owed lifts, then owed bends,
+ * are queued ahead of anything else whenever the device takes messages again,
+ * and stay owed until the instrument receives them.
+ */
+type FakeDevice = {
+    bypassed: boolean;
+    placedNowhere: boolean;
+    bufferFull: boolean;
+    queue: ChannelMessage[];
+    owedLifts: Set<string>;
+    owedBends: Map<number, number>;
+    payingLifts: Set<string>;
+    payingBends: Set<number>;
+    pedalsDown: Set<string>;
+    wheels: Map<number, number>;
+    delivered: ChannelMessage[];
+};
+
+function pedalKey(channel: number, pedal: number): string {
+    return `${channel}:${pedal}`;
+}
+
+function isHeldPedal(controller: number): boolean {
+    return PEDALS.some((pedal) => pedal === controller);
+}
+
+function createFakeDevice(): FakeDevice {
+    return {
+        bypassed: false,
+        placedNowhere: false,
+        bufferFull: false,
+        queue: [],
+        owedLifts: new Set(),
+        owedBends: new Map(),
+        payingLifts: new Set(),
+        payingBends: new Set(),
+        pedalsDown: new Set(),
+        wheels: new Map(),
+        delivered: [],
+    };
+}
+
+function refusesMessages(device: FakeDevice): boolean {
+    return device.bypassed || device.placedNowhere || device.bufferFull;
+}
+
+/** Whether the last pedal message still queued for this pedal presses it. */
+function queuedPress(device: FakeDevice, channel: number, pedal: number): boolean {
+    const queued = device.queue.filter(
+        (entry) =>
+            entry.channel === channel && entry.message.kind === 'control-change' && entry.message.controller === pedal
+    );
+    const last = queued.at(-1)?.message;
+    return last?.kind === 'control-change' && !isPedalControllerLift(pedal, last.value);
+}
+
+function oweLift(device: FakeDevice, channel: number, pedal: number): void {
+    if (device.pedalsDown.has(pedalKey(channel, pedal)) || queuedPress(device, channel, pedal)) {
+        device.owedLifts.add(pedalKey(channel, pedal));
+    }
+}
+
+function refuse(device: FakeDevice, { channel, message }: ChannelMessage): void {
+    if (message.kind === 'pitch-bend') {
+        device.owedBends.set(channel, message.value);
+        return;
+    }
+    if (message.kind !== 'control-change') {
+        return;
+    }
+    if (message.controller === CC_RESET_ALL_CONTROLLERS) {
+        for (const pedal of PEDALS) {
+            oweLift(device, channel, pedal);
+        }
+        device.owedBends.set(channel, PITCH_BEND_CENTER);
+        return;
+    }
+    if (isHeldPedal(message.controller) && isPedalControllerLift(message.controller, message.value)) {
+        oweLift(device, channel, message.controller);
+    }
+}
+
+/** Queue the owed lifts, then the owed bends, that no queue carries yet. */
+function payOwed(device: FakeDevice): void {
+    if (refusesMessages(device)) {
+        return;
+    }
+    for (const pedal of PEDALS) {
+        for (let channel = 0; channel < 16; channel += 1) {
+            const key = pedalKey(channel, pedal);
+            if (!device.owedLifts.has(key) || device.payingLifts.has(key)) {
+                continue;
+            }
+            device.payingLifts.add(key);
+            device.queue.push({ channel, message: { kind: 'control-change', controller: pedal, value: 0 } });
+        }
+    }
+    for (const [channel, value] of [...device.owedBends].sort(([left], [right]) => left - right)) {
+        if (device.payingBends.has(channel)) {
+            continue;
+        }
+        device.payingBends.add(channel);
+        device.queue.push({ channel, message: { kind: 'pitch-bend', value } });
+    }
+}
+
+/** The instrument receives one message, and a payment it carried is settled. */
+function deliver(device: FakeDevice, received: ChannelMessage): void {
+    const { channel, message } = received;
+    device.delivered.push(received);
+    if (message.kind === 'pitch-bend') {
+        device.wheels.set(channel, message.value);
+        if (device.payingBends.has(channel)) {
+            device.owedBends.delete(channel);
+        }
+        return;
+    }
+    if (message.kind !== 'control-change') {
+        return;
+    }
+    if (message.controller === CC_RESET_ALL_CONTROLLERS) {
+        device.wheels.set(channel, PITCH_BEND_CENTER);
+    }
+    if (isHeldPedal(message.controller) && !isPedalControllerLift(message.controller, message.value)) {
+        device.pedalsDown.add(pedalKey(channel, message.controller));
+    }
+    const lifted = PEDALS.filter(
+        (pedal) =>
+            message.controller === CC_RESET_ALL_CONTROLLERS ||
+            (pedal === message.controller && isPedalControllerLift(pedal, message.value))
+    );
+    for (const pedal of lifted) {
+        const key = pedalKey(channel, pedal);
+        device.pedalsDown.delete(key);
+        if (device.payingLifts.has(key)) {
+            device.owedLifts.delete(key);
+        }
+    }
+}
+
+type FakeEngine = ReturnType<typeof createFakeEngine>;
+
+function createFakeEngine() {
+    const devices = new Map<string, FakeDevice>();
+    function device(deviceId: string): FakeDevice {
+        const existing = devices.get(deviceId);
+        if (existing) {
+            return existing;
+        }
+        const created = createFakeDevice();
+        devices.set(deviceId, created);
+        return created;
+    }
+    return {
+        device,
+        devices: () => [...devices.entries()],
+        /** The live arm: pay what is owed, then queue the message, or refuse it at the door. */
+        receive({ deviceId, channel, message }: LiveChannelSend): void {
+            const target = device(deviceId);
+            if (refusesMessages(target)) {
+                refuse(target, { channel, message });
+                return;
+            }
+            payOwed(target);
+            target.queue.push({ channel, message });
+        },
+        /** One audio callback: a device handed no block discards its queue unread. */
+        block(): void {
+            for (const target of devices.values()) {
+                if (target.bypassed || target.placedNowhere) {
+                    target.queue = [];
+                } else {
+                    target.bufferFull = false;
+                    payOwed(target);
+                    for (const received of target.queue) {
+                        deliver(target, received);
+                    }
+                    target.queue = [];
+                }
+                target.payingLifts.clear();
+                target.payingBends.clear();
+            }
+        },
+        setBypassed(deviceId: string, bypassed: boolean): void {
+            device(deviceId).bypassed = bypassed;
+            payOwed(device(deviceId));
+        },
+        setPlacedNowhere(deviceId: string, placedNowhere: boolean): void {
+            device(deviceId).placedNowhere = placedNowhere;
+            payOwed(device(deviceId));
+        },
+        fillBuffer(deviceId: string): void {
+            device(deviceId).bufferFull = true;
+        },
+    };
+}
+
+let engine: FakeEngine = createFakeEngine();
+
+/** What the instrument still holds, by name. */
+function held(deviceId: string, target: FakeDevice): string[] {
+    const pedals = Array.from(target.pedalsDown, (key) => `${deviceId} pedal ${key} down`);
+    const wheels = Array.from(target.wheels)
+        .filter(([, value]) => value !== PITCH_BEND_CENTER)
+        .map(([channel, value]) => `${deviceId} channel ${channel} wheel at ${value}`);
+    return [...pedals, ...wheels];
+}
+
+// ---------------------------------------------------------------------------
+// The refusal contract, row by row from the shared fixture.
+// ---------------------------------------------------------------------------
+
+const REFUSAL_EVENTS = [
+    'press64',
+    'lift64',
+    'bend+',
+    'bendC',
+    'cc121',
+    'cc123',
+    'bypass',
+    'unbypass',
+    'buffer-full',
+    'block',
+] as const;
+type RefusalEvent = (typeof REFUSAL_EVENTS)[number];
+const DELIVERED_NAMES = ['press64', 'lift64', 'bend+', 'bendC', 'cc121', 'cc123'] as const;
+const END_STATE_VALUES: Readonly<Record<string, (value: string) => boolean>> = {
+    held: (value) => value === 'none' || value === '64',
+    wheel: (value) => value === 'centre' || value === 'off',
+    delivered: (value) =>
+        value === 'none' || value.split(',').every((name) => DELIVERED_NAMES.some((known) => known === name)),
+    owed: (value) => value === 'yes' || value === 'no',
+    'owed-bend': (value) => value === 'yes' || value === 'no',
+};
+const END_STATE_KEYS = ['held', 'wheel', 'delivered', 'owed', 'owed-bend'] as const;
+
+type RefusalCase = Readonly<{ id: string; events: readonly RefusalEvent[]; expected: string }>;
+
+function isRefusalEvent(token: string): token is RefusalEvent {
+    return REFUSAL_EVENTS.some((event) => event === token);
+}
+
+function caseLines(): string[] {
+    return refusalCases
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '' && !line.startsWith('#'));
+}
+
+/** One fixture row, refusing any token outside the fixture's vocabulary. */
+function parseRefusalCase(line: string): RefusalCase {
+    const fields = line.split('|').map((field) => field.trim());
+    const [id, events, expected] = fields;
+    if (fields.length !== 3 || id === undefined || events === undefined || expected === undefined) {
+        throw new Error(`a case line has three \`|\`-separated fields: \`${line}\``);
+    }
+    const parsedEvents = events.split(/\s+/).map((token) => {
+        if (!isRefusalEvent(token)) {
+            throw new Error(`unknown event \`${token}\` in \`${line}\``);
+        }
+        return token;
+    });
+    const endState = new Map<string, string>();
+    for (const token of expected.split(/\s+/)) {
+        const [key = '', value = ''] = token.split('=');
+        const accepts = END_STATE_VALUES[key];
+        if (accepts === undefined || !accepts(value) || endState.has(key)) {
+            throw new Error(`unknown end-state token \`${token}\` in \`${line}\``);
+        }
+        endState.set(key, value);
+    }
+    const expectedTokens = END_STATE_KEYS.map((key) => {
+        const value = endState.get(key);
+        if (value === undefined) {
+            throw new Error(`no \`${key}\` in \`${line}\``);
+        }
+        return `${key}=${value}`;
+    });
+    return { id, events: parsedEvents, expected: expectedTokens.join(' ') };
+}
+
+function deliveredName({ message }: ChannelMessage): string {
+    if (message.kind === 'pitch-bend') {
+        if (message.value === BENT) {
+            return 'bend+';
+        }
+        if (message.value === PITCH_BEND_CENTER) {
+            return 'bendC';
+        }
+    }
+    if (message.kind === 'control-change') {
+        if (message.controller === 64) {
+            return message.value === 0 ? 'lift64' : 'press64';
+        }
+        if (message.controller === CC_RESET_ALL_CONTROLLERS || message.controller === 123) {
+            return `cc${message.controller}`;
+        }
+    }
+    throw new Error(`the fixture names no delivery ${JSON.stringify(message)}`);
+}
+
+function yesOrNo(answer: boolean): string {
+    return answer ? 'yes' : 'no';
+}
+
+function sendToFake(message: LiveMessage): void {
+    engine.receive({ trackId: 'track-1', deviceId: 'plugin-1', channel: 0, message });
+}
+
+const REFUSAL_EVENT_ACTIONS: Record<RefusalEvent, () => void> = {
+    press64: () => sendToFake({ kind: 'control-change', controller: 64, value: 127 }),
+    lift64: () => sendToFake({ kind: 'control-change', controller: 64, value: 0 }),
+    'bend+': () => sendToFake({ kind: 'pitch-bend', value: BENT }),
+    bendC: () => sendToFake({ kind: 'pitch-bend', value: PITCH_BEND_CENTER }),
+    cc121: () => sendToFake({ kind: 'control-change', controller: CC_RESET_ALL_CONTROLLERS, value: 0 }),
+    cc123: () => sendToFake({ kind: 'control-change', controller: 123, value: 0 }),
+    bypass: () => engine.setBypassed('plugin-1', true),
+    unbypass: () => engine.setBypassed('plugin-1', false),
+    'buffer-full': () => engine.fillBuffer('plugin-1'),
+    block: () => engine.block(),
+};
+
+function runRefusalEvent(event: RefusalEvent): void {
+    REFUSAL_EVENT_ACTIONS[event]();
+}
+
+/** The end state one case leaves, in the fixture's own words. */
+function runRefusalCase(refusalCase: RefusalCase): string {
+    engine = createFakeEngine();
+    for (const event of [...refusalCase.events, 'block' as const]) {
+        runRefusalEvent(event);
+    }
+    const device = engine.device('plugin-1');
+    const delivered = device.delivered.map(deliveredName);
+    return [
+        `held=${device.pedalsDown.has(pedalKey(0, 64)) ? '64' : 'none'}`,
+        `wheel=${(device.wheels.get(0) ?? PITCH_BEND_CENTER) === PITCH_BEND_CENTER ? 'centre' : 'off'}`,
+        `delivered=${delivered.length === 0 ? 'none' : delivered.join(',')}`,
+        `owed=${yesOrNo(device.owedLifts.size > 0)}`,
+        `owed-bend=${yesOrNo(device.owedBends.size > 0)}`,
+    ].join(' ');
+}
+
+describe('the fake engine keeps the refusal contract the engine keeps (#7685)', () => {
+    it('does what every row of the shared fixture says', () => {
+        const lines = caseLines();
+        const cases = lines.map(parseRefusalCase);
+
+        const mismatches: string[] = [];
+        for (const refusalCase of cases) {
+            const observed = runRefusalCase(refusalCase);
+            if (observed !== refusalCase.expected) {
+                mismatches.push(`${refusalCase.id}: expected \`${refusalCase.expected}\`, observed \`${observed}\``);
+            }
+        }
+
+        expect(cases.length, 'every row of the fixture ran').toBe(lines.length);
+        expect(cases.length, 'the fixture holds cases').toBeGreaterThan(0);
+        expect(mismatches).toEqual([]);
+    });
+
+    it('refuses an event or an end-state token outside the fixture’s vocabulary', () => {
+        expect(() => parseRefusalCase('x | press64 stomp | held=none')).toThrow('unknown event `stomp`');
+        expect(() =>
+            parseRefusalCase('x | press64 | held=none wheel=centre delivered=none owed=no owed-bend=no pedal=up')
+        ).toThrow('unknown end-state token `pedal=up`');
+        expect(() => parseRefusalCase('x | press64 | held=none wheel=centre delivered=none owed=no')).toThrow(
+            'no `owed-bend`'
+        );
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Disruption sequences through the production input use cases.
+// ---------------------------------------------------------------------------
+
+function hostedDevice(id: string): Device {
+    return { id, name: id, type: 'external-plugin', bypassed: false, parameterValues: {}, externalInstanceId: id };
+}
+
+/** Field-identical replica of Arrangement's TrackDummy fixture: specs keep their own copy of a foreign `__tests__` helper. */
+function instrumentTrack(devices: Device[]): Track {
+    return {
+        id: 'track-1',
+        name: 'Track 1',
+        kind: 'midi',
+        muted: false,
+        soloed: false,
+        armed: false,
+        gain: 0.8,
+        pan: 0,
+        color: '#ff0000',
+        clips: [],
+        devices,
+        sends: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        parentId: null,
+        collapsed: false,
+        inputMonitoring: 'auto',
+        hidden: false,
+        disabled: false,
+        height: 80,
+        outputId: 'master',
+        automationMode: 'read',
+        groupId: null,
+        soloSafe: false,
+        notes: '',
+        inputId: null,
+        activeAlternativeId: 'alt-1',
+        alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+        midiFx: [],
+    };
+}
+
+function setTrackDevices(deviceIds: readonly string[]): void {
+    trackStore.set({
+        tracks: [instrumentTrack(deviceIds.map(hostedDevice))],
+        selectedTrackId: 'track-1',
+        ghostClips: [],
+    });
+}
+
+/** Record the chains the native session carries, which lands after the track store changes. */
+function carry(deviceId: string): void {
+    carried_devices.add(deviceId);
+    nativeCarriedChainStore.update((state) => ({ revision: (state?.revision ?? 0) + 1 }));
+}
+
+class FakeMidiInput extends EventTarget implements MIDIInput {
+    readonly id = 'input-1';
+    readonly manufacturer = null;
+    readonly name = null;
+    readonly type = 'input';
+    readonly version = null;
+    readonly state = 'connected';
+    readonly connection = 'open';
+    onmidimessage: MIDIInput['onmidimessage'] = null;
+    onstatechange: MIDIInput['onstatechange'] = null;
+    open(): Promise<MIDIInput> {
+        return Promise.resolve(this);
+    }
+    close(): Promise<MIDIInput> {
+        return Promise.resolve(this);
+    }
+}
+
+type MidiLearnFixture = {
+    isLearning: boolean;
+    learningTarget: string | null;
+    mappings: { channel: number; cc: number }[];
+};
+
+const midiLearn: MidiLearnFixture = { isLearning: false, learningTarget: null, mappings: [] };
+
+midiLearnRouting.configure({
+    getMidiLearnState: () => midiLearn,
+    // MIDI Learn takes the controller it captured as the armed control's mapping.
+    completeMidiLearn: (channel, cc) => {
+        midiLearn.isLearning = false;
+        midiLearn.learningTarget = null;
+        midiLearn.mappings.push({ channel, cc });
+    },
+    applyMidiMappings: () => {},
+});
+
+/** The keyboard sends one message, and the input finishes the work it queued. */
+async function play(bytes: readonly number[]): Promise<void> {
+    await handleWebMidiMessage({ data: new Uint8Array(bytes), timeStamp: undefined });
+}
+
+const PRESS_SUSTAIN = [0xb0, 64, 127];
+const LIFT_SUSTAIN = [0xb0, 64, 0];
+const BEND_UP = [0xe0, BENT & 0x7f, BENT >> 7];
+const BEND_CENTRE = [0xe0, PITCH_BEND_CENTER & 0x7f, PITCH_BEND_CENTER >> 7];
+
+type Disruption = Readonly<{
+    /** Applied after the player's sustain and bend reached the instrument. */
+    apply: () => Promise<void> | void;
+    /** Hands the device back, after the player's lift and recentre. */
+    settle: () => void;
+}>;
+
+function nothingToSettle(): void {}
+
+/**
+ * Stop and locate reach the input as the same use case (`stopPlayback` and
+ * `executePlayheadSeek` both call `resetMidiState`); both stay in the table so
+ * each pairs with its own neighbour.
+ */
+const DISRUPTIONS: ReadonlyArray<readonly [string, Disruption]> = [
+    [
+        'target switch',
+        {
+            apply: () => {
+                setMidiInputTrack('track-2');
+                engine.block();
+            },
+            settle: nothingToSettle,
+        },
+    ],
+    [
+        'instrument inserted ahead, carried late',
+        {
+            apply: () => {
+                setTrackDevices(['plugin-0', 'plugin-1']);
+                carry('plugin-0');
+                engine.block();
+            },
+            settle: nothingToSettle,
+        },
+    ],
+    [
+        'sink swapped for another instrument',
+        {
+            apply: () => {
+                setTrackDevices(['plugin-2']);
+                engine.setPlacedNowhere('plugin-1', true);
+                carry('plugin-2');
+                engine.block();
+            },
+            settle: nothingToSettle,
+        },
+    ],
+    [
+        'sink taken off the chain and put back',
+        {
+            apply: () => {
+                engine.setPlacedNowhere('plugin-1', true);
+                setTrackDevices([]);
+            },
+            settle: () => {
+                setTrackDevices(['plugin-1']);
+                engine.setPlacedNowhere('plugin-1', false);
+            },
+        },
+    ],
+    [
+        'MIDI Learn captures the sustain',
+        {
+            apply: () => {
+                midiLearn.isLearning = true;
+                midiLearn.learningTarget = 'mixer.volume';
+            },
+            settle: () => {
+                midiLearn.isLearning = false;
+                midiLearn.learningTarget = null;
+                midiLearn.mappings = [];
+            },
+        },
+    ],
+    [
+        'a mapping owns the sustain',
+        {
+            apply: () => {
+                midiLearn.mappings = [{ channel: 0, cc: 64 }];
+            },
+            settle: () => {
+                midiLearn.mappings = [];
+            },
+        },
+    ],
+    [
+        'Reset All Controllers',
+        {
+            apply: async () => {
+                await play([0xb0, CC_RESET_ALL_CONTROLLERS, 0]);
+                engine.block();
+            },
+            settle: nothingToSettle,
+        },
+    ],
+    [
+        'All Notes Off',
+        {
+            apply: async () => {
+                await play([0xb0, 123, 0]);
+                engine.block();
+            },
+            settle: nothingToSettle,
+        },
+    ],
+    [
+        'input unplugged',
+        {
+            apply: () => {
+                setActiveInput(new FakeMidiInput());
+                detachActiveInput();
+                engine.block();
+            },
+            settle: nothingToSettle,
+        },
+    ],
+    [
+        'input reset',
+        {
+            apply: () => {
+                resetInputDeviceControllerState();
+                engine.block();
+            },
+            settle: nothingToSettle,
+        },
+    ],
+    [
+        'stop',
+        {
+            apply: () => {
+                resetMidiState();
+                engine.block();
+            },
+            settle: nothingToSettle,
+        },
+    ],
+    [
+        'locate',
+        {
+            apply: () => {
+                resetMidiState();
+                engine.block();
+            },
+            settle: nothingToSettle,
+        },
+    ],
+    [
+        'device bypassed',
+        {
+            apply: () => engine.setBypassed('plugin-1', true),
+            settle: () => engine.setBypassed('plugin-1', false),
+        },
+    ],
+    [
+        'block buffer full of keys',
+        {
+            apply: () => engine.fillBuffer('plugin-1'),
+            settle: () => engine.block(),
+        },
+    ],
+];
+
+function disruptionSequences(): (readonly [string, Disruption])[][] {
+    const alone = DISRUPTIONS.map((disruption) => [disruption]);
+    const pairs = DISRUPTIONS.slice(1).map((disruption, index) =>
+        [DISRUPTIONS[index], disruption].flatMap((entry) => (entry ? [entry] : []))
+    );
+    return [...alone, ...pairs];
+}
+
+/** The device the target track's live input reaches now, if any. */
+function reachedDeviceId(): string | null {
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === getTargetTrackId());
+    const sink = resolveHostedLiveSink(track, {
+        isDeviceCarriedByNativeSession: (_trackId, deviceId) => carried_devices.has(deviceId),
+        takesCarriedNativeNotes: () => false,
+    });
+    return sink?.id ?? null;
+}
+
+/** What instruments on a chain that live input no longer reaches, and that are handed blocks, still hold. */
+function heldWhereInputNoLongerReaches(): string[] {
+    const reached = reachedDeviceId();
+    return engine
+        .devices()
+        .filter(([deviceId, target]) => deviceId !== reached && !refusesMessages(target))
+        .flatMap(([deviceId, target]) => held(deviceId, target));
+}
+
+/** What every instrument still on a chain holds. */
+function heldOnAChain(): string[] {
+    return engine
+        .devices()
+        .filter(([, target]) => !target.placedNowhere)
+        .flatMap(([deviceId, target]) => held(deviceId, target));
+}
+
+async function holdSustainAndBend(): Promise<void> {
+    await play(PRESS_SUSTAIN);
+    await play(BEND_UP);
+    engine.block();
+}
+
+describe('no disruption strands the pedal or the wheel the player holds on a hosted instrument (#7685)', () => {
+    beforeEach(() => {
+        disposeWebMidiSubscriptions();
+        resetInputDeviceControllerState();
+        forwardedLiveHoldState.clear();
+        handle_note_on.mockReset();
+        send_native_live_midi_channel.mockImplementation(async (input) => {
+            engine.receive(input);
+            return true;
+        });
+        engine = createFakeEngine();
+        carried_devices.clear();
+        carried_devices.add('plugin-1');
+        midiLearn.isLearning = false;
+        midiLearn.learningTarget = null;
+        midiLearn.mappings = [];
+        setActiveInput(null);
+        setTargetTrackId('track-1');
+        setTrackDevices(['plugin-1']);
+        registerLiveHoldRelease();
+        subscribeToHostedSinkMoves();
+    });
+
+    afterEach(() => {
+        disposeWebMidiSubscriptions();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+    });
+
+    it.each(disruptionSequences().map((sequence) => [sequence.map(([name]) => name).join(', then '), sequence]))(
+        '%s',
+        async (_name, sequence) => {
+            await holdSustainAndBend();
+            expect(heldOnAChain(), 'the player holds the sustain and the bend').toEqual([
+                'plugin-1 pedal 0:64 down',
+                'plugin-1 channel 0 wheel at 12000',
+            ]);
+
+            for (const [, disruption] of sequence) {
+                await disruption.apply();
+            }
+            expect(heldWhereInputNoLongerReaches(), 'released without waiting for the player').toEqual([]);
+
+            await play(LIFT_SUSTAIN);
+            await play(BEND_CENTRE);
+            for (const [, disruption] of [...sequence].reverse()) {
+                disruption.settle();
+            }
+            engine.block();
+            engine.block();
+
+            expect(heldOnAChain()).toEqual([]);
+        }
+    );
+
+    it('runs each disruption alone and with the next in the table', () => {
+        expect(disruptionSequences()).toHaveLength(DISRUPTIONS.length * 2 - 1);
+    });
+
+    it('a stop or a locate with a note-on pending does not swallow the lift and recentre queued behind it', async () => {
+        await holdSustainAndBend();
+        let finishNoteOn: () => void = () => {};
+        handle_note_on.mockReturnValueOnce(
+            new Promise<void>((resolve) => {
+                finishNoteOn = resolve;
+            })
+        );
+
+        const noteOn = play([0x90, 60, 100]);
+        const lift = play(LIFT_SUSTAIN);
+        const recentre = play(BEND_CENTRE);
+        resetMidiState();
+        finishNoteOn();
+        await Promise.all([noteOn, lift, recentre]);
+        engine.block();
+
+        expect(heldOnAChain()).toEqual([]);
+    });
+});

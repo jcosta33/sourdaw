@@ -22,6 +22,7 @@ import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
 import { handleWebMidiNoteOn } from './handleWebMidiNoteOn';
 import { handleWebMidiPitchBend } from './handleWebMidiPitchBend';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
+import { releaseSwallowedForwardedHold } from './releaseSwallowedForwardedHold';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
 
@@ -131,12 +132,24 @@ function dispatchNoteHandler(
     return queued;
 }
 
-function dispatchExpressionHandler(channel: number, handler: () => void): Promise<void> | void {
+/**
+ * `releaseStale` runs instead of `handler` when a new session (a stop, a
+ * locate, a new input or target) begins while it waits: a pedal or wheel the
+ * player let go of is physical state, so dropping their release must still let
+ * go of what it held.
+ */
+function dispatchExpressionHandler(
+    channel: number,
+    handler: () => void,
+    releaseStale: () => void = () => {}
+): Promise<void> | void {
     const generation = currentGeneration();
     const run = (): void => {
         if (generation === memberExpressionGeneration.current) {
             handler();
+            return;
         }
+        releaseStale();
     };
     const pending = channelTails.get(channel);
     if (pending === undefined) {
@@ -308,9 +321,18 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
                 admitResetAllControllers(channel);
             }
             const admittedTime = admitControllerTime(timeStamp);
-            return dispatchExpressionHandler(channel, () => {
-                handleWebMidiCC(channel, message.cc, message.value, admittedTime);
-            });
+            return dispatchExpressionHandler(
+                channel,
+                () => {
+                    handleWebMidiCC(channel, message.cc, message.value, admittedTime);
+                },
+                () => {
+                    releaseSwallowedForwardedHold({
+                        channel,
+                        message: { kind: 'control-change', controller: message.cc, value: message.value },
+                    });
+                }
+            );
         }
         case 'channelPressure':
             admitMemberExpression(channel, 'pressure', message.pressure, timeStamp);
@@ -326,9 +348,18 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
             );
             admitPitchBend(channel, message.lsb, message.msb);
             const admittedTime = admitControllerTime(timeStamp);
-            return dispatchExpressionHandler(channel, () => {
-                handleWebMidiPitchBend(channel, message.lsb, message.msb, admittedTime);
-            });
+            return dispatchExpressionHandler(
+                channel,
+                () => {
+                    handleWebMidiPitchBend(channel, message.lsb, message.msb, admittedTime);
+                },
+                () => {
+                    releaseSwallowedForwardedHold({
+                        channel,
+                        message: { kind: 'pitch-bend', value: (message.msb << 7) | message.lsb },
+                    });
+                }
+            );
         }
     }
     return undefined;
