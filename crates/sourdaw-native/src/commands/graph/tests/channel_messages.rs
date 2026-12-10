@@ -218,7 +218,10 @@ fn send_midi_channel_refuses_a_device_that_is_not_a_hosted_plugin_by_name() {
     )
     .expect_err("a built-in takes no raw channel message");
     assert!(
-        refusal.contains("send-midi-channel: device 'd-ferm' is not a hosted plugin"),
+        refusal.contains(
+            "send-midi-channel: device 'd-ferm' is not a hosted plugin; \
+             a built-in body takes no channel messages"
+        ),
         "{refusal}"
     );
 
