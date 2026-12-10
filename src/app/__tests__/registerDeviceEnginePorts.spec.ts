@@ -304,6 +304,35 @@ describe('registerDeviceEnginePorts after registration', () => {
         );
     });
 
+    it("plays a committed Grinder factory preset through Grinder's own runtime sync", async () => {
+        const runtimeSync = vi.fn<(...args: unknown[]) => Promise<void>>(async () => {});
+        vi.doMock('#/modules/Grinder/useCases/grinderParamBridge/applyRectifierHeavyRuntime', () => ({
+            applyRectifierHeavyRuntime: runtimeSync,
+        }));
+        try {
+            const fresh = await loadFreshModules();
+            fresh.app.registerDeviceEnginePorts();
+            const payload = {
+                trackId: 'track',
+                deviceId: 'amp',
+                deviceIds: ['amp'],
+                ownerIncarnation: { trackObjectId: 'track-object', deviceObjectId: 'amp-object' },
+                presetId: 'gr-rectifier-heavy' as const,
+                before: {},
+                after: {},
+            };
+
+            fresh.grinder.grinderFactoryPresetRuntimePort.publish(payload);
+
+            expect(runtimeSync).toHaveBeenCalledExactlyOnceWith(
+                payload,
+                expect.objectContaining({ play: fresh.audioEngine.applyRuntimeGrinderPreset })
+            );
+        } finally {
+            vi.doUnmock('#/modules/Grinder/useCases/grinderParamBridge/applyRectifierHeavyRuntime');
+        }
+    });
+
     it("answers a played velocity through Grand Boule's calibration, and null where the device holds none", () => {
         const { midi, grandBouleStores } = modules;
         const calibration = midi.velocityCalibration.read('spec');

@@ -33,14 +33,20 @@ reader, and the `src/app` registrar together; a hunk shows the slot, not who rea
    require the `src/app` order to fill the port first; `src/app/__tests__/bootstrap.spec.ts` must
    pin that order, and moving the registrar after the reader's registration must fail it. A reader
    that runs only after a command commits needs its registrar before command handlers register.
-5. **Specs fill through the production fill.** Failure: a spec reaches the port by `vi.mock` of
-   its defining file or by writing the slot, so production's fill and the unfilled path stay
-   unobserved; or a spec unfills the port in teardown, which ADR 0065 forbids. Probe: grep the
-   diff's specs for the port; each must fill it through the same fill function production calls,
-   in the case or its setup that needs it, and no spec may clear it.
+5. **Specs fill through the production fill, and one observes the registrar's fill.** Failure: a
+   spec reaches the port by `vi.mock` of its defining file or by writing the slot, so production's
+   fill and the unfilled path stay unobserved; a spec unfills the port in teardown, which ADR 0065
+   forbids; or no spec runs the real registrar, so deleting its fill line stays green. Probe: grep
+   the diff's specs for the port. A case that exercises the filled path fills it through the same
+   fill function production calls, in the case or its setup, and no spec clears it; the
+   unfilled-read case of probe 2 is the one case that leaves it empty. One case must call the real
+   `src/app` registrar and observe the port reaching its collaborator; deleting the registrar's fill
+   line must fail it.
 6. **Every nullable slot the diff adds is counted.** Failure: a later change adds a nullable
-   dependency slot and no reviewer lists it. Probe: run
-   `git grep -nE '^(export )?let [A-Za-z_$][A-Za-z0-9_$]*(:[^=]*\| *(null|undefined)| = (null|undefined))' <sha> -- 'src/' ':!**/__tests__/**' ':!**/testing/**' ':!*.spec.*' ':!*.test.*'`
-   at the head and at the base. Most rows are lazy caches and runtime state and are expected; compare
-   the two lists and classify each row the diff adds by probe 1's rule (a slot a `src/app` registrar
-   fills is a dependency slot). Each such slot must meet probes 2–5.
+   dependency slot and no reviewer lists it. Probe: for `<sha>` the head and then the base, run
+   `git grep -nE '^(export )?let [A-Za-z_$][A-Za-z0-9_$]*(:[^=]*\| *(null|undefined)| = (null|undefined))' <sha> -- 'src/' ':!**/__tests__/**' ':!**/testing/**' ':!*.spec.*' ':!*.test.*' | sed -E 's/^[0-9a-f]{40}://; s/:[0-9]+:/: /' | sort`
+   and diff the two outputs. Most rows are lazy caches and runtime state and appear in both; classify
+   each row only the head has by probe 1's rule (a slot a `src/app` registrar fills is a dependency
+   slot), and require each such slot to meet probes 2–5. The grep lists nullable slots only: a slot
+   holding a default collaborator or declared with `!` produces no row, so probe 1's manual list is
+   the only check for those.
