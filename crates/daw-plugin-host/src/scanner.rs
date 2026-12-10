@@ -21,6 +21,11 @@ use clap_sys::factory::plugin_factory::{clap_plugin_factory, CLAP_PLUGIN_FACTORY
 use clap_sys::id::CLAP_INVALID_ID;
 use std::ffi::{CStr, CString};
 
+/// How many folders below a scan root the walk descends. The walk keeps every
+/// folder it is inside open and recurses once per level, and a relative open has
+/// no path-length ceiling to stop it, so a deep enough tree would exhaust the
+/// process's descriptors or the thread's stack. Plugin folders nest a few levels.
+const MAX_WALK_DEPTH: usize = 32;
 const MAX_SCANNED_PARAMETER_DESCRIPTORS: u32 = 256;
 const MAX_SCANNED_PARAMETER_NAME_BYTES: usize = 128;
 const MAX_SCANNED_PARAMETER_METADATA_BYTES: usize = 32 * 1024;
@@ -950,6 +955,18 @@ pub fn scan_directory_bounded(
     notices: &mut Vec<String>,
     budget: (usize, Instant),
 ) -> bool {
+    walk_folder(dir, 0, candidates, errors, notices, budget)
+}
+
+/// One folder of [`scan_directory_bounded`]'s walk, `depth` levels below its root.
+fn walk_folder(
+    dir: &PinnedDirectory,
+    depth: usize,
+    candidates: &mut Vec<ScanCandidate>,
+    errors: &mut Vec<String>,
+    notices: &mut Vec<String>,
+    budget: (usize, Instant),
+) -> bool {
     if candidates.len() >= budget.0 || Instant::now() >= budget.1 {
         return false;
     }
@@ -1003,6 +1020,13 @@ pub fn scan_directory_bounded(
         if !is_dir {
             continue;
         }
+        if depth == MAX_WALK_DEPTH {
+            errors.push(format!(
+                "Skipping plugin folder nested deeper than {MAX_WALK_DEPTH} levels: {}",
+                entry_path.display()
+            ));
+            continue;
+        }
         let child = match dir.open_child(&entry) {
             Ok(child) => child,
             Err(refusal) => {
@@ -1010,7 +1034,7 @@ pub fn scan_directory_bounded(
                 continue;
             }
         };
-        if !scan_directory_bounded(&child, candidates, errors, notices, budget) {
+        if !walk_folder(&child, depth + 1, candidates, errors, notices, budget) {
             return false;
         }
     }
@@ -1294,6 +1318,33 @@ mod tests {
         assert!(
             matches!(below_the_link, Err(PinRefusal::Link | PinRefusal::Moved)),
             "{below_the_link:?}"
+        );
+    }
+
+    /// The walk holds every folder it is inside open, and a relative open
+    /// has no path-length ceiling, so nesting is bounded by depth instead.
+    #[test]
+    fn a_folder_nested_deeper_than_the_walk_descends_is_reported_and_not_entered() {
+        let temp_root = unique_temp_scan_root("scanner-depth");
+        let mut deepest = temp_root.join("root");
+        for _ in 0..MAX_WALK_DEPTH {
+            deepest = deepest.join("d");
+        }
+        fs::create_dir_all(deepest.join("d")).expect("nested tree created");
+        fs::write(deepest.join("Shallow.clap"), b"at the limit").expect("plugin written");
+        fs::write(deepest.join("d").join("Deep.clap"), b"past it").expect("plugin written");
+        let temp_root = fs::canonicalize(&temp_root).expect("temp tree resolves");
+
+        let (names, errors) =
+            walk(&PinnedDirectory::open(&temp_root.join("root")).expect("the root opens"));
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert_eq!(names, vec!["Shallow.clap".to_string()], "{errors:?}");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].starts_with("Skipping plugin folder nested deeper than ")
+                && errors[0].ends_with("d"),
+            "{errors:?}"
         );
     }
 
