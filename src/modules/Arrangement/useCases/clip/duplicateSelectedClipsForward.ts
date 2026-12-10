@@ -1,9 +1,13 @@
 import { logger } from '#/infra/logger/appLogger';
-import { trackStore, type Track } from '#/modules/Arrangement/stores';
-import { prepareDuplicateClipTargetId, setClipSelection } from '#/modules/Arrangement/useCases';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
 import { type AppAction, type ExecuteOptions } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+
+import { type Track } from '../../models/Track';
+import { trackStore } from '../../stores/trackStore';
+import { setClipSelection } from '../clipSelection/setClipSelection';
+
+import { prepareDuplicateClipTargetId } from './prepareDuplicateClipTargetId';
 
 type ClipDuplicateAuthority = { shouldExecute: () => boolean; onSelected: () => void };
 type ClipDuplicateBatchResult = Awaited<ReturnType<typeof executeAppActionBatch>>;
@@ -29,11 +33,8 @@ function collectSelectedClips(tracks: readonly Track[], selectedClipIds: readonl
     return selected;
 }
 
-function finishClipDuplicateBatch(
-    result: ClipDuplicateBatchResult,
-    copyIds: string[],
-    authority?: ClipDuplicateAuthority
-): boolean {
+/** Whether the batch may have left copies to select. */
+function batchMayHaveCopies(result: ClipDuplicateBatchResult, authority?: ClipDuplicateAuthority): boolean {
     // A refusal is the user's to see; a handler failure is a defect and propagates.
     if (result.status === 'rejected' || result.status === 'conflicted') {
         notifyUser(`Duplicate clips forward was refused: ${result.reason}`, 'warning');
@@ -47,20 +48,36 @@ function finishClipDuplicateBatch(
     }
     if (result.status === 'ambiguous') {
         logger.error(new Error(`Duplicate clips forward has an uncertain committed outcome: ${result.reason}`));
+        notifyUser(`Duplicate clips forward may have committed: ${result.reason}`, 'warning');
     }
-    if (result.status === 'no-op' || (authority && !authority.shouldExecute())) {
+    if (result.status === 'committed-with-warning') {
+        notifyUser(`Duplicate clips forward committed with a project warning: ${result.warning}`, 'warning');
+    }
+    return result.status !== 'no-op' && !(authority && !authority.shouldExecute());
+}
+
+function selectCommittedCopies(copyIds: string[], authority?: ClipDuplicateAuthority): boolean {
+    const existingIds = new Set(trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+    const committedCopyIds = copyIds.filter((id) => existingIds.has(id));
+    if (committedCopyIds.length === 0) {
+        return false;
+    }
+    setClipSelection(committedCopyIds);
+    authority?.onSelected();
+    // An incomplete witness can select known copies, but cannot continue the older chain.
+    return committedCopyIds.length === copyIds.length;
+}
+
+function finishClipDuplicateBatch(
+    result: ClipDuplicateBatchResult,
+    copyIds: string[],
+    authority?: ClipDuplicateAuthority
+): boolean {
+    if (!batchMayHaveCopies(result, authority)) {
         return false;
     }
     if (result.status === 'ambiguous') {
-        const existingIds = new Set(trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
-        const committedCopyIds = copyIds.filter((id) => existingIds.has(id));
-        if (committedCopyIds.length === 0) {
-            return false;
-        }
-        setClipSelection(committedCopyIds);
-        authority?.onSelected();
-        // An incomplete witness can select known copies, but cannot continue the older chain.
-        return committedCopyIds.length === copyIds.length;
+        return selectCommittedCopies(copyIds, authority);
     }
     setClipSelection(copyIds);
     authority?.onSelected();
