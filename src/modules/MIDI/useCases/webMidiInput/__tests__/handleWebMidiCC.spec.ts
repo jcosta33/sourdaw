@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 import { tempoMapStore } from '#/modules/Transport/stores';
 
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
@@ -1145,7 +1146,7 @@ describe('handleWebMidiCC', () => {
 });
 
 describe('handleWebMidiCC passing a controller through to a hosted instrument (#7685)', () => {
-    const send_native_live_midi_channel = vi.fn(async () => true);
+    const send_native_live_midi_channel = vi.fn<typeof sendNativeLiveMidiChannel>(async () => true);
     const hosted_track_state = () => ({
         tracks: [{ id: 'track-1', devices: [{ id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' }] }],
         selectedTrackId: 'track-1',
