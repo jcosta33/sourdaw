@@ -1,6 +1,7 @@
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
 import { chaseCommandsOf } from './chaseCommandsOf';
+import { isDeviceHeldByNativeSession } from './isDeviceHeldByNativeSession';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 
 /**
@@ -13,9 +14,15 @@ import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
  * playhead, behind the lifts the move owes and ahead of any stored message the
  * old store still delivers from the new position, so what the stored material
  * presses or lifts afterwards is not overwritten by a stale chase.
+ *
+ * Only a device the session still holds is chased: the pass in flight can name
+ * one a removal has taken out, and `graph.rs` refuses a batch naming a device it
+ * does not have whole, which would decline the locate itself.
  */
 export function entryChaseCommands(landedSeconds: number): AudioGraphCommand[] {
     return (nativeLiveMidiWriter.pass?.targets ?? []).flatMap((slot) =>
-        slot.chaseAt ? chaseCommandsOf(slot.target, slot.chaseAt(landedSeconds)) : []
+        slot.chaseAt && isDeviceHeldByNativeSession(slot.target.trackId, slot.target.deviceId)
+            ? chaseCommandsOf(slot.target, slot.chaseAt(landedSeconds))
+            : []
     );
 }

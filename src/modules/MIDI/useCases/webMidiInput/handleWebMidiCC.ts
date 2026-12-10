@@ -4,6 +4,7 @@ import { applyNoteExpression, audioEngine, resolveStoredControllerHosting } from
 import {
     CC_ALL_NOTES_OFF,
     CC_ALL_SOUND_OFF,
+    isControllerCc,
     isDataEntryCc,
     MPE_FIRST_MEMBER_CHANNEL,
 } from '../../models/MidiControllerState';
@@ -20,6 +21,7 @@ import { readLiveRegisteredStateRows } from '../recordedControllerTake/readLiveR
 
 import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
 import { isCapturedByMidiLearn } from './isCapturedByMidiLearn';
+import { isOwnedByMidiMapping } from './isOwnedByMidiMapping';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordChannelEvent } from './recordChannelEvent';
 import { admitsRecordedControlChange } from './recordedControlChangeAdmission';
@@ -47,15 +49,6 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 deps.completeMidiLearn(channel, cc);
                 return;
             }
-
-            // MIDI thru to a hosted instrument, the raw wire message: it sits
-            // ahead of the decoder below because an RPN select, a data entry
-            // and a channel-mode message are consumed or acted on there, and
-            // the instrument reads them as the keyboard sent them.
-            forwardLiveChannelMessageToHostedSink(deps, {
-                channel,
-                message: { kind: 'control-change', controller: cc, value },
-            });
 
             // Decode the byte against this channel's controller state before
             // anything acts on it: assemble 14-bit MSB/LSB pairs (audit MD-7)
@@ -87,6 +80,22 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 registeredStateBefore = readLiveRegisteredStateRows();
             }
             const controlChange = ingestChannelControlChange({ channel, cc, value });
+
+            // MIDI thru to a hosted instrument, the raw wire message: it reads
+            // the decoder's verdict because an RPN select and a data entry are
+            // consumed there and the instrument reads them as the keyboard sent
+            // them, while a controller a MIDI Learn mapping owns drives its
+            // mapped parameter instead of moving the instrument too.
+            if (
+                controlChange.consumed ||
+                !isControllerCc(cc) ||
+                !isOwnedByMidiMapping(learnState, channel, controlChange.cc)
+            ) {
+                forwardLiveChannelMessageToHostedSink(deps, {
+                    channel,
+                    message: { kind: 'control-change', controller: cc, value },
+                });
+            }
             if (controlChange.consumed && earlierBendRange !== undefined) {
                 const bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
                 if (bendRangeSemitones !== earlierBendRange) {

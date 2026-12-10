@@ -31,7 +31,6 @@ function passHolding(onsetSeconds: number, offSeconds: number): LiveMidiWriterPa
         deviceName: 'Plugin',
         trackName: 'Track',
         events: [noteEvent(onsetSeconds, true), noteEvent(offSeconds, false)],
-        entryChase: [],
         loopFrameGroups: [
             { frame: Math.round(onsetSeconds * SAMPLE_RATE), firstEventIndex: 0, endEventIndex: 1 },
             { frame: Math.round(offSeconds * SAMPLE_RATE), firstEventIndex: 1, endEventIndex: 2 },
@@ -80,41 +79,5 @@ describe('loopMidiWindowBatch seam frame', () => {
             commands: batch.commands,
             held: batch.admissions[0]?.heldEventIndicesAfter,
         }).toEqual({ commands: expectedClears, held: expectedHeld });
-    });
-});
-
-describe('loopMidiWindowBatch entry chase (#7685)', () => {
-    const SUSTAIN = { time: 0.5, channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } } as const;
-    const BEND = { time: 0.5, channel: 3, message: { kind: 'pitch-bend', value: 9000 } } as const;
-
-    function passChasing(): LiveMidiWriterPass {
-        const pass = passHolding(0.4, 0.6);
-        const [slot] = pass.targets;
-        if (!slot) {
-            throw new Error('the fixture holds one target');
-        }
-        slot.entryChase = [SUSTAIN, BEND];
-        return pass;
-    }
-
-    it('sends the chase after the target’s schedule-midi on the opening batch, in order', () => {
-        const batch = loopMidiWindowBatch(passChasing(), 0.5, 0, true);
-
-        expect(batch.commands.map((command) => command.kind)).toEqual([
-            'clear-midi',
-            'schedule-midi',
-            'chase-midi-channel',
-            'chase-midi-channel',
-        ]);
-        expect(batch.commands.filter((command) => command.kind === 'chase-midi-channel')).toEqual([
-            { kind: 'chase-midi-channel', target: TARGET, channel: 0, message: SUSTAIN.message },
-            { kind: 'chase-midi-channel', target: TARGET, channel: 3, message: BEND.message },
-        ]);
-    });
-
-    it('sends no chase on a pump batch, which continues a playhead that already holds the state', () => {
-        const batch = loopMidiWindowBatch(passChasing(), 0.5, 0);
-
-        expect(batch.commands.filter((command) => command.kind === 'chase-midi-channel')).toEqual([]);
     });
 });

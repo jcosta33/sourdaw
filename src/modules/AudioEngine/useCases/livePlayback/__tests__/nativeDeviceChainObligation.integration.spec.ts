@@ -70,7 +70,7 @@ vi.mock('../readLiveMidiProgramme', () => ({
             if (sink.outcome !== 'voiced' || !input.carriedStripIds.has(track.id)) {
                 return [];
             }
-            return [{ target: { trackId: track.id, deviceId: sink.device.id }, events: [], entryChase: [] }];
+            return [{ target: { trackId: track.id, deviceId: sink.device.id }, events: [] }];
         }),
         exclusions: [],
         nativeVoicedStripIds: new Set<string>(),
@@ -210,7 +210,6 @@ describe('native obligations behind a matching persistent Web Audio chain', () =
             carriedStripIds: new Set([TRACK_ID]),
             sampleRate: 48_000,
             positionSeconds: 0,
-            chase: false,
         });
         expect(nativeLiveMidiWriter.pass?.targets.map((slot) => slot.target.deviceId)).toEqual([fermenter.id]);
         const addition = await getArrangementHandlers().addDevice.execute({
@@ -237,7 +236,7 @@ describe('native obligations behind a matching persistent Web Audio chain', () =
             throw new Error('Expected the reordered track');
         }
         await nativeLiveGraphSession.pending;
-        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: 0, chase: false });
+        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: 0 });
 
         expect(resolveNoteReceivingInstrument(reordered.devices, () => false)?.device.id).toBe(drum.id);
         expect(nativeLiveMidiWriter.pass?.targets.map((slot) => slot.target.deviceId)).toEqual([fermenter.id]);

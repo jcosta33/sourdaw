@@ -1181,6 +1181,55 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
         });
     });
 
+    describe('with MIDI Learn mappings', () => {
+        const mapping = (channel: number, cc: number) => ({
+            id: `mapping-${channel}-${cc}`,
+            channel,
+            cc,
+            targetType: 'trackPan' as const,
+            trackId: 'track-1',
+            minValue: -50,
+            maxValue: 50,
+        });
+        const mappedHandler = (...mappings: ReturnType<typeof mapping>[]) =>
+            hosted_handler({
+                getMidiLearnState: () => ({
+                    mappingsSchemaVersion: 1,
+                    mappings,
+                    isLearning: false,
+                    learningTarget: null,
+                }),
+            });
+        const sentMessages = () =>
+            send_native_live_midi_channel.mock.calls.map(([sent]) => [sent.channel, sent.message]);
+
+        it('never moves the instrument with a controller a mapping owns', () => {
+            mappedHandler(mapping(0, 74))(0, 74, 40);
+
+            expect(sentMessages()).toEqual([]);
+        });
+
+        it('still sends an unmapped controller, the same number on another channel and an RPN select', () => {
+            const fn = mappedHandler(mapping(0, 74), mapping(0, 101));
+
+            fn(0, 1, 30);
+            fn(1, 74, 50);
+            fn(0, 101, 0);
+
+            expect(sentMessages()).toEqual([
+                [0, { kind: 'control-change', controller: 1, value: 30 }],
+                [1, { kind: 'control-change', controller: 74, value: 50 }],
+                [0, { kind: 'control-change', controller: 101, value: 0 }],
+            ]);
+        });
+
+        it('still sends a channel mode message where a mapping names the number', () => {
+            mappedHandler(mapping(0, 121))(0, 121, 0);
+
+            expect(sentMessages()).toEqual([[0, { kind: 'control-change', controller: 121, value: 0 }]]);
+        });
+    });
+
     it('sends an RPN select and its data entry raw although the decoder consumes them', () => {
         const fn = hosted_handler();
 

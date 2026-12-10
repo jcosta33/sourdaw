@@ -2,7 +2,7 @@
  * The stored channel messages of a hosted instrument's track, projected whole
  * (#7297, #7685): controllers then bends, in the placements the Web Audio
  * carriers already use. The span a programme plays them over is
- * `projectHostedChannelMessages`'s.
+ * the programme's.
  */
 
 import { resolveFrozenMidiControllerPasses, type MidiStoreState } from '#/modules/MIDI/stores';

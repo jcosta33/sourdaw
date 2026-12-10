@@ -1,15 +1,9 @@
-import {
-    CC_SOSTENUTO_PEDAL,
-    CC_SUSTAIN_PEDAL,
-    CC_UNA_CORDA_PEDAL,
-    isPedalControllerLift,
-} from '#/utils/pianoPedalController';
+import { isPedalControllerLift } from '#/utils/pianoPedalController';
+
+import { CC_RESET_ALL_CONTROLLERS, HELD_PEDAL_CONTROLLERS } from '../../models/MidiControllerState';
 
 import { forwardedLivePedalKey } from './forwardedLivePedalKey';
 import { forwardedLivePedalState } from './forwardedLivePedalState';
-
-const RESET_ALL_CONTROLLERS = 121;
-const PEDALS: readonly number[] = [CC_SUSTAIN_PEDAL, CC_SOSTENUTO_PEDAL, CC_UNA_CORDA_PEDAL];
 
 type ForwardedLiveMessage = Readonly<{
     trackId: string;
@@ -30,13 +24,13 @@ export function recordForwardedLiveMessage({ trackId, deviceId, channel, message
         return;
     }
     const { controller, value } = message;
-    if (controller === RESET_ALL_CONTROLLERS) {
-        for (const pedal of PEDALS) {
+    if (controller === CC_RESET_ALL_CONTROLLERS) {
+        for (const pedal of HELD_PEDAL_CONTROLLERS) {
             forwardedLivePedalState.delete(forwardedLivePedalKey({ trackId, deviceId, channel, controller: pedal }));
         }
         return;
     }
-    if (!PEDALS.includes(controller)) {
+    if (!HELD_PEDAL_CONTROLLERS.includes(controller)) {
         return;
     }
     const pedal = { trackId, deviceId, channel, controller };

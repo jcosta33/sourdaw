@@ -310,7 +310,6 @@ describe('compensated material across a loop seam', () => {
             carriedStripIds: new Set(['lead']),
             sampleRate: SAMPLE_RATE,
             positionSeconds: entrySeconds,
-            chase: false,
         });
         const heard: string[][] = [[]];
         let position = entrySeconds;
@@ -461,9 +460,9 @@ describe('compensated material across a loop seam', () => {
 
 /**
  * The state in force where a pass enters and where a wrap lands (#7685): the
- * entry chase rides the read target apart from its events, the wrap chase is
- * an ordinary stored message at the loop start and so moves with the strip's
- * compensation like every other one.
+ * entry chase is asked of the read target by position (`chaseAt`), apart from
+ * its events, the wrap chase is an ordinary stored message at the loop start
+ * and so moves with the strip's compensation like every other one.
  */
 describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
     const REGION = { ...LOOP, enabled: true };
@@ -487,7 +486,6 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         deviceType: string;
         span: { startSeconds: number; endSeconds: number };
         loopRegion?: typeof REGION;
-        entrySeconds?: number;
     }) {
         mocks.delayByStripId.set('lead', DELAY_SECONDS);
         return readLiveMidiProgramme({
@@ -497,7 +495,6 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
             sampleRate: SAMPLE_RATE,
             span: input.span,
             loopRegion: input.loopRegion,
-            entrySeconds: input.entrySeconds,
         });
     }
 
@@ -516,17 +513,12 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         expect(target?.passScopes).toEqual(['every-pass', 'every-pass']);
     });
 
-    it('carries the state at the strip’s own entry note time as the entry chase, apart from the events', () => {
+    it('answers the state at the strip’s own note time for an engine position, apart from the events', () => {
         writePedalAcrossTheLoopStart();
 
-        const target = read({
-            deviceType: 'external-plugin',
-            span: LOOP,
-            loopRegion: REGION,
-            entrySeconds: 4.5,
-        }).targets[0];
+        const target = read({ deviceType: 'external-plugin', span: LOOP, loopRegion: REGION }).targets[0];
 
-        expect(target?.entryChase).toEqual([pedal(4.5 - DELAY_SECONDS, 127)]);
+        expect(target?.chaseAt?.(4.5)).toEqual([pedal(4.5 - DELAY_SECONDS, 127)]);
         expect(target?.events.map((event) => event.time)).toEqual([4 + DELAY_SECONDS, 6 + DELAY_SECONDS]);
     });
 
@@ -537,21 +529,12 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
             deviceType: 'external-plugin',
             span: { startSeconds: 6.5, endSeconds: LOOP.endSeconds },
             loopRegion: REGION,
-            entrySeconds: 6.5,
         }).targets[0];
 
-        expect(target?.entryChase).toEqual([]);
+        expect(target?.chaseAt?.(6.5)).toEqual([]);
     });
 
-    it('chases nothing for an arm made for an edit', () => {
-        writePedalAcrossTheLoopStart();
-
-        const target = read({ deviceType: 'external-plugin', span: LOOP, loopRegion: REGION }).targets[0];
-
-        expect(target?.entryChase).toEqual([]);
-    });
-
-    it('still emits a target with no events where the entry chase holds a pedal across a stretch with no clip', () => {
+    it('still emits a target with no events where the chase holds a pedal across a stretch with no clip', () => {
         midiStore.set({
             probabilitySeed: 3,
             notesByClipId: {},
@@ -562,21 +545,20 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         const programme = read({
             deviceType: 'external-plugin',
             span: { startSeconds: 20, endSeconds: Number.POSITIVE_INFINITY },
-            entrySeconds: 20,
         });
 
         expect(programme.targets).toHaveLength(1);
         expect(programme.targets[0]?.events).toEqual([]);
-        expect(programme.targets[0]?.entryChase).toEqual([pedal(20 - DELAY_SECONDS, 127)]);
+        expect(programme.targets[0]?.chaseAt?.(20)).toEqual([pedal(20 - DELAY_SECONDS, 127)]);
     });
 
     it('chases nothing to a built-in instrument', () => {
         writePedalAcrossTheLoopStart();
         writeNotes('lead', [5], [2, 6]);
 
-        const programme = read({ deviceType: 'fermenter', span: LOOP, loopRegion: REGION, entrySeconds: 4.5 });
+        const programme = read({ deviceType: 'fermenter', span: LOOP, loopRegion: REGION });
 
-        expect(programme.targets[0]?.entryChase).toEqual([]);
+        expect(programme.targets[0]?.chaseAt).toBeUndefined();
         expect(programme.targets[0]?.events.every(isMidiNoteEvent)).toBe(true);
     });
 
@@ -602,7 +584,7 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         });
     }
 
-    it('restores a registered parameter’s select and data in the entry chase through the injected projector', () => {
+    it('restores a registered parameter’s select and data in the chase through the injected projector', () => {
         midiStore.set({
             probabilitySeed: 3,
             notesByClipId: {},
@@ -619,17 +601,13 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         const target = read({
             deviceType: 'external-plugin',
             span: { startSeconds: 3, endSeconds: LOOP.endSeconds },
-            entrySeconds: 3,
         }).targets[0];
 
-        expect(target?.entryChase.map(({ message }) => message)).toEqual([
+        expect(target?.chaseAt?.(3).map(({ message }) => message)).toEqual([
             { kind: 'control-change', controller: 101, value: 0 },
             { kind: 'control-change', controller: 100, value: 0 },
             { kind: 'control-change', controller: 6, value: 12 },
         ]);
-        expect(target?.chaseAt?.(3 + DELAY_SECONDS).map(({ message }) => message)).toEqual(
-            target?.entryChase.map(({ message }) => message)
-        );
     });
 
     it('keeps a target whose window starts after its last stored message, chasing from it', () => {
@@ -641,7 +619,6 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         }).targets[0];
 
         expect(target?.events).toEqual([]);
-        expect(target?.entryChase).toEqual([]);
         expect(target?.chaseAt?.(4.5 + DELAY_SECONDS)).toEqual([pedal(4.5, 127)]);
         expect(target?.chaseAt?.(6.5 + DELAY_SECONDS)).toEqual([]);
     });
@@ -659,7 +636,6 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
             deviceType: 'external-plugin',
             span: { startSeconds: 0, endSeconds: LOOP.endSeconds },
             loopRegion: REGION,
-            entrySeconds: 0,
         }).targets[0];
         const delivered = (scopes: readonly string[]) =>
             (target?.events ?? []).flatMap((event, index) =>
@@ -669,7 +645,7 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
                     ? [{ channel: event.channel, controller: event.message.controller, value: event.message.value }]
                     : []
             );
-        const entry = (target?.entryChase ?? []).flatMap((event) =>
+        const entry = (target?.chaseAt?.(0) ?? []).flatMap((event) =>
             event.message.kind === 'control-change'
                 ? [{ channel: event.channel, controller: event.message.controller, value: event.message.value }]
                 : []

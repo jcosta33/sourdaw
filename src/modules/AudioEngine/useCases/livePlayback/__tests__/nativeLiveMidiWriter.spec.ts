@@ -64,8 +64,6 @@ const mocks = vi.hoisted(() => ({
         message?: AudioGraphMidiChannelMessage;
     }[],
     exclusions: [] as { stripId: string; reason: string }[],
-    /** The state a hosted target is chased to, which the reader hands over only for an arm that asked to chase. */
-    entryChase: [] as { channel: number; message: AudioGraphMidiChannelMessage }[],
     /** The targets the programme reports, reassignable per test to move a sink between arms. */
     targets: [] as { trackId: string; deviceId: string }[],
     apply: vi.fn<(batch: AudioGraphCommandBatch) => Promise<AudioGraphApplyResult>>(),
@@ -88,15 +86,10 @@ vi.mock('../readLiveMidiProgramme', () => ({
     // (`readLiveMidiProgramme.spec.ts` owns that law); the writer's part is handing the map over.
     readLiveMidiProgramme: (input: {
         span: { startSeconds: number; endSeconds: number };
-        entrySeconds?: number;
         compensationDelaysByStripId?: ReadonlyMap<string, number>;
     }) => ({
         targets: mocks.targets.map((target) => ({
             target,
-            entryChase:
-                input.entrySeconds === undefined
-                    ? []
-                    : mocks.entryChase.map((entry) => ({ ...entry, time: input.entrySeconds ?? 0 })),
             events: mocks.events
                 .filter((entry) => {
                     const onset = entry.noteOnTime ?? entry.time;
@@ -316,14 +309,13 @@ function flush(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function arm(positionSeconds: number, chase = false): Promise<void> {
+async function arm(positionSeconds: number): Promise<void> {
     await armNativeLiveMidiWriter({
         stripTracks: [],
         attachedInstanceIds: new Set(),
         carriedStripIds: new Set([TARGET.trackId]),
         sampleRate: SAMPLE_RATE,
         positionSeconds,
-        chase,
     });
 }
 
@@ -364,7 +356,6 @@ beforeEach(() => {
     mocks.warn.mockClear();
     mocks.events = [];
     mocks.exclusions = [];
-    mocks.entryChase = [];
     mocks.targets = [TARGET];
     disarmNativeLiveMidiWriter();
     nativeEnginePlayheadFeed.running = true;
@@ -1194,62 +1185,6 @@ describe('the live MIDI writer', () => {
         const sent = scheduledIn(rewrite);
         expect(sent[0]?.time).toBeCloseTo(9, 10);
         expect(sent.at(-1)?.time).toBeLessThan(9 + MIDI_WINDOW_SECONDS);
-    });
-
-    describe('chasing the state in force at a transport edge (#7685)', () => {
-        const SUSTAIN: AudioGraphMidiChannelMessage = { kind: 'control-change', controller: 64, value: 127 };
-        const BEND: AudioGraphMidiChannelMessage = { kind: 'pitch-bend', value: 9000 };
-
-        function chaseCommandsIn(index: number) {
-            return (batches()[index]?.commands ?? []).filter((command) => command.kind === 'chase-midi-channel');
-        }
-
-        beforeEach(() => {
-            mocks.events = lane(20);
-            mocks.entryChase = [
-                { channel: 0, message: SUSTAIN },
-                { channel: 2, message: BEND },
-            ];
-        });
-
-        it('sends one chase command per chased value after the target’s schedule-midi when a locate re-arms', async () => {
-            await arm(0);
-            await repositionNativeLiveGraphSession({ positionSeconds: 1 });
-            await flush();
-
-            const rewrite = batches().length - 1;
-            expect(batches()[rewrite]?.commands.map((command) => command.kind)).toEqual([
-                'clear-midi',
-                'schedule-midi',
-                'chase-midi-channel',
-                'chase-midi-channel',
-            ]);
-            expect(chaseCommandsIn(rewrite)).toEqual([
-                { kind: 'chase-midi-channel', target: TARGET, channel: 0, message: SUSTAIN },
-                { kind: 'chase-midi-channel', target: TARGET, channel: 2, message: BEND },
-            ]);
-        });
-
-        it('sends them on the opening batch of a play start', async () => {
-            await arm(0, true);
-
-            expect(chaseCommandsIn(0)).toHaveLength(2);
-        });
-
-        it('sends none for an arm made for a note edit', async () => {
-            await arm(0, true);
-            requestNativeLiveMidiWriterRearm();
-            await poll(1);
-
-            expect(batches()).toHaveLength(2);
-            expect(chaseCommandsIn(1)).toEqual([]);
-        });
-
-        it('sends none for an arm that does not ask to chase', async () => {
-            await arm(0);
-
-            expect(chaseCommandsIn(0)).toEqual([]);
-        });
     });
 
     // A note edited under a rolling playhead has to reach the store the engine

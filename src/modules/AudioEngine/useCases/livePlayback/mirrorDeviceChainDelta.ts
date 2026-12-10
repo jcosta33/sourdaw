@@ -56,6 +56,7 @@ import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeInsertIndex } from './nativeChainIndex';
 import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
+import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { notifyDeferredChainChange } from './notifyDeferredChainChange';
 // A re-inserted chain reaches `map_device` under the strip's `contributes_audio`,
@@ -217,11 +218,15 @@ function editChain(
     return commands;
 }
 
-/** Whether the automation pass in flight writes any parameter of this device. */
-function passWritesDevice(trackId: string, deviceId: string): boolean {
-    return (nativeLiveAutomationWriter.pass?.targets ?? []).some(
+/** Whether the automation pass or the MIDI pass in flight names this device. */
+function passesTargetDevice(trackId: string, deviceId: string): boolean {
+    const writesParameter = (nativeLiveAutomationWriter.pass?.targets ?? []).some(
         ({ target }) => target.kind === 'device-parameter' && target.trackId === trackId && target.deviceId === deviceId
     );
+    const writesNotes = (nativeLiveMidiWriter.pass?.targets ?? []).some(
+        ({ target }) => target.trackId === trackId && target.deviceId === deviceId
+    );
+    return writesParameter || writesNotes;
 }
 
 /**
@@ -238,7 +243,8 @@ function passWritesDevice(trackId: string, deviceId: string): boolean {
  * projected against a strip that had none. An insert of a device with no
  * native body still leaves both passes describing exactly the same work.
  *
- * A removal, only of a device the pass still targets: the next pump would name
+ * A removal, only of a device a pass still targets (the automation pass's
+ * parameters or the MIDI pass's notes): the next pump would name
  * a device the graph no longer has, which `graph.rs` refuses whole as `unknown
  * device` — and testing the pass rather than the device's kind is both the
  * narrower rule and the exact one, because the pass's own targets are the only
@@ -253,7 +259,7 @@ function changesWhatThePassCarries(commands: readonly AudioGraphCommand[]): bool
         (command) =>
             (command.kind === 'insert-device' &&
                 (isHostedPluginDevice(command.device) || nativeBuiltinBody(command.device.type) !== null)) ||
-            (command.kind === 'remove-device' && passWritesDevice(command.trackId, command.deviceId))
+            (command.kind === 'remove-device' && passesTargetDevice(command.trackId, command.deviceId))
     );
 }
 
@@ -341,15 +347,13 @@ export function mirrorDeviceChainDelta(input: MirrorDeviceChainDeltaInput): Prom
                 provenAfterBatch: result.admittedBatch ?? null,
                 positionSeconds: nativeEnginePlayheadFeed.reading?.positionSeconds,
             });
-            // The removal arm above fires only for a device the automation
-            // pass still writes, but the note pass is re-read alongside it
-            // regardless: the same batch may have moved a strip's sink to an
+            // The note pass is re-read alongside the automation pass
+            // regardless of which one named a removed device: the same batch may have moved a strip's sink to an
             // instrument inserted ahead of the one that used to carry it, and
             // the note re-arm is what clears the store the demoted device
             // would otherwise keep replaying from.
             await rearmNativeLiveMidiWriterInPlace({
                 positionSeconds: nativeEnginePlayheadFeed.reading?.positionSeconds,
-                chase: false,
             });
         }
         return { outcome: 'mirrored' };

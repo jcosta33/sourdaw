@@ -46,13 +46,6 @@ export type ReadLiveMidiProgrammeInput = Readonly<{
     /** The frame grid this session's notes are placed on. */
     sampleRate: number;
     span: LiveMidiSpan;
-    /**
-     * Where the engine enters this pass, on its clock, for an arm made for a
-     * transport edge (a play start or a locate): each hosted target then
-     * carries the state in force there as its entry chase. Absent for an arm
-     * made for an edit, whose playhead is already rolling with that state.
-     */
-    entrySeconds?: number;
     /** The region the engine wraps this pass over, or `null` when it plays straight through. */
     loopRegion?: LoopPassRegion | null;
     /**
@@ -284,8 +277,6 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
         span: input.span,
         spanForStrip: (stripId) => admissionSpan(input.span, compensationDelaySeconds(stripId), input.loopRegion),
         chaseForStrip: (stripId) => ({
-            entrySeconds:
-                input.entrySeconds === undefined ? null : input.entrySeconds - compensationDelaySeconds(stripId),
             loopStartSeconds: input.loopRegion?.startSeconds ?? null,
             compensationDelaySeconds: compensationDelaySeconds(stripId),
         }),

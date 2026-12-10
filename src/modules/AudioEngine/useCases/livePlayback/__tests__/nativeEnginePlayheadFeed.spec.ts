@@ -287,10 +287,7 @@ describe('the native engine playhead feed', () => {
         );
     });
 
-    // The re-read a note edit asked for continues a playhead that already holds
-    // the state in force, so it chases nothing (#7685): a chase there would
-    // press the pedal the instrument is already holding.
-    it('re-arms the MIDI pass for an edit without a chase', async () => {
+    it('re-arms the MIDI pass from where the engine stands', async () => {
         vi.mocked(getEngineTransportPosition).mockResolvedValue(rollingAt(3.25));
         nativeLiveMidiWriter.pendingRearm = true;
         startNativeEnginePlayheadFeed();
@@ -300,7 +297,6 @@ describe('the native engine playhead feed', () => {
 
         expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
             positionSeconds: 3.25,
-            chase: false,
         });
         nativeLiveMidiWriter.pendingRearm = false;
     });

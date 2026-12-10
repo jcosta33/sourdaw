@@ -99,14 +99,6 @@ export type ArmNativeLiveMidiWriterInput = Readonly<{
     sampleRate: number;
     /** Where this pass begins, on the engine clock. */
     positionSeconds: number;
-    /**
-     * Whether this arm is made for a transport edge — a play start or a
-     * locate — and so restores the controller, pedal and bend state in force at
-     * `positionSeconds` to each hosted instrument. An arm made for a note edit
-     * or a transport-maps update continues a playhead that already holds that
-     * state, and chases nothing. Required so no caller can leave it unsaid.
-     */
-    chase: boolean;
 }>;
 
 type PassSpan = LiveMidiSpan & Readonly<{ looping: boolean }>;
@@ -272,7 +264,6 @@ export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInpu
         sampleRate: input.sampleRate,
         span,
         loopRegion,
-        entrySeconds: input.chase ? input.positionSeconds : undefined,
         compensationDelaysByStripId: nativeLiveGraphSession.compensationDelaysByStripId,
     });
     reportExclusions(programme.exclusions);
@@ -311,7 +302,6 @@ export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInpu
                 deviceName: device?.name ?? entry.target.deviceId,
                 trackName: trackNameById.get(entry.target.trackId) ?? entry.target.trackId,
                 events: entry.events,
-                entryChase: entry.entryChase,
                 chaseAt: entry.chaseAt,
                 ...prepareLoopMidi(entry.events, entry.passScopes, input.positionSeconds, input.sampleRate),
                 cursor: 0,

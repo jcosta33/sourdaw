@@ -9,7 +9,6 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioGraphCommand, type AudioGraphMidiChannelEvent } from '../../models/AudioGraphBackend';
 
-import { chaseCommandsOf } from './chaseCommandsOf';
 import { type LoopPassScope } from './delayedLoopPassPlacement';
 import { isMidiNoteEvent } from './isMidiNoteEvent';
 import {
@@ -373,9 +372,6 @@ export function loopMidiWindowBatch(
                 probabilitySeed: pass.probabilitySeed,
                 notes: added.map((index) => slot.events[index]).filter((event) => event !== undefined),
             });
-        }
-        if (opening) {
-            commands.push(...chaseCommandsOf(slot.target, slot.entryChase));
         }
         for (const index of added) {
             heldAfter.add(index);

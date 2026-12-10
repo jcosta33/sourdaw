@@ -61,6 +61,11 @@
  * block goes last so the selection it ends on is the last word.
  */
 
+import {
+    FIRST_CHANNEL_MODE_CONTROLLER,
+    REGISTERED_PARAMETER_CONTROLLERS,
+    RELATIVE_STEP_CONTROLLERS,
+} from '#/utils/midiControllerNumbers';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 import {
     CC_SOSTENUTO_PEDAL,
@@ -75,9 +80,6 @@ import { frameAt } from './frameAt';
 import { type HostedChannelMessageSource } from './projectHostedChannelStream';
 
 const PEDALS: readonly number[] = [CC_SUSTAIN_PEDAL, CC_SOSTENUTO_PEDAL, CC_UNA_CORDA_PEDAL];
-const FIRST_CHANNEL_MODE = 120;
-const RELATIVE_STEP_CONTROLLERS: readonly number[] = [96, 97];
-const REGISTERED_PARAMETER_CONTROLLERS: readonly number[] = [99, 98, 101, 100, 6, 38, 96, 97];
 
 type RegisteredParameterProjector = NonNullable<HostedChannelMessageSource['projectChasedRegisteredParameters']>;
 
@@ -119,7 +121,7 @@ function isControllerEvent(message: AudioGraphMidiChannelMessage): boolean {
     if (message.kind !== 'control-change') {
         return false;
     }
-    return message.controller >= FIRST_CHANNEL_MODE;
+    return message.controller >= FIRST_CHANNEL_MODE_CONTROLLER;
 }
 
 function isRelativeStep(message: AudioGraphMidiChannelMessage): boolean {

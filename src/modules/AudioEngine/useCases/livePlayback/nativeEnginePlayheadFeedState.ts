@@ -127,7 +127,7 @@ function takePendingMidiRearm(writerEpoch: number, positionSeconds: number): num
     if (!nativeLiveMidiWriter.pendingRearm || nativeLiveMidiWriter.epoch !== writerEpoch) {
         return writerEpoch;
     }
-    void rearmNativeLiveMidiWriterInPlace({ positionSeconds, chase: false });
+    void rearmNativeLiveMidiWriterInPlace({ positionSeconds });
     return nativeLiveMidiWriter.epoch;
 }
 

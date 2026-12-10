@@ -126,7 +126,7 @@ function notesOf(events: readonly AudioGraphScheduledMidiEvent[] | undefined): A
     return (events ?? []).filter(isMidiNoteEvent);
 }
 
-/** No stored controller reaches these notes; `projectHostedChannelMessages.spec.ts` owns that half. */
+/** No stored controller reaches these notes; `projectHostedChannelStream.spec.ts` owns that half. */
 const NO_HOSTED_CHANNEL_MESSAGES: LiveMidiProgrammeInput['hostedChannelMessages'] = {
     ccByClipId: {},
     pitchBendByClipId: {},
@@ -568,7 +568,6 @@ describe('projectLiveMidiProgramme', () => {
                 projectChasedRegisteredParameters: null,
             },
             chaseForStrip: () => ({
-                entrySeconds: null,
                 loopStartSeconds: null,
                 compensationDelaySeconds: DELAY_SECONDS,
             }),
@@ -600,7 +599,6 @@ describe('projectLiveMidiProgramme', () => {
                     { time: seconds(1), note: 64, velocity: 90, channel: 0, isNoteOn: true },
                     { time: seconds(3), note: 64, velocity: 0, channel: 0, isNoteOn: false },
                 ],
-                entryChase: [],
             },
         ]);
     });
@@ -762,7 +760,6 @@ describe('projectLiveMidiProgramme', () => {
                     { time: seconds(1), note: 64, velocity: 90, channel: 0, isNoteOn: true, articulationId: 10 },
                     { time: seconds(3), note: 64, velocity: 0, channel: 0, isNoteOn: false },
                 ],
-                entryChase: [],
             },
         ]);
         // A release addresses the key; nothing about it selects a sound.
@@ -1774,6 +1771,12 @@ describe('the hosted chase entry table (#7685)', () => {
             wrapDelivered: [[96, 0], ...SELECTED, [96, 0]],
         },
         {
+            name: 'a fractional-frame data increment just before the loop start',
+            stored: [...SELECT_BEND_RANGE, [-0.00001, 96, 0]],
+            entryChase: SELECTED,
+            wrapDelivered: [[96, 0], ...SELECTED, [96, 0]],
+        },
+        {
             name: 'a data increment after the target',
             stored: [...SELECT_BEND_RANGE, [1, 96, 0]],
             entryChase: SELECTED,
@@ -1781,7 +1784,10 @@ describe('the hosted chase entry table (#7685)', () => {
         },
     ];
 
-    function programmeOf(row: Row): ReturnType<typeof projectLiveMidiProgramme> {
+    function programmeOf(
+        row: Row,
+        positions: { loopStartSeconds: number | null } = { loopStartSeconds: seconds(TARGET_BEAT) }
+    ): ReturnType<typeof projectLiveMidiProgramme> {
         const controllers = row.stored.map(([offset, controller, value], index) => ({
             id: `cc-${index}`,
             beat: TARGET_BEAT + offset,
@@ -1807,8 +1813,7 @@ describe('the hosted chase entry table (#7685)', () => {
                 projectChasedRegisteredParameters,
             },
             chaseForStrip: () => ({
-                entrySeconds: seconds(TARGET_BEAT),
-                loopStartSeconds: seconds(TARGET_BEAT),
+                loopStartSeconds: positions.loopStartSeconds,
                 compensationDelaySeconds: 0,
             }),
             span: { startSeconds: seconds(TARGET_BEAT), endSeconds: seconds(TARGET_BEAT + 4) },
@@ -1821,10 +1826,11 @@ describe('the hosted chase entry table (#7685)', () => {
 
     it.each(ROWS)('$name: a play start and a locate chase only what the target frame leaves out', (row) => {
         const target = programmeOf(row).targets[0];
+        expect(target).toBeDefined();
 
-        expect(controlsOf(target?.entryChase ?? [])).toEqual(row.entryChase);
-        expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toEqual(row.entryChase);
-        expect((target?.entryChase ?? []).every((event) => event.time === seconds(TARGET_BEAT))).toBe(true);
+        const chase = target?.chaseAt?.(seconds(TARGET_BEAT)) ?? [];
+        expect(controlsOf(chase)).toEqual(row.entryChase);
+        expect(chase.every((event) => event.time === seconds(TARGET_BEAT))).toBe(true);
     });
 
     /** The far locate and the play start with nothing stored around the target: the chase alone carries the frame. */
@@ -1852,14 +1858,29 @@ describe('the hosted chase entry table (#7685)', () => {
         '%s: a locate and a play start chase every absolute message on the frame and no step',
         (_name, stored, chase) => {
             const target = programmeOf({ name: _name, stored, entryChase: chase, wrapDelivered: [] }).targets[0];
+            expect(target).toBeDefined();
 
             expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toEqual(chase);
-            expect(controlsOf(target?.entryChase ?? [])).toEqual(chase);
         }
     );
 
+    it('schedules a data increment a sub-frame before the loop start once, when played from exactly the loop start', () => {
+        const row = ROWS.find(({ name }) => name === 'a fractional-frame data increment just before the loop start');
+        if (!row) {
+            throw new Error('the table lost its fractional-frame row');
+        }
+        const sequence = programmeOf(row, { loopStartSeconds: null }).targets[0];
+        expect(sequence).toBeDefined();
+        const steps = (events: readonly { message?: { controller?: number } }[]) =>
+            events.filter((event) => event.message?.controller === 96);
+
+        expect(steps(sequence?.events ?? [])).toHaveLength(1);
+        expect(steps(sequence?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toHaveLength(0);
+    });
+
     it.each(ROWS)('$name: the loop start stores its chase after that frame’s own messages', (row) => {
         const target = programmeOf(row).targets[0];
+        expect(target).toBeDefined();
 
         expect(controlsOf((target?.events ?? []).filter((event) => !isMidiNoteEvent(event)))).toEqual(
             row.wrapDelivered

@@ -1175,6 +1175,112 @@ fn a_chase_in_the_locates_drain_is_lifted_by_the_stored_lift_that_follows_it() {
     );
 }
 
+/// A chased bend and a chased pressure reach the instrument at an edge, behind
+/// the controller chased before them, in the order the chase named them.
+#[test]
+fn a_chased_bend_and_pressure_are_delivered_in_order_at_a_play_start_and_a_locate() {
+    const BLOCK: usize = 64;
+    let chase = |commands: &mut Vec<GraphCommand>| {
+        commands.push(GraphCommand::ChaseMidi(
+            7,
+            MidiNoteEvent::channel_message(0, control(1, 20)),
+        ));
+        commands.push(GraphCommand::ChaseMidi(
+            7,
+            MidiNoteEvent::channel_message(0, MidiChannelMessage::PitchBend { value: 9_000 }),
+        ));
+        commands.push(GraphCommand::ChaseMidi(
+            7,
+            MidiNoteEvent::channel_message(0, MidiChannelMessage::ChannelPressure { value: 40 }),
+        ));
+    };
+    let expected = vec![
+        (0, 0, control(1, 20)),
+        (0, 0, MidiChannelMessage::PitchBend { value: 9_000 }),
+        (0, 0, MidiChannelMessage::ChannelPressure { value: 40 }),
+    ];
+
+    let mut start = Harness::new(32);
+    let started = track_with_message_recorder(&mut start, 1, 7);
+    let mut commands = vec![GraphCommand::SeekFrames(0)];
+    chase(&mut commands);
+    commands.insert(
+        0,
+        GraphCommand::SetTransportPlayback {
+            is_playing: true,
+            song_pos_seconds: 0.0,
+        },
+    );
+    start.send_in_one_drain(commands);
+    start.render(BLOCK);
+
+    assert_eq!(messages(&started), expected, "a play start");
+
+    let mut locate = Harness::new(32);
+    let located = track_with_message_recorder(&mut locate, 1, 7);
+    locate.playing();
+    locate.render(BLOCK);
+    let mut commands = vec![GraphCommand::SeekFrames(BLOCK as u64 * 4)];
+    chase(&mut commands);
+    locate.send_in_one_drain(commands);
+    locate.render(BLOCK);
+
+    let delivered_messages: Vec<_> = messages(&located)
+        .into_iter()
+        .map(|(_, channel, message)| (0, channel, message))
+        .collect();
+    assert_eq!(delivered_messages, expected, "a locate");
+}
+
+fn lift_channels(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<i16> {
+    messages(received)
+        .into_iter()
+        .filter(|(_, _, message)| *message == control(64, 0))
+        .map(|(_, channel, _)| channel)
+        .collect()
+}
+
+/// Reset All Controllers on one channel ends the player's claim on that
+/// channel's pedals and no other's: a stop still lifts a stored press on a
+/// channel the reset did not name, and spares none it did.
+#[test]
+fn a_reset_all_controllers_ends_the_players_claim_on_its_own_channel_only() {
+    const BLOCK: usize = 64;
+
+    let mut other = Harness::new(32);
+    let held_elsewhere = track_with_message_recorder(&mut other, 1, 7);
+    other.playing();
+    other.send(schedule(7, vec![timed_message(2, 1, control(64, 127))]));
+    other.render(BLOCK);
+    other.send(live_control_on(1, 64, 127));
+    other.send(live_control_on(0, 121, 0));
+    other.render(BLOCK);
+    other.send(GraphCommand::SetTransport(TransportState::default()));
+    other.render(BLOCK);
+
+    assert!(
+        lift_channels(&held_elsewhere).is_empty(),
+        "the player still holds channel 1, so the stop lifts nothing there"
+    );
+
+    let mut own = Harness::new(32);
+    let reset = track_with_message_recorder(&mut own, 1, 7);
+    own.playing();
+    own.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+    own.render(BLOCK);
+    own.send(live_control_on(0, 64, 127));
+    own.send(live_control_on(0, 121, 0));
+    own.render(BLOCK);
+    own.send(GraphCommand::SetTransport(TransportState::default()));
+    own.render(BLOCK);
+
+    assert_eq!(
+        lift_channels(&reset),
+        vec![0],
+        "the reset handed channel 0's pedal back, so the stop lifts the stored press"
+    );
+}
+
 /// The hosted chase entry table (#7685), engine half. Its renderer half is
 /// `the hosted chase entry table` in `livePlayback/__tests__/projectLiveMidiProgramme.spec.ts`
 /// (the chase each row builds) with the batches it rides in pinned by
@@ -1391,6 +1497,15 @@ mod hosted_chase_entry_table {
             expected: bend_range(3),
         },
         Row {
+            name: "a fractional-frame data increment just before the loop start",
+            stored: stored_with_range![(0, 96, 0)],
+            entry_chase: &[(101, 0), (100, 0), (6, 2)],
+            entry_delivered: &[(101, 0), (100, 0), (6, 2), (96, 0)],
+            wrap_chase: &[(101, 0), (100, 0), (6, 2), (96, 0)],
+            wrap_delivered: &[(96, 0), (101, 0), (100, 0), (6, 2), (96, 0)],
+            expected: bend_range(3),
+        },
+        Row {
             name: "a data increment after the target",
             stored: stored_with_range![(64, 96, 0)],
             entry_chase: &[(101, 0), (100, 0), (6, 2)],
@@ -1583,7 +1698,10 @@ mod hosted_chase_entry_table {
     /// store then writes it again. A data increment steps twice.
     #[test]
     fn a_play_start_chase_that_includes_the_target_frame_steps_a_data_increment_twice() {
-        let row = &ROWS[11];
+        let row = ROWS
+            .iter()
+            .find(|row| row.name == "a data increment on the target")
+            .expect("the table holds the on-target data increment row");
         let mut harness = Harness::new(32);
         let received = track_with_message_recorder(&mut harness, 1, 7);
         harness.send(schedule(7, stored_entries(row)));

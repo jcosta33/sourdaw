@@ -68,6 +68,9 @@ import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { parkOrphanedNativeEngine } from '../parkOrphanedNativeEngine';
 import { type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
+import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
+import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
+import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
 import { retireNativeInputMonitoring } from '../retireNativeInputMonitoring';
 import {
@@ -265,7 +268,6 @@ vi.mock('../readLiveMidiProgramme', () => ({
         stripTracks: readonly Track[];
         attachedInstanceIds: ReadonlySet<string>;
         carriedStripIds: ReadonlySet<string>;
-        entrySeconds?: number;
     }) => ({
         targets: input.stripTracks.flatMap((track) => {
             if (track.kind !== 'midi' || !input.carriedStripIds.has(track.id)) {
@@ -295,7 +297,6 @@ vi.mock('../readLiveMidiProgramme', () => ({
                         channel: 0,
                         isNoteOn: true,
                     })),
-                    entryChase: hosted && input.entrySeconds !== undefined ? foldAt(input.entrySeconds) : [],
                     chaseAt: hosted ? foldAt : undefined,
                 },
             ];
@@ -4815,7 +4816,15 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
             selectedTrackId: null,
             ghostClips: [],
         });
-        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, attachedPlugins: [{ instanceId: 'i-midi' }] });
+        mocks.applyGraphCommands.mockResolvedValue({
+            ...APPLIED,
+            reports: [{ kind: 'track', id: 'midi-1', deviceIds: ['device-i-midi'] }],
+        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            ...APPLIED,
+            attachedPlugins: [{ instanceId: 'i-midi' }],
+            reports: [{ kind: 'track', id: 'midi-1', deviceIds: ['device-i-midi'] }],
+        });
         await startNativeLiveGraphSession({
             transport: { kind: 'held', webAudioRollingSince: () => null },
             transportMaps: FLAT_MAPS,
@@ -4954,6 +4963,95 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
             ...chasedBy(chase),
         ]);
         expect(batches.map(chaseCommandCount).reduce((sum, count) => sum + count, 0)).toBe(chase.length);
+    });
+
+    const REMOVED_DEVICE = 'device-i-midi';
+
+    function namesRemovedDevice(commands: NativeGraphWireBatch['commands']): boolean {
+        return commands.some((command) => 'deviceId' in command && command.deviceId === REMOVED_DEVICE);
+    }
+
+    it('chases a device the session no longer holds in neither a roll nor a locate, even when the MIDI pass still names it', async () => {
+        await startHostedSession({ positionSeconds: 0 });
+        // The engine's chain record drops the instrument with no re-arm of the pass: the stale pass on purpose.
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['midi-1', []]]);
+        mocks.applyGraphCommands.mockClear();
+
+        await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
+
+        expect(wireBatches()[0]).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: 12.5 }]);
+    });
+
+    it('accepts a locate and keeps every other strip’s MIDI flowing after a note-sink instrument with no lanes is removed during playback', async () => {
+        mocks.midiNoteSeconds = [13];
+        const instrumentTrack = createTrack({
+            id: 'midi-1',
+            kind: 'midi',
+            devices: [externalPluginDevice('i-midi')],
+            clips: [midiClip('clip-1', 'midi-1')],
+        });
+        const otherTrack = createTrack({
+            id: 'midi-2',
+            kind: 'midi',
+            devices: [{ id: 'ferm-2', name: 'ferm-2', type: 'fermenter', bypassed: false, parameterValues: {} }],
+            clips: [midiClip('clip-2', 'midi-2')],
+        });
+        attachReportedInstancesInStore();
+        offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
+        offlinePpqEndpointProjectorState.resolveTempoAtBeat = () => 120;
+        trackStore.set({ tracks: [instrumentTrack, otherTrack], selectedTrackId: null, ghostClips: [] });
+        const reportedChains = [
+            { kind: 'track', id: 'midi-1', deviceIds: [REMOVED_DEVICE] },
+            { kind: 'track', id: 'midi-2', deviceIds: ['ferm-2'] },
+        ];
+        mocks.applyGraphCommands.mockResolvedValue({ ...APPLIED, reports: reportedChains });
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            ...APPLIED,
+            attachedPlugins: [{ instanceId: 'i-midi' }],
+            reports: reportedChains,
+        });
+        await startNativeLiveGraphSession({
+            transport: { kind: 'held', webAudioRollingSince: () => null },
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            positionSeconds: 0,
+        });
+        nativeEnginePlayheadFeed.reading = rollingReading(1);
+        // The graph refuses whole any batch that names the removed instrument.
+        let refusals = 0;
+        mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
+            const commands = (batch as NativeGraphWireBatch).commands;
+            const removal = commands.some((command) => command.kind === 'remove-device');
+            if (!removal && namesRemovedDevice(commands)) {
+                refusals += 1;
+                return { acceptance: 'rejected', application: 'not-applied', reason: 'unknown device' };
+            }
+            const reports = removal
+                ? [
+                      { kind: 'track', id: 'midi-1', deviceIds: [] },
+                      { kind: 'track', id: 'midi-2', deviceIds: ['ferm-2'] },
+                  ]
+                : [];
+            return { ...APPLIED, reports };
+        });
+        const withoutInstrument = { ...instrumentTrack, devices: [] };
+        trackStore.set({ tracks: [withoutInstrument, otherTrack], selectedTrackId: null, ghostClips: [] });
+
+        await mirrorDeviceChainDelta({ before: instrumentTrack, after: withoutInstrument });
+        mocks.applyGraphCommands.mockClear();
+        await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: 12.6,
+            loopWraps: 0,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+
+        const afterLocate = wireBatches();
+        expect(refusals).toBe(0);
+        expect(afterLocate[0]).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: 12.5 }]);
+        expect(
+            afterLocate.flat().some((command) => command.kind === 'schedule-midi' && command.trackId === 'midi-2')
+        ).toBe(true);
     });
 
     it('chases nothing when a loop region edit re-arms the pass, because the playhead already holds the state', async () => {

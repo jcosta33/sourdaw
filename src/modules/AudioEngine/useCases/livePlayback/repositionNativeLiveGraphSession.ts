@@ -132,7 +132,7 @@ export function repositionNativeLiveGraphSession(
         // it late. Only now, for the same reason as above — the locate releases
         // the sounding notes, so notes sent ahead of it would be cut off by the
         // very command that made re-arming necessary.
-        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: input.positionSeconds, chase: false });
+        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: input.positionSeconds });
         return { outcome: 'repositioned' };
     });
 }

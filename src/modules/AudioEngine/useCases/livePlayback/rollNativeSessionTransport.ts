@@ -231,11 +231,6 @@ export async function rollNativeSessionTransport(input: {
         carriedStripIds: input.carriedStripIds,
         sampleRate: input.sampleRate,
         positionSeconds: input.positionSeconds,
-        // A play start's chase rides the roll's own batch instead, folded at the
-        // position the engine actually rolls from: an opening batch that
-        // chased at the asked-for position would reach the engine first, and
-        // the roll's locate would then lift what it pressed.
-        chase: false,
     });
     const loopEnabled = maps.applied.loopEnabled;
 

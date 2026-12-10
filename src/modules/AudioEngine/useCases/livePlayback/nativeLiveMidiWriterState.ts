@@ -76,12 +76,6 @@ export type LiveMidiWriterTarget = {
     /** This target's events for its span, ascending by time. */
     events: readonly AudioGraphScheduledMidiEvent[];
     /**
-     * The state a hosted instrument is restored to where an arm made for a
-     * transport edge enters, sent after the opening `schedule-midi`. Empty for
-     * any other arm and for a built-in.
-     */
-    entryChase: readonly AudioGraphMidiChannelEvent[];
-    /**
      * The state in force at an engine-clock position, for a play start to send
      * in its own roll batch once the position it rolls from is known. Absent
      * for a built-in.

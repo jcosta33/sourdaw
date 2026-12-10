@@ -34,7 +34,8 @@ import { type OfflinePpqEndpointProjector } from '../../../repositories/offlineS
 import { type ResolvedClip } from '../../offlineRender/resolveTrackClipsWithComping';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { mergeChannelMessages } from '../mergeChannelMessages';
-import { projectHostedChannelMessages } from '../projectHostedChannelMessages';
+import { channelMessagesInSpan } from '../channelMessagesInSpan';
+import { projectHostedChannelStream, type ProjectHostedChannelStreamInput } from '../projectHostedChannelStream';
 import { projectLiveMidiProgramme } from '../projectLiveMidiProgramme';
 
 const SAMPLE_RATE = 48_000;
@@ -222,7 +223,14 @@ describe('projectLiveMidiProgramme — a hosted instrument’s stored controller
     });
 });
 
-describe('projectHostedChannelMessages — messages merged with the notes (#7685)', () => {
+/** The channel messages a target plays over the span, as the programme admits them. */
+function messagesInSpan(
+    input: ProjectHostedChannelStreamInput & Readonly<{ span: Readonly<{ startSeconds: number; endSeconds: number }> }>
+) {
+    return channelMessagesInSpan(projectHostedChannelStream(input), input.span, input.sampleRate);
+}
+
+describe('projectHostedChannelStream — messages merged with the notes (#7685)', () => {
     const PEDAL = 64;
     const identityBeatToSeconds = (beat: number): number => beat;
 
@@ -243,7 +251,7 @@ describe('projectHostedChannelMessages — messages merged with the notes (#7685
     function messagesFor(movesByClip: readonly (readonly ReturnType<typeof move>[])[]) {
         const projectClipControllers: OfflineClipControllerProjector = ({ clip: playing }) =>
             movesByClip[playing.startBeat] ?? [];
-        return projectHostedChannelMessages({
+        return messagesInSpan({
             clips: movesByClip.map((_, index) => resolved(index)),
             source: {
                 ccByClipId: {},
@@ -266,7 +274,7 @@ describe('projectHostedChannelMessages — messages merged with the notes (#7685
     });
 });
 
-describe('projectHostedChannelMessages — a frozen take’s stored rows (#7685)', () => {
+describe('projectHostedChannelStream — a frozen take’s stored rows (#7685)', () => {
     type ControlRow = Readonly<{ id: string; controller: number; value: number; beat: number; channel: number }>;
     type BendRow = Readonly<{ id: string; value: number; beat: number; channel: number }>;
 
@@ -308,7 +316,7 @@ describe('projectHostedChannelMessages — a frozen take’s stored rows (#7685)
         clips: readonly ResolvedClip[],
         stored: Pick<MidiStoreState, 'ccByClipId' | 'pitchBendByClipId'> = { ccByClipId: {}, pitchBendByClipId: {} }
     ) {
-        return projectHostedChannelMessages({
+        return messagesInSpan({
             clips,
             source: {
                 ...stored,

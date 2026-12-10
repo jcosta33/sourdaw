@@ -20,6 +20,17 @@
  * mutable per-channel holder lives in the repository layer.
  */
 
+import {
+    CC_DATA_DECREMENT,
+    CC_DATA_ENTRY_LSB,
+    CC_DATA_ENTRY_MSB,
+    CC_DATA_INCREMENT,
+    CC_NRPN_LSB,
+    CC_NRPN_MSB,
+    CC_RPN_LSB,
+    CC_RPN_MSB,
+    FIRST_CHANNEL_MODE_CONTROLLER,
+} from '#/utils/midiControllerNumbers';
 import { HIGH_RESOLUTION_MAX } from '#/utils/midiData';
 import { CC_SOSTENUTO_PEDAL, CC_SUSTAIN_PEDAL, CC_UNA_CORDA_PEDAL } from '#/utils/pianoPedalController';
 
@@ -30,20 +41,22 @@ export const HIGH_RESOLUTION_MSB_MAX = 31;
 /** Distance from a 14-bit controller's MSB number to its LSB number. */
 export const HIGH_RESOLUTION_LSB_OFFSET = 32;
 
-export const CC_DATA_ENTRY_MSB = 6;
-export const CC_DATA_ENTRY_LSB = 38;
-export const CC_DATA_INCREMENT = 96;
-export const CC_DATA_DECREMENT = 97;
-export const CC_NRPN_LSB = 98;
-export const CC_NRPN_MSB = 99;
-export const CC_RPN_LSB = 100;
-export const CC_RPN_MSB = 101;
+export {
+    CC_DATA_DECREMENT,
+    CC_DATA_ENTRY_LSB,
+    CC_DATA_ENTRY_MSB,
+    CC_DATA_INCREMENT,
+    CC_NRPN_LSB,
+    CC_NRPN_MSB,
+    CC_RPN_LSB,
+    CC_RPN_MSB,
+};
 
 /**
  * Channel-mode messages (MIDI 1.0 Table 3). They share the Control Change
  * status byte but are not controllers: they address the channel itself.
  */
-export const CC_ALL_SOUND_OFF = 120;
+export const CC_ALL_SOUND_OFF = FIRST_CHANNEL_MODE_CONTROLLER;
 export const CC_RESET_ALL_CONTROLLERS = 121;
 export const CC_ALL_NOTES_OFF = 123;
 

@@ -29,6 +29,7 @@ import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
 import { nativeEnginePlayheadFeed } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter, type LiveAutomationWriterPass } from '../nativeLiveAutomationWriterState';
+import { nativeLiveMidiWriter, type LiveMidiWriterPass } from '../nativeLiveMidiWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { rearmNativeLiveAutomationWriterInPlace } from '../rearmNativeLiveAutomationWriterInPlace';
 import { rearmNativeLiveMidiWriterInPlace } from '../rearmNativeLiveMidiWriterInPlace';
@@ -628,7 +629,6 @@ describe('mirrorDeviceChainDelta', () => {
         });
         expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
             positionSeconds: 4.5,
-            chase: false,
         });
     });
 
@@ -673,7 +673,6 @@ describe('mirrorDeviceChainDelta', () => {
         });
         expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
             positionSeconds: 4.5,
-            chase: false,
         });
     });
 
@@ -704,6 +703,34 @@ describe('mirrorDeviceChainDelta', () => {
             provenAfterBatch: 21,
             positionSeconds: 2,
         });
+    });
+
+    // The note pass names a hosted sink the way the automation pass names a
+    // parameter: a removal it still targets would leave every MIDI pump batch,
+    // and the next locate's chase, naming a device the graph refuses whole.
+    it('re-reads the MIDI pass when the chain loses a device only that pass targets', async () => {
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['eq', 'plug']]]);
+        nativeLiveMidiWriter.pass = {
+            targets: [{ target: { trackId: 'audio-1', deviceId: 'plug' } }],
+        } as unknown as LiveMidiWriterPass;
+        nativeEnginePlayheadFeed.reading = {
+            ...stoppedEngineTransportPosition,
+            running: true,
+            playing: true,
+            positionSeconds: 2,
+        };
+        try {
+            await mirrorDeviceChainDelta({
+                before: track([device('eq'), device('plug')]),
+                after: track([device('eq')]),
+            });
+
+            expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
+                positionSeconds: 2,
+            });
+        } finally {
+            nativeLiveMidiWriter.pass = null;
+        }
     });
 
     // A device no lane drives is a device no pump can name, so removing it

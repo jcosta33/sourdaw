@@ -7,7 +7,7 @@
  * frames under a strip's latency compensation, which shifts every time by one
  * fraction of a frame after this merge. Each row gives the notes as
  * `eventsForSpan` posts them (ascending time) and the messages as
- * `projectHostedChannelMessages` posts them, then names the order the engine
+ * `projectHostedChannelStream` posts them, then names the order the engine
  * receives them in.
  *
  * Sub-frame offsets stay below half a sample at 48 kHz, so they round to one
