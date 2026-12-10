@@ -737,6 +737,108 @@ fn a_live_press_a_device_placed_nowhere_discarded_claims_nothing() {
     );
 }
 
+/// What the drain's end spared is spared only until the queue is delivered. A
+/// chain device is handed the callback in spans, and a wrap in the middle of
+/// it makes a second one: its stored pushes follow the ordinary shedding rule,
+/// so a full buffer takes the slot of the stored press queued first rather
+/// than refusing the key behind it.
+#[test]
+fn a_chain_devices_second_span_sheds_a_stored_press_for_a_key_once_the_first_delivered_the_queue() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+        enabled: true,
+        start_frame: 0,
+        end_frame: 1_000,
+    }));
+    harness.send(GraphCommand::SeekFrames(960));
+    harness.playing();
+    let mut stored = vec![timed_message(0, 0, control(64, 127))];
+    stored.extend((0..=127).map(|note| timed_key(1 + u64::from(note) / 8, note, true)));
+    harness.send(schedule(7, stored));
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+
+    let delivered = delivered(&received);
+    assert!(
+        delivered.contains(&Delivered::NoteOn(127)),
+        "the last key found room by shedding the stored press"
+    );
+    assert_eq!(
+        delivered
+            .iter()
+            .filter(|delivery| **delivery == Delivered::Control(64, 127))
+            .count(),
+        1,
+        "only the player's press arrived; the stored one after the wrap was shed"
+    );
+}
+
+/// What a drain pays a device it hands a block again goes ahead of the block
+/// in a fixed order: the lift a refused live message left owed first, then the
+/// release of a note a stop left held.
+#[test]
+fn an_un_bypass_pays_the_owed_live_lift_ahead_of_the_owed_note_release() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_key(2, 60, true)]));
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_control(64, 0));
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::NoteOn(60),
+            Delivered::Control(64, 0),
+            Delivered::NoteOff(60),
+        ],
+        "the owed lift, then the owed note-off, ahead of anything else the block carries"
+    );
+}
+
+/// A track chain's bypass of a generator discards the player's lift and bend,
+/// and owes them.
+#[test]
+fn a_live_lift_and_bend_a_track_generator_bypass_discarded_are_paid_after_the_un_bypass() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    assert_a_live_lift_and_bend_discarded_by_are_paid_after(
+        &mut harness,
+        &received,
+        GraphCommand::SetBypass(7, true),
+        GraphCommand::SetBypass(7, false),
+    );
+}
+
+/// The pending cleanup of a device placed nowhere discards the player's lift
+/// and bend as the bypass does, and owes them.
+#[test]
+fn a_live_lift_and_bend_a_device_placed_nowhere_discarded_are_paid_once_it_is_placed_again() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    assert_a_live_lift_and_bend_discarded_by_are_paid_after(
+        &mut harness,
+        &received,
+        GraphCommand::RemoveTrackDevice {
+            track_id: 1,
+            effect_id: 7,
+        },
+        insert_track_device(1, generator(7), 0),
+    );
+}
+
 /// A full buffer sheds a pedal press ahead of any key, so a live press the
 /// keys behind it pushed out never reached the instrument and claims nothing.
 #[test]
