@@ -1,12 +1,4 @@
-import {
-    getExecutableAppActionGroundingRules,
-    type getExecutableAppActionGroundingCatalog,
-} from '#/modules/Command/useCases';
-
-import { type ProjectContext } from '../../../models/ProjectContext';
-
-import { type ActionClause, type ActionPromptScope } from './promptScope';
-import { readActionClause } from './readActionClause';
+import { type ActionClause } from './promptScope';
 import { readClauseTimePhrases, type ClauseTimePhrase } from './readClauseTimePhrases';
 
 const TIME_PHRASE_LABELS: Readonly<Record<ClauseTimePhrase, string>> = {
@@ -34,32 +26,4 @@ export function refuseUndeclaredTimePhrases(
         return null;
     }
     return `The request states ${TIME_PHRASE_LABELS[undeclared]} this command cannot honour`;
-}
-
-type DeclaredTimeQualifierInput = {
-    actionName: string;
-    actionScope: ActionPromptScope;
-    catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>;
-    context: ProjectContext;
-    prompt: string;
-};
-
-function getPlaceNames(context: ProjectContext): string[] {
-    return [...(context.sections ?? []), ...(context.markers ?? [])].map((place) => place.name);
-}
-
-/** The time guard for an action that declares the time phrases it can honour; null for any other action. */
-export function groundDeclaredTimeQualifiers({
-    actionName,
-    actionScope,
-    catalog,
-    context,
-    prompt,
-}: DeclaredTimeQualifierInput): string | null {
-    const declared = getExecutableAppActionGroundingRules(actionName)?.timeQualifiers;
-    if (declared === undefined) {
-        return null;
-    }
-    const clause = actionScope.actionClause ?? readActionClause({ prompt, actionScope, catalog });
-    return refuseUndeclaredTimePhrases(declared, clause, getPlaceNames(context));
 }
