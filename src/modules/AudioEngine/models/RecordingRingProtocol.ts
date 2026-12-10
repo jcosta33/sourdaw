@@ -31,12 +31,14 @@ export const RECORDING_DIAGNOSTIC = {
 
 export function readRecordingProducerDiagnostic(words: Int32Array) {
     const reason = Atomics.load(words, RECORDING_DIAGNOSTIC.reason);
-    if (reason === 0) return null;
-    const value = (index: number): number | null => {
+    if (reason === 0) {
+        return null;
+    }
+    function value(index: number): number | null {
         const low = Atomics.load(words, index);
         const high = Atomics.load(words, index + 1);
         return low === -1 && high === -1 ? null : (high >>> 0) * UINT32_RADIX + (low >>> 0);
-    };
+    }
     return {
         reason: [
             'none',
@@ -120,12 +122,55 @@ export function publishInvalidRecordingInput(control: Int32Array): void {
     completeRecordingRingWrite(control);
 }
 
+function recordReadPredicate(diagnostic: RecordingReadDiagnostic | undefined, predicate: string): void {
+    if (diagnostic) {
+        diagnostic.predicate = predicate;
+    }
+}
+
+function recordPublicationSnapshot(
+    diagnostic: RecordingReadDiagnostic | undefined,
+    words: {
+        sequenceBefore: number;
+        sequenceAfter: number;
+        low: number;
+        high: number;
+        frameLow: number;
+        frameHigh: number;
+        framePresent: number;
+    }
+): void {
+    if (!diagnostic) {
+        return;
+    }
+    const { sequenceBefore, sequenceAfter, low, high, frameLow, frameHigh, framePresent } = words;
+    const count = high * UINT32_RADIX + low;
+    let sampleCount: number | null = null;
+    if (high <= MAX_SAFE_HIGH_WORD && Number.isSafeInteger(count)) {
+        sampleCount = count;
+    }
+    diagnostic.snapshot = {
+        sequenceBefore,
+        sequenceAfter,
+        countLow: low,
+        countHigh: high,
+        frameLow,
+        frameHigh,
+        framePresent,
+        sampleCount,
+    };
+}
+
+function hasInvalidPublicationWords(high: number, frameHigh: number, framePresent: number): boolean {
+    return high > MAX_SAFE_HIGH_WORD || frameHigh > MAX_SAFE_HIGH_WORD || (framePresent !== 0 && framePresent !== 1);
+}
+
 export function readRecordingPublication(
     control: Int32Array,
     diagnostic?: RecordingReadDiagnostic
 ): RecordingPublication {
     if (control.length < RECORDING_RING_CONTROL_INTS) {
-        if (diagnostic) diagnostic.predicate = 'control.length < RECORDING_RING_CONTROL_INTS';
+        recordReadPredicate(diagnostic, 'control.length < RECORDING_RING_CONTROL_INTS');
         return { status: 'protocol-error' };
     }
 
@@ -144,35 +189,32 @@ export function readRecordingPublication(
         return { status: 'retry' };
     }
     if (diagnostic) {
-        diagnostic.snapshot = {
+        recordPublicationSnapshot(diagnostic, {
             sequenceBefore,
             sequenceAfter,
-            countLow: low,
-            countHigh: high,
+            low,
+            high,
             frameLow,
             frameHigh,
             framePresent,
-            sampleCount:
-                high <= MAX_SAFE_HIGH_WORD && Number.isSafeInteger(high * UINT32_RADIX + low)
-                    ? high * UINT32_RADIX + low
-                    : null,
-        };
+        });
     }
-    if (high > MAX_SAFE_HIGH_WORD || frameHigh > MAX_SAFE_HIGH_WORD || (framePresent !== 0 && framePresent !== 1)) {
-        if (diagnostic)
-            diagnostic.predicate =
-                'high > MAX_SAFE_HIGH_WORD || frameHigh > MAX_SAFE_HIGH_WORD || (framePresent !== 0 && framePresent !== 1)';
+    if (hasInvalidPublicationWords(high, frameHigh, framePresent)) {
+        recordReadPredicate(
+            diagnostic,
+            'high > MAX_SAFE_HIGH_WORD || frameHigh > MAX_SAFE_HIGH_WORD || (framePresent !== 0 && framePresent !== 1)'
+        );
         return { status: 'protocol-error' };
     }
 
     const sampleCount = high * UINT32_RADIX + low;
     if (!isRecordingSampleCount(sampleCount)) {
-        if (diagnostic) diagnostic.predicate = '!isRecordingSampleCount(sampleCount)';
+        recordReadPredicate(diagnostic, '!isRecordingSampleCount(sampleCount)');
         return { status: 'protocol-error' };
     }
     if (framePresent === 0) {
         if (sampleCount !== 0 || frameLow !== 0 || frameHigh !== 0) {
-            if (diagnostic) diagnostic.predicate = 'sampleCount !== 0 || frameLow !== 0 || frameHigh !== 0';
+            recordReadPredicate(diagnostic, 'sampleCount !== 0 || frameLow !== 0 || frameHigh !== 0');
             return { status: 'protocol-error' };
         }
         return { status: 'stable', sequence: sequenceAfter, sampleCount, sampleZeroContextFrame: null };
@@ -180,7 +222,7 @@ export function readRecordingPublication(
 
     const sampleZeroContextFrame = frameHigh * UINT32_RADIX + frameLow;
     if (sampleCount === 0 || !isRecordingSampleCount(sampleZeroContextFrame)) {
-        if (diagnostic) diagnostic.predicate = 'sampleCount === 0 || !isRecordingSampleCount(sampleZeroContextFrame)';
+        recordReadPredicate(diagnostic, 'sampleCount === 0 || !isRecordingSampleCount(sampleZeroContextFrame)');
         return { status: 'protocol-error' };
     }
     return { status: 'stable', sequence: sequenceAfter, sampleCount, sampleZeroContextFrame };

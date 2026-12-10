@@ -250,7 +250,24 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         const start = 0x1_0000_0000 + 23;
         send(proc, { type: 'start', startFrame: start });
         vi.stubGlobal('currentFrame', start);
-        expect(proc.process([[new Float32Array([1, 2]), new Float32Array([3])]])).toBe(false);
+        let reasonAtTerminalStore: number | null = null;
+        const originalStore = Atomics.store;
+        const storeSpy = vi.spyOn(Atomics, 'store').mockImplementation((array, index, value) => {
+            if (
+                array.buffer === control.buffer &&
+                index === RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX &&
+                value === -1
+            ) {
+                reasonAtTerminalStore = Atomics.load(sideband, 0);
+            }
+            return originalStore(array, index, value);
+        });
+        try {
+            expect(proc.process([[new Float32Array([1, 2]), new Float32Array([3])]])).toBe(false);
+        } finally {
+            storeSpy.mockRestore();
+        }
+        expect(reasonAtTerminalStore).toBe(2);
         expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
         expect(Array.from(sideband)).toEqual([
             2, 23, 1, 2, 0, 1, 0, 23, 1, 25, 1, 23, 1, -1, -1, 23, 1, 2, 0, 8, 0, 0, 0,

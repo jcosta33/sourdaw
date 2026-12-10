@@ -38,7 +38,7 @@ describe('RecordingRingProtocol', () => {
             beforeCount: null,
             afterCount: null,
         };
-        expect(acquireRingChunk(ring, control, 13, ring.length, diagnostic)).toEqual({ status: 'protocol-error' });
+        expect(acquireRingChunk(ring, control, 13, diagnostic)).toEqual({ status: 'protocol-error' });
         expect(diagnostic).toMatchObject({
             stage: 'before-copy',
             predicate: 'before.sampleCount - readFrom < 0',

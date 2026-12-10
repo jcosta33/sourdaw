@@ -165,12 +165,14 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
 
         const firstFrame = Math.max(currentFrame, start ?? currentFrame);
         const lastFrameExclusive = Math.min(blockEnd, this._endFrame ?? blockEnd);
-        const rejection =
-            lastFrameExclusive <= firstFrame
-                ? RECORDING_DIAGNOSTIC.emptyRange
-                : this.inputRejection(target, left, right, firstFrame);
+        let rejection: number = RECORDING_DIAGNOSTIC.emptyRange;
+        if (lastFrameExclusive > firstFrame) {
+            rejection = this.inputRejection(target, left, right, firstFrame);
+        }
         if (rejection !== 0) {
-            this.recordRejection(target, left, right, firstFrame, lastFrameExclusive, rejection);
+            this._range.firstFrame = firstFrame;
+            this._range.until = lastFrameExclusive;
+            this.recordRejection(target, left, right, rejection);
             this._active = false;
             publishInvalidRecordingInput(target.control);
             return false;
@@ -201,17 +203,17 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         target: RingTarget,
         left: Float32Array,
         right: Float32Array | undefined,
-        first: number,
-        last: number,
         reason: number
     ): void {
         const diagnostic = this._diagnostic;
-        if (!diagnostic || Atomics.load(diagnostic, RECORDING_DIAGNOSTIC.reason) !== 0) return;
+        if (!diagnostic || Atomics.load(diagnostic, RECORDING_DIAGNOSTIC.reason) !== 0) {
+            return;
+        }
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.currentFrame, currentFrame);
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.leftLength, left.length);
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.rightLength, right?.length);
-        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.firstFrame, first);
-        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.lastFrameExclusive, last);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.firstFrame, this._range.firstFrame);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.lastFrameExclusive, this._range.until);
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.startFrame, this._startFrame);
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.endFrame, this._endFrame);
         this.storeDiagnosticNumber(
@@ -243,8 +245,12 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         firstFrame: number
     ): number {
         const stereo = this._channelCount === 2;
-        if (stereo && right?.length !== left.length) return RECORDING_DIAGNOSTIC.stereoChannels;
-        if (stereo && ring.length % 2 !== 0) return RECORDING_DIAGNOSTIC.stereoCapacity;
+        if (stereo && right?.length !== left.length) {
+            return RECORDING_DIAGNOSTIC.stereoChannels;
+        }
+        if (stereo && ring.length % 2 !== 0) {
+            return RECORDING_DIAGNOSTIC.stereoCapacity;
+        }
         const start = this._startFrame;
         const expected = this._nextContextFrame ?? start;
         return (!stereo && start === undefined) || expected === undefined || firstFrame === expected

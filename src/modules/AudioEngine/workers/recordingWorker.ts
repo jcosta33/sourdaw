@@ -116,9 +116,9 @@ async function initWorker(
     sab: SharedArrayBuffer,
     sampleRate: number,
     tempFile: string,
-    channelCount: 1 | 2,
-    diagnostics: boolean
+    options: { channelCount?: 1 | 2; ringDiagnostics?: boolean }
 ): Promise<void> {
+    const channelCount = options.channelCount ?? 1;
     if (channelCount !== 1 && channelCount !== 2) {
         throw new RangeError('Recording requires mono or stereo PCM');
     }
@@ -130,7 +130,7 @@ async function initWorker(
     if (ring.length === 0 || ring.length % channelCount !== 0) {
         throw new RangeError('Recording ring must hold complete PCM frames');
     }
-    ringDiagnostics = diagnostics;
+    ringDiagnostics = options.ringDiagnostics === true;
     expectedStopCount = null;
     workerChannelCount = channelCount;
     localReadHead = 0;
@@ -158,6 +158,22 @@ function getPcmChunkError(chunkSamples: number, totalSamples: number, channelCou
     return null;
 }
 
+function createAcquireDiagnostic(ringSize: number): RecordingAcquireDiagnostic | undefined {
+    if (!ringDiagnostics) {
+        return undefined;
+    }
+    return {
+        stage: 'preflight',
+        predicate: null,
+        before: { snapshot: null, predicate: null },
+        after: null,
+        readFrom: localReadHead,
+        ringSize,
+        beforeCount: null,
+        afterCount: null,
+    };
+}
+
 async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     if (!ring || !control || !opfsWritable || takeAbandoned) {
         return 'failed';
@@ -172,19 +188,8 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
     }
 
     // Acquire-read the published samples out of the ring (handles wrap-around).
-    const diagnostic: RecordingAcquireDiagnostic | undefined = ringDiagnostics
-        ? {
-              stage: 'preflight',
-              predicate: null,
-              before: { snapshot: null, predicate: null },
-              after: null,
-              readFrom: localReadHead,
-              ringSize: ring.length,
-              beforeCount: null,
-              afterCount: null,
-          }
-        : undefined;
-    const acquired = acquireRingChunk(ring, control, localReadHead, ring.length, diagnostic);
+    const diagnostic = createAcquireDiagnostic(ring.length);
+    const acquired = acquireRingChunk(ring, control, localReadHead, diagnostic ?? ring.length);
     if (acquired.status === 'retry') {
         return 'retry';
     }
@@ -264,11 +269,11 @@ function abandonTake(message: string, ringReceipt?: object): void {
         clearTimeout(pollTimer);
         pollTimer = null;
     }
-    self.postMessage({
-        type: 'error',
-        message,
-        ...(ringReceipt ? { ringReceipt } : {}),
-    });
+    if (ringReceipt) {
+        self.postMessage({ type: 'error', message, ringReceipt });
+        return;
+    }
+    self.postMessage({ type: 'error', message });
 }
 
 function startPolling(): void {
@@ -367,13 +372,7 @@ function isCaptureSampleRate(value: number, channelCount: 1 | 2): boolean {
 self.onmessage = ({ data }: MessageEvent<WorkerMessage>): void => {
     switch (data.type) {
         case 'init':
-            initializationPromise = initWorker(
-                data.sab,
-                data.sampleRate,
-                data.tempFile,
-                data.channelCount ?? 1,
-                data.ringDiagnostics === true
-            );
+            initializationPromise = initWorker(data.sab, data.sampleRate, data.tempFile, data);
             void initializationPromise
                 .then(() => {
                     if (!stopRequested) {

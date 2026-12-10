@@ -293,8 +293,12 @@ async function attachAudioWitness(
                                     args[0] = { ...message, ringDiagnosticSab: probe.ringReceipt.sideband.buffer };
                                 }
                             }
-                            if (probe.ringReceipt && message?.type === 'start') probe.ringReceipt.start = message;
-                            if (probe.ringReceipt && message?.type === 'stop') probe.ringReceipt.stop = message;
+                            if (probe.ringReceipt && message?.type === 'start') {
+                                probe.ringReceipt.start = message;
+                            }
+                            if (probe.ringReceipt && message?.type === 'stop') {
+                                probe.ringReceipt.stop = message;
+                            }
                             Reflect.apply(post, receiver, args);
                         },
                     });
@@ -334,14 +338,16 @@ async function attachAudioWitness(
                                 | undefined;
                             if (message?.type === 'init') {
                                 tempFile = message.tempFile;
-                                capture =
-                                    message.sab instanceof SharedArrayBuffer
-                                        ? capturesBySab?.get(message.sab)
-                                        : undefined;
-                                if (capture?.ringReceipt) args[0] = { ...message, ringDiagnostics: true };
+                                if (message.sab instanceof SharedArrayBuffer) {
+                                    capture = capturesBySab?.get(message.sab);
+                                }
+                                if (capture?.ringReceipt) {
+                                    args[0] = { ...message, ringDiagnostics: true };
+                                }
                             }
-                            if (message?.type === 'stop' && capture?.ringReceipt)
+                            if (message?.type === 'stop' && capture?.ringReceipt) {
                                 capture.ringReceipt.workerStop = message.expectedFinalSampleCount ?? null;
+                            }
                             Reflect.apply(post, receiver, args);
                         },
                     });
@@ -714,30 +720,34 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                     (item) => item.ringReceipt?.rejection
                 );
                 const receipt = capture?.ringReceipt;
-                if (!capture || !receipt) return null;
+                if (!capture || !receipt) {
+                    return null;
+                }
                 const rejectedRead =
                     receipt.rejection?.diagnostic.stage === 'after-copy'
                         ? receipt.rejection.diagnostic.after
                         : receipt.rejection?.diagnostic.before;
+                let producer = null;
+                if (rejectedRead?.snapshot?.framePresent === -1) {
+                    producer = clock.readRecordingProducerDiagnostic(receipt.sideband);
+                }
                 return {
                     start: receipt.start,
                     stop: receipt.stop,
                     stoppedSamples: capture.stoppedSamples,
                     expectedFinalSampleCount: receipt.workerStop,
                     rejection: receipt.rejection,
-                    producer:
-                        rejectedRead?.snapshot?.framePresent === -1
-                            ? clock.readRecordingProducerDiagnostic(receipt.sideband)
-                            : null,
+                    producer,
                 };
             });
-            if (receipt)
+            if (receipt) {
                 await testInfo.attach('recording-ring-first-rejection', {
                     body: JSON.stringify(receipt, null, 2),
                     contentType: 'application/json',
                 });
+            }
         } catch {
-            // Evidence is best-effort; retain the original Ready failure.
+            throw error;
         }
         throw error;
     }

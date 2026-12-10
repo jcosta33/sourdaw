@@ -31,6 +31,37 @@ export type AcquiredRingChunk =
     | { status: 'retry' }
     | { status: 'protocol-error' };
 
+function recordAcquirePredicate(diagnostic: RecordingAcquireDiagnostic | undefined, predicate: string | null): void {
+    if (diagnostic) {
+        diagnostic.predicate = predicate;
+    }
+}
+
+function recordAcquireBefore(diagnostic: RecordingAcquireDiagnostic | undefined, sampleCount: number): void {
+    if (diagnostic) {
+        diagnostic.beforeCount = sampleCount;
+    }
+}
+
+function recordAcquireAfter(diagnostic: RecordingAcquireDiagnostic | undefined, sampleCount: number): void {
+    if (diagnostic) {
+        diagnostic.afterCount = sampleCount;
+    }
+}
+
+function beginAcquire(diagnostic: RecordingAcquireDiagnostic | undefined): void {
+    if (diagnostic) {
+        diagnostic.stage = 'before-copy';
+    }
+}
+
+function beginConfirmation(diagnostic: RecordingAcquireDiagnostic | undefined): void {
+    if (diagnostic) {
+        diagnostic.stage = 'after-copy';
+        diagnostic.after = { snapshot: null, predicate: null };
+    }
+}
+
 /**
  * Acquire-read of the SPSC ring's currently-published samples.
  *
@@ -54,28 +85,39 @@ export type AcquiredRingChunk =
  * Exported so the acquire ordering, wrap-around copy, and overrun detection are
  * testable without OPFS.
  */
+function readAcquirePublication(
+    control: Int32Array,
+    diagnostic: RecordingAcquireDiagnostic | undefined
+): RecordingPublication {
+    beginAcquire(diagnostic);
+    const publication = readRecordingPublication(control, diagnostic?.before);
+    if (publication.status !== 'stable') {
+        recordAcquirePredicate(diagnostic, diagnostic?.before.predicate ?? null);
+    }
+    return publication;
+}
+
 export function acquireRingChunk(
     ring: Float32Array,
     control: Int32Array,
     readFrom: number,
-    maxSamples = ring.length,
-    diagnostic?: RecordingAcquireDiagnostic
+    limitOrDiagnostic: number | RecordingAcquireDiagnostic = ring.length
 ): AcquiredRingChunk {
+    const diagnostic = typeof limitOrDiagnostic === 'number' ? undefined : limitOrDiagnostic;
+    const maxSamples = typeof limitOrDiagnostic === 'number' ? limitOrDiagnostic : ring.length;
     if (!isRecordingSampleCount(readFrom) || ring.length === 0) {
-        if (diagnostic) diagnostic.predicate = '!isRecordingSampleCount(readFrom) || ring.length === 0';
+        recordAcquirePredicate(diagnostic, '!isRecordingSampleCount(readFrom) || ring.length === 0');
         return { status: 'protocol-error' };
     }
 
-    if (diagnostic) diagnostic.stage = 'before-copy';
-    const before = readRecordingPublication(control, diagnostic?.before);
+    const before = readAcquirePublication(control, diagnostic);
     if (before.status !== 'stable') {
-        if (diagnostic) diagnostic.predicate = diagnostic.before.predicate;
         return before;
     }
-    if (diagnostic) diagnostic.beforeCount = before.sampleCount;
+    recordAcquireBefore(diagnostic, before.sampleCount);
     const pending = before.sampleCount - readFrom;
     if (pending < 0) {
-        if (diagnostic) diagnostic.predicate = 'before.sampleCount - readFrom < 0';
+        recordAcquirePredicate(diagnostic, 'before.sampleCount - readFrom < 0');
         return { status: 'protocol-error' };
     }
     if (pending === 0) {
@@ -93,6 +135,20 @@ export function acquireRingChunk(
         return { status: 'overrun', currentWrite: before.sampleCount };
     }
 
+    return copyAvailableChunk(ring, control, before, { readFrom, maxSamples, diagnostic });
+}
+
+function copyAvailableChunk(
+    ring: Float32Array,
+    control: Int32Array,
+    before: Extract<RecordingPublication, { status: 'stable' }>,
+    {
+        readFrom,
+        maxSamples,
+        diagnostic,
+    }: { readFrom: number; maxSamples: number; diagnostic?: RecordingAcquireDiagnostic }
+): AcquiredRingChunk {
+    const pending = before.sampleCount - readFrom;
     // Copy out of the ring into an owned, non-shared ArrayBuffer (handles
     // wrap-around). The backing buffer is allocated explicitly as `ArrayBuffer`
     // so its static type never widens to `ArrayBufferLike` — that lets the byte
@@ -106,17 +162,12 @@ export function acquireRingChunk(
         samples[index] = ring[(readFrom + index) % ringSize] ?? 0;
     }
 
-    if (diagnostic) {
-        diagnostic.stage = 'after-copy';
-        diagnostic.after = { snapshot: null, predicate: null };
-    }
-    const confirmation = confirmCopy(
-        before,
-        readRecordingPublication(control, diagnostic?.after ?? undefined),
+    beginConfirmation(diagnostic);
+    const confirmation = confirmCopy(before, readRecordingPublication(control, diagnostic?.after ?? undefined), {
         readFrom,
         ringSize,
-        diagnostic
-    );
+        diagnostic,
+    });
     if (confirmation) {
         return confirmation;
     }
@@ -131,18 +182,16 @@ export function acquireRingChunk(
 function confirmCopy(
     before: Extract<RecordingPublication, { status: 'stable' }>,
     after: RecordingPublication,
-    readFrom: number,
-    ringSize: number,
-    diagnostic?: RecordingAcquireDiagnostic
+    { readFrom, ringSize, diagnostic }: { readFrom: number; ringSize: number; diagnostic?: RecordingAcquireDiagnostic }
 ): Exclude<AcquiredRingChunk, { status: 'ok' }> | undefined {
     if (after.status !== 'stable') {
-        if (diagnostic) diagnostic.predicate = diagnostic.after?.predicate ?? null;
+        recordAcquirePredicate(diagnostic, diagnostic?.after?.predicate ?? null);
         return after;
     }
-    if (diagnostic) diagnostic.afterCount = after.sampleCount;
+    recordAcquireAfter(diagnostic, after.sampleCount);
     const afterAvailable = after.sampleCount - readFrom;
     if (afterAvailable < 0) {
-        if (diagnostic) diagnostic.predicate = 'after.sampleCount - readFrom < 0';
+        recordAcquirePredicate(diagnostic, 'after.sampleCount - readFrom < 0');
         return { status: 'protocol-error' };
     }
     if (afterAvailable > ringSize) {
