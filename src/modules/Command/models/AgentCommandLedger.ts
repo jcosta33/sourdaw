@@ -247,9 +247,6 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['quantizeNoteLengths', 'midi', 'MIDI'],
     ['scaleAllVelocities', 'midi', 'MIDI'],
     ['setAllVelocities', 'midi', 'MIDI'],
-    ['scaleVelocities', 'midi', 'MIDI'],
-    ['humanizeNotes', 'midi', 'MIDI'],
-    ['addChordEvent', 'midi', 'MIDI'],
     ['clearChordTrack', 'midi', 'MIDI'],
     ['toggleChordTrack', 'midi', 'MIDI'],
     ['extractGroove', 'midi', 'MIDI', 'getMidiGrooveHandlers'],
@@ -270,10 +267,6 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['setPunchEnabled', 'project-timeline', 'Transport'],
     ['setMetronomeEnabled', 'project-timeline', 'Transport'],
     ['setMetronomeVolume', 'project-timeline', 'Transport'],
-    ['toggleCountIn', 'project-timeline', 'Transport'],
-    ['setCountInBars', 'project-timeline', 'Transport'],
-    ['togglePreRoll', 'project-timeline', 'Transport'],
-    ['setPreRollBars', 'project-timeline', 'Transport'],
     ['setMasterGain', 'project-timeline', 'Transport'],
 
     // Project — project-timeline. The brief's decisions stay uncovered: a request copies them unchanged.
@@ -366,12 +359,29 @@ export type AgentRuntimeActionAccountingRecord =
           actionTypes: readonly string[];
       };
 
+/** The tracker packet that grounds chord, count-in, pre-roll and velocity values before registering them. */
+const VALUE_GROUNDING_PACKET = '#7980';
+
 /**
  * The accounting for every AI runtime action type (`RUNTIME_ACTION_TYPES`) that no executable
  * descriptor publishes. A runtime action type is covered exactly once: by a descriptor or by one
  * record here, never both and never neither, and a record names only live runtime action types.
  */
 export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccountingRecord[] = [
+    {
+        kind: 'interim-unsupported',
+        category: 'project-timeline',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: 'Undoable transport settings whose handlers take only a stated state or a whole bar count from 1 to 8 and undo exactly, but the agent cannot yet ground the count-in or pre-roll state and length a request states, so the packet registers them once that grounding holds.',
+        actionTypes: ['toggleCountIn', 'setCountInBars', 'togglePreRoll', 'setPreRollBars'],
+    },
+    {
+        kind: 'interim-unsupported',
+        category: 'midi',
+        packet: VALUE_GROUNDING_PACKET,
+        reason: 'MIDI edits whose handlers refuse invalid arguments and undo exactly, but the agent cannot yet ground the chord root, quality and length or the velocity bounds and humanize amounts a request states, so the packet registers them once that grounding holds.',
+        actionTypes: ['addChordEvent', 'humanizeNotes', 'scaleVelocities'],
+    },
     {
         kind: 'outside-agent-scope',
         category: 'view',

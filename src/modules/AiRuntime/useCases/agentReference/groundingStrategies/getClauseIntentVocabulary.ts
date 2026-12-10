@@ -37,7 +37,6 @@ export function getClauseIntentVocabulary(
         maskedReference: statesDeclaredLevel,
         statedCount: entry.statedCountIntentGap === true,
         proposedNames,
-        namedChord: entry.namedChordIntentGap ?? null,
     };
     if (!statesDeclaredLevel || entry.levelIntentPhrases === undefined) {
         return { gaps, phrases: entry.intentPhrases, referencedPhrases: [], statesDeclaredLevel };

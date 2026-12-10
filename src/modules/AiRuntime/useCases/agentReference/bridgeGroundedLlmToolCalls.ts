@@ -134,7 +134,6 @@ import {
     type ClearSolosRestrictionActionSpan,
 } from './groundingStrategies/collectClearSolosRestrictionClauses';
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
-import { continuesElidedCommand } from './groundingStrategies/continuesElidedCommand';
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
@@ -178,7 +177,6 @@ import { readClauseLengthExpectation } from './groundingStrategies/readClauseLen
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
-import { readStatedVelocityFigures } from './groundingStrategies/readStatedVelocityFigures';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
@@ -187,9 +185,6 @@ import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueComm
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
-import { validateChordLengthValue } from './groundingStrategies/validateChordLengthValue';
-import { validateChordQualityValue } from './groundingStrategies/validateChordQualityValue';
-import { validatePitchClassValue } from './groundingStrategies/validatePitchClassValue';
 import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withActionClause } from './groundingStrategies/withActionClause';
@@ -1764,7 +1759,6 @@ function resolveActionPromptScope({
     });
     const matchingScopes: PromptClauseScope[] = [];
     let takesContinuation = false;
-    let elidedIntentPhrase: string | null = null;
     for (const [clauseIndex, clause] of clauses.entries()) {
         const continuesScope = takesContinuation;
         takesContinuation = false;
@@ -1788,7 +1782,6 @@ function resolveActionPromptScope({
         );
         const intent = resolveClauseActionIntent(clause.masked, catalog, actionName, proposedNames);
         if (intent) {
-            elidedIntentPhrase = null;
             if (intent.actionType === actionName) {
                 if (
                     hasUnansweredUnsafeControlCue({
@@ -1831,17 +1824,7 @@ function resolveActionPromptScope({
                     referencedKindNoun: intent.referenceKindNoun,
                 });
                 takesContinuation = decibelLevelForms.length > 0;
-                elidedIntentPhrase = intent.phrase;
             }
-            continue;
-        }
-        // A clause repeating the command with its verb left out opens a scope only for a call the batch carries for it.
-        if (
-            elidedIntentPhrase !== null &&
-            matchingScopes.length < sameActionCallCount &&
-            continuesElidedCommand(clause.masked, elidedIntentPhrase)
-        ) {
-            matchingScopes.push({ ...clause, directional: false, matchedIntentPhrase: elidedIntentPhrase });
             continue;
         }
         const previousScope = matchingScopes.at(-1);
@@ -2953,11 +2936,8 @@ function getExpectedNumbers(
     if (valueRule.kind !== 'number-if-present') {
         return [];
     }
-    if (valueRule.unit === 'beat-length' || valueRule.unit === 'bar-count') {
-        return readClauseLengthExpectation(actionScope.actionClause, valueRule.unit);
-    }
-    if (valueRule.unit === 'velocity') {
-        return getExpectedVelocities(actionScope, valueRule, automationLane);
+    if (valueRule.unit === 'bar-count') {
+        return readClauseLengthExpectation(actionScope.actionClause);
     }
     const numbers = findPromptNumbers(actionScope.masked).filter((number) => {
         if (valueRule.descriptorUnitSource === undefined) {
@@ -2974,24 +2954,6 @@ function getExpectedNumbers(
         );
     });
     return getExpectedFromNumbers({ actionScope, numbers, referenceBoundFigures }, valueRule, automationLane);
-}
-
-/** Velocities are bound by the rule's keywords and connectors among the clause's velocity figures alone. */
-function getExpectedVelocities(
-    actionScope: ActionPromptScope,
-    valueRule: NumberValueRule,
-    automationLane: AutomationLaneValueRange | undefined
-): number[] | null {
-    const clause = actionScope.actionClause;
-    if (clause === undefined) {
-        return null;
-    }
-    const clauseScope = { ...actionScope, masked: clause.text };
-    return getExpectedFromNumbers(
-        { actionScope: clauseScope, numbers: readStatedVelocityFigures(clause) },
-        valueRule,
-        automationLane
-    );
 }
 
 /** The figures a scope states that a number rule may read, and the decibel figures a reference already bound. */
@@ -3950,14 +3912,6 @@ function validateGroundedValue(
         case 'boolean-intent':
             return validateBooleanIntentValue(valueRule, assertedValue, actionScope);
         case 'number-if-present':
-            if (valueRule.unit === 'beat-length') {
-                return validateChordLengthValue({
-                    valueRule,
-                    assertedValue,
-                    clause: actionScope.actionClause,
-                    context,
-                });
-            }
             return validateNumberValue(
                 valueRule,
                 assertedValue,
@@ -3984,10 +3938,6 @@ function validateGroundedValue(
             return validateStringLiteralValue(valueRule, assertedValue, actionScope, groundedArguments, context);
         case 'enum-if-present':
             return validateEnumValue(valueRule, assertedValue, actionScope);
-        case 'pitch-class':
-            return validatePitchClassValue(valueRule, assertedValue, actionScope.actionClause);
-        case 'chord-quality':
-            return validateChordQualityValue(valueRule, assertedValue, actionScope.actionClause);
         case 'text-after-keyword-if-present':
             return validateTextAfterKeywordValue(valueRule, assertedValue, actionScope);
         case 'marker-name':
@@ -4073,16 +4023,7 @@ function getUnclaimedFigureCount(
         }
         return (getExpectedNumbers(actionScope, sibling, undefined)?.length ?? 0) > 0;
     }).length;
-    return Math.max(0, countStatedFigures(actionScope, valueRule) - siblingBoundCount);
-}
-
-/** How many figures the scope states that this rule could read: a velocity rule reads only velocity figures. */
-function countStatedFigures(actionScope: ActionPromptScope, valueRule: NumberValueRule): number {
-    const clause = actionScope.actionClause;
-    if (valueRule.unit === 'velocity' && clause !== undefined) {
-        return readStatedVelocityFigures(clause).length;
-    }
-    return findPromptNumbers(actionScope.masked).length;
+    return Math.max(0, findPromptNumbers(actionScope.masked).length - siblingBoundCount);
 }
 
 function validateGroundedValues(

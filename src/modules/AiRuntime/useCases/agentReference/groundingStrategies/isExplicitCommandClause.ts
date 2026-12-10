@@ -58,8 +58,7 @@ export function isExplicitCommandClause(
         if (
             !vocabulary.statesDeclaredLevel &&
             vocabulary.gaps.proposedNames.length === 0 &&
-            !vocabulary.gaps.statedCount &&
-            vocabulary.gaps.namedChord === null
+            !vocabulary.gaps.statedCount
         ) {
             return false;
         }

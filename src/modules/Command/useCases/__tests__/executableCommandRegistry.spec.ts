@@ -24,7 +24,6 @@ import {
     MIDI_NOTE_MIN_DURATION_BEATS,
 } from '#/utils/midiNoteBatchLimits';
 
-import { CHORD_QUALITY_PHRASES, PITCH_CLASS_NAMES } from '../executableDescriptors/chordNameWords';
 import { getAppActionExecutionPolicy } from '../getAppActionExecutionPolicy';
 import { getExecutableAppActionGroundingCatalog } from '../getExecutableAppActionGroundingCatalog';
 import { getExecutableAppActionGroundingRules } from '../getExecutableAppActionGroundingRules';
@@ -883,96 +882,6 @@ const EXPECTED_COMMANDS = [
         true
     ),
     expectedCommand(
-        'scaleVelocities',
-        "Remap the velocity of every note in one MIDI clip through a named curve that reshapes the clip's softest-to-loudest span within minVelocity..maxVelocity: linear, exponential, logarithmic and s-curve span the whole range, compress narrows the span toward the middle of it, and expand widens it toward both ends.",
-        {
-            clipId: { type: 'string', description: 'Existing unlocked non-empty MIDI clip ID' },
-            curve: {
-                type: 'string',
-                enum: ['linear', 'exponential', 'logarithmic', 's-curve', 'compress', 'expand'],
-                description: 'Velocity response curve',
-            },
-            minVelocity: {
-                type: 'integer',
-                minimum: 1,
-                maximum: 127,
-                description: 'Lower bound of the output velocity range, from 1 through 127; defaults to 1',
-            },
-            maxVelocity: {
-                type: 'integer',
-                minimum: 1,
-                maximum: 127,
-                description: 'Upper bound of the output velocity range, from 1 through 127; defaults to 127',
-            },
-        },
-        ['clipId', 'curve'],
-        'broad-reversible',
-        true
-    ),
-    expectedCommand(
-        'humanizeNotes',
-        'Loosen the timing and velocity of every note in one MIDI clip by a seeded random offset; the application fixes the seed when the command is compiled, so redo lands every note exactly where it first landed.',
-        {
-            clipId: { type: 'string', description: 'Existing unlocked non-empty MIDI clip ID' },
-            amount: {
-                type: 'number',
-                minimum: 0,
-                maximum: 1,
-                description:
-                    'Timing looseness from 0 (none) through 1; each note moves by up to an eighth of this many beats either way (never before the clip start), and its velocity too unless velocityAmount is given',
-            },
-            velocityAmount: {
-                type: 'number',
-                minimum: 0,
-                maximum: 1,
-                description:
-                    'Velocity looseness from 0 through 1; each note moves by up to five times this many velocity steps either way; defaults to amount',
-            },
-        },
-        ['clipId', 'amount'],
-        'broad-reversible',
-        true
-    ),
-    expectedCommand(
-        'addChordEvent',
-        'Add one chord to the project chord track at an explicit beat.',
-        {
-            beat: { type: 'number', minimum: 0, description: 'Chord start in beats (bar 1 = beat 0)' },
-            root: { type: 'integer', minimum: 0, maximum: 11, description: 'Root pitch class, C = 0 through B = 11' },
-            quality: {
-                type: 'string',
-                enum: [
-                    'major',
-                    'minor',
-                    'dim',
-                    'aug',
-                    'sus2',
-                    'sus4',
-                    '7',
-                    'maj7',
-                    'min7',
-                    'dim7',
-                    'aug7',
-                    '6',
-                    'min6',
-                    '9',
-                    'add9',
-                    'min9',
-                    '7sus4',
-                ],
-                description: 'Chord quality',
-            },
-            duration: {
-                type: 'number',
-                minimum: 0.25,
-                description: 'Chord length in beats, at least 0.25; defaults to 4',
-            },
-        },
-        ['beat', 'root', 'quality'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
         'clearChordTrack',
         'Remove every chord from the project chord track.',
         {},
@@ -1306,38 +1215,6 @@ const EXPECTED_COMMANDS = [
             volume: { type: 'number', description: 'Deprecated linear volume from 0.0 to 1.0; prefer decibels.' },
         },
         [],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'toggleCountIn',
-        'Turn the count-in on or off. Always states the wanted state; it never flips the current one.',
-        { enabled: { type: 'boolean', description: 'true=turn on, false=turn off' } },
-        ['enabled'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'setCountInBars',
-        'Set the count-in length in whole bars, from 1 to 8.',
-        { bars: { type: 'integer', minimum: 1, maximum: 8, description: 'Whole bars, 1 to 8' } },
-        ['bars'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'togglePreRoll',
-        'Turn the pre-roll on or off. Always states the wanted state; it never flips the current one.',
-        { enabled: { type: 'boolean', description: 'true=turn on, false=turn off' } },
-        ['enabled'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'setPreRollBars',
-        'Set the pre-roll length in whole bars, from 1 to 8.',
-        { bars: { type: 'integer', minimum: 1, maximum: 8, description: 'Whole bars, 1 to 8' } },
-        ['bars'],
         'bounded-reversible',
         false
     ),
@@ -2659,77 +2536,6 @@ const EXPECTED_GROUNDING = [
         valueRules: [{ argument: 'velocity', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
     },
     {
-        actionType: 'scaleVelocities',
-        intentPhrases: ['scale velocity curve', 'apply velocity curve', 'remap midi velocities', 'compress velocities'],
-        targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
-        valueRules: [
-            {
-                argument: 'curve',
-                kind: 'enum-if-present',
-                values: ['linear', 'exponential', 'logarithmic', 's-curve', 'compress', 'expand'],
-                requiredInPrompt: true,
-            },
-            {
-                argument: 'minVelocity',
-                kind: 'number-if-present',
-                mayOmitWhenUnmentioned: true,
-                match: 'exact',
-                unit: 'velocity',
-                keywords: ['min', 'minimum', 'min velocity', 'minimum velocity', 'minVelocity', 'floor'],
-                connector: 'from',
-            },
-            {
-                argument: 'maxVelocity',
-                kind: 'number-if-present',
-                mayOmitWhenUnmentioned: true,
-                match: 'exact',
-                unit: 'velocity',
-                keywords: ['max', 'maximum', 'max velocity', 'maximum velocity', 'maxVelocity', 'ceiling'],
-                connector: 'to',
-            },
-        ],
-    },
-    {
-        actionType: 'humanizeNotes',
-        intentPhrases: ['humanize notes', 'humanize midi', 'humanize the notes', 'humanize the clip'],
-        targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
-        valueRules: [
-            {
-                argument: 'amount',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                scale: 'percentage-only',
-            },
-            {
-                argument: 'velocityAmount',
-                kind: 'number-if-present',
-                mayOmitWhenUnmentioned: true,
-                match: 'exact',
-                scale: 'percentage-only',
-                unit: 'velocity',
-                keywords: ['velocity', 'velocity by', 'velocity amount', 'velocities', 'velocities by'],
-            },
-        ],
-    },
-    {
-        actionType: 'addChordEvent',
-        intentPhrases: ['add chord', 'add a chord', 'insert chord', 'insert a chord', 'place a chord'],
-        targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'number-if-present', requiredInPrompt: true, match: 'exact', connector: 'beat' },
-            {
-                argument: 'duration',
-                kind: 'number-if-present',
-                mayOmitWhenUnmentioned: true,
-                match: 'exact',
-                unit: 'beat-length',
-            },
-            { argument: 'root', kind: 'pitch-class', names: PITCH_CLASS_NAMES },
-            { argument: 'quality', kind: 'chord-quality', phrases: CHORD_QUALITY_PHRASES },
-        ],
-    },
-    {
         actionType: 'clearChordTrack',
         intentPhrases: ['clear chord track', 'clear the chord track', 'remove all chords', 'delete all chords'],
         targetRules: [],
@@ -3105,58 +2911,6 @@ const EXPECTED_GROUNDING = [
                 levelForm: 'linear',
             },
         ],
-    },
-    {
-        actionType: 'toggleCountIn',
-        intentPhrases: [
-            'turn count-in on',
-            'turn count-in off',
-            'enable count-in',
-            'disable count-in',
-            'enable the count-in',
-            'disable the count-in',
-        ],
-        targetRules: [],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['turn count-in on', 'enable count-in', 'enable the count-in'],
-                falsePhrases: ['turn count-in off', 'disable count-in', 'disable the count-in'],
-            },
-        ],
-    },
-    {
-        actionType: 'setCountInBars',
-        intentPhrases: ['set count-in', 'set the count-in', 'change count-in', 'change the count-in'],
-        targetRules: [],
-        valueRules: [{ argument: 'bars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' }],
-    },
-    {
-        actionType: 'togglePreRoll',
-        intentPhrases: [
-            'turn pre-roll on',
-            'turn pre-roll off',
-            'enable pre-roll',
-            'disable pre-roll',
-            'enable the pre-roll',
-            'disable the pre-roll',
-        ],
-        targetRules: [],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['turn pre-roll on', 'enable pre-roll', 'enable the pre-roll'],
-                falsePhrases: ['turn pre-roll off', 'disable pre-roll', 'disable the pre-roll'],
-            },
-        ],
-    },
-    {
-        actionType: 'setPreRollBars',
-        intentPhrases: ['set pre-roll', 'set the pre-roll', 'change pre-roll', 'change the pre-roll'],
-        targetRules: [],
-        valueRules: [{ argument: 'bars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' }],
     },
     {
         actionType: 'setMasterGain',

@@ -8,12 +8,10 @@ import { chordTrackStore, midiStore } from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
-import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
-import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
 import { executeAppActionBatch } from '../executeAppActionBatch';
-import { parseVersionedCommandEnvelope } from '../parseVersionedCommandEnvelope';
-import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
+import { validateVersionedCommandArguments } from '../versionedCommandArgumentKeys';
 
 const BASE_CHORDS = {
     enabled: true,
@@ -37,27 +35,20 @@ function createMidiClipFixture(): void {
     });
 }
 
-function addChord(payload: Extract<AppAction, { type: 'addChordEvent' }>['payload']): AppAction {
+type RefusedAction = Extract<AppAction, { type: 'addChordEvent' | 'scaleVelocities' | 'humanizeNotes' }>;
+
+function addChord(payload: Extract<AppAction, { type: 'addChordEvent' }>['payload']): RefusedAction {
     return { type: 'addChordEvent', payload: { eventId: 'c-new', ...payload } };
 }
 
 /** The type-only generated schema admits the action, so only the handler can refuse it. */
-function expectSchemaAdmits(action: AppAction): void {
-    const { envelope } = createExecutionCommandEnvelope({
-        action,
-        expectedEffect: 'Edit',
-        normalizedProjectRevision: 'revision-1',
-    });
-    expect(parseVersionedCommandEnvelope(serializeVersionedCommandEnvelope(envelope)).status).toBe('valid');
+function expectSchemaAdmits(action: RefusedAction): void {
+    expect(validateVersionedCommandArguments(action.type, action.payload)).toBe(true);
 }
 
 describe('chord-track and velocity commands refuse invalid arguments on the batch route', () => {
     beforeEach(() => {
-        setActionHistoryMetadataPort({
-            record: () => [],
-            markReverted: () => ({ status: 'unavailable' }),
-            clear: () => undefined,
-        });
+        fillCommandRegisteredPorts();
         setArrangementEventBus({ emit: async () => undefined });
         clearHandlerRegistry();
         registerHandlerMap(getMidiNoteTransformHandlers());
@@ -113,7 +104,7 @@ describe('chord-track and velocity commands refuse invalid arguments on the batc
         { label: 'a curve outside the published names', minVelocity: 1, maxVelocity: 127, curve: 'zigzag' },
     ])('refuses scaleVelocities with $label and leaves the notes unchanged', async (input) => {
         const { minVelocity, maxVelocity, curve = 'linear' } = input;
-        const action: AppAction = {
+        const action: RefusedAction = {
             type: 'scaleVelocities',
             payload: { clipId: 'clip-midi', curve, minVelocity, maxVelocity },
         };
@@ -133,7 +124,7 @@ describe('chord-track and velocity commands refuse invalid arguments on the batc
             payload: { clipId: 'clip-midi', amount: 0.5, velocityAmount: -1, seed: 1 },
         },
     ])('refuses humanizeNotes with $label and leaves the notes unchanged', async ({ payload }) => {
-        const action: AppAction = { type: 'humanizeNotes', payload };
+        const action: RefusedAction = { type: 'humanizeNotes', payload };
         expectSchemaAdmits(action);
 
         await expect(executeAppActionBatch([action])).resolves.toMatchObject({ status: 'conflicted' });

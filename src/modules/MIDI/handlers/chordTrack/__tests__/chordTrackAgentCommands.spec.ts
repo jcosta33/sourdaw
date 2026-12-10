@@ -94,7 +94,7 @@ describe('clearChordTrack as an agent command', () => {
     });
 });
 
-describe('addChordEvent as an agent command', () => {
+describe('addChordEvent on the command route', () => {
     it('keeps the application-minted event id it was given, in describe, no-op detection and execute', () => {
         const action: Extract<AppAction, { type: 'addChordEvent' }> = {
             type: 'addChordEvent',

@@ -1,4 +1,3 @@
-import { type NamedChordQuality, type NamedChordRoot } from './readNamedChordParts';
 import { type StatedQuantity } from './readStatedQuantities';
 
 export type PromptClause = {
@@ -12,15 +11,10 @@ export type PromptRoleTexts = {
     source: string;
 };
 
-/**
- * What one action's own clause states: every quantity with its unit, and every chord root and quality
- * it names. Spans refer to `text`.
- */
+/** What one action's own clause states: every quantity with its unit. Spans refer to `text`. */
 export type ActionClause = {
     text: string;
     quantities: readonly StatedQuantity[];
-    roots: readonly NamedChordRoot[];
-    qualities: readonly NamedChordQuality[];
 };
 
 export type ActionPromptScope = PromptClause & {

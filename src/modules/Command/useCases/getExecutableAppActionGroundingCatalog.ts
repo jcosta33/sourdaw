@@ -11,37 +11,7 @@ type ExecutableAppActionGroundingCatalogEntry = {
     referencedLevelIntentPhrases?: string[];
     /** The request may state the count the action's required counted value reads inside a phrase: "insert 2 bars". */
     statedCountIntentGap?: boolean;
-    /** The request may name the chord the action adds inside a phrase: "add a C major chord". */
-    namedChordIntentGap?: NamedChordIntentGap;
 };
-
-type NamedChordIntentGap = {
-    rootSpellings: string[];
-    qualityPhrases: string[];
-};
-
-type PitchClassValueRule = Extract<ExecutableAppActionValueRule, { kind: 'pitch-class' }>;
-type ChordQualityValueRule = Extract<ExecutableAppActionValueRule, { kind: 'chord-quality' }>;
-
-function isPitchClassRule(valueRule: ExecutableAppActionValueRule): valueRule is PitchClassValueRule {
-    return valueRule.kind === 'pitch-class';
-}
-
-function isChordQualityRule(valueRule: ExecutableAppActionValueRule): valueRule is ChordQualityValueRule {
-    return valueRule.kind === 'chord-quality';
-}
-
-function getNamedChordIntentGap(valueRules: readonly ExecutableAppActionValueRule[]): NamedChordIntentGap | null {
-    const rootRule = valueRules.find(isPitchClassRule);
-    const qualityRule = valueRules.find(isChordQualityRule);
-    if (rootRule === undefined || qualityRule === undefined) {
-        return null;
-    }
-    return {
-        rootSpellings: rootRule.names.flat(),
-        qualityPhrases: Object.values(qualityRule.phrases).flat(),
-    };
-}
 
 function statesRequiredBarCount(valueRules: readonly ExecutableAppActionValueRule[]): boolean {
     return valueRules.some(
@@ -79,10 +49,6 @@ export function getExecutableAppActionGroundingCatalog() {
             };
             if (statesRequiredBarCount(registration.valueRules)) {
                 entry.statedCountIntentGap = true;
-            }
-            const namedChordIntentGap = getNamedChordIntentGap(registration.valueRules);
-            if (namedChordIntentGap !== null) {
-                entry.namedChordIntentGap = namedChordIntentGap;
             }
             const decibelLevelForms = getDecibelLevelForms(registration.valueRules);
             if (decibelLevelForms.length > 0) {

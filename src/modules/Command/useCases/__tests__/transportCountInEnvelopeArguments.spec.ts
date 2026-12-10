@@ -10,14 +10,19 @@ import { undoStore } from '../../stores/undoStore';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { compileCommandArgumentMetadata } from '../commandArgumentMetadata';
 import { createVersionedCommandEnvelope } from '../createVersionedCommandEnvelope';
-import { executeAppActionBatch } from '../executeAppActionBatch';
+import { executeVersionedCommandBatch } from '../executeVersionedCommandBatch';
 import { parseVersionedCommandEnvelope } from '../parseVersionedCommandEnvelope';
 import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
 
 /**
- * The versioned executable-command route is the one an agent's command takes. Count-in and pre-roll
- * arguments the descriptor refuses must be refused there too: nothing is rounded, clamped or defaulted.
+ * Count-in and pre-roll have no executable descriptor (#7980), so the versioned command route an agent's
+ * command takes refuses every stored one before any handler runs: arguments the generated schema refuses,
+ * such as a toggle stating no wanted state, as not allowlisted, and every other one as an operation with no
+ * deterministic serialized form. Nothing is rounded, clamped, defaulted or written.
  */
+
+const NOT_ALLOWLISTED = 'Command operation or arguments are not allowlisted';
+const NOT_DETERMINISTIC = 'Command operation is not deterministic at the serialized boundary';
 
 type Setting = {
     readonly bars: 'setCountInBars' | 'setPreRollBars';
@@ -56,18 +61,15 @@ function store(type: string, args: Record<string, unknown>): string {
     );
 }
 
-/**
- * What an envelope's arguments reach: the schema at the parse boundary first, then, as a batch member,
- * the handler's own validation, which the batch route runs before any write.
- */
-async function executionOutcome(serialized: string): Promise<'executed' | 'refused'> {
-    const parsed = parseVersionedCommandEnvelope(serialized);
-    if (parsed.status === 'invalid') {
-        return 'refused';
-    }
-    const action = { type: parsed.envelope.operation, payload: parsed.envelope.arguments } as AppAction;
-    const result = await executeAppActionBatch([action]);
-    return result.status === 'conflicted' || result.status === 'rejected' ? 'refused' : 'executed';
+/** Expects the stored command refused at the parse boundary and by the batch route, recording no undo entry. */
+async function expectRefused(serialized: string, reason: string): Promise<void> {
+    expect(parseVersionedCommandEnvelope(serialized)).toEqual({ status: 'invalid', reason });
+    await expect(executeVersionedCommandBatch({ commands: [serialized] })).resolves.toEqual({
+        status: 'rejected',
+        reason,
+        actions: [],
+    });
+    expect(undoStore.value?.past).toEqual([]);
 }
 
 describe('count-in and pre-roll envelope arguments', () => {
@@ -86,34 +88,27 @@ describe('count-in and pre-roll envelope arguments', () => {
     });
 
     describe.each(SETTINGS)('$bars', ({ bars, readBars }) => {
-        it.each([2.5, 0, 9, -1])('refuses %s bars and writes nothing', async (requested) => {
+        it.each([2.5, 0, 9, -1, 1, 5, 8])('refuses %s bars as an unregistered operation', async (requested) => {
             const before = readBars();
 
-            expect(await executionOutcome(store(bars, { bars: requested }))).toBe('refused');
+            await expectRefused(store(bars, { bars: requested }), NOT_DETERMINISTIC);
             expect(readBars()).toBe(before);
-            expect(undoStore.value?.past).toEqual([]);
-        });
-
-        it.each([1, 5, 8])('writes %s bars exactly', async (requested) => {
-            expect(await executionOutcome(store(bars, { bars: requested }))).toBe('executed');
-            expect(readBars()).toBe(requested);
         });
     });
 
     describe.each(SETTINGS)('$toggle', ({ toggle, readEnabled }) => {
-        it('refuses arguments that state no wanted state and flips nothing', async () => {
+        it('refuses arguments that state no wanted state as not allowlisted and flips nothing', async () => {
             const before = readEnabled();
-            const serialized = store(toggle, {});
 
-            expect(parseVersionedCommandEnvelope(serialized)).toMatchObject({ status: 'invalid' });
-            expect(await executionOutcome(serialized)).toBe('refused');
+            await expectRefused(store(toggle, {}), NOT_ALLOWLISTED);
             expect(readEnabled()).toBe(before);
-            expect(undoStore.value?.past).toEqual([]);
         });
 
-        it('sets the stated state', async () => {
-            expect(await executionOutcome(store(toggle, { enabled: true }))).toBe('executed');
-            expect(readEnabled()).toBe(true);
+        it('refuses a stated state as an unregistered operation and sets nothing', async () => {
+            const before = readEnabled();
+
+            await expectRefused(store(toggle, { enabled: !before }), NOT_DETERMINISTIC);
+            expect(readEnabled()).toBe(before);
         });
     });
 });

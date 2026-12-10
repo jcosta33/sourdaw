@@ -16,9 +16,7 @@ import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#
 import { editMidiNotesCommand } from '../models/EditMidiNotesCommand';
 
 import { chordTrackDescriptors } from './executableDescriptors/chordTrackDescriptors';
-import { midiNoteTransformDescriptors } from './executableDescriptors/midiNoteTransformDescriptors';
 import {
-    editableMidiClipTargetRules,
     type ExecutableAppActionDescriptor,
     type ExecutableAppActionMutationIdentityRule,
     type ExecutableAppActionParentTrackTargetCapability,
@@ -48,11 +46,6 @@ import {
     trackStateMutationIdempotenceByType,
     trackStateMutationIdentityRulesByType,
 } from './executableDescriptors/trackStateDescriptors';
-import {
-    transportCountInDescriptors,
-    transportCountInMutationIdempotenceByType,
-    transportCountInMutationIdentityRulesByType,
-} from './executableDescriptors/transportCountInDescriptors';
 import {
     yeastProcessorDescriptors,
     yeastProcessorMutationIdempotenceByType,
@@ -84,6 +77,10 @@ const editableClipTargetRules = [
 
 const editableAudioClipTargetRules = [
     { argument: 'clipId', capability: 'editable-audio-clip' },
+] as const satisfies readonly ExecutableAppActionTargetRule[];
+
+const editableMidiClipTargetRules = [
+    { argument: 'clipId', capability: 'editable-midi-clip' },
 ] as const satisfies readonly ExecutableAppActionTargetRule[];
 
 const writableMidiClipTargetRules = [
@@ -1417,7 +1414,6 @@ export const executableAppActionDescriptors = [
             required: ['clipId', 'velocity'],
         },
     },
-    ...midiNoteTransformDescriptors,
     ...chordTrackDescriptors,
     {
         actionType: 'renameTrack',
@@ -2089,7 +2085,6 @@ export const executableAppActionDescriptors = [
             required: [],
         },
     },
-    ...transportCountInDescriptors,
     {
         actionType: 'setMasterGain',
         risk: 'authority-sensitive',
@@ -3235,9 +3230,6 @@ export const executableAppActionMutationIdentityRulesByType = {
     quantizeNoteLengths: CLIP_MUTATION_IDENTITY,
     scaleAllVelocities: CLIP_MUTATION_IDENTITY,
     setAllVelocities: CLIP_MUTATION_IDENTITY,
-    scaleVelocities: CLIP_MUTATION_IDENTITY,
-    humanizeNotes: CLIP_MUTATION_IDENTITY,
-    addChordEvent: SINGLETON_MUTATION_IDENTITY,
     clearChordTrack: SINGLETON_MUTATION_IDENTITY,
     toggleChordTrack: SINGLETON_MUTATION_IDENTITY,
     renameTrack: TRACK_MUTATION_IDENTITY,
@@ -3307,7 +3299,6 @@ export const executableAppActionMutationIdentityRulesByType = {
     ...yeastProcessorMutationIdentityRulesByType,
     ...trackDisplayMutationIdentityRulesByType,
     ...trackStateMutationIdentityRulesByType,
-    ...transportCountInMutationIdentityRulesByType,
     ...timelineEditMutationIdentityRulesByType,
     ...trackFreezeMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
@@ -3364,9 +3355,6 @@ export const executableAppActionMutationIdempotenceByType = {
     quantizeNoteLengths: false,
     scaleAllVelocities: false,
     setAllVelocities: true,
-    scaleVelocities: false,
-    humanizeNotes: false,
-    addChordEvent: false,
     clearChordTrack: false,
     toggleChordTrack: true,
     renameTrack: false,
@@ -3436,7 +3424,6 @@ export const executableAppActionMutationIdempotenceByType = {
     ...yeastProcessorMutationIdempotenceByType,
     ...trackDisplayMutationIdempotenceByType,
     ...trackStateMutationIdempotenceByType,
-    ...transportCountInMutationIdempotenceByType,
     ...timelineEditMutationIdempotenceByType,
     ...trackFreezeMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;

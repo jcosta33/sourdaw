@@ -2298,19 +2298,14 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             return structuredClone(midiStore.value?.notesByClipId['clip-a'] ?? []);
         }
 
-        /** What an agent batch runs: materialised arguments, then one compensated batch. */
-        function runAsAgent(actions: ExecutableCommandAction[]) {
-            for (const action of actions) {
-                getExecutableCommandRegistrations()
-                    .find((candidate) => candidate.actionType === action.type)
-                    ?.materializeCommandArguments?.(action);
-            }
+        /** One compensated batch, the route an agent's batch takes once its arguments are materialised. */
+        function runAsBatch(actions: AppAction[]) {
             return executeAppActionBatch(actions, { groupId: 'agent-velocity', requireCompensation: true });
         }
 
         it('scales velocities by a curve, then undoes to the exact prior notes and redoes across reloads', async () => {
             seedClipNotes();
-            const result = await runAsAgent([
+            const result = await runAsBatch([
                 {
                     type: 'scaleVelocities',
                     payload: { clipId: 'clip-a', curve: 'compress', minVelocity: 10, maxVelocity: 110 },
@@ -2340,7 +2335,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         it('refuses to undo a velocity curve over notes edited since, keeping the later edit', async () => {
             seedClipNotes();
             expect(
-                await runAsAgent([{ type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'expand' } }])
+                await runAsBatch([{ type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'expand' } }])
             ).toMatchObject({ status: 'committed' });
             const edited = clipNotes().map((note) => ({ ...note, velocity: 77 }));
             setNotesForClip('clip-a', edited);
@@ -2350,14 +2345,14 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             expect(clipNotes()).toEqual(edited);
         });
 
-        it('humanizes with the seed fixed at compilation, so redo lands every note where it first landed', async () => {
+        it('humanizes with the seed fixed when the batch first describes it, so redo lands every note where it first landed', async () => {
             seedClipNotes();
-            const action: ExecutableCommandAction = {
+            const action: Extract<AppAction, { type: 'humanizeNotes' }> = {
                 type: 'humanizeNotes',
                 payload: { clipId: 'clip-a', amount: 0.5 },
             };
 
-            expect(await runAsAgent([action])).toMatchObject({ status: 'committed' });
+            expect(await runAsBatch([action])).toMatchObject({ status: 'committed' });
             const humanized = clipNotes();
             expect(humanized).not.toEqual(SEEDED_NOTES);
             expect(typeof action.payload.seed).toBe('number');
@@ -2389,7 +2384,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             });
             flushAutomergeStorageWrites();
 
-            const result = await runAsAgent([
+            const result = await runAsBatch([
                 { type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'compress' } },
             ]);
 
@@ -2402,7 +2397,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             chordTrackStore.set(structuredClone(SEEDED_CHORDS));
             flushAutomergeStorageWrites();
 
-            const cleared = await runAsAgent([{ type: 'clearChordTrack' }]);
+            const cleared = await runAsBatch([{ type: 'clearChordTrack' }]);
             expect(cleared.status, JSON.stringify(cleared)).toBe('committed');
             expect(chordTrackStore.value?.events).toEqual([]);
 
@@ -2425,12 +2420,12 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         it('adds a chord under the application-minted id, and a toggle after it undoes as one batch', async () => {
             chordTrackStore.set(structuredClone(SEEDED_CHORDS));
             flushAutomergeStorageWrites();
-            const add: ExecutableCommandAction = {
+            const add: AppAction = {
                 type: 'addChordEvent',
                 payload: { beat: 8, root: 5, quality: 'minor' },
             };
 
-            expect(await runAsAgent([add, { type: 'toggleChordTrack', payload: { enabled: false } }])).toMatchObject({
+            expect(await runAsBatch([add, { type: 'toggleChordTrack', payload: { enabled: false } }])).toMatchObject({
                 status: 'committed',
             });
             const eventId = chordTrackStore.value?.events.find((event) => event.beat === 8)?.id;

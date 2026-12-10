@@ -97,15 +97,13 @@ export type ExecutableAppActionValueRule =
           levelForm?: 'linear' | 'absolute-decibel' | 'relative-decibel';
           direction?: 'pan';
           qualitativeDirection?: 'track-gain' | 'track-pan' | 'device-parameter';
-          unit?: 'beat-duration' | 'beat-length' | 'stretch-ratio' | 'bar-count' | 'velocity';
+          unit?: 'beat-duration' | 'stretch-ratio' | 'bar-count';
           descriptorUnitSource?: {
               deviceIdArgument: string;
               paramIdArgument: string;
           };
       }
     | { argument: string; kind: 'string-literal' }
-    | { argument: string; kind: 'pitch-class'; names: readonly (readonly string[])[] }
-    | { argument: string; kind: 'chord-quality'; phrases: Readonly<Record<string, readonly string[]>> }
     | { argument: string; kind: 'marker-name' }
     | { argument: string; kind: 'marker-reference' }
     | { argument: string; kind: 'marker-beat' }
@@ -180,10 +178,6 @@ export const trackTargetRules = [
 
 export const existingTrackTargetRules = [
     { argument: 'trackId', capability: 'track', allowBatchLocal: false },
-] as const satisfies readonly ExecutableAppActionTargetRule[];
-
-export const editableMidiClipTargetRules = [
-    { argument: 'clipId', capability: 'editable-midi-clip' },
 ] as const satisfies readonly ExecutableAppActionTargetRule[];
 
 export const SINGLETON_MUTATION_IDENTITY = [{ arguments: [] }] as const;

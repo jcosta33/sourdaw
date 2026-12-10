@@ -71,7 +71,13 @@ function createCapturedDeviceReplayContract(
 
 /** A forward command whose own handler validates the whole undo entry it recorded. */
 function createOwnerEntryReplayContract(
-    actionType: 'commitRecording' | 'editTempoMap' | 'zoomTracksVertical'
+    actionType:
+        | 'addChordEvent'
+        | 'commitRecording'
+        | 'editTempoMap'
+        | 'humanizeNotes'
+        | 'scaleVelocities'
+        | 'zoomTracksVertical'
 ): SessionActionContract {
     return {
         actionType,
@@ -167,6 +173,11 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createReversibleReplayContract('relinkClipAudioSources'),
         createReversibleReplayContract('setClapAuxReturn'),
         ...createVerticalZoomReplayContracts(),
+        // Not agent commands, but a person's chord add and velocity transforms undo across a reload;
+        // each handler's entry validator binds the result it wrote to the source it read.
+        createOwnerEntryReplayContract('addChordEvent'),
+        createOwnerEntryReplayContract('humanizeNotes'),
+        createOwnerEntryReplayContract('scaleVelocities'),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),
