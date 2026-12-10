@@ -181,8 +181,7 @@ describe('OscillatorSection', () => {
             // waveform index 99 is out of range → wfKey defaults to 'sawtooth'.
             // The OscillatorWaveform must still receive a valid key, not undefined.
             render(<OscillatorSection {...defaultProps({ waveform: 99 })} />);
-            // No crash; the section renders its chips and header.
-            expect(screen.getByText('Oscillator')).toBeInTheDocument();
+            expect(screen.getByRole('group', { name: 'Oscillator waveform' })).toBeInTheDocument();
         });
     });
 });
