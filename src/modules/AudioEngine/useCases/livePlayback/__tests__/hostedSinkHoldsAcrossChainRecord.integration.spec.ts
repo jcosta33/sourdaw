@@ -8,6 +8,10 @@
  * carries the same device again the player's hold must survive it. A native
  * stop parks the session, which takes no live input until the next Play, so
  * the stop releases the hold once and the player's later lift reaches nothing.
+ *
+ * Every other route that rewrites the record (a batch's reports, an unload's
+ * release, a refused start's restore, a clear) announces the change itself, so
+ * each one, with the strip still claimed, releases a hold on a device it drops.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,7 +50,10 @@ import {
 import { claimCarriedStrips } from '../claimCarriedStrips';
 import { clearNativeChains } from '../clearNativeChains';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { recordNativeChainReleases } from '../recordNativeChainReleases';
+import { recordNativeChains } from '../recordNativeChains';
 import { replaceNativeChains } from '../replaceNativeChains';
+import { restoreNativeChains } from '../restoreNativeChains';
 import { stopNativeLiveGraphSession } from '../stopNativeLiveGraphSession';
 
 const engine_double = vi.hoisted(() => ({
@@ -214,6 +221,34 @@ describe('a hold on a hosted instrument across a change to the record of carried
 
     it('a replace that drops the instrument releases its pedal and wheel once', async () => {
         replaceNativeChains([{ kind: 'track', id: TRACK_ID, deviceIds: [] }]);
+        await drainSessionQueue();
+
+        expect(channelMessagesSent()).toEqual([SUSTAIN_LIFT, CENTRED_BEND]);
+    });
+
+    it('a batch whose report no longer holds the instrument releases its pedal and wheel once', async () => {
+        recordNativeChains([{ kind: 'track', id: TRACK_ID, deviceIds: [] }]);
+        await drainSessionQueue();
+
+        expect(channelMessagesSent()).toEqual([SUSTAIN_LIFT, CENTRED_BEND]);
+    });
+
+    it('an unload release that narrows the instrument off its strip releases its pedal and wheel once', async () => {
+        await recordNativeChainReleases([{ id: TRACK_ID, deviceIds: [] }]);
+        await drainSessionQueue();
+
+        expect(channelMessagesSent()).toEqual([SUSTAIN_LIFT, CENTRED_BEND]);
+    });
+
+    it('restoring a record that does not hold the instrument releases its pedal and wheel once', async () => {
+        restoreNativeChains({ nativeChainByStripId: new Map(), grandBoulePreviewTargetsByStripId: new Map() });
+        await drainSessionQueue();
+
+        expect(channelMessagesSent()).toEqual([SUSTAIN_LIFT, CENTRED_BEND]);
+    });
+
+    it('clearing the record while the strip is still claimed releases the pedal and wheel once', async () => {
+        clearNativeChains();
         await drainSessionQueue();
 
         expect(channelMessagesSent()).toEqual([SUSTAIN_LIFT, CENTRED_BEND]);
