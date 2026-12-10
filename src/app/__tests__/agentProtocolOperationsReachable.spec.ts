@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { getRuntimeActionTypes } from '#/modules/AiRuntime/useCases';
-import { getCommandProtocolContracts } from '#/modules/Command/useCases';
+import { getExecutableCommandRegistrations } from '#/modules/Command/useCases';
 
 import { getAgentProtocolManifest } from '../getAgentProtocolManifest';
 import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
@@ -25,9 +25,16 @@ function getKnownActionTypes(): ReadonlySet<string> {
     return new Set([...handlerTypes, ...getRuntimeActionTypes()]);
 }
 
-/** What an agent can run: the operations the `command` contract advertises, hidden commands left out. */
+/**
+ * What an agent can run, read from neither contract under check: a visible executable registration
+ * (the rule `agentProtocolHiddenCommands.spec.ts` applies) that the AI runtime vocabulary also
+ * names. An interim-unsupported type has no executable registration, so it is already outside.
+ */
 function getAgentRunnableNames(): ReadonlySet<string> {
-    return new Set(getCommandProtocolContracts().command.operations.map(({ name }) => name));
+    const runtimeTypes = new Set<string>(getRuntimeActionTypes());
+    const visible = getExecutableCommandRegistrations().filter(({ discoverability }) => discoverability === 'visible');
+    const runnable = visible.filter(({ actionType }) => runtimeTypes.has(actionType));
+    return new Set(runnable.map(({ actionType }) => actionType));
 }
 
 function findUnrunnableOperations(
