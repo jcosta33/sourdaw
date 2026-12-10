@@ -55,7 +55,7 @@ const createOwnerStub = (): OwnerStub => {
 const createHostStub = (
     detachOpenEditors: PluginWindowHost['detachOpenEditors'] = vi.fn((): Promise<void> => Promise.resolve())
 ): PluginWindowHost => ({
-    create: () => ({ handle: null, parented: false, scaleFactor: 1, error: 'unused in wiring stubs' }),
+    create: () => ({ parented: false, scaleFactor: 1, error: 'unused in wiring stubs' }),
     exists: () => false,
     setSize: () => {},
     setResizable: () => {},
