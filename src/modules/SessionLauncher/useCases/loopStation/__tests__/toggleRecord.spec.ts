@@ -625,6 +625,8 @@ describe('Loop Station first-pass Record', () => {
             const startCapture = vi.fn(() => input.handle);
             injectDependencies(beginLoopStationOverdub, { startCapture });
             const originalOwner = loopSlotAudio.get('slot-a');
+            const preDubLayers = structuredClone(readSlot('slot-a')?.layers);
+            expect(preDubLayers).toHaveLength(1);
             const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
             const recorded = createBuffer(2, 80, SAMPLE_RATE);
             recorded.getChannelData(0).set([0.2], 12);
@@ -655,6 +657,7 @@ describe('Loop Station first-pass Record', () => {
             input.firstFrame.resolve(frame);
             input.complete(recorded, frame);
             await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+            const committedLayers = structuredClone(readSlot('slot-a')?.layers);
             const owner = loopSlotAudio.get('slot-a');
             expect(owner).toBe(originalOwner);
             if (owner?.kind !== 'loop' || !owner.history) {
@@ -675,16 +678,18 @@ describe('Loop Station first-pass Record', () => {
             expect(live.replaceBuffer).toHaveBeenCalledExactlyOnceWith(mixed);
 
             changeLoopHistory('slot-a', 'undo');
-            expect(readSlot('slot-a')?.layers).toHaveLength(1);
+            expect(readSlot('slot-a')?.layers).toEqual(preDubLayers);
             expect(residentBuffer('slot-a')).toBe(snapshot);
             expect(live.replaceBuffer).toHaveBeenLastCalledWith(snapshot);
             changeLoopHistory('slot-a', 'redo');
-            expect(readSlot('slot-a')?.layers).toHaveLength(2);
+            expect(readSlot('slot-a')?.layers).toEqual(committedLayers);
             expect(live.replaceBuffer).toHaveBeenLastCalledWith(mixed);
             stopSlot('slot-a');
             changeLoopHistory('slot-a', 'undo');
+            expect(readSlot('slot-a')?.layers).toEqual(preDubLayers);
             expect(residentBuffer('slot-a')).toBe(snapshot);
             triggerSlot('slot-a');
+            expect(readSlot('slot-a')?.layers).toEqual(preDubLayers);
             expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({
                 trackId: 'track-a',
                 buffer: snapshot,
@@ -789,13 +794,14 @@ describe('Loop Station first-pass Record', () => {
         };
         await commit(first, 0.1);
         await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+        const firstLayers = structuredClone(readSlot('slot-a')?.layers);
         const firstMix = residentBuffer('slot-a');
         expect(firstMix.getChannelData(0)).not.toEqual(base.getChannelData(0));
         await commit(second, 0.2);
         await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(3));
         changeLoopHistory('slot-a', 'undo');
         const restored = residentBuffer('slot-a');
-        expect(readSlot('slot-a')?.layers).toHaveLength(2);
+        expect(readSlot('slot-a')?.layers).toEqual(firstLayers);
         expect(restored.getChannelData(0)).toEqual(firstMix.getChannelData(0));
         expect(restored.getChannelData(1)).toEqual(firstMix.getChannelData(1));
     });
