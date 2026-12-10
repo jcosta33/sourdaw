@@ -1240,6 +1240,30 @@ mod tests {
         );
     }
 
+    /// The cached list is what the frontend re-reads after the rescan event, and
+    /// an enumeration never carries text, so the rescan has to ask the plugin
+    /// for it before caching.
+    #[test]
+    fn a_rescan_caches_the_contract_with_the_plugins_text() {
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture(vec![shaped], true);
+        let sink = RecordingEventSink::default();
+
+        assert!(rescan_parameters(&runtime, "inst-1", &engine_plugins, &sink).is_ok());
+
+        let cached_text: Vec<Option<String>> = engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .get("inst-1")
+            .expect("the instance is in the map")
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        assert_eq!(cached_text, vec![Some("2.50 kHz".to_string())]);
+    }
+
     /// A wake whose flag another visit already consumed must leave both alone: a
     /// re-read nobody asked for would replace the cache on every duplicate wake
     /// and have the frontend re-fetch for no change.

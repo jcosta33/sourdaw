@@ -5269,6 +5269,37 @@ mod tests {
         );
     }
 
+    #[test]
+    fn load_plugin_returns_the_parameters_with_the_plugins_text() {
+        let plugins = LoadFixtureRoot::create("load-plugin-returns-the-plugins-text");
+        let state = Arc::new(AppState::default());
+        let (engine, _command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(8).unwrap();
+        *state.engine.lock().expect("the engine slot is free") = Some(engine);
+        plugins.publish(&state, &[scanned("aaaa1111", "com.vendor.reverb", "clap")]);
+
+        let instance = crate::block_on_test(load_plugin_with_backend(
+            PluginId("aaaa1111".to_string()),
+            PluginInstanceId("load-text".to_string()),
+            &NoWindowHost,
+            &state,
+            plugins.scan_policy(),
+            unexpected_rescan,
+            move |_backend, _path, _descriptor_id, sample_rate, _mode| {
+                let mut wrapper =
+                    ClapWrapper::new_engine_owned_command_fixture("Load Text", Vec::new(), false);
+                wrapper.set_engine_owned_command_fixture_sample_rate(sample_rate);
+                wrapper.set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+                    7, 0.4, "40 %",
+                )]);
+                Ok(HostedRuntime::from(wrapper))
+            },
+        ))
+        .expect("the fixture runtime must load");
+
+        assert_eq!(texts_of(&instance.parameters), vec![Some("40 %")]);
+    }
+
     /// A bypass toggle addressed to an instance the engine never took must say
     /// so. Resolving it to a default id would silence, or un-silence, whichever
     /// plugin happens to hold that id.
@@ -5392,6 +5423,98 @@ mod tests {
 
         assert_eq!(text.as_deref(), Some("1.20 kHz"));
         assert_eq!(none, None);
+    }
+
+    fn parameter_with_text(id: u32, value: f64, text: &str) -> PluginParameter {
+        let mut parameter = plugin_parameter(id, value);
+        parameter.display_text = Some(text.to_string());
+        parameter
+    }
+
+    fn texts_of(parameters: &[PluginParameter]) -> Vec<Option<&str>> {
+        parameters
+            .iter()
+            .map(|parameter| parameter.display_text.as_deref())
+            .collect()
+    }
+
+    #[test]
+    fn get_plugin_parameters_on_an_engine_plugin_carries_the_plugins_text() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "instance-poll-text", Vec::new());
+        let runtime = engine_fixture_runtime(&state, "instance-poll-text");
+        runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                plugin
+                    .set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+                        7, 0.9, "1.20 kHz",
+                    )])
+                    .map_err(|error| error.to_string())
+            })
+            .expect("fixture control access should succeed");
+
+        let parameters = crate::block_on_test(get_plugin_parameters(
+            PluginInstanceId("instance-poll-text".to_string()),
+            &state,
+        ))
+        .expect("parameters should resolve");
+
+        assert_eq!(texts_of(&parameters), vec![Some("1.20 kHz")]);
+    }
+
+    #[test]
+    fn get_plugin_parameters_on_a_dormant_plugin_carries_the_plugins_text() {
+        let state = AppState::default();
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Dormant Text", Vec::new(), false);
+        wrapper.set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+            7, 0.5, "-6.0 dB",
+        )]);
+        state
+            .plugins
+            .lock()
+            .expect("plugins lock should be available")
+            .insert(
+                "dormant-text".to_string(),
+                PluginInstanceData::dormant_fixture(wrapper.into()),
+            );
+
+        let parameters = crate::block_on_test(get_plugin_parameters(
+            PluginInstanceId("dormant-text".to_string()),
+            &state,
+        ))
+        .expect("parameters should resolve");
+
+        assert_eq!(texts_of(&parameters), vec![Some("-6.0 dB")]);
+    }
+
+    #[test]
+    fn write_plugin_state_chunk_caches_the_refreshed_parameters_with_the_plugins_text() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "instance-restore-text", Vec::new());
+        let runtime = engine_fixture_runtime(&state, "instance-restore-text");
+        runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                plugin
+                    .set_engine_owned_command_fixture_parameters(vec![parameter_with_text(
+                        7, 0.3, "300 Hz",
+                    )])
+                    .map_err(|error| error.to_string())
+            })
+            .expect("fixture control access should succeed");
+
+        write_plugin_state_chunk("instance-restore-text", &[1, 2, 3], &state)
+            .expect("state write should succeed");
+
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        let cached = &engine_plugins
+            .get("instance-restore-text")
+            .expect("the instance stays loaded")
+            .parameters;
+        assert_eq!(texts_of(cached), vec![Some("300 Hz")]);
     }
 
     #[test]

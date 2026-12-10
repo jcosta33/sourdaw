@@ -4340,7 +4340,15 @@ impl AudioPlugin for ClapWrapper {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
             observe_vendor_call(fixture);
-            return fixture.parameters.clone();
+            return fixture
+                .parameters
+                .iter()
+                .cloned()
+                .map(|parameter| PluginParameter {
+                    display_text: None,
+                    ..parameter
+                })
+                .collect();
         }
 
         if self.params_ext.is_null() || self.plugin.is_null() {
