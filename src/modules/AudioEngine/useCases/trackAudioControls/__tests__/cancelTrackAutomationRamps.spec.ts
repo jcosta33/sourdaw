@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { cancelTrackAutomationRamps } from '../cancelTrackAutomationRamps';
 
@@ -9,6 +11,7 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({
 
 describe('cancelTrackAutomationRamps', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         vi.clearAllMocks();
     });
 

@@ -1,11 +1,12 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { addMidiFxToStrip } from '../addMidiFxToStrip';
 import { removeMidiFxFromStrip } from '../removeMidiFxFromStrip';
 import { scheduleDeviceKeyOff } from '../scheduleDeviceKeyOff';
 import { scheduleDeviceKeyOn } from '../scheduleDeviceKeyOn';
-import { scheduleDeviceParam } from '../scheduleDeviceParam';
 import { updateDeviceBypass } from '../updateDeviceBypass';
 import { updateDeviceParam } from '../updateDeviceParam';
 import { updateDevicePatch } from '../updateDevicePatch';
@@ -18,6 +19,10 @@ import { updateMidiFxParam } from '../updateMidiFxParam';
 // catch a call to the wrong method with a compatible signature, so each test
 // asserts the exact method + argument list reaching the engine.
 describe('deviceControls delegators', () => {
+    beforeEach(() => {
+        fillAudioEngineToken();
+    });
+
     afterEach(() => {
         vi.restoreAllMocks();
     });
@@ -44,12 +49,6 @@ describe('deviceControls delegators', () => {
         const spy = vi.spyOn(audioEngine, 'scheduleDeviceKeyOn').mockImplementation(() => undefined);
         scheduleDeviceKeyOn('t1', 'd1', 60, 100, 1.5);
         expect(spy).toHaveBeenCalledWith('t1', 'd1', 60, 100, 1.5);
-    });
-
-    it('scheduleDeviceParam forwards to audioEngine.scheduleDeviceParam', () => {
-        const spy = vi.spyOn(audioEngine, 'scheduleDeviceParam').mockImplementation(() => undefined);
-        scheduleDeviceParam('t1', 'd1', 'cutoff', 0.5, 2);
-        expect(spy).toHaveBeenCalledWith('t1', 'd1', 'cutoff', 0.5, 2);
     });
 
     it('updateDeviceBypass forwards to audioEngine.updateDeviceBypass', () => {

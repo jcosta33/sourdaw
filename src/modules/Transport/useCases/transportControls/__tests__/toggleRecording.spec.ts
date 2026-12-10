@@ -183,6 +183,11 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
         beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
         setTransportInfo: vi.fn(),
     },
+    readAudioEngine: () => ({
+        beginAudioPreviewIntent: previewIntents.beginOrdinary,
+        beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
+        setTransportInfo: vi.fn(),
+    }),
     resumeEngine: mocks.resumeEngine,
     getAudioContext: mocks.getAudioContext,
     scheduleClick: mocks.scheduleClick,

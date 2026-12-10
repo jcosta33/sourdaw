@@ -282,6 +282,9 @@ describe('same-build persistence inspection entry', () => {
             ['command', '../../src/modules/Command/useCases'],
             ['yeast', '../../src/modules/Yeast/stores'],
             ['toaster', '../../src/modules/Toaster/stores'],
+            ['collaboration', '../../src/modules/Collaboration/useCases'],
+            ['transport', '../../src/modules/Transport/stores'],
+            ['collaborationStores', '../../src/modules/Collaboration/stores'],
         ]);
     });
 

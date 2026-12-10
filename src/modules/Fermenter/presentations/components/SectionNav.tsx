@@ -33,7 +33,8 @@ export const SectionNav = ({ active, onChange }: SectionNavProps): ReactElement 
         items={SECTIONS}
         activeId={active}
         onChange={onChange}
-        className="px-1"
-        tabClassName="rounded px-2 py-0.5 text-[9px] font-medium text-muted-foreground hover:text-foreground"
+        className="max-w-full"
+        scrollerClassName="flex-wrap overflow-visible"
+        tabClassName="h-6 rounded px-1 py-0.5 text-[length:var(--text-metadata)] font-medium text-muted-foreground hover:text-foreground"
     />
 );

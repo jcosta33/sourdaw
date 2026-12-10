@@ -7,6 +7,7 @@ import {
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
 import { valuesEqual } from '#/utils/structuralEquality';
+import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
 import {
     encodeStoredDeviceParameterValues,
@@ -831,7 +832,7 @@ function normalize_tracks(value: unknown): Track[] {
         return [];
     }
 
-    return value.map(normalize_track_row).filter(is_not_null);
+    return breakTrackParentCycles(value.map(normalize_track_row).filter(is_not_null));
 }
 
 export function sanitizeTrackSnapshot(value: unknown): TrackSnapshotState {

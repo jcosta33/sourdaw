@@ -1,8 +1,12 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type TimeOperationRestorePlanSnapshot } from '../../events/arrangementClipAppActions';
 import { insertTime } from '../../useCases/timeOperations/insertTime';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
+
+import { findInsertionRefusal, findTimeOperationProtectionRefusal } from './findTimeOperationRefusal';
+import { isInsertTimeSessionEntry } from './validateClipEditSessionEntries';
 
 type RestoreTimeOperationStateAction = {
     type: 'restoreTimeOperationState';
@@ -39,7 +43,19 @@ function toRestorePlanSnapshot(plan: unknown): TimeOperationRestorePlanSnapshot 
     return plan;
 }
 
+type InsertTimeAction = Extract<AppAction, { type: 'insertTime' }>;
+
+function findRefusal(action: InsertTimeAction): string | null {
+    const { atBeat, durationBeats } = action.payload;
+    return findInsertionRefusal(atBeat, durationBeats) ?? findTimeOperationProtectionRefusal({ fromBeat: atBeat });
+}
+
 export const handleInsertTime = createHandler<'insertTime'>({
+    // Each run captures its restore plan from the state it actually moved, so it cannot share a batch.
+    batchExecution: 'singleton',
+    validate: (action) => findRefusal(action) === null,
+    validationRefusalReason: findRefusal,
+    validateSessionEntry: isInsertTimeSessionEntry,
     execute: (action) => {
         const result = insertTime(action.payload.atBeat, action.payload.durationBeats);
         const pending = pendingDescriptions.get(action);

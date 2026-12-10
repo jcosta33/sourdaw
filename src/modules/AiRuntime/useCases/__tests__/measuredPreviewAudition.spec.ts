@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+
 type Audio = typeof import('#/modules/AudioEngine/useCases');
 let audio: Audio;
 let agentMeasurementArtifactStore: typeof import('#/modules/AudioRendering/stores').agentMeasurementArtifactStore;
@@ -111,6 +113,7 @@ async function engineFixture() {
         })
     );
     audio = await import('#/modules/AudioEngine/useCases');
+    audio.configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     const engine = audio.audioEngine;
     expect(engine.context).toBe(context);
     const gate = analysers[0]?.connections[0];

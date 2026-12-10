@@ -186,7 +186,7 @@ export function readUnaccountedQualityWord(prompt: string, context: ProjectConte
         blankConstraintClauses(named, prompt, context),
         buildRecipeNamePattern(catalog.recipes, catalog.descriptorTerms)
     );
-    for (const clause of masked.split(CLAUSE_SEPARATOR)) {
+    for (const clause of new Set(masked.split(CLAUSE_SEPARATOR))) {
         if (!HAS_LETTER.test(clause)) {
             continue;
         }

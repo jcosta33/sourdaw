@@ -247,6 +247,7 @@ type MidiCalibrationPanelProps = {
     calibration: GrandBouleMidiCalibration;
     /** Raw MIDI velocity (0..127) of the most recently received note-on. */
     lastVelocity: number | null;
+    showHistogram?: boolean;
     /** Individual parameter change callbacks. */
     onVelocityCurveExponentChange: (value: number) => void;
     onVelocityFloorChange: (value: number) => void;
@@ -261,6 +262,7 @@ type MidiCalibrationPanelProps = {
 export const MidiCalibrationPanel = ({
     calibration,
     lastVelocity,
+    showHistogram = true,
     onVelocityCurveExponentChange,
     onVelocityFloorChange,
     onVelocityCeilingChange,
@@ -305,15 +307,15 @@ export const MidiCalibrationPanel = ({
             >
                 {/* Velocity histogram / prompt */}
                 <div className="grand-boule-window relative h-16 overflow-hidden rounded-sm p-1.5">
-                    {hasRecentInput ? (
-                        <VelocityHistogram samples={samplesView} />
-                    ) : (
+                    {/* The canvas needs its visible dimensions when it first draws. */}
+                    {showHistogram && hasRecentInput ? <VelocityHistogram samples={samplesView} /> : null}
+                    {!hasRecentInput ? (
                         <Row justify="center" className="h-full">
                             <span className="text-caption italic text-muted-foreground/50">
                                 Play notes to calibrate
                             </span>
                         </Row>
-                    )}
+                    ) : null}
                 </div>
 
                 {/* Last velocity metric */}

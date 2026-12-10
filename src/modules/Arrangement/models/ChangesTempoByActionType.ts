@@ -50,6 +50,7 @@ export const changesTempoByActionType: { readonly [Type in AppActionType]: boole
     setLoopEnabled: false,
     setMetronomeEnabled: false,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: false,
     moveClip: false,
     restoreClipPlacement: false,
