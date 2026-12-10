@@ -255,67 +255,121 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(proc.port.postMessage).not.toHaveBeenCalled();
     });
 
-    it('records an empty quantum on the Record boundary as silence from the boundary', () => {
-        const { sab, control, ring } = makeSab(16);
-        send(proc, { type: 'init', sab, channelCount: 2 });
-        send(proc, { type: 'start', startFrame: 102 });
+    describe('an empty render quantum in a placed take', () => {
+        const QUANTUM = 128;
+        const quantum = (value: number): Float32Array => new Float32Array(QUANTUM).fill(value);
+        const at = (frame: number): void => {
+            vi.stubGlobal('currentFrame', frame);
+        };
 
-        vi.stubGlobal('currentFrame', 100);
-        expect(proc.process([[]])).toBe(true);
-        vi.stubGlobal('currentFrame', 104);
-        expect(proc.process([[Float32Array.of(5, 6, 7, 8), Float32Array.of(-5, -6, -7, -8)]])).toBe(true);
+        it('is silence from the Record boundary, and later input keeps its frames', () => {
+            const { sab, control, ring } = makeSab(1024);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start', startFrame: 130 });
 
-        expect(publishedSampleZeroFrame(control)).toBe(102);
-        expect(Array.from(ring.slice(0, publishedCount(control)))).toEqual([0, 0, 0, 0, 5, -5, 6, -6, 7, -7, 8, -8]);
-    });
+            at(128);
+            expect(proc.process([[]])).toBe(true);
+            at(256);
+            expect(proc.process([[quantum(1), quantum(-1)]])).toBe(true);
 
-    it('records an empty quantum inside a stereo take as silence on its own frames', () => {
-        const { sab, control, ring } = makeSab(8);
-        send(proc, { type: 'init', sab, channelCount: 2 });
-        send(proc, { type: 'start' });
+            expect(publishedSampleZeroFrame(control)).toBe(130);
+            expect(publishedCount(control)).toBe((126 + QUANTUM) * 2);
+            expect(ring.slice(0, 252).every((sample) => sample === 0)).toBe(true);
+            expect(Array.from(ring.slice(252, 256))).toEqual([1, -1, 1, -1]);
+        });
 
-        vi.stubGlobal('currentFrame', 300);
-        proc.process([[Float32Array.of(1), Float32Array.of(-1)]]);
-        vi.stubGlobal('currentFrame', 301);
-        proc.process([[]]);
-        vi.stubGlobal('currentFrame', 302);
-        expect(proc.process([[Float32Array.of(2), Float32Array.of(-2)]])).toBe(true);
+        it('is silence on its own frames inside a stereo take, through to an immediate Finish', () => {
+            const { sab, control, ring } = makeSab(2048);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start' });
 
-        expect(publishedSampleZeroFrame(control)).toBe(300);
-        expect(Array.from(ring.slice(0, publishedCount(control)))).toEqual([1, -1, 0, 0, 2, -2]);
-    });
+            at(0);
+            proc.process([[quantum(0.5), quantum(-0.5)]]);
+            at(128);
+            proc.process([[]]);
+            at(256);
+            proc.process([[]]);
+            at(384);
+            expect(proc.process([[quantum(0.25), quantum(-0.25)]])).toBe(true);
+            at(512);
+            proc.process([[]]);
+            send(proc, { type: 'stop' });
 
-    it('still rejects a gap that begins before the first empty quantum it saw', () => {
-        const { sab, control } = makeSab(8);
-        send(proc, { type: 'init', sab, channelCount: 2 });
-        send(proc, { type: 'start' });
+            expect(publishedSampleZeroFrame(control)).toBe(0);
+            expect(Array.from(ring.slice(254, 258))).toEqual([0.5, -0.5, 0, 0]);
+            expect(ring.slice(256, 768).every((sample) => sample === 0)).toBe(true);
+            expect(Array.from(ring.slice(768, 770))).toEqual([0.25, -0.25]);
+            expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+                type: 'stopped',
+                publishedSampleCount: 5 * QUANTUM * 2,
+            });
+        });
 
-        vi.stubGlobal('currentFrame', 300);
-        proc.process([[Float32Array.of(1), Float32Array.of(-1)]]);
-        vi.stubGlobal('currentFrame', 302);
-        proc.process([[]]);
-        vi.stubGlobal('currentFrame', 303);
+        it('is one silent sample per frame inside a mono take', () => {
+            const { sab, control, ring } = makeSab(1024);
+            send(proc, { type: 'init', sab });
+            send(proc, { type: 'start' });
 
-        expect(proc.process([[Float32Array.of(2), Float32Array.of(-2)]])).toBe(false);
-        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
-        expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(2);
-    });
+            at(0);
+            proc.process([[quantum(0.5)]]);
+            at(128);
+            proc.process([[]]);
+            at(256);
+            proc.process([[quantum(0.25)]]);
 
-    it('acknowledges a timed Finish that falls inside an empty run without recording past it', () => {
-        const { sab, control, ring } = makeSab(16);
-        send(proc, { type: 'init', sab, channelCount: 2 });
-        send(proc, { type: 'start', startFrame: 102 });
+            expect(publishedCount(control)).toBe(3 * QUANTUM);
+            expect(ring.slice(QUANTUM, 2 * QUANTUM).every((sample) => sample === 0)).toBe(true);
+            expect(ring[2 * QUANTUM]).toBe(0.25);
+        });
 
-        vi.stubGlobal('currentFrame', 100);
-        proc.process([[Float32Array.of(1, 2, 3, 4), Float32Array.of(-1, -2, -3, -4)]]);
-        vi.stubGlobal('currentFrame', 104);
-        proc.process([[]]);
-        send(proc, { type: 'stop', endFrame: 106 });
-        vi.stubGlobal('currentFrame', 108);
-        expect(proc.process([[Float32Array.of(9, 10, 11, 12), Float32Array.of(-9, -10, -11, -12)]])).toBe(true);
+        it('publishes one quantum per call however long the empty run lasts', () => {
+            const { sab, control } = makeSab(8192);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start' });
+            at(0);
+            proc.process([[quantum(1), quantum(-1)]]);
 
-        expect(Array.from(ring.slice(0, publishedCount(control)))).toEqual([3, -3, 4, -4, 0, 0, 0, 0]);
-        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'stopped', publishedSampleCount: 8 });
+            for (let pass = 1; pass <= 10; pass++) {
+                at(pass * QUANTUM);
+                proc.process([[]]);
+                expect(publishedCount(control)).toBe((pass + 1) * QUANTUM * 2);
+            }
+        });
+
+        it('reaches a timed Finish inside a run that never resumes and records nothing past it', () => {
+            const { sab, control, ring } = makeSab(1024);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start' });
+
+            at(0);
+            proc.process([[quantum(1), quantum(-1)]]);
+            send(proc, { type: 'stop', endFrame: 200 });
+            at(128);
+            proc.process([[]]);
+            at(256);
+            proc.process([[]]);
+
+            expect(publishedCount(control)).toBe(200 * 2);
+            expect(ring.slice(256, 400).every((sample) => sample === 0)).toBe(true);
+            expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+                type: 'stopped',
+                publishedSampleCount: 400,
+            });
+        });
+
+        it('cannot stand in for a quantum the processor never saw', () => {
+            const { sab, control } = makeSab(1024);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start' });
+
+            at(0);
+            proc.process([[quantum(1), quantum(-1)]]);
+            at(256);
+
+            expect(proc.process([[]])).toBe(false);
+            expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+            expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(QUANTUM * 2);
+        });
     });
 
     it('stop sets inactive and acknowledges the final cumulative sample count', () => {
