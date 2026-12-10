@@ -80,6 +80,7 @@ import { resolveTrackClipsWithComping, type ResolvedClip } from '../offlineRende
 
 import { channelMessagesInSpan } from './channelMessagesInSpan';
 import { chaseHostedChannelState } from './chaseHostedChannelState';
+import { compareMidiEventsOnFrames } from './compareMidiEventsOnFrames';
 import { type ResolutionTempoTimeline } from './liveTempoTimeline';
 import { mergeChannelMessages } from './mergeChannelMessages';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
@@ -228,19 +229,22 @@ function clampVelocity(velocity: number): number {
  *
  * Walked back to front from each new note rather than pairwise, because ending
  * one note can drop it entirely and expose the note before it to the same
- * overlap.
+ * overlap. Compared and trimmed on whole frames: an earlier note ends on the
+ * frame before the next strike's.
  */
-function resolveSameKeyOverlaps(notes: readonly ProjectedNote[], frameSeconds: number): ProjectedNote[] {
-    const ordered = [...notes].sort((left, right) => left.onSeconds - right.onSeconds);
+function resolveSameKeyOverlaps(notes: readonly ProjectedNote[], sampleRate: number): ProjectedNote[] {
+    const frameOf = (seconds: number): number => secondsToFrames(seconds, sampleRate);
+    const ordered = [...notes].sort((left, right) => frameOf(left.onSeconds) - frameOf(right.onSeconds));
     const kept: ProjectedNote[] = [];
     for (const note of ordered) {
         for (;;) {
             const previous = kept.at(-1);
-            if (!previous || previous.offSeconds <= note.onSeconds) {
+            if (!previous || frameOf(previous.offSeconds) <= frameOf(note.onSeconds)) {
                 break;
             }
-            previous.offSeconds = note.onSeconds - frameSeconds;
-            if (previous.offSeconds > previous.onSeconds) {
+            const trimmedOffFrame = frameOf(note.onSeconds) - 1;
+            previous.offSeconds = trimmedOffFrame / sampleRate;
+            if (trimmedOffFrame > frameOf(previous.onSeconds)) {
                 break;
             }
             // Covered entirely by the note that follows it: there is no
@@ -303,16 +307,29 @@ function groupByKey(notes: readonly ProjectedNote[]): ReadonlyMap<string, Projec
  * key is struck with, and a release addresses the key rather than choosing
  * between sounds.
  */
-function eventsForSpan(notes: readonly ProjectedNote[], span: LiveMidiSpan): AudioGraphMidiNoteEvent[] {
+function eventsForSpan(
+    notes: readonly ProjectedNote[],
+    span: LiveMidiSpan,
+    sampleRate: number
+): AudioGraphMidiNoteEvent[] {
     const events = notes
-        .filter((note) => note.onSeconds >= span.startSeconds && note.onSeconds < span.endSeconds)
+        .filter((note) => isStruckInSpan(note, span, sampleRate))
         .flatMap((note): AudioGraphMidiNoteEvent[] => [
             noteOnEvent(note),
             { time: note.offSeconds, note: note.note, velocity: 0, channel: note.channel, isNoteOn: false },
         ]);
     // `try_extend` refuses a batch that is not frame-ordered within itself, and
     // a release settles before the key sounds again at the same frame.
-    return events.sort((left, right) => left.time - right.time || Number(left.isNoteOn) - Number(right.isNoteOn));
+    return events.sort((left, right) => compareMidiEventsOnFrames(left, right, sampleRate));
+}
+
+/** Whether a note's strike falls in the half-open span, on whole frames. */
+function isStruckInSpan(note: ProjectedNote, span: LiveMidiSpan, sampleRate: number): boolean {
+    const onFrame = secondsToFrames(note.onSeconds, sampleRate);
+    return (
+        onFrame >= secondsToFrames(span.startSeconds, sampleRate) &&
+        onFrame < secondsToFrames(span.endSeconds, sampleRate)
+    );
 }
 
 /**
@@ -326,11 +343,15 @@ function eventsForSpan(notes: readonly ProjectedNote[], span: LiveMidiSpan): Aud
  * hits on one pad are two strikes: nothing is trimmed, because there is no
  * release to shorten and no key either hit is holding.
  */
-function strikesForSpan(notes: readonly ProjectedNote[], span: LiveMidiSpan): AudioGraphMidiNoteEvent[] {
+function strikesForSpan(
+    notes: readonly ProjectedNote[],
+    span: LiveMidiSpan,
+    sampleRate: number
+): AudioGraphMidiNoteEvent[] {
     return notes
-        .filter((note) => note.onSeconds >= span.startSeconds && note.onSeconds < span.endSeconds)
+        .filter((note) => isStruckInSpan(note, span, sampleRate))
         .map(noteOnEvent)
-        .sort((left, right) => left.time - right.time);
+        .sort((left, right) => compareMidiEventsOnFrames(left, right, sampleRate));
 }
 
 type ClipProjectionInput = Readonly<{
@@ -617,7 +638,6 @@ function scheduledTarget(
 
 export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMidiProgramme {
     const { stripTracks, attachedInstanceIds, bakedStripIds, carriedStripIds, sampleRate, span } = input;
-    const frameSeconds = 1 / sampleRate;
 
     function projectBeatToSeconds(beat: number): number {
         return input.projectPpqEndpoints({
@@ -668,12 +688,13 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         const stripSpan = input.spanForStrip ? input.spanForStrip(track.id) : span;
         const events =
             body && !body.takesClipNoteReleases
-                ? strikesForSpan(notes, stripSpan)
+                ? strikesForSpan(notes, stripSpan, sampleRate)
                 : eventsForSpan(
                       [...groupByKey(notes).values()].flatMap((keyNotes) =>
-                          resolveSameKeyOverlaps(keyNotes, frameSeconds)
+                          resolveSameKeyOverlaps(keyNotes, sampleRate)
                       ),
-                      stripSpan
+                      stripSpan,
+                      sampleRate
                   );
         const hosted = sink.device.externalInstanceId !== undefined;
         const scheduled = scheduledTarget(

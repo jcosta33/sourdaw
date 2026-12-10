@@ -4,16 +4,7 @@ import {
     type AudioGraphScheduledMidiEvent,
 } from '../../models/AudioGraphBackend';
 
-import { isMidiNoteEvent } from './isMidiNoteEvent';
-import { secondsToFrames } from './secondsToFrames';
-
-/** Where an event sits among others on its frame: releases, then channel messages, then strikes. */
-export function rankOnFrame(event: AudioGraphScheduledMidiEvent): number {
-    if (!isMidiNoteEvent(event)) {
-        return 1;
-    }
-    return event.isNoteOn ? 2 : 0;
-}
+import { compareMidiEventsOnFrames } from './compareMidiEventsOnFrames';
 
 /**
  * One frame-ordered programme from a target's notes and its channel messages.
@@ -32,9 +23,5 @@ export function mergeChannelMessages(
     messages: readonly AudioGraphMidiChannelEvent[],
     sampleRate: number
 ): AudioGraphScheduledMidiEvent[] {
-    return [...notes, ...messages].sort(
-        (left, right) =>
-            secondsToFrames(left.time, sampleRate) - secondsToFrames(right.time, sampleRate) ||
-            rankOnFrame(left) - rankOnFrame(right)
-    );
+    return [...notes, ...messages].sort((left, right) => compareMidiEventsOnFrames(left, right, sampleRate));
 }

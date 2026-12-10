@@ -270,7 +270,7 @@ describe('projectHostedChannelStream — messages merged with the notes (#7685)'
         const messages = messagesFor([[move(1, 4), move(2, 4.000000000000001)]]);
 
         expect(messages.map((event) => event.time)).toEqual([4, 4.000000000000001]);
-        expect(mergeChannelMessages([], messages)).toEqual(messages);
+        expect(mergeChannelMessages([], messages, SAMPLE_RATE)).toEqual(messages);
     });
 });
 

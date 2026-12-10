@@ -18,6 +18,7 @@
  *   sounds on every pass after the first.
  */
 
+import { loopSeamFrames } from './loopSeamFrames';
 import { secondsToFrames } from './secondsToFrames';
 
 /** The passes a delayed piece of material sounds on. */
@@ -32,9 +33,12 @@ export type LoopPassRegion = Readonly<{ startSeconds: number; endSeconds: number
  * Place material written at `writtenSeconds` once `delaySeconds` of
  * compensation delays it, inside the passes of `loop` (or none).
  *
- * Whether it was written ahead of the loop is decided on whole frames, so
- * material on the loop start's own frame (a loop start chase and the stored
- * messages it follows) is the loop's, whatever its sub-frame seconds.
+ * Decided and placed on whole frames: the written time, the delay and the loop
+ * bounds each become a frame once ({@link loopSeamFrames}), so material on the
+ * loop start's own frame (a loop start chase and the stored messages it
+ * follows) is the loop's whatever its sub-frame seconds, and material whose
+ * delayed frame is the loop end's is past it, which a sum of seconds can put a
+ * float step short of it.
  *
  * The overshoot past the loop end is folded by the loop's length, so a delay
  * longer than the loop still lands on the pass grid.
@@ -45,16 +49,23 @@ export function placeDelayedInLoopPass(
     sampleRate: number,
     loop?: LoopPassRegion | null
 ): LoopPassPlacement {
-    const delayed = writtenSeconds + delaySeconds;
-    if (!loop || delaySeconds === 0) {
+    const delayFrames = secondsToFrames(delaySeconds, sampleRate);
+    if (delayFrames === 0) {
+        return { time: writtenSeconds, scope: 'every-pass' };
+    }
+    const writtenFrame = secondsToFrames(writtenSeconds, sampleRate);
+    const delayedFrame = writtenFrame + delayFrames;
+    const delayed = delayedFrame / sampleRate;
+    if (!loop) {
         return { time: delayed, scope: 'every-pass' };
     }
-    if (secondsToFrames(writtenSeconds, sampleRate) < secondsToFrames(loop.startSeconds, sampleRate)) {
+    const seam = loopSeamFrames(loop, delaySeconds, sampleRate);
+    if (writtenFrame < seam.startFrame) {
         return { time: delayed, scope: 'entry-pass' };
     }
-    if (delayed < loop.endSeconds) {
+    if (delayedFrame < seam.endFrame) {
         return { time: delayed, scope: 'every-pass' };
     }
-    const loopSeconds = loop.endSeconds - loop.startSeconds;
-    return { time: loop.startSeconds + ((delayed - loop.endSeconds) % loopSeconds), scope: 'later-passes' };
+    const overshootFrames = (delayedFrame - seam.endFrame) % seam.lengthFrames;
+    return { time: (seam.startFrame + overshootFrames) / sampleRate, scope: 'later-passes' };
 }

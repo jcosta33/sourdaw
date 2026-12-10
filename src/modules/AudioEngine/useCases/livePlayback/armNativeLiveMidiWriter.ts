@@ -113,7 +113,7 @@ function indexLoopMidiFrames(
 ): readonly LiveMidiFrameGroup[] {
     const groups: { frame: number; firstEventIndex: number; endEventIndex: number }[] = [];
     for (const [index, event] of events.entries()) {
-        const frame = Math.round(event.time * sampleRate);
+        const frame = secondsToFrames(event.time, sampleRate);
         const previous = groups.at(-1);
         if (previous?.frame === frame) {
             previous.endEventIndex = index + 1;
@@ -181,7 +181,7 @@ function passSpan(input: ArmNativeLiveMidiWriterInput, loopRegion: EngineLoopReg
     }
     const entersFromBefore = positionFrame < secondsToFrames(loopRegion.startSeconds, input.sampleRate);
     return {
-        startSeconds: entersFromBefore ? input.positionSeconds : loopRegion.startSeconds,
+        startSeconds: entersFromBefore ? positionFrame / input.sampleRate : loopRegion.startSeconds,
         endSeconds: loopRegion.endSeconds,
         looping: true,
     };
@@ -252,7 +252,7 @@ function prepareLoopMidi(
     sampleRate: number
 ): Pick<LiveMidiWriterTarget, 'loopFrameGroups' | 'loopNotePartners' | 'loopOpeningNoteOffIndices' | 'loopPassScopes'> {
     const partners = indexLoopMidiNotePartners(events, passScopes);
-    const position = Math.round(positionSeconds * sampleRate);
+    const position = secondsToFrames(positionSeconds, sampleRate);
     const spanningOffs: number[] = [];
     for (const [index, event] of events.entries()) {
         const partner = partners[index];
@@ -261,8 +261,8 @@ function prepareLoopMidi(
             isMidiNoteEvent(event) &&
             !event.isNoteOn &&
             onset &&
-            Math.round(event.time * sampleRate) >= position &&
-            Math.round(onset.time * sampleRate) < position
+            secondsToFrames(event.time, sampleRate) >= position &&
+            secondsToFrames(onset.time, sampleRate) < position
         ) {
             spanningOffs.push(index);
         }
