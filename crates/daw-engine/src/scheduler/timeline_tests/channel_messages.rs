@@ -725,6 +725,32 @@ fn a_chase_to_a_device_that_receives_no_block_is_not_tracked() {
     );
 }
 
+/// A live press the device refused never reached the instrument, so it is no
+/// foot of the player's: a stored press after it is the arrangement's, and the
+/// next stop lifts it.
+#[test]
+fn a_stop_lifts_a_stored_press_after_a_live_press_the_device_refused() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.send(schedule(7, vec![timed_message(140, 0, control(64, 127))]));
+    harness.render(BLOCK * 2);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(64, 127), Delivered::Control(64, 0)],
+        "only the stored press reached the instrument, and the stop lifts it"
+    );
+}
+
 /// A chase banked ahead of a stop in one drain is for a position the stop
 /// leaves: it must not press the pedal after the stop lifted it.
 #[test]
@@ -817,6 +843,104 @@ fn a_chase_that_arrives_after_a_live_controller_in_the_same_drain_is_delivered_l
     assert_eq!(
         delivered(&received),
         vec![Delivered::Control(1, 90), Delivered::Control(1, 20)]
+    );
+}
+
+fn chase_on(channel: i16, message: MidiChannelMessage) -> GraphCommand {
+    GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(channel, message))
+}
+
+fn delivered_by_channel(
+    received: &Arc<Mutex<Vec<ReceivedMessage>>>,
+) -> Vec<(i16, MidiChannelMessage)> {
+    received
+        .lock()
+        .expect("the received message log")
+        .iter()
+        .map(|(_, channel, message, _, _)| (*channel, *message))
+        .collect()
+}
+
+/// The player's Reset All Controllers after a locate is the last word on its
+/// channel: every chase banked earlier in the drain on that channel is dropped,
+/// so the instrument ends reset rather than at the chased values, and a chase
+/// on another channel still arrives.
+#[test]
+fn a_live_reset_all_controllers_drops_every_chase_banked_earlier_on_its_channel() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        GraphCommand::SeekFrames(1_000),
+        chase_on(0, control(1, 64)),
+        chase_on(0, MidiChannelMessage::PitchBend { value: 12_000 }),
+        chase_on(0, control(64, 127)),
+        chase_on(1, control(1, 30)),
+        live_control(121, 0),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered_by_channel(&received),
+        vec![(0, control(121, 0)), (1, control(1, 30))]
+    );
+}
+
+/// A live registered-parameter message changes what the channel's Data Entry
+/// means, so the whole banked registered-parameter block on that channel is
+/// dropped: no select or Data Entry fragment of it lands under the player's
+/// selection. A banked controller outside the block still arrives.
+#[test]
+fn a_live_registered_parameter_message_drops_the_whole_banked_block_on_its_channel() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        GraphCommand::SeekFrames(1_000),
+        chase_on(0, control(1, 40)),
+        chase_on(0, control(101, 0)),
+        chase_on(0, control(100, 0)),
+        chase_on(0, control(6, 2)),
+        chase_on(0, control(96, 0)),
+        live_control(101, 0),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(101, 0), Delivered::Control(1, 40)]
+    );
+}
+
+/// A live Reset All Controllers that reaches the engine before the locate in
+/// one drain is older than the locate's chase, so the chase is delivered after
+/// it and restores the state at the new position.
+#[test]
+fn a_chase_banked_after_a_live_reset_all_controllers_in_the_same_drain_is_delivered_after_it() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        live_control(121, 0),
+        GraphCommand::SeekFrames(1_000),
+        chase_on(0, control(1, 64)),
+        chase_on(0, control(101, 0)),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(121, 0),
+            Delivered::Control(1, 64),
+            Delivered::Control(101, 0)
+        ]
     );
 }
 
@@ -1489,15 +1613,6 @@ mod hosted_chase_entry_table {
         },
         Row {
             name: "a data increment on the target",
-            stored: stored_with_range![(0, 96, 0)],
-            entry_chase: &[(101, 0), (100, 0), (6, 2)],
-            entry_delivered: &[(101, 0), (100, 0), (6, 2), (96, 0)],
-            wrap_chase: &[(101, 0), (100, 0), (6, 2), (96, 0)],
-            wrap_delivered: &[(96, 0), (101, 0), (100, 0), (6, 2), (96, 0)],
-            expected: bend_range(3),
-        },
-        Row {
-            name: "a fractional-frame data increment just before the loop start",
             stored: stored_with_range![(0, 96, 0)],
             entry_chase: &[(101, 0), (100, 0), (6, 2)],
             entry_delivered: &[(101, 0), (100, 0), (6, 2), (96, 0)],

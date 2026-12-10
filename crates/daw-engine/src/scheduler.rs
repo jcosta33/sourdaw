@@ -2141,6 +2141,38 @@ fn member_channel(channel: i16) -> Option<u8> {
     Some(channel as u8)
 }
 
+/// Whether a live channel message makes a chase banked earlier in the drain on
+/// its channel stale.
+///
+/// Reset All Controllers returns every controller, bend and pressure the chase
+/// restored, so it outdates the channel's whole bank. A registered-parameter
+/// message (a select, a Data Entry or a step) changes which parameter the
+/// channel's Data Entry means, so it outdates the whole banked
+/// registered-parameter block: a fragment of it delivered behind the player's
+/// message would write the chased data under the player's selection. Any other
+/// message outdates only a chase of the same state.
+fn live_message_supersedes_chase(live: MidiChannelMessage, banked: MidiChannelMessage) -> bool {
+    if is_control_change(live, CC_RESET_ALL_CONTROLLERS) {
+        return true;
+    }
+    if is_registered_parameter_message(live) {
+        return is_registered_parameter_message(banked);
+    }
+    same_message_key(banked, live)
+}
+
+fn is_control_change(message: MidiChannelMessage, number: u8) -> bool {
+    matches!(message, MidiChannelMessage::ControlChange { controller, .. } if controller == number)
+}
+
+fn is_registered_parameter_message(message: MidiChannelMessage) -> bool {
+    matches!(
+        message,
+        MidiChannelMessage::ControlChange { controller, .. }
+            if REGISTERED_PARAMETER_CONTROLLERS.contains(&controller)
+    )
+}
+
 /// Whether two channel messages write the same state: the same controller, or
 /// both a bend, or both channel pressure.
 fn same_message_key(left: MidiChannelMessage, right: MidiChannelMessage) -> bool {
@@ -2238,6 +2270,11 @@ const CC_RESET_ALL_CONTROLLERS: u8 = 121;
 
 /// The All Notes Off channel-mode message's controller number.
 const CC_ALL_NOTES_OFF: u8 = 123;
+
+/// The registered- and non-registered-parameter controllers: the NRPN and RPN
+/// selects (99, 98, 101, 100), Data Entry (6, 38) and Data Increment and
+/// Decrement (96, 97).
+const REGISTERED_PARAMETER_CONTROLLERS: [u8; 8] = [99, 98, 101, 100, 6, 38, 96, 97];
 
 /// Where the Grand Boule's damper starts holding a released key.
 ///
@@ -6148,14 +6185,17 @@ impl ActiveEffect {
     }
 
     /// A live channel message queued now is newer than a chase banked earlier
-    /// in the drain for the same channel and key, so the chase is dropped
-    /// rather than delivered behind it and overriding the player.
+    /// in the drain on its channel, so every chase it outdates
+    /// ([`live_message_supersedes_chase`]) is dropped rather than delivered
+    /// behind it and overriding the player. A chase banked after it, by an
+    /// edge later in the drain, is the newer word and is kept.
     fn supersede_banked_chases(&mut self, live: &MidiNoteEvent) {
         if live.is_note() {
             return;
         }
         self.deferred_chases.retain_mut(|banked| {
-            !(banked.channel == live.channel && same_message_key(banked.message, live.message))
+            !(banked.channel == live.channel
+                && live_message_supersedes_chase(live.message, banked.message))
         });
     }
 
