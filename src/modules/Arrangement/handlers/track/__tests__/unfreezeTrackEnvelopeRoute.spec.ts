@@ -9,6 +9,8 @@ await vi.hoisted(async () => {
     });
 });
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -109,6 +111,8 @@ describe('unfreezeTrack through the versioned envelope route', () => {
         registerHandlerMap(getArrangementHandlers());
         clearUndoHistory();
         resetActionReplayAuthority();
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         trackStore.set({
             tracks: [
@@ -128,7 +132,6 @@ describe('unfreezeTrack through the versioned envelope route', () => {
     });
 
     afterEach(() => {
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         clearUndoHistory();

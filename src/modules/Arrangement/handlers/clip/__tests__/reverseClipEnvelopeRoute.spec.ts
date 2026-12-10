@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -192,6 +194,8 @@ describe('reverseClip through the versioned envelope route', () => {
         registerHandlerMap(getArrangementHandlers());
         clearUndoHistory();
         resetActionReplayAuthority();
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         cacheAudioBuffer({ buffer: createFakeBuffer(), bufferId: 'loaded' });
         cacheAudioBuffer({ buffer: createFakeBuffer(), bufferId: 'foreign' });
@@ -199,7 +203,6 @@ describe('reverseClip through the versioned envelope route', () => {
     });
 
     afterEach(() => {
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         clearUndoHistory();

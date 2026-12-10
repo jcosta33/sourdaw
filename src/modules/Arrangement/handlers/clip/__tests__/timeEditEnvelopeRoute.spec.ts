@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -176,12 +177,12 @@ describe('global time edits through the versioned envelope route', () => {
         });
         clearUndoHistory();
         resetActionReplayAuthority();
+        fillActionDispatchRegisteredPorts();
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         seedProject();
     });
 
     afterEach(() => {
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         clearUndoHistory();
