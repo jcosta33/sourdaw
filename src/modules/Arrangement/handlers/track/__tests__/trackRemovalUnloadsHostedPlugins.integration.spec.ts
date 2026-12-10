@@ -23,8 +23,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Track, trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
-import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

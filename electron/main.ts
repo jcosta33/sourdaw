@@ -49,6 +49,7 @@ import {
 import { APPLY_GRAPH_COMMANDS, EXPOSED_COMMANDS, RETIRE_NATIVE_ENGINE, SCAN_PLUGINS } from './commands.js';
 import { createScopedNativeAddon } from './createScopedNativeAddon.js';
 import { createCommandStream, createEventForwarder } from './events.js';
+import { createHostedPluginDocument } from './hostedPluginDocument.js';
 import {
     bindMainWindowOwnerTeardown,
     destroyCrashedMainWindow,
@@ -84,7 +85,6 @@ import { createRendererCrashRecovery } from './rendererCrashRecovery.js';
 import { createRendererSessionLifecycle, isRendererReplacingNavigation } from './rendererSessionLifecycle.js';
 import { completeMacCloseAfterSessionQuiesce, createRendererSessionQuiescer } from './rendererSessionQuiescer.js';
 import { activateRendererWindow } from './rendererWindowActivation.js';
-import { createHostedPluginDocument } from './hostedPluginDocument.js';
 import { registerCommandRouter } from './router.js';
 import { resolveRuntimeScope } from './runtimeScope.js';
 import { createScanSupervisor, type ScanSupervisor } from './scan.js';

@@ -18,8 +18,8 @@ import { resolveEligibleDeviceWriteTarget } from '../stores/resolveEligibleDevic
 import { getTrackEligibility, shouldCreateLiveTrackStrip } from '../stores/trackEligibility';
 import { trackStore } from '../stores/trackStore';
 
-import { compileTrackStripInitializationSnapshot } from './compileTrackStripInitializationSnapshot';
 import { captureHostedPluginReloadIdentity } from './captureHostedPluginReloadIdentity';
+import { compileTrackStripInitializationSnapshot } from './compileTrackStripInitializationSnapshot';
 import { hostedPluginProjectIdentity } from './hostedPluginProjectIdentity';
 import { applySoloLogic } from './toggleTrackState/applySoloLogic';
 
