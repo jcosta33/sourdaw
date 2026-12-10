@@ -99,12 +99,12 @@ function ground(calls: readonly Call[], prompt: string) {
     });
 }
 
+const BAR_FIVE = { startBar: 5, endBar: 5 };
 const BAR_NINE = { startBar: 9, endBar: 9 };
 const REMOVAL = 'removeTimeSignatureChange';
 const REMOVE = 'remove the time signature change at bar 9';
 const REMOVAL_AT_BAR_NINE = { range: BAR_NINE };
 const REMOVED_AT_BAR_NINE = { type: 'removeTimeSignatureChange', payload: { beat: 32 } };
-const INSERTED_AT_BAR_NINE = { type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } };
 
 const SINGLE_POINT_FORMS = 'range takes only a bar position or a section or marker';
 const FIGURE = 'a figure or number word';
@@ -131,26 +131,20 @@ function unconsumed(phrase: string, label: string): string {
 
 // Issue #7980 rows 26-30: a time phrase in a clause before the command is the request's, never dropped.
 describe('the whole-request time-phrase guard', () => {
-    // Rows 26 and 27 name a delete and a duplicate, which stay off the agent until their created clip ids are
-    // pinned (#8054), so the provider call is refused before any time phrase is read.
+    // Rows 26 to 28 name a delete, a duplicate and an insert, which stay off the agent until the ids they create
+    // are pinned (#8054), so the provider call is refused before any time phrase is read.
     it.each([
-        [26, 'In the chorus, delete bars 1 to 4', 'deleteTime'],
-        [27, 'For 2 seconds, duplicate bars 5 to 8', 'duplicateTimeRange'],
-    ])('refuses row %i, "%s", as no agent command', (_row, prompt, name) => {
-        const result = ground([{ name, arguments: { range: { startBar: 1, endBar: 4 } } }], prompt);
+        [26, 'In the chorus, delete bars 1 to 4', 'deleteTime', { range: { startBar: 1, endBar: 4 } }],
+        [27, 'For 2 seconds, duplicate bars 5 to 8', 'duplicateTimeRange', { range: { startBar: 5, endBar: 8 } }],
+        [28, 'In the chorus, insert 2 bars at bar 9', 'insertTime', { range: BAR_NINE, durationBars: 2 }],
+    ])('refuses row %i, "%s", as no agent command', (_row, prompt, name, args) => {
+        const result = ground([{ name, arguments: args }], prompt);
 
         expect(result.actions).toEqual([]);
         expect(result.rejections).toMatchObject([{ index: 0, name }]);
     });
 
     it.each([
-        [
-            28,
-            'In the chorus, insert 2 bars at bar 9',
-            'insertTime',
-            { range: BAR_NINE, durationBars: 2 },
-            twoForOne('chorus', 'bar 9', 'range'),
-        ],
         [
             29,
             'For 2 seconds, add a time signature change to 3/4 at bar 9',
@@ -172,15 +166,15 @@ describe('the whole-request time-phrase guard', () => {
         expect(result.rejections).toEqual([{ index: 0, name, reason }]);
     });
 
-    it('refuses an insert whose clause runs on to another object with no verb of its own', () => {
+    it('refuses a count in a clause that runs on to another object with no verb of its own', () => {
         const result = ground(
-            [{ name: 'insertTime', arguments: { range: BAR_NINE, durationBars: 2 } }],
-            'insert time at bar 9, the Drum Beat clip 2 bars'
+            [{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }],
+            `${REMOVE}, the Drum Beat clip 2 bars`
         );
 
         expect(result.actions).toEqual([]);
         expect(result.rejections).toEqual([
-            { index: 0, name: 'insertTime', reason: unconsumed('2 bars', 'a count of bars') },
+            { index: 0, name: REMOVAL, reason: unconsumed('2 bars', 'a count of bars') },
         ]);
     });
 });
@@ -296,9 +290,9 @@ describe('a section or marker read with the ordinal before it', () => {
     it.each([
         [`${REMOVE} in the second chorus`, REMOVAL, REMOVAL_AT_BAR_NINE, 'bar 9', 'second chorus'],
         [
-            'insert 2 bars at bar 9 in the 2nd chorus',
-            'insertTime',
-            { range: BAR_NINE, durationBars: 2 },
+            'add a time signature change to 3/4 at bar 9 in the 2nd chorus',
+            'addTimeSignatureChange',
+            { range: BAR_NINE, numerator: 3, denominator: 4 },
             'bar 9',
             '2nd chorus',
         ],
@@ -319,18 +313,17 @@ describe('a section or marker read with the ordinal before it', () => {
 
     it('leaves a second chorus the project does not hold to the range law, never grounding the one Chorus', () => {
         const result = ground(
-            [{ name: 'insertTime', arguments: { range: { section: 'Chorus' }, durationBars: 2 } }],
-            'Insert 2 bars in the second chorus'
+            [{ name: REMOVAL, arguments: { range: { section: 'Chorus' } } }],
+            'Remove the time signature change in the second chorus'
         );
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([{ index: 0, name: 'insertTime', reason: SECOND_CHORUS_REFUSAL }]);
+        expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason: SECOND_CHORUS_REFUSAL }]);
     });
 });
 
 describe('time phrases a command consumes, and object names holding a time word', () => {
     it.each([
-        ['insert 2 bars at bar 9', 'insertTime', { range: BAR_NINE, durationBars: 2 }, INSERTED_AT_BAR_NINE],
         [
             'add a time signature change to 3/4 at bar 9',
             'addTimeSignatureChange',
@@ -350,16 +343,16 @@ describe('time phrases a command consumes, and object names holding a time word'
         [`The Bounce 3 clip is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [`The Over The Top clip is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [
-            'Insert 2 bars in the chorus',
-            'insertTime',
-            { range: { section: 'Chorus' }, durationBars: 2 },
-            { type: 'insertTime', payload: { atBeat: 0, durationBeats: 8 } },
+            'Remove the time signature change in the chorus',
+            REMOVAL,
+            { range: { section: 'Chorus' } },
+            { type: REMOVAL, payload: { beat: 0 } },
         ],
         [
-            'Insert 2 bars in the first chorus',
-            'insertTime',
-            { range: { section: 'Chorus' }, durationBars: 2 },
-            { type: 'insertTime', payload: { atBeat: 0, durationBeats: 8 } },
+            'Remove the time signature change in the first chorus',
+            REMOVAL,
+            { range: { section: 'Chorus' } },
+            { type: REMOVAL, payload: { beat: 0 } },
         ],
         [`The Reverb 2 device is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [`The Big Finish Verb device is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
@@ -367,10 +360,10 @@ describe('time phrases a command consumes, and object names holding a time word'
         [`Import the MP3 file, then ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [`${REMOVE}, it has a 4x4 feel`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [
-            'insert 2 bars in Verse 2',
-            'insertTime',
-            { range: { section: 'Verse 2' }, durationBars: 2 },
-            { type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } },
+            'remove the time signature change in Verse 2',
+            REMOVAL,
+            { range: { section: 'Verse 2' } },
+            { type: REMOVAL, payload: { beat: 32 } },
         ],
     ])('grounds "%s" as stated', (prompt, name, args, action) => {
         const result = ground([{ name, arguments: args }], prompt);
@@ -382,16 +375,16 @@ describe('time phrases a command consumes, and object names holding a time word'
     it('leaves the range another command in the request consumes with that command', () => {
         const result = ground(
             [
-                { name: 'insertTime', arguments: { range: BAR_NINE, durationBars: 2 } },
-                { name: REMOVAL, arguments: { range: { startBar: 5, endBar: 5 } } },
+                { name: 'addTimeSignatureChange', arguments: { range: BAR_FIVE, numerator: 3, denominator: 4 } },
+                { name: REMOVAL, arguments: { range: { section: 'Verse 2' } } },
             ],
-            'insert 2 bars at bar 9 and remove the time signature change at bar 5'
+            'add a time signature change to 3/4 at bar 5 and remove the time signature change in Verse 2'
         );
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([
-            INSERTED_AT_BAR_NINE,
-            { type: 'removeTimeSignatureChange', payload: { beat: 16 } },
+            { type: 'addTimeSignatureChange', payload: { beat: 16, numerator: 3, denominator: 4 } },
+            { type: REMOVAL, payload: { beat: 32 } },
         ]);
     });
 });

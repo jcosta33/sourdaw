@@ -108,12 +108,6 @@ const twoChorusContext: ProjectContext = {
 /** Each range command's request, the call stating its range, and the action it grounds to. */
 const RANGE_COMMAND_REQUESTS = [
     [
-        'insertTime',
-        'insert 2 bars at bar 9',
-        { range: { startBar: 9, endBar: 9 }, durationBars: 2 },
-        { type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } },
-    ],
-    [
         'addTimeSignatureChange',
         'add a time signature change to 3/4 at bar 9',
         { range: { startBar: 9, endBar: 9 }, numerator: 3, denominator: 4 },
@@ -175,17 +169,6 @@ const TWO_METER_CHANGES_PROMPT =
 
 // In 4/4 a bar is four beats, so bar N opens on beat 4 * (N - 1).
 describe('timeline edits grounded from their documented prompts', () => {
-    it('grounds "insert 2 bars at bar 9" to a two-bar gap at beat 32', () => {
-        const result = ground(
-            'insertTime',
-            { range: { startBar: 9, endBar: 9 }, durationBars: 2 },
-            'insert 2 bars at bar 9'
-        );
-
-        expect(result.rejections).toEqual([]);
-        expect(result.actions).toEqual([{ type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } }]);
-    });
-
     it('grounds "add a time signature change to 3/4 at bar 9" to beat 32', () => {
         const result = ground(
             'addTimeSignatureChange',
@@ -231,9 +214,9 @@ describe('timeline edits grounded from their documented prompts', () => {
                     name: 'addTimeSignatureChange',
                     arguments: { range: { startBar: 5, endBar: 5 }, numerator: 2, denominator: 4 },
                 },
-                { name: 'insertTime', arguments: { range: { startBar: 9, endBar: 9 }, durationBars: 2 } },
+                { name: 'removeTimeSignatureChange', arguments: { range: { startBar: 9, endBar: 9 } } },
             ],
-            'add a time signature change to 2/4 at bar 5 and insert 2 bars at bar 9'
+            'add a time signature change to 2/4 at bar 5 and remove the time signature change at bar 9'
         );
 
         expect(result.rejections.map((rejected) => rejected.index)).toEqual([1]);
@@ -277,23 +260,12 @@ describe('timeline edits grounded from their documented prompts', () => {
         ]);
     });
 
-    it('refuses an insertTime call for a request to insert a time signature change', () => {
-        const result = ground(
-            'insertTime',
-            { range: { startBar: 9, endBar: 9 }, durationBars: 1 },
-            'insert a time signature change at bar 9'
-        );
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toHaveLength(1);
-    });
-
     it.each([
         [
-            'an insert at bar 10 for a request that states bar 9',
-            'insertTime',
-            { range: { startBar: 10, endBar: 10 }, durationBars: 2 },
-            'insert 2 bars at bar 9',
+            'a removal at bar 10 for a request that states bar 9',
+            'removeTimeSignatureChange',
+            { range: { startBar: 10, endBar: 10 } },
+            'remove the time signature change at bar 9',
         ],
         [
             'a meter change at bar 10 for a request that states bar 9',
@@ -363,17 +335,17 @@ describe('a range read apart from words that state no time', () => {
 
 describe('a section named by its ordinal among sections that share its name', () => {
     it.each([['the second chorus'], ['Chorus 2']])(
-        'grounds "Insert 2 bars in the second chorus" stated as %s at the second Chorus',
+        'grounds "Remove the time signature change in the second chorus" stated as %s at the second Chorus',
         (section) => {
             const result = groundIn(
                 twoChorusContext,
-                'insertTime',
-                { range: { section }, durationBars: 2 },
-                'Insert 2 bars in the second chorus'
+                'removeTimeSignatureChange',
+                { range: { section } },
+                'Remove the time signature change in the second chorus'
             );
 
             expect(result.rejections).toEqual([]);
-            expect(result.actions).toEqual([{ type: 'insertTime', payload: { atBeat: 64, durationBeats: 8 } }]);
+            expect(result.actions).toEqual([{ type: 'removeTimeSignatureChange', payload: { beat: 64 } }]);
         }
     );
 });

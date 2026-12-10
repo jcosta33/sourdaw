@@ -30,40 +30,11 @@ const SINGLE_POINT_TIME_PHRASES = [
 ] as const satisfies readonly ExecutableAppActionTimePhraseBinding[];
 
 /**
- * Global timeline edits move or rewrite content on every track, the tempo and meter maps, markers and
- * automation together. Each runs alone in its batch, because the exact restore it records is captured
- * from the state it actually moved.
+ * Meter changes rewrite the project's meter map from one bar on. The global time edits that insert, delete or
+ * duplicate time have no descriptor: each run draws fresh ids for what it creates, so they stay outside the agent
+ * until those ids are pinned in their arguments (#8054).
  */
 export const timelineEditDescriptors = [
-    {
-        actionType: 'insertTime',
-        risk: 'broad-reversible',
-        description:
-            'Insert empty bars into the whole project at a bar: everything from that bar on moves later by the inserted length, and tempo and meter in force there carry across the gap.',
-        intentPhrases: ['insert time', 'insert bars', 'insert empty bars', 'insert space', 'insert silence'],
-        targetRules: [],
-        valueRules: [
-            { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
-        ],
-        timePhrases: [...SINGLE_POINT_TIME_PHRASES, { argument: 'durationBars', kinds: ['bar-count'] }],
-        figures: [],
-        parameters: {
-            properties: {
-                range: {
-                    ...RANGE_PARAMETER,
-                    description:
-                        'The one bar the gap opens at, as startBar equal to endBar, or a section whose start it opens at. Bars count from 1 through the project meter.',
-                },
-                durationBars: {
-                    type: 'integer',
-                    minimum: 1,
-                    maximum: 256,
-                    description: 'Whole bars to insert, counted in the meter in force at the insertion point',
-                },
-            },
-            required: ['range', 'durationBars'],
-        },
-    },
     {
         actionType: 'addTimeSignatureChange',
         risk: 'authority-sensitive',
@@ -128,14 +99,12 @@ export const timelineEditDescriptors = [
 const PROJECT_MUTATION_IDENTITY = [{ arguments: [] }] as const;
 
 export const timelineEditMutationIdentityRulesByType = {
-    insertTime: PROJECT_MUTATION_IDENTITY,
     addTimeSignatureChange: PROJECT_MUTATION_IDENTITY,
     removeTimeSignatureChange: PROJECT_MUTATION_IDENTITY,
 } as const;
 
 /** Whether applying the same command twice leaves the state one application leaves. */
 export const timelineEditMutationIdempotenceByType = {
-    insertTime: false,
     addTimeSignatureChange: true,
     removeTimeSignatureChange: true,
 } as const;

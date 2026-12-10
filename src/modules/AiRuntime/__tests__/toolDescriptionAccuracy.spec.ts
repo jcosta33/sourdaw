@@ -49,7 +49,6 @@ registerDeviceEnginePorts();
 const DISPLAY_NAME_SITES: ReadonlySet<string> = new Set([
     'addTrack|function.parameters.properties.name.description',
     'automateParameterRange|function.parameters.properties.range.properties.section.description',
-    'insertTime|function.parameters.properties.range.properties.section.description',
     'addTimeSignatureChange|function.parameters.properties.range.properties.section.description',
     'removeTimeSignatureChange|function.parameters.properties.range.properties.section.description',
 ]);

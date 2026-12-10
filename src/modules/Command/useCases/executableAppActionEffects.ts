@@ -346,12 +346,6 @@ export const executableAppActionEffectsByType = {
         dimensions: ['project-timing'],
         scope: 'project',
     },
-    // Inserting time shifts every track's clips, notes, automation and markers together.
-    insertTime: {
-        dimensions: ['project-timing', 'arrangement', 'clip-audio', 'midi-content', 'automation'],
-        scope: 'project',
-        creates: ['clip', 'notes'],
-    },
     setPlayback: {
         dimensions: ['transport'],
         conditional: [

@@ -203,7 +203,6 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['addSection', 'project-timeline', 'Arrangement'],
     ['removeSection', 'project-timeline', 'Arrangement'],
     ['renameSection', 'project-timeline', 'Arrangement'],
-    ['insertTime', 'project-timeline', 'Arrangement'],
     // Arrangement — automation (adjustment regions and per-track automation mode)
     ['addAdjustmentRegion', 'automation', 'Arrangement'],
     ['setAutomationMode', 'automation', 'Arrangement'],
@@ -385,8 +384,8 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
         kind: 'interim-unsupported',
         category: 'project-timeline',
         packet: VALUE_GROUNDING_PACKET,
-        reason: 'Global time edits that cut or copy clips, whose handlers refuse what they cannot apply and undo exactly, but each run draws fresh ids for the clips it creates, so one serialized command run on two identical projects creates different clips; they stay unregistered until those ids are pinned in the command arguments at admission (#8054).',
-        actionTypes: ['deleteTime', 'duplicateTimeRange'],
+        reason: 'Global time edits that delete, insert or duplicate time, whose handlers refuse what they cannot apply and undo exactly, but each run draws fresh ids for what it creates (the clips a cut or copy creates, and the tempo and meter changes an insertion carries across its gap), so one serialized command run on two identical projects leaves different ids; they stay unregistered until those ids are pinned in the command arguments at admission (#8054).',
+        actionTypes: ['deleteTime', 'insertTime', 'duplicateTimeRange'],
     },
     {
         kind: 'interim-unsupported',

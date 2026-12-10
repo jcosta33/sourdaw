@@ -359,7 +359,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     restoreTrackSoloStates: NONE,
     setTrackNotes: NONE,
     deleteTime: NONE,
-    insertTime: { create: true },
+    insertTime: NONE,
     duplicateTimeRange: NONE,
     restoreTimeOperationState: NONE,
     restoreTrackHeights: NONE,

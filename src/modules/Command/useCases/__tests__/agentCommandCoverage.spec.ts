@@ -227,6 +227,7 @@ describe('runtime action census', () => {
             'detachPatternInstance',
             'duplicateTimeRange',
             'humanizeNotes',
+            'insertTime',
             'reverseClip',
             'scaleVelocities',
             'setCountInBars',

@@ -29,7 +29,6 @@ const projectContext: ProjectContext = {
 // strategy reading the stated range itself.
 const ports: TimelineEditPorts = {
     resolveRange: () => ({ startBeat: 32, endBeat: 48 }),
-    measureBarsFrom: (_atBeat, bars) => bars * 4,
 };
 
 const SINGLE_POINT_REASON = 'Expected one bar stated as startBar equal to endBar, or a section whose start it opens at';
@@ -37,7 +36,6 @@ const SINGLE_POINT_REASON = 'Expected one bar stated as startBar equal to endBar
 type SinglePointCall = { name: string; arguments: (range: Record<string, unknown>) => Record<string, unknown> };
 
 const singlePointCalls: readonly SinglePointCall[] = [
-    { name: 'insertTime', arguments: (range) => ({ range, durationBars: 2 }) },
     { name: 'addTimeSignatureChange', arguments: (range) => ({ range, numerator: 3, denominator: 4 }) },
     { name: 'removeTimeSignatureChange', arguments: (range) => ({ range }) },
 ];
@@ -76,8 +74,12 @@ describe('single-point timeline edits', () => {
     });
 });
 
-describe('time edits that create clips', () => {
-    it.each(['deleteTime', 'duplicateTimeRange'])('leaves %s to no timeline edit strategy', (name) => {
-        expect(bridge(name, { range: { startBar: 9, endBar: 12 } })).toBeNull();
+describe('time edits that create objects under fresh ids', () => {
+    it.each([
+        ['deleteTime', { range: { startBar: 9, endBar: 12 } }],
+        ['insertTime', { range: { startBar: 9, endBar: 9 }, durationBars: 2 }],
+        ['duplicateTimeRange', { range: { startBar: 9, endBar: 12 } }],
+    ])('leaves %s to no timeline edit strategy', (name, args) => {
+        expect(bridge(name, args)).toBeNull();
     });
 });

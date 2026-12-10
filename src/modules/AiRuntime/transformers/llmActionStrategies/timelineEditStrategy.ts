@@ -8,7 +8,6 @@ import { hasExactKeys, isFiniteNumber, rejection } from './bridgeArgumentGuards'
 import { createLlmActionStrategyRegistry } from './createLlmActionStrategyRegistry';
 
 export const timelineEditActionNames = [
-    'insertTime',
     'addTimeSignatureChange',
     'removeTimeSignatureChange',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
@@ -20,15 +19,13 @@ type ResolvedBeats = { startBeat: number; endBeat: number };
 type StatedRange = NonNullable<ReturnType<typeof readStatedRange>>;
 
 /**
- * What a timeline edit reads through the musical range law and the meter map. Transformers stay pure
- * and import no use case (`transformers-must-stay-pure`), so the caller in `useCases/` injects these,
- * as it injects `acceptsSidechainInput`.
+ * What a timeline edit reads through the musical range law. Transformers stay pure and import no use
+ * case (`transformers-must-stay-pure`), so the caller in `useCases/` injects it, as it injects
+ * `acceptsSidechainInput`.
  */
 export type TimelineEditPorts = {
     /** The beats a stated range names in the project, or the law's own reason it names none. */
     resolveRange: (range: StatedRange, context: ProjectContext) => ResolvedBeats | string;
-    /** The beats `bars` whole bars take from `atBeat` through the project meter, or null for no such bars. */
-    measureBarsFrom: (atBeat: number, bars: number) => number | null;
 };
 
 type TimelineEditStrategyInput = {
@@ -41,7 +38,6 @@ type TimelineEditStrategyInput = {
 type TimelineEditResult = RuntimeAction | LlmActionRejection;
 
 const METER_DENOMINATORS: readonly number[] = [2, 4, 8, 16];
-const MAX_INSERTED_BARS = 256;
 
 /** The beats the call's range names in this project, or the reason it names none. */
 function resolveRange(
@@ -72,40 +68,6 @@ function isSinglePointRange(range: unknown): boolean {
         return !('barsBefore' in stated);
     }
     return 'startBar' in stated && stated.startBar === stated.endBar;
-}
-
-function transformInsertTime({
-    call,
-    context,
-    index,
-    timelineEditPorts,
-}: TimelineEditStrategyInput): TimelineEditResult {
-    const { durationBars } = call.arguments;
-    if (
-        !hasExactKeys(call.arguments, ['range', 'durationBars']) ||
-        !isFiniteNumber(durationBars) ||
-        !Number.isInteger(durationBars) ||
-        durationBars < 1 ||
-        durationBars > MAX_INSERTED_BARS
-    ) {
-        return rejection(
-            index,
-            call.name,
-            `Expected one insertion bar and a whole number of bars from 1 through ${String(MAX_INSERTED_BARS)}`
-        );
-    }
-    if (!isSinglePointRange(call.arguments.range)) {
-        return rejection(index, call.name, SINGLE_POINT_RANGE_REASON);
-    }
-    const beats = resolveRange(call.arguments.range, context, timelineEditPorts);
-    if (typeof beats === 'string') {
-        return rejection(index, call.name, beats);
-    }
-    const durationBeats = timelineEditPorts?.measureBarsFrom(beats.startBeat, durationBars) ?? null;
-    if (durationBeats === null || durationBeats <= 0) {
-        return rejection(index, call.name, 'The inserted bars have no length in the project meter');
-    }
-    return { type: 'insertTime', payload: { atBeat: beats.startBeat, durationBeats } };
 }
 
 function transformAddTimeSignatureChange({
@@ -160,7 +122,6 @@ function transformRemoveTimeSignatureChange({
 }
 
 const timelineEditStrategyDefinitions = [
-    { name: 'insertTime', transform: transformInsertTime },
     { name: 'addTimeSignatureChange', transform: transformAddTimeSignatureChange },
     { name: 'removeTimeSignatureChange', transform: transformRemoveTimeSignatureChange },
 ] as const;

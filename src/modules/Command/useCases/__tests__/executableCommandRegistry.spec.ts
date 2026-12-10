@@ -1784,26 +1784,6 @@ const EXPECTED_COMMANDS = [
         false
     ),
     expectedCommand(
-        'insertTime',
-        'Insert empty bars into the whole project at a bar: everything from that bar on moves later by the inserted length, and tempo and meter in force there carry across the gap.',
-        {
-            range: {
-                ...TIME_RANGE_PROPERTY,
-                description:
-                    'The one bar the gap opens at, as startBar equal to endBar, or a section whose start it opens at. Bars count from 1 through the project meter.',
-            },
-            durationBars: {
-                type: 'integer',
-                minimum: 1,
-                maximum: 256,
-                description: 'Whole bars to insert, counted in the meter in force at the insertion point',
-            },
-        },
-        ['range', 'durationBars'],
-        'broad-reversible',
-        true
-    ),
-    expectedCommand(
         'addTimeSignatureChange',
         'Change the meter from one bar on, leaving the bars before it alone. The bar must open a bar line; a meter already in force there is refused.',
         {
@@ -3291,19 +3271,6 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['set track notes', 'set the track notes', 'set notes', 'set the notes'],
         targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
         valueRules: [{ argument: 'notes', kind: 'text-after-connector', connector: 'to' }],
-    },
-    {
-        actionType: 'insertTime',
-        intentPhrases: ['insert time', 'insert bars', 'insert empty bars', 'insert space', 'insert silence'],
-        targetRules: [],
-        timePhrases: [
-            { argument: 'range', kinds: ['bar-position', 'section'] },
-            { argument: 'durationBars', kinds: ['bar-count'] },
-        ],
-        figures: [],
-        valueRules: [
-            { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
-        ],
     },
     {
         actionType: 'addTimeSignatureChange',

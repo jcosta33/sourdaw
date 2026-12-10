@@ -45,7 +45,6 @@ operation command foldTrack 1 available
 operation command glueClips 1 available
 operation command hideTrack 1 available
 operation command importStemSet 1 available
-operation command insertTime 1 available
 operation command invertAutomation 1 available
 operation command invertNotes 1 available
 operation command lockClip 1 available

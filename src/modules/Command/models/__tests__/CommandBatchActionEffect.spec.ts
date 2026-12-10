@@ -37,7 +37,6 @@ const expectedByFlag = {
         'renderProjectSections',
         'addMarker',
         'addSection',
-        'insertTime',
     ],
     delete: [
         'removeTrack',
