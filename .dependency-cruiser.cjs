@@ -855,6 +855,21 @@ module.exports = {
             },
         },
         {
+            name: 'not-to-test-helper',
+            severity: 'error',
+            comment:
+                'Production code must not depend on test helpers under __tests__/ or testing/. Those helpers are ' +
+                'exempt from the ports-barrel and re-export checks, so a production import would let one carry a ' +
+                'registered-port fill onto a contract barrel (ADR 0070).',
+            from: {
+                path: '^src/',
+                pathNot: [SPEC_FILE_RE, '/__tests__/', '/testing/'],
+            },
+            to: {
+                path: '/(__tests__|testing)/',
+            },
+        },
+        {
             name: 'not-to-dev-dep',
             severity: 'error',
             comment:

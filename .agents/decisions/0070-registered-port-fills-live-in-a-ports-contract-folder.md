@@ -36,8 +36,9 @@ Being in `ports/` is what makes an export a fill, so no list of names is kept.
 - `contract-barrel-scope` keeps every barrel to its own folder, so `useCases/index.ts` cannot
   re-export a fill from `ports/` directly. The static re-export guard in
   `scripts/check-dependency-boundaries.mjs` (`no-port-reexports-outside-ports`) refuses a re-export
-  of a `ports/` file from any module file outside that folder except test helpers, so no carrier
-  can re-export a fill onto another barrel either. A file that hands a fill on as a value
+  of a `ports/` file from any module file outside that folder except test helpers, and
+  `not-to-test-helper` keeps production code from importing a test helper, so no carrier can
+  re-export a fill onto another barrel either. A file that hands a fill on as a value
   (`export const relay = fill`, or a wrapper that calls it) imports the `ports/` file as a reader
   does, so no edge or export syntax tells the two apart; review holds that line.
 - Code inside the module reads a port through a relative import of the `ports/` file, as it does

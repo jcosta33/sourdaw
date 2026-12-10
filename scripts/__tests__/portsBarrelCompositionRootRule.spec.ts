@@ -14,6 +14,33 @@ const typeConfig: CruiserConfig = require('../../.dependency-cruiser.types.cjs')
 
 const RULE_NAME = 'ports-barrel-composition-root-only';
 
+// Every layer the module rules keep away from useCases/ reaches Levain's port
+// file directly, so dropping ports from any of those rules loses a row.
+const PURE_LAYER_RULES: Record<string, string> = {
+    'models/zoneShape.ts': 'models-are-pure',
+    'events/zoneEvent.ts': 'events-are-pure',
+    'services/zoneService.ts': 'services-must-stay-pure',
+    'validators/zoneValidator.ts': 'validators-must-stay-pure',
+    'transformers/zoneTransformer.ts': 'transformers-must-stay-pure',
+    'repositories/zoneRepository.ts': 'repositories-no-business',
+    'engine/zoneEngine.ts': 'engine-no-own-application-layers',
+    'worklets/zoneWorklet.ts': 'worklets-no-module-runtime-imports',
+    'workers/zoneWorker.ts': 'workers-no-module-runtime-imports',
+    'presentations/components/ZoneBadge.ts': 'components-no-usecase-access',
+};
+
+function layerImportersOfLevainPort(): Record<string, string> {
+    return Object.fromEntries(
+        Object.keys(PURE_LAYER_RULES).map((layerFile) => {
+            const portFile = `${'../'.repeat(layerFile.split('/').length - 1)}ports/configureLevainZoneTableBuilder`;
+            return [
+                `src/modules/Levain/${layerFile}`,
+                `import { configuredLevainZoneTableBuilder } from '${portFile}';\nexport const layerReader = configuredLevainZoneTableBuilder;\n`,
+            ];
+        })
+    );
+}
+
 // The fixture resolves `#/*` the way the repository's tsconfig does. The
 // Arrangement use case is the issue's edge: a module refilling Levain's zone
 // table builder through Levain's ports barrel. The composition root, test
@@ -28,7 +55,11 @@ const FIXTURE_FILES: Record<string, string> = {
         "export { configureLevainZoneTableBuilder } from './configureLevainZoneTableBuilder';\nexport type { LevainZoneTableBuilder } from './configureLevainZoneTableBuilder';\n",
     'src/modules/Levain/useCases/autoLoadSamples.ts':
         "import { configuredLevainZoneTableBuilder } from '../ports/configureLevainZoneTableBuilder';\nexport const autoLoadSamples = configuredLevainZoneTableBuilder;\n",
-    'src/modules/Levain/useCases/index.ts': "export { autoLoadSamples } from './autoLoadSamples';\n",
+    'src/modules/Levain/useCases/index.ts':
+        "export { autoLoadSamples } from './autoLoadSamples';\nexport { relayedLevainBuilderFill } from './__tests__/fillRelay';\n",
+    // A test helper may re-export the fill; the barrel re-exporting that helper is the escape.
+    'src/modules/Levain/useCases/__tests__/fillRelay.ts':
+        "export { configureLevainZoneTableBuilder as relayedLevainBuilderFill } from '../../ports/configureLevainZoneTableBuilder';\n",
     'src/modules/Arrangement/useCases/refillLevainBuilder.ts':
         "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nconfigureLevainZoneTableBuilder(() => Promise.reject(new Error('x')));\n",
     'src/modules/Arrangement/useCases/loadLevain.ts':
@@ -51,6 +82,7 @@ const FIXTURE_FILES: Record<string, string> = {
         "import type { OriginalMediaProvider } from '../modules/Project/ports';\nexport function isProvider(provider: OriginalMediaProvider): boolean {\n    return typeof provider === 'function';\n}\n",
     'src/app/bootstrap.ts':
         "import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';\nimport { projectOriginalMediaPort } from '#/modules/Project/ports';\nconfigureLevainZoneTableBuilder(() => Promise.resolve());\nprojectOriginalMediaPort.configure(() => 'x');\n",
+    ...layerImportersOfLevainPort(),
 };
 
 function findRule(config: CruiserConfig, name: string): IForbiddenRuleType {
@@ -136,5 +168,23 @@ describe(RULE_NAME, () => {
             `${RULE_NAME}-type-only: src/helpers/builderShape.ts -> src/modules/Levain/ports/index.ts`,
             `${RULE_NAME}-type-only: src/helpers/mediaShape.ts -> src/modules/Project/ports/index.ts`,
         ]);
+    });
+
+    it('rejects production code that imports a test helper, so no helper carries a fill onto a barrel', async () => {
+        await expect(cruiseFixture([findRule(mainConfig, 'not-to-test-helper')])).resolves.toEqual([
+            'not-to-test-helper: src/modules/Levain/useCases/index.ts -> src/modules/Levain/useCases/__tests__/fillRelay.ts',
+        ]);
+    });
+
+    it('keeps every layer barred from useCases/ away from a ports file too', async () => {
+        const ruleNames = [...new Set(Object.values(PURE_LAYER_RULES))];
+        const expected = Object.entries(PURE_LAYER_RULES)
+            .map(
+                ([layerFile, ruleName]) =>
+                    `${ruleName}: src/modules/Levain/${layerFile} -> src/modules/Levain/ports/configureLevainZoneTableBuilder.ts`
+            )
+            .sort();
+
+        await expect(cruiseFixture(ruleNames.map((name) => findRule(mainConfig, name)))).resolves.toEqual(expected);
     });
 });
