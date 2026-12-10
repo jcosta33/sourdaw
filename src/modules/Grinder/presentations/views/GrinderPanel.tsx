@@ -2084,6 +2084,57 @@ function scrollControls(event: KeyboardEvent<HTMLElement>): void {
     region.scrollTop = Math.max(0, Math.min(max, next));
 }
 
+function FocusGrinderControls({ onFocus }: { onFocus: () => void }): ReactElement {
+    return (
+        <button
+            type="button"
+            className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-2 focus-visible:left-2 focus-visible:z-10 focus-visible:rounded-sm focus-visible:bg-primary focus-visible:px-3 focus-visible:py-1.5 focus-visible:text-sm focus-visible:text-primary-foreground"
+            onClick={onFocus}
+        >
+            Focus Grinder controls
+        </button>
+    );
+}
+
+function AmpLineup({
+    patch,
+    replacePatch,
+}: {
+    patch: GrinderPatch;
+    replacePatch: (next: GrinderPatch) => void;
+}): ReactElement {
+    return (
+        <Grid gap={2} className="grinder-window min-w-0 p-3">
+            <div className="text-dense uppercase tracking-[0.22em] text-[var(--color-accent-cyan)]">Amp lineup</div>
+            <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))]">
+                {AMP_MODELS.map((amp) => (
+                    <Button
+                        variant="bare"
+                        size="bare"
+                        key={amp.id}
+                        type="button"
+                        className={`flex flex-col items-stretch gap-1 rounded-[18px] border px-3 py-2 text-left whitespace-normal transition-colors ${
+                            patch.ampModel === amp.id ? 'border-white/18 bg-white/6' : 'border-white/8 bg-black/16'
+                        }`}
+                        onClick={() => replacePatch({ ...patch, ampModel: amp.id })}
+                    >
+                        <Row justify="between" gap={2}>
+                            <span className="min-w-0 text-compact font-medium wrap-anywhere text-text-primary">
+                                {amp.label}
+                            </span>
+                            <span className="size-2 shrink-0 rounded-full" style={{ background: amp.accent }} />
+                        </Row>
+                        <div className="text-dense uppercase tracking-[0.22em] text-text-primary">
+                            {amp.family} · {amp.tubes}
+                        </div>
+                        <div className="text-xs text-text-primary">{amp.voicing}</div>
+                    </Button>
+                ))}
+            </Grid>
+        </Grid>
+    );
+}
+
 export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const allInstances = useStore(grinderStore, {});
     const projectParameterSnapshot = useStoreSelector(trackStore, (state) =>
@@ -2120,13 +2171,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
 
     return (
         <div className="@container/grinder relative h-full min-h-0 min-w-0">
-            <button
-                type="button"
-                className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-2 focus-visible:left-2 focus-visible:z-10 focus-visible:rounded-sm focus-visible:bg-primary focus-visible:px-3 focus-visible:py-1.5 focus-visible:text-sm focus-visible:text-primary-foreground"
-                onClick={() => controlsRef.current?.focus({ preventScroll: true })}
-            >
-                Focus Grinder controls
-            </button>
+            <FocusGrinderControls onFocus={() => controlsRef.current?.focus({ preventScroll: true })} />
             <section
                 ref={controlsRef}
                 tabIndex={-1}
@@ -2166,45 +2211,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                     />
                 </div>
                 <ControlDeck deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
-                {section === 'amp' ? (
-                    <>
-                        <Grid gap={2} className="grinder-window min-w-0 p-3">
-                            <div className="text-dense uppercase tracking-[0.22em] text-[var(--color-accent-cyan)]">
-                                Amp lineup
-                            </div>
-                            <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))]">
-                                {AMP_MODELS.map((amp) => (
-                                    <Button
-                                        variant="bare"
-                                        size="bare"
-                                        key={amp.id}
-                                        type="button"
-                                        className={`flex flex-col items-stretch gap-1 rounded-[18px] border px-3 py-2 text-left whitespace-normal transition-colors ${
-                                            patch.ampModel === amp.id
-                                                ? 'border-white/18 bg-white/6'
-                                                : 'border-white/8 bg-black/16'
-                                        }`}
-                                        onClick={() => replacePatch({ ...patch, ampModel: amp.id })}
-                                    >
-                                        <Row justify="between" gap={2}>
-                                            <span className="min-w-0 text-compact font-medium wrap-anywhere text-text-primary">
-                                                {amp.label}
-                                            </span>
-                                            <span
-                                                className="size-2 shrink-0 rounded-full"
-                                                style={{ background: amp.accent }}
-                                            />
-                                        </Row>
-                                        <div className="text-dense uppercase tracking-[0.22em] text-text-primary">
-                                            {amp.family} · {amp.tubes}
-                                        </div>
-                                        <div className="text-xs text-text-primary">{amp.voicing}</div>
-                                    </Button>
-                                ))}
-                            </Grid>
-                        </Grid>
-                    </>
-                ) : null}
+                {section === 'amp' ? <AmpLineup patch={patch} replacePatch={replacePatch} /> : null}
                 <HeroStage deviceId={deviceId} patch={patch} section={section} />
                 <StatusStrip deviceId={deviceId} />
             </section>
