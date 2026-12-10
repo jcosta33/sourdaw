@@ -33,12 +33,15 @@ Being in `ports/` is what makes an export a fill, so no list of names is kept.
 
 - Only `src/app/` and test helpers (`__tests__/`, `testing/`) may import a ports barrel. The
   dependency-cruiser rule `ports-barrel-composition-root-only` and its type-only twin enforce it.
-- `contract-barrel-scope` already keeps every barrel to its own folder, so `useCases/index.ts` cannot
-  re-export a fill from `ports/`.
+- `contract-barrel-scope` keeps every barrel to its own folder, so `useCases/index.ts` cannot
+  re-export a fill from `ports/` directly. The static re-export guard in
+  `scripts/check-dependency-boundaries.mjs` (`no-port-reexports-outside-ports`) refuses a re-export
+  of a `ports/` file from any file outside that folder, so no carrier file can pass a fill on to
+  another barrel either.
 - Code inside the module reads a port through a relative import of the `ports/` file, as it does
   for any of its own files.
-- A port that foreign modules read keeps its fill in `ports/` and exposes only its reader through
-  `useCases/`.
+- A port that foreign modules read keeps its fill in `ports/` and exposes its reader through a
+  `useCases/` function that calls it, never a re-export.
 - A port object whose fill is a method (`configure`, `setProvider`) keeps that method and moves to
   `ports/` whole, so the composition root's call does not change.
 - `ports/` sits in the application layer beside `useCases/`. The rules that keep models, events,
@@ -69,8 +72,12 @@ These symbols that `src/app` calls are not registered ports and stay where they 
 
 ## Consequence
 
-A non-test import of a fill from outside `src/app` fails the boundary check, naming the importer
-and the ports barrel. The fills migrate module by module; until a module's fills have moved, they
+A non-test import of a ports barrel from outside `src/app` fails the boundary check, naming the
+importer and the barrel. Another module cannot reach a `ports/` file except through that barrel
+(`cross-module-index-only`), and no other contract folder may re-export one. Code inside the
+module may still import its own `ports/` file to read a port, and the edge does not show whether it
+reads or fills, so a module refilling its own port is held by review, not by a check. The fills
+migrate module by module; until a module's fills have moved, they
 remain on its `useCases/` or `stores/` barrel and the rule does not see them. A fill written in
 `useCases/` instead of `ports/` is not caught mechanically, because telling a port slot from a
 lazy cache or runtime state needs more than a file's shape; review holds that line, and

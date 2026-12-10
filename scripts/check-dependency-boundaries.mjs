@@ -1599,6 +1599,31 @@ const contractReexportRule = {
     severity: 'error',
     name: 'no-models-repos-transformers-in-contract-folders',
 };
+// A ports/ file holds a registered-port fill that only the composition root may reach (ADR 0070).
+// Re-exported from any other contract file, the fill would ride that folder's barrel to every
+// importer, so only the module's own ports/ folder may re-export it.
+const portsFolderPath = /^src\/modules\/[^/]+\/ports\//;
+const portReexportRule = {
+    severity: 'error',
+    name: 'no-port-reexports-outside-ports',
+};
+
+function contractReexportRuleFor(repoPath, targetPath) {
+    if (!targetPath?.startsWith('src/')) {
+        return null;
+    }
+    if (privateSurfaceSegmentPath.test(targetPath)) {
+        return contractReexportRule;
+    }
+    if (portsFolderPath.test(targetPath) && !sharesPortsFolder(repoPath, targetPath)) {
+        return portReexportRule;
+    }
+    return null;
+}
+
+function sharesPortsFolder(repoPath, targetPath) {
+    return repoPath.match(portsFolderPath)?.[0] === targetPath.match(portsFolderPath)?.[0];
+}
 
 function collectContractReexportRows({ files, repositoryRoot, sourceFilesByPath, options, compilerHost }) {
     const rowsByKey = new Map();
@@ -1652,16 +1677,10 @@ function collectContractReexportRows({ files, repositoryRoot, sourceFilesByPath,
                     compilerHost
                 );
                 const targetPath = targetFile ? toPosixPath(relative(repositoryRoot, targetFile)) : null;
+                const rule = contractReexportRuleFor(repoPath, targetPath);
                 privateRowBySpecifier.set(
                     moduleSpecifier,
-                    targetPath?.startsWith('src/') && privateSurfaceSegmentPath.test(targetPath)
-                        ? {
-                              type: 'contract-reexport',
-                              from: repoPath,
-                              to: targetPath,
-                              rule: contractReexportRule,
-                          }
-                        : null
+                    rule ? { type: 'contract-reexport', from: repoPath, to: targetPath, rule } : null
                 );
             }
             return privateRowBySpecifier.get(moduleSpecifier);
