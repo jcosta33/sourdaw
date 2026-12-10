@@ -921,6 +921,80 @@ fn a_loop_seam_note_off_does_not_shed_the_players_press_queued_ahead_of_it() {
     );
 }
 
+/// What the last drain's end spared is spared from the render's pushes only.
+/// A release the next drain pays is an ordinary push: into a buffer full of
+/// keys it takes the slot of the player's press queued there, and arrives.
+#[test]
+fn a_stop_release_takes_the_slot_of_a_press_the_previous_drain_spared() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_key(2, 60, true)]));
+    harness.render(BLOCK);
+    harness.send(live_control(64, 127));
+    for note in (0..128).filter(|note| *note != 60) {
+        harness.send(GraphCommand::SendMidiNote(7, note_on(note)));
+    }
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    let delivered = delivered(&received);
+    assert!(
+        delivered
+            .iter()
+            .any(|delivery| matches!(delivery, Delivered::NoteOff(_))),
+        "the stop's releases found room by shedding the press"
+    );
+    assert!(
+        !delivered.contains(&Delivered::Control(64, 127)),
+        "the shed press never arrived"
+    );
+}
+
+/// The press the drain's end finds queued is the player's once it arrives,
+/// even when a stored press of the same pedal queued behind it is shed in the
+/// same block: one sheddable press left in the queue cannot say whose it is,
+/// so the drain's end has already spared the player's. The foot is on the
+/// pedal, and a stored press the next pass brings is not lifted by the stop.
+#[test]
+fn a_press_the_drain_spared_stays_the_players_when_a_stored_press_behind_it_is_shed() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    for note in 0..126 {
+        harness.send(GraphCommand::SendMidiNote(7, note_on(note)));
+    }
+    // The block queues the stored press into the last free slot, then a key
+    // that finds the buffer full and sheds the one press it may: the stored.
+    harness.send(schedule(
+        7,
+        vec![
+            timed_message(2, 0, control(64, 127)),
+            timed_key(3, 126, true),
+        ],
+    ));
+    harness.render(BLOCK);
+    for note in 0..126 {
+        harness.send(GraphCommand::SendMidiNote(7, release_note(0, note, 0)));
+    }
+    harness.render(BLOCK);
+    harness.send(schedule(7, vec![timed_message(150, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        controls_delivered(&received),
+        vec![Delivered::Control(64, 127), Delivered::Control(64, 127)],
+        "the player's press, then the next pass's stored one; the stop lifts nothing under the foot"
+    );
+}
+
 /// A pedal the instrument already took from the player stays theirs through
 /// a bypass and an un-bypass: the bypass discards a queue, not the foot.
 #[test]
