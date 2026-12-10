@@ -175,8 +175,18 @@ impl StoredPedals {
     /// Sustain is a continuous position, so anything above 0 holds; the two
     /// switch pedals engage from the 64 the MIDI specification sets for a
     /// switch controller — the same reading stored playback gives a pedal on
-    /// the Web Audio carrier (`isPianoPedalMoveEngaged`).
+    /// the Web Audio carrier (`isPianoPedalMoveEngaged`). A stored Reset All
+    /// Controllers lifts every pedal of its channel on the instrument, so it
+    /// answers the stored presses there as a stored lift answers its own.
     pub fn track(&mut self, event: &MidiNoteEvent) {
+        if let MidiChannelMessage::ControlChange {
+            controller: CC_RESET_ALL_CONTROLLERS,
+            ..
+        } = event.message
+        {
+            self.lift_stored_channel(event.channel);
+            return;
+        }
         let Some(PedalReading {
             pedal,
             channel,
@@ -197,6 +207,15 @@ impl StoredPedals {
         if behind_live_press && !is_held_event(event) {
             let behind = &mut self.stored_presses_behind_live[pedal][channel];
             *behind = behind.saturating_add(1);
+        }
+    }
+
+    fn lift_stored_channel(&mut self, channel: i16) {
+        let Some(bit) = channel_bit(channel) else {
+            return;
+        };
+        for engaged in &mut self.engaged {
+            *engaged &= !bit;
         }
     }
 
@@ -1791,6 +1810,50 @@ mod tests {
             assert!(!pedals.owes_lifts());
             assert!(!pedals.owes_live_lifts());
         }
+    }
+
+    /// A Reset All Controllers stored playback sends lifts every pedal of its
+    /// channel on the instrument, so it answers the stored presses there, and
+    /// only there: the edge owes those presses nothing.
+    #[test]
+    fn a_stored_reset_all_controllers_answers_the_stored_presses_of_its_channel() {
+        let mut pedals = StoredPedals::default();
+        for controller in [CC_SUSTAIN, CC_SOSTENUTO, CC_SOFT] {
+            for channel in [0, 5] {
+                let press = control(channel, controller, 100);
+                pedals.track(&press);
+                pedals.confirm_queued_live(&[press]);
+            }
+        }
+
+        let reset = control(5, CC_RESET_ALL_CONTROLLERS, 0);
+        pedals.track(&reset);
+        pedals.confirm_queued_live(&[reset]);
+        pedals.owe_lifts();
+
+        let mut paid = lifts(&mut pedals);
+        paid.sort_by_key(|(_, message)| match message {
+            MidiChannelMessage::ControlChange { controller, .. } => *controller,
+            _ => 0,
+        });
+        let lift_on_channel_0 = |controller| {
+            (
+                0,
+                MidiChannelMessage::ControlChange {
+                    controller,
+                    value: 0,
+                },
+            )
+        };
+        assert_eq!(
+            paid,
+            vec![
+                lift_on_channel_0(CC_SUSTAIN),
+                lift_on_channel_0(CC_SOSTENUTO),
+                lift_on_channel_0(CC_SOFT),
+            ],
+            "channel 5 is answered by its reset; channel 0 is still owed its three"
+        );
     }
 
     /// A lift payment a bypass discards never reached the instrument, so the
