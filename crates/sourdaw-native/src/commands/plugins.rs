@@ -3076,25 +3076,13 @@ async fn load_plugin_under_runtime_gate(
             // The map this parks into is the one exit left holding the runtime,
             // so a poisoned `plugins` refuses through the same helper: until the
             // insert below lands, this wrapper is still the load's to tear down.
-            let mut plugins = match state.plugins.lock() {
-                Ok(plugins) => plugins,
-                Err(error) => {
-                    let reason = PluginCommandError::poisoned("plugins", &error);
-                    return Err(refuse_load(
-                        wrapper,
-                        reason,
-                        _runtime_guard,
-                        windows_host,
-                        state,
-                    ));
-                }
-            };
             let plugin = wrap_hosted_runtime(wrapper, reload_receipt);
-            let _current_document =
+            // Recovery and restore also take document scope before the map.
+            // Navigation may be waiting for an earlier reader to let go.
+            let current_document =
                 match guard_loading_document(scope.map(|(document, _)| document), state) {
                     Ok(current) => current,
                     Err(reason) => {
-                        drop(plugins);
                         return Err(refuse_load(
                             plugin.into_inner(),
                             reason,
@@ -3104,6 +3092,23 @@ async fn load_plugin_under_runtime_gate(
                         ));
                     }
                 };
+            let mut plugins = match state
+                .plugins
+                .lock()
+                .map_err(PluginCommandError::lock("plugins"))
+            {
+                Ok(plugins) => plugins,
+                Err(reason) => {
+                    drop(current_document);
+                    return Err(refuse_load(
+                        plugin.into_inner(),
+                        reason,
+                        _runtime_guard,
+                        windows_host,
+                        state,
+                    ));
+                }
+            };
             plugins.insert(
                 instance_id.0.clone(),
                 PluginInstanceData {
@@ -5722,6 +5727,75 @@ mod tests {
                 .contains_key("mistuned-instance"),
             "a parked runtime leaves no engine registration behind"
         );
+    }
+
+    #[test]
+    fn hosted_reload_restores_and_recovers_a_dormant_runtime() {
+        let plugins = LoadFixtureRoot::create("hosted-reload-dormant");
+        let state = AppState::default();
+        plugins.publish(
+            &state,
+            &[scanned("aaaa1111", "com.vendor.original", "clap")],
+        );
+        let saved = [48, 61, 35];
+        let request = HostedReloadRequest {
+            project_id: "aaaa4050-9999-4368-851f-c754297c6180".into(),
+            device_id: "saved-device".into(),
+            saved_state_sha256: Some(state_digest(&saved)),
+        };
+        let activate = |document: &HostedPluginDocument| {
+            crate::block_on_test(activate_plugin_with_backend(
+                PluginActivation {
+                    plugin_id: PluginId("aaaa1111".into()),
+                    instance_id: PluginInstanceId("dormant".into()),
+                    scope: Some((document, Some(&request))),
+                },
+                &NoWindowHost,
+                &state,
+                plugins.scan_policy(),
+                unexpected_rescan,
+                |_, _, _, _, _| {
+                    Ok(ClapWrapper::new_engine_owned_command_fixture(
+                        "Dormant fixture",
+                        vec![0],
+                        false,
+                    )
+                    .into())
+                },
+            ))
+        };
+        let outgoing = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "outgoing".into(),
+        };
+        state
+            .set_hosted_plugin_document(Some(outgoing.clone()))
+            .unwrap();
+        let loaded = activate(&outgoing).unwrap();
+        assert_eq!(loaded.disposition, PluginActivationDisposition::Loaded);
+        assert_eq!(loaded.instance.engine_plugin_id, None);
+
+        crate::block_on_test(set_plugin_state_bytes(
+            "dormant".into(),
+            &saved,
+            outgoing,
+            &state,
+        ))
+        .unwrap();
+        let before = dormant_plugin_runtime(&state, "dormant").unwrap().unwrap();
+        let incoming = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "incoming".into(),
+        };
+        state
+            .set_hosted_plugin_document(Some(incoming.clone()))
+            .unwrap();
+        let adopted = activate(&incoming).unwrap();
+        assert_eq!(adopted.disposition, PluginActivationDisposition::Adopted);
+        assert_eq!(adopted.instance.engine_plugin_id, None);
+        let after = dormant_plugin_runtime(&state, "dormant").unwrap().unwrap();
+        assert!(Arc::ptr_eq(&before, &after));
+        assert_eq!(read_plugin_state_chunk("dormant", &state).unwrap(), saved);
     }
 
     #[test]
