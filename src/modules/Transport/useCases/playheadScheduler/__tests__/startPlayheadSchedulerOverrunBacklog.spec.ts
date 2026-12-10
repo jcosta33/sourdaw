@@ -242,6 +242,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // No native engine: the cursor follows the scheduler's own integration.
         readNativeEnginePlayheadSeconds: (): number | null => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
