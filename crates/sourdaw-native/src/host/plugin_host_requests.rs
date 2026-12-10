@@ -340,6 +340,11 @@ pub fn apply_pending_editor_resizes(
 /// The resize drain's retry rule; see [`EditorDrainRetry`].
 static RESIZE_RETRY: EditorDrainRetry = EditorDrainRetry::new("editor resize");
 
+#[cfg(test)]
+pub(crate) fn resize_retry() -> &'static EditorDrainRetry {
+    &RESIZE_RETRY
+}
+
 /// Apply one instance's pending resize where its window lives.
 ///
 /// Moving the window waits for the window server's answer on the shell's
