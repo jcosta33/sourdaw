@@ -263,6 +263,25 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         }
     );
 
+    // Every other clip ends at or before beat 8 or after beat 48, so only the locked clip ending at beat 8
+    // sits inside these edits and a declared beat taken from the far end of the request would miss it.
+    it.each([
+        ['Delete Time', { type: 'deleteTime', payload: { startBeat: 6, endBeat: 50 } }],
+        ['Duplicate Time Range', { type: 'duplicateTimeRange', payload: { startBeat: 6, endBeat: 50 } }],
+        ['Insert Time', { type: 'insertTime', payload: { atBeat: 6, durationBeats: 50 } }],
+    ] as const)('refuses %s that reaches a locked clip ending inside it, naming the clip', async (_name, action) => {
+        const before = JSON.stringify(trackStore.value?.tracks);
+
+        await executeUserAppAction(action);
+
+        expect(JSON.stringify(trackStore.value?.tracks)).toBe(before);
+        expect(undoDepth()).toBe(0);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('Clip "locked" is locked'),
+            'warning'
+        );
+    });
+
     it('still reverses an unlocked clip onto a fresh buffer with one undo entry', async () => {
         await reverseFromMenu('verse');
 
