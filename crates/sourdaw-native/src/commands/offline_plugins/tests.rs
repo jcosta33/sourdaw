@@ -2098,6 +2098,8 @@ fn native_clap_auxiliary_return_accepts_mono_layouts() {
     }
 }
 
+mod clap_return_alignment;
+
 #[test]
 fn native_clap_auxiliary_returns_keep_distinct_buses_in_both_orders() {
     use sourdaw_harness_fx::{
@@ -4167,42 +4169,89 @@ fn a_cancel_between_the_capture_and_the_first_construction_runs_no_ui_task() {
     assert_eq!(ui.tasks_run(), 0, "no UI-thread task ran");
 }
 
-/// Set by [`enter_then_read_live_state`] once the capture is under way.
-static CAPTURE_ENTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    /// Whether this thread's live-state capture reports its gate wait's cancel
+    /// reads; set by [`watch_gate_wait_then_read_live_state`].
+    static GATE_WAIT_WATCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
-fn enter_then_read_live_state(
+/// Set once a watched capture's gate wait has read the cancel and found none.
+static GATE_WAIT_READ_NO_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Called by [`read_live_state`]'s gate-wait closure with each cancel read.
+/// The gate wait calls that closure only after a failed take of the held gate,
+/// so a read that found no cancel proves the capture is waiting on the gate and
+/// that only a later read can see a cancel sent after it.
+pub(super) fn note_gate_wait_cancel_read(cancelled: bool) {
+    if GATE_WAIT_WATCHED.get() && !cancelled {
+        GATE_WAIT_READ_NO_CANCEL.store(true, Ordering::SeqCst);
+    }
+}
+
+fn watch_gate_wait_then_read_live_state(
     runtime: &SharedHostedPlugin,
     state: &AppState,
     render_control: &OfflineRenderControl,
 ) -> Result<Vec<u8>, PluginCommandError> {
-    CAPTURE_ENTERED.store(true, Ordering::SeqCst);
-    read_live_state(runtime, state, render_control)
+    GATE_WAIT_WATCHED.set(true);
+    let read = read_live_state(runtime, state, render_control);
+    GATE_WAIT_WATCHED.set(false);
+    read
 }
 
 /// A capture waiting on the live instance's held control gate ends once the
-/// render is cancelled, instead of waiting out the control timeout.
+/// render is cancelled, while the gate is still held.
+///
+/// The cancel is sent only once the gate wait has read it and found none, so
+/// only a later read in that wait can end it. The hold then lets go on its own
+/// `HELD_AFTER_CANCEL` after the cancel, inside the instance's gate deadline,
+/// so a wait the cancel did not end takes the gate and the render returns only
+/// after the gate is free. The observable is that ordering: the render has
+/// returned and the gate is still held. A correct run still fails if the render
+/// takes longer than `REACHES_GATE_WITHIN` to start waiting on the gate, or
+/// longer than `HELD_AFTER_CANCEL` from the cancel to the gate probe.
 #[test]
 fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
-    const HELD_FOR: Duration = Duration::from_secs(10);
-    const CUT_SHORT_WITHIN: Duration = Duration::from_millis(500);
+    const REACHES_GATE_WITHIN: Duration = Duration::from_secs(20);
+    const HELD_AFTER_CANCEL: Duration = Duration::from_secs(20);
+    const GATE_DEADLINE: Duration = Duration::from_secs(60);
+    const _: () = assert!(
+        REACHES_GATE_WITHIN.as_secs() + HELD_AFTER_CANCEL.as_secs() < GATE_DEADLINE.as_secs()
+    );
     let fx = InstalledFx::create("cancel-held-gate");
-    let (state, live) = state_with_live_fx(&fx, Format::Clap);
+    let state = AppState::default();
+    let descriptor = processing_class(Format::Clap);
+    let live = Arc::new(
+        SharedHostedPlugin::new(live_runtime(&fx, Format::Clap, &descriptor))
+            .with_control_gate_deadline(GATE_DEADLINE),
+    );
+    record_engine_instance(
+        &state,
+        Arc::clone(&live),
+        fx.load_resolution(Format::Clap, &descriptor),
+        DeviceKind::Effect,
+        ENGINE_PLUGIN_ID,
+    );
+    register_material(&state);
     let ui = RecordingUiThread::start();
-    CAPTURE_ENTERED.store(false, Ordering::SeqCst);
+    GATE_WAIT_READ_NO_CANCEL.store(false, Ordering::SeqCst);
     let mut seams = fx.seams();
-    seams.capture_state = enter_then_read_live_state;
+    seams.capture_state = watch_gate_wait_then_read_live_state;
     let (holding, hold_reached) = mpsc::channel::<()>();
-    let (release_hold, hold_released) = mpsc::channel::<()>();
+    let (cancel_sent, cancel_reached) = mpsc::channel::<()>();
+    let (release, released) = mpsc::channel::<()>();
 
-    let (outcome, cut_short_in) = thread::scope(|scope| {
+    let (outcome, gate_after_render) = thread::scope(|scope| {
         let held = &live;
         scope.spawn(move || {
-            held.with_control(OFFLINE_CONTROL_TIMEOUT, |_| {
+            let _ = held.with_control(OFFLINE_CONTROL_TIMEOUT, |_| {
                 holding.send(()).expect("the test is watching the hold");
-                let _ = hold_released.recv_timeout(HELD_FOR);
+                if cancel_reached.recv_timeout(REACHES_GATE_WITHIN).is_ok() {
+                    let _ = released.recv_timeout(HELD_AFTER_CANCEL);
+                }
                 Ok::<_, std::convert::Infallible>(())
-            })
-            .expect("the hold runs");
+            });
         });
         hold_reached
             .recv_timeout(Duration::from_secs(10))
@@ -4216,23 +4265,33 @@ fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
                 Some("render-held-gate"),
             )
         });
-        while !CAPTURE_ENTERED.load(Ordering::SeqCst) {
-            assert!(!rendering.is_finished(), "the render ended before capture");
+        while !GATE_WAIT_READ_NO_CANCEL.load(Ordering::SeqCst) {
+            assert!(
+                !rendering.is_finished(),
+                "the render ended before its capture waited on the held gate"
+            );
             thread::yield_now();
         }
         cancel_graph_offline("render-held-gate".to_string(), &state).expect("the cancel lands");
-        let cancelled_at = std::time::Instant::now();
+        let _ = cancel_sent.send(());
         let outcome = rendering.join().expect("the render thread returns");
-        let cut_short_in = cancelled_at.elapsed();
-        release_hold.send(()).expect("the hold is waiting");
-        (outcome, cut_short_in)
+        let gate_after_render = live.try_with_control(Duration::from_millis(10), |_| {
+            Ok::<_, std::convert::Infallible>(())
+        });
+        let _ = release.send(());
+        (outcome, gate_after_render)
     });
 
     let refusal = outcome.expect_err("a render cancelled while capturing returns no print");
     assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
     assert!(
-        cut_short_in < CUT_SHORT_WITHIN,
-        "the cancel ended the wait on the held gate: {cut_short_in:?}"
+        matches!(
+            gate_after_render,
+            Err(crate::host::native_bridge::PluginControlError::Refused(
+                PluginControlRefusal::GateBusy { .. }
+            ))
+        ),
+        "the render returned while the hold still had the gate: {gate_after_render:?}"
     );
     assert_eq!(ui.tasks_run(), 0, "no instance was constructed");
 }

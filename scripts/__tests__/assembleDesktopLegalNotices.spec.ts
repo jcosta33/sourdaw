@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -41,7 +41,7 @@ const targets = [
         launchMethod: 'AppImage --appimage-extract, then AppRun under Xvfb in CI',
     },
 ] as const;
-function fixture() {
+function fixture(formats = ['dmg', 'appimage']) {
     const root = mkdtempSync(join(tmpdir(), 'legal-assembly-'));
     roots.push(root);
     const checkout = join(root, 'source');
@@ -159,15 +159,15 @@ function fixture() {
             })),
         })
     );
-    const selected = [assets[0]!, assets[3]!];
+    const selected = assets.filter((asset) => formats.includes(asset.format));
     const writeExports = () => {
         for (const asset of selected) {
             writeFileSync(join(exports, `legal-${asset.format}-${asset.sha256}.json`), JSON.stringify(asset.payload));
         }
     };
     writeExports();
-    const run = (output: string, formats = ['dmg', 'appimage']) =>
-        spawnSync(process.execPath, [cli, candidate, version, head, exports, output, ...formats], {
+    const run = (output: string, selectedFormats = formats) =>
+        spawnSync(process.execPath, [cli, candidate, version, head, exports, output, ...selectedFormats], {
             cwd: checkout,
             encoding: 'utf8',
         });
@@ -258,4 +258,109 @@ it('preserves an existing output', () => {
     writeFileSync(output, 'existing');
     expect(f.run(output).status).toBe(1);
     expect(readFileSync(output, 'utf8')).toBe('existing');
+});
+
+it('stages the exact combined bundle with the selected packages and checksum', () => {
+    const f = fixture(['nsis', 'appimage']);
+    const bundle = join(f.root, 'combined.json');
+    expect(f.run(bundle).status).toBe(0);
+    const selection = join(f.root, 'selection.json');
+    writeFileSync(
+        selection,
+        JSON.stringify({
+            schemaVersion: 1,
+            packageRoot: f.candidate,
+            legalRoot: f.root,
+            attachments: [
+                ...f.selected.map((asset) => ({ kind: 'package', path: asset.name, name: asset.name })),
+                { kind: 'legal-bundle', path: 'combined.json', name: 'notices.json' },
+            ],
+        })
+    );
+    const stager = resolve('scripts/stageDesktopReleaseAttachments.ts');
+    const result = spawnSync(
+        process.execPath,
+        [stager, selection, f.root, version, f.selected[0]!.payload.head, '--checksums'],
+        { cwd: f.checkout, encoding: 'utf8' }
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const report = JSON.parse(result.stdout);
+    expect(readFileSync(join(report.stagingPath, 'notices.json'))).toEqual(readFileSync(bundle));
+    const rows = readFileSync(join(report.stagingPath, 'SHA256SUMS'), 'utf8')
+        .split('\n')
+        .filter((row) => row.endsWith(' *notices.json'));
+    expect(rows).toEqual([`${hash(readFileSync(bundle))} *notices.json`]);
+});
+
+it.each([
+    'set',
+    'legal',
+    'missing',
+    'extra',
+    'package',
+    'revision',
+    'wrapper',
+    'trailing',
+    'receipt',
+    'none',
+    'multiple',
+])('rejects a %s forgery without staging', (mutation) => {
+    const f = fixture(['nsis', 'appimage']);
+    const bundle = join(f.root, 'combined.json');
+    expect(f.run(bundle).status).toBe(0);
+    const value = JSON.parse(readFileSync(bundle, 'utf8'));
+    const attachments = f.selected.map((asset) => ({ kind: 'package', path: asset.name, name: asset.name }));
+    if (mutation === 'set') {
+        attachments.pop();
+    }
+    if (mutation === 'none') {
+        attachments.splice(0);
+    }
+    if (mutation === 'legal') {
+        value.bundle.packages[0].files[0].data = Buffer.from('forged').toString('base64');
+        value.bundle.packages[0].files[0].sha256 = hash('forged');
+    }
+    if (mutation === 'missing') {
+        value.bundle.packages[0].files.pop();
+    }
+    if (mutation === 'extra') {
+        value.bundle.packages[0].files.push(value.bundle.packages[0].files[0]);
+    }
+    if (mutation === 'package') {
+        value.bundle.packages[0].artifact.sha256 = 'a'.repeat(64);
+    }
+    if (mutation === 'receipt') {
+        f.selected[0]!.receipt.runtimeProvenance.files[0]!.sha256 = hash('forged');
+        writeFileSync(join(f.candidate, `${f.selected[0]!.format}.json`), JSON.stringify(f.selected[0]!.receipt));
+    }
+    if (mutation === 'revision') {
+        value.bundle.sourceRevision = 'a'.repeat(40);
+    }
+    if (mutation === 'wrapper') {
+        value.identity.releaseVersion = '9.9.9';
+    }
+    value.identity.bundleSha256 = hash(JSON.stringify(value.bundle));
+    writeFileSync(bundle, JSON.stringify(value) + (mutation === 'trailing' ? '\n ' : '\n'));
+    const selection = join(f.root, 'selection.json');
+    const bundleAttachments = [{ kind: 'legal-bundle', path: 'combined.json', name: 'notices.json' }];
+    if (mutation === 'multiple') {
+        bundleAttachments.push({ kind: 'legal-bundle', path: 'combined.json', name: 'other.json' });
+    }
+    writeFileSync(
+        selection,
+        JSON.stringify({
+            schemaVersion: 1,
+            packageRoot: f.candidate,
+            legalRoot: f.root,
+            attachments: [...attachments, ...bundleAttachments],
+        })
+    );
+    const result = spawnSync(
+        process.execPath,
+        [resolve('scripts/stageDesktopReleaseAttachments.ts'), selection, f.root, version, f.selected[0]!.payload.head],
+        { cwd: f.checkout, encoding: 'utf8' }
+    );
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(readdirSync(f.root).filter((name) => name.startsWith('desktop-release-'))).toEqual([]);
 });
