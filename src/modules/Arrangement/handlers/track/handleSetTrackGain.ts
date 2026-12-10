@@ -1,5 +1,12 @@
 import { captureAutomationRecordingRollback } from '#/modules/Automation/useCases';
-import { type LevelResolution, resolveLevelFields, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import {
+    assessLevelResolution,
+    type LevelAssessment,
+    type LevelResolution,
+    REFUSED_BY_GUARD,
+    resolveLevelFields,
+    TRACK_FADER_LAW,
+} from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
@@ -50,14 +57,13 @@ function writtenGain(action: SetTrackGainAction, currentGain: number): number | 
     return requested.ok ? clampTrackGain(requested.linear) : null;
 }
 
-/** Why the fader law refuses this request, or null when the guard or the law accepts it. */
-function levelRefusal(action: SetTrackGainAction, context: HandlerValidationContext): string | null {
+function assessRequest(action: SetTrackGainAction, context: HandlerValidationContext): LevelAssessment {
     const currentGain = getPlannedTrackState(context, action.payload.trackId)?.gain;
     if (currentGain === undefined || currentGain !== action.payload.expectedGain) {
-        return null;
+        return REFUSED_BY_GUARD;
     }
-    const requested = requestedGain(action, currentGain);
-    return requested.ok ? null : requested.reason;
+    // A request the fader law refuses must never reach a write.
+    return assessLevelResolution(requestedGain(action, currentGain));
 }
 
 export const handleSetTrackGain = createHandler<'setTrackGain'>({
@@ -66,15 +72,11 @@ export const handleSetTrackGain = createHandler<'setTrackGain'>({
     // Proven by the `canReportConflict` registry honesty spec; undo step-over
     // (#2881) relies on it.
     canReportConflict: true,
-    validate: (action, context) => {
-        const currentGain = getPlannedTrackState(context, action.payload.trackId)?.gain;
-        if (currentGain === undefined || currentGain !== action.payload.expectedGain) {
-            return false;
-        }
-        // A request the fader law refuses must never reach a write.
-        return requestedGain(action, currentGain).ok;
+    validate: (action, context) => assessRequest(action, context).admitted,
+    validationRefusalReason: (action, context) => {
+        const assessment = assessRequest(action, context);
+        return assessment.admitted ? null : assessment.reason;
     },
-    validationRefusalReason: levelRefusal,
     // A suppressed edit cannot reach the recording maps, so snapshotting and
     // restoring them on abort would only be able to discard a pass some other
     // writer legitimately owns.

@@ -1,4 +1,11 @@
-import { type LevelResolution, resolveSendLevelFields } from '#/utils/audioLevelLaw';
+import {
+    ADMITTED,
+    assessLevelResolution,
+    type LevelAssessment,
+    type LevelResolution,
+    REFUSED_BY_GUARD,
+    resolveSendLevelFields,
+} from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
@@ -35,52 +42,38 @@ function expectationsHold(action: SetSendAction, existing: { level: number; preF
     );
 }
 
-/** Why the send level law refuses this request, or null when the guard or the law accepts it. */
-function levelRefusal(action: SetSendAction, context: HandlerValidationContext): string | null {
+function assessRequest(action: SetSendAction, context: HandlerValidationContext): LevelAssessment {
     const state = getTrackStoreState();
     const track = state?.tracks.find((candidate) => candidate.id === action.payload.trackId);
     const target = state?.tracks.find((candidate) => candidate.id === action.payload.busId);
-    if (
-        !track ||
-        !target ||
-        !getTrackEligibility(track.kind).acceptsSend ||
-        !getTrackEligibility(target.kind).acceptsRoutingEndpoint
-    ) {
-        return null;
+    const eligible =
+        !!track &&
+        !!target &&
+        getTrackEligibility(track.kind).acceptsSend &&
+        getTrackEligibility(target.kind).acceptsRoutingEndpoint;
+    if (!eligible) {
+        // `execute`'s own eligibility branch reports a graceful `no-write`
+        // unless a caller staked an expectation on the send existing; validate
+        // must let that pass through rather than turn it into a batch conflict.
+        return action.payload.expectedLevel === undefined && action.payload.expectedPreFader === undefined
+            ? ADMITTED
+            : REFUSED_BY_GUARD;
     }
     const existing = findExistingSend(action, context);
     if (!existing || !expectationsHold(action, existing)) {
-        return null;
+        return REFUSED_BY_GUARD;
     }
-    const requested = requestedLevel(action, existing.level);
-    return requested.ok ? null : requested.reason;
+    return assessLevelResolution(requestedLevel(action, existing.level));
 }
 
 export const handleSetSend = createHandler<'setSend'>({
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedLevel !== undefined && action.payload.expectedPreFader !== undefined,
-    validate: (action, context) => {
-        const state = getTrackStoreState();
-        const track = state?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-        const target = state?.tracks.find((candidate) => candidate.id === action.payload.busId);
-        const eligible =
-            !!track &&
-            !!target &&
-            getTrackEligibility(track.kind).acceptsSend &&
-            getTrackEligibility(target.kind).acceptsRoutingEndpoint;
-        if (!eligible) {
-            // `execute`'s own eligibility branch reports a graceful `no-write`
-            // unless a caller staked an expectation on the send existing; validate
-            // must let that pass through rather than turn it into a batch conflict.
-            return action.payload.expectedLevel === undefined && action.payload.expectedPreFader === undefined;
-        }
-        const existing = findExistingSend(action, context);
-        if (!existing || !expectationsHold(action, existing)) {
-            return false;
-        }
-        return requestedLevel(action, existing.level).ok;
+    validate: (action, context) => assessRequest(action, context).admitted,
+    validationRefusalReason: (action, context) => {
+        const assessment = assessRequest(action, context);
+        return assessment.admitted ? null : assessment.reason;
     },
-    validationRefusalReason: levelRefusal,
     execute: (alpha) => {
         const state = getTrackStoreState();
         const track = state?.tracks.find((candidate) => candidate.id === alpha.payload.trackId);

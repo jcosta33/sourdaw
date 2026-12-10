@@ -1,4 +1,11 @@
-import { type LevelResolution, resolveSendLevelFields, SEND_LEVEL_LAW } from '#/utils/audioLevelLaw';
+import {
+    assessLevelResolution,
+    type LevelAssessment,
+    type LevelResolution,
+    REFUSED_BY_GUARD,
+    resolveSendLevelFields,
+    SEND_LEVEL_LAW,
+} from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
@@ -20,40 +27,28 @@ function requestedLevel(action: AddSendAction): LevelResolution {
     return resolveSendLevelFields(action.payload, SEND_LEVEL_LAW.unity);
 }
 
-/** Why the send level law refuses this request, or null when it accepts it or validate refuses for another reason. */
-function levelRefusal(action: AddSendAction, context: HandlerValidationContext): string | null {
+function assessRequest(action: AddSendAction, context: HandlerValidationContext): LevelAssessment {
     const track = getPlannedTrackState(context, action.payload.trackId);
     const target = getPlannedTrackState(context, action.payload.busId);
     if (!track || !target) {
-        return null;
+        return REFUSED_BY_GUARD;
     }
     if (!getTrackEligibility(track.kind).acceptsSend || !getTrackEligibility(target.kind).acceptsRoutingEndpoint) {
-        return null;
+        return REFUSED_BY_GUARD;
     }
     if (track.sends.some((send) => send.busId === action.payload.busId)) {
-        return null;
+        return REFUSED_BY_GUARD;
     }
-    const requested = requestedLevel(action);
-    return requested.ok ? null : requested.reason;
+    return assessLevelResolution(requestedLevel(action));
 }
 
 export const handleAddSend = createHandler<'addSend'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedAbsent === true,
-    validate: (action, context) => {
-        const track = getPlannedTrackState(context, action.payload.trackId);
-        const target = getPlannedTrackState(context, action.payload.busId);
-        if (!track || !target) {
-            return false;
-        }
-        if (!getTrackEligibility(track.kind).acceptsSend || !getTrackEligibility(target.kind).acceptsRoutingEndpoint) {
-            return false;
-        }
-        if (track.sends.some((send) => send.busId === action.payload.busId)) {
-            return false;
-        }
-        return requestedLevel(action).ok;
+    validate: (action, context) => assessRequest(action, context).admitted,
+    validationRefusalReason: (action, context) => {
+        const assessment = assessRequest(action, context);
+        return assessment.admitted ? null : assessment.reason;
     },
-    validationRefusalReason: levelRefusal,
     execute: (alpha) => {
         const state = getTrackStoreState();
         const track = state?.tracks.find((candidate) => candidate.id === alpha.payload.trackId);

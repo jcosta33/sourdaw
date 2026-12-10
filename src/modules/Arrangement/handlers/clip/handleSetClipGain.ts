@@ -1,4 +1,12 @@
-import { CLIP_GAIN_LAW, type LevelResolution, resolveLevelFields } from '#/utils/audioLevelLaw';
+import {
+    ADMITTED,
+    assessLevelResolution,
+    CLIP_GAIN_LAW,
+    type LevelAssessment,
+    type LevelResolution,
+    REFUSED_BY_GUARD,
+    resolveLevelFields,
+} from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
@@ -33,44 +41,36 @@ function plannedClipFor(clipId: string, context: HandlerValidationContext) {
     return plannedClip ?? clip;
 }
 
-/** Why the clip gain law refuses this request, or null when the guard or the law accepts it. */
-function levelRefusal(action: SetClipGainAction, context: HandlerValidationContext): string | null {
+function assessRequest(action: SetClipGainAction, context: HandlerValidationContext): LevelAssessment {
+    // A second `setClipGain` on the same clip in one batch must predict from
+    // what an earlier action in it will leave the clip at: `validate` runs for
+    // every action in the batch before any `execute`, so a live-only read
+    // here would reject a legal compounding batch — including a grouped
+    // undo's own atomic replay of two `setClipGain` inverses — as conflicted.
     const previousClip = plannedClipFor(action.payload.clipId, context);
-    if (previousClip === undefined || action.payload.gain !== undefined) {
-        return null;
+    if (action.payload.expectedGain !== undefined) {
+        if (previousClip === undefined || !Object.is(previousClip.gain, action.payload.expectedGain)) {
+            return REFUSED_BY_GUARD;
+        }
     }
-    if (action.payload.expectedGain !== undefined && !Object.is(previousClip.gain, action.payload.expectedGain)) {
-        return null;
+    // The linear form has always been admitted without reading the clip, so
+    // it still is; only a decibel request needs a level to resolve against.
+    if (action.payload.gain !== undefined) {
+        return ADMITTED;
     }
-    const requested = requestedGain(action, previousClip.gain);
-    return requested.ok ? null : requested.reason;
+    if (previousClip === undefined) {
+        return REFUSED_BY_GUARD;
+    }
+    return assessLevelResolution(requestedGain(action, previousClip.gain));
 }
 
 export const handleSetClipGain = createHandler<'setClipGain'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedGain !== undefined,
-    validate: (action, context) => {
-        // A second `setClipGain` on the same clip in one batch must predict from
-        // what an earlier action in it will leave the clip at: `validate` runs for
-        // every action in the batch before any `execute`, so a live-only read
-        // here would reject a legal compounding batch — including a grouped
-        // undo's own atomic replay of two `setClipGain` inverses — as conflicted.
-        const previousClip = plannedClipFor(action.payload.clipId, context);
-        if (action.payload.expectedGain !== undefined) {
-            if (previousClip === undefined || !Object.is(previousClip.gain, action.payload.expectedGain)) {
-                return false;
-            }
-        }
-        // The linear form has always been admitted without reading the clip, so
-        // it still is; only a decibel request needs a level to resolve against.
-        if (action.payload.gain !== undefined) {
-            return true;
-        }
-        if (previousClip === undefined) {
-            return false;
-        }
-        return requestedGain(action, previousClip.gain).ok;
+    validate: (action, context) => assessRequest(action, context).admitted,
+    validationRefusalReason: (action, context) => {
+        const assessment = assessRequest(action, context);
+        return assessment.admitted ? null : assessment.reason;
     },
-    validationRefusalReason: levelRefusal,
     execute: (alpha) => {
         const clip = findClip(alpha.payload.clipId);
         if (alpha.payload.expectedGain !== undefined && (!clip || !Object.is(clip.gain, alpha.payload.expectedGain))) {

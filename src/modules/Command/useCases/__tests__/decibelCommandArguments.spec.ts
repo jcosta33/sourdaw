@@ -808,14 +808,48 @@ describe('decibel arguments on level-bearing commands', () => {
             });
         });
 
-        it('keeps the generic text when the guard, not the level law, refuses', async () => {
-            const result = await executeAppActionBatch([
-                { type: 'setTrackGain', payload: { trackId: TRACK_ID, expectedGain: 0.1, gainDb: 12 } },
-            ]);
+        // Each request is out of range for the level law AND refused by a guard in front of it
+        // (a stale expectation, an existing send). The guard is the real cause, so the batch
+        // must keep the generic text rather than blame the level.
+        it.each([
+            {
+                label: 'setTrackGain with a stale expectedGain',
+                action: {
+                    type: 'setTrackGain',
+                    payload: { trackId: TRACK_ID, expectedGain: 0.1, gainDb: 12 },
+                } satisfies AppAction,
+            },
+            {
+                label: 'setMasterGain with a stale expectedPercent',
+                action: { type: 'setMasterGain', payload: { expectedPercent: 10, gainDb: 12 } } satisfies AppAction,
+            },
+            {
+                label: 'setClipGain with a stale expectedGain',
+                action: {
+                    type: 'setClipGain',
+                    payload: { clipId: CLIP_ID, expectedGain: 0.1, gainDb: 12 },
+                } satisfies AppAction,
+            },
+            {
+                label: 'setSend with a stale expectedLevel',
+                action: {
+                    type: 'setSend',
+                    payload: { trackId: TRACK_ID, busId: BUS_ID, expectedLevel: 0.1, levelDb: 3 },
+                } satisfies AppAction,
+            },
+            {
+                label: 'addSend onto a send that already exists',
+                action: {
+                    type: 'addSend',
+                    payload: { trackId: TRACK_ID, busId: BUS_ID, levelDb: 3 },
+                } satisfies AppAction,
+            },
+        ])('keeps the generic text for $label', async ({ action }) => {
+            const result = await executeAppActionBatch([action]);
 
             expect(result).toMatchObject({
                 status: 'conflicted',
-                reason: 'Action conflicts with current project state: setTrackGain',
+                reason: `Action conflicts with current project state: ${action.type}`,
             });
         });
     });
