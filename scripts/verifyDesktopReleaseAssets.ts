@@ -499,6 +499,7 @@ async function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: str
         validateRuntimeProvenance(receipt.runtimeProvenance, expected, FFMPEG_PATHS[target.platform], label);
         return expected.files;
     }
+    return undefined;
 }
 
 async function hashAsset(root: string, name: string, expectedSize: number): Promise<string> {
