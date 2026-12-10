@@ -97,6 +97,15 @@ function getSlotBackgroundClass(state: LoopSlotState): string {
     return 'bg-surface-inset';
 }
 
+function isUndoDisabled(slot: LoopSlot): boolean {
+    return (
+        slot.overdubHistory === 'pending' ||
+        slot.overdubHistory === 'redo' ||
+        slot.layers.length === 0 ||
+        (slot.layers.at(-1)?.mixedOverdub === true && slot.overdubHistory !== 'undo')
+    );
+}
+
 type TrackRef = { id: string; name: string; color: string | null; canStartCapture: boolean };
 
 function toTrackRef(track: {
@@ -337,12 +346,7 @@ const LoopStationSlotCell = ({
                     size="icon-xs"
                     className="size-5"
                     aria-label={`Undo last layer on slot ${row + 1}`}
-                    disabled={
-                        slot.overdubHistory === 'pending' ||
-                        slot.overdubHistory === 'redo' ||
-                        slot.layers.length === 0 ||
-                        (slot.layers.at(-1)?.mixedOverdub && slot.overdubHistory !== 'undo')
-                    }
+                    disabled={isUndoDisabled(slot)}
                     onClick={() => {
                         void executeUserAppAction(
                             { type: 'toggleLoopRecord', payload: { slotId: slot.id, direction: 'undo' } },

@@ -1,6 +1,5 @@
-import type { LoopLayer } from '../../stores/loopStationStore';
-
 import type { openCachedAudioBufferHold, playLoopStationBuffer } from '#/modules/AudioEngine/useCases';
+import type { LoopLayer } from '../../stores/loopStationStore';
 
 export type LoopSlotCapture = {
     kind: 'capture';

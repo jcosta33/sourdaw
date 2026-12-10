@@ -15,23 +15,32 @@ export function changeLoopHistory(slotId: string, direction: 'undo' | 'redo'): v
         return;
     }
     const owner = loopSlotAudio.get(slotId);
-    if (owner?.kind === 'loop' && owner.overdub) {
-        return;
-    }
-    const history = owner?.kind === 'loop' ? owner.history : undefined;
-    if (
-        history &&
-        history.direction === direction &&
-        owner?.kind === 'loop' &&
-        owner.bufferId === slot.audioBufferId &&
-        history.root === captureProjectRootIdentity()
-    ) {
-        replaceHistory({ state, slot, owner, history, direction });
-        return;
+    if (owner?.kind === 'loop') {
+        if (owner.overdub) {
+            return;
+        }
+        const history = owner.history;
+        if (history && canRestoreHistory(slot, owner, history, direction)) {
+            replaceHistory({ state, slot, owner, history, direction });
+            return;
+        }
     }
     if (direction === 'undo') {
         undoLastLayer(slotId);
     }
+}
+
+function canRestoreHistory(
+    slot: LoopSlot,
+    owner: LoopSlotPlayback,
+    history: NonNullable<LoopSlotPlayback['history']>,
+    direction: 'undo' | 'redo'
+): boolean {
+    return (
+        history.direction === direction &&
+        owner.bufferId === slot.audioBufferId &&
+        history.root === captureProjectRootIdentity()
+    );
 }
 
 function replaceHistory({
@@ -71,10 +80,11 @@ function replaceHistory({
     owner.cacheHold = history.cacheHold;
     loopStationStore.set({
         ...state,
-        slots: state.slots.map((candidate) =>
-            candidate === slot
-                ? { ...slot, audioBufferId: history.bufferId, layers: history.layers, overdubHistory: nextDirection }
-                : candidate
-        ),
+        slots: state.slots.map((candidate) => {
+            if (candidate !== slot) {
+                return candidate;
+            }
+            return { ...slot, audioBufferId: history.bufferId, layers: history.layers, overdubHistory: nextDirection };
+        }),
     });
 }

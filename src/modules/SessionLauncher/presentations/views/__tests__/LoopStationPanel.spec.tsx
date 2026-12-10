@@ -195,7 +195,7 @@ describe('LoopStationPanel', () => {
         expect(screen.getByText('No tracks to loop')).toBeInTheDocument();
     });
 
-    it.each(['undo', 'redo', 'pending'] as const)('dispatches the available %s history action', (direction) => {
+    function renderHistorySlot(direction: 'undo' | 'redo' | 'pending'): void {
         mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
         mocks.loopState.slots = [
             {
@@ -214,17 +214,25 @@ describe('LoopStationPanel', () => {
             },
         ];
         renderPanel();
+    }
+
+    it.each(['undo', 'redo'] as const)('dispatches the available %s history action', (direction) => {
+        renderHistorySlot(direction);
         const undo = screen.getByRole('button', { name: 'Undo last layer on slot 1' });
         const redo = screen.getByRole('button', { name: 'Redo last layer on slot 1' });
         expect(undo).toHaveProperty('disabled', direction !== 'undo');
         expect(redo).toHaveProperty('disabled', direction !== 'redo');
-        if (direction !== 'pending') {
-            fireEvent.click(direction === 'undo' ? undo : redo);
-            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
-                { type: 'toggleLoopRecord', payload: { slotId: 'slot-1', direction } },
-                { skipMacroRecording: true }
-            );
-        }
+        fireEvent.click(direction === 'undo' ? undo : redo);
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'toggleLoopRecord', payload: { slotId: 'slot-1', direction } },
+            { skipMacroRecording: true }
+        );
+    });
+
+    it('disables both history actions while a take is pending', () => {
+        renderHistorySlot('pending');
+        expect(screen.getByRole('button', { name: 'Undo last layer on slot 1' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Redo last layer on slot 1' })).toBeDisabled();
     });
 
     it('excludes ordinary first-pass Undo from macro recording', () => {
