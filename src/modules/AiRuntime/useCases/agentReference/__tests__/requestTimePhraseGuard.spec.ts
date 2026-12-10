@@ -228,12 +228,12 @@ describe('the whole-request time-phrase guard', () => {
     it('refuses an insert whose clause runs on to another object with no verb of its own', () => {
         const result = ground(
             [{ name: 'insertTime', arguments: { range: BAR_NINE, durationBars: 2 } }],
-            'insert 2 bars at bar 9, the Drum Beat clip at bar 17'
+            'insert time at bar 9, the Drum Beat clip 2 bars'
         );
 
         expect(result.actions).toEqual([]);
         expect(result.rejections).toEqual([
-            { index: 0, name: 'insertTime', reason: unconsumed('bar 17', 'a bar position') },
+            { index: 0, name: 'insertTime', reason: unconsumed('2 bars', 'a count of bars') },
         ]);
     });
 });
