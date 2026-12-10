@@ -273,7 +273,9 @@ async function readColdState(page: Page, bufferId?: string, wav?: Buffer) {
             const doc = crdt.getCrdtDoc<{ tracks?: { tracks: Track[] } }>('root');
             const tracks = arrangement.trackStore.value?.tracks;
             const rawTracks = doc?.tracks?.tracks;
-            if (!tracks || !rawTracks) throw new Error('Missing project authorities');
+            if (!tracks || !rawTracks) {
+                throw new Error('Missing project authorities');
+            }
             const clips = (items: Track[]) =>
                 items.flatMap((track) => track.clips.filter((clip) => clip.name === name));
             const projected = clips(tracks);
@@ -322,9 +324,13 @@ async function captureRestoredAudio(page: Page) {
                 const samples = inputs[0][0] ?? [];
                 const hits = [];
                 for (let i = 0; i < samples.length; i++) {
-                    if (Math.abs(samples[i]) >= 0.01) hits.push(currentFrame + i);
+                    if (Math.abs(samples[i]) >= 0.01) {
+                        hits.push(currentFrame + i);
+                    }
                 }
-                if (hits.length || currentFrame % 4096 === 0) this.port.postMessage({ hits, frame: currentFrame });
+                if (hits.length || currentFrame % 4096 === 0) {
+                    this.port.postMessage({ hits, frame: currentFrame });
+                }
                 return true;
             }
         }
@@ -350,7 +356,9 @@ async function captureRestoredAudio(page: Page) {
         tap.port.onmessage = ({ data }: MessageEvent<{ hits: number[]; frame: number }>) => {
             state.frontier = data.frame;
             for (const frame of data.hits) {
-                if (state.last === null || frame - state.last > state.rate / 20) state.frames.push(frame);
+                if (state.last === null || frame - state.last > state.rate / 20) {
+                    state.frames.push(frame);
+                }
                 state.last = frame;
             }
         };
@@ -382,7 +390,9 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
     });
     expect(clip.id).toBeTruthy();
     expect(clip.audioBufferId).toBeTruthy();
-    if (!placed.owner || !placed.ownerId) throw new Error('Placed clip has no owning track');
+    if (!placed.owner || !placed.ownerId) {
+        throw new Error('Placed clip has no owning track');
+    }
     expect(placed.buffer).toMatchObject({ length: 384_000, rate: SAMPLE_RATE });
     expect(placed.buffer?.maxError).toBeLessThanOrEqual(1 / 32767);
     const track = page
@@ -392,7 +402,9 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
     await track.scrollIntoViewIfNeeded();
     const header = await track.getByRole('button', { name: `Mute ${placed.owner}`, exact: true }).boundingBox();
     const timeline = await page.getByLabel('Timeline editor surface').boundingBox();
-    if (!header || !timeline || !placed.view) throw new Error('Clip geometry is unavailable');
+    if (!header || !timeline || !placed.view) {
+        throw new Error('Clip geometry is unavailable');
+    }
     await page.mouse.click(
         timeline.x + 7 * placed.view.pixelsPerBeat - placed.view.scrollX,
         header.y + header.height / 2
