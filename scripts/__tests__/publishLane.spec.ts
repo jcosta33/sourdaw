@@ -5923,7 +5923,7 @@ describe('push delta authorship gate', { timeout: 20_000 }, () => {
     });
 });
 
-describe('shared config contention in publisher ports', () => {
+describe('shared config contention in publisher ports', { timeout: 20_000 }, () => {
     function fixture() {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-publish-config-'));
         execFileSync('git', ['init', root], { stdio: 'ignore' });
@@ -5986,9 +5986,19 @@ describe('shared config contention in publisher ports', () => {
             const include = join(f.root, 'included-config');
             writeFileSync(include, '[extensions]\nworktreeConfig = true\n');
             f.git(['config', '--local', 'include.path', include]);
+            const identityKeys: Array<[string, string]> = [
+                ['user.name', AUTHOR_BOT_COMMIT_NAME],
+                ['user.email', AUTHOR_BOT_COMMIT_EMAIL],
+                ['commit.gpgsign', 'false'],
+            ];
+            for (const [key, value] of identityKeys) {
+                f.git(['config', '--worktree', key, value]);
+                expect(f.git(['config', '--worktree', '--get', key])).toBe(value);
+            }
             expect(f.adoption.identity(f.root)).toBe(false);
             writeFileSync(f.lock, 'competing writer');
             f.adoption.stamp(f.root);
+            expect(f.adoption.identity(f.root)).toBe(true);
             expect(f.git(['config', '--local', '--get', 'extensions.worktreeConfig'])).toBe('true');
             expect(f.git(['config', '--worktree', '--get', 'user.email'])).toBe(AUTHOR_BOT_COMMIT_EMAIL);
             expect(
@@ -6028,6 +6038,23 @@ describe('shared config contention in publisher ports', () => {
         expect(() => runSharedConfigWrite(write, wait)).toThrow(error);
         expect(write).toHaveBeenCalledTimes(1);
         expect(wait).not.toHaveBeenCalled();
+    });
+
+    it('waits the default backoff between contended attempts', () => {
+        const write = vi
+            .fn<() => void>()
+            .mockImplementationOnce(() => {
+                throw new Error('git failed with exit 255: error: could not lock config file .git/config: File exists');
+            })
+            .mockImplementationOnce(() => {
+                throw new Error('git failed with exit 255: error: could not lock config file .git/config: File exists');
+            })
+            .mockImplementationOnce(() => undefined);
+        const start = performance.now();
+        runSharedConfigWrite(write);
+        const elapsed = performance.now() - start;
+        expect(write).toHaveBeenCalledTimes(3);
+        expect(elapsed).toBeGreaterThanOrEqual(150);
     });
 
     it('propagates a non-lock Git failure without retrying', () => {

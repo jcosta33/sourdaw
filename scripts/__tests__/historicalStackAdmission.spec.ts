@@ -794,7 +794,7 @@ describe('historical stack native admission', () => {
                 gitPath: 'git',
                 ghPath: 'gh',
                 session: { configDir: join(root, 'session'), env: {}, dispose: () => undefined },
-                localEnv: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+                localEnv: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'other' },
                 run: (command, args, options) => {
                     locales.push(options?.env?.LC_ALL);
                     try {
@@ -807,9 +807,13 @@ describe('historical stack native admission', () => {
             },
             f.input
         );
-        port.addMarker(anchor);
-        expect(port.markers()).toEqual([anchor]);
-        expect(locales).toEqual(['C', 'C']);
+        try {
+            port.addMarker(anchor);
+            expect(port.markers()).toEqual([anchor]);
+            expect(locales).toEqual(['C', 'C']);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 
     it.each([
