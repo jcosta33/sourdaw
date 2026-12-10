@@ -8,9 +8,9 @@ export function clearSlot(slotId: string): Promise<void> {
         return Promise.resolve();
     }
     const expectedBufferId = slot.audioBufferId;
-    return executeLoopSlotGesture({
-        kind: 'clear',
-        slotId,
-        ...(expectedBufferId === undefined ? {} : { expectedBufferId }),
-    });
+    const payload: Parameters<typeof executeLoopSlotGesture>[0] = { kind: 'clear', slotId };
+    if (expectedBufferId !== undefined) {
+        payload.expectedBufferId = expectedBufferId;
+    }
+    return executeLoopSlotGesture(payload);
 }

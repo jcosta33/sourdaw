@@ -74,27 +74,37 @@ function isCommittedLoopLayer(value: unknown, index: number): value is Committed
     );
 }
 
+function hasValidPadMetadata(pad: Record<string, unknown>): boolean {
+    return (
+        isId(pad.id) &&
+        isId(pad.trackId) &&
+        isIndex(pad.row) &&
+        isIndex(pad.column) &&
+        isNonnegativeNumber(pad.lengthBeats) &&
+        pad.lengthBeats !== 0 &&
+        isUnitGain(pad.volume) &&
+        typeof pad.quantize === 'boolean' &&
+        isNonnegativeNumber(pad.fadeBeats)
+    );
+}
+
+function hasCommittedLoopLayerBinding({ audioBufferId, layers }: Record<string, unknown>): boolean {
+    return (
+        isId(audioBufferId) &&
+        Array.isArray(layers) &&
+        layers.length > 0 &&
+        layers.every(isCommittedLoopLayer) &&
+        layers.at(-1)?.id === audioBufferId
+    );
+}
+
 export function isCommittedLoopSlot(value: unknown): value is CommittedLoopSlot {
-    if (
-        !isRecord(value) ||
-        !hasOnlyKeys(value, SLOT_KEYS) ||
-        !isId(value.id) ||
-        !isId(value.trackId) ||
-        !isIndex(value.row) ||
-        !isIndex(value.column) ||
-        !isNonnegativeNumber(value.lengthBeats) ||
-        value.lengthBeats === 0 ||
-        !isId(value.audioBufferId) ||
-        !Array.isArray(value.layers) ||
-        value.layers.length === 0 ||
-        !value.layers.every(isCommittedLoopLayer) ||
-        !isUnitGain(value.volume) ||
-        typeof value.quantize !== 'boolean' ||
-        !isNonnegativeNumber(value.fadeBeats)
-    ) {
-        return false;
-    }
-    return value.layers.at(-1)?.id === value.audioBufferId;
+    return (
+        isRecord(value) &&
+        hasOnlyKeys(value, SLOT_KEYS) &&
+        hasValidPadMetadata(value) &&
+        hasCommittedLoopLayerBinding(value)
+    );
 }
 
 export function isCommittedLoopStation(value: unknown): value is CommittedLoopStation {

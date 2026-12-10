@@ -7,7 +7,8 @@ import { projectCommittedLoopSlots } from './projectCommittedLoopSlots';
 
 export function stageTrackLoopRestore(restored: CommittedLoopSlot[]): () => void {
     const root = captureProjectRootIdentity();
-    const slots = [...(committedLoopStationStore.value?.slots ?? []), ...restored];
+    const existing = committedLoopStationStore.value?.slots ?? [];
+    const slots = [...existing, ...restored];
     if (!isCommittedLoopStation({ slots })) {
         throw new Error('These restored loops conflict with live project slots');
     }

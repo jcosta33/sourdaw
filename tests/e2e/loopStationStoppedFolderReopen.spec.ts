@@ -74,24 +74,23 @@ async function readProject(page: Page, trackId: string) {
                 endBeat: clip.endBeat,
                 pcm: await describePcm(clip.audioBufferId),
             };
+            const trackSlots = (loopStationStore.value?.slots ?? []).filter((slot) => slot.trackId === trackId);
+            const slotsByRow = trackSlots.sort((a, b) => a.row - b.row);
             const slots = await Promise.all(
-                (loopStationStore.value?.slots ?? [])
-                    .filter((slot) => slot.trackId === trackId)
-                    .sort((a, b) => a.row - b.row)
-                    .map(async (slot) => ({
-                        id: slot.id,
-                        trackId: slot.trackId,
-                        row: slot.row,
-                        column: slot.column,
-                        state: slot.state,
-                        lengthBeats: slot.lengthBeats,
-                        bufferId: slot.audioBufferId,
-                        layers: slot.layers,
-                        volume: slot.volume,
-                        quantize: slot.quantize,
-                        fadeBeats: slot.fadeBeats,
-                        pcm: await describePcm(slot.audioBufferId),
-                    }))
+                slotsByRow.map(async (slot) => ({
+                    id: slot.id,
+                    trackId: slot.trackId,
+                    row: slot.row,
+                    column: slot.column,
+                    state: slot.state,
+                    lengthBeats: slot.lengthBeats,
+                    bufferId: slot.audioBufferId,
+                    layers: slot.layers,
+                    volume: slot.volume,
+                    quantize: slot.quantize,
+                    fadeBeats: slot.fadeBeats,
+                    pcm: await describePcm(slot.audioBufferId),
+                }))
             );
             return { projectId, control: control ?? null, slots };
         },
@@ -106,13 +105,12 @@ async function readDocumentLoops(page: Page, trackId: string) {
         const root = getCrdtDoc<{ loopStation?: { slots: { id: string; trackId: string; audioBufferId: string }[] } }>(
             DOC_PREFIX_ROOT
         );
-        return (root?.loopStation?.slots ?? [])
-            .filter((slot) => slot.trackId === id)
-            .map((slot) => ({
-                id: slot.id,
-                bufferId: slot.audioBufferId,
-            }))
-            .sort((a, b) => a.id.localeCompare(b.id));
+        const trackSlots = (root?.loopStation?.slots ?? []).filter((slot) => slot.trackId === id);
+        const bindings = trackSlots.map((slot) => ({
+            id: slot.id,
+            bufferId: slot.audioBufferId,
+        }));
+        return bindings.sort((a, b) => a.id.localeCompare(b.id));
     }, trackId);
 }
 

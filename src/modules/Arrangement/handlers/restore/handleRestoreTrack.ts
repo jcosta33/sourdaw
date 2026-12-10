@@ -231,13 +231,7 @@ function decodeRestoredRows(
 ): { track: Track; takeLanes: TakeLane[]; ownClipIds: ReadonlySet<string> } | null {
     const track = decodeTrackSnapshot(payload.trackSnapshot);
     const takeLanes = decodeExactTakeLaneSnapshots(payload.takeLaneSnapshots);
-    const { committedLoopSlots } = payload;
-    if (
-        track?.id !== payload.trackId ||
-        (committedLoopSlots !== undefined &&
-            (!isCommittedLoopStation({ slots: committedLoopSlots }) ||
-                committedLoopSlots.some((loop) => loop.trackId !== track.id || track.kind !== 'audio')))
-    ) {
+    if (track?.id !== payload.trackId || !committedLoopsBelongToTrack(payload.committedLoopSlots, track)) {
         return null;
     }
     const ownClipIds = new Set(getHeldClips(track).map((clip) => clip.id));
@@ -253,6 +247,14 @@ function decodeRestoredRows(
         return null;
     }
     return { track, takeLanes, ownClipIds };
+}
+
+function committedLoopsBelongToTrack(slots: RestoreTrackPayload['committedLoopSlots'], track: Track): boolean {
+    return (
+        slots === undefined ||
+        (isCommittedLoopStation({ slots }) &&
+            slots.every((loop) => loop.trackId === track.id && track.kind === 'audio'))
+    );
 }
 
 // The capture copies kind and parent from the row it snapshots; a decoded row
