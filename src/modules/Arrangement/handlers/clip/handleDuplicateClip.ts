@@ -81,9 +81,10 @@ function batchLeavesOwningTrackInPlace(action: DuplicateClipAction, context: Han
 }
 
 export const handleDuplicateClip = createHandler<'duplicateClip'>({
-    // Every route refuses a copy that cannot be made (source present and on a
-    // track that holds clips, copy id fresh) and names the cause; a batch also
-    // applies the owning-track independence rule above.
+    // A lone dispatch of a copy that cannot be made (source missing or off a
+    // clip-holding track, copy id taken) stays a silent no-op because isNoop
+    // reads the same predicate; only a batch refuses it and names the cause. A
+    // batch also applies the owning-track independence rule above.
     validate: (action, context) => !isDuplicateClipNoop(action) && batchLeavesOwningTrackInPlace(action, context),
     validationRefusalReason: findDuplicateClipRefusal,
     materializeCommandArguments: (action) => {

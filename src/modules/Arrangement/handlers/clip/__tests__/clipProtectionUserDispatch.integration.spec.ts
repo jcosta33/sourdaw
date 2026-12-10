@@ -315,6 +315,19 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         expect(undoDepth()).toBe(1);
     });
 
+    it('names the missing clip when Delete arrives for a clip that is gone, changing nothing', async () => {
+        const before = JSON.stringify(trackStore.value?.tracks);
+
+        await executeUserAppAction({ type: 'removeClip', payload: { clipId: 'gone' } });
+
+        expect(JSON.stringify(trackStore.value?.tracks)).toBe(before);
+        expect(undoDepth()).toBe(0);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Remove clip was refused: Clip "gone" is not in the project.',
+            'warning'
+        );
+    });
+
     it('duplicates a locked clip from the menu, which the lock never prevented', async () => {
         await executeUserAppAction({ type: 'duplicateClip', payload: { clipId: 'locked' } });
 
