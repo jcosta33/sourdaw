@@ -95,18 +95,18 @@ function registerAddedDevices(
 function begin(before: Track, after: Track) {
     const { backend, rearmEpoch, rolling } = nativeLiveGraphSession;
     if (!backend || !rolling) {
-        return;
+        return undefined;
     }
     const chain = readNativeChain(after.id);
     if (!chain) {
-        return;
+        return undefined;
     }
     const byStrip = insertsByBackend.get(backend) ?? new Map<string, Map<string, PendingInsert>>();
     const byDevice = byStrip.get(after.id) ?? new Map<string, PendingInsert>();
     invalidateSupersededInserts(byDevice, after.devices, rearmEpoch);
     const inserts = registerAddedDevices({ before, after }, chain, byDevice, rearmEpoch);
     if (inserts.size === 0) {
-        return;
+        return undefined;
     }
     byStrip.set(after.id, byDevice);
     insertsByBackend.set(backend, byStrip);
@@ -138,7 +138,7 @@ function begin(before: Track, after: Track) {
         settle(): void {
             for (const [id, insert] of inserts) {
                 insert.settled = true;
-                const forget = (): void => {
+                function forget(): void {
                     if (byDevice.get(id) !== insert) {
                         return;
                     }
@@ -146,7 +146,7 @@ function begin(before: Track, after: Track) {
                     if (byDevice.size === 0) {
                         byStrip.delete(after.id);
                     }
-                };
+                }
                 // A newer edit can still invalidate the marker until every
                 // write that captured it has reached its place in the queue.
                 if (insert.lastWrite) {

@@ -248,17 +248,14 @@ describe('mirrorDeviceChainDelta', () => {
                     ]);
                     if (timing === 'after native insert reply') {
                         reply.resolve(gainInserted);
-                        expect(await insert).toEqual({ outcome: 'mirrored' });
+                        await insert;
                     }
 
                     writeGain(-6);
                     expect(webAudioWrite).toHaveBeenCalledExactlyOnceWith(after.id, gain.id, 'gain-level', -6);
-                    if (timing === 'before native insert reply') {
-                        expect(apply).toHaveBeenCalledTimes(1);
-                        reply.resolve(gainInserted);
-                        expect(await insert).toEqual({ outcome: 'mirrored' });
-                    }
-
+                    expect(apply).toHaveBeenCalledTimes(1);
+                    reply.resolve(gainInserted);
+                    expect(await insert).toEqual({ outcome: 'mirrored' });
                     await nativeLiveGraphSession.pending;
                     expect(nativeLiveGraphSession.nativeChainByStripId.get(after.id)).toEqual([tone.id, gain.id]);
                     expect(nativeParameterWrites()).toEqual([gainWrite(-6)]);
@@ -334,8 +331,9 @@ describe('mirrorDeviceChainDelta', () => {
                     if (timing === 'during rearm') {
                         reply.resolve(gainInserted);
                         await rearm.entered;
-                        expect(nativeLiveGraphSession.nativeChainByStripId.get(after.id)).toEqual([tone.id, gain.id]);
                     }
+                    const expectedChain = timing === 'during rearm' ? [tone.id, gain.id] : [tone.id];
+                    expect(nativeLiveGraphSession.nativeChainByStripId.get(after.id)).toEqual(expectedChain);
                     setProjectTrack(before);
                     apply.mockResolvedValueOnce({
                         ...APPLIED,
