@@ -44,9 +44,10 @@ reader, and the `src/app` registrar together; a hunk shows the slot, not who rea
    line must fail it.
 6. **Every nullable slot the diff adds is counted.** Failure: a later change adds a nullable
    dependency slot and no reviewer lists it. Probe: for `<sha>` the head and then the base, run
-   `git grep -nE '^(export )?let [A-Za-z_$][A-Za-z0-9_$]*(:[^=]*\| *(null|undefined)| = (null|undefined))' <sha> -- 'src/' ':!**/__tests__/**' ':!**/testing/**' ':!*.spec.*' ':!*.test.*' | sed -E 's/^[0-9a-f]{40}://; s/:[0-9]+:/: /' | sort`
+   `git grep -nE '^(export )?let [A-Za-z_$][A-Za-z0-9_$]*(:.*\| *(null|undefined)| = (null|undefined))' <sha> -- 'src/' ':!**/__tests__/**' ':!**/testing/**' ':!*.spec.*' ':!*.test.*' | sed -E 's/^[0-9a-f]{40}://; s/:[0-9]+:/: /' | sort`
    and diff the two outputs. Most rows are lazy caches and runtime state and appear in both; classify
    each row only the head has by probe 1's rule (a slot a `src/app` registrar fills is a dependency
-   slot), and require each such slot to meet probes 2–5. The grep lists nullable slots only: a slot
-   holding a default collaborator or declared with `!` produces no row, so probe 1's manual list is
-   the only check for those.
+   slot), and require each such slot to meet probes 2–5. The grep is a lower bound: it lists
+   single-line nullable slots, function-typed ones included, but a slot holding a default
+   collaborator, declared with `!`, or typed across lines produces no row, so probe 1's manual list
+   is the only check for those.

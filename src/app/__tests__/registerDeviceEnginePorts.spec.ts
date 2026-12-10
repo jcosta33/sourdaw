@@ -6,7 +6,7 @@
  * registration in module state for the life of the realm.
  */
 
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 async function loadFreshModules() {
     vi.resetModules();
@@ -138,7 +138,7 @@ describe('registerDeviceEnginePorts before registration', () => {
         }
     });
 
-    it('refuses a committed Grinder factory preset rather than leaving the engine on the old patch', () => {
+    it('refuses a Grinder factory preset publish rather than skipping the runtime write', () => {
         const { grinder } = modules;
 
         expect(() =>
@@ -154,6 +154,10 @@ describe('registerDeviceEnginePorts before registration', () => {
         ).toThrow(
             /^grinderFactoryPresetRuntimePort\.publish: .*registerDeviceEnginePorts\(\) from #\/app\/registerDeviceEnginePorts/
         );
+    });
+
+    it('fills the Grinder runtime port only with an effect, never with nothing', () => {
+        expectTypeOf(modules.grinder.grinderFactoryPresetRuntimePort.setEffect).parameter(0).not.toBeNullable();
     });
 
     it('refuses an articulated note rather than voicing it without the articulation table', () => {
@@ -304,7 +308,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         );
     });
 
-    it("plays a committed Grinder factory preset through Grinder's own runtime sync", async () => {
+    it("hands a published Grinder factory preset to Grinder's runtime sync with the engine's preset player", async () => {
         const runtimeSync = vi.fn<(...args: unknown[]) => Promise<void>>(async () => {});
         vi.doMock('#/modules/Grinder/useCases/grinderParamBridge/applyRectifierHeavyRuntime', () => ({
             applyRectifierHeavyRuntime: runtimeSync,
