@@ -221,8 +221,12 @@ describe('releaseNativeLiveHolds', () => {
     it('sends a press queued before a release ahead of it', async () => {
         const apply = armedSession();
         const gate = Promise.withResolvers<void>();
-        const held = queueOnNativeLiveGraphSession(() => gate.promise);
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        const started = Promise.withResolvers<void>();
+        const held = queueOnNativeLiveGraphSession(() => {
+            started.resolve();
+            return gate.promise;
+        });
+        await started.promise;
 
         const press = sendNativeLiveMidiChannel({ ...PEDAL_DOWN, channel: 0 });
         const release = releaseNativeLiveHolds({ channel: 0, holds: ['sustain'] });

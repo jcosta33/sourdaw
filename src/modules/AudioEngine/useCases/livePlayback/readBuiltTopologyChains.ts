@@ -1,37 +1,6 @@
 import { type AudioGraphCommand, type AudioGraphStripReport } from '../../models/AudioGraphBackend';
 
 /**
- * Every device a batch builds a body for, addressed the way a controller
- * addresses one.
- *
- * A topology batch states a whole chain on the command that creates its strip,
- * and the mapper registers each of those devices as it maps that command — so
- * a strip's chain is where a session start's bodies come from, and a bare
- * `insert-device` is the same thing for a batch that edits a chain it already
- * built. Both are read here so one reading serves every topology this function
- * sends.
- *
- * What the batch *asked for*, not what the engine reports: the reports arrive
- * after the batch, and a pedal has to be inside it.
- */
-export function builtDeviceAddresses(
-    commands: readonly AudioGraphCommand[]
-): readonly Readonly<{ trackId: string; deviceId: string }>[] {
-    return commands.flatMap((command) => {
-        if (command.kind === 'create-track-strip') {
-            return command.devices.map((device) => ({ trackId: command.trackId, deviceId: device.id }));
-        }
-        if (command.kind === 'create-bus-strip') {
-            return command.devices.map((device) => ({ trackId: command.busId, deviceId: device.id }));
-        }
-        if (command.kind === 'insert-device') {
-            return [{ trackId: command.trackId, deviceId: command.device.id }];
-        }
-        return [];
-    });
-}
-
-/**
  * The chains the batch as built will create, as strip reports shaped for the
  * chain record (#4785).
  *
@@ -47,7 +16,7 @@ export function builtDeviceAddresses(
  * with engine truth; a device the mapper degrades between the two costs at
  * worst one write the engine refuses, never one it misapplies.
  */
-export function projectedChainReports(commands: readonly AudioGraphCommand[]): readonly AudioGraphStripReport[] {
+export function readBuiltTopologyChains(commands: readonly AudioGraphCommand[]): readonly AudioGraphStripReport[] {
     const chains = new Map<string, { kind: 'track' | 'bus'; deviceIds: string[] }>();
     for (const command of commands) {
         if (command.kind === 'create-track-strip') {

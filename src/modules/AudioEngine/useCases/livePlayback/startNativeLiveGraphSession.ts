@@ -114,7 +114,7 @@ import { prepareNativeSessionStart } from './prepareNativeSessionStart';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
 import { type LiveGraphMonitorMode } from './projectLiveGraphTopology';
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
-import { builtDeviceAddresses, projectedChainReports } from './readBuiltTopologyChains';
+import { readBuiltTopologyChains } from './readBuiltTopologyChains';
 import { readSessionProgramme } from './readSessionProgramme';
 import { releaseStagedNativeInputs } from './releaseStagedNativeInputs';
 import { replaceNativeChains } from './replaceNativeChains';
@@ -235,7 +235,7 @@ function claimInitialNativeCarriers(prepared: PreparedSession): void {
     const audible = prepared.monitor === 'audible';
     claimCarriedStrips(audible ? carriedStripIds(prepared.firstCommands) : new Set(), prepared.firstCommands);
     if (audible) {
-        replaceNativeChains(projectedChainReports(prepared.firstCommands));
+        replaceNativeChains(readBuiltTopologyChains(prepared.firstCommands));
     }
 }
 
@@ -350,6 +350,37 @@ function programmeEndSeconds(programme: LiveGraphProgramme): number {
         }
     }
     return end;
+}
+
+/**
+ * Every device a batch builds a body for, addressed the way a controller
+ * addresses one.
+ *
+ * A topology batch states a whole chain on the command that creates its strip,
+ * and the mapper registers each of those devices as it maps that command — so
+ * a strip's chain is where a session start's bodies come from, and a bare
+ * `insert-device` is the same thing for a batch that edits a chain it already
+ * built. Both are read here so one reading serves every topology this function
+ * sends.
+ *
+ * What the batch *asked for*, not what the engine reports: the reports arrive
+ * after the batch, and a pedal has to be inside it.
+ */
+function builtDeviceAddresses(
+    commands: readonly AudioGraphCommand[]
+): readonly Readonly<{ trackId: string; deviceId: string }>[] {
+    return commands.flatMap((command) => {
+        if (command.kind === 'create-track-strip') {
+            return command.devices.map((device) => ({ trackId: command.trackId, deviceId: device.id }));
+        }
+        if (command.kind === 'create-bus-strip') {
+            return command.devices.map((device) => ({ trackId: command.busId, deviceId: device.id }));
+        }
+        if (command.kind === 'insert-device') {
+            return [{ trackId: command.trackId, deviceId: command.device.id }];
+        }
+        return [];
+    });
 }
 
 /**

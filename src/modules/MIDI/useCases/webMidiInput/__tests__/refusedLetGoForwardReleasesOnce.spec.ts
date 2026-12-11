@@ -13,8 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 
 import { logger } from '#/infra/logger/appLogger';
 import { type Device, type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
-import { releaseNativeLiveHolds, sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '#/modules/AudioEngine/models/AudioGraphBackend';
+import { releaseNativeLiveHolds, sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 import { clearPendingLiveHoldReleases } from '#/modules/AudioEngine/useCases/livePlayback/clearPendingLiveHoldReleases';
 import { nativeLiveGraphSession } from '#/modules/AudioEngine/useCases/livePlayback/nativeLiveGraphSessionState';
 
@@ -143,7 +143,6 @@ describe('a refused forward of a lift, over the engine seams', () => {
         });
         await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(3));
         await nativeLiveGraphSession.pending;
-        await new Promise((resolve) => setTimeout(resolve, 0));
 
         expect(commandKindsPerBatch(apply)).toEqual([
             ['send-midi-channel'],
