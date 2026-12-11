@@ -27,7 +27,7 @@ export async function createLofiTemplate(): Promise<void> {
     setGroove({
         id: 'mpc60-65',
         name: 'MPC-60 Swing 65%',
-        offsets: [0, 0.13, 0, 0.13, 0, 0.13, 0, 0.13, 0, 0.13, 0, 0.13, 0, 0.13, 0, 0.13],
+        offsets: [0, 0.13, 0, 0.13],
         resolution: 0.25,
         intensity: 0.6,
     });

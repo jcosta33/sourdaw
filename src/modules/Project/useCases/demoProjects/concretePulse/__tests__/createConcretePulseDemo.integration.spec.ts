@@ -13,6 +13,7 @@ import {
     getFactoryDrumKitByIndex,
     projectStripAutomationWrites,
     resolveDrumKitBy,
+    resolveStoredControllerHosting,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
@@ -340,6 +341,14 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [1, 12, 440],
         [11, 24, 444],
     ]);
+    const levainReceiver = levainStrings.devices.find((device) => device.type === 'levain');
+    assert.isDefined(levainReceiver);
+    const levainHosting = resolveStoredControllerHosting(levainReceiver.type);
+    assert.isDefined(levainHosting);
+    expect(levainHosting.moves).toBe('raw-controllers');
+    expect(levainHosting.controllerDefaults.has(1)).toBe(true);
+    expect(levainHosting.controllerDefaults.has(11)).toBe(true);
+    expect(resolveStoredControllerHosting('fermenter')).toBeNull();
     expect(midiStore.value?.pitchBendByClipId[sitarClipId]?.map((event) => [event.value, event.beat])).toEqual([
         [0, 0],
         [1200, 128.5],

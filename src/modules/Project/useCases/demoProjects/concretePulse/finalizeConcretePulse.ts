@@ -49,7 +49,7 @@ function setMusicalTiming(): void {
     setGroove({
         id: 'concrete-pulse-push',
         name: 'Concrete Push',
-        offsets: [0, 0.018, -0.008, 0.026, 0, 0.018, -0.008, 0.026, 0, 0.018, -0.008, 0.026, 0, 0.018, -0.008, 0.026],
+        offsets: [0, 0.018, -0.008, 0.026],
         resolution: 0.25,
         intensity: 0.32,
     });

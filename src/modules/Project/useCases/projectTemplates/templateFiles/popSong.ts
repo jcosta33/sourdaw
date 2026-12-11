@@ -27,7 +27,7 @@ export async function createPopSongTemplate(): Promise<void> {
     setGroove({
         id: 'pop-subtle-swing',
         name: 'Subtle Pop Swing',
-        offsets: [0, 0.02, 0, 0.02, 0, 0.02, 0, 0.02, 0, 0.02, 0, 0.02, 0, 0.02, 0, 0.02],
+        offsets: [0, 0.02, 0, 0.02],
         resolution: 0.25,
         intensity: 0.25,
     });

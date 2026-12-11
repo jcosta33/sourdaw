@@ -31,7 +31,16 @@ describe('setGroove', () => {
             id: 'test-groove',
             name: 'Test',
             subdivision: '1/16',
-            slots: [{ index: 1, timingOffset: 0.48, dynamicsOffset: 0 }],
+            slots: [
+                { index: 1, timingOffset: 0.48, dynamicsOffset: 0 },
+                { index: 3, timingOffset: 0.48, dynamicsOffset: 0 },
+                { index: 5, timingOffset: 0.48, dynamicsOffset: 0 },
+                { index: 7, timingOffset: 0.48, dynamicsOffset: 0 },
+                { index: 9, timingOffset: 0.48, dynamicsOffset: 0 },
+                { index: 11, timingOffset: 0.48, dynamicsOffset: 0 },
+                { index: 13, timingOffset: 0.48, dynamicsOffset: 0 },
+                { index: 15, timingOffset: 0.48, dynamicsOffset: 0 },
+            ],
             provenance: { type: 'builtin', sourceId: 'project-template:test-groove' },
         });
         expect(mocks.assignGrooveTemplate).toHaveBeenCalledExactlyOnceWith({
