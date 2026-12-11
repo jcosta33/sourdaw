@@ -1,18 +1,16 @@
-import { setMidiStoreState } from '#/modules/MIDI/useCases';
-
 import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 
 import { BEATS_PER_BAR, PITCH, SECTION, TOTAL_BEATS } from './concretePulseConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
+import type { MidiStoreState } from '#/modules/MIDI/stores';
 import type { MidiNote } from '../../../models/DemoProjectTypes';
 import type { ConcretePulseShowcaseTracks } from './createConcretePulseShowcase';
 
-type MidiState = Parameters<typeof setMidiStoreState>[0];
-type NotesByClipId = MidiState['notesByClipId'];
-type CcByClipId = MidiState['ccByClipId'];
-type PitchBendByClipId = MidiState['pitchBendByClipId'];
+type NotesByClipId = MidiStoreState['notesByClipId'];
+type CcByClipId = MidiStoreState['ccByClipId'];
+type PitchBendByClipId = MidiStoreState['pitchBendByClipId'];
 type MidiCC = CcByClipId[string][number];
 type MidiPitchBend = PitchBendByClipId[string][number];
 
@@ -28,7 +26,7 @@ type PadHit = {
     velocity: number;
 };
 
-const CRASH_BEATS = new Set([
+const CRASH_BEATS: ReadonlySet<number> = new Set([
     SECTION.groove,
     SECTION.lift,
     SECTION.ignition,
