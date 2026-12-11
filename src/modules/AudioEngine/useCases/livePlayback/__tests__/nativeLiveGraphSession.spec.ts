@@ -155,13 +155,16 @@ const mocks = vi.hoisted(() => ({
      * The state a hosted target holds wherever the engine enters, as the
      * mocked programme folds it. `foldedAt` records each engine-clock position
      * a fold was asked for: the eager entry fold of an arm made for a locate,
-     * and the roll's own fold at the position it rolls from.
+     * and the roll's own fold at the position it rolls from. `foldedEntries`
+     * records, beside each, the entry of the pass that renders after the edge
+     * that the edge's caller handed the fold.
      */
     hostedChase: [{ channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } }] as {
         channel: number;
         message: { kind: 'control-change'; controller: number; value: number };
     }[],
     foldedAt: [] as number[],
+    foldedEntries: [] as { admittedFromSeconds: number; loopStartSeconds: number | null }[],
     warn: vi.fn<(message: string) => void>(),
     /** Every bridge call this session made, in order. */
     wireCalls: [] as string[],
@@ -289,8 +292,12 @@ vi.mock('../readLiveMidiProgramme', () => ({
                 return [];
             }
             const hosted = sink.externalInstanceId !== undefined;
-            const foldAt = (engineSeconds: number) => {
+            const foldAt = (
+                engineSeconds: number,
+                entry: { admittedFromSeconds: number; loopStartSeconds: number | null }
+            ) => {
                 mocks.foldedAt.push(engineSeconds);
+                mocks.foldedEntries.push(entry);
                 return mocks.hostedChase.map((entry) => ({ ...entry, time: engineSeconds }));
             };
             return [
@@ -750,6 +757,7 @@ beforeEach(async () => {
     mocks.programmeOverride = null;
     mocks.midiNoteSeconds = [0];
     mocks.foldedAt = [];
+    mocks.foldedEntries = [];
     mocks.hostedChase = [{ channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } }];
     mocks.warn.mockClear();
     mocks.markExternalPluginEngineAttached.mockReset();
@@ -5369,12 +5377,33 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
             CHASED_PEDAL,
         ]);
         expect(mocks.foldedAt).toEqual([expect.closeTo(2.58, 9)]);
+        // The pass that renders after the roll was armed at the asked-for position, not the landed one.
+        expect(mocks.foldedEntries).toEqual([{ admittedFromSeconds: 2.5, loopStartSeconds: null }]);
+    });
+
+    it('hands a roll’s chase the entry and loop start of the pass it armed: the loop start only when the pass enters before the loop end', async () => {
+        await startHostedSession({ positionSeconds: 1, transportMaps: LOOPED_MAPS });
+        expect(mocks.foldedEntries).toEqual([{ admittedFromSeconds: 1, loopStartSeconds: 2 }]);
+
+        mocks.foldedEntries = [];
+        await startHostedSession({ positionSeconds: 4, transportMaps: LOOPED_MAPS });
+        expect(mocks.foldedEntries).toEqual([{ admittedFromSeconds: 4, loopStartSeconds: null }]);
+    });
+
+    it('hands a locate into the loop from a pass armed past its end the looping pass it re-arms', async () => {
+        await startHostedSession({ positionSeconds: 5, transportMaps: LOOPED_MAPS });
+        mocks.foldedEntries = [];
+
+        await repositionNativeLiveGraphSession({ positionSeconds: 3 });
+
+        expect(mocks.foldedEntries).toEqual([{ admittedFromSeconds: 3, loopStartSeconds: 2 }]);
     });
 
     it('sends a locate’s chase in the locate’s own batch, right after its set-transport, and in no batch after it', async () => {
         await startHostedSession({ positionSeconds: 0 });
         mocks.applyGraphCommands.mockClear();
         mocks.foldedAt = [];
+        mocks.foldedEntries = [];
 
         await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
 
@@ -5382,6 +5411,7 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
         expect(batches[0]).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: 12.5 }, CHASED_PEDAL]);
         expect(batches.slice(1).map(chaseCommandCount)).toEqual(batches.slice(1).map(() => 0));
         expect(mocks.foldedAt).toEqual([12.5]);
+        expect(mocks.foldedEntries).toEqual([{ admittedFromSeconds: 12.5, loopStartSeconds: null }]);
     });
 
     /**
@@ -5453,7 +5483,7 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
         expect(batches.map(chaseCommandCount).reduce((sum, count) => sum + count, 0)).toBe(chase.length);
     });
 
-    it('chases a device the session no longer holds in neither a roll nor a locate, even when the MIDI pass still names it', async () => {
+    it('chases no device the session no longer holds in a locate, even when the MIDI pass still names it', async () => {
         await startHostedSession({ positionSeconds: 0 });
         // The engine's chain record drops the instrument with no re-arm of the pass: the stale pass on purpose.
         nativeLiveGraphSession.nativeChainByStripId = new Map([['midi-1', []]]);

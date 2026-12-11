@@ -579,8 +579,10 @@ describe('projectLiveMidiProgramme', () => {
         ];
 
         expect(chaseAt).toBeDefined();
-        expect(chaseAt?.(seconds(2) + DELAY_SECONDS - 0.01, seconds(2) + DELAY_SECONDS - 0.01)).toEqual([]);
-        expect(chaseAt?.(seconds(2) + DELAY_SECONDS, seconds(2) + DELAY_SECONDS)).toEqual(
+        const before = seconds(2) + DELAY_SECONDS - 0.01;
+        const on = seconds(2) + DELAY_SECONDS;
+        expect(chaseAt?.(before, { admittedFromSeconds: before, loopStartSeconds: null })).toEqual([]);
+        expect(chaseAt?.(on, { admittedFromSeconds: on, loopStartSeconds: null })).toEqual(
             pressed.map((event) => ({ ...event, time: seconds(2) }))
         );
     });
@@ -1883,11 +1885,17 @@ describe('the hosted chase entry table (#7685)', () => {
         return events.map(({ message }): Control => [message.controller ?? -1, message.value ?? -1]);
     }
 
+    /** The pass that renders after an edge at the target: admitted from it, looping from it unless `null`. */
+    const entryAtTarget = (loopStartSeconds: number | null = seconds(TARGET_BEAT)) => ({
+        admittedFromSeconds: seconds(TARGET_BEAT),
+        loopStartSeconds,
+    });
+
     it.each(ROWS)('$name: a play start and a locate chase only what the target frame leaves out', (row) => {
         const target = programmeOf(row).targets[0];
         expect(target).toBeDefined();
 
-        const chase = target?.chaseAt?.(seconds(TARGET_BEAT), seconds(TARGET_BEAT)) ?? [];
+        const chase = target?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget()) ?? [];
         expect(controlsOf(chase)).toEqual(row.entryChase);
         expect(chase.every((event) => event.time === seconds(TARGET_BEAT))).toBe(true);
     });
@@ -1919,7 +1927,7 @@ describe('the hosted chase entry table (#7685)', () => {
             const target = programmeOf({ name: _name, stored, entryChase: chase, wrapDelivered: [] }).targets[0];
             expect(target).toBeDefined();
 
-            expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), seconds(TARGET_BEAT)) ?? [])).toEqual(chase);
+            expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget()) ?? [])).toEqual(chase);
         }
     );
 
@@ -1936,7 +1944,7 @@ describe('the hosted chase entry table (#7685)', () => {
         const target = programmeOf(row, { loopStartSeconds: null }).targets[0];
         expect(target).toBeDefined();
 
-        expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), seconds(TARGET_BEAT)) ?? [])).toEqual([[1, 100]]);
+        expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget(null)) ?? [])).toEqual([[1, 100]]);
         expect(controlsOf((target?.events ?? []).filter((event) => !isMidiNoteEvent(event)))).toEqual([
             [1, 10],
             [1, 100],
@@ -1959,7 +1967,7 @@ describe('the hosted chase entry table (#7685)', () => {
             events.filter((event) => event.message?.controller === 96);
 
         expect(steps(sequence?.events ?? [])).toHaveLength(1);
-        expect(steps(sequence?.chaseAt?.(seconds(TARGET_BEAT), seconds(TARGET_BEAT)) ?? [])).toHaveLength(0);
+        expect(steps(sequence?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget(null)) ?? [])).toHaveLength(0);
     });
 
     /**

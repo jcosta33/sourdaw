@@ -530,6 +530,12 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         message: { kind: 'control-change', controller: 64, value },
     });
 
+    /** The pass that renders after the edge: admitted from `seconds`, wrapping to `loopStartSeconds` or straight. */
+    const entryAt = (seconds: number, loopStartSeconds: number | null = null) => ({
+        admittedFromSeconds: seconds,
+        loopStartSeconds,
+    });
+
     it('adds the state at the loop start to the programme, every pass, where the compensation places the loop start', () => {
         writePedalAcrossTheLoopStart();
 
@@ -544,7 +550,7 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
 
         const target = read({ deviceType: 'external-plugin', span: LOOP, loopRegion: REGION }).targets[0];
 
-        expect(target?.chaseAt?.(4.5, 4.5)).toEqual([pedal(4.5 - DELAY_SECONDS, 127)]);
+        expect(target?.chaseAt?.(4.5, entryAt(4.5, LOOP.startSeconds))).toEqual([pedal(4.5 - DELAY_SECONDS, 127)]);
         expect(target?.events.map((event) => event.time)).toEqual([4 + DELAY_SECONDS, 6 + DELAY_SECONDS]);
     });
 
@@ -557,7 +563,7 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
             loopRegion: REGION,
         }).targets[0];
 
-        expect(target?.chaseAt?.(6.5, 6.5)).toEqual([]);
+        expect(target?.chaseAt?.(6.5, entryAt(6.5, LOOP.startSeconds))).toEqual([]);
     });
 
     it('still emits a target with no events where the chase holds a pedal across a stretch with no clip', () => {
@@ -575,7 +581,7 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
 
         expect(programme.targets).toHaveLength(1);
         expect(programme.targets[0]?.events).toEqual([]);
-        expect(programme.targets[0]?.chaseAt?.(20, 20)).toEqual([pedal(20 - DELAY_SECONDS, 127)]);
+        expect(programme.targets[0]?.chaseAt?.(20, entryAt(20))).toEqual([pedal(20 - DELAY_SECONDS, 127)]);
     });
 
     it('chases nothing to a built-in instrument', () => {
@@ -629,7 +635,7 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
             span: { startSeconds: 3, endSeconds: LOOP.endSeconds },
         }).targets[0];
 
-        expect(target?.chaseAt?.(3, 3).map(({ message }) => message)).toEqual([
+        expect(target?.chaseAt?.(3, entryAt(3)).map(({ message }) => message)).toEqual([
             { kind: 'control-change', controller: 101, value: 0 },
             { kind: 'control-change', controller: 100, value: 0 },
             { kind: 'control-change', controller: 6, value: 12 },
@@ -645,8 +651,8 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         }).targets[0];
 
         expect(target?.events).toEqual([]);
-        expect(target?.chaseAt?.(4.5 + DELAY_SECONDS, 4.5 + DELAY_SECONDS)).toEqual([pedal(4.5, 127)]);
-        expect(target?.chaseAt?.(6.5 + DELAY_SECONDS, 6.5 + DELAY_SECONDS)).toEqual([]);
+        expect(target?.chaseAt?.(4.5 + DELAY_SECONDS, entryAt(4.5 + DELAY_SECONDS))).toEqual([pedal(4.5, 127)]);
+        expect(target?.chaseAt?.(6.5 + DELAY_SECONDS, entryAt(6.5 + DELAY_SECONDS))).toEqual([]);
     });
 
     /**
@@ -680,7 +686,7 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
             return messages;
         };
         const entry: ControllerWrite[] = [];
-        for (const event of target?.chaseAt?.(0, 0) ?? []) {
+        for (const event of target?.chaseAt?.(0, entryAt(0, LOOP.startSeconds)) ?? []) {
             if (event.message.kind === 'control-change') {
                 entry.push({
                     channel: event.channel,
@@ -802,7 +808,11 @@ describe('a loop start between two frames under a data increment stored on it', 
             sampleRate: SAMPLE_RATE,
             positionSeconds: entrySeconds,
         });
-        const entry = nativeLiveMidiWriter.pass?.targets[0]?.chaseAt?.(entrySeconds, entrySeconds) ?? [];
+        const entry =
+            nativeLiveMidiWriter.pass?.targets[0]?.chaseAt?.(entrySeconds, {
+                admittedFromSeconds: entrySeconds,
+                loopStartSeconds,
+            }) ?? [];
         const heard: AudioGraphScheduledMidiEvent[][] = [[]];
         let position = entrySeconds;
         while (heard.length <= passes) {

@@ -75,6 +75,8 @@ const SUSTAIN = 64;
 const SOSTENUTO = 66;
 const SOFT = 67;
 const PEDALS = [SUSTAIN, SOSTENUTO, SOFT];
+const EXPRESSION = 11;
+const RESET_ALL_CONTROLLERS = 121;
 const REGISTERED_PARAMETER_CONTROLLERS = [6, 38, 96, 97, 98, 99, 100, 101];
 const PITCH_BEND_CENTRE = 8192;
 const DEFAULT_BEND_RANGE_SEMITONES = 2;
@@ -201,7 +203,54 @@ function applyRegisteredParameter(instrument: Instrument, channel: number, contr
     parameters.values.set(key, { ...current, steps: current.steps + step });
 }
 
+/** Controllers MIDI RP-015 leaves alone on Reset All Controllers: banks, volume, pan, sound controllers, effects depths and channel mode. */
+function isExemptFromReset(controller: number): boolean {
+    return (
+        controller === 0 ||
+        controller === 32 ||
+        controller === 7 ||
+        controller === 10 ||
+        (controller >= 70 && controller <= 79) ||
+        (controller >= 91 && controller <= 95) ||
+        controller >= 120
+    );
+}
+
+/**
+ * MIDI RP-015: every covered controller the channel holds returns to its reset
+ * value (expression 127, the rest 0), the pedals lift, the bend centres, pressure
+ * zeroes, and the parameter selections null while the parameter data stays. A
+ * controller the channel never held stays absent.
+ */
+function resetAllControllers(instrument: Instrument, channel: number): void {
+    for (const key of instrument.controllers.keys()) {
+        const [keyChannel, controller] = key.split(':').map(Number);
+        if (keyChannel === channel && !isExemptFromReset(controller)) {
+            instrument.controllers.set(key, controller === EXPRESSION ? 127 : 0);
+        }
+    }
+    for (const key of instrument.pedals.keys()) {
+        if (Number(key.split(':')[0]) === channel) {
+            instrument.pedals.set(key, 0);
+        }
+    }
+    if (instrument.bends.has(channel)) {
+        instrument.bends.set(channel, PITCH_BEND_CENTRE);
+    }
+    if (instrument.pressure.has(channel)) {
+        instrument.pressure.set(channel, 0);
+    }
+    const parameters = channelParameters(instrument, channel);
+    parameters.selected = 'rpn';
+    parameters.rpn = { msb: 127, lsb: 127 };
+    parameters.nrpn = { msb: 127, lsb: 127 };
+}
+
 function receive(instrument: Instrument, channel: number, message: AudioGraphMidiChannelMessage): void {
+    if (message.kind === 'control-change' && message.controller === RESET_ALL_CONTROLLERS) {
+        resetAllControllers(instrument, channel);
+        return;
+    }
     if (message.kind === 'pitch-bend') {
         instrument.bends.set(channel, message.value);
         return;
@@ -478,12 +527,15 @@ function loopRegionFor(testCase: Case): typeof nativeLiveGraphSession.loopRegion
     return { enabled: true, startSeconds: secondsAtBeat(LOOP_START_BEAT), endSeconds: secondsAtBeat(LOOP_END_BEAT) };
 }
 
-function installSession(testCase: Case): EngineStore {
+function installSession(
+    testCase: Case,
+    rows: readonly StoredRow[] = storedRows(testCase.sampleRate, testCase.delayFrames, testCase.loopEndFrame)
+): EngineStore {
     const store = installEngineStore(testCase.sampleRate);
     nativeLiveGraphSession.compensationDelaysByStripId = new Map([[STRIP_ID, testCase.delaySeconds]]);
     nativeLiveGraphSession.loopEnabled = testCase.mode === 'looped';
     nativeLiveGraphSession.loopRegion = loopRegionFor(testCase);
-    writeStoredRows(storedRows(testCase.sampleRate, testCase.delayFrames, testCase.loopEndFrame));
+    writeStoredRows(rows);
     return store;
 }
 
@@ -600,9 +652,9 @@ function locateOrigin(frame: number): number {
     return Math.floor(frame / 2);
 }
 
-function casesOf(): Case[] {
+function casesOf(delays: typeof DELAYS = DELAYS): Case[] {
     return SAMPLE_RATES.flatMap((sampleRate) =>
-        DELAYS.flatMap(([delayName, seconds]) =>
+        delays.flatMap(([delayName, seconds]) =>
             (['straight', 'looped'] as const).map((mode): Case => ({
                 sampleRate,
                 delayName,
@@ -663,10 +715,14 @@ function linearStateAt(testCase: Case, positionFrame: number): Instrument {
 }
 
 /** Every stored row written at or before `lastFrame`, applied in order to a fresh instrument. */
-function stateWrittenThrough(testCase: Case, lastFrame: number): Instrument {
-    const { sampleRate, delayFrames } = testCase;
+function stateWrittenThrough(
+    testCase: Case,
+    lastFrame: number,
+    stored: readonly StoredRow[] = storedRows(testCase.sampleRate, testCase.delayFrames, testCase.loopEndFrame)
+): Instrument {
+    const { sampleRate } = testCase;
     const instrument = freshInstrument();
-    const framed = storedRows(sampleRate, delayFrames, testCase.loopEndFrame).map((row) => ({
+    const framed = stored.map((row) => ({
         row,
         frame: frameAt(secondsAtBeat(row.beat), sampleRate),
     }));
@@ -784,7 +840,253 @@ const LANDED_PAST_ARM_POINTS = casesOf()
         return [name, testCase, landedFrame] as const;
     });
 
+/* ── The entry-class grid ───────────────────────────────────────────────── */
+
+/**
+ * Every entry class the edge can find, derived from the musical rule alone: the
+ * instrument ends holding the state continuous linear play had delivered to it
+ * when the first event of the pass that renders after the edge plays. The pass is
+ * rendered through a check frame F, and the instrument is compared with the
+ * stored rows written through F - D on the linear timeline (the delay D carries
+ * a row written at W to W + D). Nothing here calls the chase fold or the writer
+ * for the reference; the subject is `entryChaseCommands` called with the arguments
+ * the roll and the locate compute (the landed position and the position the pass
+ * that renders after the edge is armed at), over the production writer.
+ *
+ * - A roll arms its pass at the asked-for position A, then lands at P at or after
+ *   it (a projected roll lands later); the chase is built from that pass.
+ * - A locate finds the pass armed at an origin O, builds its chase from it with
+ *   the target as the entry, and re-arms at the target.
+ *
+ * A and O range over every class of position against the loop; P (the landed
+ * position, or the target) over every frame within the delay and one frame of the
+ * loop start and of the loop end. The instrument starts fresh, so a step applied
+ * twice and a message missing both change its state.
+ */
+const ENTRY_GRID_DELAYS: typeof DELAYS = [
+    ...DELAYS,
+    ['1 frame', (sampleRate) => 1 / sampleRate],
+    ['2 frames', (sampleRate) => 2 / sampleRate],
+    ['3 frames', (sampleRate) => 3 / sampleRate],
+];
+/** Plain controllers no other row uses and the reset does not exempt. */
+const CONTROLLER_POOL = [
+    3,
+    9,
+    ...Array.from({ length: 20 }, (_, index) => 12 + index),
+    ...Array.from({ length: 18 }, (_, index) => 102 + index),
+];
+
+function poolController(index: number): number {
+    const controller = CONTROLLER_POOL[index % CONTROLLER_POOL.length];
+    if (controller === undefined) {
+        throw new Error('the controller pool is empty');
+    }
+    return controller;
+}
+
+/** Every frame within the delay and one frame of the loop start and of the loop end. */
+function boundaryFrames(testCase: Case): number[] {
+    const reach = testCase.delayFrames + 1;
+    const frames = new Set<number>();
+    for (const anchor of [testCase.loopStartFrame, testCase.loopEndFrame]) {
+        for (let offset = -reach; offset <= reach; offset += 1) {
+            frames.add(anchor + offset);
+        }
+    }
+    return [...frames].sort((left, right) => left - right);
+}
+
+/**
+ * One row written on each boundary frame, its controller and value distinct from
+ * its neighbours' so a message missing or applied twice shows, with a Data
+ * Increment and a Data Decrement among them.
+ */
+function denseRows(testCase: Case): StoredRow[] {
+    return boundaryFrames(testCase).map((frame, index): StoredRow => {
+        const beat = beatAtFrame(frame, testCase.sampleRate);
+        if (index % 5 === 0) {
+            return { id: `dense-increment-${frame}`, beat, controller: 96, value: 0 };
+        }
+        if (index % 5 === 3) {
+            return { id: `dense-decrement-${frame}`, beat, controller: 97, value: 0 };
+        }
+        return { id: `dense-cc-${frame}`, beat, controller: poolController(index), value: 1 + (index % 127) };
+    });
+}
+
+/** A Reset All Controllers before the loop and one inside it, each with a later write and a fresh RPN 0 select. */
+function resetRows(): StoredRow[] {
+    return [
+        { id: 'reset-early', beat: 1.9, controller: RESET_ALL_CONTROLLERS, value: 0 },
+        { id: 'cc1-after-early-reset', beat: 1.92, controller: 1, value: 33 },
+        { id: 'rpn-msb-after-early-reset', beat: 1.94, controller: 101, value: 0 },
+        { id: 'rpn-lsb-after-early-reset', beat: 1.94, controller: 100, value: 0 },
+        { id: 'reset-late', beat: 5.4, controller: RESET_ALL_CONTROLLERS, value: 0 },
+        { id: 'cc1-after-late-reset', beat: 5.42, controller: 1, value: 44 },
+        { id: 'rpn-msb-after-late-reset', beat: 5.44, controller: 101, value: 0 },
+        { id: 'rpn-lsb-after-late-reset', beat: 5.44, controller: 100, value: 0 },
+    ];
+}
+
+function entryGridRows(testCase: Case): StoredRow[] {
+    return [
+        ...storedRows(testCase.sampleRate, testCase.delayFrames, testCase.loopEndFrame),
+        ...denseRows(testCase),
+        ...resetRows(),
+    ];
+}
+
+/** Where the pass in flight (a locate) or the pass the roll arms sits against the loop. */
+function entryOrigins(testCase: Case): readonly (readonly [label: string, frame: number])[] {
+    const { loopStartFrame, loopEndFrame, delayFrames } = testCase;
+    return [
+        ['well before the loop', loopStartFrame - delayFrames - 40],
+        ['one frame before the loop', loopStartFrame - 1],
+        ['in the lead-in window', loopStartFrame + Math.floor(delayFrames / 2)],
+        ['inside the loop', loopStartFrame + 5000],
+        ['at the loop end', loopEndFrame],
+        ['past the loop end', loopEndFrame + delayFrames + 2],
+    ];
+}
+
+/**
+ * After the pass's first rendered event, and before the wrap the pass would make:
+ * a looping pass wraps at the loop end, so the check stops on its last frame.
+ */
+function checkFrameOf(testCase: Case, landedFrame: number): number {
+    const through = landedFrame + testCase.delayFrames;
+    if (testCase.mode === 'looped' && landedFrame < testCase.loopEndFrame) {
+        return Math.min(through, testCase.loopEndFrame - 1);
+    }
+    return through;
+}
+
+type EntryGridTally = { points: number; failed: number; byClass: Record<string, number>; first: string[] };
+
+function differingParts(held: ReturnType<typeof stateOf>, owed: ReturnType<typeof stateOf>): string[] {
+    return (Object.keys(owed) as (keyof typeof owed)[])
+        .filter((part) => JSON.stringify(held[part]) !== JSON.stringify(owed[part]))
+        .map((part) => `${part} held ${JSON.stringify(held[part])} owed ${JSON.stringify(owed[part])}`);
+}
+
+async function checkEntryGrid(testCase: Case, tally: EntryGridTally): Promise<void> {
+    const rows = entryGridRows(testCase);
+    const store = installSession(testCase, rows);
+    const { sampleRate, delayFrames } = testCase;
+    const seconds = (frame: number): number => (frame + 0.3) / sampleRate;
+    const frames = boundaryFrames(testCase);
+    const owedByWrittenFrame = new Map<number, ReturnType<typeof stateOf>>();
+
+    function owedThrough(writtenFrame: number): ReturnType<typeof stateOf> {
+        const cached = owedByWrittenFrame.get(writtenFrame);
+        if (cached) {
+            return cached;
+        }
+        const owed = stateOf(stateWrittenThrough(testCase, writtenFrame, rows));
+        owedByWrittenFrame.set(writtenFrame, owed);
+        return owed;
+    }
+
+    function judge(
+        className: string,
+        landedFrame: number,
+        when: string,
+        instrument: Instrument,
+        writtenFrame: number
+    ): void {
+        tally.points += 1;
+        const held = stateOf(instrument);
+        const owed = owedThrough(writtenFrame);
+        if (JSON.stringify(held) === JSON.stringify(owed)) {
+            return;
+        }
+        tally.failed += 1;
+        tally.byClass[className] = (tally.byClass[className] ?? 0) + 1;
+        if (tally.first.length < 6) {
+            tally.first.push(
+                `${testCase.sampleRate} Hz, delay ${testCase.delayName}, ${testCase.mode}: ${className}, ` +
+                    `landed at frame ${landedFrame}, ${when}, differs in ${differingParts(held, owed).join(', ')}`
+            );
+        }
+    }
+
+    /** The first frame at or after the landing that the store delivers on, or `null` when it delivers none. */
+    function firstRenderedFrame(landedFrame: number): number | null {
+        const first = store.render(landedFrame, Number.POSITIVE_INFINITY).at(0);
+        return first ? frameAt(first.time, sampleRate) : null;
+    }
+
+    /**
+     * The instrument must hold the linear state just before the pass's first
+     * rendered event plays (what the chase alone carried there) and at the check
+     * frame after it.
+     */
+    function judgeEntry(
+        className: string,
+        landedFrame: number,
+        chase: readonly AudioGraphMidiChannelEvent[]
+    ): void {
+        const checkFrame = checkFrameOf(testCase, landedFrame);
+        const first = firstRenderedFrame(landedFrame);
+        if (first !== null && first > landedFrame && first <= checkFrame) {
+            const beforeFirst = freshInstrument();
+            hear(beforeFirst, chase);
+            judge(className, landedFrame, 'before its first rendered event', beforeFirst, first - 1 - delayFrames);
+        }
+        const atCheck = freshInstrument();
+        hear(atCheck, chase);
+        hear(atCheck, store.render(landedFrame, checkFrame + 1));
+        judge(className, landedFrame, 'at the check frame', atCheck, checkFrame - delayFrames);
+    }
+
+    const locateChases = new Map<number, { originLabel: string; chase: AudioGraphMidiChannelEvent[] }[]>();
+    for (const [originLabel, originFrame] of entryOrigins(testCase)) {
+        await armAt(testCase, seconds(originFrame));
+        for (const frame of frames) {
+            locateChases.set(frame, [
+                ...(locateChases.get(frame) ?? []),
+                { originLabel, chase: chaseEvents(seconds(frame), seconds(frame)) },
+            ]);
+        }
+        // A pass that wraps at the loop end never lands the roll past it.
+        const wraps = testCase.mode === 'looped' && originFrame < testCase.loopEndFrame;
+        const landings = frames.filter((frame) => frame >= originFrame && (!wraps || frame < testCase.loopEndFrame));
+        for (const landed of new Set([originFrame, ...landings])) {
+            judgeEntry(`roll armed ${originLabel}`, landed, chaseEvents(seconds(landed), seconds(originFrame)));
+        }
+    }
+    for (const [frame, chases] of locateChases) {
+        await armAt(testCase, seconds(frame));
+        for (const { originLabel, chase } of chases) {
+            judgeEntry(`locate from a pass armed ${originLabel}`, frame, chase);
+        }
+    }
+}
+
+const ENTRY_GRID_GROUPS = SAMPLE_RATES.flatMap((sampleRate) =>
+    (['straight', 'looped'] as const).map((mode) => [`${sampleRate} Hz, ${mode}`, sampleRate, mode] as const)
+);
+
 describe('a hosted instrument entered at a frame holds the state continuous play leaves there (#7685)', () => {
+    it.each(ENTRY_GRID_GROUPS)(
+        '%s: every roll and locate entry class holds the linear-timeline state',
+        async (_name, sampleRate, mode) => {
+            const tally: EntryGridTally = { points: 0, failed: 0, byClass: {}, first: [] };
+            for (const testCase of casesOf(ENTRY_GRID_DELAYS)) {
+                if (testCase.sampleRate === sampleRate && testCase.mode === mode) {
+                    await checkEntryGrid(testCase, tally);
+                }
+            }
+
+            expect(tally.points).toBeGreaterThan(1000);
+            expect(tally.failed, JSON.stringify({ first: tally.first, of: tally.points, byClass: tally.byClass })).toBe(
+                0
+            );
+        },
+        300_000
+    );
+
     it.each(LANDED_PAST_ARM_POINTS)('%s', async (_name, testCase, landedFrame) => {
         const store = installSession(testCase);
         const armedSeconds = (testCase.loopStartFrame - 10 + 0.3) / testCase.sampleRate;

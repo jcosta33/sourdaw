@@ -172,9 +172,23 @@ function engineLoopRegion(sampleRate: number): EngineLoopRegion | null {
     return { ...loopRegion, ...loopFrameSeconds(loopRegion, sampleRate) };
 }
 
+/**
+ * The region a pass entered at `positionSeconds` wraps over, or `null` when it
+ * plays straight through: the session's loop is enabled, holds a region, and the
+ * entry frame lies before the region's end frame. The one rule both the pass
+ * span and the entry chase of the edge that arms it decide by.
+ */
+export function loopRegionOfPassEnteredAt(positionSeconds: number, sampleRate: number): EngineLoopRegion | null {
+    const region = engineLoopRegion(sampleRate);
+    if (!region || secondsToFrames(positionSeconds, sampleRate) >= secondsToFrames(region.endSeconds, sampleRate)) {
+        return null;
+    }
+    return region;
+}
+
 function passSpan(input: ArmNativeLiveMidiWriterInput, loopRegion: EngineLoopRegion | null): PassSpan {
     const positionFrame = secondsToFrames(input.positionSeconds, input.sampleRate);
-    if (!loopRegion || positionFrame >= secondsToFrames(loopRegion.endSeconds, input.sampleRate)) {
+    if (!loopRegion) {
         // Keep the source identity of already-sounding notes so a rewrite can
         // reserve their real releases. The window admits no past note-ons.
         return { startSeconds: 0, endSeconds: Number.POSITIVE_INFINITY, looping: false };
@@ -276,9 +290,8 @@ function prepareLoopMidi(
 }
 
 export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInput): Promise<void> {
-    const region = engineLoopRegion(input.sampleRate);
-    const span = passSpan(input, region);
-    const loopRegion = span.looping ? region : null;
+    const loopRegion = loopRegionOfPassEnteredAt(input.positionSeconds, input.sampleRate);
+    const span = passSpan(input, loopRegion);
     const programme = readLiveMidiProgramme({
         stripTracks: input.stripTracks,
         attachedInstanceIds: input.attachedInstanceIds,
