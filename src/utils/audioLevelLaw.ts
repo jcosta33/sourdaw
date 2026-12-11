@@ -294,6 +294,23 @@ export type LevelArgument = { linear: number } | { absoluteDb: number } | { delt
 /** Either the linear amplitude to store, or why the request cannot be honoured. */
 export type LevelResolution = { ok: true; linear: number } | { ok: false; reason: string };
 
+/**
+ * What a handler's `validate` decided about a level request, with the reason a batch
+ * can report. `reason` is the level law's own text, and `null` when a guard (a
+ * stale expectation, a missing target) refused, which keeps the generic conflict text.
+ */
+export type LevelAssessment = { admitted: true } | { admitted: false; reason: string | null };
+
+export const ADMITTED: LevelAssessment = { admitted: true };
+
+/** Refused by a guard in front of the level law, so a batch reports no level reason. */
+export const REFUSED_BY_GUARD: LevelAssessment = { admitted: false, reason: null };
+
+/** The assessment of a request that reached the level law. */
+export function assessLevelResolution(resolution: LevelResolution): LevelAssessment {
+    return resolution.ok ? ADMITTED : { admitted: false, reason: resolution.reason };
+}
+
 function describeDb(db: number): string {
     return `${db.toFixed(1)} dB`;
 }
