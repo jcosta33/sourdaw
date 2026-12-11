@@ -46,6 +46,6 @@ describe('releaseStagedNativeInputs', () => {
 
         await expect(releaseStagedNativeInputs(refusingBackend(), ['track-1'])).resolves.toBe(false);
 
-        expect(Array.from(pendingLiveHoldMasks)).toEqual(new Array(16).fill(0));
+        expect(Array.from(pendingLiveHoldMasks)).toEqual(Array.from({ length: 16 }, () => 0));
     });
 });

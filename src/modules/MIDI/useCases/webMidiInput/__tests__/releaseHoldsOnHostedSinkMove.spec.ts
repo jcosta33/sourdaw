@@ -212,6 +212,39 @@ describe('releaseHoldsOnHostedSinkMove (#7685)', () => {
             expect(release).not.toHaveBeenCalled();
         });
 
+        it('releases nothing for track edits that leave the sink alone', () => {
+            const target = create_track({ id: 'track-1', devices: [PLUGIN_A] });
+            const other = create_track({ id: 'track-2', devices: [PLUGIN_B] });
+            trackStore.set({ tracks: [target, other], selectedTrackId: 'track-1', ghostClips: [] });
+            subscribeToHostedSinkMove();
+
+            trackStore.set({
+                tracks: [{ ...target, name: 'Lead' }, other],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            trackStore.set({
+                tracks: [{ ...target, name: 'Lead', color: '#ff0000' }, other],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            trackStore.set({
+                tracks: [{ ...target, name: 'Lead', color: '#ff0000', gain: 0.5 }, other],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            trackStore.set({
+                tracks: [
+                    { ...target, name: 'Lead', color: '#ff0000', gain: 0.5 },
+                    { ...other, name: 'Pad' },
+                ],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+
+            expect(release).not.toHaveBeenCalled();
+        });
+
         it('subscribes once however often it is asked to', () => {
             set_tracks([{ id: 'track-1', devices: [PLUGIN_A] }]);
             subscribeToHostedSinkMove();

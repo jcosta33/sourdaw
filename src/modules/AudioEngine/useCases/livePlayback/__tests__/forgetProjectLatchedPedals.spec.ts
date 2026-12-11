@@ -40,6 +40,6 @@ describe('forgetProjectLatchedPedals', () => {
 
         forgetProjectLatchedPedals();
 
-        expect(Array.from(pendingLiveHoldMasks)).toEqual(new Array(16).fill(0));
+        expect(Array.from(pendingLiveHoldMasks)).toEqual(Array.from({ length: 16 }, () => 0));
     });
 });

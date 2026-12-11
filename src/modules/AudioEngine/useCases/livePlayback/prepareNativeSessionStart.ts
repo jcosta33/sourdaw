@@ -16,6 +16,7 @@ import { type nativeTimelineMaterialLeases } from '../../repositories/nativeGrap
 import { getSelectedInputId } from '../audioDeviceSelection/getSelectedInputId';
 import { effectiveMasterGain } from '../engineAccess/masterGainState';
 
+import { flushPendingLiveHoldReleasesAfterApply } from './flushPendingLiveHoldReleasesAfterApply';
 import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
@@ -27,7 +28,6 @@ import {
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readLiveStripTracks } from './readLiveStripTracks';
 import { readSessionProgramme } from './readSessionProgramme';
-import { flushPendingLiveHoldReleasesAfterApply } from './releaseNativeLiveHolds';
 
 /**
  * Whether a live input is reaching this track's Web Audio strip.

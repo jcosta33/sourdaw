@@ -18,15 +18,14 @@
 
 import { type AudioGraphLiveHold } from '../../models/AudioGraphBackend';
 
-import { clearPendingLiveHoldReleases } from './clearPendingLiveHoldReleases';
-import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { flushPendingLiveHoldReleases } from './flushPendingLiveHoldReleases';
+import { queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import {
     ALL_LIVE_HOLDS_MASK,
     LIVE_HOLD_BITS,
     LIVE_HOLD_CHANNEL_COUNT,
     pendingLiveHoldMasks,
 } from './pendingLiveHoldReleaseState';
-import { snapshotPendingLiveHoldReleases } from './snapshotPendingLiveHoldReleases';
 
 export type NativeLiveHoldRelease = Readonly<{
     /** MIDI channel `0` through `15`; absent means all sixteen. */
@@ -51,48 +50,7 @@ function unionIntoPending(release: NativeLiveHoldRelease): void {
     }
 }
 
-/** One batch of what is owed. Runs on the session's chain. */
-async function flushPendingLiveHoldReleases(): Promise<void> {
-    const backend = nativeLiveGraphSession.backend;
-    if (!backend) {
-        // No session holds a claim to release.
-        clearPendingLiveHoldReleases();
-        return;
-    }
-    const owed = snapshotPendingLiveHoldReleases();
-    if (owed.commands.length === 0) {
-        return;
-    }
-    const result = await backend.apply({ schemaVersion: 1, commands: owed.commands });
-    if (result.application === 'applied') {
-        owed.settle();
-    }
-}
-
 export function releaseNativeLiveHolds(input: NativeLiveHoldRelease): Promise<void> {
     unionIntoPending(input);
     return queueOnNativeLiveGraphSession(flushPendingLiveHoldReleases);
-}
-
-/**
- * Enqueue (never await: this runs inside a chain task) a flush after a batch
- * the engine applied, so a release a refused batch left owed is not stranded
- * until the next live message.
- */
-export function flushPendingLiveHoldReleasesAfterApply(): void {
-    if (pendingLiveHoldMasks.every((mask) => mask === 0)) {
-        return;
-    }
-    void queueOnNativeLiveGraphSession(flushPendingLiveHoldReleases).catch(() => undefined);
-}
-
-/**
- * Forget what is still owed once everything queued ahead of this call, a
- * release attempt included, has run: the input's teardown, which must not
- * resend a release later.
- */
-export function discardNativeLiveHoldReleases(): Promise<void> {
-    return queueOnNativeLiveGraphSession(async () => {
-        clearPendingLiveHoldReleases();
-    });
 }

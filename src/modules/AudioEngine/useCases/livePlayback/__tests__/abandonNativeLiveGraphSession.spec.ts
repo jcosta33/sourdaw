@@ -166,7 +166,7 @@ describe('abandonNativeLiveGraphSession', () => {
 
         abandonNativeLiveGraphSession('the output stream stopped calling back');
 
-        expect(Array.from(pendingLiveHoldMasks)).toEqual(new Array(16).fill(0));
+        expect(Array.from(pendingLiveHoldMasks)).toEqual(Array.from({ length: 16 }, () => 0));
     });
 
     it('retains the handle as the orphan and does not dispose it', () => {

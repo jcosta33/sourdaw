@@ -4065,7 +4065,7 @@ describe('the live-hold releases the session owes the engine (#7685)', () => {
         expect(appliedBatches().at(-1)?.commands).toEqual([
             { kind: 'release-live-holds', channel: 3, holds: ['sustain'] },
         ]);
-        expect(Array.from(pendingLiveHoldMasks)).toEqual(new Array(16).fill(0));
+        expect(Array.from(pendingLiveHoldMasks)).toEqual(Array.from({ length: 16 }, () => 0));
     });
 
     it('never resends a release owed to the session a new start replaces', async () => {
@@ -4075,7 +4075,7 @@ describe('the live-hold releases the session owes the engine (#7685)', () => {
         await nativeLiveGraphSession.pending;
 
         expect(releaseBatches()).toEqual([]);
-        expect(Array.from(pendingLiveHoldMasks)).toEqual(new Array(16).fill(0));
+        expect(Array.from(pendingLiveHoldMasks)).toEqual(Array.from({ length: 16 }, () => 0));
     });
 });
 
