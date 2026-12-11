@@ -74,6 +74,19 @@ describe('createSlotPlaybackProgressReader', () => {
         expect(read?.()).toEqual({ fraction: 0, completedPasses: 147 });
     });
 
+    it('retires a live reader when its owner replaces the playing voice', () => {
+        install('slot', 12000);
+        const read = createSlotPlaybackProgressReader('slot');
+        const owner = loopSlotAudio.get('slot');
+        if (!owner || owner.kind !== 'loop') {
+            throw new Error('Expected playback owner');
+        }
+        context.currentTime = 12000 / 48000;
+        expect(read?.()).toEqual({ fraction: 0, completedPasses: 0 });
+        owner.playing = voice(24000);
+        expect(read?.()).toBeNull();
+    });
+
     it('retires readers when stopped, replaced, or their context changes', () => {
         install('slot', 12000);
         const old = createSlotPlaybackProgressReader('slot');
