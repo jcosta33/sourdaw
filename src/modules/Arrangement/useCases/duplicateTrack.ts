@@ -12,6 +12,7 @@ import { setTrackState } from '../repositories/track/setTrackState';
 import { updateTrack } from '../repositories/track/updateTrack';
 
 import { addTrack } from './addTrack';
+import { copyDeviceStates } from './device/copyDeviceStates';
 import { copyExternalInstanceId } from './device/copyExternalInstanceId';
 
 type ClipCopy = { sourceClipId: string; targetClipId: string };
@@ -111,11 +112,14 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
         }
 
         // 4. Update track with copied devices, MIDI FX, sends, and alternatives
+        const copiedDevices = source.devices.map((data) => ({
+            ...data,
+            id: `dev-dup-${crypto.randomUUID()}`,
+        }));
         updateTrack(newTrack.id, (time) =>
             applyDuplicatedTrackFields(time, source, {
-                devices: source.devices.map((data) => ({
+                devices: copiedDevices.map((data) => ({
                     ...data,
-                    id: `dev-dup-${crypto.randomUUID()}`,
                     // A duplicated native plugin must not share the source's live host
                     // instance: it gets its own id, minted inside this write so undo and
                     // collaborators see it, while the copied externalStateChunk lets the
@@ -131,6 +135,8 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
             })
         );
 
+        // Device state a module keeps under the device id does not travel with the device row.
+        copyDeviceStates(source.devices, copiedDevices, (rollback) => rollbacks.push(rollback));
         if (midiClipCopies.length > 0) {
             rollbacks.push(duplicateMidiClipData({ copies: midiClipCopies }));
         }
