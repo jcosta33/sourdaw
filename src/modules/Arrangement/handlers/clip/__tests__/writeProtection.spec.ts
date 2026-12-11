@@ -42,49 +42,46 @@ function seedAlternativeNameCollision(
     showVariationLanes: boolean,
     ownerVisibility: 'visible' | 'hidden' | 'hidden-descendant' = 'visible'
 ): void {
-    trackStore.set({
-        tracks: [
-            ...(ownerVisibility === 'hidden-descendant'
-                ? [TrackDummy.create({ id: 'folder', name: 'Hidden Folder', kind: 'folder', hidden: true })]
-                : []),
-            TrackDummy.create({
-                id: 'open',
-                name: 'Open Track',
-                parentId: ownerVisibility === 'hidden-descendant' ? 'folder' : null,
-                hidden: ownerVisibility === 'hidden',
-                activeAlternativeId: 'active',
-                showVariationLanes,
-                clips: [
-                    ClipDummy.create({
-                        id: 'held',
-                        trackId: 'open',
-                        name: 'Repeated Clip',
-                        startBeat: 4,
-                        endBeat: 8,
-                        locked: true,
-                    }),
-                ],
-                alternatives: [
-                    { id: 'active', name: 'Active', clips: [] },
-                    {
-                        id: 'inactive',
-                        name: 'Inactive',
-                        clips: [
-                            ClipDummy.create({
-                                id: 'other',
-                                trackId: 'open',
-                                name: 'Repeated Clip',
-                                startBeat: 0,
-                                endBeat: 4,
-                            }),
-                        ],
-                    },
-                ],
-            }),
-        ],
-        selectedTrackId: null,
-        ghostClips: [],
-    });
+    const tracks = [
+        TrackDummy.create({
+            id: 'open',
+            name: 'Open Track',
+            parentId: ownerVisibility === 'hidden-descendant' ? 'folder' : null,
+            hidden: ownerVisibility === 'hidden',
+            activeAlternativeId: 'active',
+            showVariationLanes,
+            clips: [
+                ClipDummy.create({
+                    id: 'held',
+                    trackId: 'open',
+                    name: 'Repeated Clip',
+                    startBeat: 4,
+                    endBeat: 8,
+                    locked: true,
+                }),
+            ],
+            alternatives: [
+                { id: 'active', name: 'Active', clips: [] },
+                {
+                    id: 'inactive',
+                    name: 'Inactive',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'other',
+                            trackId: 'open',
+                            name: 'Repeated Clip',
+                            startBeat: 0,
+                            endBeat: 4,
+                        }),
+                    ],
+                },
+            ],
+        }),
+    ];
+    if (ownerVisibility === 'hidden-descendant') {
+        tracks.unshift(TrackDummy.create({ id: 'folder', name: 'Hidden Folder', kind: 'folder', hidden: true }));
+    }
+    trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
 }
 
 const hiddenAlternativeOwnerCases = [
@@ -93,35 +90,34 @@ const hiddenAlternativeOwnerCases = [
 ] as const;
 
 function seedRepeatedTrackNameCollision(descendant: boolean, collapsed = false): void {
-    trackStore.set({
-        tracks: [
+    const tracks = [
+        TrackDummy.create({
+            id: 'frozen',
+            name: 'Repeated Track',
+            frozen: true,
+            clips: [ClipDummy.create({ id: 'baked', name: 'Baked Clip' })],
+        }),
+    ];
+    if (descendant) {
+        tracks.push(
             TrackDummy.create({
-                id: 'frozen',
-                name: 'Repeated Track',
-                frozen: true,
-                clips: [ClipDummy.create({ id: 'baked', name: 'Baked Clip' })],
-            }),
-            ...(descendant
-                ? [
-                      TrackDummy.create({
-                          id: 'folder',
-                          name: collapsed ? 'Collapsed Folder' : 'Hidden Folder',
-                          kind: 'folder',
-                          hidden: !collapsed,
-                          collapsed,
-                      }),
-                  ]
-                : []),
-            TrackDummy.create({
-                id: 'hidden-match',
-                name: 'Repeated Track',
-                parentId: descendant ? 'folder' : null,
-                hidden: !descendant,
-            }),
-        ],
-        selectedTrackId: null,
-        ghostClips: [],
-    });
+                id: 'folder',
+                name: collapsed ? 'Collapsed Folder' : 'Hidden Folder',
+                kind: 'folder',
+                hidden: !collapsed,
+                collapsed,
+            })
+        );
+    }
+    tracks.push(
+        TrackDummy.create({
+            id: 'hidden-match',
+            name: 'Repeated Track',
+            parentId: descendant ? 'folder' : null,
+            hidden: !descendant,
+        })
+    );
+    trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
 }
 
 const hiddenTrackCases = [
