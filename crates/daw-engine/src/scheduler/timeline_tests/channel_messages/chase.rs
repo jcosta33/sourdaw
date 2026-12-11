@@ -151,6 +151,24 @@ fn a_live_controller_queued_later_supersedes_the_chase_of_the_same_controller() 
 }
 
 #[test]
+fn a_live_message_supersedes_a_banked_chase_without_allocating() {
+    let (mut harness, received) = playing_harness();
+    let (mut left, mut right) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+    harness.send_in_one_drain([chase(1, 100), chase(11, 90), live_control(1, 50)]);
+    assert_no_alloc::assert_no_alloc(|| {
+        harness.scheduler.update_graph();
+        harness
+            .scheduler
+            .process_block(&mut left, &mut right, BLOCK);
+    });
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(1, 50), Delivered::Control(11, 90)]
+    );
+}
+
+#[test]
 fn a_chase_for_a_device_bypassed_later_in_the_drain_is_dropped_untracked() {
     let (mut harness, received) = playing_harness();
     harness.send_in_one_drain([chase(64, 127), GraphCommand::SetBypass(7, true)]);
