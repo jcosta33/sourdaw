@@ -312,6 +312,53 @@ fn a_newer_value_follows_the_owed_one() {
     );
 }
 
+/// The release, the refusals it and the controllers owe, and their payments
+/// run on the drain and the render without allocating.
+#[test]
+fn a_release_and_the_payments_it_owes_allocate_nothing() {
+    use assert_no_alloc::assert_no_alloc;
+
+    let mut harness = Harness::new(32);
+    track_with_constant_clip(&mut harness, 1, 101, 1.0, 8_192);
+    let received = Arc::new(Mutex::new(Vec::with_capacity(256)));
+    // Taking the lock once outside the guard initialises it, so the audio
+    // callback's own lock allocates nothing.
+    drop(received.lock().expect("the received message log"));
+    insert_track_generator(
+        &mut harness,
+        1,
+        7,
+        Box::new(MessageRecordingInstrument {
+            processed: 0,
+            received: Arc::clone(&received),
+        }),
+        0,
+    );
+    let mut left = vec![0.0; BLOCK];
+    let mut right = vec![0.0; BLOCK];
+    harness.playing();
+    let commands = [
+        live_control(64, 127),
+        live_on(0, bend(12_000)),
+        live_control(1, 40),
+        GraphCommand::SetBypass(7, true),
+        release_everything(),
+        live_control(1, 90),
+        live_on(0, pressure(20)),
+        GraphCommand::SetBypass(7, false),
+        release_everything(),
+    ];
+    for command in commands {
+        assert_no_alloc(|| harness.send(command));
+    }
+    for _ in 0..3 {
+        assert_no_alloc(|| {
+            harness.scheduler.update_graph();
+            harness.scheduler.process_block(&mut left, &mut right, BLOCK);
+        });
+    }
+}
+
 /// The registered and non-registered parameter family, pedals' siblings and
 /// the mode messages are never replayed out of order at a later block head.
 #[test]
