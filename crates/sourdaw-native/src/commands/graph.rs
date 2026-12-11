@@ -731,6 +731,24 @@ pub enum GraphCommandPayload {
         channel: i16,
         message: MidiChannelMessagePayload,
     },
+    /// Controller, pedal and bend state in force at a transport edge, restored
+    /// to a hosted instrument.
+    ///
+    /// Stored material, not the player's hands: it is banked by the drain and
+    /// queued at the head of the next block behind everything the drain's
+    /// edges owe, a pedal it presses is owed a lift by the next stop, locate or
+    /// loop wrap, a later live message supersedes the chase it outdates, and a
+    /// later edge in the drain drops it ([`GraphCommand::ChaseMidi`]).
+    /// Refused for any device that is not an engine-hosted plugin.
+    #[serde(rename_all = "camelCase")]
+    ChaseMidiChannel {
+        track_id: String,
+        device_id: String,
+        // Wide enough that a channel outside 0..=15 decodes and is refused by
+        // name, as `send-midi-channel` refuses one.
+        channel: i16,
+        message: MidiChannelMessagePayload,
+    },
     /// Let go the pedals and the wheel the player holds live, when input stops
     /// reaching the hosted instrument that took it.
     ///
@@ -6397,6 +6415,19 @@ fn map_command(
             let event = build_channel_event(*channel, *message, "send-midi-channel")?;
             // No budget charge, for the reason `send-midi-note` states.
             ops.push(GraphCommand::SendMidiNote(plugin_id, event));
+            Ok(())
+        }
+
+        GraphCommandPayload::ChaseMidiChannel {
+            track_id,
+            device_id,
+            channel,
+            message,
+        } => {
+            let plugin_id =
+                hosted_device_plugin_id(registry, track_id, device_id, "chase-midi-channel")?;
+            let event = build_channel_event(*channel, *message, "chase-midi-channel")?;
+            ops.push(GraphCommand::ChaseMidi(plugin_id, event));
             Ok(())
         }
 

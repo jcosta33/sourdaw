@@ -254,6 +254,102 @@ fn send_midi_channel_refuses_a_hosted_device_on_another_strip_by_name() {
     );
 }
 
+fn chase_midi_channel_batch(
+    track_id: &str,
+    device_id: &str,
+    channel: i16,
+    message: Value,
+) -> GraphBatchPayload {
+    midi_batch(json!([{
+        "kind": "chase-midi-channel",
+        "trackId": track_id,
+        "deviceId": device_id,
+        "channel": channel,
+        "message": message,
+    }]))
+}
+
+#[test]
+fn chase_midi_channel_maps_onto_a_chase_op_not_a_live_message() {
+    let mut registry = registry_with_hosted_device("t1", "d1");
+    let batch = chase_midi_channel_batch(
+        "t1",
+        "d1",
+        2,
+        json!({ "kind": "control-change", "controller": 64, "value": 127 }),
+    );
+
+    let mapped = map_wire_batch(&batch, &mut registry).expect("a chase maps");
+
+    assert_eq!(mapped.ops.len(), 1);
+    let GraphCommand::ChaseMidi(plugin_id, event) = &mapped.ops[0] else {
+        panic!("chase-midi-channel must map onto ChaseMidi");
+    };
+    assert_eq!(*plugin_id, MIDI_DEVICE_EFFECT_ID);
+    assert_eq!(
+        event.message,
+        MidiChannelMessage::ControlChange {
+            controller: 64,
+            value: 127
+        }
+    );
+    assert_eq!(event.channel, 2);
+    assert_eq!(event.frame_offset, 0);
+}
+
+#[test]
+fn chase_midi_channel_refuses_a_number_midi_has_no_room_for_by_name() {
+    for (message, channel, expected) in [
+        (
+            json!({ "kind": "control-change", "controller": 1, "value": 64 }),
+            16,
+            "channel 16 has no address in the note store",
+        ),
+        (
+            json!({ "kind": "control-change", "controller": 128, "value": 0 }),
+            0,
+            "controller 128 is outside 0..=127",
+        ),
+        (
+            json!({ "kind": "pitch-bend", "value": 16_384 }),
+            0,
+            "pitch bend 16384 is outside 0..=16383",
+        ),
+        (
+            json!({ "kind": "channel-pressure", "value": 200 }),
+            0,
+            "channel pressure 200 is outside 0..=127",
+        ),
+    ] {
+        let mut registry = registry_with_hosted_device("t1", "d1");
+        let batch = chase_midi_channel_batch("t1", "d1", channel, message);
+
+        let refusal = map_wire_batch(&batch, &mut registry)
+            .expect_err("a message MIDI cannot carry is refused");
+
+        assert!(
+            refusal.contains("chase-midi-channel: ") && refusal.contains(expected),
+            "refusal must name the command and the number: {refusal}"
+        );
+    }
+}
+
+#[test]
+fn chase_midi_channel_refuses_a_device_that_is_not_a_hosted_plugin_by_name() {
+    let message = json!({ "kind": "control-change", "controller": 1, "value": 64 });
+    let mut registry = registry_with_builtin_device("t1", "d-ferm", BuiltinEffectType::Fermenter);
+    let refusal = map_wire_batch(
+        &chase_midi_channel_batch("t1", "d-ferm", 0, message),
+        &mut registry,
+    )
+    .expect_err("a built-in takes no raw channel message");
+
+    assert!(
+        refusal.contains("chase-midi-channel: device 'd-ferm' is not a hosted plugin"),
+        "{refusal}"
+    );
+}
+
 fn release_live_holds_batch(fields: Value) -> GraphBatchPayload {
     let mut command = json!({ "kind": "release-live-holds" });
     for (name, value) in fields.as_object().expect("fields are an object") {
