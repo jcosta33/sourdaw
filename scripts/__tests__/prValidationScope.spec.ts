@@ -14,7 +14,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
@@ -525,6 +525,79 @@ beforeEach(() => {
 });
 
 describe('required affected verification', () => {
+    it(
+        'emits exact integration lint targets and falls back for an unproven edit',
+        () => {
+            const root = temporaryRoot();
+            const native = 'crates/daw-engine/src/probe.rs';
+            const spec = 'src/modules/Tuner/__tests__/probe.spec.ts';
+            const before = "import { expect, it } from 'vitest';\nit('probe', () => { expect(1).toBe(1); });\n";
+            const after = before.replace('expect(1).toBe(1)', 'expect(2).toBe(2)');
+            const write = (path: string, source: string) => {
+                mkdirSync(dirname(join(root, path)), { recursive: true });
+                writeFileSync(join(root, path), source);
+            };
+            const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+            const commit = (message: string) => {
+                git('add', '.');
+                git('commit', '-qm', message);
+                return git('rev-parse', 'HEAD');
+            };
+            git('init', '-qb', 'main');
+            git('config', 'user.email', 'ci@example.invalid');
+            git('config', 'user.name', 'Lint scope');
+            write('.gitignore', 'github-output\npr-validation-scope.json\n');
+            write('tests/e2e/README.md', '# Empty inventory\n');
+            write(native, 'fn original() {}\n');
+            write(spec, before);
+            const base = commit('base');
+            write('scripts/onMain.ts', 'export const baseOnly = 1;\n');
+            commit('advance main');
+            const output = join(root, 'github-output');
+            const plan = (head: string) => {
+                writeFileSync(output, '');
+                const result = spawnSync(process.execPath, [resolve('scripts/prValidationScope.ts'), 'plan'], {
+                    cwd: root,
+                    encoding: 'utf8',
+                    env: { ...process.env, BASE_SHA: base, HEAD_SHA: head, GITHUB_OUTPUT: output },
+                });
+                expect(result.status, result.stderr).toBe(0);
+                const manifest: unknown = JSON.parse(readFileSync(join(root, 'pr-validation-scope.json'), 'utf8'));
+                if (!manifest || typeof manifest !== 'object' || !('lint' in manifest)) {
+                    throw new Error('validation manifest has no lint plan');
+                }
+                expect(readFileSync(output, 'utf8')).toContain(`lint=${JSON.stringify(manifest.lint)}\n`);
+                return manifest.lint;
+            };
+            const cases: [name: string, path: string, source: string, expected: { mode: string; files?: string[] }][] =
+                [
+                    ['native', native, 'fn changed() {}\n', { mode: 'rust-only' }],
+                    ['body', spec, after, { mode: 'files', files: [spec] }],
+                    ['outside', spec, `${after}export const outside = 1;\n`, { mode: 'full' }],
+                    [
+                        'dependency',
+                        spec,
+                        after.replace('expect(2)', "void import('./other'); expect(2)"),
+                        { mode: 'full' },
+                    ],
+                    ['config', '.oxlintrc.json', '{}\n', { mode: 'full' }],
+                    ['global', spec, after.replace("import { expect, it } from 'vitest';\n", ''), { mode: 'full' }],
+                    ['syntax', spec, after.replace('expect(2)', 'const = 2; expect(2)'), { mode: 'full' }],
+                ];
+            for (const [name, path, source, expected] of cases) {
+                git('checkout', '-qb', name, base);
+                write(path, source);
+                const head = commit(name);
+                expect(plan(head), `${name} without an integration checkout`).toEqual({ mode: 'full' });
+                git('checkout', '-qb', `integration-${name}`, 'main');
+                git('merge', '-q', '--no-ff', '-m', name, head);
+                const checkout = git('rev-parse', 'HEAD');
+                expect(plan(head), name).toEqual(expected.mode === 'full' ? expected : { ...expected, checkout });
+            }
+        },
+        GIT_PLANNER_CASE_TIMEOUT_MS
+    );
+
     it(
         'plans a verified integration from its first parent instead of concurrent main changes',
         () => {

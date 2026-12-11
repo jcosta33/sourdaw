@@ -1014,6 +1014,19 @@ a file without a recording weighs as the median file.
 CodeQL runs for JavaScript/TypeScript and relevant workflow or security configuration changes;
 the PR secret scan and dependency review remain in required validation even when CodeQL is skipped.
 
+### Required PR lint
+
+The lint job reads the plan for the tested GitHub merge commit and checks it against its own
+checkout. For deltas confined to regular Rust files under crate source or test directories, the
+job records that it can skip the JavaScript and TypeScript lint engines. When an edit changes
+only eligible test callback bodies in existing `src/**/__tests__/**/*.spec.ts` files, the job
+runs the lint engines on exactly those files. Eligibility preserves the rest of each test
+module and excludes module loading, ambient declarations, and CommonJS exports inside the
+edited bodies.
+
+Structural edits, mixed changes, lint configuration and ledger changes, and unavailable or
+unrecognized lint plans take the full lint route. Nightly always runs full lint.
+
 ### Required PR unit coverage
 
 The six isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
