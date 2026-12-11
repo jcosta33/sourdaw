@@ -527,6 +527,10 @@ describe('chaseHostedChannelState — a stored Reset All Controllers folds into 
         expect(chase(stream, 1.5)).toEqual([cc(1.5, 66, 127)]);
         expect(chase(stream, 2)).toEqual([cc(2, 66, 0), ...nullSelect(2)]);
     });
+
+    it('sends no lift for a soft pedal the fold already held up', () => {
+        expect(chase([cc(1, 67, 127), cc(1.5, 67, 0), cc(2, RESET, 0)], 3)).toEqual(nullSelect(3));
+    });
 });
 
 describe('chaseHostedChannelState — across a clip boundary the real producer posts', () => {
