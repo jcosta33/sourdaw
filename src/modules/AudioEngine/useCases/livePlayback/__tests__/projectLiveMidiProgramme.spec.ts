@@ -2088,4 +2088,23 @@ describe('the hosted chase entry table (#7685)', () => {
             expect(controlsOf(channelEventsOf(target?.events ?? []))).toEqual(row.wrapDelivered);
         }
     );
+
+    it('delivers the loop start frame as the registered chase, then its own messages in posted order, then the other chase', () => {
+        const row: Row = {
+            name: 'every group on the loop start frame',
+            stored: [...SELECT_BEND_RANGE, [0, 1, 10], [0, 6, 12], [0, 1, 100]],
+            entryChase: [],
+            wrapDelivered: [],
+        };
+        const target = programmeOf(row).targets[0];
+        expect(target).toBeDefined();
+
+        expect(controlsOf(channelEventsOf(target?.events ?? []))).toEqual([
+            ...SELECTED,
+            [1, 10],
+            [6, 12],
+            [1, 100],
+            [1, 100],
+        ]);
+    });
 });
