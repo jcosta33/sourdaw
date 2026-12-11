@@ -2,6 +2,7 @@ import { change, from, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerDeviceStateCopiers } from '#/app/registerDeviceStateCopiers';
 import {
@@ -100,6 +101,7 @@ describe.each<PinMode>(['unpinned', 'pinned'])('duplicating a track that holds a
 
     beforeEach(async () => {
         fillActionDispatchRegisteredPorts();
+        fillAudioEngineToken();
         undoHistoryStore.set({ past: [], future: [] });
         document = from({});
         configureAutomergeStoragePort({
