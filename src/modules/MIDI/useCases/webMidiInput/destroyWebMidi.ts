@@ -1,5 +1,9 @@
 import { inject } from '#/infra/di/inject';
-import { AudioEngineToken, discardNativeLiveHoldReleases, releaseNativeLiveHolds } from '#/modules/AudioEngine/useCases';
+import {
+    AudioEngineToken,
+    discardNativeLiveHoldReleases,
+    releaseNativeLiveHolds,
+} from '#/modules/AudioEngine/useCases';
 
 import { destroyWebMidi as teardownWebMidi } from '../../repositories/webMidi/lifecycle/destroyWebMidi';
 
