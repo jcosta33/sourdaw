@@ -64,6 +64,7 @@ import { type TrackMidiFxNote } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import {
     type AudioGraphDeviceTarget,
+    type AudioGraphMidiChannelEvent,
     type AudioGraphMidiNoteEvent,
     type AudioGraphScheduledMidiEvent,
 } from '../../models/AudioGraphBackend';
@@ -77,11 +78,15 @@ import { type OfflinePpqEndpointProjector } from '../../repositories/offlineSche
 import { getSourceOccurrenceOffset } from '../offlineRender/getSourceOccurrenceOffset';
 import { resolveTrackClipsWithComping, type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
+import { channelMessagesInSpan } from './channelMessagesInSpan';
+import { chaseHostedChannelState } from './chaseHostedChannelState';
+import { compareMidiEventsOnFrames } from './compareMidiEventsOnFrames';
 import { type ResolutionTempoTimeline } from './liveTempoTimeline';
 import { mergeChannelMessages } from './mergeChannelMessages';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeMidiNoteSink } from './nativeMidiNoteSink';
-import { projectHostedChannelMessages, type HostedChannelMessageSource } from './projectHostedChannelMessages';
+import { projectHostedChannelStream, type HostedChannelMessageSource } from './projectHostedChannelStream';
+import { secondsToFrames } from './secondsToFrames';
 
 /** The lowest velocity a sounding note may carry; `0` is a release on the wire. */
 const MIN_NOTE_ON_VELOCITY = 1;
@@ -90,10 +95,19 @@ const MAX_NOTE_VELOCITY = 127;
 export type LiveMidiProgrammeTarget = Readonly<{
     target: AudioGraphDeviceTarget;
     /**
-     * Ascending by time; at equal time note-offs, then a hosted instrument's
+     * Ascending by frame; on one frame note-offs, then a hosted instrument's
      * channel messages, then note-ons.
      */
     events: readonly AudioGraphScheduledMidiEvent[];
+    /**
+     * The state in force at any engine-clock position, folded from this
+     * target's whole stored stream with the strip's compensation delay already
+     * taken off. Present for a hosted target when the caller asked for chases
+     * (`chaseForStrip`): a play start folds it where the engine actually rolls,
+     * which is only known at the roll's final admission. Never part of a
+     * built-in's target.
+     */
+    chaseAt?: (engineSeconds: number) => readonly AudioGraphMidiChannelEvent[];
 }>;
 
 export type LiveMidiProgrammeExclusion = Readonly<{ stripId: string; reason: string }>;
@@ -172,6 +186,25 @@ export type LiveMidiProgrammeInput = Readonly<{
      * the span by that move, so a note is admitted by where it will sound.
      */
     spanForStrip?: (stripId: string) => LiveMidiSpan;
+    /**
+     * Where one strip's chase is folded, in the strip's own note time: the loop
+     * start a wrap returns to. `null` asks for none; absent, no strip chases.
+     * A built-in target is never chased.
+     */
+    chaseForStrip?: (stripId: string) => ChasePositions;
+}>;
+
+/**
+ * Where a strip's chases fold. The loop start and the engine position an entry
+ * chase is asked at are seconds as the session holds them, and each becomes a
+ * whole frame once, with the rounding the stored messages are stamped with; the
+ * delay arrives already in whole frames, converted once by the caller. Every
+ * chase comparison from there on is a frame comparison.
+ */
+export type ChasePositions = Readonly<{
+    loopStartSeconds: number | null;
+    /** What the strip's compensation holds its material back by, in whole frames; engine frame less it is note frame. */
+    compensationDelayFrames: number;
 }>;
 
 /** One projected note, before it becomes a note-on and a note-off. */
@@ -197,19 +230,22 @@ function clampVelocity(velocity: number): number {
  *
  * Walked back to front from each new note rather than pairwise, because ending
  * one note can drop it entirely and expose the note before it to the same
- * overlap.
+ * overlap. Compared and trimmed on whole frames: an earlier note ends on the
+ * frame before the next strike's.
  */
-function resolveSameKeyOverlaps(notes: readonly ProjectedNote[], frameSeconds: number): ProjectedNote[] {
-    const ordered = [...notes].sort((left, right) => left.onSeconds - right.onSeconds);
+function resolveSameKeyOverlaps(notes: readonly ProjectedNote[], sampleRate: number): ProjectedNote[] {
+    const frameOf = (seconds: number): number => secondsToFrames(seconds, sampleRate);
+    const ordered = [...notes].sort((left, right) => frameOf(left.onSeconds) - frameOf(right.onSeconds));
     const kept: ProjectedNote[] = [];
     for (const note of ordered) {
         for (;;) {
             const previous = kept.at(-1);
-            if (!previous || previous.offSeconds <= note.onSeconds) {
+            if (!previous || frameOf(previous.offSeconds) <= frameOf(note.onSeconds)) {
                 break;
             }
-            previous.offSeconds = note.onSeconds - frameSeconds;
-            if (previous.offSeconds > previous.onSeconds) {
+            const trimmedOffFrame = frameOf(note.onSeconds) - 1;
+            previous.offSeconds = trimmedOffFrame / sampleRate;
+            if (trimmedOffFrame > frameOf(previous.onSeconds)) {
                 break;
             }
             // Covered entirely by the note that follows it: there is no
@@ -272,16 +308,29 @@ function groupByKey(notes: readonly ProjectedNote[]): ReadonlyMap<string, Projec
  * key is struck with, and a release addresses the key rather than choosing
  * between sounds.
  */
-function eventsForSpan(notes: readonly ProjectedNote[], span: LiveMidiSpan): AudioGraphMidiNoteEvent[] {
+function eventsForSpan(
+    notes: readonly ProjectedNote[],
+    span: LiveMidiSpan,
+    sampleRate: number
+): AudioGraphMidiNoteEvent[] {
     const events = notes
-        .filter((note) => note.onSeconds >= span.startSeconds && note.onSeconds < span.endSeconds)
+        .filter((note) => isStruckInSpan(note, span, sampleRate))
         .flatMap((note): AudioGraphMidiNoteEvent[] => [
             noteOnEvent(note),
             { time: note.offSeconds, note: note.note, velocity: 0, channel: note.channel, isNoteOn: false },
         ]);
     // `try_extend` refuses a batch that is not frame-ordered within itself, and
     // a release settles before the key sounds again at the same frame.
-    return events.sort((left, right) => left.time - right.time || Number(left.isNoteOn) - Number(right.isNoteOn));
+    return events.sort((left, right) => compareMidiEventsOnFrames(left, right, sampleRate));
+}
+
+/** Whether a note's strike falls in the half-open span, on whole frames. */
+function isStruckInSpan(note: ProjectedNote, span: LiveMidiSpan, sampleRate: number): boolean {
+    const onFrame = secondsToFrames(note.onSeconds, sampleRate);
+    return (
+        onFrame >= secondsToFrames(span.startSeconds, sampleRate) &&
+        onFrame < secondsToFrames(span.endSeconds, sampleRate)
+    );
 }
 
 /**
@@ -295,11 +344,15 @@ function eventsForSpan(notes: readonly ProjectedNote[], span: LiveMidiSpan): Aud
  * hits on one pad are two strikes: nothing is trimmed, because there is no
  * release to shorten and no key either hit is holding.
  */
-function strikesForSpan(notes: readonly ProjectedNote[], span: LiveMidiSpan): AudioGraphMidiNoteEvent[] {
+function strikesForSpan(
+    notes: readonly ProjectedNote[],
+    span: LiveMidiSpan,
+    sampleRate: number
+): AudioGraphMidiNoteEvent[] {
     return notes
-        .filter((note) => note.onSeconds >= span.startSeconds && note.onSeconds < span.endSeconds)
+        .filter((note) => isStruckInSpan(note, span, sampleRate))
         .map(noteOnEvent)
-        .sort((left, right) => left.time - right.time);
+        .sort((left, right) => compareMidiEventsOnFrames(left, right, sampleRate));
 }
 
 type ClipProjectionInput = Readonly<{
@@ -510,14 +563,24 @@ function conformPitch(input: {
     return projectChordPitch({ pitch, referenceBeat, targetBeat });
 }
 
+type ScheduledTarget = Readonly<{
+    events: readonly AudioGraphScheduledMidiEvent[];
+    chaseAt?: (engineSeconds: number) => readonly AudioGraphMidiChannelEvent[];
+    /** Whether the target stores any channel message, so a chase can ever have state to restore. */
+    storesChannelState: boolean;
+}>;
+
 /**
  * What a target is sent: its notes, and for a hosted plugin the track's
  * stored controllers and bend merged in, admitted against the same strip
- * span as its notes. Every built-in — Crumbs too, which has no built-in body
- * here — voices keys alone, so it is sent none.
+ * span as its notes, plus the state chased at the loop start (a wrap's
+ * restore, an ordinary stored message) and at the entry (delivered apart).
+ * Every built-in — Crumbs too, which has no built-in body here — voices keys
+ * alone, so it is sent none.
  */
-function scheduledEvents(
+function scheduledTarget(
     target: Readonly<{
+        stripId: string;
         hosted: boolean;
         events: readonly AudioGraphMidiNoteEvent[];
         clips: readonly ResolvedClip[];
@@ -525,24 +588,57 @@ function scheduledEvents(
     }>,
     input: LiveMidiProgrammeInput,
     projectBeatToSeconds: (beat: number) => number
-): readonly AudioGraphScheduledMidiEvent[] {
+): ScheduledTarget {
     const { hosted, events, clips, span } = target;
     if (!hosted) {
-        return events;
+        return { events, storesChannelState: false };
     }
-    const messages = projectHostedChannelMessages({
+    const stream = projectHostedChannelStream({
         clips,
         source: input.hostedChannelMessages,
         projectBeatToSeconds,
         sampleRate: input.sampleRate,
-        span,
     });
-    return mergeChannelMessages(events, messages);
+    const positions = input.chaseForStrip?.(target.stripId);
+    if (!positions) {
+        return {
+            events: mergeChannelMessages(
+                events,
+                channelMessagesInSpan(stream, span, input.sampleRate),
+                input.sampleRate
+            ),
+            storesChannelState: false,
+        };
+    }
+    // An entry chase leaves out the relative steps on the position's own frame,
+    // which the store plays itself; a wrap's chase is stored after that frame's
+    // messages and includes them.
+    const chaseAtFrame = (atFrame: number, includesPositionFrameSteps: boolean): AudioGraphMidiChannelEvent[] =>
+        chaseHostedChannelState({
+            stream,
+            atFrame,
+            sampleRate: input.sampleRate,
+            includesPositionFrameSteps,
+            projectRegisteredParameters: input.hostedChannelMessages.projectChasedRegisteredParameters,
+        });
+    const wrapChase =
+        positions.loopStartSeconds === null
+            ? []
+            : chaseAtFrame(secondsToFrames(positions.loopStartSeconds, input.sampleRate), true);
+    const delayFrames = positions.compensationDelayFrames;
+    return {
+        events: mergeChannelMessages(
+            events,
+            [...channelMessagesInSpan(stream, span, input.sampleRate), ...wrapChase],
+            input.sampleRate
+        ),
+        chaseAt: (engineSeconds) => chaseAtFrame(secondsToFrames(engineSeconds, input.sampleRate) - delayFrames, false),
+        storesChannelState: stream.length > 0,
+    };
 }
 
 export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMidiProgramme {
     const { stripTracks, attachedInstanceIds, bakedStripIds, carriedStripIds, sampleRate, span } = input;
-    const frameSeconds = 1 / sampleRate;
 
     function projectBeatToSeconds(beat: number): number {
         return input.projectPpqEndpoints({
@@ -593,19 +689,28 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         const stripSpan = input.spanForStrip ? input.spanForStrip(track.id) : span;
         const events =
             body && !body.takesClipNoteReleases
-                ? strikesForSpan(notes, stripSpan)
+                ? strikesForSpan(notes, stripSpan, sampleRate)
                 : eventsForSpan(
                       [...groupByKey(notes).values()].flatMap((keyNotes) =>
-                          resolveSameKeyOverlaps(keyNotes, frameSeconds)
+                          resolveSameKeyOverlaps(keyNotes, sampleRate)
                       ),
-                      stripSpan
+                      stripSpan,
+                      sampleRate
                   );
         const hosted = sink.device.externalInstanceId !== undefined;
-        const scheduled = scheduledEvents({ hosted, events, clips, span: stripSpan }, input, projectBeatToSeconds);
-        if (scheduled.length === 0) {
+        const scheduled = scheduledTarget(
+            { stripId: track.id, hosted, events, clips, span: stripSpan },
+            input,
+            projectBeatToSeconds
+        );
+        if (scheduled.events.length === 0 && !scheduled.storesChannelState) {
             continue;
         }
-        targets.push({ target: { trackId: track.id, deviceId: sink.device.id }, events: scheduled });
+        targets.push({
+            target: { trackId: track.id, deviceId: sink.device.id },
+            events: scheduled.events,
+            chaseAt: scheduled.chaseAt,
+        });
     }
 
     return { targets, exclusions, nativeVoicedStripIds };

@@ -20,6 +20,7 @@ export function configureOfflineMidiEventProjection({
     resolveArticulationId,
     projectClipControllers,
     projectChannelBend,
+    projectChasedRegisteredParameters,
 }: ConfigureOfflineMidiEventProjectionInput): void {
     offlineRenderCapturePorts.createMidiProjector = createProjector;
     offlineRenderCapturePorts.createChordProjector = createChordPitchProjector;
@@ -32,5 +33,6 @@ export function configureOfflineMidiEventProjection({
         resolveArticulationId,
         projectClipControllers,
         projectChannelBend,
+        projectChasedRegisteredParameters,
     });
 }
