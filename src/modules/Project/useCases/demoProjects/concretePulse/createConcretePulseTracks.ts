@@ -20,7 +20,7 @@ export type ConcretePulseTracks = {
     clap: Track;
     closedHat: Track;
     openHat: Track;
-    ride: Track;
+    cowbell: Track;
     percussion: Track;
     bass: Track;
     bassSidechainId: string;
@@ -36,7 +36,7 @@ export type ConcretePulseTracks = {
 type BusTracks = Pick<ConcretePulseTracks, 'reverbBus' | 'delayBus' | 'parallelDrumBus'>;
 type DrumTracks = Pick<
     ConcretePulseTracks,
-    'drumFolder' | 'kick' | 'clap' | 'closedHat' | 'openHat' | 'ride' | 'percussion'
+    'drumFolder' | 'kick' | 'clap' | 'closedHat' | 'openHat' | 'cowbell' | 'percussion'
 >;
 type BassTrack = Pick<ConcretePulseTracks, 'bass' | 'bassSidechainId'>;
 type MelodicTracks = Pick<ConcretePulseTracks, 'melodicFolder' | 'sequence' | 'dubChords' | 'chordSidechainId'>;
@@ -133,12 +133,12 @@ function createDrumTracks(): DrumTracks {
         gain: 0.62,
         pan: 14,
     });
-    const ride = createInstrumentTrack({
-        name: 'Ride',
+    const cowbell = createInstrumentTrack({
+        name: 'Cowbell',
         parentId: drumFolder.id,
         deviceType: 'builtin-drum-kit',
-        deviceName: 'Electronic',
-        deviceParams: { kit: 2, level: -6 },
+        deviceName: '808 Cowbell',
+        deviceParams: { kit: 0, level: -6 },
         color: 'oklch(0.67 0.11 110)',
         gain: 0.5,
         pan: 20,
@@ -147,13 +147,13 @@ function createDrumTracks(): DrumTracks {
         name: 'Rim & Shaker',
         parentId: drumFolder.id,
         deviceType: 'builtin-drum-kit',
-        deviceName: 'Electronic',
-        deviceParams: { kit: 2, level: -5 },
+        deviceName: '808 Rim & Shaker',
+        deviceParams: { kit: 0, level: -5 },
         color: 'oklch(0.61 0.12 65)',
         gain: 0.58,
         pan: -22,
     });
-    return { drumFolder, kick, clap, closedHat, openHat, ride, percussion };
+    return { drumFolder, kick, clap, closedHat, openHat, cowbell, percussion };
 }
 
 function createBassTrack(): BassTrack {
@@ -324,7 +324,7 @@ function createTextureTracks(): TextureTracks {
 }
 
 function addTrackSends(tracks: ConcretePulseTracks): void {
-    const drums = [tracks.kick, tracks.clap, tracks.closedHat, tracks.openHat, tracks.ride, tracks.percussion];
+    const drums = [tracks.kick, tracks.clap, tracks.closedHat, tracks.openHat, tracks.cowbell, tracks.percussion];
     for (const drum of drums) {
         addSend({ from: drum, to: tracks.parallelDrumBus, level: 0.2 });
     }

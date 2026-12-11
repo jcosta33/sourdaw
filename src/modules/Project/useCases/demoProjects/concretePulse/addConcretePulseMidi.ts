@@ -164,10 +164,10 @@ function addOpenHatMidi(input: TrackMidiInput): void {
     });
 }
 
-function addRideMidi(input: TrackMidiInput): void {
+function addCowbellMidi(input: TrackMidiInput): void {
     addGrooveClips({
         ...input,
-        name: 'Ride Lift',
+        name: 'Cowbell Lift',
         ranges: [
             [SECTION.lift, SECTION.breakdown],
             [SECTION.final, SECTION.outro],
@@ -175,7 +175,7 @@ function addRideMidi(input: TrackMidiInput): void {
         writeBar: ({ relativeStart, barIndex }) => {
             const notes: MidiNote[] = [];
             for (let step = 0; step < 4; step += 0.5) {
-                notes.push(note(DRUM.ride, relativeStart + step, 0.16, 46 + ((barIndex + step * 2) % 4) * 5));
+                notes.push(note(DRUM.cowbell, relativeStart + step, 0.16, 46 + ((barIndex + step * 2) % 4) * 5));
             }
             return notes;
         },
@@ -211,7 +211,7 @@ function addDrumMidi(input: DrumMidiInput): void {
     addClapMidi({ track: tracks.clap, notesByClipId });
     addClosedHatMidi({ track: tracks.closedHat, notesByClipId });
     addOpenHatMidi({ track: tracks.openHat, notesByClipId });
-    addRideMidi({ track: tracks.ride, notesByClipId });
+    addCowbellMidi({ track: tracks.cowbell, notesByClipId });
     addPercussionMidi({ track: tracks.percussion, notesByClipId });
 }
 

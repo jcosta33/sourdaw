@@ -4,11 +4,13 @@ import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDis
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { markerStore, trackStore } from '#/modules/Arrangement/stores';
+import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { chordTrackStore, midiStore } from '#/modules/MIDI/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
+import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
@@ -47,7 +49,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Clap',
         'Closed Hat',
         'Open Hat',
-        'Ride',
+        'Cowbell',
         'Rim & Shaker',
         'Rolling Bass',
         'Sequences & Chords',
@@ -68,7 +70,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         ['Closed Hat', 'Drum Pressure', 0.2],
         ['Open Hat', 'Drum Pressure', 0.2],
         ['Open Hat', 'Concrete Hall', 0.12],
-        ['Ride', 'Drum Pressure', 0.2],
+        ['Cowbell', 'Drum Pressure', 0.2],
         ['Rim & Shaker', 'Drum Pressure', 0.2],
         ['Hypnotic Sequence', 'Dotted Delay', 0.34],
         ['Hypnotic Sequence', 'Concrete Hall', 0.14],
@@ -108,7 +110,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             trackName: 'Clap',
             clipNames: ['Backbeat', 'Backbeat'],
             noteCount: 116,
-            firstNote: { absoluteStart: 33, pitch: 39 },
+            firstNote: { absoluteStart: 33, pitch: 40 },
         },
         {
             trackName: 'Closed Hat',
@@ -123,16 +125,16 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             firstNote: { absoluteStart: 32.5, pitch: 46 },
         },
         {
-            trackName: 'Ride',
-            clipNames: ['Ride Lift', 'Ride Lift'],
+            trackName: 'Cowbell',
+            clipNames: ['Cowbell Lift', 'Cowbell Lift'],
             noteCount: 256,
-            firstNote: { absoluteStart: 96, pitch: 51 },
+            firstNote: { absoluteStart: 96, pitch: 56 },
         },
         {
             trackName: 'Rim & Shaker',
             clipNames: ['Syncopated Machinery', 'Syncopated Machinery'],
             noteCount: 212,
-            firstNote: { absoluteStart: 64.75, pitch: 75 },
+            firstNote: { absoluteStart: 64.75, pitch: 37 },
         },
         {
             trackName: 'Rolling Bass',
@@ -175,6 +177,22 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         const notes = absoluteNotes(track);
         expect(notes, expectedPart.trackName).toHaveLength(expectedPart.noteCount);
         expect(notes[0], expectedPart.trackName).toMatchObject(expectedPart.firstNote);
+    }
+
+    for (const trackName of ['Kick', 'Clap', 'Closed Hat', 'Open Hat', 'Cowbell', 'Rim & Shaker']) {
+        const track = tracks.find((candidate) => candidate.name === trackName);
+        assert.isDefined(track, trackName);
+        const drumKitDef = resolveDrumKitBy(track.devices, getDrumKitDefByIndex);
+        const drumKit = drumKitDef ? null : resolveDrumKitBy(track.devices, getFactoryDrumKitByIndex);
+        const unsupportedPitches = absoluteNotes(track)
+            .filter(({ pitch }) => {
+                if (drumKitDef) {
+                    return !drumKitDef.voices.some((voice) => voice.midiNote === pitch);
+                }
+                return !drumKit?.voices.some((voice) => pitch >= voice.pitchRange[0] && pitch <= voice.pitchRange[1]);
+            })
+            .map(({ pitch }) => pitch);
+        expect(unsupportedPitches, `${trackName}: pitches without a kit voice`).toEqual([]);
     }
 
     const kickNotes = absoluteNotes(kick);
@@ -283,7 +301,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
         ['Signal', 0],
         ['Bass In', 32],
-        ['Ride Lift', 96],
+        ['Cowbell Lift', 96],
         ['Beatless', 128],
         ['Ignition', 160],
         ['Full Circuit', 176],

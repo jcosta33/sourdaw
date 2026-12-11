@@ -22,7 +22,7 @@ export async function finalizeConcretePulse(tracks: ConcretePulseTracks): Promis
     addMarkers([
         { beat: SECTION.intro, name: 'Signal' },
         { beat: SECTION.groove, name: 'Bass In' },
-        { beat: SECTION.lift, name: 'Ride Lift' },
+        { beat: SECTION.lift, name: 'Cowbell Lift' },
         { beat: SECTION.breakdown, name: 'Beatless' },
         { beat: SECTION.ignition, name: 'Ignition' },
         { beat: SECTION.final, name: 'Full Circuit' },
@@ -51,7 +51,7 @@ export async function finalizeConcretePulse(tracks: ConcretePulseTracks): Promis
         tracks.clap,
         tracks.closedHat,
         tracks.openHat,
-        tracks.ride,
+        tracks.cowbell,
         tracks.percussion,
         tracks.bass,
         tracks.melodicFolder,
@@ -68,7 +68,14 @@ export async function finalizeConcretePulse(tracks: ConcretePulseTracks): Promis
         vcaGroups: [
             createVca({
                 name: 'Drums VCA',
-                members: [tracks.kick, tracks.clap, tracks.closedHat, tracks.openHat, tracks.ride, tracks.percussion],
+                members: [
+                    tracks.kick,
+                    tracks.clap,
+                    tracks.closedHat,
+                    tracks.openHat,
+                    tracks.cowbell,
+                    tracks.percussion,
+                ],
             }),
             createVca({ name: 'Bass VCA', members: [tracks.bass] }),
             createVca({

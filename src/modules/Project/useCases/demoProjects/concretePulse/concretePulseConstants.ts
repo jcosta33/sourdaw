@@ -63,10 +63,10 @@ export const SEQUENCE_PATTERN = [
 
 export const DRUM = {
     kick: 36,
-    clap: 39,
+    clap: 40,
     closedHat: 42,
     openHat: 46,
-    ride: 51,
-    shaker: 69,
-    rim: 75,
+    cowbell: 56,
+    shaker: 70,
+    rim: 37,
 } as const;
