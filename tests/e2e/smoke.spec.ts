@@ -555,6 +555,25 @@ async function expectCommittedProjectFolder(page: Page, folderPath: string): Pro
     return hostFolder;
 }
 
+async function readDurableOriginal(page: Page, originalHash: string): Promise<Buffer> {
+    const bytes = await page.evaluate(async (hash) => {
+        const blob = await new Promise<Blob>((resolve, reject) => {
+            const request = indexedDB.open('sourdaw-collaboration-original-assets');
+            request.onerror = () => reject(request.error ?? new Error('Could not open durable asset database'));
+            request.onsuccess = () => {
+                const database = request.result;
+                const transaction = database.transaction('assets', 'readonly');
+                const read = transaction.objectStore('assets').get(`sha256:${hash}`);
+                read.onsuccess = () => resolve(read.result.blob);
+                read.onerror = () => reject(read.error ?? new Error('Could not read durable asset'));
+                transaction.oncomplete = () => database.close();
+            };
+        });
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    }, originalHash);
+    return Buffer.from(bytes);
+}
+
 async function clearCrdtDatabase(page: Page): Promise<void> {
     await page.evaluate(async (databaseName) => {
         await new Promise<void>((resolve, reject) => {
@@ -962,8 +981,13 @@ test.describe('Offline project smoke', () => {
             expect(pcm.byteLength % windowBytes).toBeGreaterThan(0);
             const manifestBefore = await readFile(join(savedFolder, 'manifest.json'));
             const previousBefore = await readFile(join(savedFolder, 'manifest.previous.json'));
+            const corruptedOriginal = Buffer.from(original);
+            const lastByte = corruptedOriginal.length - 1;
+            corruptedOriginal[lastByte] ^= 1;
             await page.evaluate(
-                async ({ hash, tail }) => {
+                async ({ hash, encoded }) => {
+                    const replacementBytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+                    const replacementBlob = new Blob([replacementBytes], { type: 'audio/wav' });
                     const deliver = async (token: string) => {
                         const binding = Reflect.get(window, '__sourdawSmokeExitProgress');
                         if (typeof binding === 'function') {
@@ -996,9 +1020,7 @@ test.describe('Offline project smoke', () => {
                                 report('put-start');
                                 const put = store.put({
                                     ...asset,
-                                    blob: new Blob([asset.blob.slice(0, -1), Uint8Array.of(tail)], {
-                                        type: asset.blob.type,
-                                    }),
+                                    blob: replacementBlob,
                                 });
                                 put.addEventListener('success', () => report('put-success'));
                                 put.addEventListener('error', () => report('put-error'));
@@ -1019,8 +1041,15 @@ test.describe('Offline project smoke', () => {
                         };
                     });
                 },
-                { hash: originalHash, tail: (original.at(-1) ?? 0) ^ 1 }
+                { hash: originalHash, encoded: corruptedOriginal.toString('base64') }
             );
+            const persistedOriginal = await readDurableOriginal(page, originalHash);
+            expect(persistedOriginal.byteLength).toBe(original.byteLength);
+            expect(persistedOriginal.at(-1)).not.toBe(original.at(-1));
+            expect(
+                persistedOriginal.equals(corruptedOriginal),
+                'stored mismatch fixture matches the replacement WAV'
+            ).toBe(true);
             await renameProject(page, 'Corrupted original must not save', resavedName);
             await page.keyboard.press(`${MODIFIER}+s`);
             await expect(
@@ -1095,23 +1124,7 @@ test.describe('Offline project smoke', () => {
             });
             let reopenedBodyCompleted = false;
             try {
-                const recovered = await reopened.page.evaluate(async (hash) => {
-                    const blob = await new Promise<Blob>((resolve, reject) => {
-                        const request = indexedDB.open('sourdaw-collaboration-original-assets');
-                        request.onerror = () =>
-                            reject(request.error ?? new Error('Could not open durable asset database'));
-                        request.onsuccess = () => {
-                            const database = request.result;
-                            const transaction = database.transaction('assets', 'readonly');
-                            const read = transaction.objectStore('assets').get(`sha256:${hash}`);
-                            read.onsuccess = () => resolve(read.result.blob);
-                            read.onerror = () => reject(read.error ?? new Error('Could not read durable asset'));
-                            transaction.oncomplete = () => database.close();
-                        };
-                    });
-                    return Array.from(new Uint8Array(await blob.arrayBuffer()));
-                }, originalHash);
-                expect(Buffer.from(recovered)).toEqual(original);
+                expect(await readDurableOriginal(reopened.page, originalHash)).toEqual(original);
                 const repairEvidence = await reopened.page.evaluate(
                     () =>
                         Reflect.get(window, '__folderRepairTransaction') as {
