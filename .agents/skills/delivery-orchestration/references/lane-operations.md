@@ -79,3 +79,7 @@ when that ref or a same-lane receipt already records a different head; a retry a
 reuses both. After writing the receipt it
 removes the worktree and deletes the lane's local branch with `git branch -D`;
 `git branch <name> refs/sourdaw/strands/<lane>` revives the work. `lane:remove` leaves the local branch: delete it after removal.
+Both commands accept a lane that is still registered but whose folder is gone. They resolve it from
+the worktree registry, apply the same lock, ownership and open-PR checks to its registered head,
+still refuse an in-flight operation recorded in its administration directory, and unregister it
+natively.

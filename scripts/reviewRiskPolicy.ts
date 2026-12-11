@@ -170,6 +170,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/guardRecoveryProof.ts',
     'scripts/isolatedGitTransport.ts',
     'scripts/laneActivity.ts',
+    'scripts/laneOperationProbe.ts',
     'scripts/laneRemovalFetch.ts',
     'scripts/laneStackForkMarkers.ts',
     'scripts/lintLedgerCrossing.ts',
