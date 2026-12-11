@@ -81,3 +81,39 @@ describe('loopMidiWindowBatch seam frame', () => {
         }).toEqual({ commands: expectedClears, held: expectedHeld });
     });
 });
+
+describe('loopMidiWindowBatch loop start frame', () => {
+    it('admits a note exactly on the loop start frame into the next pass from a playhead at the seam', () => {
+        const held = passHolding(REGION_START_SECONDS, 1.5);
+        const pass: LiveMidiWriterPass = {
+            ...held,
+            targets: held.targets.map((slot) => ({ ...slot, held: 0, heldEventIndices: [] })),
+        };
+
+        const batch = loopMidiWindowBatch(pass, SEAM_SECONDS, 0);
+
+        expect(
+            batch.commands.flatMap((command) =>
+                command.kind === 'schedule-midi' ? command.notes.map((note) => note.time) : []
+            )
+        ).toEqual([REGION_START_SECONDS, 1.5]);
+    });
+});
+
+describe('loopMidiWindowBatch loop end frame', () => {
+    it('admits a note on the last frame before the loop end into the pass ahead of the playhead', () => {
+        const held = passHolding(SEAM_SECONDS - 1 / SAMPLE_RATE, 3);
+        const pass: LiveMidiWriterPass = {
+            ...held,
+            targets: held.targets.map((slot) => ({ ...slot, held: 0, heldEventIndices: [] })),
+        };
+
+        const batch = loopMidiWindowBatch(pass, 2, 0);
+
+        expect(
+            batch.commands.flatMap((command) =>
+                command.kind === 'schedule-midi' ? command.notes.map((note) => note.time) : []
+            )
+        ).toEqual([SEAM_SECONDS - 1 / SAMPLE_RATE, 3]);
+    });
+});

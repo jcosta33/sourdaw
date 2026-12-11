@@ -359,6 +359,15 @@ describe('compensated material across a loop seam', () => {
         ]);
     });
 
+    it('folds a delay longer than the loop onto the pass grid by the loop’s whole length', () => {
+        writeNotes('lead', [7.9]);
+
+        expect(placementsOf(LOOP, 5)).toEqual([
+            `${frameOf(4.9)}:60:on:later-passes`,
+            `${frameOf(5.4)}:60:off:later-passes`,
+        ]);
+    });
+
     // A loop end between two frames rounds down to the frame the delayed note lands
     // on: that frame is the loop end's own, so it is past the loop although its
     // seconds, a third of a frame under the loop end's, are not.
