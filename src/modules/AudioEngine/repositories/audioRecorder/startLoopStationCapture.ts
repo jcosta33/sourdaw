@@ -1,7 +1,8 @@
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { logger } from '#/infra/logger/appLogger';
 import { runAllEffects } from '#/utils/runEffects';
 
-import { readRecordingPublication, RECORDING_RING_CONTROL_INTS } from '../../models/RecordingRingProtocol';
+import { readRecordingPublication } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
@@ -26,7 +27,13 @@ type LoopCaptureInput = {
 };
 type CaptureFrame = { sampleZeroContextFrame: number; sampleRate: number };
 type Terminal =
-    | ({ kind: 'completed'; buffer: AudioBuffer; inputLatencySeconds: number | null } & CaptureFrame)
+    | ({
+          kind: 'completed';
+          buffer: AudioBuffer;
+          inputLatencySeconds: number | null;
+          /** Quanta the recorder dated past a stale worklet `currentFrame` instead of abandoning the take. */
+          correctedQuanta: number;
+      } & CaptureFrame)
     | { kind: 'failed'; reason: string }
     | { kind: 'cancelled' };
 type CaptureHandle = {
@@ -50,7 +57,7 @@ type WorkerReply =
       }
     | { type: 'error'; message: string };
 
-type StoppedCapture = CaptureFrame & { sampleCount: number };
+type StoppedCapture = CaptureFrame & { sampleCount: number; correctedQuanta: number };
 type CaptureEngine = Pick<AudioEngine, 'context' | 'isAudioAvailable' | 'resume'>;
 type CaptureSession = {
     context: AudioContext;
@@ -242,6 +249,7 @@ function readCaptureFrame(
         sampleZeroContextFrame: publication.sampleZeroContextFrame,
         sampleRate,
         sampleCount: publication.sampleCount,
+        correctedQuanta: publication.correctedQuanta,
     };
 }
 
@@ -303,7 +311,7 @@ function matchesFinalizedTake(
 
 async function readFinalizedTake(
     session: CaptureSession,
-    { sampleZeroContextFrame, sampleRate, sampleCount }: StoppedCapture,
+    { sampleZeroContextFrame, sampleRate, sampleCount, correctedQuanta }: StoppedCapture,
     { channelCount, inputLatencySeconds }: RecorderFormat
 ): Promise<void> {
     const frameCount = sampleCount / channelCount;
@@ -315,7 +323,19 @@ async function readFinalizedTake(
         ownsSession
     );
     if (buffer && ownsSession()) {
-        session.settle({ kind: 'completed', buffer, sampleZeroContextFrame, sampleRate, inputLatencySeconds });
+        if (correctedQuanta > 0) {
+            logger.info(
+                `Loop Station capture dated ${correctedQuanta} render quanta past a stale worklet currentFrame`
+            );
+        }
+        session.settle({
+            kind: 'completed',
+            buffer,
+            sampleZeroContextFrame,
+            sampleRate,
+            inputLatencySeconds,
+            correctedQuanta,
+        });
     }
 
     function ownsSession(): boolean {

@@ -2,7 +2,7 @@ type PcmTap = { pcm: Float32Array; stamps: Int32Array };
 
 const CALLBACK_CAPACITY = 16_384;
 const CALLBACK_HEADER_SIZE = 2;
-const CALLBACK_WIDTH = 12;
+const CALLBACK_WIDTH = 13;
 const PHASE_WIDTH = 6;
 const PHASE_SCALE = 2 ** 22;
 const PHASE_FRAMES = PHASE_SCALE / 2;
@@ -12,6 +12,7 @@ const PHASE_PARAM = 'nativeFrameProbe';
 const PRIMARY_CHANNELS = 6;
 const MIRROR_CHANNELS = 2;
 
+// Runs in the same worklet module as the primary tap, whose import supplies the production frame clock.
 const workletSource = `
     class LoopStationTapCallbacks {
         constructor(ledger) {
@@ -20,14 +21,14 @@ const workletSource = `
             this.offset = 0;
         }
 
-        begin(inputs, quantum, frontier) {
+        begin(inputs, quantum, frontier, frame, observedFrame) {
             const ledger = this.ledger;
             const sequence = ++this.sequence;
             const offset = ${CALLBACK_HEADER_SIZE} + ((sequence - 1) % ${CALLBACK_CAPACITY}) * ${CALLBACK_WIDTH};
             this.offset = offset;
             Atomics.store(ledger, offset, 0);
             Atomics.store(ledger, offset + 1, 0);
-            ledger[offset + 2] = currentFrame;
+            ledger[offset + 2] = frame;
             ledger[offset + 3] = quantum;
             ledger[offset + 4] = inputs[0]?.[0]?.length ?? 0;
             ledger[offset + 5] = inputs[0]?.[1]?.length ?? 0;
@@ -36,10 +37,11 @@ const workletSource = `
             ledger[offset + 8] = inputs[2]?.[0]?.length ?? 0;
             ledger[offset + 9] = inputs[2]?.[1]?.length ?? 0;
             ledger[offset + 10] = frontier;
+            ledger[offset + 12] = observedFrame;
             Atomics.store(ledger, offset, sequence);
             Atomics.store(ledger, 0, sequence);
             // Reserve the whole quantum before any of its slots can overwrite older PCM.
-            Atomics.store(ledger, 1, currentFrame + quantum);
+            Atomics.store(ledger, 1, frame + quantum);
         }
 
         complete(frontier) {
@@ -59,32 +61,35 @@ const workletSource = `
             this.callbacks = new LoopStationTapCallbacks(callbacks);
             this.phaseLedger = phaseLedger;
             this.phaseStart = phaseStart;
+            this.clock = createWorkletFrameClock();
         }
 
         process(inputs, [[silence]], parameters) {
             const { pcm, stamps } = this.mirror;
             const capacity = stamps.length - 1;
             const quantum = silence.length;
-            this.callbacks.begin(inputs, quantum, Atomics.load(stamps, 0));
-            this.writePhase(quantum, parameters.${PHASE_PARAM});
+            const observedFrame = currentFrame;
+            const blockStart = advanceWorkletFrameClock(this.clock, observedFrame, quantum);
+            this.callbacks.begin(inputs, quantum, Atomics.load(stamps, 0), blockStart, observedFrame);
+            this.writePhase(blockStart, quantum, parameters.${PHASE_PARAM});
             const left = inputs[0]?.[0];
             const right = inputs[0]?.[1];
             if (left?.length === quantum && right?.length === quantum) {
                 for (let i = 0; i < quantum; i++) {
-                    const frame = currentFrame + i;
+                    const frame = blockStart + i;
                     const slot = frame % capacity;
                     pcm[slot * 2] = left[i];
                     pcm[slot * 2 + 1] = right[i];
                     Atomics.store(stamps, slot + 1, frame + 1);
                 }
             }
-            const frontier = currentFrame + quantum;
+            const frontier = blockStart + quantum;
             Atomics.store(stamps, 0, frontier);
             this.callbacks.complete(frontier);
             return true;
         }
 
-        writePhase(quantum, phase) {
+        writePhase(frame, quantum, phase) {
             const sequence = this.callbacks.sequence;
             const ledger = this.phaseLedger;
             const offset = 1 + ((sequence - 1) % ${CALLBACK_CAPACITY}) * ${PHASE_WIDTH};
@@ -92,7 +97,7 @@ const workletSource = `
             const last = quantum - 1;
             const inRamp = phase?.length === quantum && phase[0] > 0 && phase[last] < 0.5;
             Atomics.store(ledger, offset, 0);
-            ledger[offset + 1] = currentFrame;
+            ledger[offset + 1] = frame;
             ledger[offset + 2] = quantum;
             ledger[offset + 3] = inRamp ? Math.round(phase[0] * ${PHASE_SCALE}) + this.phaseStart : -1;
             ledger[offset + 4] = inRamp ? Math.round(phase[middle] * ${PHASE_SCALE}) + this.phaseStart : -1;
@@ -124,6 +129,7 @@ function readCallback(ledger: Int32Array, sequence: number) {
         entrySequence,
         completionSequence: completion === sequence ? completion : null,
         frame: ledger[offset + 2],
+        observedFrame: ledger[offset + 12],
         quantum: ledger[offset + 3],
         channelLengths: {
             monitor: [ledger[offset + 4], ledger[offset + 5]],
