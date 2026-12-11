@@ -100,6 +100,19 @@ describe.each(ACTION_TYPES)('%s session replay contract', (actionType) => {
         expect(validateTransportBarsSessionEntry(actionType, guarded('3'))).toBe(false);
     });
 
+    it.each([
+        { name: 'a whole in-range value', expectedBars: 4, expected: true },
+        { name: 'nine', expectedBars: 9, expected: false },
+        { name: 'a fraction', expectedBars: 2.5, expected: false },
+        { name: 'a string', expectedBars: '3', expected: false },
+    ])('validates $name as the forward expected bar count', ({ expectedBars, expected }) => {
+        const entry = guardedEntryOf(actionType, {
+            ...GUARDED,
+            action: { bars: 3, expectedBars },
+        });
+        expect(validateTransportBarsSessionEntry(actionType, entry)).toBe(expected);
+    });
+
     it('keeps a legacy entry without expected bar counts readable', () => {
         expect(
             validateTransportBarsSessionEntry(actionType, entryOf(actionType, { action: 3, inverse: 2, redo: 3 }))
