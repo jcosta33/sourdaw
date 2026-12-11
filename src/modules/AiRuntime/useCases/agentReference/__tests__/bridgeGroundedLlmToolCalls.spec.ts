@@ -1639,66 +1639,6 @@ describe('section references beside a section whose name the other contains', ()
                 action: removalOf('section-chorus'),
             },
             {
-                prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook',
-                call: rename('Chorus', 'Hook'),
-                sections: [CHORUS, CHORUS_TWO, VERSE],
-                action: renameOf('section-chorus', 'Hook'),
-            },
-            {
-                prompt: 'rename the section from beat 16 to beat 32 named Chorus to Hook',
-                call: rename('Chorus', 'Hook'),
-                sections: [CHORUS, CHORUS_TWO, VERSE],
-                action: renameOf('section-chorus', 'Hook'),
-            },
-            {
-                prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook because it repeats',
-                call: rename('Chorus', 'Hook'),
-                sections: [CHORUS, CHORUS_TWO, VERSE],
-                action: renameOf('section-chorus', 'Hook'),
-            },
-            {
-                prompt: 'rename the section from beat 16 to beat 32 named Tomato to Hook',
-                call: rename('Tomato', 'Hook'),
-                sections: [{ ...CHORUS, id: 'section-tomato', name: 'Tomato' }, VERSE],
-                action: renameOf('section-tomato', 'Hook'),
-            },
-            {
-                prompt: 'rename the section from beat 16 to beat 32 called Chorus as Hook',
-                call: rename('Chorus', 'Hook'),
-                sections: [CHORUS, CHORUS_TWO, VERSE],
-                action: renameOf('section-chorus', 'Hook'),
-            },
-            {
-                prompt: 'rename the section from beat 48 to beat 64 named "Back to Front" to Hook',
-                call: rename('Back to Front', 'Hook', 48, 64),
-                sections: [BACK, BACK_TO_FRONT],
-                action: renameOf('section-back-to-front', 'Hook'),
-            },
-            {
-                prompt: 'From beat 48 to beat 64 rename the section "Back to Front" to Hook',
-                call: rename('Back to Front', 'Hook', 48, 64),
-                sections: [BACK, BACK_TO_FRONT],
-                action: renameOf('section-back-to-front', 'Hook'),
-            },
-            {
-                prompt: 'rename the section from beat 16 to beat 32 named Chorus to "Back to Front"',
-                call: rename('Chorus', 'Back to Front'),
-                sections: [CHORUS, CHORUS_TWO, VERSE],
-                action: renameOf('section-chorus', 'Back to Front'),
-            },
-            {
-                prompt: 'rename the section from beat 16 to beat 32 named "From beat 1 to beat 2" to Hook',
-                call: rename('From beat 1 to beat 2', 'Hook'),
-                sections: [{ ...CHORUS, id: 'section-from-beat-1', name: 'From beat 1 to beat 2' }, VERSE],
-                action: renameOf('section-from-beat-1', 'Hook'),
-            },
-            {
-                prompt: 'rename the section from beat 16 to beat 32 named Chorus to "Hook so Good"',
-                call: rename('Chorus', 'Hook so Good'),
-                sections: [CHORUS, VERSE],
-                action: renameOf('section-chorus', 'Hook so Good'),
-            },
-            {
                 prompt: 'remove the section from beat 16 to beat 32 named Chorus for Kids',
                 call: removal('Chorus for Kids'),
                 sections: [
@@ -1715,53 +1655,6 @@ describe('section references beside a section whose name the other contains', ()
             },
         ])('grounds "$prompt"', ({ prompt, call, sections, action }) => {
             expect(groundSectionCall(call, prompt, sections)).toEqual({ actions: [action], rejections: [] });
-        });
-
-        it.each([
-            {
-                case: 'a rename of Back to "Front to Hook" for a name held unquoted',
-                prompt: 'rename the section from beat 16 to beat 32 named Back to Front to Hook',
-                call: rename('Back', 'Front to Hook'),
-                sections: [BACK, BACK_TO_FRONT],
-                reason: IN_FULL('Back to Front to Hook'),
-            },
-            {
-                case: 'a rename of Back to Front to Hook for a name held unquoted',
-                prompt: 'rename the section from beat 48 to beat 64 named Back to Front to Hook',
-                call: rename('Back to Front', 'Hook', 48, 64),
-                sections: [BACK, BACK_TO_FRONT],
-                reason: IN_FULL('Back to Front to Hook'),
-            },
-            {
-                case: 'a rename that splits an unquoted range-first name at its first "to"',
-                prompt: 'From beat 16 to beat 32 rename the section Back to Front to Hook',
-                call: rename('Back', 'Front to Hook'),
-                sections: [BACK, BACK_TO_FRONT],
-                reason: IN_FULL('Back to Front to Hook'),
-            },
-            {
-                case: 'a rename of Back to "Front to Hook" for a quoted name that is never split',
-                prompt: 'rename the section from beat 16 to beat 32 named "Back to Front" to Hook',
-                call: rename('Back', 'Front to Hook'),
-                sections: [BACK, BACK_TO_FRONT],
-                reason: IN_FULL('Back to Front'),
-            },
-            {
-                case: 'a rename naming no new name',
-                prompt: 'rename the section from beat 16 to beat 32 named Chorus',
-                call: rename('Chorus', 'Hook'),
-                sections: [CHORUS, VERSE],
-                reason: IN_FULL('Chorus'),
-            },
-            {
-                case: 'a rename whose quoted old name is followed by text other than its new name',
-                prompt: 'rename the section from beat 16 to beat 32 named "Chorus" please to Hook',
-                call: rename('Chorus', 'Hook'),
-                sections: [CHORUS, VERSE],
-                reason: IN_FULL('"Chorus" please to Hook'),
-            },
-        ])('refuses $case', ({ prompt, call, sections, reason }) => {
-            expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, reason));
         });
 
         it.each([
@@ -1842,89 +1735,105 @@ describe('section references beside a section whose name the other contains', ()
             expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, reason));
         });
 
-        it('refuses a rename of a name two sections share, named after the range', () => {
-            const call = rename('Chorus', 'Hook');
-
-            expect(
-                groundSectionCall(call, 'rename the section from beat 16 to beat 32 named Chorus to Hook', [
-                    CHORUS,
-                    CHORUS_AGAIN,
-                ])
-            ).toEqual(refusal(call, IN_FULL('Chorus')));
-        });
-
-        // The quoted old name is read whole, so the "to" inside the new name is the only separator.
-        it('grounds a rename of a quoted old name to a new name holding "to"', () => {
-            expect(
-                groundSectionCall(
-                    rename('Chorus', 'Back to Front'),
-                    'rename the section from beat 16 to beat 32 named "Chorus" to Back to Front',
-                    [CHORUS, VERSE]
-                )
-            ).toEqual({ actions: [renameOf('section-chorus', 'Back to Front')], rejections: [] });
-        });
-
-        // A "to" with no whitespace after it is part of the new name, never the separator.
-        it('grounds a rename whose new name begins with a word that starts with "to"', () => {
-            expect(
-                groundSectionCall(
-                    rename('Chorus', 'Tomato'),
-                    'rename the section from beat 16 to beat 32 named Chorus to Tomato',
-                    [CHORUS, VERSE]
-                )
-            ).toEqual({ actions: [renameOf('section-chorus', 'Tomato')], rejections: [] });
-        });
-
-        // The reason is cut from the new name only, so a new name that opens on a reason word survives.
-        const RANGE_FIRST = 'From beat 16 to beat 32 rename the section Chorus to';
-        const LABEL_AFTER = 'rename the section from beat 16 to beat 32 named Chorus to';
+        // A new name opening on "since" or "then" is cut before this reader runs, by the shared action scope and
+        // the clause splitter, so main's own between form refuses it. The refusal is pinned, not changed.
         it.each([
-            { newName: 'So Good', form: 'range-first', prompt: `${RANGE_FIRST} So Good` },
-            { newName: 'For Now', form: 'range-first', prompt: `${RANGE_FIRST} For Now` },
-            { newName: 'Which Way', form: 'range-first', prompt: `${RANGE_FIRST} Which Way` },
-            { newName: 'Because', form: 'range-first', prompt: `${RANGE_FIRST} Because` },
-            { newName: 'When It Rains', form: 'label after range', prompt: `${LABEL_AFTER} When It Rains` },
-            { newName: 'Where It Ends', form: 'label after range', prompt: `${LABEL_AFTER} Where It Ends` },
-            { newName: 'So Good', form: 'then a reason', prompt: `${RANGE_FIRST} So Good because it repeats` },
-        ])('grounds a rename to $newName, $form', ({ newName, prompt }) => {
-            expect(groundSectionCall(rename('Chorus', newName), prompt, [CHORUS, VERSE])).toEqual({
-                actions: [renameOf('section-chorus', newName)],
-                rejections: [],
+            { newName: 'Since When', prompt: 'rename the section Chorus from beat 16 to beat 32 to Since When' },
+            { newName: 'Then Again', prompt: 'rename the section Chorus from beat 16 to beat 32 to Then Again' },
+        ])('refuses a rename to $newName that the scope or clause splitter cuts: $prompt', ({ newName, prompt }) => {
+            const call = rename('Chorus', newName);
+            expect(groundSectionCall(call, prompt, [CHORUS, VERSE])).toEqual(refusal(call, NEW_NAME_MISMATCH));
+        });
+
+        // Only a removal takes the new forms. A rename that opens on its range, or names its section after
+        // the range, is read as main reads it, so every rename in these forms stays open under #7948.
+        it.each([
+            {
+                case: 'range-first',
+                prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook',
+                call: rename('Chorus', 'Hook'),
+                sections: [CHORUS, VERSE],
+                reason: NOT_GROUNDED,
+            },
+            {
+                case: 'named after the range',
+                prompt: 'rename the section from beat 16 to beat 32 named Chorus to Hook',
+                call: rename('Chorus', 'Hook'),
+                sections: [CHORUS, VERSE],
+                reason: NAME_MISMATCH,
+            },
+            {
+                case: 'named after the range with apostrophes in an unquoted old name',
+                prompt: "rename the section from beat 16 to beat 32 named Dad's Back to Mom's Front to Hook",
+                call: rename("Dad's Back to Mom's Front", 'Hook'),
+                sections: [
+                    { id: 'section-dads-back', name: "Dad's Back", startBeat: 48, endBeat: 64 },
+                    { id: 'section-long', name: "Dad's Back to Mom's Front", startBeat: 16, endBeat: 32 },
+                ],
+                reason: NAME_MISMATCH,
+            },
+        ])('refuses a rename $case as main does', ({ prompt, call, sections, reason }) => {
+            expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, reason));
+        });
+
+        // A refusal quotes only a label the request states, never an empty one.
+        it('refuses a removal that states no section label without quoting one', () => {
+            const call = removal('Chorus');
+
+            expect(groundSectionCall(call, 'from beat 16 to beat 32 remove the section', [CHORUS, VERSE])).toEqual(
+                refusal(call, NAME_MISMATCH)
+            );
+        });
+
+        it('grounds a removal naming an apostrophe label after the range', () => {
+            const dadsBack = { id: 'section-dads-back', name: "Dad's Back", startBeat: 16, endBeat: 32 };
+
+            expect(
+                groundSectionCall(
+                    removal("Dad's Back"),
+                    "remove the section from beat 16 to beat 32 named Dad's Back",
+                    [dadsBack, VERSE]
+                )
+            ).toEqual({ actions: [removalOf('section-dads-back')], rejections: [] });
+        });
+
+        describe('a removal label holding apostrophes and a "to"', () => {
+            const sections = [
+                { id: 'section-dads-back', name: "Dad's Back", startBeat: 16, endBeat: 32 },
+                { id: 'section-long', name: "Dad's Back to Mom's Front", startBeat: 48, endBeat: 64 },
+            ];
+
+            it('refuses the front of the label when the whole label is another section', () => {
+                const call = removal("Dad's Back");
+
+                expect(
+                    groundSectionCall(
+                        call,
+                        "remove the section from beat 16 to beat 32 named Dad's Back to Mom's Front",
+                        sections
+                    )
+                ).toEqual(refusal(call, IN_FULL("Dad's Back to Mom's Front")));
+            });
+
+            it('grounds the section whose whole name the label states', () => {
+                expect(
+                    groundSectionCall(
+                        removal("Dad's Back to Mom's Front", 48, 64),
+                        "remove the section from beat 48 to beat 64 named Dad's Back to Mom's Front",
+                        sections
+                    )
+                ).toEqual({ actions: [removalOf('section-long')], rejections: [] });
             });
         });
 
-        // A new name opening on "since" or "then" is cut before this reader runs, by the shared action scope and
-        // the clause splitter, so main's own form refuses it the same way. The refusal is pinned, not changed.
-        it.each([
-            { reason: NEW_NAME_MISMATCH, prompt: `${RANGE_FIRST} Since When`, newName: 'Since When' },
-            {
-                reason: NEW_NAME_MISMATCH,
-                prompt: 'rename the section Chorus from beat 16 to beat 32 to Since When',
-                newName: 'Since When',
-            },
-            { reason: IN_FULL('Chorus to'), prompt: `${RANGE_FIRST} Then Again`, newName: 'Then Again' },
-            {
-                reason: NEW_NAME_MISMATCH,
-                prompt: 'rename the section Chorus from beat 16 to beat 32 to Then Again',
-                newName: 'Then Again',
-            },
-        ])(
-            'refuses a rename to $newName that the scope or clause splitter cuts: $prompt',
-            ({ newName, prompt, reason }) => {
-                const call = rename('Chorus', newName);
-                expect(groundSectionCall(call, prompt, [CHORUS, VERSE])).toEqual(refusal(call, reason));
-            }
-        );
-
-        it('grounds a rename of an old name opening on a reason word', () => {
-            const soLong = { ...CHORUS, id: 'section-so-long', name: 'So Long' };
+        it('keeps grounding a rename that states its range between the old and new names', () => {
             expect(
                 groundSectionCall(
-                    rename('So Long', 'Hook'),
-                    'From beat 16 to beat 32 rename the section So Long to Hook',
-                    [soLong, VERSE]
+                    rename('Chorus', 'Hook'),
+                    'rename the section Chorus from beat 16 to beat 32 to Hook',
+                    [CHORUS, VERSE]
                 )
-            ).toEqual({ actions: [renameOf('section-so-long', 'Hook')], rejections: [] });
+            ).toEqual({ actions: [renameOf('section-chorus', 'Hook')], rejections: [] });
         });
 
         it('grounds a delete of a section named after its range', () => {
@@ -2053,11 +1962,6 @@ describe('section references beside a section whose name the other contains', ()
                     prompt: 'From beat 16 to beat 32 remove the section St. Louis',
                     call: removal('St'),
                     sections: [{ ...CHORUS, id: 'section-st', name: 'St' }],
-                },
-                {
-                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to St. Louis',
-                    call: rename('Chorus', 'St'),
-                    sections: [CHORUS, CHORUS_TWO, VERSE],
                 },
             ])('refuses the front of a dotted name in "$prompt"', ({ prompt, call, sections }) => {
                 expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, NAME_MISMATCH));

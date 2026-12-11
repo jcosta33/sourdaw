@@ -123,7 +123,6 @@ import {
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
-import { blankQuotedLabels } from './groundingStrategies/blankQuotedLabels';
 import {
     classifyPromptDecibelFigures,
     type PromptDecibelFigure,
@@ -2870,8 +2869,12 @@ function getWholeSectionReferenceName(
     if (slot === null) {
         return null;
     }
-    const span = getLabeledSectionName(slot.text) ?? slot.text;
-    return getUniqueSectionName(slot.holdsNewName ? (splitRenameSpan(span)?.oldName ?? '') : span, sections);
+    const name = normalizePromptText(getLabeledSectionName(slot.text) ?? slot.text);
+    if (name.length === 0) {
+        return null;
+    }
+    const named = sections.filter((section) => normalizePromptText(section.name) === name);
+    return named.length === 1 ? named[0]!.name : null;
 }
 
 /**
@@ -2893,17 +2896,7 @@ function getExpectedSectionName(
     return statedName;
 }
 
-/** The section label a clause-end reference states, as written: the text after `named`/`called`, a rename's old name, or the slot. */
-function getStatedSectionLabel(scopeText: string): string {
-    const slot = getSectionNameSlot(scopeText);
-    if (slot === null) {
-        return '';
-    }
-    const span = getLabeledSectionName(slot.text) ?? slot.text;
-    return (slot.holdsNewName ? (splitRenameSpan(span)?.oldName ?? span) : span).trim();
-}
-
-/** Validates a section name or reference; a reference read to the clause end is refused quoting its label. */
+/** Validates a section name or reference; a reference read to the clause end is refused quoting the label the request states. */
 function validateSectionName(
     valueRule: Extract<GroundingValueRule, { kind: 'section-name' | 'section-reference' }>,
     assertedValue: unknown,
@@ -2916,20 +2909,12 @@ function validateSectionName(
         assertedValue,
         getExpectedSectionName(isReference, scopeText, sections)
     );
-    if (rejection === null || !isReference || getSectionNameSlot(scopeText)?.readsToClauseEnd !== true) {
+    const slot = getSectionNameSlot(scopeText);
+    if (rejection === null || slot?.readsToClauseEnd !== true) {
         return rejection;
     }
-    return getSectionNameInFullReason(getStatedSectionLabel(scopeText));
-}
-
-/** The name of the one section whose whole name is `text`, or null when none or several bear it. */
-function getUniqueSectionName(text: string, sections: readonly { id: string; name: string }[]): string | null {
-    const name = normalizePromptText(text);
-    if (name.length === 0) {
-        return null;
-    }
-    const named = sections.filter((section) => normalizePromptText(section.name) === name);
-    return named.length === 1 ? named[0]!.name : null;
+    const label = (getLabeledSectionName(slot.text) ?? slot.text).trim();
+    return label.length === 0 ? rejection : getSectionNameInFullReason(label);
 }
 
 /**
@@ -3233,50 +3218,6 @@ function getLabeledSectionName(slot: string): string | null {
     return /^(?:named|called)\s+(.+)$/iu.exec(slot)?.[1] ?? null;
 }
 
-const QUOTED_SECTION_NAME_PATTERN = /^(?:"[^"]*"|'[^']*'|“[^”]*”|‘[^’]*’)/u;
-
-type RenameSpan = {
-    newName: string;
-    oldName: string;
-};
-
-function toRenameSpan(oldText: string, newText: string): RenameSpan | null {
-    const oldName = parseExplicitSectionName(oldText);
-    const newTail = newText.trim();
-    const rationale = RENAME_RATIONALE_BOUNDARY_PATTERN.exec(blankQuotedLabels(newTail));
-    const newName = parseExplicitSectionName(newTail.slice(0, rationale?.index ?? newTail.length));
-    return oldName !== null && newName !== null ? { oldName, newName } : null;
-}
-
-function splitQuotedRenameSpan(quotedOldName: string, rest: string): RenameSpan | null {
-    const replacement = /^\s+(?:to|as)\s+(.+)$/iu.exec(rest);
-    return toRenameSpan(quotedOldName, replacement?.[1] ?? '');
-}
-
-function splitUnquotedRenameSpan(text: string, blankedText: string): RenameSpan | null {
-    const separators = [...blankedText.matchAll(/(?<=\s)(?:to|as)(?=\s)/giu)];
-    const separator = separators.at(0);
-    if (!separator || separators.length !== 1) {
-        return null;
-    }
-    return toRenameSpan(text.slice(0, separator.index), text.slice(separator.index + separator[0].length));
-}
-
-/**
- * The old and new names in the one span "OLD to NEW" or "OLD as NEW". A quoted old name is read whole and
- * the rest must be its "to" or "as" and the new name; an unquoted span must hold exactly one word-bounded
- * "to" or "as" outside quotes, so a name holding that word is never split. Null otherwise.
- */
-function splitRenameSpan(span: string): RenameSpan | null {
-    const blanked = blankQuotedLabels(span);
-    const text = span.trim();
-    const quotedOldName = QUOTED_SECTION_NAME_PATTERN.exec(text)?.[0];
-    if (quotedOldName !== undefined) {
-        return splitQuotedRenameSpan(quotedOldName, text.slice(quotedOldName.length));
-    }
-    return splitUnquotedRenameSpan(text, blanked.slice(0, text.length));
-}
-
 function getSectionNameFromPrompt(promptText: string): string | null {
     const slot = getSectionNameSlot(promptText);
     if (slot === null) {
@@ -3285,9 +3226,6 @@ function getSectionNameFromPrompt(promptText: string): string | null {
     const rawName = getLabeledSectionName(slot.text);
     if (rawName === null) {
         return null;
-    }
-    if (slot.holdsNewName) {
-        return splitRenameSpan(rawName)?.oldName ?? null;
     }
     if (/^(?:"|'|“|‘)/u.test(rawName.trim())) {
         return parseExplicitSectionName(rawName);
@@ -3299,10 +3237,6 @@ function getSectionNameFromPrompt(promptText: string): string | null {
 function getSectionNewNameFromPrompt(promptText: string): string | null {
     if (!/\brename(?:\s+the)?\s+section\b/iu.test(promptText)) {
         return null;
-    }
-    const slot = getSectionNameSlot(promptText);
-    if (slot?.holdsNewName) {
-        return splitRenameSpan(getLabeledSectionName(slot.text) ?? slot.text)?.newName ?? null;
     }
     const range = readSectionRange(promptText);
     if (!range) {
