@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 // unregistered event bus and a diverged undo would surface as a crash instead of a failed assertion.
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { defaultTrackState } from '#/modules/Arrangement/stores';
 import {
     addClip,
@@ -164,6 +165,7 @@ function resetActionHistoryMetadataPort(): void {
 describe('addNotes command registration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         clearHandlerRegistry();
         registerHandlerMap(getMidiNoteTransformHandlers());
         resetActionHistoryMetadataPort();

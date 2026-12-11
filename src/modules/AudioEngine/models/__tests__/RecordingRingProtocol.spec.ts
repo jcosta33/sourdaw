@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import {
+    RECORDING_RING_CONTROL_INTS,
+    RECORDING_RING_SAMPLE_ZERO_FRAME_HIGH_INDEX,
+    RECORDING_RING_SAMPLE_ZERO_FRAME_LOW_INDEX,
+    RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX,
+} from '#/infra/audioWorklet/recordingRingLayout';
+
 import { acquireRingChunk } from '../RecordingRingChunk';
 import {
     beginRecordingRingWrite,
@@ -7,10 +14,7 @@ import {
     completeRecordingRingWrite,
     publishInvalidRecordingInput,
     readRecordingPublication,
-    RECORDING_RING_CONTROL_INTS,
-    RECORDING_RING_SAMPLE_ZERO_FRAME_HIGH_INDEX,
-    RECORDING_RING_SAMPLE_ZERO_FRAME_LOW_INDEX,
-    RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX,
+    storeRecordingCorrectedQuanta,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../RecordingRingProtocol';
@@ -55,6 +59,7 @@ describe('RecordingRingProtocol', () => {
                     frameLow: 7,
                     frameHigh: 1,
                     framePresent: 1,
+                    correctedQuanta: 0,
                     sampleCount: 12,
                 },
             },
@@ -76,6 +81,7 @@ describe('RecordingRingProtocol', () => {
         beginRecordingRingWrite(control);
         storeRecordingSampleZeroContextFrame(control, 0x1_0000_0000 + 7);
         storeRecordingSampleCount(control, 12);
+        storeRecordingCorrectedQuanta(control, 3);
         completeRecordingRingWrite(control);
         let injected = false;
         const observedRing = new Proxy(ring, {
@@ -121,6 +127,7 @@ describe('RecordingRingProtocol', () => {
                     frameLow: 7,
                     frameHigh: 1,
                     framePresent: 1,
+                    correctedQuanta: 3,
                     sampleCount: 12,
                 },
             },
@@ -135,6 +142,7 @@ describe('RecordingRingProtocol', () => {
                     frameLow: 7,
                     frameHigh: 1,
                     framePresent: -1,
+                    correctedQuanta: 3,
                     sampleCount: 12,
                 },
             },

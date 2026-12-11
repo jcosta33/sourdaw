@@ -272,10 +272,10 @@ describe('FermenterProcessor message handling', () => {
             send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
             resetRecording();
 
-            // currentFrame is stubbed at 0, so blockEndFrame = 0 + 128 = 128 every block,
-            // and the block covers frames [0, 127]. Insert out of order to exercise the
-            // binary-search insertion sort, then verify the drain preserves ascending
-            // sampleFrame order and stops at the window edge.
+            // currentFrame is stubbed at 0, so the first block covers frames [0, 127] and
+            // the frame clock dates the repeat as the next quantum, [128, 255]. Insert out
+            // of order to exercise the binary-search insertion sort, then verify the drain
+            // preserves ascending sampleFrame order and stops at the window edge.
             send(proc, { type: 'noteOn', note: 64, velocity: 80, sampleFrame: 256 });
             send(proc, { type: 'noteOff', note: 60, sampleFrame: 200 });
             send(proc, { type: 'noteOn', note: 60, velocity: 90, sampleFrame: 127 });
@@ -288,11 +288,13 @@ describe('FermenterProcessor message handling', () => {
             proc.process([], makeStereoBlock());
             expect(noteEvents).toEqual([{ kind: 'on', note: 60, velocity: 90 }]);
 
-            // _queueHead is 1 of 3, so the truncation branch has not run and the
-            // backing array is unchanged. The two remaining notes are still >= 128,
-            // so repeated blocks (static currentFrame) drain nothing further.
+            // Second block covers [128, 255] ⇒ noteOff(60)@200 drains, and noteOn(64)@256
+            // stays queued at the window edge.
             proc.process([], makeStereoBlock());
-            expect(noteEvents).toEqual([{ kind: 'on', note: 60, velocity: 90 }]);
+            expect(noteEvents).toEqual([
+                { kind: 'on', note: 60, velocity: 90 },
+                { kind: 'off', note: 60 },
+            ]);
         });
 
         it('voices a note landing on a block boundary in that block, not the one before it', async () => {
@@ -555,8 +557,16 @@ describe('FermenterProcessor message handling', () => {
             // lastValue was undefined → 0 is "changed" → one set_param_by_id with 0.
             expect(paramByIdCalls).toEqual([{ id: 3, value: 0 }]);
 
-            // Block 128..255: currentFrame still stubbed at 0, so frame=0 again → value 0,
-            // but lastValue is now 0 → deduped, no new write.
+            // The stub repeats frame 0; the frame clock dates the next blocks 128 and 256.
+            paramByIdCalls.length = 0;
+            proc.process([], makeStereoBlock());
+            proc.process([], makeStereoBlock());
+            expect(paramByIdCalls).toEqual([
+                { id: 3, value: 5 },
+                { id: 3, value: 10 },
+            ]);
+
+            // Block 384..511 holds the segment's end value → deduped, no new write.
             paramByIdCalls.length = 0;
             proc.process([], makeStereoBlock());
             expect(paramByIdCalls).toEqual([]);

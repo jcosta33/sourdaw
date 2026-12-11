@@ -1853,7 +1853,21 @@ describe('packaged audition capture admission', () => {
         const stop = vi.fn();
         const play = vi.fn();
         const pause = vi.fn();
-        const readout = vi.fn().mockResolvedValue('Bars 1.1.0');
+        const readout = vi.fn<() => Promise<string>>().mockResolvedValue('Bars 1.1.0');
+        async function playheadElement() {
+            return {
+                textContent: await readout(),
+                ownerDocument: {
+                    defaultView: { performance },
+                    timeline: { currentTime: performance.now() },
+                },
+            };
+        }
+        const playhead = {
+            textContent: readout,
+            evaluate: async (sample: (element: Awaited<ReturnType<typeof playheadElement>>) => unknown) =>
+                sample(await playheadElement()),
+        };
         const readNative = vi.fn();
         const mouse = { move: vi.fn(), down: vi.fn(), up: vi.fn() };
         const keyboard = { press: vi.fn() };
@@ -1889,7 +1903,7 @@ describe('packaged audition capture admission', () => {
                 return locator;
             },
             getByLabel: (name: string) => (name === 'Grand Boule interactive piano' ? piano : locator),
-            getByTestId: (name: string) => (name === 'transport-playhead' ? { textContent: readout } : locator),
+            getByTestId: (name: string) => (name === 'transport-playhead' ? playhead : locator),
             getByText: () => locator,
             locator: () => locator,
             filter: () => locator,
@@ -2078,13 +2092,25 @@ describe('packaged audition capture admission', () => {
         },
         { acknowledge: true, playing: false, laterFrame: 0, operation: 'advance-playhead', clock: 'transport-stopped' },
         { acknowledge: true, playing: true, laterFrame: 512, operation: 'advance-playhead', clock: 'advancing' },
+        {
+            acknowledge: true,
+            playing: true,
+            laterFrame: 512,
+            operation: 'advance-playhead',
+            clock: 'advancing',
+            malformed: true,
+        },
     ])(
-        'retains $operation when the rendered transport is stuck and native clock is $clock',
-        async ({ acknowledge, playing, laterFrame, operation, clock }) => {
+        'retains $operation with native clock $clock and malformed readout $malformed',
+        async ({ acknowledge, playing, laterFrame, operation, clock, malformed }) => {
             vi.useFakeTimers();
             const { stop, play, pause, readout, readNative } = mockAuditionApp();
             if (!acknowledge) {
                 pause.mockRejectedValue(new errors.TimeoutError('private missing Pause control'));
+            }
+            if (malformed) {
+                let tick = 0;
+                readout.mockResolvedValueOnce('Bars 1.1.0').mockImplementation(async () => `Time 0.00.${++tick}`);
             }
             readNative.mockResolvedValueOnce(null);
             readNative.mockResolvedValueOnce({ running: true, playing, playheadFrame: 0 });
@@ -2116,6 +2142,41 @@ describe('packaged audition capture admission', () => {
                 operationFailure: { operation, trial: 'held', restartClock: clock },
                 appQuit: true,
             });
+            const wait = observations.operationFailure?.playheadWait;
+            const expectedFirst = {
+                rawText: malformed ? 'Time 0.00.1' : 'Bars 1.1.0',
+                parsedBeat: malformed ? null : 0,
+                textTruncated: false,
+            };
+            const expectedLast = { ...expectedFirst, rawText: malformed ? 'Time 0.00.301' : expectedFirst.rawText };
+            const expectedChanges = malformed ? Array.from({ length: 8 }, (_, index) => `Time 0.00.${index + 2}`) : [];
+            const expectedWait = expect.objectContaining({
+                reads: 301,
+                changeCount: malformed ? 300 : 0,
+                first: expect.objectContaining(expectedFirst),
+                last: expect.objectContaining(expectedLast),
+            });
+            expect(wait).toEqual(acknowledge ? expectedWait : undefined);
+            expect(Object.hasOwn(observations.operationFailure ?? {}, 'playheadWait')).toBe(acknowledge);
+            expect(wait?.changes.map(({ rawText }) => rawText)).toEqual(acknowledge ? expectedChanges : undefined);
+
+            const first = wait?.first;
+            const last = wait?.last;
+            const timing = first &&
+                last && {
+                    observerProgress: first.sentNodeMs < last.sentNodeMs,
+                    observerBracket: last.sentNodeMs <= last.receivedNodeMs,
+                    rendererProgress: (first.rendererMs ?? Number.NaN) < (last.rendererMs ?? Number.NaN),
+                    timelineProgress:
+                        (first.documentTimelineMs ?? Number.NaN) < (last.documentTimelineMs ?? Number.NaN),
+                };
+            const expectedTiming = {
+                observerProgress: true,
+                observerBracket: true,
+                rendererProgress: true,
+                timelineProgress: true,
+            };
+            expect(timing).toEqual(acknowledge ? expectedTiming : undefined);
             expect(JSON.stringify(observations)).not.toContain('private');
         }
     );
@@ -2204,12 +2265,13 @@ describe('packaged audition capture admission', () => {
             }),
         ]);
         expect(JSON.stringify(observations.trials)).not.toContain('"values"');
-        expect(observations.operationFailure).toEqual({
+        expect(observations.operationFailure).toMatchObject({
             operation: 'advance-playhead',
             trial: 'release',
             error: 'assertion',
             signal: null,
             restartClock: 'advancing',
+            playheadWait: { reads: 301, changeCount: 0, first: { rawText: 'Bars 1.1.0', parsedBeat: 0 } },
         });
         expect(observations.appQuit).toBe(true);
     });

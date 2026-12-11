@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { createMockAudioContext } from '../../../../../helpers/__tests__/audioContext.mock';
 import { startInputMonitoring } from '../../../repositories/audioRecorder/inputMonitoring';
 import { inputMonitoringSession } from '../../../repositories/audioRecorder/inputMonitoringSession';
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { externalLatencyRegistry } from '../../latencyCompensation/compensation/externalLatencyRegistry';
+import { readAudioEngine } from '../readAudioEngine';
 import { resetAudioGraph } from '../resetAudioGraph';
 
 import type { TrackChannelStrip } from '../../../models/AudioEngineState';
@@ -16,9 +18,11 @@ type MediaStreamSourceDouble = {
 
 const getUserMedia = vi.fn<(constraints: MediaStreamConstraints) => Promise<MediaStream>>();
 const originalMediaDevices = globalThis.navigator.mediaDevices;
-// The module singleton's context is the setupTests stub, which implements the
+// The registered engine's context is the setupTests stub, which implements the
 // graph factories but no microphone capture; the one call this spec needs is
 // provided and removed per case rather than widened in the shared stub.
+fillAudioEngineToken();
+const audioEngine = readAudioEngine();
 const context = audioEngine.context as unknown as {
     createMediaStreamSource?: (stream: MediaStream) => MediaStreamAudioSourceNode;
 };
@@ -39,6 +43,7 @@ describe('resetAudioGraph monitor teardown (project-switch path)', () => {
     let stripGain: object;
 
     beforeEach(() => {
+        fillAudioEngineToken();
         Object.defineProperty(globalThis.navigator, 'mediaDevices', {
             value: { getUserMedia },
             configurable: true,

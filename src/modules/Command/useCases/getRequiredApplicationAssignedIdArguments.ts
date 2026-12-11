@@ -96,6 +96,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     setLoopEnabled: ruleDrivenArguments,
     setMetronomeEnabled: ruleDrivenArguments,
     restoreLoopRegion: ruleDrivenArguments,
+    restoreTimeSignatureChanges: ruleDrivenArguments,
     addClip: ruleDrivenArguments,
     moveClip: ruleDrivenArguments,
     restoreClipPlacement: ruleDrivenArguments,

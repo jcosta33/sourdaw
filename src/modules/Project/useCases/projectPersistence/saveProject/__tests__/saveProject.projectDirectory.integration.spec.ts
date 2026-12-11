@@ -454,7 +454,10 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
         restore: collaboration.restoreProjectOriginalMedia,
         activate: collaboration.activateProjectOriginalMedia,
     });
-    Object.assign(audio.audioEngine.context, {
+    const { registerDeviceEnginePorts: registerEngineBeforeContextStub } =
+        await import('#/app/registerDeviceEnginePorts');
+    registerEngineBeforeContextStub();
+    Object.assign(audio.readAudioEngine().context, {
         createBuffer: (channels: number, length: number, sampleRate: number) =>
             makePcm(
                 new Float32Array(length),
@@ -690,7 +693,6 @@ describe('project directory save and cold Recent open', () => {
         vi.unstubAllGlobals();
         Reflect.deleteProperty(window, 'showDirectoryPicker');
         Reflect.deleteProperty(window, 'showSaveFilePicker');
-        projectOriginalMediaPort.configure(null);
         vi.restoreAllMocks();
     });
 
@@ -1259,6 +1261,163 @@ describe('project directory save and cold Recent open', () => {
         expect(arrangementStore.value?.arrangements[0]?.tracks.tracks.flatMap((track) => track.clips)).toHaveLength(1);
     }, 70_000);
 
+    it.each([false, true])(
+        'saves both CLAP peer intents in the folder document with a legacy start %s',
+        async (legacy) => {
+            const runtime = await createSavedDirectoryProject();
+            const [routing, routingActions, { projectDirectory }, { prepareProjectDirectoryRead }] = await Promise.all([
+                import('#/modules/Routing/stores'),
+                import('#/modules/Routing/useCases'),
+                import('../../../../repositories/project/projectDirectory'),
+                import('../../projectDirectoryRead'),
+            ]);
+            const { arrangement, arrangementStores, automerge, command, crdt, project } = runtime;
+            const id = crdt.DOC_PREFIX_ROOT;
+            const lower = {
+                sourceTrackId: 'keys',
+                deviceId: 'clap-keys',
+                pluginId: 'clap-fixture',
+                direction: 'output',
+                portId: 42,
+                busId: 'return-a',
+            } as const;
+            const higher = { ...lower, busId: 'return-b' };
+            const unrelated = { ...lower, busId: 'return-c', portId: 81 };
+            const rawRows = { [lower.busId]: lower, [higher.busId]: higher };
+            const raw = { routesByBusId: legacy ? rawRows : { ...rawRows, [unrelated.busId]: unrelated } };
+            const savedSelection = legacy ? lower : [lower, unrelated];
+            const legacySlots = [
+                { routesByBusId: { [lower.busId]: lower } },
+                { routesByBusId: { [higher.busId]: higher } },
+            ];
+            const expectedSlots = legacy ? legacySlots : [raw];
+            const source = {
+                ...arrangement.createTrack({
+                    id: lower.sourceTrackId,
+                    name: 'Keys',
+                    kind: 'midi',
+                    withoutDefaultDevice: true,
+                }),
+                devices: [
+                    {
+                        id: lower.deviceId,
+                        name: 'CLAP keys',
+                        type: 'external-plugin',
+                        bypassed: false,
+                        parameterValues: {},
+                        externalPluginId: lower.pluginId,
+                        externalInstanceId: 'runtime-only',
+                    } as const,
+                ],
+            };
+            const trackState = arrangementStores.trackStore.value;
+            if (!trackState) {
+                throw new Error('Expected tracks in the saved project');
+            }
+            arrangementStores.trackStore.set({
+                ...trackState,
+                tracks: [
+                    ...trackState.tracks,
+                    source,
+                    arrangement.createTrack({ id: lower.busId, name: 'Return A', kind: 'bus' }),
+                    arrangement.createTrack({ id: higher.busId, name: 'Return B', kind: 'bus' }),
+                    arrangement.createTrack({ id: unrelated.busId, name: 'Return C', kind: 'bus' }),
+                ],
+            });
+            flushAutomergeStorageWrites();
+            if (legacy) {
+                crdt.mutateCrdtDoc({
+                    id,
+                    changeFn: (doc) => {
+                        doc.clapAuxReturn = { route: null };
+                    },
+                });
+            } else {
+                await command.executeAppAction({
+                    type: 'setClapAuxReturn',
+                    payload: { route: unrelated, expectedRoute: null },
+                });
+            }
+
+            function readRoot() {
+                const root = crdt.getCrdtDoc(id);
+                if (!root) {
+                    throw new Error('Expected the CLAP folder test document');
+                }
+                return root;
+            }
+
+            const shared = readRoot();
+            async function selectPeer(selection: typeof higher, actor: string) {
+                crdt.replaceCrdtDocInLineage({ id, doc: automerge.clone(shared, { actor }) });
+                routing.clapAuxReturnStore.hydrate();
+                await command.executeAppAction({
+                    type: 'setClapAuxReturn',
+                    payload: { route: selection, expectedRoute: null },
+                });
+                expect(routingActions.getClapAuxReturn(selection.busId)).toEqual(selection);
+                return readRoot();
+            }
+
+            const left = await selectPeer(lower, '11111111111111111111111111111111');
+            const right = await selectPeer(higher, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee');
+            for (const resolved of [
+                automerge.merge(automerge.clone(left), right),
+                automerge.merge(automerge.clone(right), left),
+            ]) {
+                crdt.replaceCrdtDocInLineage({ id, doc: resolved });
+                routing.clapAuxReturnStore.hydrate();
+                expect(routing.clapAuxReturnStore.value).toEqual(raw);
+                expect(routing.readPersistedClapAuxReturn()).toEqual(savedSelection);
+                routingActions.rememberClapAuxReturnWitness(lower, {
+                    instanceId: 'runtime-only',
+                    layoutWitness: '57',
+                    name: 'Fixture output',
+                });
+                expect(routing.clapAuxReturnWitnessStore.value?.size).toBe(1);
+
+                project.markDirty();
+                expect(await project.saveProject()).toBe(true);
+                const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
+                const flat: unknown = JSON.parse(saved.snapshot);
+                if (!isHydratableProjectData(flat)) {
+                    throw new Error('Expected the ordinary ProjectData snapshot');
+                }
+                expect(flat.version).toBe(legacy ? 2 : 3);
+                expect(flat.clapAuxReturn).toEqual(savedSelection);
+                expect(saved.document).toEqual(new Uint8Array(await crdt.exportSdawFile().arrayBuffer()));
+                const binding = folder.bound.get('last');
+                if (!binding) {
+                    throw new Error('Expected the committed project folder binding');
+                }
+                await expect(prepareProjectDirectoryRead(binding, () => true)).resolves.toHaveProperty(
+                    'projectId',
+                    runtime.projectId
+                );
+
+                await runtime.audio.clearRuntimeCachedAudioBuffers();
+                crdt.resetCrdtProjectAuthority('Cold CLAP return reopen');
+                runtime.helpers.resetModuleStoresToDefault();
+                expect(readRoot().clapAuxReturn).toBeUndefined();
+                expect(await project.loadProject({ transaction: runtime.runProjectLoadTransaction() })).toBe(true);
+                const reopened = readRoot();
+                const conflicts = automerge.getConflicts(reopened, 'clapAuxReturn');
+                const actualSlots = conflicts ? Object.values(conflicts) : [reopened.clapAuxReturn];
+                expect(actualSlots).toHaveLength(expectedSlots.length);
+                expect(actualSlots).toEqual(expect.arrayContaining(expectedSlots));
+                expect(crdt.inspectCurrentAgentProjectRepairState()).toBeNull();
+                expect(routing.clapAuxReturnStore.value).toEqual(raw);
+                expect(routingActions.getClapAuxReturn(lower.busId)).toEqual(lower);
+                expect(routingActions.getClapAuxReturn(higher.busId)).toBeNull();
+                expect(routingActions.getClapAuxReturn(unrelated.busId)).toEqual(legacy ? null : unrelated);
+                expect(routing.readClapAuxReturnWitness(lower)).toBeUndefined();
+                expect(routing.readClapAuxReturnWitness(higher)).toBeUndefined();
+                expect(routing.clapAuxReturnWitnessStore.value?.size).toBe(0);
+            }
+        },
+        70_000
+    );
+
     it('saves an authored native document without altering its native author', async () => {
         const runtime = await createSavedDirectoryProject();
         const id = runtime.crdt.DOC_PREFIX_ROOT;
@@ -1312,7 +1471,10 @@ describe('project directory save and cold Recent open', () => {
             restore: collaboration.restoreProjectOriginalMedia,
             activate: collaboration.activateProjectOriginalMedia,
         });
-        Object.assign(audio.audioEngine.context, {
+        const { registerDeviceEnginePorts: registerEngineBeforeContextStub } =
+            await import('#/app/registerDeviceEnginePorts');
+        registerEngineBeforeContextStub();
+        Object.assign(audio.readAudioEngine().context, {
             createBuffer: (_channels: number, length: number) => makePcm(new Float32Array(length)),
             decodeAudioData: async (bytes: ArrayBuffer) => {
                 const view = new DataView(bytes);

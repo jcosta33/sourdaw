@@ -743,4 +743,28 @@ describe('duplicateTrack', () => {
         expect(copiedDevice.id).toMatch(/^dev-dup-[0-9a-f-]{36}$/);
         expect(copiedDevice.id).not.toBe('device-native');
     });
+
+    it('copies the MIDI FX chain under fresh ids with distinct fx records', () => {
+        const source = createTrack({
+            id: 'track-source',
+            midiFx: [
+                { id: 'fx-arp', name: 'Arpeggiator', type: 'arp', bypassed: false, parameterValues: { rate: 0.25 } },
+                { id: 'fx-vel', name: 'Velocity', type: 'velocity', bypassed: true, parameterValues: { scale: 0.5 } },
+            ],
+            alternatives: [{ id: 'alt-source', name: 'Source alternative', clips: [] }],
+            activeAlternativeId: 'alt-source',
+        });
+        mocks.getTrackById.mockReturnValue(source);
+        returnCreatedTrack();
+
+        duplicateTrack(source.id);
+
+        const copied = requireUpdatedTrack().midiFx;
+        expect(copied.map(({ id: _id, ...fx }) => fx)).toEqual(source.midiFx.map(({ id: _id, ...fx }) => fx));
+        for (const [index, fx] of copied.entries()) {
+            expect(fx.id).toMatch(/^midifx-dup-[0-9a-f-]{36}$/);
+            expect(fx.id).not.toBe(source.midiFx[index]?.id);
+            expect(fx).not.toBe(source.midiFx[index]);
+        }
+    });
 });

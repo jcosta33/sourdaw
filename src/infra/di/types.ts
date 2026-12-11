@@ -1,4 +1,7 @@
-export type DependencyKey<TValue> = (abstract new (...args: never[]) => TValue) | symbol | string;
+import type { DependencyToken } from './DependencyToken';
+
+export type DependencyKey<TValue> =
+    (abstract new (...args: never[]) => TValue) | DependencyToken<TValue> | symbol | string;
 
 export type ContainerApi = {
     register<TValue>(token: DependencyKey<TValue>, value: TValue): void;

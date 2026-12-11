@@ -16,6 +16,10 @@ on:
         required: false
         default: broad
         type: string
+      lint:
+        description: Checkout-bound lint plan. An absent or unrecognized plan runs full lint.
+        required: false
+        type: string
     outputs:
       heavy:
         description: Whether the caller's event admits the heavy lane.
@@ -135,6 +139,12 @@ jobs:
               - '!vite.config.ts'
               - '!playwright.config.ts'
               - '!tsconfig*.json'
+
+      # A retry fired at once lands inside the same upstream outage as the
+      # first attempt and fails with it (#8045), so it waits first.
+      - name: Wait before retrying the changed-paths filter
+        if: steps.filter.outcome == 'failure'
+        run: sleep 60
 
       # On a pull request the filter lists the changed files
       # through the GitHub REST API, which intermittently answers 500; that one
@@ -455,7 +465,8 @@ jobs:
         env:
           SOURDAW_LINT_CONCURRENCY: auto
           SOURDAW_LINT_THREADS: '0'
-        run: pnpm lint:full
+          PR_LINT_PLAN: ${{ inputs.lint }}
+        run: node scripts/prLintScope.ts
 
   boundaries:
     name: Module boundaries
@@ -998,10 +1009,13 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package daw-core --package daw-dsp --package daw-engine --all-features
 
-      - name: Test scanning canonical Windows paths
+      # The whole plugin host suite, unfiltered: the scanner's walk, link and
+      # bound rows open folders through Windows handles that refuse every
+      # spelling but the canonical one, and only a run here observes that.
+      - name: Test the plugin host crate
         env:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact
+        run: cargo test --locked --package daw-plugin-host --all-features
 
   native-linux:
     name: Native crate (Linux)

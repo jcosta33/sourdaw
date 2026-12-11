@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { refreshSidechainAlignment } from '../refreshSidechainAlignment';
 import { wireSidechainRoute } from '../wireSidechainRoute';
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        wireSidechainRoute: vi.fn(),
-        refreshSidechainAlignment: vi.fn(),
-    },
-}));
+const audioEngine = {
+    wireSidechainRoute: vi.fn<AudioEngine['wireSidechainRoute']>(),
+    refreshSidechainAlignment: vi.fn<AudioEngine['refreshSidechainAlignment']>(),
+} satisfies Partial<AudioEngine>;
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
@@ -22,6 +22,7 @@ vi.mock('#/modules/Routing/stores', async (importOriginal) => ({
 
 describe('wireSidechainRoute', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as AudioEngine);
         vi.clearAllMocks();
     });
 
@@ -45,6 +46,7 @@ describe('wireSidechainRoute', () => {
 
 describe('refreshSidechainAlignment', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as AudioEngine);
         vi.clearAllMocks();
     });
 

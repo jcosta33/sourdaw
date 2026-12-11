@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
+
 import { normalizeTrack, type Clip, type Track } from '../../../models/Track';
 import { bounceTrack, type BounceOptions } from '../bounceTrack';
 
@@ -168,6 +171,7 @@ function getFirstUndoEntry(): [string, () => void, () => void] {
 describe('bounceTrack', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.useFakeTimers();
         vi.setSystemTime(1234567890);
         vi.spyOn(crypto, 'randomUUID').mockReturnValue('11111111-1111-4111-8111-111111111111');

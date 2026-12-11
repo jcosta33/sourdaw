@@ -10,7 +10,7 @@
  * Five AudioEngine bindings are live: `getAudioContext`, `importCachedAudioBuffers`,
  * `prepareCachedAudioBuffersFromIdb`, and `resetAudioGraph` through hoisted spies,
  * plus `clearRuntimeCachedAudioBuffers` as an inline `vi.fn()`. The other listed
- * AudioEngine keys are unread graph-coverage stubs (`vi.fn()` and `audioEngine: {}`).
+ * AudioEngine keys are unread graph-coverage stubs (`vi.fn()`).
  *
  * The defect is an ordering one: `replaceProjectData` hydrates the arrangement
  * and publishes `dirty: false` inside one `batchStoreUpdates`, but that helper
@@ -125,7 +125,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         cancelPendingAudioBufferImport: vi.fn(),
         clearReportedLatency: vi.fn(),
@@ -172,6 +173,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };

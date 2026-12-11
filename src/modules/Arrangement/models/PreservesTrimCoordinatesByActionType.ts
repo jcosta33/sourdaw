@@ -57,6 +57,7 @@ export const preservesTrimCoordinatesByActionType: {
     setLoopEnabled: false,
     setMetronomeEnabled: false,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: false,
     moveClip: false,
     restoreClipPlacement: false,

@@ -42,8 +42,10 @@ function rejectAll(waiters: readonly Waiter[], error: unknown): void {
     }
 }
 
+/** A bound the plugin reports as not finite bounds nothing; clamping against it would send NaN. */
 function clampToRange(parameter: ExternalPluginParameter, value: number): number {
-    return Math.min(parameter.maxValue, Math.max(parameter.minValue, value));
+    const aboveMinimum = Number.isFinite(parameter.minValue) ? Math.max(parameter.minValue, value) : value;
+    return Number.isFinite(parameter.maxValue) ? Math.min(parameter.maxValue, aboveMinimum) : aboveMinimum;
 }
 
 /**

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -11,7 +12,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -62,18 +63,18 @@ const patch = vi.fn<(trackId: string, deviceId: string, values: Record<string, u
 let stopPersistence: () => void;
 
 function watchAudioEngine(): void {
-    const wire = vi.spyOn(audioEngine, 'setUseCaseDeviceCollaborators');
+    const wire = vi.spyOn(readAudioEngine(), 'setUseCaseDeviceCollaborators');
     initEngineDeviceCollaborators();
     const collaborators = wire.mock.calls[0]?.[0];
     if (!collaborators) {
         throw new Error('Expected the AudioEngine parameter receipt wiring');
     }
-    vi.spyOn(audioEngine, 'updateDeviceParam').mockImplementation((trackId, deviceId, key, value) => {
+    vi.spyOn(readAudioEngine(), 'updateDeviceParam').mockImplementation((trackId, deviceId, key, value) => {
         const complete = collaborators.captureParameterWriteReceipt(trackId, deviceId, key).begin();
         scalar(trackId, deviceId, key, value);
         complete();
     });
-    vi.spyOn(audioEngine, 'updateDevicePatch').mockImplementation(patch);
+    vi.spyOn(readAudioEngine(), 'updateDevicePatch').mockImplementation(patch);
 }
 
 function device(id: string, parameterValues: Device['parameterValues']): Device {
@@ -137,6 +138,7 @@ function publishPeerBitDepth(transaction: object): void {
 
 describe('Bacteria factory preset history', () => {
     beforeEach(async () => {
+        fillAudioEngineToken();
         scalar.mockClear();
         patch.mockClear();
         setNotificationEventBus(
@@ -170,7 +172,7 @@ describe('Bacteria factory preset history', () => {
     afterEach(() => {
         cleanup();
         stopPersistence();
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         vi.restoreAllMocks();
         clearHandlerRegistry();
         clearUndoHistory();

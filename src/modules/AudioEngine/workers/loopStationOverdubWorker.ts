@@ -1,4 +1,6 @@
 /// <reference lib="webworker" />
+import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
+
 import {
     openOverdubPages,
     OVERDUB_PAGE_FRAMES,
@@ -7,11 +9,7 @@ import {
     overdubPosition,
 } from '../models/LoopStationOverdubPages';
 import { acquireRingChunk } from '../models/RecordingRingChunk';
-import {
-    readRecordingPublication,
-    RECORDING_RING_CONTROL_BYTES,
-    RECORDING_RING_CONTROL_INTS,
-} from '../models/RecordingRingProtocol';
+import { readRecordingPublication } from '../models/RecordingRingProtocol';
 
 import { createOverdubPageWriter } from './loopStationOverdubPageWriter';
 import { readLoopStationOverdubInit } from './readLoopStationOverdubInit';

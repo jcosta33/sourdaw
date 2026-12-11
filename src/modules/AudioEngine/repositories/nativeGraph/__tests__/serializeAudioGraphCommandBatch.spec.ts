@@ -73,7 +73,7 @@ describe('serializeAudioGraphCommandBatch', () => {
         expect(wire.commands[0]).not.toHaveProperty('write.value');
     });
 
-    it('keeps the hosted return endpoint on connection and only the command tag on release', () => {
+    it('keeps the hosted endpoint on connection and the Bus and incarnation on release', () => {
         const wire = serializeAudioGraphCommandBatch({
             schemaVersion: 1,
             commands: [
@@ -83,7 +83,7 @@ describe('serializeAudioGraphCommandBatch', () => {
                     busId: 'return',
                     source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portId: 12 },
                 },
-                { kind: 'disconnect-clap-aux-return' },
+                { kind: 'disconnect-clap-aux-return', busId: 'return', engineIncarnation: 'test-incarnation' },
             ],
         });
 
@@ -94,8 +94,32 @@ describe('serializeAudioGraphCommandBatch', () => {
                 busId: 'return',
                 source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portId: 12 },
             },
-            { kind: 'disconnect-clap-aux-return' },
+            { kind: 'disconnect-clap-aux-return', busId: 'return', engineIncarnation: 'test-incarnation' },
         ]);
+    });
+
+    it('keeps the legacy singleton release destinationless', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [{ kind: 'disconnect-clap-aux-return' }],
+        });
+        expect(wire.commands).toStrictEqual([{ kind: 'disconnect-clap-aux-return' }]);
+    });
+
+    it.each([
+        { missing: 'busId', expected: { kind: 'disconnect-clap-aux-return', engineIncarnation: 'active-engine' } },
+        { missing: 'engineIncarnation', expected: { kind: 'disconnect-clap-aux-return', busId: 'return' } },
+    ])('preserves a disconnect missing $missing for native validation', ({ missing, expected }) => {
+        const command = {
+            kind: 'disconnect-clap-aux-return',
+            busId: 'return',
+            engineIncarnation: 'active-engine',
+        } satisfies AudioGraphCommandBatch['commands'][number];
+        expect(Reflect.deleteProperty(command, missing)).toBe(true);
+
+        const wire = serializeAudioGraphCommandBatch({ schemaVersion: 1, commands: [command] });
+
+        expect(wire.commands).toStrictEqual([expected]);
     });
 
     it('serializes every command kind onto the graph.rs wire spellings', () => {
@@ -427,6 +451,56 @@ describe('serializeAudioGraphCommandBatch', () => {
         });
         // Flattened, not nested: the mirror has no `target` field to read.
         expect(Object.keys(sent)).toEqual(['kind', 'trackId', 'deviceId', 'note', 'velocity', 'channel', 'isNoteOn']);
+    });
+
+    /**
+     * A live channel message reaches `graph.rs` under its own kind, which
+     * routes it to the engine's live path at the block head, with the message
+     * nested exactly as `graph.rs` reads it.
+     */
+    it('flattens a send-midi-channel batch onto the graph.rs spelling, keeping the kind and the whole message', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'send-midi-channel',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    channel: 5,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+            ],
+        });
+
+        const sent = wire.commands[0];
+        expect(sent).toEqual({
+            kind: 'send-midi-channel',
+            trackId: 'track-1',
+            deviceId: 'dev-plugin',
+            channel: 5,
+            message: { kind: 'control-change', controller: 64, value: 127 },
+        });
+        expect(Object.keys(sent ?? {})).toEqual(['kind', 'trackId', 'deviceId', 'channel', 'message']);
+    });
+
+    it('sends a release-live-holds batch with only the fields it names, so an absent one means all', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'release-live-holds' },
+                { kind: 'release-live-holds', channel: 3 },
+                { kind: 'release-live-holds', channel: 0, holds: ['sustain', 'wheel'] },
+                { kind: 'release-live-holds', holds: ['soft'] },
+            ],
+        });
+
+        expect(wire.commands).toEqual([
+            { kind: 'release-live-holds' },
+            { kind: 'release-live-holds', channel: 3 },
+            { kind: 'release-live-holds', channel: 0, holds: ['sustain', 'wheel'] },
+            { kind: 'release-live-holds', holds: ['soft'] },
+        ]);
+        expect(Object.keys(wire.commands[0] ?? {})).toEqual(['kind']);
+        expect(Object.keys(wire.commands[2] ?? {})).toEqual(['kind', 'channel', 'holds']);
     });
 
     /**
