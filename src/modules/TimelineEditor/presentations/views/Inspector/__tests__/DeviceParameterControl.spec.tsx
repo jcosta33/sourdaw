@@ -353,6 +353,48 @@ describe('DeviceParameterControl', () => {
         expect(mockExecuteUserAppAction).toHaveBeenCalledTimes(2);
     });
 
+    it('reads a MIDI CC 63 bool as off and commits exact 1 with its raw expected value', () => {
+        const storedValue = 63 / 127;
+        const param = {
+            ...declaredParam('builtin-stereo-widener', 'width-mono-bass-steep'),
+            value: storedValue,
+        };
+        const device: Device = {
+            id: 'device-widener',
+            name: 'Stereo Widener',
+            type: 'builtin-stereo-widener',
+            bypassed: false,
+            parameterValues: { 'width-mono-bass-steep': storedValue },
+        };
+        render(<DeviceParameterControl param={param} device={device} trackId="track-1" />);
+
+        const control = screen.getByRole('switch', { name: 'Steep Mono Bass' });
+        expect(control).not.toBeChecked();
+        expect(control).toHaveAttribute('aria-checked', 'false');
+        expect(control).toHaveTextContent('OFF');
+        fireEvent.click(control);
+
+        expect(mockSetDeviceParameter).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).toHaveBeenCalledOnce();
+        expect(mockExecuteUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'device-widener',
+                    paramId: 'width-mono-bass-steep',
+                    value: 1,
+                    expectedTrackId: 'track-1',
+                    expectedDeviceType: 'builtin-stereo-widener',
+                    expectedDeviceIds: ['device-widener'],
+                    expectedValuePresent: true,
+                    expectedValue: storedValue,
+                    expectedTrackFrozen: undefined,
+                },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
+    });
+
     it('scopes the rotary MIDI target to the parameter owner', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
 
