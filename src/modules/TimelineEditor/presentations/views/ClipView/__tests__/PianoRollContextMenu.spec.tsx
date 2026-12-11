@@ -14,6 +14,7 @@ import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/
 import {
     createGrooveTemplate,
     getGrooveSourceClipName,
+    getMidiGrooveHandlers,
     getNotesForClip,
     humanizeNotes,
     moveMidiNote,
@@ -690,6 +691,49 @@ describe('PianoRollContextMenu', () => {
                 { source: 'ai' }
             )
         );
+    });
+
+    it('notifies when extracting a groove from an empty clip and leaves no unhandled rejection', async () => {
+        setMidiStoreState({
+            notesByClipId: { 'clip-empty': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        let emptySourceError: unknown;
+        try {
+            getMidiGrooveHandlers().extractGroove.execute({
+                type: 'extractGroove',
+                payload: { clipId: 'clip-empty', sourceName: 'clip-empty' },
+            });
+        } catch (error) {
+            emptySourceError = error;
+        }
+        expect(emptySourceError).toMatchObject({ name: 'GrooveExtractionActionError', code: 'empty-source' });
+        vi.mocked(executeUserAppAction).mockRejectedValueOnce(emptySourceError);
+
+        const unhandled: unknown[] = [];
+        const recordUnhandled = (reason: unknown): void => {
+            unhandled.push(reason);
+        };
+        process.on('unhandledRejection', recordUnhandled);
+        try {
+            renderWithTooltip(<PianoRollContextMenu {...defaultProps} clipId="clip-empty" />);
+            fireEvent.click(screen.getByText('Extract Groove'));
+
+            await waitFor(() =>
+                expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+                    'This clip has no notes to extract a groove from.',
+                    'warning'
+                )
+            );
+            await new Promise<void>((resolve) => {
+                setImmediate(resolve);
+            });
+            expect(unhandled).toEqual([]);
+            expect(screen.getByText('Apply Groove (50%)')).toBeDisabled();
+        } finally {
+            process.off('unhandledRejection', recordUnhandled);
+        }
     });
 
     it('should extract a groove template and then enable applying it', async () => {
