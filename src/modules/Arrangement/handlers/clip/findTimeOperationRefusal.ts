@@ -25,7 +25,7 @@ export function findTimeOperationProtectionRefusal({ fromBeat }: TimeOperationWi
                 continue;
             }
             if (track.frozen) {
-                return `${describeProtectedTrack(track, tracks)} is frozen and holds ${describeProtectedClip(clip, track)}, which this edit would move; unfreeze the track first`;
+                return `${describeProtectedTrack(track, tracks)} is frozen and holds ${describeProtectedClip(clip, track, tracks)}, which this edit would move; unfreeze the track first`;
             }
             if (clip.locked) {
                 return `${describeProtectedClipLocation(clip, track, tracks)} is locked and this edit would move it; unlock the clip first`;
