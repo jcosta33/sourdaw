@@ -123,10 +123,7 @@ fn a_released_wheel_is_recentred_and_a_later_bend_in_the_drain_bends_it_again() 
     harness.render(BLOCK);
     harness.send(release_everything());
     harness.render(BLOCK);
-    assert_eq!(
-        handed(&received),
-        vec![(0, bend(12_000)), (0, bend(8_192))]
-    );
+    assert_eq!(handed(&received), vec![(0, bend(12_000)), (0, bend(8_192))]);
 
     harness.send_in_one_drain([release_everything(), live_on(0, bend(10_000))]);
     harness.render(BLOCK);
@@ -393,7 +390,11 @@ fn a_refused_controller_is_handed_at_the_first_block_after_the_un_bypass() {
     );
 
     harness.render(BLOCK);
-    assert_eq!(handed(&received).len(), 3, "a settled debt is not paid twice");
+    assert_eq!(
+        handed(&received).len(),
+        3,
+        "a settled debt is not paid twice"
+    );
 }
 
 /// A queue a bypass discards unread owes the controllers it carried.
@@ -477,11 +478,7 @@ fn owed_lifts_then_bends_then_controllers_are_paid_in_that_order() {
 
     assert_eq!(
         handed(&received).split_off(1),
-        vec![
-            (0, control(64, 0)),
-            (0, bend(12_000)),
-            (0, control(1, 90)),
-        ]
+        vec![(0, control(64, 0)), (0, bend(12_000)), (0, control(1, 90)),]
     );
 }
 
@@ -527,7 +524,9 @@ fn a_release_and_the_payments_it_owes_allocate_nothing() {
     for _ in 0..3 {
         assert_no_alloc(|| {
             harness.scheduler.update_graph();
-            harness.scheduler.process_block(&mut left, &mut right, BLOCK);
+            harness
+                .scheduler
+                .process_block(&mut left, &mut right, BLOCK);
         });
     }
 }

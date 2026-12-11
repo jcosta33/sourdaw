@@ -57,7 +57,9 @@ fn setting(event: &MidiNoteEvent) -> Option<(Setting, u8)> {
                 value,
             ))
         }
-        MidiChannelMessage::ChannelPressure { value } => Some((Setting::Pressure { channel }, value)),
+        MidiChannelMessage::ChannelPressure { value } => {
+            Some((Setting::Pressure { channel }, value))
+        }
         _ => None,
     }
 }
@@ -452,7 +454,10 @@ mod tests {
         owed.confirm_queued_live(&queue);
         assert!(!owed.owes_any());
         owed.forget_queued_live();
-        assert!(!owed.owes_any(), "a settled queue leaves nothing to discard");
+        assert!(
+            !owed.owes_any(),
+            "a settled queue leaves nothing to discard"
+        );
     }
 
     #[test]
@@ -500,7 +505,10 @@ mod tests {
         let payment = pay(&mut owed);
         assert!(!owed.owes_unpaid(), "a queued payment is not unpaid");
         owed.confirm_queued_live(&[payment[0]]);
-        assert!(owed.owes_any(), "only the controller arrived, not the pressure");
+        assert!(
+            owed.owes_any(),
+            "only the controller arrived, not the pressure"
+        );
         assert_eq!(
             values(&pay(&mut owed)),
             vec![(4, MidiChannelMessage::ChannelPressure { value: 20 })]
@@ -564,7 +572,10 @@ mod tests {
         pay(&mut owed);
         owed.refuse_live(&cc(9, 74, 50));
         owed.refuse_live(&pressure(15, 30));
-        assert!(owed.owes_unpaid(), "the newer value is not in any queue yet");
+        assert!(
+            owed.owes_unpaid(),
+            "the newer value is not in any queue yet"
+        );
         assert_eq!(
             values(&pay(&mut owed)),
             vec![

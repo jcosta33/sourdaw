@@ -378,7 +378,10 @@ fn a_release_a_device_refuses_owes_the_lift_for_the_pedal_the_instrument_holds()
         deliver_live(&mut pedals, control(channel, pedal_controller(pedal), 127));
         let released = pedals.release_pedal(channel, pedal).expect("a lift");
         pedals.refuse_live(&released);
-        assert!(pedals.owes_live_releases(), "pedal {pedal}, channel {channel}");
+        assert!(
+            pedals.owes_live_releases(),
+            "pedal {pedal}, channel {channel}"
+        );
         assert_eq!(deliver_owed(&mut pedals), vec![lift(channel, pedal)]);
         assert!(!pedals.owes_live_lifts());
     });
@@ -481,7 +484,10 @@ fn a_refused_bend_claims_nothing_until_its_payment_arrives() {
     let mut pedals = StoredPedals::default();
     pedals.refuse_live(&bend(2, 12_000));
     assert_eq!(pedals.wheel_claim, 0);
-    assert_eq!(deliver_owed(&mut pedals), vec![(2, bend(2, 12_000).message)]);
+    assert_eq!(
+        deliver_owed(&mut pedals),
+        vec![(2, bend(2, 12_000).message)]
+    );
     assert_eq!(pedals.wheel_claim, 1 << 2);
     assert_eq!(pedals.release_wheel(2), WheelRelease::Recentre);
 }
@@ -534,7 +540,12 @@ fn an_owed_bend_off_centre_is_replaced_with_the_centred_one() {
     assert_eq!(pedals.release_wheel(2), WheelRelease::Replaced);
     assert_eq!(
         deliver_owed(&mut pedals),
-        vec![(2, MidiChannelMessage::PitchBend { value: PITCH_BEND_CENTRE })]
+        vec![(
+            2,
+            MidiChannelMessage::PitchBend {
+                value: PITCH_BEND_CENTRE
+            }
+        )]
     );
 }
 
@@ -563,7 +574,12 @@ fn a_payment_queued_before_a_replacement_settles_nothing() {
     );
     assert_eq!(
         deliver_owed(&mut pedals),
-        vec![(2, MidiChannelMessage::PitchBend { value: PITCH_BEND_CENTRE })]
+        vec![(
+            2,
+            MidiChannelMessage::PitchBend {
+                value: PITCH_BEND_CENTRE
+            }
+        )]
     );
     assert_eq!(pedals.release_wheel(2), WheelRelease::Nothing);
 }
@@ -575,7 +591,10 @@ fn a_payment_queued_before_a_replacement_settles_nothing() {
 fn a_stored_bend_that_never_arrived_leaves_the_players_wheel_claimed() {
     for channel in 0..16i16 {
         let other = (channel + 1) % 16;
-        for (case, delivered) in [("nothing", vec![]), ("another channel", vec![bend(other, 9_000)])] {
+        for (case, delivered) in [
+            ("nothing", vec![]),
+            ("another channel", vec![bend(other, 9_000)]),
+        ] {
             let mut pedals = StoredPedals::default();
             deliver_live(&mut pedals, bend(channel, 12_000));
             pedals.track(&bend(channel, 9_000));

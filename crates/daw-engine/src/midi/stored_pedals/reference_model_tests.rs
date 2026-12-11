@@ -1101,7 +1101,10 @@ fn a_release_of_a_live_claim_over_a_stored_press_keeps_the_pedal_down() {
         &mut buffer,
         &[Token::StoredLift, Token::Deliver],
     );
-    assert!(!written_lift.instrument.pedal_down, "the written lift raises it");
+    assert!(
+        !written_lift.instrument.pedal_down,
+        "the written lift raises it"
+    );
     assert!(written_lift.is_settled(), "{}", written_lift.state());
 }
 

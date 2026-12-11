@@ -11,8 +11,8 @@ use crate::midi::channel_message_shedding::{
 #[cfg(test)]
 use crate::midi::diagnostics::active_midi_rt_diagnostics_channel;
 use crate::midi::diagnostics::{ActiveMidiRtDiagnostics, ActiveMidiRtDiagnosticsSnapshot};
-use crate::midi::note_store::{MidiNoteStore, NoteAddressSet, TimedMidiNote};
 use crate::midi::live_controllers::LiveControllers;
+use crate::midi::note_store::{MidiNoteStore, NoteAddressSet, TimedMidiNote};
 use crate::midi::stored_pedals::{centred_bend, LiveHolds, StoredPedals, WheelRelease};
 use crate::midi_fx::{
     Arpeggiator, MidiEventBuffer, MidiFx, MidiFxChain, MidiFxParam, ProbabilityEvaluator,
@@ -695,7 +695,10 @@ pub enum GraphCommand {
     /// app, that single input target. Releasing every device's live claims
     /// therefore releases exactly that input's holds, and a device address
     /// could be stale after a sink move or a teardown.
-    ReleaseLiveHolds { channels: u16, holds: LiveHolds },
+    ReleaseLiveHolds {
+        channels: u16,
+        holds: LiveHolds,
+    },
     /// Address a Grand Boule preview to the exact registered effect ID.
     /// Preview events land in graph command order at the head of the body's
     /// next rendered block, before the ordinary MIDI appended at render time.
@@ -6137,8 +6140,7 @@ impl ActiveEffect {
             pending_midi,
             ..
         } = self;
-        let mut push =
-            |release| queue_keeping_held_events(pending_midi, release, diagnostics);
+        let mut push = |release| queue_keeping_held_events(pending_midi, release, diagnostics);
         let pedals_queued = stored_pedals.pay_owed_live_releases(&mut push);
         let controllers_queued = live_controllers.pay_owed(&mut push);
         pedals_queued || controllers_queued
