@@ -53,6 +53,36 @@ describe('projectChasedRegisteredParameters', () => {
         ).toEqual([cc(101, 0), cc(100, 0), cc(6, 12), cc(101, 0), cc(100, 1), cc(6, 50), cc(38, 7)]);
     });
 
+    it('restores the parameter selected and written again last after the one written in between, though it was selected first', () => {
+        const stream = [
+            cc(101, 0),
+            cc(100, 0),
+            cc(6, 5),
+            cc(100, 1),
+            cc(6, 3),
+            cc(100, 0),
+            cc(6, 7),
+            cc(101, 127),
+            cc(100, 127),
+        ];
+        const chased = projectChasedRegisteredParameters(stream);
+
+        expect(chased).toEqual([
+            cc(101, 0),
+            cc(100, 1),
+            cc(6, 3),
+            cc(101, 0),
+            cc(100, 0),
+            cc(6, 5),
+            cc(101, 0),
+            cc(100, 0),
+            cc(6, 7),
+            cc(101, 127),
+            cc(100, 127),
+        ]);
+        expect(decodeRegisteredParameterState(chased)).toEqual(decodeRegisteredParameterState(stream));
+    });
+
     it('keeps an NRPN apart from the RPN with the same number', () => {
         expect(
             projectChasedRegisteredParameters([cc(101, 0), cc(100, 2), cc(6, 9), cc(99, 0), cc(98, 2), cc(6, 70)])
@@ -134,6 +164,12 @@ describe('projectChasedRegisteredParameters', () => {
             cc(96, 0),
             cc(38, 62),
         ]);
+    });
+
+    it('anchors a step after a reselect on the Data Entry LSB written before it, which a step with no Data Entry would lose', () => {
+        expect(
+            projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(38, 10), cc(99, 5), cc(98, 2), cc(96, 0)])
+        ).toEqual([cc(99, 5), cc(98, 2), cc(38, 10), cc(99, 5), cc(98, 2), cc(96, 0)]);
     });
 
     it.each([
