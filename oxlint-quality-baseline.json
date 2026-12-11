@@ -4419,14 +4419,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/executeBriefCompile.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/executePlannedActions.ts": {
         "eslint/complexity": {
             "count": 1
