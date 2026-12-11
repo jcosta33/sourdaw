@@ -26,6 +26,8 @@ function valuesByParameter(messages: readonly ReturnType<typeof cc>[]): Record<s
             const held = (values[key] ??= { steps: 0 });
             if (controller === 6) {
                 held.msb = value;
+                held.lsb = 0;
+                held.steps = 0;
             } else if (controller === 38) {
                 held.lsb = value;
             } else {
@@ -53,7 +55,7 @@ describe('projectChasedRegisteredParameters', () => {
         ).toEqual([cc(101, 0), cc(100, 0), cc(6, 12), cc(101, 0), cc(100, 1), cc(6, 50), cc(38, 7)]);
     });
 
-    it('restores the parameter selected and written again last after the one written in between, though it was selected first', () => {
+    it('restores the parameter selected and written again last after the one written in between, from the segment its last MSB opened', () => {
         const stream = [
             cc(101, 0),
             cc(100, 0),
@@ -71,9 +73,6 @@ describe('projectChasedRegisteredParameters', () => {
             cc(101, 0),
             cc(100, 1),
             cc(6, 3),
-            cc(101, 0),
-            cc(100, 0),
-            cc(6, 5),
             cc(101, 0),
             cc(100, 0),
             cc(6, 7),
@@ -128,23 +127,19 @@ describe('projectChasedRegisteredParameters', () => {
         ]);
     });
 
-    it('restores steps on a range no Data Entry set as the absolute range, not as relative steps', () => {
+    it('sends steps no Data Entry preceded as sent, on the bend range and on any other parameter', () => {
         expect(projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(96, 0), cc(96, 0), cc(97, 0)])).toEqual([
             cc(101, 0),
             cc(100, 0),
-            cc(6, 3),
-            cc(38, 0),
+            cc(96, 0),
+            cc(96, 0),
+            cc(97, 0),
         ]);
-    });
-
-    it('drops steps on any other parameter that no Data Entry set', () => {
         expect(projectChasedRegisteredParameters([cc(99, 0), cc(98, 5), cc(96, 0), cc(96, 0)])).toEqual([
             cc(99, 0),
             cc(98, 5),
-        ]);
-        expect(projectChasedRegisteredParameters([cc(101, 0), cc(100, 2), cc(97, 0)])).toEqual([
-            cc(101, 0),
-            cc(100, 2),
+            cc(96, 0),
+            cc(96, 0),
         ]);
     });
 
@@ -152,6 +147,7 @@ describe('projectChasedRegisteredParameters', () => {
         expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(96, 0), cc(38, 62)])).toEqual([
             cc(99, 5),
             cc(98, 2),
+            cc(96, 0),
             cc(38, 62),
         ]);
     });
@@ -172,8 +168,15 @@ describe('projectChasedRegisteredParameters', () => {
         ).toEqual([cc(99, 5), cc(98, 2), cc(38, 10), cc(99, 5), cc(98, 2), cc(96, 0)]);
     });
 
+    it('leaves a fresh channel on the range steps no Data Entry preceded reach, which a chase over the stream would step again', () => {
+        const stream = [cc(101, 0), cc(100, 0), cc(96, 0), cc(96, 0)];
+
+        expect(decodeRegisteredParameterState(projectChasedRegisteredParameters(stream)).bendRangeSemitones).toBe(
+            decodeRegisteredParameterState(stream).bendRangeSemitones
+        );
+    });
+
     it.each([
-        { name: 'steps with no Data Entry', stream: [cc(101, 0), cc(100, 0), cc(96, 0), cc(96, 0)] },
         { name: 'steps behind a Data Entry', stream: [cc(101, 0), cc(100, 0), cc(6, 2), cc(38, 50), cc(96, 0)] },
         { name: 'steps then a Data Entry LSB', stream: [cc(101, 0), cc(100, 0), cc(96, 0), cc(38, 30), cc(97, 0)] },
     ])(
@@ -224,11 +227,11 @@ describe('projectChasedRegisteredParameters', () => {
             );
         });
 
-        it('still sends the data held before when an MSB written since supersedes all of it, which the machine then does', () => {
+        it('sends only the segment an MSB written since opened, which supersedes the data held before it', () => {
             const stream = [cc(99, 5), cc(98, 2), cc(6, 76), cc(99, 5), cc(6, 41)];
             const chased = projectChasedRegisteredParameters(stream);
 
-            expect(chased).toEqual([cc(99, 5), cc(98, 2), cc(6, 76), cc(99, 5), cc(98, 2), cc(6, 41)]);
+            expect(chased).toEqual([cc(99, 5), cc(98, 2), cc(6, 41)]);
             expect(valuesByParameter(chased)).toEqual(valuesByParameter(stream));
             expect(decodeRegisteredParameterState(chased)).toEqual(decodeRegisteredParameterState(stream));
         });
@@ -273,6 +276,37 @@ describe('projectChasedRegisteredParameters', () => {
             expect(decodeRegisteredParameterState(chased)).toEqual(decodeRegisteredParameterState(stream));
             expect(valuesByParameter(chased)).toEqual(valuesByParameter(stream));
         });
+    });
+
+    it('stays well inside the engine bank for a realistic history, because it grows only from each parameter’s last MSB-led segment', () => {
+        const rpn = (lsb: number) => [cc(101, 0), cc(100, lsb)];
+        const nrpn = (msb: number, lsb: number) => [cc(99, msb), cc(98, lsb)];
+        const written = (select: ReturnType<typeof cc>[], msb: number, lsb: number) => [
+            ...select,
+            cc(6, msb),
+            cc(38, lsb),
+        ];
+        const stream = [
+            ...written(rpn(0), 2, 10),
+            ...written(rpn(1), 3, 11),
+            ...written(nrpn(3, 4), 4, 12),
+            ...written(nrpn(5, 6), 5, 13),
+            ...written(nrpn(7, 8), 6, 14),
+            ...written(nrpn(9, 1), 7, 15),
+            ...written(nrpn(3, 4), 40, 50),
+            ...written(nrpn(7, 8), 41, 51),
+            ...written(rpn(0), 8, 20),
+            ...rpn(0),
+            cc(6, 9),
+            cc(96, 0),
+            cc(96, 0),
+        ];
+        const chased = projectChasedRegisteredParameters(stream);
+
+        expect(stream).toHaveLength(41);
+        expect(chased).toHaveLength(25);
+        expect(decodeRegisteredParameterState(chased)).toEqual(decodeRegisteredParameterState(stream));
+        expect(valuesByParameter(chased)).toEqual(valuesByParameter(stream));
     });
 
     it('ignores an increment while no parameter is selected or the null one is', () => {

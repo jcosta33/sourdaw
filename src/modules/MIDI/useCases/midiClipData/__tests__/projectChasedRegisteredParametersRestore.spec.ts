@@ -3,7 +3,10 @@
  * history it replaces left, under both oracles: the decoder the live input and
  * stored playback share, and a receiver that keeps a value per parameter. Every
  * history of one to four registered-family messages is checked, with the select
- * values reaching RPN 0:0 and with them reaching one other parameter.
+ * values reaching RPN 0:0 and with them reaching one other parameter, and so is
+ * every history of five and six steps over full selects of two parameters and
+ * the four data controllers, which reaches the repeated selects the shorter
+ * histories cannot.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -35,6 +38,8 @@ const FAMILY = [
 type Message = Readonly<{ channel: number; controller: number; value: number }>;
 type SelectValues = Readonly<Record<number, number>>;
 
+const cc = (controller: number, value: number): Message => ({ channel: 0, controller, value });
+
 /** Selects that reach RPN 0:0, and the NRPN 0:0 beside it. */
 const SELECTS_REACHING_THE_BEND_RANGE: SelectValues = {
     [NRPN_MSB]: 0,
@@ -60,14 +65,43 @@ function messageAt(controller: number, index: number, selects: SelectValues): Me
     return { channel: 0, controller, value: selects[controller] ?? 0 };
 }
 
-function historiesUpTo(length: number): number[][] {
-    let histories: number[][] = FAMILY.map((controller) => [controller]);
-    const all = [...histories];
-    for (let size = 2; size <= length; size += 1) {
-        histories = histories.flatMap((history) => FAMILY.map((controller) => [...history, controller]));
-        all.push(...histories);
+function sequencesOf(alphabet: readonly number[], length: number): number[][] {
+    let sequences: number[][] = [[]];
+    for (let size = 0; size < length; size += 1) {
+        sequences = sequences.flatMap((sequence) => alphabet.map((symbol) => [...sequence, symbol]));
     }
-    return all;
+    return sequences;
+}
+
+function historiesUpTo(length: number): number[][] {
+    return Array.from({ length }, (_, index) => sequencesOf(FAMILY, index + 1)).flat();
+}
+
+/** One step of a reduced history: a full select of RPN 0:0 or of one NRPN, or a data controller. */
+const SELECT_RPN_0 = -1;
+const SELECT_NRPN = -2;
+const REDUCED_ALPHABET = [
+    SELECT_RPN_0,
+    SELECT_NRPN,
+    DATA_ENTRY_MSB,
+    DATA_ENTRY_LSB,
+    DATA_INCREMENT,
+    DATA_DECREMENT,
+] as const;
+const REDUCED_LENGTHS = [5, 6] as const;
+
+function reducedHistories(): Message[][] {
+    return REDUCED_LENGTHS.flatMap((length) => sequencesOf(REDUCED_ALPHABET, length)).map((steps) =>
+        steps.flatMap((step, index) => {
+            if (step === SELECT_RPN_0) {
+                return [cc(RPN_MSB, 0), cc(RPN_LSB, 0)];
+            }
+            if (step === SELECT_NRPN) {
+                return [cc(NRPN_MSB, 3), cc(NRPN_LSB, 4)];
+            }
+            return [messageAt(step, index, {})];
+        })
+    );
 }
 
 /* ── A receiver that keeps a value per parameter ───────────────────────── */
@@ -192,37 +226,69 @@ function decoderProblems(history: readonly Message[]): string[] {
 }
 
 function failuresOf(
-    selects: SelectValues,
+    histories: readonly (readonly Message[])[],
     problemsOf: (history: readonly Message[]) => string[]
 ): { count: number; first: string[] } {
     const failures: string[] = [];
-    for (const controllers of historiesUpTo(4)) {
-        const history = controllers.map((controller, index) => messageAt(controller, index, selects));
+    for (const history of histories) {
         const problems = problemsOf(history);
         if (problems.length > 0) {
-            failures.push(`${controllers.join(' ')}: ${problems.join('; ')}`);
+            failures.push(`${history.map(({ controller }) => controller).join(' ')}: ${problems.join('; ')}`);
         }
     }
     return { count: failures.length, first: failures.slice(0, 3) };
 }
 
-const cc = (controller: number, value: number): Message => ({ channel: 0, controller, value });
+function fullAlphabetHistories(selects: SelectValues): Message[][] {
+    return historiesUpTo(4).map((controllers) =>
+        controllers.map((controller, index) => messageAt(controller, index, selects))
+    );
+}
 
 describe('restore(history) holds the state the history left', () => {
     it('enumerates 4680 histories of one to four messages', () => {
         expect(historiesUpTo(4)).toHaveLength(4680);
     });
 
+    it('enumerates 54432 histories of five and six steps over the reduced alphabet', () => {
+        expect(reducedHistories()).toHaveLength(54432);
+    });
+
     describe.each([
-        ['selects reaching RPN 0:0', SELECTS_REACHING_THE_BEND_RANGE],
-        ['selects reaching one other parameter', SELECTS_REACHING_ONE_OTHER_PARAMETER],
-    ])('%s', (_name, selects) => {
+        ['selects reaching RPN 0:0', fullAlphabetHistories(SELECTS_REACHING_THE_BEND_RANGE)],
+        ['selects reaching one other parameter', fullAlphabetHistories(SELECTS_REACHING_ONE_OTHER_PARAMETER)],
+        ['five and six steps over full selects of RPN 0:0 and an NRPN', reducedHistories()],
+    ])('%s', (_name, histories) => {
         it('decodes to the selection, data bytes and bend range the history decodes to', () => {
-            expect(failuresOf(selects, decoderProblems)).toEqual({ count: 0, first: [] });
+            expect(failuresOf(histories, decoderProblems)).toEqual({ count: 0, first: [] });
         });
 
         it('writes no byte the history never wrote and holds every parameter value the history knew', () => {
-            expect(failuresOf(selects, restoredProblems)).toEqual({ count: 0, first: [] });
+            expect(failuresOf(histories, restoredProblems)).toEqual({ count: 0, first: [] });
+        });
+    });
+
+    describe('a parameter whose data bytes were written across selects that each zeroed them', () => {
+        const selectBendRange = [cc(RPN_MSB, 0), cc(RPN_LSB, 0)];
+        const history = [
+            ...selectBendRange,
+            cc(DATA_ENTRY_MSB, 11),
+            ...selectBendRange,
+            cc(DATA_ENTRY_LSB, 43),
+            ...selectBendRange,
+        ];
+
+        it('ends on the range the LSB left after the select zeroed the MSB, not on the MSB joined to it', () => {
+            expect(decodeRegisteredParameterState(history).bendRangeSemitones).toBeCloseTo(0.43);
+            expect(decoderProblems(history)).toEqual([]);
+            expect(restoredProblems(history)).toEqual([]);
+        });
+
+        it('owes the same range after a Data Increment', () => {
+            const stepped = [...history, cc(DATA_INCREMENT, 0)];
+            expect(decodeRegisteredParameterState(stepped).bendRangeSemitones).toBeCloseTo(1.43);
+            expect(decoderProblems(stepped)).toEqual([]);
+            expect(restoredProblems(stepped)).toEqual([]);
         });
     });
 
