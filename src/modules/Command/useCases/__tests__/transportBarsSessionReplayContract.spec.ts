@@ -17,6 +17,22 @@ function entryOf(actionType: string, bars: { action: unknown; inverse: unknown; 
     };
 }
 
+type Leg = { bars: unknown; expectedBars?: unknown };
+
+function guardedEntryOf(actionType: string, legs: { action: Leg; inverse: Leg; redo: Leg }) {
+    return {
+        action: { type: actionType, payload: legs.action },
+        inverseAction: { type: actionType, payload: legs.inverse },
+        redoAction: { type: actionType, payload: legs.redo },
+    };
+}
+
+const GUARDED = {
+    action: { bars: 3 },
+    inverse: { bars: 2, expectedBars: 3 },
+    redo: { bars: 3, expectedBars: 2 },
+};
+
 describe.each(ACTION_TYPES)('%s session replay contract', (actionType) => {
     it('begins an entry as a forward action that validates the whole entry', () => {
         const contract = getInternalUndoSessionReplayContracts().find(
@@ -82,6 +98,37 @@ describe.each(ACTION_TYPES)('%s session replay contract', (actionType) => {
         expect(validateTransportBarsSessionEntry(actionType, guarded(9))).toBe(false);
         expect(validateTransportBarsSessionEntry(actionType, guarded(2.5))).toBe(false);
         expect(validateTransportBarsSessionEntry(actionType, guarded('3'))).toBe(false);
+    });
+
+    it('keeps a legacy entry without expected bar counts readable', () => {
+        expect(
+            validateTransportBarsSessionEntry(actionType, entryOf(actionType, { action: 3, inverse: 2, redo: 3 }))
+        ).toBe(true);
+    });
+
+    it.each([
+        {
+            name: 'the inverse expects a different forward bar count',
+            legs: { ...GUARDED, inverse: { bars: 2, expectedBars: 7 } },
+        },
+        {
+            name: 'the redo writes a different forward bar count',
+            legs: { ...GUARDED, redo: { bars: 4, expectedBars: 2 } },
+        },
+        {
+            name: 'the redo expects a different inverse bar count',
+            legs: { ...GUARDED, redo: { bars: 3, expectedBars: 7 } },
+        },
+        {
+            name: 'the malformed entry from issue #8018 has broken inverse and redo expectations',
+            legs: {
+                action: { bars: 3 },
+                inverse: { bars: 2, expectedBars: 7 },
+                redo: { bars: 3, expectedBars: 2 },
+            },
+        },
+    ])('refuses an entry whose $name', ({ legs }) => {
+        expect(validateTransportBarsSessionEntry(actionType, guardedEntryOf(actionType, legs))).toBe(false);
     });
 
     it('rejects an entry whose inverse is a different action type', () => {
