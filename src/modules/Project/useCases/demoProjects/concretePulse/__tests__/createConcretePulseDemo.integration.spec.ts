@@ -359,8 +359,16 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [0, 385.5],
         [0, 440],
     ]);
-    expect(absoluteNotes(naanSitar).some((note) => (note.pressure ?? 0) > 0)).toBe(true);
-    expect(absoluteNotes(levainStrings).some((note) => (note.pressure ?? 0) > 0)).toBe(true);
+    const expectedSitarPressure = Array.from({ length: 8 }, () => [26, 35, 44, 53, 62, 71, 80, 89]).flat();
+    const expectedLevainPressure = Array.from({ length: 25 }, () => [41, 56, 71]).flat();
+    const sitarPressure = absoluteNotes(naanSitar).map((note) => note.pressure);
+    const levainPressure = absoluteNotes(levainStrings).map((note) => note.pressure);
+    expect(sitarPressure).toEqual(expectedSitarPressure);
+    expect(levainPressure).toEqual(expectedLevainPressure);
+    expect(sitarPressure.map((value) => (value ?? 0) / 127)).toEqual(expectedSitarPressure.map((value) => value / 127));
+    expect(levainPressure.map((value) => (value ?? 0) / 127)).toEqual(
+        expectedLevainPressure.map((value) => value / 127)
+    );
 
     for (const trackName of ['Kick', 'Clap', 'Closed Hat', 'Open Hat', 'Cowbell', 'Rim & Shaker']) {
         const track = tracks.find((candidate) => candidate.name === trackName);

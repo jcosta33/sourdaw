@@ -216,7 +216,7 @@ function sitarNotes(): MidiNote[] {
     return phraseStarts.flatMap((phraseStart, phraseIndex) =>
         phrase.map((pitch, noteIndex) => ({
             ...note(pitch, phraseStart + noteIndex * 0.5, 0.42, 58 + ((noteIndex + phraseIndex) % 5) * 6),
-            pressure: 0.2 + noteIndex * 0.07,
+            pressure: 26 + noteIndex * 9,
         }))
     );
 }
@@ -245,11 +245,11 @@ function stringsNotes(): MidiNote[] {
         [PITCH.Eb3, PITCH.Bb3, PITCH.G3],
     ] as const;
     const notes: MidiNote[] = [];
-    for (let beat = SECTION.groove, index = 0; beat < 432; beat += 16, index += 1) {
+    for (let beat: number = SECTION.groove, index = 0; beat < 432; beat += 16, index += 1) {
         for (const [pitchIndex, pitch] of checkedIndex(chords, index % chords.length).entries()) {
             notes.push({
                 ...note(pitch, beat + pitchIndex * 0.12, 11.5, 48 + pitchIndex * 4),
-                pressure: 0.32 + pitchIndex * 0.12,
+                pressure: 41 + pitchIndex * 15,
             });
         }
     }
