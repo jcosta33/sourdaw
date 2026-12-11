@@ -47,10 +47,10 @@ function getAgentRunnableNames(): ReadonlySet<string> {
     return deriveRunnableNames(getExecutableCommandRegistrations(), new Set<string>(getRuntimeActionTypes()));
 }
 
-function buildTransformManifest(operationNames: readonly string[]): ProtocolManifest {
+function buildContractManifest(contractId: string, operationNames: readonly string[]): ProtocolManifest {
     return [
         {
-            id: 'transform',
+            id: contractId,
             owner: 'MIDI',
             schemaVersion: 1,
             capabilities: ['x'],
@@ -63,6 +63,10 @@ function buildTransformManifest(operationNames: readonly string[]): ProtocolMani
             },
         },
     ];
+}
+
+function buildTransformManifest(operationNames: readonly string[]): ProtocolManifest {
+    return buildContractManifest('transform', operationNames);
 }
 
 function findUnrunnableOperations(
@@ -112,6 +116,18 @@ describe('agent protocol catalog operations the agent can run', () => {
             )
         ).toEqual([
             'contract "transform" publishes operation "restoreMidiClipNotes" as available, but the agent cannot run it',
+        ]);
+    });
+
+    it('reports unknown operations only for contracts that name action types', () => {
+        const operationName = 'syntheticUnrunnableOperation';
+        const manifest = [
+            ...buildContractManifest('transform', [operationName]),
+            ...buildContractManifest('query', [operationName]),
+        ];
+
+        expect(findUnrunnableOperations(manifest, new Set(), new Set())).toEqual([
+            `contract "transform" publishes operation "${operationName}" as available, but the agent cannot run it`,
         ]);
     });
 
