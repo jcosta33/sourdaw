@@ -204,14 +204,36 @@ describe('runtime action census', () => {
         expect(run).toThrowError(/selectTrack: recorded more than once/);
     });
 
-    it('gives every interim record the value-grounding packet and every record a reason', () => {
+    it('gives every record a reason and cites, for each interim edit, the packet it waits on', () => {
+        const packetByActionType: Record<string, string> = {};
         for (const record of getLiveAccounting()) {
             expect(record.reason.length).toBeGreaterThan(0);
             expect(record.actionTypes.length).toBeGreaterThan(0);
             if (record.kind === 'interim-unsupported') {
-                expect(record.packet).toBe('#7980');
+                for (const actionType of record.actionTypes) {
+                    packetByActionType[actionType] = record.packet;
+                }
             }
         }
+
+        expect(packetByActionType).toEqual({
+            addChordEvent: '#7980',
+            clearChordTrack: '#8043',
+            createPatternInstance: '#8043',
+            deleteTime: '#7980',
+            detachPatternInstance: '#8043',
+            duplicateTimeRange: '#7980',
+            humanizeNotes: '#7980',
+            insertTime: '#7980',
+            reverseClip: '#8043',
+            scaleVelocities: '#7980',
+            setCountInBars: '#7980',
+            setPreRollBars: '#7980',
+            toggleChordTrack: '#8043',
+            toggleCountIn: '#7980',
+            togglePreRoll: '#7980',
+            unfreezeTrack: '#8043',
+        });
     });
 
     it('holds exactly the edits that wait on value and time-phrase grounding as interim', () => {

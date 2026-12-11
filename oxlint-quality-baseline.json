@@ -11507,11 +11507,6 @@
             "count": 2
         }
     },
-    "src/modules/Command/useCases/__tests__/agentCommandCoverage.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 1
-        }
-    },
     "src/modules/Command/useCases/__tests__/appActionExecutionPolicy.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1

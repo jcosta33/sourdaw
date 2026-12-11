@@ -356,9 +356,12 @@ export type AgentRuntimeActionAccountingRecord =
  */
 const VALUE_GROUNDING_PACKET = '#7980';
 
-/** Why an edit that places nothing in time stays unregistered until its time phrases are grounded. */
+/** The tracker packet in which the planner declares the span of the request it read for an edit that takes no range. */
+const DECLARED_SPAN_PACKET = '#8043';
+
+/** Why an edit that takes no range stays unregistered until the planner declares the span it read. */
 const TIME_PHRASE_REASON =
-    'but the agent cannot yet refuse a time phrase the request states that the command does not consume, such as a section, a run of bars or a clock time in a clause before the command, so the packet registers them once that time guard holds.';
+    'but the command takes no range, so no time phrase the request states can bind to it, and recognising every such phrase can never prove a request states none; it stays unregistered until the planner declares the span of the request it read.';
 
 /**
  * The accounting for every AI runtime action type (`RUNTIME_ACTION_TYPES`) that no executable
@@ -390,28 +393,28 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
     {
         kind: 'interim-unsupported',
         category: 'render-freeze-export',
-        packet: VALUE_GROUNDING_PACKET,
+        packet: DECLARED_SPAN_PACKET,
         reason: `Unfreezing a track, whose handler refuses a track that is not frozen and undoes exactly, ${TIME_PHRASE_REASON}`,
         actionTypes: ['unfreezeTrack'],
     },
     {
         kind: 'interim-unsupported',
         category: 'clip',
-        packet: VALUE_GROUNDING_PACKET,
+        packet: DECLARED_SPAN_PACKET,
         reason: `Pattern instance edits whose handlers refuse a frozen track and undo exactly, ${TIME_PHRASE_REASON}`,
         actionTypes: ['createPatternInstance', 'detachPatternInstance'],
     },
     {
         kind: 'interim-unsupported',
         category: 'audio-editing',
-        packet: VALUE_GROUNDING_PACKET,
+        packet: DECLARED_SPAN_PACKET,
         reason: `Reversing an audio clip, whose handler refuses a reversed buffer already in use and undoes exactly, ${TIME_PHRASE_REASON}`,
         actionTypes: ['reverseClip'],
     },
     {
         kind: 'interim-unsupported',
         category: 'midi',
-        packet: VALUE_GROUNDING_PACKET,
+        packet: DECLARED_SPAN_PACKET,
         reason: `Chord-track edits whose handlers refuse arguments they cannot apply and undo exactly, ${TIME_PHRASE_REASON}`,
         actionTypes: ['clearChordTrack', 'toggleChordTrack'],
     },
