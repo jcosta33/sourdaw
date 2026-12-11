@@ -568,6 +568,86 @@ fn a_payment_queued_before_a_replacement_settles_nothing() {
     assert_eq!(pedals.release_wheel(2), WheelRelease::Nothing);
 }
 
+/// A stored bend the buffer shed never reached the instrument, so the wheel is
+/// still where the player left it and the claim stands; one that arrived on
+/// another channel moves no wheel here.
+#[test]
+fn a_stored_bend_that_never_arrived_leaves_the_players_wheel_claimed() {
+    for channel in 0..16i16 {
+        let other = (channel + 1) % 16;
+        for (case, delivered) in [("nothing", vec![]), ("another channel", vec![bend(other, 9_000)])] {
+            let mut pedals = StoredPedals::default();
+            deliver_live(&mut pedals, bend(channel, 12_000));
+            pedals.track(&bend(channel, 9_000));
+            pedals.confirm_queued_live(&delivered);
+            assert_eq!(
+                pedals.release_wheel(channel),
+                WheelRelease::Recentre,
+                "channel {channel}, delivered {case}"
+            );
+        }
+    }
+}
+
+/// A stored bend a discard took never arrived: it must not end the claim a bend
+/// the instrument receives later sets.
+#[test]
+fn a_stored_bend_a_discard_took_does_not_end_a_later_claim() {
+    for channel in 0..16i16 {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&bend(channel, 9_000));
+        pedals.forget_queued_live();
+        pedals.refuse_live(&bend(channel, 13_000));
+        deliver_owed(&mut pedals);
+        assert_eq!(
+            pedals.release_wheel(channel),
+            WheelRelease::Recentre,
+            "channel {channel}"
+        );
+    }
+}
+
+/// A live bend queued on another channel after a stored bend does not undo that
+/// stored bend's end of the claim here.
+#[test]
+fn a_live_bend_on_another_channel_does_not_spare_this_wheel_from_a_stored_bend() {
+    for channel in 0..16i16 {
+        let other = (channel + 1) % 16;
+        let stored = bend(channel, 9_000);
+        let live_elsewhere = bend(other, 12_000);
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, bend(channel, 12_000));
+        pedals.track(&stored);
+        pedals.queue_live(&live_elsewhere);
+        pedals.confirm_queued_live(&[live_elsewhere, stored]);
+        assert_eq!(
+            pedals.release_wheel(channel),
+            WheelRelease::Nothing,
+            "stored on {channel}, live on {other}"
+        );
+    }
+}
+
+/// A stored bend on another channel moves no wheel here, though both arrive in
+/// one queue.
+#[test]
+fn a_stored_bend_on_another_channel_leaves_the_players_wheel_claimed() {
+    for channel in 0..16i16 {
+        let other = (channel + 1) % 16;
+        let live = bend(channel, 12_000);
+        let stored = bend(other, 9_000);
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&live);
+        pedals.track(&stored);
+        pedals.confirm_queued_live(&[live, stored]);
+        assert_eq!(
+            pedals.release_wheel(channel),
+            WheelRelease::Recentre,
+            "live on {channel}, stored on {other}"
+        );
+    }
+}
+
 /// What another channel owes or has queued says nothing of this channel's wheel.
 #[test]
 fn a_bend_another_channel_owes_or_has_queued_leaves_this_wheel_alone() {
