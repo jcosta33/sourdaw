@@ -1,3 +1,5 @@
+import { setImmediate as drainEventLoop } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
@@ -260,7 +262,7 @@ describe('exclusive retained buffer listening lifetime', () => {
         });
         expect(driven.context.resume).toHaveBeenCalledTimes(1);
         // Drain the resolved programme gate and every continuation while resume remains pending.
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await drainEventLoop();
         expect(driven.sources).toHaveLength(0);
         resume.resolve();
         await playback.ready;
