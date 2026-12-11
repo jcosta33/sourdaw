@@ -17,7 +17,8 @@
 //! - the pedals (64, 66, 67) have the lift ledger, which owes a lift, not the
 //!   latest value;
 //! - the channel mode messages (120 to 127) are commands, and Reset All
-//!   Controllers has its own ledger;
+//!   Controllers has its own ledger, and drops the values owed before it on
+//!   its channel;
 //! - the registered and non-registered parameter family (6, 38, 96 to 101)
 //!   are messages to a state machine. Replaying the latest value of one at a
 //!   later block head, out of order with its selecting messages, could select
@@ -29,6 +30,7 @@ use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent};
 
 const CHANNELS: usize = 16;
 const CONTROLLERS: usize = 128;
+const CONTROLLER_RESET_ALL: u8 = 121;
 
 /// Controllers with a ledger of their own, or that are messages to a state
 /// machine, and so never owed as a latest value.
@@ -197,6 +199,7 @@ impl LiveControllers {
     /// whose older one is owed carries the player's position now, so it
     /// supersedes that debt, and its own refusal, discard or shed owes it.
     pub fn queue_live(&mut self, event: &MidiNoteEvent) {
+        self.forget_before_reset(event);
         let Some((setting, value)) = setting(event) else {
             return;
         };
@@ -208,11 +211,40 @@ impl LiveControllers {
     /// Note one live message the device refused at the door: it is the
     /// setting's latest value, later than any value still queued for it.
     pub fn refuse_live(&mut self, event: &MidiNoteEvent) {
+        self.forget_before_reset(event);
         let Some((setting, value)) = setting(event) else {
             return;
         };
         self.queued.clear(setting);
         self.owe(setting, value);
+    }
+
+    /// A Reset All Controllers on a channel resets its controllers and its
+    /// channel pressure (MIDI RP-015), so every value owed or queued from before
+    /// it is dropped: paid after it, it would undo the reset. This runs when the
+    /// reset is queued or refused, which a discard of its queue then follows
+    /// with only the values queued after it.
+    fn forget_before_reset(&mut self, event: &MidiNoteEvent) {
+        let MidiChannelMessage::ControlChange {
+            controller: CONTROLLER_RESET_ALL,
+            ..
+        } = event.message
+        else {
+            return;
+        };
+        let Some(channel) = usize::try_from(event.channel)
+            .ok()
+            .filter(|&channel| channel < CHANNELS)
+        else {
+            return;
+        };
+        let pressure = 1u16 << channel;
+        for values in [&mut self.queued, &mut self.owed] {
+            values.controllers[channel] = 0;
+            values.pressures &= !pressure;
+        }
+        self.paying.controllers[channel] = 0;
+        self.paying.pressures &= !pressure;
     }
 
     fn owe(&mut self, setting: Setting, value: u8) {
@@ -619,6 +651,28 @@ mod tests {
         assert!(owed.owes_unpaid());
         pay(&mut owed);
         assert!(!owed.owes_unpaid());
+    }
+
+    #[test]
+    fn a_reset_drops_what_was_owed_or_queued_before_it_on_its_channel_alone() {
+        let mut owed = LiveControllers::default();
+        owed.refuse_live(&cc(2, 1, 10));
+        owed.refuse_live(&pressure(2, 11));
+        owed.refuse_live(&cc(3, 1, 12));
+        owed.queue_live(&cc(2, 74, 13));
+        owed.refuse_live(&cc(2, 121, 0));
+        owed.forget_queued_live();
+        assert_eq!(values(&pay(&mut owed)), vec![(3, cc_message(1, 12))]);
+    }
+
+    #[test]
+    fn a_value_after_a_queued_reset_is_owed_when_its_queue_is_discarded() {
+        let mut owed = LiveControllers::default();
+        owed.queue_live(&cc(2, 1, 10));
+        owed.queue_live(&cc(2, 121, 0));
+        owed.queue_live(&cc(2, 1, 20));
+        owed.forget_queued_live();
+        assert_eq!(values(&pay(&mut owed)), vec![(2, cc_message(1, 20))]);
     }
 
     #[test]

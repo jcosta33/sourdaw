@@ -153,20 +153,32 @@ describe('forwardLiveChannelMessageToHostedSink', () => {
     });
 
     describe('when the engine refuses or fails to take a forward', () => {
-        it('asks for the sustain release of a refused pedal lift, on its channel', async () => {
+        it('hands a refused pedal lift to the send with the sustain it lets go, and releases nothing itself', async () => {
             const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
             const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => false);
+            const lift = { kind: 'control-change', controller: 64, value: 0 } as const;
 
             forwardLiveChannelMessageToHostedSink(make_dependencies(send, { releaseNativeLiveHolds: release }), {
                 channel: 4,
-                message: { kind: 'control-change', controller: 64, value: 0 },
+                message: lift,
             });
             await settle_sends(send);
 
-            expect(release.mock.calls).toEqual([[{ channel: 4, holds: ['sustain'] }]]);
+            expect(send.mock.calls).toEqual([
+                [
+                    {
+                        trackId: 'track-1',
+                        deviceId: 'plugin-1',
+                        channel: 4,
+                        message: lift,
+                        letsGo: { holds: ['sustain'] },
+                    },
+                ],
+            ]);
+            expect(release).not.toHaveBeenCalled();
         });
 
-        it('asks for the wheel release of a centred bend whose send threw', async () => {
+        it('hands a centred bend whose send threw to the send with the wheel it lets go, and releases nothing itself', async () => {
             const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
             const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => {
                 throw new Error('bridge closed');
@@ -178,10 +190,11 @@ describe('forwardLiveChannelMessageToHostedSink', () => {
             });
             await settle_sends(send);
 
-            expect(release.mock.calls).toEqual([[{ channel: 2, holds: ['wheel'] }]]);
+            expect(send.mock.calls[0]?.[0].letsGo).toEqual({ holds: ['wheel'] });
+            expect(release).not.toHaveBeenCalled();
         });
 
-        it('asks for the release once and never forwards again, so the release cannot loop', async () => {
+        it('sends a refused lift once and never forwards again, so the release cannot loop', async () => {
             const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
             const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => false);
 
@@ -190,14 +203,25 @@ describe('forwardLiveChannelMessageToHostedSink', () => {
                 message: { kind: 'control-change', controller: 64, value: 0 },
             });
             await settle_sends(send);
-            await Promise.all(release.mock.results.map((result) => result.value as Promise<void>));
 
-            expect(release.mock.calls).toEqual([[{ channel: 4, holds: ['sustain'] }]]);
             expect(send).toHaveBeenCalledTimes(1);
+            expect(release).not.toHaveBeenCalled();
             expect(logger_warn).toHaveBeenCalledTimes(1);
         });
 
-        it('asks for no release of a refused pedal press', async () => {
+        it('names every hold for the Reset All Controllers a refused send carries', async () => {
+            const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => false);
+
+            forwardLiveChannelMessageToHostedSink(make_dependencies(send), {
+                channel: 7,
+                message: { kind: 'control-change', controller: 121, value: 0 },
+            });
+            await settle_sends(send);
+
+            expect(send.mock.calls[0]?.[0].letsGo).toEqual({});
+        });
+
+        it('names nothing let go for a refused pedal press', async () => {
             const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
             const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => false);
 
@@ -207,6 +231,7 @@ describe('forwardLiveChannelMessageToHostedSink', () => {
             });
             await settle_sends(send);
 
+            expect(send.mock.calls[0]?.[0]).not.toHaveProperty('letsGo');
             expect(release).not.toHaveBeenCalled();
         });
     });

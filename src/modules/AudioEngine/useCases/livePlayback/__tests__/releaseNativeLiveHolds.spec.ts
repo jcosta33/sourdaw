@@ -187,6 +187,85 @@ describe('releaseNativeLiveHolds', () => {
         expect(owed()[2]).toBe(1);
     });
 
+    /**
+     * A lift the engine refuses while a re-press is already queued behind it: the
+     * lift's own turn on the chain owes the release, so the press's batch carries
+     * it ahead of the press and the pedal the player holds is never lifted after.
+     */
+    it('owes a refused lift inside its own turn, so a press queued behind it carries the release first', async () => {
+        const apply = armedSession();
+        const lift = Promise.withResolvers<AudioGraphApplyResult>();
+        apply.mockImplementationOnce(() => lift.promise);
+        const letsGoSustain = { holds: ['sustain'] } as const;
+
+        const lifted = sendNativeLiveMidiChannel({
+            ...PEDAL_DOWN,
+            message: { kind: 'control-change', controller: 64, value: 0 },
+            letsGo: letsGoSustain,
+        });
+        await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+        const pressed = sendNativeLiveMidiChannel(PEDAL_DOWN);
+        lift.resolve(REFUSED);
+        await expect(lifted).resolves.toBe(false);
+        await expect(pressed).resolves.toBe(true);
+
+        const kinds = commandKindsPerBatch(apply).flat();
+        const press = kinds.lastIndexOf('send-midi-channel');
+        expect(kinds.slice(0, press)).toContain('release-live-holds');
+        expect(kinds.slice(press + 1)).not.toContain('release-live-holds');
+        expect(owed()).toEqual(NOTHING_OWED);
+    });
+
+    it('rides the owed release ahead of the press when the flush after the refused lift is refused too', async () => {
+        const apply = armedSession();
+        const lift = Promise.withResolvers<AudioGraphApplyResult>();
+        apply.mockImplementationOnce(() => lift.promise);
+        apply.mockResolvedValueOnce(REFUSED);
+
+        const lifted = sendNativeLiveMidiChannel({
+            ...PEDAL_DOWN,
+            message: { kind: 'control-change', controller: 64, value: 0 },
+            letsGo: { holds: ['sustain'] },
+        });
+        await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+        const pressed = sendNativeLiveMidiChannel(PEDAL_DOWN);
+        lift.resolve(REFUSED);
+        await Promise.all([lifted, pressed]);
+
+        expect(commandKindsPerBatch(apply).at(-1)).toEqual(['release-live-holds', 'send-midi-channel']);
+        expect(owed()).toEqual(NOTHING_OWED);
+    });
+
+    it('owes a lift whose send threw, rethrows, and pays it ahead of the next message', async () => {
+        const apply = armedSession();
+        apply.mockRejectedValueOnce(new Error('bridge closed'));
+
+        await expect(
+            sendNativeLiveMidiChannel({
+                ...PEDAL_DOWN,
+                message: { kind: 'control-change', controller: 64, value: 0 },
+                letsGo: { holds: ['sustain'] },
+            })
+        ).rejects.toThrow('bridge closed');
+        expect(apply).toHaveBeenCalledTimes(1);
+        expect(owed()[2]).toBe(1);
+
+        await sendNativeLiveMidiChannel(PEDAL_DOWN);
+
+        expect(commandKindsPerBatch(apply).at(-1)).toEqual(['release-live-holds', 'send-midi-channel']);
+        expect(owed()).toEqual(NOTHING_OWED);
+    });
+
+    it('owes nothing for a lift the engine took, nor for a refused message that lets nothing go', async () => {
+        const apply = armedSession();
+        apply.mockResolvedValueOnce(REFUSED);
+
+        await sendNativeLiveMidiChannel(PEDAL_DOWN);
+
+        expect(owed()).toEqual(NOTHING_OWED);
+        expect(apply).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps a release unioned while an earlier one is in flight', async () => {
         const apply = armedSession();
         const inFlight = Promise.withResolvers<AudioGraphApplyResult>();

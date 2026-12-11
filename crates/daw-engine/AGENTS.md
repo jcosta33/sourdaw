@@ -144,7 +144,10 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   unread, or a full buffer sheds is owed as its latest value per channel and controller (per
   channel for pressure): it is paid at the head of the first block the device is next handed,
   after the lifts and the bends, stays owed until a value of that setting reaches the instrument,
-  and a newer live value of the setting supersedes it. Never owed as a latest value: the pedals
+  and a newer live value of the setting supersedes it. A Reset All Controllers on the channel,
+  queued, delivered, refused or discarded, drops the owed controller and pressure values that
+  preceded it, because the instrument resets them (MIDI RP-015) and a value paid after the reset
+  would undo it; a value sent after the reset is owed as usual. Never owed as a latest value: the pedals
   (64, 66, 67), which have the lift ledger that owes a lift rather than a value; the channel mode
   messages (120 to 127), which are events, with Reset All Controllers owed by its own ledger; and
   the registered and non-registered parameter family with Data Entry (6, 38, 96 to 101), which

@@ -531,6 +531,179 @@ fn a_release_and_the_payments_it_owes_allocate_nothing() {
     }
 }
 
+/// A release is not tied to the transport: the player's pedal is let go when
+/// the transport has never played.
+#[test]
+fn a_release_on_a_stopped_transport_lifts_the_players_sustain() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(release_everything());
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![(0, control(64, 127)), (0, control(64, 0))]
+    );
+}
+
+/// The orphan park's shape: a release and a stop in one drain. The stop must
+/// not take the release with it, so the instrument is still handed the lift.
+#[test]
+fn a_release_in_the_drain_of_a_stop_still_lifts_the_players_sustain() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([
+        release_everything(),
+        GraphCommand::SetTransport(TransportState::default()),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![(0, control(64, 127)), (0, control(64, 0))]
+    );
+}
+
+fn reset_all_controllers() -> GraphCommand {
+    live_control(121, 0)
+}
+
+/// A Reset All Controllers the device refuses resets the channel's controllers
+/// (MIDI RP-015), so a value owed from before it is never paid after it.
+#[test]
+fn a_refused_reset_drops_the_controller_owed_before_it() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_control(1, 100));
+    harness.send(reset_all_controllers());
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![(0, bend(8_192))],
+        "the reset's own centred bend, and no stale modulation"
+    );
+}
+
+/// A Reset All Controllers a bypass discards unread drops the values queued
+/// before it the same way.
+#[test]
+fn a_discarded_reset_drops_the_controller_queued_before_it() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        live_control(1, 100),
+        live_on(0, pressure(20)),
+        reset_all_controllers(),
+        GraphCommand::SetBypass(7, true),
+    ]);
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    let handed = handed(&received);
+    assert!(
+        !handed.contains(&(0, control(1, 100))) && !handed.contains(&(0, pressure(20))),
+        "neither the controller nor the pressure survives the reset: {handed:?}"
+    );
+}
+
+/// A Reset All Controllers the instrument receives leaves no stale owed value
+/// to follow it: what was owed is paid ahead of it, never after.
+#[test]
+fn a_delivered_reset_leaves_no_owed_controller_to_pay_after_it() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_control(1, 100));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([GraphCommand::SetBypass(7, false), reset_all_controllers()]);
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    let handed = handed(&received);
+    let reset = handed
+        .iter()
+        .rposition(|message| *message == (0, control(121, 0)))
+        .expect("the reset reached the instrument");
+    assert!(
+        !handed[reset + 1..].contains(&(0, control(1, 100))),
+        "no value owed from before the reset follows it: {handed:?}"
+    );
+}
+
+/// A value queued after the reset is a new position and is owed as usual.
+#[test]
+fn a_controller_after_a_reset_is_still_owed() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(reset_all_controllers());
+    harness.send(live_control(1, 50));
+    harness.send(live_on(0, pressure(9)));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+
+    let handed = handed(&received);
+    assert!(handed.contains(&(0, control(1, 50))), "{handed:?}");
+    assert!(handed.contains(&(0, pressure(9))), "{handed:?}");
+}
+
+/// A reset resets its own channel alone.
+#[test]
+fn a_reset_leaves_the_controllers_owed_on_other_channels() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_on(
+        1,
+        MidiChannelMessage::ControlChange {
+            controller: 1,
+            value: 70,
+        },
+    ));
+    harness.send(reset_all_controllers());
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+
+    assert!(handed(&received).contains(&(1, control(1, 70))));
+}
+
+/// The wheel follows the same rule: a bend owed from before a Reset All
+/// Controllers on its channel is replaced by the centred bend the reset implies.
+#[test]
+fn a_refused_reset_replaces_the_bend_owed_before_it_with_the_centre() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_on(0, bend(12_000)));
+    harness.send(reset_all_controllers());
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    assert_eq!(handed(&received), vec![(0, bend(8_192))]);
+}
+
 /// The registered and non-registered parameter family, pedals' siblings and
 /// the mode messages are never replayed out of order at a later block head.
 #[test]

@@ -10,7 +10,9 @@
  * own chain, so it follows every live message queued before it and precedes
  * every one queued after it, and a refused batch keeps it owed. Every snapshot
  * and settle of the masks runs inside one chain task, so nothing joins them
- * between a snapshot and its settle. An owed release rides
+ * between a snapshot and its settle. A live channel message that lets something
+ * go owes the same release itself, inside its own turn, when the engine refuses
+ * or fails to take it ({@link sendNativeLiveMidiChannel}). An owed release rides
  * ahead of the next live channel message in the same batch
  * ({@link sendNativeLiveMidiChannel}), so a re-press can never overtake the
  * release issued before it, and behind any other batch the engine accepts
@@ -19,42 +21,12 @@
  * abandoned or released, or the input is torn down.
  */
 
-import { type AudioGraphLiveHold } from '../../models/AudioGraphBackend';
-
 import { flushPendingLiveHoldReleases } from './flushPendingLiveHoldReleases';
 import { queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
-import {
-    ALL_LIVE_HOLDS_MASK,
-    LIVE_HOLD_BITS,
-    LIVE_HOLD_CHANNEL_COUNT,
-    pendingLiveHoldMasks,
-} from './pendingLiveHoldReleaseState';
-
-type NativeLiveHoldRelease = Readonly<{
-    /** MIDI channel `0` through `15`; absent means all sixteen. */
-    channel?: number;
-    /** Absent means all four. */
-    holds?: readonly AudioGraphLiveHold[];
-}>;
-
-function maskOfHolds(holds: readonly AudioGraphLiveHold[] | undefined): number {
-    if (holds === undefined) {
-        return ALL_LIVE_HOLDS_MASK;
-    }
-    return holds.reduce((mask, hold) => mask | LIVE_HOLD_BITS[hold], 0);
-}
-
-function unionIntoPending(release: NativeLiveHoldRelease): void {
-    const mask = maskOfHolds(release.holds);
-    for (let channel = 0; channel < LIVE_HOLD_CHANNEL_COUNT; channel += 1) {
-        if (release.channel === undefined || release.channel === channel) {
-            pendingLiveHoldMasks[channel] = (pendingLiveHoldMasks[channel] ?? 0) | mask;
-        }
-    }
-}
+import { type NativeLiveHoldRelease, unionIntoPendingLiveHoldReleases } from './unionIntoPendingLiveHoldReleases';
 
 function oweThenFlush(input: NativeLiveHoldRelease): Promise<void> {
-    unionIntoPending(input);
+    unionIntoPendingLiveHoldReleases(input);
     return flushPendingLiveHoldReleases();
 }
 
