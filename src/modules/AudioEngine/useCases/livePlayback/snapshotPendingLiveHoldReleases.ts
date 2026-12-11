@@ -17,7 +17,7 @@ import {
 
 const LIVE_HOLDS: readonly AudioGraphLiveHold[] = ['sustain', 'sostenuto', 'soft', 'wheel'];
 
-export type PendingLiveHoldReleases = Readonly<{
+type PendingLiveHoldReleases = Readonly<{
     commands: readonly AudioGraphReleaseLiveHoldsCommand[];
     settle: () => void;
 }>;

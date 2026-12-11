@@ -76,6 +76,10 @@ function owed(): number[] {
     return Array.from(pendingLiveHoldMasks);
 }
 
+function commandKindsPerBatch(apply: Mock<AudioGraphBackend['apply']>): string[][] {
+    return apply.mock.calls.map(([batch]) => batch.commands.map((command) => command.kind));
+}
+
 describe('releaseNativeLiveHolds', () => {
     beforeEach(() => {
         vi.mocked(logger.warn).mockClear();
@@ -202,18 +206,46 @@ describe('releaseNativeLiveHolds', () => {
         expect(owed()).toEqual(NOTHING_OWED);
     });
 
-    it('clears only the bits it sent when a release is unioned during the send', async () => {
+    it('clears only the bits it sent when a bit is written into the owed mask during the send', async () => {
         const apply = armedSession();
-        const inFlight = Promise.withResolvers<AudioGraphApplyResult>();
-        apply.mockImplementationOnce(() => inFlight.promise);
+        apply.mockImplementationOnce(async () => {
+            pendingLiveHoldMasks[0] = (pendingLiveHoldMasks[0] ?? 0) | 8;
+            return APPLIED;
+        });
 
-        const first = releaseNativeLiveHolds({ channel: 0, holds: ['sustain'] });
-        await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
-        pendingLiveHoldMasks[0] = (pendingLiveHoldMasks[0] ?? 0) | 8;
-        inFlight.resolve(APPLIED);
-        await first;
+        await releaseNativeLiveHolds({ channel: 0, holds: ['sustain'] });
 
         expect(owed()[0]).toBe(8);
+    });
+
+    it('sends a press queued before a release ahead of it', async () => {
+        const apply = armedSession();
+        const gate = Promise.withResolvers<void>();
+        const held = queueOnNativeLiveGraphSession(() => gate.promise);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        const press = sendNativeLiveMidiChannel({ ...PEDAL_DOWN, channel: 0 });
+        const release = releaseNativeLiveHolds({ channel: 0, holds: ['sustain'] });
+        gate.resolve();
+        await Promise.all([held, press, release]);
+
+        expect(commandKindsPerBatch(apply).flat()).toEqual(['send-midi-channel', 'release-live-holds']);
+    });
+
+    it('still sends a release asked again after a press while the first is in flight', async () => {
+        const apply = armedSession();
+
+        await Promise.all([
+            releaseNativeLiveHolds({ channel: 0, holds: ['sustain'] }),
+            sendNativeLiveMidiChannel({ ...PEDAL_DOWN, channel: 0 }),
+            releaseNativeLiveHolds({ channel: 0, holds: ['sustain'] }),
+        ]);
+
+        expect(commandKindsPerBatch(apply)).toEqual([
+            ['release-live-holds'],
+            ['send-midi-channel'],
+            ['release-live-holds'],
+        ]);
     });
 
     it('pays what a refused batch left owed after the next batch another source gets applied', async () => {
