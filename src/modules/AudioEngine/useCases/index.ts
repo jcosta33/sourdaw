@@ -199,6 +199,7 @@ export { syncNativeTimelineSamples } from './livePlayback/syncNativeTimelineSamp
 export { readNativeEnginePlayheadSeconds } from './livePlayback/readNativeEnginePlayheadSeconds';
 export { createNativeRecordingCaptureClock } from './livePlayback/nativeRecordingCaptureClock';
 export { repositionNativeLiveGraphSession } from './livePlayback/repositionNativeLiveGraphSession';
+export { discardNativeLiveHoldReleases, releaseNativeLiveHolds } from './livePlayback/releaseNativeLiveHolds';
 export { sendNativeLiveMidiControl } from './livePlayback/sendNativeLiveMidiControl';
 export { sendNativeLiveMidiChannel } from './livePlayback/sendNativeLiveMidiChannel';
 export { sendNativeLiveMidiNote } from './livePlayback/sendNativeLiveMidiNote';

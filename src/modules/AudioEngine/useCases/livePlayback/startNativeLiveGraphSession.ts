@@ -100,6 +100,7 @@ import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeN
 import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
+import { clearPendingLiveHoldReleases } from './clearPendingLiveHoldReleases';
 import { clipProgrammeSource } from './clipProgrammeSource';
 import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWriter';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
@@ -809,6 +810,9 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.orphanedBackend?.dispose();
     nativeLiveGraphSession.orphanedBackend = null;
     nativeLiveGraphSession.backend = backend;
+    // A release owed names the replaced session's claims; the topology batch
+    // that built this one replaced them.
+    clearPendingLiveHoldReleases();
     nativeLiveGraphSession.lastDeferredChainNotice = null;
     const shadowed = monitor === 'shadowed';
     nativeLiveGraphSession.monitorShadowed = shadowed;

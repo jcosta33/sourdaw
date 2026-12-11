@@ -16,6 +16,7 @@ import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationW
 import { type LiveAutomationWriterPass, nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { type LiveMidiWriterPass, nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
+import { pendingLiveHoldMasks } from '../pendingLiveHoldReleaseState';
 
 const mocks = vi.hoisted(() => ({
     stopPlayheadFeed: vi.fn(),
@@ -157,6 +158,15 @@ describe('abandonNativeLiveGraphSession', () => {
         const [message, level] = mocks.notifyUser.mock.calls[0] as [string, string];
         expect(message).toContain('the output stream stopped calling back');
         expect(level).toBe('warning');
+    });
+
+    it('forgets the live-hold releases it owed, so none is resent into the session that replaces it', () => {
+        nativeLiveGraphSession.backend = fakeBackend();
+        pendingLiveHoldMasks[4] = 9;
+
+        abandonNativeLiveGraphSession('the output stream stopped calling back');
+
+        expect(Array.from(pendingLiveHoldMasks)).toEqual(new Array(16).fill(0));
     });
 
     it('retains the handle as the orphan and does not dispose it', () => {

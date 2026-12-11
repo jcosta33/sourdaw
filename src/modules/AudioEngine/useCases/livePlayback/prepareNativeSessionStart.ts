@@ -27,6 +27,7 @@ import {
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readLiveStripTracks } from './readLiveStripTracks';
 import { readSessionProgramme } from './readSessionProgramme';
+import { flushPendingLiveHoldReleasesAfterApply } from './releaseNativeLiveHolds';
 
 /**
  * Whether a live input is reaching this track's Web Audio strip.
@@ -140,6 +141,7 @@ function createSessionBackend(
         materialOwner,
         captureNativeAdmission,
         acquireNativeSampleBank: getAudioDeviceRuntimeSink().acquireNativeSampleBank,
+        onBatchApplied: flushPendingLiveHoldReleasesAfterApply,
     });
 }
 

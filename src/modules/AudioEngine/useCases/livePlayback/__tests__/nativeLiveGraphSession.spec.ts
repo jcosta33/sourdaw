@@ -61,6 +61,7 @@ import { updateDeviceBypass } from '../../deviceControls/updateDeviceBypass';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
 import { masterGainState } from '../../engineAccess/masterGainState';
 import { clearParkedNativeClapAuxReturn } from '../clearParkedNativeClapAuxReturn';
+import { clearPendingLiveHoldReleases } from '../clearPendingLiveHoldReleases';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { isDeviceCarriedByNativeSession } from '../isDeviceCarriedByNativeSession';
@@ -71,8 +72,10 @@ import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
 import { parkOrphanedNativeEngine } from '../parkOrphanedNativeEngine';
+import { pendingLiveHoldMasks } from '../pendingLiveHoldReleaseState';
 import { type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
 import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
+import { releaseNativeLiveHolds } from '../releaseNativeLiveHolds';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
 import { retireNativeInputMonitoring } from '../retireNativeInputMonitoring';
 import {
@@ -4033,6 +4036,46 @@ describe('repositionNativeLiveGraphSession', () => {
                     return command.notes.map((note) => note.time);
                 })
         ).toEqual([13]);
+    });
+});
+
+describe('the live-hold releases the session owes the engine (#7685)', () => {
+    const REFUSED = { acceptance: 'rejected', application: 'not-applied', reason: 'engine-not-running' };
+
+    function releaseBatches(): AudioGraphCommandBatch[] {
+        return appliedBatches().filter((batch) =>
+            batch.commands.some((command) => command.kind === 'release-live-holds')
+        );
+    }
+
+    afterEach(() => {
+        clearPendingLiveHoldReleases();
+    });
+
+    it('pays a release the engine refused behind the next batch the engine applies, whoever sent it', async () => {
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        mocks.applyGraphCommands.mockResolvedValueOnce(REFUSED);
+        await releaseNativeLiveHolds({ channel: 3, holds: ['sustain'] });
+        expect(releaseBatches()).toHaveLength(1);
+
+        await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
+        await nativeLiveGraphSession.pending;
+
+        expect(releaseBatches()).toHaveLength(2);
+        expect(appliedBatches().at(-1)?.commands).toEqual([
+            { kind: 'release-live-holds', channel: 3, holds: ['sustain'] },
+        ]);
+        expect(Array.from(pendingLiveHoldMasks)).toEqual(new Array(16).fill(0));
+    });
+
+    it('never resends a release owed to the session a new start replaces', async () => {
+        pendingLiveHoldMasks[3] = 1;
+
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        await nativeLiveGraphSession.pending;
+
+        expect(releaseBatches()).toEqual([]);
+        expect(Array.from(pendingLiveHoldMasks)).toEqual(new Array(16).fill(0));
     });
 });
 
