@@ -96,13 +96,25 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   pass's) is never lifted by it. The player's lift, and Reset All Controllers (which
   lifts the channel's pedals on the instrument) or All Notes Off (which leaves a pedal down but
   ends the player's claim for the transport's edges) on the channel, clear the note. Nothing else
-  does: a pedal pressed or a wheel bent on a hosted instrument is not released when input stops
-  reaching that device (a target switch, a sink move, an unplug or input reset, a teardown, a
-  native Stop that parks the session, where a lift sent while parked is dropped, or MIDI Learn or
-  a mapping taking the controller). The old instrument stays sustained or bent until a lift,
-  recentre or Reset All Controllers reaches it, and the engine keeps treating that pedal as the
-  player's foot until then, so the edge lifts for stored presses on that channel stay settled.
-  The engine-owned release slice of #7685 closes this. Apart from that claim, the engine follows
+  does on its own: input that stops reaching a device (a target switch, a sink move, an unplug or
+  input reset, a teardown, a native Stop that parks the session, where a lift sent while parked is
+  dropped, or MIDI Learn or a mapping taking the controller) moves nothing, and until the player's
+  holds are released the engine keeps treating the pedal as the player's foot, so the edge lifts
+  for stored presses on that channel stay settled. A release of the player's live holds, on a
+  channel mask, for chosen pedals and the wheel, is answered by the engine from its own record. A
+  pedal the player claims, or has down on the instrument, is lifted as the player's own lift would
+  be (owed if the device refuses or a discard takes it, paid at the device's next block), unless
+  stored playback still holds it: then only the claim ends, and the stored lift or the next edge
+  raises it, because a lift sent now would raise a pedal the arrangement has down. With no stored
+  press holding the pedal, the instrument's pedal can only be down from the player's own press, so
+  a delivered All Notes Off, which ends the claim and leaves the pedal down, does not stop the
+  release from lifting it. The wheel is recentred where the player left it off centre, by the
+  latest position known (queued, else owed, else the wheel claim): the claim is set by a live
+  off-centre bend the instrument receives and ended by a live centre, Reset All Controllers or a
+  stored bend after it, and an owed bend is replaced by the centred one. A live press or bend sent
+  after a release supersedes it in drain order. The release carries no device address, because live
+  input reaches exactly one target at a time and every device's live claims are that input's.
+  Apart from that claim, the engine follows
   each pedal the instrument has down through every pedal event it receives, in order, live or
   stored: a press holds it, and only a lift or Reset All Controllers the instrument receives (the
   player's, stored playback's, an owed one or an edge's) lets it go, so All Notes Off ends the
@@ -128,9 +140,16 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   block. A live press of the pedal that the instrument receives settles its owed lift, because the
   pedal is down again under the player's foot and their own lift will lift it. A refused All Notes
   Off changes nothing, because it would not have lifted the pedal and the player's foot may still
-  be down. A refused live controller that is neither a pedal
-  nor Reset All Controllers, or refused channel pressure, is not owed: the instrument keeps the
-  value it last received until the player moves that control again. No edge moves the player's
+  be down. A live controller or channel pressure that the device refuses, a discard takes
+  unread, or a full buffer sheds is owed as its latest value per channel and controller (per
+  channel for pressure): it is paid at the head of the first block the device is next handed,
+  after the lifts and the bends, stays owed until a value of that setting reaches the instrument,
+  and a newer live value of the setting supersedes it. Never owed as a latest value: the pedals
+  (64, 66, 67), which have the lift ledger that owes a lift rather than a value; the channel mode
+  messages (120 to 127), which are events, with Reset All Controllers owed by its own ledger; and
+  the registered and non-registered parameter family with Data Entry (6, 38, 96 to 101), which
+  are messages to a state machine, where a latest value replayed out of order with its selecting
+  messages could select or write the wrong parameter. No edge moves the player's
   other controls either: a bend, pressure or controller played live stays where the player left
   it through a stop, a locate and a wrap.
   Built-in bodies voice keys alone and pass every channel message by.

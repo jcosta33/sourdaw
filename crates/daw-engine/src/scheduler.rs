@@ -658,6 +658,14 @@ pub enum GraphCommand {
     /// refused Reset All Controllers owes a centred one
     /// ([`StoredPedals::refuse_live`]). A queue a bypass or a removal discards
     /// before the device reads it owes the same.
+    ///
+    /// A controller or channel pressure the device refuses, a discard takes
+    /// or a full buffer sheds is owed as its latest value
+    /// ([`LiveControllers`]), except the pedals, the channel mode messages and
+    /// the parameter family (6, 38, 96 to 101), which are messages to a state
+    /// machine and are never replayed as a latest value. Input that stops
+    /// reaching the device lifts nothing on its own: [`Self::ReleaseLiveHolds`]
+    /// lets the player's holds go.
     SendMidiNote(usize, MidiNoteEvent),
     /// Let go the pedals and the wheel the player holds live on every hosted
     /// instrument, for the MIDI channels whose bit is set in `channels` (bit

@@ -27,11 +27,16 @@
 //! would have set (`owed_bend`). A queue a bypass or a removal discards
 //! unread is answered the same way: the lifts and the latest bend it
 //! swallowed are owed, and so is a queued bend a full buffer shed before the
-//! instrument read it. Nothing lifts a live pedal or recentres a live wheel
-//! when input stops reaching a device: the claim stands until a lift, a
-//! recentre or Reset All Controllers reaches the instrument. A controller that is neither a pedal
+//! instrument read it. Input that stops reaching a device lifts nothing on its
+//! own: the claim stands until a lift, a recentre or Reset All Controllers
+//! reaches the instrument, or a release lets it go ([`StoredPedals::release_pedal`],
+//! [`StoredPedals::release_wheel`]): the pedal the player claims or has down on
+//! the instrument is lifted as their own lift would be, unless stored playback
+//! holds it too (then only the claim ends), and a wheel the player left off
+//! centre (`wheel_claim`) is recentred. A controller that is neither a pedal
 //! nor the wheel keeps the value it last applied, on both carriers, and one
-//! the device refused stays stale until the player moves it again.
+//! the device refused is owed as its latest value
+//! ([`crate::midi::live_controllers::LiveControllers`]).
 
 use crate::midi::channel_message_shedding::is_held_event;
 use crate::midi_fx::MidiEventBuffer;
