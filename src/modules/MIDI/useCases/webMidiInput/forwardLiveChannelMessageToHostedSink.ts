@@ -22,6 +22,22 @@ export type LiveChannelForwardDependencies = NativeNoteSinkDependencies &
         sendNativeLiveMidiChannel: LiveChannelSend;
     }>;
 
+/** Ask the engine to let go what the message names on its channel, when it names anything. */
+function releaseWhatTheMessageLetsGo(
+    deps: LiveChannelForwardDependencies,
+    input: Readonly<{ channel: number; message: LiveChannelMessage }>
+): void {
+    const letGo = readHoldsLetGoByMessage(input.message);
+    if (letGo) {
+        void releaseLiveHoldsReportingFailure(deps, { channel: input.channel, ...letGo });
+    }
+}
+
+/**
+ * A forward the engine did not take never delivered its lift, and the engine
+ * keeps the player's claim until a lift reaches it, so a message that lets
+ * something go asks for that release instead.
+ */
 async function sendReportingRefusal(
     deps: LiveChannelForwardDependencies,
     forwarded: Parameters<LiveChannelSend>[0]
@@ -29,9 +45,11 @@ async function sendReportingRefusal(
     try {
         if (!(await deps.sendNativeLiveMidiChannel(forwarded))) {
             logger.warn('[MIDI] A hosted instrument was not sent a forwarded live channel message:', forwarded);
+            releaseWhatTheMessageLetsGo(deps, forwarded);
         }
     } catch (error) {
         logger.warn('[MIDI] Forwarding a live channel message to a hosted instrument failed:', forwarded, error);
+        releaseWhatTheMessageLetsGo(deps, forwarded);
     }
 }
 
@@ -48,10 +66,7 @@ function releaseWhatAParkedLiftLetsGo(
     if (!resolveStructuralHostedSink(instrumentTrack, deps)) {
         return;
     }
-    const letGo = readHoldsLetGoByMessage(input.message);
-    if (letGo) {
-        void releaseLiveHoldsReportingFailure(deps, { channel: input.channel, ...letGo });
-    }
+    releaseWhatTheMessageLetsGo(deps, input);
 }
 
 /**
@@ -65,7 +80,10 @@ function releaseWhatAParkedLiftLetsGo(
  * routes for the pedals and controllers it reads. A track holding a MIDI
  * transform device sends its notes through that device and never to the sink,
  * so a message the notes do not accompany is not sent there either. A forward
- * the engine refuses or fails to take is reported through the `[MIDI]` log.
+ * the engine refuses or fails to take is reported through the `[MIDI]` log; when
+ * the message lets something go (a pedal lift, Reset All Controllers, a centred
+ * bend) it also asks for the release of what it names on its channel, since its
+ * lift never arrived. A press or any other message is only logged.
  *
  * Nothing is remembered of what the message holds: the engine owns what the
  * player holds on the instrument and releases it from its own record. Input

@@ -152,6 +152,49 @@ describe('forwardLiveChannelMessageToHostedSink', () => {
         expect(logger_warn).not.toHaveBeenCalled();
     });
 
+    describe('when the engine refuses or fails to take a forward', () => {
+        it('asks for the sustain release of a refused pedal lift, on its channel', async () => {
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+            const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => false);
+
+            forwardLiveChannelMessageToHostedSink(make_dependencies(send, { releaseNativeLiveHolds: release }), {
+                channel: 4,
+                message: { kind: 'control-change', controller: 64, value: 0 },
+            });
+            await settle_sends(send);
+
+            expect(release.mock.calls).toEqual([[{ channel: 4, holds: ['sustain'] }]]);
+        });
+
+        it('asks for the wheel release of a centred bend whose send threw', async () => {
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+            const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => {
+                throw new Error('bridge closed');
+            });
+
+            forwardLiveChannelMessageToHostedSink(make_dependencies(send, { releaseNativeLiveHolds: release }), {
+                channel: 2,
+                message: { kind: 'pitch-bend', value: 8192 },
+            });
+            await settle_sends(send);
+
+            expect(release.mock.calls).toEqual([[{ channel: 2, holds: ['wheel'] }]]);
+        });
+
+        it('asks for no release of a refused pedal press', async () => {
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+            const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => false);
+
+            forwardLiveChannelMessageToHostedSink(make_dependencies(send, { releaseNativeLiveHolds: release }), {
+                channel: 0,
+                message: SUSTAIN_PRESS,
+            });
+            await settle_sends(send);
+
+            expect(release).not.toHaveBeenCalled();
+        });
+    });
+
     // Nothing is remembered of a refused forward: the next message goes out
     // alone, with no lift or resend of the refused press ahead of it.
     it('keeps nothing of a refused press, so the next forward sends only its own message', async () => {

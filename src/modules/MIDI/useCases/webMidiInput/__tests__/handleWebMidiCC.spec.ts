@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
+import { type releaseNativeLiveHolds, type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 import { tempoMapStore } from '#/modules/Transport/stores';
 
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
@@ -1340,7 +1340,7 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
     });
 
     describe('releasing a pedal lift that stops going through', () => {
-        const release = vi.fn<HandleWebMidiCCDependencies['releaseNativeLiveHolds']>(async () => undefined);
+        const release = vi.fn<typeof releaseNativeLiveHolds>(async () => undefined);
         const learning = () => ({
             mappingsSchemaVersion: 1,
             mappings: [],

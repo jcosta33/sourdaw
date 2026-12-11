@@ -7,6 +7,7 @@ import {
 
 import { destroyWebMidi as teardownWebMidi } from '../../repositories/webMidi/lifecycle/destroyWebMidi';
 
+import { hostedSinkMoveState } from './hostedSinkMoveState';
 import { releaseLiveHoldsReportingFailure } from './releaseLiveHoldsReportingFailure';
 import { releaseNativeLiveNote } from './releaseNativeLiveNote';
 
@@ -30,6 +31,9 @@ export const destroyWebMidi = inject({
                 getTrackStrip: (trackId) => audioEngine.getTrackStrip(trackId),
                 releaseNativeNote: releaseNativeLiveNote,
             });
+            // The input no longer reaches that sink, and the watch that
+            // outlives this teardown must not release for it again.
+            hostedSinkMoveState.sink = null;
             // Both queue on the session's chain in this order, so the discard
             // runs after the release attempt.
             void releaseLiveHoldsReportingFailure({ releaseNativeLiveHolds }, {});

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 
+import { destroyWebMidi } from '../destroyWebMidi';
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import { hostedSinkMoveState } from '../hostedSinkMoveState';
 import { releaseHoldsOnHostedSinkMove } from '../releaseHoldsOnHostedSinkMove';
@@ -13,6 +14,13 @@ const target_track_id = vi.hoisted(() => ({ value: 'track-1' }));
 vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({
     getTargetTrackId: () => target_track_id.value,
 }));
+
+vi.mock('../../../repositories/webMidi/lifecycle/destroyWebMidi', () => ({
+    destroyWebMidi: vi.fn(),
+}));
+
+type AudioEngine = ReturnType<(typeof import('#/modules/AudioEngine/useCases'))['readAudioEngine']>;
+type TeardownEngine = Pick<AudioEngine, 'getTrackStrip'>;
 
 type DeviceFixture = Readonly<{ id: string; type: string; externalInstanceId?: string }>;
 type TrackFixture = Readonly<{ id: string; parentId?: string; devices: readonly DeviceFixture[] }>;
@@ -253,6 +261,26 @@ describe('releaseHoldsOnHostedSinkMove (#7685)', () => {
             set_tracks([{ id: 'track-1', devices: [] }]);
 
             expect(release).toHaveBeenCalledTimes(1);
+        });
+
+        // The subscription outlives a teardown, so an edit made after it reads
+        // the sink the earlier input reached unless the teardown forgot it.
+        it('forgets the sink at teardown, so a later edit does not release for input that was torn down', () => {
+            set_tracks([{ id: 'track-1', devices: [PLUGIN_A] }]);
+            subscribeToHostedSinkMove();
+            const engine: TeardownEngine = { getTrackStrip: vi.fn() };
+            injectDependencies(destroyWebMidi, {
+                audioEngine: engine,
+                releaseNativeLiveHolds: release,
+                discardNativeLiveHoldReleases: async () => undefined,
+            });
+
+            destroyWebMidi();
+            release.mockClear();
+            subscribeToHostedSinkMove();
+            set_tracks([{ id: 'track-1', devices: [] }]);
+
+            expect(release).not.toHaveBeenCalled();
         });
 
         it('stops watching once the subscriptions are disposed', () => {
