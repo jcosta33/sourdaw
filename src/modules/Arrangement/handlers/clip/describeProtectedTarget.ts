@@ -1,10 +1,20 @@
 import { type Clip, type Track } from '../../models/Track';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
+import { timelineEditingStore } from '../../stores/timelineEditingStore';
+import { filterTracksShownInViews } from '../../transformers/filterTracksShownInViews';
 
 type ProtectedClip = Pick<Clip, 'id' | 'name'>;
 type ProtectedTrack = Pick<
     Track,
-    'id' | 'name' | 'clips' | 'activeAlternativeId' | 'alternatives' | 'showVariationLanes'
+    | 'id'
+    | 'name'
+    | 'kind'
+    | 'parentId'
+    | 'hidden'
+    | 'clips'
+    | 'activeAlternativeId'
+    | 'alternatives'
+    | 'showVariationLanes'
 >;
 type NamedTarget = Pick<Clip, 'id' | 'name'>;
 
@@ -22,7 +32,8 @@ function formatClipName(clip: ProtectedClip, owner: ProtectedTrack): string {
 }
 
 function formatTrackName(track: ProtectedTrack, tracks: readonly ProtectedTrack[]): string {
-    return formatName(track, hasRepeatedName(track, tracks));
+    const visibleTracks = filterTracksShownInViews(tracks, timelineEditingStore.value?.showHiddenTracks ?? false);
+    return formatName(track, hasRepeatedName(track, visibleTracks));
 }
 
 /** A clip's visible name, qualified only when its owning track holds another clip of that name. */

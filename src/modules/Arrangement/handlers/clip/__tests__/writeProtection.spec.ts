@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
 import { trackStore } from '../../../stores/trackStore';
 import { admitWriteTargets, findWriteProtectionRefusal } from '../writeProtection';
 
@@ -78,11 +79,44 @@ function seedAlternativeNameCollision(showVariationLanes: boolean): void {
     });
 }
 
+function seedHiddenTrackNameCollision(descendant: boolean): void {
+    trackStore.set({
+        tracks: [
+            TrackDummy.create({
+                id: 'frozen',
+                name: 'Repeated Track',
+                frozen: true,
+                clips: [ClipDummy.create({ id: 'baked', name: 'Baked Clip' })],
+            }),
+            ...(descendant
+                ? [TrackDummy.create({ id: 'folder', name: 'Hidden Folder', kind: 'folder', hidden: true })]
+                : []),
+            TrackDummy.create({
+                id: 'hidden-match',
+                name: 'Repeated Track',
+                parentId: descendant ? 'folder' : null,
+                hidden: !descendant,
+            }),
+        ],
+        selectedTrackId: null,
+        ghostClips: [],
+    });
+}
+
+const hiddenTrackCases = [
+    { description: 'a same-named hidden track', descendant: false },
+    { description: 'a same-named descendant of a hidden folder', descendant: true },
+];
+
 describe('findWriteProtectionRefusal', () => {
-    beforeEach(seedProject);
+    beforeEach(() => {
+        timelineEditingStore.set(defaultTimelineEditingState);
+        seedProject();
+    });
 
     afterEach(() => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        timelineEditingStore.set(defaultTimelineEditingState);
     });
 
     it('admits targets nothing protects, and targets the project does not hold', () => {
@@ -286,6 +320,33 @@ describe('findWriteProtectionRefusal', () => {
             'Track "Repeated Track" (frozen-a) is frozen and holds clip "Baked Clip", which this edit would move; unfreeze the track first'
         );
     });
+
+    it.each(hiddenTrackCases)(
+        'does not qualify direct or time-operation refusals for $description',
+        ({ descendant }) => {
+            seedHiddenTrackNameCollision(descendant);
+
+            expect(findWriteProtectionRefusal({ trackIds: ['frozen'] })).toBe('Track "Repeated Track" is frozen');
+            expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 0 })).toBe(
+                'Track "Repeated Track" is frozen and holds clip "Baked Clip", which this edit would move; unfreeze the track first'
+            );
+        }
+    );
+
+    it.each(hiddenTrackCases)(
+        'qualifies direct and time-operation refusals for $description when hidden tracks are shown',
+        ({ descendant }) => {
+            seedHiddenTrackNameCollision(descendant);
+            timelineEditingStore.set({ ...defaultTimelineEditingState, showHiddenTracks: true });
+
+            expect(findWriteProtectionRefusal({ trackIds: ['frozen'] })).toBe(
+                'Track "Repeated Track" (frozen) is frozen'
+            );
+            expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 0 })).toBe(
+                'Track "Repeated Track" (frozen) is frozen and holds clip "Baked Clip", which this edit would move; unfreeze the track first'
+            );
+        }
+    );
 
     it('disambiguates a locked clip owning track when track names repeat', () => {
         trackStore.set({
