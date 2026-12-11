@@ -155,7 +155,7 @@ describe('PR unit coverage sequencer', () => {
     it('keeps each project occurrence of the measured spec exactly once on shard one', () => {
         const { native, configured } = result.projects;
         expect(configured.flat().sort()).toEqual(native.flat().sort());
-        expect(configured[0].filter((path) => path === balancedSpecs[0])).toHaveLength(2);
+        expect(configured[0]?.filter((path) => path === balancedSpecs[0])).toHaveLength(2);
         expect(configured.slice(1).flat()).not.toContain(balancedSpecs[0]);
     });
 
