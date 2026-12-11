@@ -1016,19 +1016,20 @@ the PR secret scan and dependency review remain in required validation even when
 
 ### Required PR unit coverage
 
-The four isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
+The six isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
 instruments production sources selectively so test helpers, dependencies and compiler tooling
-run without coverage instrumentation. The coverage job checks all four reports belong to the
+run without coverage instrumentation. The coverage job checks all six reports belong to the
 current run attempt and tested revision, merges them into one production report and contributes
 its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
 covered/total counts, the uncovered changed file and line list in `gate.json`, and shard
 wall-clock durations.
 
 The isolated PR coverage child computes all file assignments using Vitest's default sharder, then
-assigns `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` to shard four to spread the
+assigns `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` to the last shard to spread the
 work of the Agent acceptance corpus. It requires exactly one collected copy of that file and the
-four-shard matrix. Every other file keeps its default assignment, and Vitest still orders the selected
-files for dispatch. Nightly and local runs use Vitest's default sequencer.
+six-shard matrix. It also assigns selected measured expensive specs to shard one. Every other file
+keeps its default assignment, and Vitest still orders the selected files for dispatch. Nightly and
+local runs use Vitest's default sequencer.
 
 Coverage applies to production TypeScript and TSX under `src/`. It excludes declarations, test
 specs and test helpers, the test setup and the app bootstrap entry point. The coverage configuration
