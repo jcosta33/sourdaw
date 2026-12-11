@@ -68,7 +68,9 @@ function isStep(message: DataMessage): boolean {
  * did. A Data Entry LSB after steps differs by parameter: the machine steps the
  * bend range (RPN 0) itself, so its LSB re-sends the whole-unit half the steps
  * moved and the steps end there; it steps nothing else, so any other
- * parameter keeps its MSB, steps and LSB raw, in the order they were sent. A
+ * parameter a Data Entry (MSB or LSB) had written before the steps keeps its
+ * MSB, steps and LSB raw, in the order they were sent, and one with no Data
+ * Entry before them drops the steps and keeps only the LSB. A
  * fresh select does not end the run, because the select resets the machine's
  * data bytes but not the value it stepped.
  */
@@ -91,6 +93,7 @@ function recordDataEntry(
         trail: [],
     };
     const { controller, value } = message;
+    const hadDataEntry = data.anchored;
     if (controller === CC_DATA_ENTRY_MSB || controller === CC_DATA_ENTRY_LSB) {
         data.anchored = true;
     }
@@ -98,7 +101,7 @@ function recordDataEntry(
         data.dataMsb = value;
         data.trail = [];
     } else if (controller === CC_DATA_ENTRY_LSB) {
-        recordDataEntryLsb(data, state, { controller, value });
+        recordDataEntryLsb(data, state, { controller, value }, hadDataEntry);
     } else {
         data.trail.push({ controller, value });
     }
@@ -108,20 +111,30 @@ function recordDataEntry(
 }
 
 /**
- * A Data Entry LSB. Steps a data MSB anchors on a parameter the machine does
- * not step stay raw ahead of it; otherwise the steps end here, and the MSB is
- * re-sent where the machine's steps took it.
+ * A Data Entry LSB. With steps before it, the bend range, which the machine
+ * steps itself, re-sends the whole-unit half the steps moved and ends them
+ * here. Any other parameter, which the machine steps nothing of, keeps what a
+ * Data Entry before those steps wrote (its MSB, then the steps and LSB raw, in
+ * the order sent); with no Data Entry before them it drops the steps and
+ * invents no MSB, because continuous play never wrote one.
  */
-function recordDataEntryLsb(data: ParameterData, state: MidiChannelControllerState, lsb: DataMessage): void {
+function recordDataEntryLsb(
+    data: ParameterData,
+    state: MidiChannelControllerState,
+    lsb: DataMessage,
+    hadDataEntry: boolean
+): void {
     const stepped = data.trail.some(isStep);
-    if (stepped && !isPitchBendSensitivity(data) && data.dataMsb !== undefined) {
-        data.trail = [...data.trail, lsb];
+    if (!stepped) {
+        data.trail = [lsb];
         return;
     }
-    if (stepped) {
+    if (isPitchBendSensitivity(data)) {
         data.dataMsb = state.dataEntryMsb;
+        data.trail = [lsb];
+        return;
     }
-    data.trail = [lsb];
+    data.trail = hadDataEntry ? [...data.trail, lsb] : [lsb];
 }
 
 function isDataController(controller: number): boolean {

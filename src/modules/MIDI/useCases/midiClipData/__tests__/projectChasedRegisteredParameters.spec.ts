@@ -102,6 +102,24 @@ describe('projectChasedRegisteredParameters', () => {
         ]);
     });
 
+    it('invents no Data Entry MSB for a parameter whose steps a Data Entry LSB follows', () => {
+        expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(96, 0), cc(38, 62)])).toEqual([
+            cc(99, 5),
+            cc(98, 2),
+            cc(38, 62),
+        ]);
+    });
+
+    it('keeps an earlier Data Entry LSB and the step behind it raw ahead of a later LSB with no MSB', () => {
+        expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(38, 10), cc(96, 0), cc(38, 62)])).toEqual([
+            cc(99, 5),
+            cc(98, 2),
+            cc(38, 10),
+            cc(96, 0),
+            cc(38, 62),
+        ]);
+    });
+
     it.each([
         { name: 'steps with no Data Entry', stream: [cc(101, 0), cc(100, 0), cc(96, 0), cc(96, 0)] },
         { name: 'steps behind a Data Entry', stream: [cc(101, 0), cc(100, 0), cc(6, 2), cc(38, 50), cc(96, 0)] },
