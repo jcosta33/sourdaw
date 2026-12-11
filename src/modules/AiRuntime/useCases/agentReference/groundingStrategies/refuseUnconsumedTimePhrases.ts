@@ -136,13 +136,37 @@ function isOwnFigure(claim: TimePhraseClaim, { actionName, commandedActions }: F
     return commandedActions.has(actionName) ? owner === actionName : owner === null;
 }
 
+function hasForm(figure: RequestTimePhrase, { form }: FigureBinding): boolean {
+    return FIGURE_FORMS[form].test(figure.text.normalize('NFKC'));
+}
+
 function isDeclaredFigure(figure: RequestTimePhrase, declared: readonly FigureBinding[]): boolean {
-    return declared.some(({ form }) => FIGURE_FORMS[form].test(figure.text.normalize('NFKC')));
+    return declared.some((binding) => hasForm(figure, binding));
 }
 
 /**
- * The refusal of the figures no time phrase reads: one no command owns, or one in this call's clauses that no
- * figure it declares consumes. The guard fails closed, so a figure it cannot place is never dropped.
+ * The refusal of a second figure of one declared form in one command clause's figures: a command consumes the one
+ * figure it declares ("3/4"), so another of that form ("and 5/4 afterwards") is no value of it.
+ */
+function refuseRepeatedFigures(own: readonly TimePhraseClaim[], declared: readonly FigureBinding[]): string | null {
+    const clauses = [...new Set(own.map((claim) => claim.owner?.clause))];
+    for (const binding of declared) {
+        for (const clause of clauses) {
+            const [first, second] = own.filter(
+                (claim) => claim.owner?.clause === clause && hasForm(claim.phrase, binding)
+            );
+            if (first !== undefined && second !== undefined) {
+                return `The request states "${first.phrase.text}" and "${second.phrase.text}" for ${binding.arguments.join(' and ')}, which state exactly one ${binding.form}`;
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * The refusal of the figures no time phrase reads: one no command owns, one in this call's clauses that no
+ * figure it declares consumes, or a second of a form it declares once. The guard fails closed, so a figure it
+ * cannot place is never dropped.
  */
 function refuseUnreadFigures(
     claims: readonly TimePhraseClaim[],
@@ -154,8 +178,12 @@ function refuseUnreadFigures(
     if (unclaimed !== undefined) {
         return describeUnclaimed(unclaimed.phrase);
     }
-    const unconsumed = claims.find((claim) => isOwnFigure(claim, scope) && !isDeclaredFigure(claim.phrase, declared));
-    return unconsumed === undefined ? null : describeUnhonoured(unconsumed.phrase, bindings);
+    const own = claims.filter((claim) => isOwnFigure(claim, scope));
+    const unconsumed = own.find((claim) => !isDeclaredFigure(claim.phrase, declared));
+    if (unconsumed !== undefined) {
+        return describeUnhonoured(unconsumed.phrase, bindings);
+    }
+    return refuseRepeatedFigures(own, declared);
 }
 
 /**
@@ -164,8 +192,8 @@ function refuseUnreadFigures(
  * each to the command clause it belongs to, and refuses when a phrase belongs to no command (or, while a clause
  * commands this action, to a command clause that resolves no action), when a phrase of this action's clauses is
  * one it cannot bind, or when two bind to one argument. It then fails closed on every figure or number word no
- * time phrase reads: one no command owns, or one in this action's clauses that no figure the action declares
- * consumes, is refused. A phrase or figure another command's clause holds is that command's, so it never refuses
+ * time phrase reads: one no command owns, one in this action's clauses that no figure the action declares
+ * consumes, and a second of a declared form in one command clause's figures, is refused. A phrase or figure another command's clause holds is that command's, so it never refuses
  * this call.
  */
 export function refuseUnconsumedTimePhrases({

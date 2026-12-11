@@ -177,6 +177,22 @@ describe('the whole-request time-phrase guard', () => {
         expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason }]);
     });
 
+    it('refuses a second meter in the clauses of a command that consumes one', () => {
+        const result = ground(
+            [{ name: 'addTimeSignatureChange', arguments: { range: BAR_NINE, numerator: 3, denominator: 4 } }],
+            'add a time signature change to 3/4 at bar 9, and 5/4 afterwards'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            {
+                index: 0,
+                name: 'addTimeSignatureChange',
+                reason: 'The request states "3/4" and "5/4" for numerator and denominator, which state exactly one meter',
+            },
+        ]);
+    });
+
     it('refuses a count in a clause that runs on to another object with no verb of its own', () => {
         const result = ground(
             [{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }],
