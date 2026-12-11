@@ -297,6 +297,28 @@ describe('projectHostedChannelStream — messages merged with the notes (#7685)'
         ).toEqual([1, 'pitch-bend', 121, 'pitch-bend']);
     });
 
+    it('puts a controller ahead of a bend on one frame and keeps the bend’s own channel', () => {
+        const playing: ResolvedClip = { ...clip(), regionStartBeat: 4, regionEndBeat: 8, sourceStartBeat: 0 };
+
+        const stream = projectHostedChannelStream({
+            clips: [playing],
+            source: {
+                ccByClipId: { 'clip-a': [{ id: 'wheel', controller: 1, value: 9, beat: 2, channel: 3 }] },
+                pitchBendByClipId: { 'clip-a': [{ id: 'bend', value: 4096, beat: 2, channel: 5 }] },
+                projectClipControllers: projectClipControllerEvents,
+                projectChannelBend,
+                registeredParameterChase: 'none',
+            },
+            projectBeatToSeconds: (beat) => beat * SECONDS_PER_BEAT,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(stream.map(({ channel, message }) => `${channel}:${message.kind}`)).toEqual([
+            '3:control-change',
+            '5:pitch-bend',
+        ]);
+    });
+
     it('B4: two moves ascending by one ulp inside one frame keep their written times', () => {
         const messages = messagesFor([[move(1, 4), move(2, 4.000000000000001)]]);
 

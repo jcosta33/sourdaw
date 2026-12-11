@@ -182,6 +182,14 @@ describe('readLiveMidiProgramme over a looping pass', () => {
         ]);
     });
 
+    // A span of straight playback is half open on the frames the notes sound on: the note
+    // that sounds on its first frame is admitted, the one that sounds on its end frame is not.
+    it('admits a compensated note sounding on the span’s first frame and not one sounding on its end frame', () => {
+        writeNotes('lead', [1.75, 7.75]);
+
+        expect(onsetsOf({ startSeconds: 2, endSeconds: 8 }, DELAY_SECONDS)).toEqual([2]);
+    });
+
     it('windows an uncompensated strip on its written times', () => {
         writeNotes('lead', [3.9, 5, 7.9, 8.1]);
 
@@ -433,6 +441,27 @@ describe('compensated material across a loop seam', () => {
             `${frameOf(4.15)}:62:on:later-passes`,
             `${frameOf(4.3) - 1}:62:off:later-passes`,
             `${frameOf(4.3)}:62:on:every-pass`,
+            `${frameOf(4.8)}:62:off:every-pass`,
+        ]);
+    });
+
+    it('lets a wrapped note ring through the loop’s strike of the same pitch on another channel', () => {
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {
+                'lead-clip': [
+                    { id: 'n0', pitch: 62, startBeat: 4.05, duration: 0.5, velocity: 100, channel: 1 },
+                    { id: 'n1', pitch: 62, startBeat: 7.9, duration: 0.5, velocity: 100, channel: 0 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        expect(placementsOf(LOOP, DELAY_SECONDS)).toEqual([
+            `${frameOf(4.15)}:62:on:later-passes`,
+            `${frameOf(4.3)}:62:on:every-pass`,
+            `${frameOf(4.65)}:62:off:later-passes`,
             `${frameOf(4.8)}:62:off:every-pass`,
         ]);
     });
