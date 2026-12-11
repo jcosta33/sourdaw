@@ -387,6 +387,13 @@ describe('time phrases a command consumes, and object names holding a time word'
         [`Import the MP3 file, then ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [`${REMOVE}, it has a 4x4 feel`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [
+            'At bar 9, add a time signature change to 3/4',
+            'addTimeSignatureChange',
+            { range: BAR_NINE, numerator: 3, denominator: 4 },
+            { type: 'addTimeSignatureChange', payload: { beat: 32, numerator: 3, denominator: 4 } },
+        ],
+        ['Please, at bar 9, remove the time signature change', REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [
             'remove the time signature change in Verse 2',
             REMOVAL,
             { range: { section: 'Verse 2' } },

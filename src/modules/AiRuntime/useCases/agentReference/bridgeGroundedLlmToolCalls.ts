@@ -4164,9 +4164,9 @@ function getRangeStatementText(
 
 /**
  * The one range the request states for an action's range call. A timeline edit reads only the range in its own
- * command clause as the whole-request time-phrase guard attributes it, since that guard alone decides whether the
- * clause's other words may stand; every other range call reads up to the next clause of its own
- * (`getRangeStatementText`) through the closed action-clause reading (`readStatedRangeBeats`).
+ * command clause and the leading clauses the whole-request time-phrase guard attributes to it, since that guard
+ * alone decides whether the clause's other words may stand; every other range call reads up to the next clause of
+ * its own (`getRangeStatementText`) through the closed action-clause reading (`readStatedRangeBeats`).
  */
 function readStatedRangeForAction({
     actionName,
@@ -4182,7 +4182,7 @@ function readStatedRangeForAction({
     context: ProjectContext;
 }): ReturnType<typeof readStatedRangeBeats> {
     if (timelineEditActionNames.some((name) => name === actionName)) {
-        return readStatedTimelineEditRange(readTimelineEditStatement(scopeStart, prompt, context), context);
+        return readStatedTimelineEditRange(readTimelineEditStatement(scopeStart, prompt, context, catalog), context);
     }
     const entry = catalog.find((candidate) => candidate.actionType === actionName);
     const actionPhrases = [...(entry?.intentPhrases ?? []), ...(entry?.levelIntentPhrases ?? [])];

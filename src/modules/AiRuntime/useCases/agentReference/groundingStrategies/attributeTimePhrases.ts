@@ -2,9 +2,8 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 
 import { getPromptClauses } from './getPromptClauses';
 import { isCommandlessObjectClause } from './isCommandlessObjectClause';
-import { isExplicitCommandClause } from './isExplicitCommandClause';
+import { readClauseCommand } from './readClauseCommand';
 import { type RequestTimePhrase } from './requestTimePhrase';
-import { resolveClauseActionIntent } from './resolveClauseActionIntent';
 
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
 
@@ -18,14 +17,6 @@ export type TimePhraseOwner = { clause: number; actionType: string | null };
  * belongs to none.
  */
 export type TimePhraseClaim = { phrase: RequestTimePhrase; clause: number; owner: TimePhraseOwner | null };
-
-/** The command a clause opens: its action, or null when no single action resolves; undefined when it opens none. */
-function readClauseCommand(clause: PromptClause, catalog: GroundingCatalog): string | null | undefined {
-    if (!isExplicitCommandClause(clause.masked, catalog)) {
-        return undefined;
-    }
-    return resolveClauseActionIntent(clause.masked, catalog)?.actionType ?? null;
-}
 
 /**
  * The command clause a clause's phrases belong to: its own when it opens a command; otherwise the command before
