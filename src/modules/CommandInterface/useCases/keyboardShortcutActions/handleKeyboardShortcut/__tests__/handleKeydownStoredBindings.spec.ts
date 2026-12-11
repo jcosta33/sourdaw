@@ -106,6 +106,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     captureRetiredTakeLanes: vi.fn(() => []),
     restoreTakesForClip: vi.fn(),
     clearClipSelection: vi.fn(),
+    deleteClips: vi.fn(() => Promise.resolve(true)),
+    duplicateSelectedClipsForward: vi.fn(() => Promise.resolve(true)),
     selectAllClips: vi.fn(),
     selectClipWithFocus: vi.fn(),
     setClipSelection: vi.fn(),

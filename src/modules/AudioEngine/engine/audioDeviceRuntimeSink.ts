@@ -254,7 +254,7 @@ export function setAudioDeviceRuntimeSink(sink: AudioDeviceRuntimeSink): void {
 export function getAudioDeviceRuntimeSink(): AudioDeviceRuntimeSink {
     if (runtimeSink === null) {
         throw new Error(
-            'getAudioDeviceRuntimeSink: the audio device runtime sink is not registered; call configureAudioDeviceRuntimeSink() from configureDeviceRuntimeSink in src/app/bootstrap.ts (bootstrapApplication does this)'
+            'getAudioDeviceRuntimeSink: the audio device runtime sink is not registered; call configureAudioDeviceRuntimeSink() from configureDeviceRuntimeSink in src/app/configureDeviceRuntimeSink.ts (bootstrapApplication does this)'
         );
     }
     return runtimeSink;

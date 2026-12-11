@@ -429,6 +429,41 @@ describe('createWebAudioOfflineBackend', () => {
     });
 
     /**
+     * Accepted and ignored, on the live controller's terms: a channel message
+     * the player sent has no timeline position, and a render has no player.
+     */
+    it('accepts a live channel message without applying it and without failing the batch', async () => {
+        const { backend } = backendUnderTest();
+
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 't1',
+                    name: 'Fixture',
+                    state: REST,
+                    devices: [{ id: 'd', name: 'd', type: 'builtin-gain', bypassed: false, parameterValues: {} }],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'send-midi-channel',
+                    target: { trackId: 't1', deviceId: 'd' },
+                    channel: 0,
+                    message: { kind: 'pitch-bend', value: 9000 },
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+            reports: [{ kind: 'track', id: 't1', deviceIds: ['d'] }],
+        });
+    });
+
+    /**
      * Accepted and ignored, on the same terms as scheduled MIDI. An immediate
      * patch load addresses a native built-in, which only a natively carried
      * strip holds, so refusing it would take down the strips a batch carrying

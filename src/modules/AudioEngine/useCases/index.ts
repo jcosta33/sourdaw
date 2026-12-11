@@ -123,7 +123,8 @@ export { updateMidiFxBypass } from './deviceControls/updateMidiFxBypass';
 export { updateMidiFxParam } from './deviceControls/updateMidiFxParam';
 export { importScoringTuning } from './deviceControls/importScoringTuning';
 
-export { getAudioContext, audioEngine } from './engineAccess/getAudioContext';
+export { getAudioContext } from './engineAccess/getAudioContext';
+export { createAudioEngine } from './engineAccess/createAudioEngine';
 export { AudioEngineToken, registerAudioEngine } from './engineAccess/audioEngineToken';
 export { readAudioEngine } from './engineAccess/readAudioEngine';
 export { getEngineState } from './engineAccess/getEngineState';
@@ -200,6 +201,7 @@ export { readNativeEnginePlayheadSeconds } from './livePlayback/readNativeEngine
 export { createNativeRecordingCaptureClock } from './livePlayback/nativeRecordingCaptureClock';
 export { repositionNativeLiveGraphSession } from './livePlayback/repositionNativeLiveGraphSession';
 export { sendNativeLiveMidiControl } from './livePlayback/sendNativeLiveMidiControl';
+export { sendNativeLiveMidiChannel } from './livePlayback/sendNativeLiveMidiChannel';
 export { sendNativeLiveMidiNote } from './livePlayback/sendNativeLiveMidiNote';
 export { startNativeLiveGraphSession } from './livePlayback/startNativeLiveGraphSession';
 export { stopNativeLiveGraphSession } from './livePlayback/stopNativeLiveGraphSession';

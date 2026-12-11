@@ -39,6 +39,7 @@ jobs:
       browser: ${{ steps.plan.outputs.browser }}
       browser-ai: ${{ steps.plan.outputs.browser-ai }}
       codeql: ${{ steps.plan.outputs.codeql }}
+      lint: ${{ steps.plan.outputs.lint }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,6 +92,7 @@ jobs:
     with:
       browser: ${{ needs.scope.outputs.browser == 'true' }}
       profile: ${{ needs.scope.outputs.profile }}
+      lint: ${{ needs.scope.outputs.lint }}
 
   e2e-build:
     name: Shared E2E build

@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { audioEngine } from '#/modules/AudioEngine/useCases';
-
 import { defaultTransportState } from '../../../models/TransportState';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
 import { playheadWrapCountRef } from '../../../stores/playheadWrapCountRef';
@@ -140,7 +138,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     scheduleFaustNote: vi.fn(),
     startNoteExpression: vi.fn(),
 
-    audioEngine: {
+    AudioEngineToken: {
         beginAudioPreviewIntent: previewIntents.beginOrdinary,
         beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
         setTransportInfo: mockSetTransportInfo,
@@ -195,6 +193,8 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     projectDrumPreviewCandidateNotes: vi.fn(),
 }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: mockLogger }));
+
+const audioEngine = { setTransportInfo: mockSetTransportInfo };
 
 describe('executePlayheadSeek', () => {
     beforeEach(() => {

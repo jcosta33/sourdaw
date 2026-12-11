@@ -342,7 +342,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     relocateNoteExpression: vi.fn(),
     registerScheduledSource: vi.fn(),
     scheduleFaustNote: vi.fn(),
-    audioEngine: { setTransportInfo: vi.fn(), beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
+    AudioEngineToken: { setTransportInfo: vi.fn(), beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
     readAudioEngine: () => ({ setTransportInfo: vi.fn(), beginAudioPreviewIntent: () => ({ release: vi.fn() }) }),
     repositionNativeLiveGraphSession: () => Promise.resolve(false),
     stopNativeLiveGraphSession: () => Promise.resolve(false),

@@ -202,6 +202,7 @@ async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
         undoEntryId: entry.id,
         skipUndo: true,
         skipMacroRecording: true,
+        replaysRecordedAction: true,
         source: entry.source,
     };
     let committed = false;

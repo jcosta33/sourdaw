@@ -1,4 +1,5 @@
 import type { GrandBouleNativeTiming } from './desktopGrandBouleNativeTiming.ts';
+import type { PlayheadWaitEvidence } from './desktopGrandBoulePlayheadWait.ts';
 import type { UpstreamAudioTrace } from './desktopGrandBouleUpstreamTrace.ts';
 
 const REFERENCE_HZ = 220;
@@ -75,6 +76,7 @@ export type AuditionOperationFailure = {
         | 'final-card';
     error: 'playwright-timeout' | 'assertion' | 'capture-read' | 'unexpected';
     signal: { measured: number; threshold: number } | null;
+    playheadWait?: PlayheadWaitEvidence;
     restartClock?:
         'advancing' | 'playing-motion-unobserved' | 'transport-stopped' | 'engine-not-rendering' | 'unavailable';
 };

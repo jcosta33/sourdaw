@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -47,6 +48,7 @@ import {
     toggleRecording,
 } from '#/modules/Transport/useCases';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { stoppedEngineTransportPosition } from '../../../models/EngineTransportPosition';
 import {
     readRecordingPublication,
@@ -64,6 +66,7 @@ import { stopAudioRecording } from '../stopAudioRecording';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillAudioEngineToken(audioEngine);
 });
 
 registerDeviceEnginePorts();
@@ -134,19 +137,17 @@ const context = {
         return buffer;
     },
 };
-vi.mock('../../createWebAudioEngine', () => ({
-    audioEngine: {
-        get context() {
-            return context;
-        },
-        beginAudioPreviewIntent: () => ({
-            signal: new AbortController().signal,
-            isCurrent: () => true,
-            release: vi.fn(),
-        }),
-        setTransportInfo: vi.fn(),
+const audioEngine = {
+    get context() {
+        return context;
     },
-}));
+    beginAudioPreviewIntent: () => ({
+        signal: new AbortController().signal,
+        isCurrent: () => true,
+        release: vi.fn(),
+    }),
+    setTransportInfo: vi.fn(),
+} as unknown as AudioEngine;
 vi.mock('#/modules/AudioEngine/useCases', async (original) => {
     const real = await original<typeof import('#/modules/AudioEngine/useCases')>();
     return {

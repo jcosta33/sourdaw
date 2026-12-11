@@ -3,6 +3,11 @@ type PcmTap = { pcm: Float32Array; stamps: Int32Array };
 const CALLBACK_CAPACITY = 16_384;
 const CALLBACK_HEADER_SIZE = 2;
 const CALLBACK_WIDTH = 12;
+const PHASE_WIDTH = 6;
+const PHASE_SCALE = 2 ** 22;
+const PHASE_FRAMES = PHASE_SCALE / 2;
+const PHASE_LOOKAHEAD = 2048;
+const PHASE_PARAM = 'nativeFrameProbe';
 
 const PRIMARY_CHANNELS = 6;
 const MIRROR_CHANNELS = 2;
@@ -44,17 +49,24 @@ const workletSource = `
     }
 
     class LoopStationThreeBeatMirror extends AudioWorkletProcessor {
-        constructor({ processorOptions: { mirror, callbacks } }) {
+        static get parameterDescriptors() {
+            return [{ name: '${PHASE_PARAM}', defaultValue: 0, automationRate: 'a-rate' }];
+        }
+
+        constructor({ processorOptions: { mirror, callbacks, phaseLedger, phaseStart } }) {
             super();
             this.mirror = mirror;
             this.callbacks = new LoopStationTapCallbacks(callbacks);
+            this.phaseLedger = phaseLedger;
+            this.phaseStart = phaseStart;
         }
 
-        process(inputs, [[silence]]) {
+        process(inputs, [[silence]], parameters) {
             const { pcm, stamps } = this.mirror;
             const capacity = stamps.length - 1;
             const quantum = silence.length;
             this.callbacks.begin(inputs, quantum, Atomics.load(stamps, 0));
+            this.writePhase(quantum, parameters.${PHASE_PARAM});
             const left = inputs[0]?.[0];
             const right = inputs[0]?.[1];
             if (left?.length === quantum && right?.length === quantum) {
@@ -70,6 +82,23 @@ const workletSource = `
             Atomics.store(stamps, 0, frontier);
             this.callbacks.complete(frontier);
             return true;
+        }
+
+        writePhase(quantum, phase) {
+            const sequence = this.callbacks.sequence;
+            const ledger = this.phaseLedger;
+            const offset = 1 + ((sequence - 1) % ${CALLBACK_CAPACITY}) * ${PHASE_WIDTH};
+            const middle = Math.floor(quantum / 2);
+            const last = quantum - 1;
+            const inRamp = phase?.length === quantum && phase[0] > 0 && phase[last] < 0.5;
+            Atomics.store(ledger, offset, 0);
+            ledger[offset + 1] = currentFrame;
+            ledger[offset + 2] = quantum;
+            ledger[offset + 3] = inRamp ? Math.round(phase[0] * ${PHASE_SCALE}) + this.phaseStart : -1;
+            ledger[offset + 4] = inRamp ? Math.round(phase[middle] * ${PHASE_SCALE}) + this.phaseStart : -1;
+            ledger[offset + 5] = inRamp ? Math.round(phase[last] * ${PHASE_SCALE}) + this.phaseStart : -1;
+            Atomics.store(ledger, offset, sequence);
+            Atomics.store(ledger, 0, sequence);
         }
     }
 
@@ -179,6 +208,10 @@ function readTapNeighborhood(tap: PcmTap, ledger: Int32Array, channels: number, 
 export function createThreeBeatWitness(capacity: number) {
     const primaryCallbacks = createCallbackLedger();
     const mirrorCallbacks = createCallbackLedger();
+    const phaseLedger = new Int32Array(
+        new SharedArrayBuffer((1 + CALLBACK_CAPACITY * PHASE_WIDTH) * Int32Array.BYTES_PER_ELEMENT)
+    );
+    let phaseStart = 0;
     const mirror: PcmTap = {
         pcm: new Float32Array(new SharedArrayBuffer(capacity * MIRROR_CHANNELS * Float32Array.BYTES_PER_ELEMENT)),
         stamps: new Int32Array(new SharedArrayBuffer((capacity + 1) * Int32Array.BYTES_PER_ELEMENT)),
@@ -186,14 +219,20 @@ export function createThreeBeatWitness(capacity: number) {
     return { workletSource, primaryCallbacks, connectMirror, snapshot };
 
     function connectMirror(context: AudioContext, monitor: AudioNode): void {
+        phaseStart = Math.ceil((context.currentTime * context.sampleRate) / 128) * 128 + PHASE_LOOKAHEAD;
         const tap = new AudioWorkletNode(context, 'loop-station-three-beat-mirror', {
             numberOfInputs: 1,
             numberOfOutputs: 1,
             outputChannelCount: [1],
             channelCount: 2,
             channelCountMode: 'explicit',
-            processorOptions: { mirror, callbacks: mirrorCallbacks },
+            processorOptions: { mirror, callbacks: mirrorCallbacks, phaseLedger, phaseStart },
         });
+        const phase = tap.parameters.get(PHASE_PARAM);
+        if (phase) {
+            phase.setValueAtTime(0, phaseStart / context.sampleRate);
+            phase.linearRampToValueAtTime(0.5, (phaseStart + PHASE_FRAMES) / context.sampleRate);
+        }
         const silentPull = context.createGain();
         silentPull.gain.value = 0;
         tap.connect(silentPull).connect(context.destination);
@@ -220,6 +259,11 @@ export function createThreeBeatWitness(capacity: number) {
         const candidateFrames = Array.from(candidates);
         const frames = candidateFrames.filter((candidate) => candidate >= 0).sort((a, b) => a - b);
         return {
+            nativeFrameClock: readNativeFrameNeighborhood([
+                mirrorLedger.previous?.entrySequence,
+                mirrorLedger.covering?.entrySequence,
+                mirrorLedger.next?.entrySequence,
+            ]),
             primary: {
                 callbacks: primaryLedger,
                 ...readTapNeighborhood(primary, primaryCallbacks, PRIMARY_CHANNELS, frames),
@@ -228,6 +272,69 @@ export function createThreeBeatWitness(capacity: number) {
                 callbacks: mirrorLedger,
                 ...readTapNeighborhood(mirror, mirrorCallbacks, MIRROR_CHANNELS, frames),
             },
+        };
+    }
+
+    function readPhase(sequence: number) {
+        const offset = 1 + ((sequence - 1) % CALLBACK_CAPACITY) * PHASE_WIDTH;
+        if (Atomics.load(phaseLedger, offset) !== sequence) {
+            return null;
+        }
+        const frame = phaseLedger[offset + 1];
+        const quantum = phaseLedger[offset + 2];
+        const nativeFirst = phaseLedger[offset + 3];
+        const nativeMiddle = phaseLedger[offset + 4];
+        const nativeLast = phaseLedger[offset + 5];
+        const decoded =
+            nativeFirst >= 0 &&
+            nativeMiddle === nativeFirst + Math.floor(quantum / 2) &&
+            nativeLast === nativeFirst + quantum - 1;
+        if (Atomics.load(phaseLedger, offset) !== sequence) {
+            return null;
+        }
+        const mirrorRecord = readCallback(mirrorCallbacks, sequence);
+        return {
+            sequence,
+            frame,
+            quantum,
+            nativeFirst,
+            nativeMiddle,
+            nativeLast,
+            decoded,
+            mirrorCompleted:
+                mirrorRecord?.completionSequence === sequence &&
+                mirrorRecord.frame === frame &&
+                mirrorRecord.quantum === quantum,
+        };
+    }
+
+    function readNativeFrameNeighborhood(anchors: (number | undefined)[]) {
+        const latestSequence = Atomics.load(phaseLedger, 0);
+        const firstRetainedSequence = Math.max(1, latestSequence - CALLBACK_CAPACITY + 1);
+        const sequences = new Set<number>();
+        for (const anchor of anchors) {
+            if (anchor === undefined) {
+                continue;
+            }
+            for (let sequence = anchor - 2; sequence <= anchor + 2; sequence++) {
+                if (sequence >= firstRetainedSequence && sequence <= latestSequence) {
+                    sequences.add(sequence);
+                }
+            }
+        }
+        const rows = [];
+        for (const sequence of Array.from(sequences).sort((a, b) => a - b)) {
+            const row = readPhase(sequence);
+            if (row) {
+                rows.push(row);
+            }
+        }
+        return {
+            phaseStart,
+            phaseEnd: phaseStart + PHASE_FRAMES,
+            firstRetainedSequence,
+            latestSequence,
+            rows,
         };
     }
 }

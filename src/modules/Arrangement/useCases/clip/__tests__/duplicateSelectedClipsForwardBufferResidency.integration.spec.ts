@@ -11,15 +11,6 @@ import {
     installTransactionalIndexedDb,
     type TransactionalIndexedDbInstallation,
 } from '#/infra/testing/installTransactionalIndexedDb';
-import { defaultTrackState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
-import {
-    addClip,
-    createTrack,
-    getArrangementHandlers,
-    readUndoEntriesAudioBufferIds,
-    readUndoHistoryAudioBufferIds,
-    setTrackStoreState,
-} from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import {
     cacheAudioBuffer,
@@ -45,6 +36,14 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { createTrack } from '../../createTrack';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { readUndoEntriesAudioBufferIds } from '../../readUndoEntriesAudioBufferIds';
+import { readUndoHistoryAudioBufferIds } from '../../readUndoHistoryAudioBufferIds';
+import { setTrackStoreState } from '../../setTrackStoreState';
+import { addClip } from '../addClip';
 import { duplicateSelectedClipsForward } from '../duplicateSelectedClipsForward';
 
 beforeEach(() => {

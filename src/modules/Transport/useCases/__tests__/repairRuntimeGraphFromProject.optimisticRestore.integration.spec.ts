@@ -11,7 +11,7 @@ import {
 import { sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, restoreTrackSnapshot } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     startInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -34,6 +34,7 @@ import { defaultTransportState, transportStore } from '../../stores/transportSto
 import { repairRuntimeGraphFromProject } from '../repairRuntimeGraphFromProject';
 
 registerDeviceEnginePorts();
+const audioEngine = readAudioEngine();
 
 const runtime = vi.hoisted(() => ({ resetPlugins: vi.fn<() => Promise<void>>() }));
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({

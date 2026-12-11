@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { chromium, devices, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { chromium, devices, type Browser, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { stringify as superjsonStringify } from 'superjson';
 
 import { buildSineWav } from './audioClipFixture';
-import { expect, test } from './e2eTest';
+import { expect, test as baseTest } from './e2eTest';
 import {
     wait_for_launch_first_paint,
     launch_new_project,
@@ -30,6 +30,16 @@ const PROJECT_STORE_NAME = 'projects';
 const RECENT_PROJECTS_KEY = 'sourdaw-recent-projects';
 const DIRECTORY_BINDING_DATABASE_NAME = 'sourdaw-project-directory-bindings';
 const DIRECTORY_BINDING_STORE_NAME = 'directories';
+
+const test = baseTest.extend<{ exit: ReturnType<typeof createSmokeExitEvidence> }>({
+    exit: async ({}, provide, testInfo) => {
+        const evidence = createSmokeExitEvidence();
+        await provide(evidence);
+        if (testInfo.status !== testInfo.expectedStatus) {
+            await evidence.receipt();
+        }
+    },
+});
 
 test.use({ serviceWorkers: 'block' });
 
@@ -271,10 +281,57 @@ async function startBlankProject(page: Page): Promise<void> {
     await expect(page.getByRole('grid', { name: /Track list/i })).toHaveCount(0);
 }
 
+function createSmokeExitEvidence() {
+    const events: string[] = [];
+    let cleanupStarted = false;
+    let emitted = false;
+    return {
+        record(event: string) {
+            if (events.length === 64) {
+                events.shift();
+            }
+            events.push(event);
+        },
+        startCleanup() {
+            cleanupStarted = true;
+            this.record('fixture-cleanup-start');
+        },
+        async receipt() {
+            if (emitted) {
+                return;
+            }
+            emitted = true;
+            const snapshot = { cleanup: cleanupStarted ? 'started' : 'not-started', events: [...events] };
+            await Promise.allSettled([
+                Promise.resolve().then(() =>
+                    process.stderr.write(`SOURDAW_SMOKE_EXIT_EVIDENCE ${JSON.stringify(snapshot)}\n`)
+                ),
+            ]);
+        },
+    };
+}
+
+async function waitForBrowserDisconnect(browser: Browser): Promise<void> {
+    if (!browser.isConnected()) {
+        return;
+    }
+    const timeout = AbortSignal.timeout(250);
+    await new Promise<void>((resolve) => {
+        const finish = () => {
+            browser.off('disconnected', finish);
+            timeout.removeEventListener('abort', finish);
+            resolve();
+        };
+        browser.once('disconnected', finish);
+        timeout.addEventListener('abort', finish, { once: true });
+    });
+}
+
 async function withExternalProjectPage(
     testInfo: TestInfo,
     baseURL: string | undefined,
-    run: (page: Page, folderPath: string) => Promise<void>
+    evidence: ReturnType<typeof createSmokeExitEvidence> | null,
+    run: (page: Page, folderPath: string, markWarmClose: () => void) => Promise<void>
 ): Promise<void> {
     if (typeof baseURL !== 'string') {
         throw new TypeError('The offline smoke project has no application origin');
@@ -290,11 +347,84 @@ async function withExternalProjectPage(
         // this does not exercise Chrome's normal folder-permission prompt.
         args: ['--enable-experimental-web-platform-features'],
     });
+    if (!evidence) {
+        try {
+            const page = context.pages()[0] ?? (await context.newPage());
+            await run(page, folderPath, () => {});
+        } finally {
+            await context.close();
+        }
+        return;
+    }
+
+    const record = (event: string) => evidence.record(event);
+    const progress = new Set([
+        'open-start',
+        'open-success',
+        'open-error',
+        'open-blocked',
+        'transaction-start',
+        'get-start',
+        'get-success',
+        'get-error',
+        'put-start',
+        'put-success',
+        'put-error',
+        'transaction-complete',
+        'transaction-error',
+        'transaction-abort',
+    ]);
+    const watchPage = (page: Page) => {
+        page.on('crash', () => record('page-crash'));
+        page.on('close', () => record('page-close'));
+    };
+    for (const page of context.pages()) {
+        watchPage(page);
+    }
+    context.on('page', watchPage);
+    context.on('close', () => record('context-close'));
+    const browser = context.browser();
+    browser?.on('disconnected', () => record('browser-disconnected'));
+    const closeContext = async () => {
+        evidence.startCleanup();
+        await context.close();
+    };
     try {
         const page = context.pages()[0] ?? (await context.newPage());
-        await run(page, folderPath);
-    } finally {
-        await context.close();
+        try {
+            await page.exposeBinding('__sourdawSmokeExitProgress', (source, token: unknown) => {
+                if (
+                    source.page === page &&
+                    source.frame === page.mainFrame() &&
+                    typeof token === 'string' &&
+                    progress.has(token)
+                ) {
+                    record(token);
+                }
+            });
+        } catch {
+            record('idb-bridge-unavailable');
+        }
+        await run(page, folderPath, () => record('warm-page-close-start'));
+    } catch (error) {
+        if (error instanceof Error && error.message.includes('Target page, context or browser has been closed')) {
+            try {
+                if (browser) {
+                    await waitForBrowserDisconnect(browser);
+                }
+            } catch {
+                record('disconnect-observer-failed');
+            }
+        }
+        await evidence.receipt();
+        await Promise.allSettled([closeContext()]);
+        throw error;
+    }
+    try {
+        await closeContext();
+    } catch (error) {
+        await evidence.receipt();
+        throw error;
     }
 }
 
@@ -677,7 +807,7 @@ test.describe('Offline project smoke', () => {
     });
 
     test('saves and reopens an edited project', async ({ baseURL }, testInfo) => {
-        await withExternalProjectPage(testInfo, baseURL, async (page, folderPath) => {
+        await withExternalProjectPage(testInfo, baseURL, null, async (page, folderPath) => {
             const assertOffline = await openNewProject(page);
             await useExternalProjectFolder(page, folderPath);
             await expect(dirtyIndicator(page)).toHaveCount(0);
@@ -713,9 +843,10 @@ test.describe('Offline project smoke', () => {
 
     test('reopens bounded PCM from an external project folder and plays the located region', async ({
         baseURL,
+        exit,
     }, testInfo) => {
         const windowBytes = 256 * 1024;
-        await withExternalProjectPage(testInfo, baseURL, async (page, folderPath) => {
+        await withExternalProjectPage(testInfo, baseURL, exit, async (page, folderPath, markWarmClose) => {
             const assertOffline = await openNewProject(page);
             await useExternalProjectFolder(page, folderPath);
             const name = 'Smoke saved PCM';
@@ -833,31 +964,58 @@ test.describe('Offline project smoke', () => {
             const previousBefore = await readFile(join(savedFolder, 'manifest.previous.json'));
             await page.evaluate(
                 async ({ hash, tail }) => {
+                    const deliver = async (token: string) => {
+                        const binding = Reflect.get(window, '__sourdawSmokeExitProgress');
+                        if (typeof binding === 'function') {
+                            await binding(token);
+                        }
+                    };
+                    const report = (token: string) => {
+                        void Promise.allSettled([deliver(token)]);
+                    };
                     await new Promise<void>((resolve, reject) => {
+                        report('open-start');
                         const open = indexedDB.open('sourdaw-collaboration-original-assets');
-                        open.onerror = () => reject(open.error ?? new Error('Could not open durable asset database'));
+                        open.addEventListener('blocked', () => report('open-blocked'));
+                        open.onerror = () => {
+                            report('open-error');
+                            reject(open.error ?? new Error('Could not open durable asset database'));
+                        };
                         open.onsuccess = () => {
+                            report('open-success');
                             const database = open.result;
                             const transaction = database.transaction('assets', 'readwrite');
+                            report('transaction-start');
                             const store = transaction.objectStore('assets');
+                            report('get-start');
                             const request = store.get(`sha256:${hash}`);
+                            request.addEventListener('error', () => report('get-error'));
                             request.onsuccess = () => {
+                                report('get-success');
                                 const asset = request.result;
-                                store.put({
+                                report('put-start');
+                                const put = store.put({
                                     ...asset,
                                     blob: new Blob([asset.blob.slice(0, -1), Uint8Array.of(tail)], {
                                         type: asset.blob.type,
                                     }),
                                 });
+                                put.addEventListener('success', () => report('put-success'));
+                                put.addEventListener('error', () => report('put-error'));
                             };
                             transaction.oncomplete = () => {
+                                report('transaction-complete');
                                 database.close();
                                 resolve();
                             };
-                            transaction.onerror = () =>
+                            transaction.onerror = () => {
+                                report('transaction-error');
                                 reject(transaction.error ?? new Error('Durable asset transaction failed'));
-                            transaction.onabort = () =>
+                            };
+                            transaction.onabort = () => {
+                                report('transaction-abort');
                                 reject(transaction.error ?? new Error('Durable asset transaction failed'));
+                            };
                         };
                     });
                 },
@@ -875,6 +1033,7 @@ test.describe('Offline project smoke', () => {
             expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
             await assertOffline();
 
+            markWarmClose();
             const reopened = await openSavedProjectInFreshPage(page, resavedName, {
                 observe: async (nextPage) => {
                     await observeFolderPcm(nextPage, windowBytes);
@@ -934,6 +1093,7 @@ test.describe('Offline project smoke', () => {
                     }, originalHash);
                 },
             });
+            let reopenedBodyCompleted = false;
             try {
                 const recovered = await reopened.page.evaluate(async (hash) => {
                     const blob = await new Promise<Blob>((resolve, reject) => {
@@ -1015,8 +1175,11 @@ test.describe('Offline project smoke', () => {
                     body: JSON.stringify(evidence),
                 });
                 await reopened.assertOffline();
+                reopenedBodyCompleted = true;
             } finally {
-                await reopened.page.close();
+                if (reopenedBodyCompleted) {
+                    await reopened.page.close();
+                }
             }
         });
     });
@@ -1061,7 +1224,7 @@ test.describe('Offline project smoke', () => {
     });
 
     test('undo restores durable project truth before its track edit', async ({ baseURL }, testInfo) => {
-        await withExternalProjectPage(testInfo, baseURL, async (page, folderPath) => {
+        await withExternalProjectPage(testInfo, baseURL, null, async (page, folderPath) => {
             const assertOffline = await openNewProject(page);
             await useExternalProjectFolder(page, folderPath);
             await renameProject(page, 'Smoke Undo Persistence');

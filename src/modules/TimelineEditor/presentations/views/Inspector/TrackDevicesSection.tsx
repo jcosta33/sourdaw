@@ -358,10 +358,21 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                 'flex items-center justify-between cursor-grab active:cursor-grabbing',
                                 device.bypassed || unavailableExternalDeviceIds.has(device.id) ? 'opacity-50' : ''
                             )}
-                            onClick={() => {
+                            onClick={(event) => {
                                 const descriptor = getPluginById(device.type);
                                 if (descriptor?.hasCustomUI) {
-                                    showDevicePanelForType(device.type, device.id);
+                                    if (event.isTrusted && event.button === 0 && event.detail > 0) {
+                                        showDevicePanelForType(device.type, device.id, {
+                                            x: event.clientX,
+                                            y: event.clientY,
+                                            pointerType:
+                                                event.nativeEvent instanceof PointerEvent
+                                                    ? event.nativeEvent.pointerType
+                                                    : undefined,
+                                        });
+                                    } else {
+                                        showDevicePanelForType(device.type, device.id);
+                                    }
                                 } else {
                                     onSelectDevice(device.id);
                                 }

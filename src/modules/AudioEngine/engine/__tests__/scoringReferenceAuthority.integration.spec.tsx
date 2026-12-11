@@ -118,7 +118,6 @@ async function importRuntime() {
     const tuner = await import('#/modules/Tuner/presentations/views');
     const tunerStores = await import('#/modules/Tuner/stores');
     const audio = await import('../../useCases');
-    const engine = await import('../../repositories/createWebAudioEngine');
     const scoring = await import('../ScoringNode');
     return {
         projections,
@@ -130,7 +129,6 @@ async function importRuntime() {
         tuner,
         tunerStores,
         audio,
-        engine,
         scoring,
     };
 }
@@ -242,7 +240,7 @@ beforeAll(async () => {
     await import('../../worklets/meteringProcessor');
     await import('../../worklets/scoringProcessor');
     runtime.projections.registerProjectSlotProjections();
-    runtime.audio.registerAudioEngine();
+    runtime.audio.registerAudioEngine(runtime.audio.createAudioEngine());
     runtime.audio.initEngineDeviceCollaborators();
     setupComplete = true;
 }, 30_000);
@@ -301,8 +299,8 @@ beforeEach(async () => {
 
     // Register the production controller on the real engine's actual strip.
     // The construction shim provides no fallback controller or canned telemetry.
-    const strip = runtime.engine.audioEngine.ensureTrackStrip(TRACK_ID);
-    const context = runtime.engine.audioEngine.context;
+    const strip = runtime.audio.readAudioEngine().ensureTrackStrip(TRACK_ID);
+    const context = runtime.audio.readAudioEngine().context;
     scoringNode = await runtime.scoring.createScoringNode(context);
     await scoringNode.ready;
     scoringNode.onTelemetry((reading) => {
@@ -328,7 +326,7 @@ afterEach(async () => {
     unsubscribeHistory = undefined;
     scoringNode?.destroy();
     scoringNode = undefined;
-    runtime.engine.audioEngine.removeTrackStrip(TRACK_ID);
+    runtime.audio.readAudioEngine().removeTrackStrip(TRACK_ID);
     runtime.command.clearUndoHistory();
     runtime.command.resetActionReplayAuthority();
     runtime.commandStores.clearHandlerRegistry();
@@ -339,7 +337,7 @@ afterEach(async () => {
 afterAll(async () => {
     try {
         if (setupComplete) {
-            await runtime.engine.audioEngine.dispose();
+            await runtime.audio.readAudioEngine().dispose();
         }
     } finally {
         for (const [name, descriptor] of pointerDescriptors) {

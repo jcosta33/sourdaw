@@ -2,11 +2,11 @@ import { type RefObject, useState, useRef, useEffect } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
 import {
-    audioEngine,
     beginAudioPreviewIntent,
     getAudioContext,
     playAudioBufferPreview,
     playAudioPreviewTone,
+    readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { auditionOutputStore } from '#/modules/ControlRoom/stores';
 import { prepareTempoSyncedPreview } from '#/modules/Transport/useCases';
@@ -444,6 +444,7 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
         let route: 'cue' | undefined;
         if (auditionOutputStore.value === 'cue') {
             const original = owner.intent;
+            const audioEngine = readAudioEngine();
             if (!audioEngine.admitCuePreview(original)) {
                 retireRequest(state, owner.request);
                 return null;
