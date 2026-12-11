@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 const script = resolve('scripts/checkAffectedFormat.ts');
 const roots: string[] = [];
 
-function fixture() {
+function fixture(realFormatter = false) {
     const root = mkdtempSync(join(tmpdir(), 'affected-format-'));
     roots.push(root);
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -61,7 +61,11 @@ function fixture() {
         const output = join(root, 'arguments.json');
         write(
             'bin/pnpm',
-            `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(output)}, JSON.stringify(process.argv.slice(2)));\n`
+            `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(output)}, JSON.stringify(process.argv.slice(2)));\n${
+                realFormatter
+                    ? `const child = require('node:child_process').spawnSync(process.execPath, [${JSON.stringify(resolve('node_modules/prettier/bin/prettier.cjs'))}, ...process.argv.slice(4)], { stdio: 'inherit' }); process.exit(child.status ?? 1);\n`
+                    : ''
+            }`
         );
         chmodSync(join(bin, 'pnpm'), 0o755);
         const eventPath = join(root, 'event.json');
@@ -125,6 +129,16 @@ describe('affected formatting', () => {
         expect(actual.stdout).toContain(name);
         expect(result.status, result.stderr).toBe(0);
         expect(args()).toEqual(['exec', 'prettier', '--check', join(root, name)]);
+    });
+    it('propagates Prettier failure for an affected file and succeeds for a formatted file', () => {
+        const broken = fixture(true).run({ 'src/broken.ts': 'const value=1\n' });
+        expect(broken.result.status, broken.result.stderr).toBe(1);
+        expect(broken.result.stderr).toContain('broken.ts');
+        expect(broken.args()).toEqual(['exec', 'prettier', '--check', join(broken.root, 'src/broken.ts')]);
+
+        const clean = fixture(true).run({ 'src/clean.ts': 'const value = 1;\n' });
+        expect(clean.result.status, clean.result.stderr).toBe(0);
+        expect(clean.args()).toEqual(['exec', 'prettier', '--check', join(clean.root, 'src/clean.ts')]);
     });
     it('does not invoke Prettier for documentation-only changes', () => {
         const { result, args } = fixture().run({ 'README.md': 'after\n' });
