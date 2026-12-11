@@ -2,9 +2,9 @@
 
 ## Watching Health gates
 
-- Wait for the entire `Health gates` workflow on the exact head to conclude `SUCCESS`; a green
-  `Plan required checks` job alone is not the workflow result. A draft fails `Gate` without running
-  the heavy jobs.
+- Observe CI while review runs. Before approval and delivery, require the entire `Health gates`
+  workflow on the exact head to conclude `SUCCESS`. A green `Plan required checks` job alone is
+  not the workflow result. A draft fails `Gate` without running the heavy jobs.
 - Use one observer per PR; back off on read failures or use a connected reader that returns complete
   checks. Job pages can omit results: establish completion from the whole exact-head workflow or a
   complete check rollup, never a green subset, and do not rerun CI because a status read failed.
