@@ -17,7 +17,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     sendNativeLiveMidiNote: vi.fn(async () => true),
     releaseNativeLiveHolds: vi.fn(async () => undefined),
     discardNativeLiveHoldReleases: vi.fn(async () => undefined),
-    audioEngine: {
+    AudioEngineToken: {
         context: { currentTime: 0 },
         getTrackStrip: () => undefined,
         sendNativeLiveMidiNote: vi.fn(async () => true),

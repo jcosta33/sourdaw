@@ -17,10 +17,10 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     sendNativeLiveMidiNote: vi.fn(async () => true),
     releaseNativeLiveHolds: vi.fn(async () => undefined),
     discardNativeLiveHoldReleases: vi.fn(async () => undefined),
-    audioEngine: {},
+    AudioEngineToken: {},
 }));
 
-type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
+type AudioEngine = ReturnType<(typeof import('#/modules/AudioEngine/useCases'))['readAudioEngine']>;
 type TeardownEngine = Pick<AudioEngine, 'getTrackStrip'>;
 
 const getTrackStrip = vi.fn();

@@ -1,7 +1,7 @@
 import { Container } from '#/infra/di/Container';
 import { inject } from '#/infra/di/inject';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken } from '#/modules/AudioEngine/useCases';
 
 import { initWebMidi as initializeWebMidi } from '../../repositories/webMidi/lifecycle/initWebMidi';
 import { releaseHeldYeastVoices } from '../../repositories/webMidi/releaseHeldYeastVoices';
@@ -18,6 +18,7 @@ import { setMidiInputTrack } from './setMidiInputTrack';
 import { subscribeToHostedSinkMove } from './subscribeToHostedSinkMove';
 import { subscribeToInputReset } from './subscribeToInputReset';
 import { subscribeToRecordedControllerTake } from './subscribeToRecordedControllerTake';
+import { type TrackStripEngine } from './TrackStripEngine';
 import { webMidiSubscriptionState } from './webMidiSubscriptionState';
 
 function subscribeToTrackSelection(): void {
@@ -59,9 +60,7 @@ function subscribeToTrackSelection(): void {
     });
 }
 
-type YeastNotesOffEngine = Pick<typeof audioEngine, 'getTrackStrip'>;
-
-function subscribeToYeastNotesOff(engine: YeastNotesOffEngine): void {
+function subscribeToYeastNotesOff(engine: TrackStripEngine): void {
     if (webMidiSubscriptionState.disposeYeastNotesOffSubscription) {
         return;
     }
@@ -111,7 +110,7 @@ function subscribeToYeastNotesOff(engine: YeastNotesOffEngine): void {
     );
 }
 
-export const initWebMidi = inject({ audioEngine })(
+export const initWebMidi = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function initWebMidi(): ReturnType<typeof initializeWebMidi> {
             subscribeToTrackSelection();

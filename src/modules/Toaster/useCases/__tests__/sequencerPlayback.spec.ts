@@ -30,7 +30,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         writeNativeBuiltinParameters: vi.fn(),
         getAudioTime: vi.fn(() => 0),
         applyNoteExpression: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),

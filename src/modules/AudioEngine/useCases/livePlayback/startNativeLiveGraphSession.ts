@@ -109,6 +109,7 @@ import { isHostedPluginDevice } from './isHostedPluginDevice';
 import { latchedPedalCommands } from './latchedPedalCommands';
 import { nativeInputMonitorTrackIds } from './nativeInputMonitorTrackIds';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { prepareHostedEffectSplices, type HostedEffectActivations } from './prepareHostedEffectSplices';
 import { prepareNativeSessionStart } from './prepareNativeSessionStart';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
 import { type LiveGraphMonitorMode } from './projectLiveGraphTopology';
@@ -209,7 +210,8 @@ export type StartNativeLiveGraphSessionInput = Readonly<{
      * the engine to hold this session's material without sounding any of it.
      */
     monitor?: LiveGraphMonitorMode;
-}>;
+}> &
+    HostedEffectActivations;
 
 export type NativeLiveGraphSessionResult =
     | Readonly<{ outcome: 'started'; runtimeRevision: number; reports: readonly AudioGraphStripReport[] }>
@@ -1008,12 +1010,13 @@ export function startNativeLiveGraphSession(
     // is itself a start (see `nativeLiveGraphSessionState.ts`).
     const materialOwner = nativeTimelineMaterialLeases.captureOwner();
     nativeLiveGraphSession.rearmEpoch += 1;
+    const finishNativeStart = prepareHostedEffectSplices(input, nativeLiveGraphSession.rearmEpoch);
     // And the pending count with it, synchronously for the same reason: a
     // retire already queued ahead of this start would otherwise read an epoch
     // this bump has left standing still and publish a re-arm offer for the play
     // this start replaced (`retireOrphanedNativeEngine.ts`).
     nativeLiveGraphSession.startsPending += 1;
-    return queueOnNativeLiveGraphSession(async (): Promise<NativeLiveGraphSessionResult> => {
+    const start = queueOnNativeLiveGraphSession(async (): Promise<NativeLiveGraphSessionResult> => {
         try {
             const availability = await probeNativeGraphTransport();
             if (!availability.available) {
@@ -1102,4 +1105,5 @@ export function startNativeLiveGraphSession(
             nativeLiveGraphSession.startsPending -= 1;
         }
     });
+    return finishNativeStart(start);
 }

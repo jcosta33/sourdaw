@@ -34,10 +34,10 @@ import {
     type PromptPayload,
 } from '#/utils/Notification/notificationEventBus';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { configureRuntimeGraphProjectRevisionValidator } from '../../configureRuntimeGraphProjectRevisionValidator';
 import { configureRuntimeGraphTopologyValidator } from '../../configureRuntimeGraphTopologyValidator';
+import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { initEngineDeviceCollaborators } from '../../initEngineDeviceCollaborators';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { recordNativeChains } from '../recordNativeChains';
@@ -83,7 +83,7 @@ function projectDevices() {
 }
 
 function webStrip() {
-    const strip = audioEngine.getTrackStrip(trackId);
+    const strip = readAudioEngine().getTrackStrip(trackId);
     if (!strip) {
         throw new Error('Expected a persistent Web Audio strip');
     }
@@ -138,12 +138,12 @@ beforeEach(async () => {
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
     clearUndoHistory();
-    audioEngine.resetGraph();
+    readAudioEngine().resetGraph();
     configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
     configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     initEngineDeviceCollaborators();
-    await audioEngine.initialize();
+    await readAudioEngine().initialize();
 
     const track = createTrack({ id: trackId, name: 'Rolling audio', kind: 'audio' });
     track.devices = [gain];
@@ -161,11 +161,11 @@ afterEach(async () => {
     nativeLiveGraphSession.carriedStripIds = new Set();
     nativeLiveGraphSession.nativeChainByStripId = new Map();
     nativeLiveGraphSession.lastDeferredChainNotice = null;
-    audioEngine.resetGraph();
+    readAudioEngine().resetGraph();
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     configureRuntimeGraphProjectRevisionValidator(null);
     configureRuntimeGraphTopologyValidator(null);
-    audioEngine.setUseCaseDeviceCollaborators(null);
+    readAudioEngine().setUseCaseDeviceCollaborators(null);
     clearUndoHistory();
     clearHandlerRegistry();
     stopProjection?.();

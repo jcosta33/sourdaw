@@ -30,7 +30,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     resolveStoredControllerHosting: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>())
         .resolveStoredControllerHosting,
     builtinSynthVoice: { read: vi.fn() },
-    audioEngine: {},
+    AudioEngineToken: {},
     getCompensationDelay: () => 0,
     getFactoryDrumKitByIndex: () => null,
     isDeviceCarriedByNativeSession: () => false,

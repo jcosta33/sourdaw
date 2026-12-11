@@ -1,5 +1,5 @@
 import { inject } from '#/infra/di/inject';
-import { audioEngine, discardNativeLiveHoldReleases, releaseNativeLiveHolds } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken, discardNativeLiveHoldReleases, releaseNativeLiveHolds } from '#/modules/AudioEngine/useCases';
 
 import { destroyWebMidi as teardownWebMidi } from '../../repositories/webMidi/lifecycle/destroyWebMidi';
 
@@ -15,7 +15,11 @@ import { releaseNativeLiveNote } from './releaseNativeLiveNote';
  * What the player holds on the hosted instrument is released too, and whatever
  * release the engine could not take is then dropped, never resent later.
  */
-export const destroyWebMidi = inject({ audioEngine, discardNativeLiveHoldReleases, releaseNativeLiveHolds })(
+export const destroyWebMidi = inject({
+    audioEngine: AudioEngineToken,
+    discardNativeLiveHoldReleases,
+    releaseNativeLiveHolds,
+})(
     ({ audioEngine, discardNativeLiveHoldReleases, releaseNativeLiveHolds }) =>
         function destroyWebMidi(): void {
             teardownWebMidi({

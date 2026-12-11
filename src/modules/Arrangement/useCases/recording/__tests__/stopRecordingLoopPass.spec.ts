@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { defaultTransportState, type TransportState } from '#/modules/Transport/stores';
 
 import { recordingPassTiming } from '../recordingPassTiming';
@@ -114,6 +115,7 @@ function writtenTakeSpans(): (readonly [string, number, number])[] {
 describe('stopRecording during a loop recording', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         mocks.activeRecordingRef.current = ['c1'];
         recordingPassTiming.retire('c1');
     });

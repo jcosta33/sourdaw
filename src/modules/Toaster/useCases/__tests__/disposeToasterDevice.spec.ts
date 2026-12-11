@@ -57,7 +57,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
             })),
         })),
         applyNoteExpression: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
