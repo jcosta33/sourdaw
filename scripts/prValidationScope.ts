@@ -322,32 +322,59 @@ function browserPathSelection(
     };
 }
 
-type PathSelection = { browser: false; reason: string } | ({ browser: true } & ReturnType<typeof browserPathSelection>);
+type PathSelection =
+    | { browser: false; profile: ValidationPlan['profile']; reason: string }
+    | ({ browser: true } & ReturnType<typeof browserPathSelection>);
 
-/** A unit spec or unit-only test fixture runs no browser; every other product path selects specs. */
+function broadNonBrowserPath(reason: string): PathSelection {
+    return { browser: false, profile: 'broad', reason };
+}
+
 function pathSelection(
     path: string,
     available: ReadonlySet<string>,
-    selections: { affected?: AffectedSelection; coverage?: CoverageSelection; testSide?: readonly TestSideRoute[] }
+    selections: {
+        packageScriptOnly: boolean;
+        isolatedValidationCommands: boolean;
+        affected?: AffectedSelection;
+        coverage?: CoverageSelection;
+        testSide?: readonly TestSideRoute[];
+    }
 ): PathSelection {
+    if (isDocumentation(path)) {
+        return { browser: false, profile: 'docs', reason: 'documentation; no browser execution' };
+    }
+    if (selections.isolatedValidationCommands && path === VALIDATION_WORKFLOW) {
+        return broadNonBrowserPath('isolated static validation commands; broad non-browser validation');
+    }
+    const reason = toolingReason(path, selections.packageScriptOnly);
+    if (reason !== null) {
+        return { browser: false, profile: 'tooling', reason };
+    }
+    if (isRepositoryTooling(path)) {
+        return broadNonBrowserPath('repository tooling; broad non-browser validation without browser execution');
+    }
     if (isProductUnitSpec(path)) {
-        return { browser: false, reason: 'unit test source; broad non-browser validation without browser execution' };
+        return broadNonBrowserPath('unit test source; broad non-browser validation without browser execution');
     }
     const side = selections.testSide?.find((route) => route.path === path);
     if (side === undefined) {
         return { browser: true, ...browserPathSelection(path, available, selections.affected, selections.coverage) };
     }
     if (side.kind === 'specs' && side.specs.length === 0) {
-        return { browser: false, reason: TEST_FIXTURE_REASON };
+        return broadNonBrowserPath(TEST_FIXTURE_REASON);
     }
     return { browser: true, ...testSidePathSelection(side, available, FULL_COVERAGE_REASON) };
 }
 
-function planProfile(broad: boolean, tooling: boolean): ValidationPlan['profile'] {
-    if (broad) {
+function broaderProfile(
+    current: ValidationPlan['profile'],
+    next: ValidationPlan['profile']
+): ValidationPlan['profile'] {
+    if (current === 'broad' || next === 'broad') {
         return 'broad';
     }
-    return tooling ? 'tooling' : 'docs';
+    return current === 'tooling' || next === 'tooling' ? 'tooling' : 'docs';
 }
 
 export function selectValidationPlan(
@@ -374,46 +401,23 @@ export function selectValidationPlan(
     let browser = false;
     let browserAi = false;
     let codeql = false;
-    let tooling = false;
-    let nonBrowser = false;
+    let profile: ValidationPlan['profile'] = 'docs';
+    const selections = { packageScriptOnly, isolatedValidationCommands, affected, coverage, testSide };
     for (const path of paths) {
-        if (isDocumentation(path)) {
-            reasons.push({ path, reason: 'documentation; no browser execution' });
-            continue;
-        }
+        const selection = pathSelection(path, available, selections);
+        reasons.push({ path, reason: selection.reason });
         codeql ||= needsCodeql(path);
-        if (isolatedValidationCommands && path === VALIDATION_WORKFLOW) {
-            nonBrowser = true;
-            reasons.push({ path, reason: 'isolated static validation commands; broad non-browser validation' });
-            continue;
-        }
-        const reason = toolingReason(path, packageScriptOnly);
-        if (reason !== null) {
-            tooling = true;
-            reasons.push({ path, reason });
-            continue;
-        }
-        if (isRepositoryTooling(path)) {
-            nonBrowser = true;
-            reasons.push({
-                path,
-                reason: 'repository tooling; broad non-browser validation without browser execution',
-            });
-            continue;
-        }
-        const selection = pathSelection(path, available, { affected, coverage, testSide });
         if (!selection.browser) {
-            nonBrowser = true;
-            reasons.push({ path, reason: selection.reason });
+            profile = broaderProfile(profile, selection.profile);
             continue;
         }
+        profile = 'broad';
         browser = true;
         for (const spec of selection.specs) {
             selected.add(spec);
         }
         broad ||= selection.broad;
         browserAi ||= selection.browserAi;
-        reasons.push({ path, reason: selection.reason });
     }
     if (browser && !available.has(SMOKE_SPEC)) {
         throw new Error(`Required smoke spec is missing: ${SMOKE_SPEC}`);
@@ -423,7 +427,6 @@ export function selectValidationPlan(
         throw new Error('Full browser coverage has no specs');
     }
     const matrix = browserMatrix(specs, durations);
-    const profile = planProfile(browser || nonBrowser, tooling);
     return { version: 1, profile, browser, browserAi, codeql, matrix, reasons };
 }
 
