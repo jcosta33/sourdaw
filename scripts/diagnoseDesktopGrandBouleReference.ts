@@ -13,7 +13,9 @@ import {
     readStableRegularFile,
     runBoundObservation,
     writeFinalJson,
+    type BoundRecord,
     type BuildReceipt,
+    type Options,
 } from './proveDesktopFermenter.ts';
 
 export function canonicalReferenceFailureDigest(bytes: Buffer, build: BuildReceipt): string | null {
@@ -39,6 +41,80 @@ export function canonicalReferenceFailureDigest(bytes: Buffer, build: BuildRecei
     return createHash('sha256').update(bytes).digest('hex');
 }
 
+type ReferencePairCapture = Awaited<ReturnType<typeof captureReferencePair>>;
+
+type ReferenceWitnessRecord = Omit<BoundRecord, 'verdict'> & {
+    scope: 'packaged-grand-boule-reference-witness';
+    canonicalSha256: string | null;
+    unavailable: string | null;
+    witness: ReferencePairCapture | null;
+    observations: ReturnType<typeof freshAuditionObservations>;
+};
+
+export async function runGrandBouleReferenceWitness(
+    options: Options,
+    canonical: string,
+    env: NodeJS.ProcessEnv,
+    ports: {
+        hostSupported: boolean;
+        compile: typeof compileReferenceTap;
+        drive: typeof driveDesktopGrandBouleAudition;
+    }
+): Promise<ReferenceWitnessRecord> {
+    const observations = freshAuditionObservations();
+    let witness: ReferencePairCapture | null = null;
+    let unavailable: string | null = null;
+    let canonicalSha256: string | null = null;
+    const bound = await runBoundObservation(options, env, ports.hostSupported, async (binary, build) => {
+        if (
+            env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
+            env.GITHUB_EVENT_NAME !== 'schedule' ||
+            env.GITHUB_REF !== 'refs/heads/main' ||
+            build.runAttempt !== '1'
+        ) {
+            unavailable = 'reference-witness-not-scheduled-hosted-main';
+            return;
+        }
+        try {
+            canonicalSha256 = canonicalReferenceFailureDigest(
+                readStableRegularFile(canonical, { maxBytes: 1024 * 1024 }),
+                build
+            );
+        } catch {
+            unavailable = 'canonical-record-invalid';
+            return;
+        }
+        if (!canonicalSha256) {
+            unavailable = 'canonical-reference-failure-unavailable';
+            return;
+        }
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-reference-witness-'));
+        try {
+            const helper = ports.compile(options.checkout, directory);
+            if (!helper) {
+                unavailable = 'helper-build';
+                return;
+            }
+            await ports.drive(binary, observations, undefined, async (page, observe) => {
+                witness = await captureReferencePair(page, binary, helper, directory, observe);
+            });
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+    return {
+        schemaVersion: 1,
+        scope: 'packaged-grand-boule-reference-witness',
+        expected: bound.expected,
+        build: bound.build,
+        failureCode: bound.failureCode,
+        canonicalSha256,
+        unavailable,
+        witness: bound.verdict === 'proven' ? witness : null,
+        observations,
+    };
+}
+
 async function main() {
     const {
         values: { receipt, canonical, json },
@@ -55,63 +131,12 @@ async function main() {
 
     const checkout = process.cwd();
     const options = { checkout, app: join(checkout, APP_PATH), receipt };
-    const observations = freshAuditionObservations();
-    let witness: Awaited<ReturnType<typeof captureReferencePair>> | null = null;
-    let unavailable: string | null = null;
-    let canonicalSha256: string | null = null;
-    const bound = await runBoundObservation(
-        options,
-        process.env,
-        process.platform === 'darwin' && process.arch === 'arm64',
-        async (binary, build) => {
-            if (
-                process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-                process.env.GITHUB_EVENT_NAME !== 'schedule' ||
-                process.env.GITHUB_REF !== 'refs/heads/main' ||
-                build.runAttempt !== '1'
-            ) {
-                unavailable = 'reference-witness-not-scheduled-hosted-main';
-                return;
-            }
-            try {
-                canonicalSha256 = canonicalReferenceFailureDigest(
-                    readStableRegularFile(canonical, { maxBytes: 1024 * 1024 }),
-                    build
-                );
-            } catch {
-                unavailable = 'canonical-record-invalid';
-                return;
-            }
-            if (!canonicalSha256) {
-                unavailable = 'canonical-reference-failure-unavailable';
-                return;
-            }
-            const directory = mkdtempSync(join(tmpdir(), 'sourdaw-reference-witness-'));
-            try {
-                const helper = compileReferenceTap(checkout, directory);
-                if (!helper) {
-                    unavailable = 'helper-build';
-                    return;
-                }
-                await driveDesktopGrandBouleAudition(binary, observations, undefined, async (page, observe) => {
-                    witness = await captureReferencePair(page, binary, helper, directory, observe);
-                });
-            } finally {
-                rmSync(directory, { recursive: true, force: true });
-            }
-        }
-    );
-    writeFinalJson(json, {
-        schemaVersion: 1,
-        scope: 'packaged-grand-boule-reference-witness',
-        expected: bound.expected,
-        build: bound.build,
-        failureCode: bound.failureCode,
-        canonicalSha256,
-        unavailable,
-        witness: bound.verdict === 'proven' ? witness : null,
-        observations,
+    const report = await runGrandBouleReferenceWitness(options, canonical, process.env, {
+        hostSupported: process.platform === 'darwin' && process.arch === 'arm64',
+        compile: compileReferenceTap,
+        drive: driveDesktopGrandBouleAudition,
     });
+    writeFinalJson(json, report);
 }
 
 if (import.meta.main) {
