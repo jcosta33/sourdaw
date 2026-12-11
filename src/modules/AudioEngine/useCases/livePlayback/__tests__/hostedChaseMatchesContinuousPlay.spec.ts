@@ -32,7 +32,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
-import { projectChannelBend, projectChasedRegisteredParameters } from '#/modules/MIDI/useCases';
+import {
+    decodeRegisteredParameterState,
+    projectChannelBend,
+    projectChasedRegisteredParameters,
+} from '#/modules/MIDI/useCases';
 
 import {
     type AudioGraphApplyResult,
@@ -41,12 +45,10 @@ import {
     type AudioGraphMidiChannelMessage,
     type AudioGraphScheduledMidiEvent,
 } from '../../../models/AudioGraphBackend';
-import {
-    offlineMidiEventProjectorState,
-    type OfflineClipControllerProjector,
-} from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
-import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { registeredParameterChase } from '../../registeredParameterChase';
+import { type OfflineClipControllerProjector } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
+import { type OfflinePpqEndpointProjector } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
+import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
 import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { entryChaseCommands } from '../entryChaseCommands';
@@ -318,7 +320,9 @@ function stateOf(instrument: Instrument) {
         pressure: sortedEntries(instrument.pressure),
         parameters: sortedEntries(instrument.parameters).map(([channel, parameters]) => ({
             channel,
-            selected: selectedParameter(parameters),
+            selected: parameters.selected,
+            msb: parameters.msb,
+            lsb: parameters.lsb,
             values: sortedEntries(parameters.values),
         })),
     };
@@ -768,11 +772,7 @@ function stateWrittenThrough(
 
 /* ── The comparison ─────────────────────────────────────────────────────── */
 
-const rollingProjector: NonNullable<typeof offlinePpqEndpointProjectorState.project> = ({
-    startPpq,
-    endPpq,
-    sampleRate,
-}) => {
+const rollingProjector: OfflinePpqEndpointProjector = ({ startPpq, endPpq, sampleRate }) => {
     const startSamples = frameAt(secondsAtBeat(startPpq), sampleRate);
     const endSamples = frameAt(secondsAtBeat(endPpq), sampleRate);
     return {
@@ -791,12 +791,19 @@ const projectClipControllers: OfflineClipControllerProjector = (input) =>
 
 beforeEach(() => {
     disarmNativeLiveMidiWriter();
-    offlinePpqEndpointProjectorState.project = rollingProjector;
-    offlineMidiEventProjectorState.createProjector = () => (input) => input.events;
-    offlineMidiEventProjectorState.selectProbability = () => true;
-    offlineMidiEventProjectorState.projectClipControllers = projectClipControllers;
-    offlineMidiEventProjectorState.projectChannelBend = projectChannelBend;
-    registeredParameterChase.fill(projectChasedRegisteredParameters);
+    configureOfflinePpqEndpointProjection({ project: rollingProjector, resolveTempoAtBeat: () => TEMPO_BPM });
+    configureOfflineMidiEventProjection({
+        createProjector: () => (input) => input.events,
+        selectProbability: () => true,
+        createChordPitchProjector:
+            () =>
+            ({ pitch }) =>
+                pitch,
+        evaluateAutomationValue: () => null,
+        projectClipControllers,
+        projectChannelBend,
+        projectChasedRegisteredParameters,
+    });
     nativeLiveGraphSession.rolling = true;
     nativeLiveGraphSession.pending = Promise.resolve();
     nativeLiveGraphSession.nativeChainByStripId = new Map([[STRIP_ID, [DEVICE_ID]]]);
@@ -809,11 +816,6 @@ afterEach(() => {
     nativeLiveGraphSession.loopEnabled = false;
     nativeLiveGraphSession.compensationDelaysByStripId = new Map();
     nativeLiveGraphSession.nativeChainByStripId = new Map();
-    offlinePpqEndpointProjectorState.project = null;
-    offlineMidiEventProjectorState.createProjector = null;
-    offlineMidiEventProjectorState.selectProbability = null;
-    offlineMidiEventProjectorState.projectClipControllers = null;
-    offlineMidiEventProjectorState.projectChannelBend = null;
 });
 
 /**
@@ -1324,6 +1326,10 @@ const ENTRY_FRAME_SEQUENCE_POINTS = [
 type EntryFrameVariant = Readonly<{
     name: string;
     anchored: boolean;
+    /** Channel 0 has no row before the frame at all: its first select starts from a fresh channel. */
+    freshChannelZero: boolean;
+    /** Channel 0 selects its last history parameter again after that parameter's data, with no data after it. */
+    reselectChannelZero: boolean;
     /** What differs between the instrument and the state continuous play owes, one entry each. */
     differences: (held: Instrument, owed: Instrument) => string[];
 }>;
@@ -1396,9 +1402,50 @@ function writtenByteDifferences(held: Instrument, owed: Instrument): string[] {
 }
 
 const ENTRY_FRAME_VARIANTS: readonly EntryFrameVariant[] = [
-    { name: 'anchored', anchored: true, differences: wholeStateDifferences },
-    { name: 'unanchored', anchored: false, differences: writtenByteDifferences },
+    {
+        name: 'anchored',
+        anchored: true,
+        freshChannelZero: false,
+        reselectChannelZero: false,
+        differences: wholeStateDifferences,
+    },
+    {
+        name: 'unanchored',
+        anchored: false,
+        freshChannelZero: false,
+        reselectChannelZero: false,
+        differences: writtenByteDifferences,
+    },
+    {
+        name: 'fresh',
+        anchored: false,
+        freshChannelZero: true,
+        reselectChannelZero: false,
+        differences: writtenByteDifferences,
+    },
 ];
+
+/** Select A, its data, select A again, then an empty entry frame on channel 0. */
+const RESELECTED_VARIANT: EntryFrameVariant = {
+    name: 'reselected',
+    anchored: false,
+    freshChannelZero: false,
+    reselectChannelZero: true,
+    differences: wholeStateDifferences,
+};
+
+/** The last history parameter's whole select, again, after its data. */
+function reselectRows(testCase: Case, history: readonly SelectedParameter[]): StoredRow[] {
+    const last = history.at(-1);
+    if (!last) {
+        throw new Error('a channel history holds no parameter');
+    }
+    const beat = beatOnItsFrame(testCase, 0.5 + history.length * 0.5);
+    return [
+        { id: 'reselect-0-msb', beat, controller: last.msbController, value: last.msb, channel: 0 },
+        { id: 'reselect-0-lsb', beat, controller: last.lsbController, value: last.lsb, channel: 0 },
+    ];
+}
 
 /** The pre-frame rows of both channels: the anchors when `anchored`, then each channel's history. */
 function preFrameRows(testCase: Case, variant: EntryFrameVariant): StoredRow[] {
@@ -1420,18 +1467,95 @@ function preFrameRows(testCase: Case, variant: EntryFrameVariant): StoredRow[] {
             reached.filter((key, index) => reached.indexOf(key) === index && !historyKeys.includes(key))
         );
     };
+    const channelZero = variant.freshChannelZero
+        ? []
+        : [
+              ...anchors(0, CHANNEL_ZERO_HISTORY, []),
+              ...frameHistoryRows(testCase, 0, CHANNEL_ZERO_HISTORY, variant.anchored || variant.reselectChannelZero),
+              ...(variant.reselectChannelZero ? reselectRows(testCase, CHANNEL_ZERO_HISTORY) : []),
+          ];
     return [
-        ...anchors(0, CHANNEL_ZERO_HISTORY, []),
-        ...frameHistoryRows(testCase, 0, CHANNEL_ZERO_HISTORY, variant.anchored),
+        ...channelZero,
         ...anchors(1, CHANNEL_ONE_HISTORY, ['nrpn:6:7']),
         ...frameHistoryRows(testCase, 1, CHANNEL_ONE_HISTORY, variant.anchored),
     ];
 }
 
-async function entryFrameFailures(testCase: Case, writtenFrame: number, variant: EntryFrameVariant): Promise<string[]> {
-    const failures: string[] = [];
+type ChannelController = Readonly<{ channel: number; controller: number; value: number }>;
+
+/**
+ * The controller messages a decoder reads. A Reset All Controllers nulls the
+ * selection (RP-015) and keeps the data, which the decoder takes as the Null
+ * RPN's two selects, as the chase's own fold of a reset does.
+ */
+function decoderMessages(channel: number, message: AudioGraphMidiChannelMessage): ChannelController[] {
+    if (message.kind !== 'control-change') {
+        return [];
+    }
+    if (message.controller === RESET_ALL_CONTROLLERS) {
+        return [
+            { channel, controller: 101, value: 127 },
+            { channel, controller: 100, value: 127 },
+        ];
+    }
+    return [{ channel, controller: message.controller, value: message.value }];
+}
+
+/** Each channel's decoder state after `messages`, in order, through the MIDI module's own machine. */
+function decodedByChannel(messages: readonly ChannelController[]): Map<number, string> {
+    const channels = [...new Set(messages.map(({ channel }) => channel))].sort((left, right) => left - right);
+    return new Map(
+        channels.map((channel) => [
+            channel,
+            JSON.stringify(decodeRegisteredParameterState(messages.filter((message) => message.channel === channel))),
+        ])
+    );
+}
+
+/** What the decoder holds after the instrument's messages differs from what continuous play leaves it, per channel. */
+function decoderDifferences(heard: readonly ChannelController[], continuous: readonly ChannelController[]): string[] {
+    const held = decodedByChannel(heard);
+    const owed = decodedByChannel(continuous);
+    const fresh = JSON.stringify(decodeRegisteredParameterState([]));
+    return [...new Set([...held.keys(), ...owed.keys()])].flatMap((channel) => {
+        const heldState = held.get(channel) ?? fresh;
+        const owedState = owed.get(channel) ?? fresh;
+        return heldState === owedState ? [] : [`channel ${channel} decoder held ${heldState} owed ${owedState}`];
+    });
+}
+
+/** The controller rows written through `writtenFrame`, in the order continuous play delivers them. */
+function continuousDecoderMessages(
+    testCase: Case,
+    writtenFrame: number,
+    rows: readonly StoredRow[]
+): ChannelController[] {
+    return rows
+        .map((row) => ({ row, frame: frameAt(secondsAtBeat(row.beat), testCase.sampleRate) }))
+        .filter(({ frame }) => frame <= writtenFrame)
+        .sort((left, right) => left.frame - right.frame)
+        .flatMap(({ row }) =>
+            row.controller === undefined
+                ? []
+                : decoderMessages(row.channel ?? 0, {
+                      kind: 'control-change',
+                      controller: row.controller,
+                      value: row.value,
+                  })
+        );
+}
+
+type EntryFrameFailures = Readonly<{ instrument: string[]; decoder: string[] }>;
+
+async function entryFrameFailures(
+    testCase: Case,
+    writtenFrame: number,
+    variant: EntryFrameVariant,
+    sequences: readonly (readonly FrameMessage[])[] = ENTRY_FRAME_SEQUENCES
+): Promise<EntryFrameFailures> {
+    const failures: EntryFrameFailures = { instrument: [], decoder: [] };
     const preFrame = preFrameRows(testCase, variant);
-    for (const sequence of ENTRY_FRAME_SEQUENCES) {
+    for (const sequence of sequences) {
         const rows = [
             ...preFrame,
             ...sequenceRows(sequence, writtenFrame, testCase),
@@ -1441,13 +1565,22 @@ async function entryFrameFailures(testCase: Case, writtenFrame: number, variant:
         const position = placedAt(writtenFrame + testCase.delayFrames, 0, testCase.sampleRate);
         await armAt(testCase, position.seconds);
         const instrument = freshInstrument();
-        hear(instrument, chaseEvents(position.seconds));
-        hear(instrument, store.render(position.frame, position.frame + 1));
+        const chase = chaseEvents(position.seconds);
+        const frame = store.render(position.frame, position.frame + 1);
+        hear(instrument, chase);
+        hear(instrument, frame);
         disarmNativeLiveMidiWriter();
 
         const differences = variant.differences(instrument, stateWrittenThrough(testCase, writtenFrame, rows));
         if (differences.length > 0) {
-            failures.push(`${sequence.join(' ')}: ${differences.join('; ')}`);
+            failures.instrument.push(`${sequence.join(' ')}: ${differences.join('; ')}`);
+        }
+        const heard = [...chase, ...frame.filter((event) => !isMidiNoteEvent(event))].flatMap((event) =>
+            decoderMessages(event.channel, event.message)
+        );
+        const decoderOff = decoderDifferences(heard, continuousDecoderMessages(testCase, writtenFrame, rows));
+        if (decoderOff.length > 0) {
+            failures.decoder.push(`${sequence.join(' ')}: ${decoderOff.join('; ')}`);
         }
     }
     return failures;
@@ -1579,14 +1712,28 @@ describe('a hosted instrument entered at a frame holds the state continuous play
         async (_name, variant, testCase, writtenFrame) => {
             const failures = await entryFrameFailures(testCase, writtenFrame, variant);
 
+            const firstOf = (list: readonly string[]) =>
+                list
+                    .slice(0, 2)
+                    .map((failure) => failure.slice(0, 200))
+                    .join(' | ');
             expect(ENTRY_FRAME_SEQUENCES).toHaveLength(819);
             expect(
-                failures.length,
-                `${failures.length} of 819 differ, first: ${failures
-                    .slice(0, 2)
-                    .map((failure) => failure.slice(0, 160))
-                    .join(' | ')}`
-            ).toBe(0);
+                { instrument: failures.instrument.length, decoder: failures.decoder.length },
+                `of 819 differ; instrument first: ${firstOf(failures.instrument)}; decoder first: ${firstOf(failures.decoder)}`
+            ).toEqual({ instrument: 0, decoder: 0 });
+        }
+    );
+
+    it.each(ENTRY_FRAME_SEQUENCE_POINTS)(
+        '%s: a parameter selected, given data and selected again with no data after ends both where continuous play does',
+        async (_name, testCase, writtenFrame) => {
+            const failures = await entryFrameFailures(testCase, writtenFrame, RESELECTED_VARIANT, [[]]);
+
+            expect({ instrument: failures.instrument, decoder: failures.decoder }).toEqual({
+                instrument: [],
+                decoder: [],
+            });
         }
     );
 
