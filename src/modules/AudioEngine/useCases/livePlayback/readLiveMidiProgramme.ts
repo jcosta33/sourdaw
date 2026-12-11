@@ -51,9 +51,9 @@ export type ReadLiveMidiProgrammeInput = Readonly<{
     sampleRate: number;
     span: LiveMidiSpan;
     /**
-     * The region the engine wraps this pass over, on the engine's whole frames
-     * (`loopFrameSeconds`), or `null` when it plays straight through. Every
-     * comparison against it is made on frames.
+     * The region the engine wraps this pass over, or `null` when it plays
+     * straight through. Its edges are the transport's exact seconds; every
+     * comparison against them is made on frames.
      */
     loopRegion?: LoopPassRegion | null;
     /**

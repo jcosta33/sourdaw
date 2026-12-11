@@ -1,24 +1,20 @@
 import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
 
-import { loopFrameSeconds } from './loopFrameSeconds';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { secondsToFrames } from './secondsToFrames';
 
 /**
- * The region the engine wraps, on its own whole frames (`loopFrameSeconds`).
- *
- * The session holds the region as the transport handed it, in exact seconds a
- * loop beat integrates to, while every stored message and the engine itself sit
- * on whole frames. Converted here, once, so every comparison downstream (the
- * pass span, the admission span, the loop-start chase and its place among that
- * frame's stored messages) is a frame comparison.
+ * The session's region while its loop is enabled, as the transport handed it, in
+ * the exact seconds a loop beat integrates to. Every consumer turns an edge into
+ * a frame (`secondsToFrames`) before it compares, so the region is not snapped
+ * to whole frames here.
  */
-function engineLoopRegion(sampleRate: number): EngineLoopRegion | null {
+function engineLoopRegion(): EngineLoopRegion | null {
     const { loopRegion, loopEnabled } = nativeLiveGraphSession;
     if (!loopEnabled || !loopRegion) {
         return null;
     }
-    return { ...loopRegion, ...loopFrameSeconds(loopRegion, sampleRate) };
+    return loopRegion;
 }
 
 /**
@@ -28,7 +24,7 @@ function engineLoopRegion(sampleRate: number): EngineLoopRegion | null {
  * span and the entry chase of the edge that arms it decide by.
  */
 export function loopRegionOfPassEnteredAt(positionSeconds: number, sampleRate: number): EngineLoopRegion | null {
-    const region = engineLoopRegion(sampleRate);
+    const region = engineLoopRegion();
     if (!region || secondsToFrames(positionSeconds, sampleRate) >= secondsToFrames(region.endSeconds, sampleRate)) {
         return null;
     }
