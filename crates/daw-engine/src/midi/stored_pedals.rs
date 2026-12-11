@@ -158,6 +158,66 @@ pub struct StoredPedals {
     /// again: that press is the next pass's, so it stays engaged. It settles
     /// no debt.
     pressed_after_edge: [u16; 3],
+    /// Channels whose wheel is the player's: a live bend off centre reached
+    /// the instrument and no centred bend, Reset All Controllers or stored bend
+    /// has reached it since. A release lets it go
+    /// ([`Self::release_wheel`]).
+    wheel_claim: u16,
+    /// Channels a stored bend or Reset All Controllers was queued on after the
+    /// latest live bend of the queue: when one arrives the player's position
+    /// is no longer the wheel's, whatever the live bend was.
+    stored_wheel_queued: u16,
+}
+
+/// The live holds a release lets go: the pedals the player's foot holds, and
+/// the wheel the player's hand holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LiveHolds {
+    pub sustain: bool,
+    pub sostenuto: bool,
+    pub soft: bool,
+    pub wheel: bool,
+}
+
+impl LiveHolds {
+    /// Every hold.
+    pub const ALL: Self = Self {
+        sustain: true,
+        sostenuto: true,
+        soft: true,
+        wheel: true,
+    };
+
+    /// Whether the hold of pedal `pedal` (sustain, sostenuto, soft, in that
+    /// order) is among them.
+    pub(crate) fn pedal(self, pedal: usize) -> bool {
+        match pedal {
+            0 => self.sustain,
+            1 => self.sostenuto,
+            _ => self.soft,
+        }
+    }
+}
+
+/// What a release does about the player's wheel on one channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WheelRelease {
+    /// The player holds the wheel nowhere the instrument is or will be.
+    Nothing,
+    /// A bend is owed: the centred one replaced it, nothing is sent.
+    Replaced,
+    /// Send the centred bend ([`centred_bend`]).
+    Recentre,
+}
+
+/// The centred bend a release sends on `channel`.
+pub(crate) fn centred_bend(channel: i16) -> MidiNoteEvent {
+    MidiNoteEvent::channel_message(
+        channel,
+        MidiChannelMessage::PitchBend {
+            value: PITCH_BEND_CENTRE,
+        },
+    )
 }
 
 /// What one pedal message does: which pedal, on which channel, and whether
@@ -185,6 +245,11 @@ impl StoredPedals {
         } = event.message
         {
             self.lift_stored_channel(event.channel);
+            self.queue_stored_wheel_move(event.channel);
+            return;
+        }
+        if let MidiChannelMessage::PitchBend { .. } = event.message {
+            self.queue_stored_wheel_move(event.channel);
             return;
         }
         let Some(PedalReading {
@@ -207,6 +272,15 @@ impl StoredPedals {
         if behind_live_press && !is_held_event(event) {
             let behind = &mut self.stored_presses_behind_live[pedal][channel];
             *behind = behind.saturating_add(1);
+        }
+    }
+
+    /// A stored bend or Reset All Controllers queued on `channel` moves the
+    /// wheel after any live bend queued before it: once it arrives the wheel
+    /// is no longer the player's.
+    fn queue_stored_wheel_move(&mut self, channel: i16) {
+        if let Some(bit) = channel_bit(channel) {
+            self.stored_wheel_queued |= bit;
         }
     }
 
@@ -314,6 +388,7 @@ impl StoredPedals {
         self.queued_bend[index] = value;
         self.queued_bends |= bit;
         self.reset_is_latest_bend &= !bit;
+        self.stored_wheel_queued &= !bit;
     }
 
     /// Note one live message the device refused at the door. A refused press
@@ -355,6 +430,73 @@ impl StoredPedals {
             self.end_live_claim_owing_lift(pedal, bit);
         }
         self.owe_bend(channel, PITCH_BEND_CENTRE);
+    }
+
+    /// Whether the player holds `pedal` on the channel of `bit`: a claim
+    /// nothing queued has ended, or a live press still queued.
+    fn player_holds_pedal(&self, pedal: usize, bit: u16) -> bool {
+        let standing = self.live[pedal] & !self.queued_claim_ended[pedal];
+        let queued_press = self.queued_live[pedal] & self.queued_live_down[pedal];
+        (standing | queued_press) & bit != 0
+    }
+
+    /// Let the player's hold on `pedal` and `channel` go, as if they had sent
+    /// its lift, and answer the lift to send, if any.
+    ///
+    /// Nothing is sent without a claim: a stored press the player does not
+    /// hold is the store's, and a stop lifts it. A pedal stored playback also
+    /// holds stays down on the instrument for it: only the claim ends, so the
+    /// next edge or the written lift raises it, and a lift sent now would
+    /// raise a pedal the arrangement has down. Otherwise the lift is the
+    /// player's own, and the caller sends it as such
+    /// ([`Self::queue_live`], [`Self::refuse_live`]).
+    pub fn release_pedal(&mut self, channel: i16, pedal: usize) -> Option<MidiNoteEvent> {
+        let (_, bit) = channel_slot(channel)?;
+        if !self.player_holds_pedal(pedal, bit) {
+            return None;
+        }
+        if self.engaged[pedal] & bit != 0 {
+            self.live[pedal] &= !bit;
+            self.queued_live_down[pedal] &= !bit;
+            self.queued_live_held_press[pedal] &= !bit;
+            return None;
+        }
+        let controller = *PEDALS.get(pedal)?;
+        Some(MidiNoteEvent::channel_message(
+            channel,
+            MidiChannelMessage::ControlChange {
+                controller,
+                value: 0,
+            },
+        ))
+    }
+
+    /// Let the player's hold on the wheel of `channel` go: recentre it if the
+    /// wheel is, or will be, off centre where the player left it.
+    ///
+    /// The latest position known decides: the latest queued bend, else the
+    /// bend owed, else the claim. A bend owed is replaced by the centred one,
+    /// which also leaves any payment already queued settling nothing; any
+    /// other recentring is sent, as the player's own bend would be.
+    pub fn release_wheel(&mut self, channel: i16) -> WheelRelease {
+        let Some((index, bit)) = channel_slot(channel) else {
+            return WheelRelease::Nothing;
+        };
+        let off_centre = if self.queued_bends & bit != 0 {
+            self.queued_bend[index] != PITCH_BEND_CENTRE
+        } else if self.owed_bends & bit != 0 {
+            self.owed_bend[index] != PITCH_BEND_CENTRE
+        } else {
+            self.wheel_claim & bit != 0
+        };
+        if !off_centre {
+            return WheelRelease::Nothing;
+        }
+        if self.owed_bends & bit != 0 {
+            self.owe_bend(channel, PITCH_BEND_CENTRE);
+            return WheelRelease::Replaced;
+        }
+        WheelRelease::Recentre
     }
 
     /// Owe `value` as the channel's wheel position, replacing any bend the
@@ -427,6 +569,7 @@ impl StoredPedals {
         let mut delivered_presses = [[0u8; 16]; 3];
         let mut delivered_up = [0u16; 3];
         let mut delivered_bends = 0u16;
+        let mut delivered_resets = 0u16;
         for event in delivered {
             match event.message {
                 MidiChannelMessage::ControlChange {
@@ -434,6 +577,7 @@ impl StoredPedals {
                     ..
                 } => {
                     if let Some(bit) = channel_bit(event.channel) {
+                        delivered_resets |= bit;
                         for up in &mut delivered_up {
                             *up |= bit;
                         }
@@ -479,14 +623,31 @@ impl StoredPedals {
             self.settle_edge_lifts(pedal, delivered_up[pedal]);
             self.engaged[pedal] &= !(self.lifted_in_queue[pedal] & delivered_up[pedal]);
         }
+        self.follow_wheel_claim(delivered_bends, delivered_resets);
         self.owed_bends &= !(self.paying_bends & delivered_bends);
         self.owe_queued_bends(self.queued_bends & !delivered_bends);
         self.clear_queued_live();
     }
 
+    /// Move the player's wheel claim through what the instrument was handed,
+    /// oldest source first: an owed bend's payment (the position it carries),
+    /// a Reset All Controllers (centred), the latest live bend queued (its
+    /// position), and last a stored bend or Reset All Controllers queued after
+    /// it, which ends the claim. A live bend counts as received when any bend
+    /// on its channel was, as [`Self::confirm_queued_live`] reads it.
+    fn follow_wheel_claim(&mut self, delivered_bends: u16, delivered_resets: u16) {
+        let paid = self.owed_bends & self.paying_bends & delivered_bends;
+        self.wheel_claim = (self.wheel_claim & !paid) | (paid & off_centre(&self.owed_bend));
+        self.wheel_claim &= !delivered_resets;
+        let live = self.queued_bends & delivered_bends;
+        self.wheel_claim = (self.wheel_claim & !live) | (live & off_centre(&self.queued_bend));
+        self.wheel_claim &= !(self.stored_wheel_queued & (delivered_bends | delivered_resets));
+    }
+
     /// Whether no live message, payment or edge decision waits on the queue.
     fn queue_carries_nothing(&self) -> bool {
-        self.queued_live == [0; 3]
+        self.stored_wheel_queued == 0
+            && self.queued_live == [0; 3]
             && self.lifted_in_queue == [0; 3]
             && self.queued_bends == 0
             && self.paying_live == [0; 3]
@@ -668,6 +829,7 @@ impl StoredPedals {
         self.stored_presses_behind_live = [[0; 16]; 3];
         self.queued_bends = 0;
         self.reset_is_latest_bend = 0;
+        self.stored_wheel_queued = 0;
         self.paying_live = [0; 3];
         self.paying_bends = 0;
         self.edge_answered = [0; 3];
@@ -873,6 +1035,17 @@ fn sheddable_presses(events: &[MidiNoteEvent], pedal: usize, channel: usize) -> 
         .filter(|reading| reading.engaged && reading.pedal == pedal && reading.channel == channel)
         .count();
     u8::try_from(count).unwrap_or(u8::MAX)
+}
+
+/// The channels whose position in `bends` is off centre.
+fn off_centre(bends: &[u16; 16]) -> u16 {
+    let mut off = 0u16;
+    for (channel, value) in bends.iter().enumerate() {
+        if *value != PITCH_BEND_CENTRE {
+            off |= 1u16 << channel;
+        }
+    }
+    off
 }
 
 /// The index and bit of a MIDI channel, or `None` off the sixteen channels.

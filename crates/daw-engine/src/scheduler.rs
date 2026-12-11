@@ -12,7 +12,8 @@ use crate::midi::channel_message_shedding::{
 use crate::midi::diagnostics::active_midi_rt_diagnostics_channel;
 use crate::midi::diagnostics::{ActiveMidiRtDiagnostics, ActiveMidiRtDiagnosticsSnapshot};
 use crate::midi::note_store::{MidiNoteStore, NoteAddressSet, TimedMidiNote};
-use crate::midi::stored_pedals::StoredPedals;
+use crate::midi::live_controllers::LiveControllers;
+use crate::midi::stored_pedals::{centred_bend, LiveHolds, StoredPedals, WheelRelease};
 use crate::midi_fx::{
     Arpeggiator, MidiEventBuffer, MidiFx, MidiFxChain, MidiFxParam, ProbabilityEvaluator,
     VelocityScaler,
@@ -658,6 +659,35 @@ pub enum GraphCommand {
     /// ([`StoredPedals::refuse_live`]). A queue a bypass or a removal discards
     /// before the device reads it owes the same.
     SendMidiNote(usize, MidiNoteEvent),
+    /// Let go the pedals and the wheel the player holds live on every hosted
+    /// instrument, for the MIDI channels whose bit is set in `channels` (bit
+    /// `n` is channel `n`) and the holds `holds` names.
+    ///
+    /// For each channel and pedal selected, the player's hold is their claim
+    /// on it: a standing one, or a live press still queued. It is let go as
+    /// if the player had sent that pedal's lift (CC value 0) through
+    /// [`Self::SendMidiNote`]: owed releases are paid first, then the lift is
+    /// queued, or refused and owed when the device receives no block, and
+    /// paid at the first block it is handed again. Where the player holds
+    /// nothing, nothing is sent: a stored press the player does not hold is
+    /// the store's, and a stop lifts it. Where stored playback holds the pedal
+    /// too, only the claim ends and no lift is sent, so the arrangement's own
+    /// press stays down until its lift, or the next edge, raises it.
+    ///
+    /// The wheel is let go the same way, as a centred bend, where the
+    /// latest position known (queued, owed, or the player's claim) is off
+    /// centre; an owed bend is replaced by the centred one.
+    ///
+    /// It is processed at its place in the drain, so a live press or bend sent
+    /// after it lands after it and supersedes it.
+    ///
+    /// There is no device address, deliberately. Live input reaches exactly one
+    /// target at a time, and the only channel message that sets a live claim
+    /// is the native `send-midi-channel` mapping, which has one producer in the
+    /// app, that single input target. Releasing every device's live claims
+    /// therefore releases exactly that input's holds, and a device address
+    /// could be stale after a sink move or a teardown.
+    ReleaseLiveHolds { channels: u16, holds: LiveHolds },
     /// Address a Grand Boule preview to the exact registered effect ID.
     /// Preview events land in graph command order at the head of the body's
     /// next rendered block, before the ordinary MIDI appended at render time.
@@ -1097,6 +1127,7 @@ impl GraphCommand {
             | Self::AddModAssignment { .. }
             | Self::SetEffectLatency { .. }
             | Self::SendMidiNote(..)
+            | Self::ReleaseLiveHolds { .. }
             | Self::SendGrandBoulePreview(..)
             | Self::SendMidiControl(..)
             | Self::ScheduleMidiNotes { .. }
@@ -1206,6 +1237,7 @@ impl GraphCommand {
             | Self::ClearModAssignments(..)
             | Self::AddModAssignment { .. }
             | Self::SendMidiNote(..)
+            | Self::ReleaseLiveHolds { .. }
             | Self::SendGrandBoulePreview(..)
             | Self::SendMidiControl(..)
             | Self::ScheduleMidiNotes { .. }
@@ -5223,6 +5255,9 @@ struct ActiveEffect {
     /// The pedals this device's store has pressed, and the lifts a stop or a
     /// locate owes them ([`StoredPedals`]).
     stored_pedals: StoredPedals,
+    /// The latest live controller and pressure values this device's
+    /// instrument is owed ([`LiveControllers`]).
+    live_controllers: LiveControllers,
     /// Frames of latency this device declares, as its host last read them.
     ///
     /// The figure the graph's compensation is computed from, kept exactly as
@@ -5878,6 +5913,7 @@ impl ActiveEffect {
             owed_releases: None,
             owed_by_transport_edge: false,
             stored_pedals: StoredPedals::default(),
+            live_controllers: LiveControllers::default(),
             placement,
             home,
             pending_params: DeviceParamQueue::new(),
@@ -6073,6 +6109,7 @@ impl ActiveEffect {
         self.pending_midi.clear();
         self.spared_midi_prefix = 0;
         self.stored_pedals.forget_queued_live();
+        self.live_controllers.forget_queued_live();
     }
 
     /// Queue the pedal lifts and bends refused live messages left owed
@@ -6082,17 +6119,79 @@ impl ActiveEffect {
     /// is queued again at the next payment. Answers whether any was queued.
     #[inline]
     fn pay_owed_live_releases(&mut self, diagnostics: &mut ActiveMidiRtDiagnostics) -> bool {
-        if !self.stored_pedals.owes_live_releases() || self.receives_no_block() {
+        let owes = self.stored_pedals.owes_live_releases() || self.live_controllers.owes_unpaid();
+        if !owes || self.receives_no_block() {
             return false;
         }
         let ActiveEffect {
             stored_pedals,
+            live_controllers,
             pending_midi,
             ..
         } = self;
-        stored_pedals.pay_owed_live_releases(|release| {
-            queue_keeping_held_events(pending_midi, release, diagnostics)
-        })
+        let mut push =
+            |release| queue_keeping_held_events(pending_midi, release, diagnostics);
+        let pedals_queued = stored_pedals.pay_owed_live_releases(&mut push);
+        let controllers_queued = live_controllers.pay_owed(&mut push);
+        pedals_queued || controllers_queued
+    }
+
+    /// Queue one live message the player sent, or a release sends in their
+    /// name, answering whether the device took it. What reached the queue is
+    /// noted as the player's delivery pending, and what the device refused is
+    /// owed ([`StoredPedals::queue_live`], [`StoredPedals::refuse_live`]); a
+    /// debt already owed is paid ahead of it. Answers whether anything reached
+    /// the queue, the payment included.
+    #[inline]
+    fn send_live_message(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        let paid = self.pay_owed_live_releases(diagnostics);
+        if self.enqueue_midi(event, diagnostics) {
+            self.stored_pedals.queue_live(&event);
+            self.live_controllers.queue_live(&event);
+            return true;
+        }
+        self.stored_pedals.refuse_live(&event);
+        self.live_controllers.refuse_live(&event);
+        paid
+    }
+
+    /// Let go the live holds of `holds` on the channels of `channels` (bit `n`
+    /// for channel `n`), at their place in the command drain: each is sent as
+    /// the player's own lift or centred bend
+    /// ([`StoredPedals::release_pedal`], [`StoredPedals::release_wheel`]), so
+    /// a live message sent after supersedes it. Answers whether anything was
+    /// queued.
+    fn release_live_holds(
+        &mut self,
+        channels: u16,
+        holds: LiveHolds,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        let mut queued = false;
+        for channel in 0..16i16 {
+            if channels & (1u16 << channel) == 0 {
+                continue;
+            }
+            for pedal in 0..3 {
+                if !holds.pedal(pedal) {
+                    continue;
+                }
+                if let Some(lift) = self.stored_pedals.release_pedal(channel, pedal) {
+                    queued |= self.send_live_message(lift, diagnostics);
+                }
+            }
+            if !holds.wheel {
+                continue;
+            }
+            if self.stored_pedals.release_wheel(channel) == WheelRelease::Recentre {
+                queued |= self.send_live_message(centred_bend(channel), diagnostics);
+            }
+        }
+        queued
     }
 
     /// Where a span's first frame sits in the block this device is handed,
@@ -7385,12 +7484,17 @@ impl AudioScheduler {
                         if let Some(effect) = self.effects.get_mut(slot) {
                             // A lift or bend a refused message left owed goes
                             // ahead of whatever the player sends next.
-                            effect.pay_owed_live_releases(&mut self.midi_rt_diagnostics);
-                            if effect.enqueue_midi(event, &mut self.midi_rt_diagnostics) {
-                                effect.stored_pedals.queue_live(&event);
-                            } else {
-                                effect.stored_pedals.refuse_live(&event);
-                            }
+                            effect.send_live_message(event, &mut self.midi_rt_diagnostics);
+                            self.pending_midi_work.insert(slot);
+                        }
+                    }
+                    None
+                }
+                GraphCommand::ReleaseLiveHolds { channels, holds } => {
+                    for slot in 0..self.effects.len() {
+                        let effect = &mut self.effects[slot];
+                        if effect.release_live_holds(channels, holds, &mut self.midi_rt_diagnostics)
+                        {
                             self.pending_midi_work.insert(slot);
                         }
                     }
@@ -9425,6 +9529,9 @@ fn process_device(
     }
     effect
         .stored_pedals
+        .confirm_queued_live(effect.pending_midi.as_slice());
+    effect
+        .live_controllers
         .confirm_queued_live(effect.pending_midi.as_slice());
     effect.spared_midi_prefix = 0;
 
