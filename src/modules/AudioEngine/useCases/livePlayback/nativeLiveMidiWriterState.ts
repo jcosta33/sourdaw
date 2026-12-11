@@ -80,7 +80,7 @@ export type LiveMidiWriterTarget = {
      * in its own roll batch once the position it rolls from is known. Absent
      * for a built-in.
      */
-    chaseAt?: (engineSeconds: number) => readonly AudioGraphMidiChannelEvent[];
+    chaseAt?: (engineSeconds: number, admittedFromSeconds: number) => readonly AudioGraphMidiChannelEvent[];
     /** Prepared once on every arm; owned and invalidated with this programme. */
     loopFrameGroups?: readonly LiveMidiFrameGroup[];
     /** Real on/off partners after the programme's same-key normalization. */

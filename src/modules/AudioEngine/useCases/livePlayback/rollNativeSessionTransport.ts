@@ -56,7 +56,8 @@ function finalRollTransport(
         // The engine rolls from a whole frame, so only a different frame moves it.
         locate: secondsToFrames(positionSeconds, sampleRate) !== secondsToFrames(priorPosition, sampleRate),
         monitorShadowed: opensInputMonitor ? nativeLiveGraphSession.auditionOwner !== null : undefined,
-        followingCommands: entryChaseCommands(positionSeconds),
+        // The pass was armed at the position the start asked for.
+        followingCommands: entryChaseCommands(positionSeconds, priorPosition),
     };
 }
 

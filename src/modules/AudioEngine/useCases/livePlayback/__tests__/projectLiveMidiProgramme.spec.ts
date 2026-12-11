@@ -579,8 +579,10 @@ describe('projectLiveMidiProgramme', () => {
         ];
 
         expect(chaseAt).toBeDefined();
-        expect(chaseAt?.(seconds(2) + DELAY_SECONDS - 0.01)).toEqual([]);
-        expect(chaseAt?.(seconds(2) + DELAY_SECONDS)).toEqual(pressed.map((event) => ({ ...event, time: seconds(2) })));
+        expect(chaseAt?.(seconds(2) + DELAY_SECONDS - 0.01, seconds(2) + DELAY_SECONDS - 0.01)).toEqual([]);
+        expect(chaseAt?.(seconds(2) + DELAY_SECONDS, seconds(2) + DELAY_SECONDS)).toEqual(
+            pressed.map((event) => ({ ...event, time: seconds(2) }))
+        );
     });
 
     it('addresses a voiced strip’s notes to its attached instrument as on/off pairs', () => {
@@ -1885,7 +1887,7 @@ describe('the hosted chase entry table (#7685)', () => {
         const target = programmeOf(row).targets[0];
         expect(target).toBeDefined();
 
-        const chase = target?.chaseAt?.(seconds(TARGET_BEAT)) ?? [];
+        const chase = target?.chaseAt?.(seconds(TARGET_BEAT), seconds(TARGET_BEAT)) ?? [];
         expect(controlsOf(chase)).toEqual(row.entryChase);
         expect(chase.every((event) => event.time === seconds(TARGET_BEAT))).toBe(true);
     });
@@ -1917,7 +1919,7 @@ describe('the hosted chase entry table (#7685)', () => {
             const target = programmeOf({ name: _name, stored, entryChase: chase, wrapDelivered: [] }).targets[0];
             expect(target).toBeDefined();
 
-            expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toEqual(chase);
+            expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), seconds(TARGET_BEAT)) ?? [])).toEqual(chase);
         }
     );
 
@@ -1934,7 +1936,7 @@ describe('the hosted chase entry table (#7685)', () => {
         const target = programmeOf(row, { loopStartSeconds: null }).targets[0];
         expect(target).toBeDefined();
 
-        expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toEqual([[1, 100]]);
+        expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), seconds(TARGET_BEAT)) ?? [])).toEqual([[1, 100]]);
         expect(controlsOf((target?.events ?? []).filter((event) => !isMidiNoteEvent(event)))).toEqual([
             [1, 10],
             [1, 100],
@@ -1957,7 +1959,7 @@ describe('the hosted chase entry table (#7685)', () => {
             events.filter((event) => event.message?.controller === 96);
 
         expect(steps(sequence?.events ?? [])).toHaveLength(1);
-        expect(steps(sequence?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toHaveLength(0);
+        expect(steps(sequence?.chaseAt?.(seconds(TARGET_BEAT), seconds(TARGET_BEAT)) ?? [])).toHaveLength(0);
     });
 
     /**

@@ -107,7 +107,7 @@ export type LiveMidiProgrammeTarget = Readonly<{
      * which is only known at the roll's final admission. Never part of a
      * built-in's target.
      */
-    chaseAt?: (engineSeconds: number) => readonly AudioGraphMidiChannelEvent[];
+    chaseAt?: (engineSeconds: number, admittedFromSeconds: number) => readonly AudioGraphMidiChannelEvent[];
 }>;
 
 export type LiveMidiProgrammeExclusion = Readonly<{ stripId: string; reason: string }>;
@@ -583,7 +583,7 @@ function conformPitch(input: {
 
 type ScheduledTarget = Readonly<{
     events: readonly AudioGraphScheduledMidiEvent[];
-    chaseAt?: (engineSeconds: number) => readonly AudioGraphMidiChannelEvent[];
+    chaseAt?: (engineSeconds: number, admittedFromSeconds: number) => readonly AudioGraphMidiChannelEvent[];
     /** Whether the target stores any channel message, so a chase can ever have state to restore. */
     storesChannelState: boolean;
 }>;
@@ -644,19 +644,18 @@ function scheduledTarget(
         positions.loopStartSeconds === null ? null : secondsToFrames(positions.loopStartSeconds, input.sampleRate);
     const wrapChase = loopStartFrame === null ? [] : chaseAtFrame(loopStartFrame, true);
     const delayFrames = positions.compensationDelayFrames;
-    // The decision belongs to the entry the armed pass admits from, not to
-    // where the roll landed: a pass armed before the loop start plays the
-    // lead-in from the frame it renders first.
-    const passEntersFromBefore =
-        loopStartFrame !== null && secondsToFrames(input.span.startSeconds, input.sampleRate) < loopStartFrame;
-    function chaseAtEntry(engineFrame: number): AudioGraphMidiChannelEvent[] {
+    // The lead-in decision belongs to the entry the pass that renders after
+    // the edge admits from (`admittedFromFrame`), not to where the roll
+    // landed: a pass entered before the loop start plays the lead-in from the
+    // frame it renders first.
+    function chaseAtEntry(engineFrame: number, admittedFromFrame: number): AudioGraphMidiChannelEvent[] {
         const writtenFrame = engineFrame - delayFrames;
         // A pass that entered inside the loop admits no message written before
         // the loop start (`admissionSpan`), so what the delay carried in from
         // there is folded rather than played.
         if (
-            !passEntersFromBefore &&
             loopStartFrame !== null &&
+            admittedFromFrame >= loopStartFrame &&
             writtenFrame < loopStartFrame &&
             loopStartFrame <= engineFrame
         ) {
@@ -670,7 +669,11 @@ function scheduledTarget(
             [...channelMessagesInSpan(stream, span, input.sampleRate), ...wrapChase],
             input.sampleRate
         ),
-        chaseAt: (engineSeconds) => chaseAtEntry(secondsToFrames(engineSeconds, input.sampleRate)),
+        chaseAt: (engineSeconds, admittedFromSeconds) =>
+            chaseAtEntry(
+                secondsToFrames(engineSeconds, input.sampleRate),
+                secondsToFrames(admittedFromSeconds, input.sampleRate)
+            ),
         storesChannelState: stream.length > 0,
     };
 }

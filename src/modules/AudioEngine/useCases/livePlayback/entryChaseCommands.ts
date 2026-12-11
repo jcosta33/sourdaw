@@ -15,17 +15,21 @@ import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
  * old store still delivers from the new position, so what the stored material
  * presses or lifts afterwards is not overwritten by a stale chase.
  *
+ * `admittedFromSeconds` is where the pass that renders after the edge enters:
+ * the position a roll armed it at, the target of a locate (whose re-arm
+ * follows this batch, so the pass in flight is not that one).
+ *
  * Only a device the session still holds is chased: the pass in flight can name
  * one a removal has taken out, and `graph.rs` refuses a batch naming a device it
  * does not have whole, which would decline the locate itself.
  */
-export function entryChaseCommands(landedSeconds: number): AudioGraphCommand[] {
+export function entryChaseCommands(landedSeconds: number, admittedFromSeconds: number): AudioGraphCommand[] {
     const commands: AudioGraphCommand[] = [];
     for (const slot of nativeLiveMidiWriter.pass?.targets ?? []) {
         if (!slot.chaseAt || !isDeviceHeldByNativeSession(slot.target.trackId, slot.target.deviceId)) {
             continue;
         }
-        commands.push(...chaseCommandsOf(slot.target, slot.chaseAt(landedSeconds)));
+        commands.push(...chaseCommandsOf(slot.target, slot.chaseAt(landedSeconds, admittedFromSeconds)));
     }
     return commands;
 }

@@ -83,7 +83,7 @@ export function repositionNativeLiveGraphSession(
                     // the drain that moves the playhead. In a later batch it would land
                     // after the stored messages the old store still delivers from the
                     // new position, and overwrite them.
-                    ...entryChaseCommands(input.positionSeconds),
+                    ...entryChaseCommands(input.positionSeconds, input.positionSeconds),
                 ],
             });
         } catch (error) {

@@ -460,9 +460,10 @@ function installEngineStore(sampleRate: number): EngineStore {
     };
 }
 
-function chaseEvents(positionSeconds: number): AudioGraphMidiChannelEvent[] {
+/** `admittedFromSeconds` is where the pass that renders after the edge enters: the armed position for a roll, the target for a locate. */
+function chaseEvents(positionSeconds: number, admittedFromSeconds = positionSeconds): AudioGraphMidiChannelEvent[] {
     const events: AudioGraphMidiChannelEvent[] = [];
-    for (const command of entryChaseCommands(positionSeconds)) {
+    for (const command of entryChaseCommands(positionSeconds, admittedFromSeconds)) {
         if (command.kind === 'chase-midi-channel') {
             events.push({ time: positionSeconds, channel: command.channel, message: command.message });
         }
@@ -790,13 +791,34 @@ describe('a hosted instrument entered at a frame holds the state continuous play
         await armAt(testCase, armedSeconds);
         const landedSeconds = (landedFrame + 0.3) / testCase.sampleRate;
         const instrument = freshInstrument();
-        hear(instrument, chaseEvents(landedSeconds));
+        hear(instrument, chaseEvents(landedSeconds, armedSeconds));
         const lastRenderedFrame = testCase.loopStartFrame + testCase.delayFrames - 1;
         hear(instrument, store.render(landedFrame, lastRenderedFrame + 1));
 
         expect(stateOf(instrument)).toEqual(
             stateOf(stateWrittenThrough(testCase, lastRenderedFrame - testCase.delayFrames))
         );
+    });
+
+    /**
+     * A locate builds its chase inside the locate batch, while the pass armed
+     * before the loop start is still the one in flight, and then re-arms at the
+     * target. The pass that renders after it admits nothing written before the
+     * loop start, so the chase folds everything written before it, steps
+     * included.
+     */
+    it.each(LANDED_PAST_ARM_POINTS)('%s, then located there', async (_name, testCase, landedFrame) => {
+        const store = installSession(testCase);
+        await armAt(testCase, (testCase.loopStartFrame - 10 + 0.3) / testCase.sampleRate);
+        const landedSeconds = (landedFrame + 0.3) / testCase.sampleRate;
+        const chase = chaseEvents(landedSeconds, landedSeconds);
+        await armAt(testCase, landedSeconds);
+        const instrument = freshInstrument();
+        hear(instrument, chase);
+        const lastRenderedFrame = testCase.loopStartFrame + testCase.delayFrames - 1;
+        hear(instrument, store.render(landedFrame, lastRenderedFrame + 1));
+
+        expect(stateOf(instrument)).toEqual(stateOf(stateWrittenThrough(testCase, testCase.loopStartFrame - 1)));
     });
 
     it.each(FAR_LOCATE_POINTS)('%s', async (_name, testCase, frame, comparesParameters) => {

@@ -63,9 +63,10 @@
  * (`admissionSpan`) a pass that entered inside a loop, whose roll lands where
  * the written frame lies before the loop start, renders nothing from before it,
  * so the first rendered frame is the loop start and everything before it, steps
- * included, is folded; the decision is the armed pass's own entry, never the
- * landed frame, so a pass armed before the loop start folds the plain state at
- * P - D. That frame is
+ * included, is folded; the decision is the entry the pass that renders after
+ * the edge admits from, never the landed frame: the armed position for a roll,
+ * the target for a locate, so a pass armed before the loop start folds the
+ * plain state at P - D. That frame is
  * placed at loop start + D, after the playhead, so the pass renders it on time
  * and the chase leaves its messages, absolute ones included, to the pass. A
  * wrap's chase is the state at the written loop start, placed a delay late with
