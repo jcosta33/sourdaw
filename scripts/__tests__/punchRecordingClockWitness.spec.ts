@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RECORDING_RING_CONTROL_INTS } from '../../src/infra/audioWorklet/recordingRingLayout';
@@ -42,7 +44,11 @@ class TestRecordingNode {
 }
 
 class TestWorker {
-    postMessage(): void {}
+    sent: unknown[] = [];
+
+    postMessage(message: unknown): void {
+        this.sent.push(message);
+    }
     addEventListener(): void {}
 }
 
@@ -82,7 +88,7 @@ function readFrame(): Parameters<typeof captureFrameDrift>[0] {
     };
 }
 
-async function installFixture() {
+async function installFixture(fingerprintProducer = false) {
     const sab = new SharedArrayBuffer((RECORDING_RING_CONTROL_INTS + 2048) * Int32Array.BYTES_PER_ELEMENT);
     const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
     const pcm = new Float32Array(sab, control.byteLength);
@@ -140,7 +146,7 @@ async function installFixture() {
             };
         },
     };
-    await installPunchRecordingClockWitness(page);
+    await installPunchRecordingClockWitness(page, fingerprintProducer);
     const node: unknown = Reflect.construct(window.AudioWorkletNode, [context, 'recording-processor']);
     if (!(node instanceof TestRecordingNode)) {
         throw new TypeError('The real installer did not construct the recording host');
@@ -156,6 +162,7 @@ async function installFixture() {
         },
     });
     return {
+        sab,
         control,
         pcm,
         port: node.port,
@@ -379,6 +386,33 @@ describe('installed punch capture clock observer', () => {
             }),
         ]);
         expect(witnessField('readDiagnostics')).toMatchObject({ exhaustedReads: 0 });
+    });
+
+    it('fingerprints the producer PCM at the ring protocol offset when Stop reaches the worker', async () => {
+        // Pins the protocol layout independently of the shared constant: seven Int32 control words.
+        const RING_HEADER_BYTES = 7 * Int32Array.BYTES_PER_ELEMENT;
+        const fixture = await installFixture(true);
+        fixture.publishBlock();
+        const frames = nativeAtomics.load(fixture.control, 1);
+        for (let frame = 0; frame < frames; frame++) {
+            fixture.pcm[frame] = ((frame * 37) % 101) / 101 - 0.5;
+        }
+        const worker: unknown = Reflect.construct(window.Worker, ['/recordingWorker.js']);
+        if (!(worker instanceof TestWorker)) {
+            throw new TypeError('The real installer did not construct the recording worker');
+        }
+        worker.postMessage({ type: 'init', tempFile: 'punch-take.wav' });
+        worker.postMessage({ type: 'stop', expectedFinalSampleCount: frames });
+
+        const witnessed = await witnessField('producerPcm');
+
+        const expectedSha256 = createHash('sha256')
+            .update(new Uint8Array(fixture.sab, RING_HEADER_BYTES, frames * Float32Array.BYTES_PER_ELEMENT))
+            .digest('hex');
+        expect(witnessed).toEqual({
+            tempFile: 'punch-take.wav',
+            fingerprint: { sampleRate: SAMPLE_RATE, frames, channels: 1, sha256: expectedSha256 },
+        });
     });
 
     it('gives up on a producer that never finishes publishing and still sends Stop', async () => {
