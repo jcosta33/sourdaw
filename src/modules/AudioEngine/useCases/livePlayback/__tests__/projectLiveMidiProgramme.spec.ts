@@ -1812,6 +1812,12 @@ describe('the hosted chase entry table (#7685)', () => {
         [6, 2],
     ] as const satisfies readonly Control[];
 
+    const SELECTED_THEN_DATA = [
+        [101, 0],
+        [100, 0],
+        [6, 12],
+    ] as const satisfies readonly Control[];
+
     const ROWS: readonly Row[] = [
         {
             name: 'a sustain press before the target',
@@ -2050,6 +2056,24 @@ describe('the hosted chase entry table (#7685)', () => {
 
         expect(stepsOf(channelEventsOf(sequence?.events ?? []))).toHaveLength(1);
         expect(stepsOf(sequence?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget(null)) ?? [])).toHaveLength(0);
+    });
+
+    it('chases a data entry stored one frame before the target, the last frame the pass does not render', () => {
+        const oneFrameBeforeInBeats = -1 / (SECONDS_PER_BEAT * SAMPLE_RATE);
+        const row: Row = {
+            name: 'a data entry one frame before the target',
+            stored: [
+                [-3, 101, 0],
+                [-3, 100, 0],
+                [oneFrameBeforeInBeats, 6, 12],
+            ],
+            entryChase: SELECTED_THEN_DATA,
+            wrapDelivered: [],
+        };
+        const target = programmeOf(row).targets[0];
+        expect(target).toBeDefined();
+
+        expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget()) ?? [])).toEqual(row.entryChase);
     });
 
     /**

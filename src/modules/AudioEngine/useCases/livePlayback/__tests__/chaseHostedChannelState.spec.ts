@@ -299,6 +299,22 @@ describe('chaseHostedChannelState — the registered family is folded up to the 
         expect(messages(chase(stream, 2))).toEqual([control(101, 0), control(100, 0), control(6, 2)]);
     });
 
+    it('folds a registered message one frame before the boundary and leaves the one on it to the pass', () => {
+        const oneFrameBefore = 2 - 1 / SAMPLE_RATE;
+        const select = [cc(1, 101, 0), cc(1, 100, 0)];
+
+        expect(messages(chase([...select, cc(oneFrameBefore, 6, 12)], 2))).toEqual([
+            control(101, 0),
+            control(100, 0),
+            control(6, 12),
+        ]);
+        expect(messages(chase([...select, cc(oneFrameBefore, 6, 12), cc(2, 6, 99)], 2))).toEqual([
+            control(101, 0),
+            control(100, 0),
+            control(6, 12),
+        ]);
+    });
+
     it('anchors a step before the frame on a machine state that leaves the on-frame step out', () => {
         const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1.5, 96, 0), cc(2, 96, 0)];
 
