@@ -542,6 +542,7 @@ describe('required affected verification', () => {
         const source = readFileSync(VALIDATION_WORKFLOW, 'utf8');
         const run = 'run: pnpm typecheck:electron';
         const replacement = 'run: pnpm run typecheck:electron';
+        const expression = '${{ inputs.profile }}';
         const after = source.replace(run, replacement);
         const changes = [
             ['browser smoke', 'tests/e2e/smoke.spec.ts --retries=0', 'tests/e2e/smoke.spec.ts --retries=1'],
@@ -559,7 +560,7 @@ describe('required affected verification', () => {
             ['quoted value', replacement, 'run: "pnpm run typecheck:electron"'],
             ['folded value', replacement, 'run: >-\n          pnpm run typecheck:electron'],
             ['shell operator', replacement, `${replacement} || true`],
-            ['job expression', replacement, replacement + ' ${{ inputs.profile }}'],
+            ['job expression', replacement, `${replacement} ${expression}`],
             ['unknown command', replacement, 'run: node scripts/unclassified.ts'],
             ['dependency setup', 'run: pnpm install --frozen-lockfile', 'run: pnpm install'],
         ] as const;
