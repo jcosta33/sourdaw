@@ -82,6 +82,37 @@ describe('projectChasedRegisteredParameters', () => {
         expect(decodeRegisteredParameterState(chased)).toEqual(decodeRegisteredParameterState(stream));
     });
 
+    it('ends only the final selection on a bare select, not a parameter selected bare before another', () => {
+        const stream = [
+            cc(101, 0),
+            cc(100, 0),
+            cc(6, 5),
+            cc(99, 3),
+            cc(98, 4),
+            cc(6, 7),
+            cc(101, 0),
+            cc(100, 0),
+            cc(99, 3),
+            cc(98, 4),
+            cc(38, 9),
+        ];
+        const chased = projectChasedRegisteredParameters(stream);
+
+        expect(chased).toEqual([
+            cc(101, 0),
+            cc(100, 0),
+            cc(6, 5),
+            cc(99, 3),
+            cc(98, 4),
+            cc(6, 7),
+            cc(99, 3),
+            cc(98, 4),
+            cc(38, 9),
+        ]);
+        expect(valuesByParameter(chased)).toEqual(valuesByParameter(stream));
+        expect(decodeRegisteredParameterState(chased)).toEqual(decodeRegisteredParameterState(stream));
+    });
+
     it('keeps an NRPN apart from the RPN with the same number', () => {
         expect(
             projectChasedRegisteredParameters([cc(101, 0), cc(100, 2), cc(6, 9), cc(99, 0), cc(98, 2), cc(6, 70)])
