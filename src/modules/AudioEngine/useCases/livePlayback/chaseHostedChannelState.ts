@@ -62,9 +62,11 @@
  * the strip's compensation delay in whole frames. Under the loop lead-in rule
  * (`admissionSpan`) an entry inside a loop whose written frame lies before the
  * loop start renders nothing from before it, so the first rendered frame is the
- * loop start and everything before it, steps included, is folded. A wrap's
- * chase is the state at the written loop start, placed a delay late with every
- * other stamp. Every position here is one whole frame, taken once at the
+ * loop start and everything before it, steps included, is folded. That frame is
+ * placed at loop start + D, after the playhead, so the pass renders it on time
+ * and the chase leaves its messages, absolute ones included, to the pass. A
+ * wrap's chase is the state at the written loop start, placed a delay late with
+ * every other stamp. Every position here is one whole frame, taken once at the
  * seconds-to-frames point with the stored stamps' own rounding; no comparison
  * is made in seconds.
  *
