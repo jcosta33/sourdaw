@@ -111,7 +111,9 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     discardRecording: vi.fn(),
     commitRecording: vi.fn(),
 }));
-vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: vi.fn() }));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
+}));
 vi.mock('../startNativeSessionAtBeat', () => ({
     startNativeSessionAtBeat: mockStartNativeSession,
 }));

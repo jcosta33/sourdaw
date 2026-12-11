@@ -1230,6 +1230,239 @@ describe('startNativeLiveGraphSession', () => {
         expect(mocks.attachmentWatchAppliesBefore[0]).toBe(0);
     });
 
+    it('splices a restored hosted effect before its saved Gain when activation finishes during the first roll', async () => {
+        const activation = Promise.withResolvers<{ status: 'active'; attachment?: 'pending' }>();
+        const plugin = externalPluginDevice('late-instance');
+        const gain: Device = {
+            id: 'saved-gain',
+            name: 'Gain',
+            type: 'builtin-gain',
+            bypassed: false,
+            parameterValues: { 'gain-level': -6 },
+        };
+        trackStore.set({
+            tracks: [createTrack({ id: 'audio-1', devices: [plugin, gain] })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        mocks.programmeOverride = PLAYING_PROGRAMME;
+        mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
+            const wire = batch as NativeGraphWireBatch;
+            if (wire.replaceTopology) {
+                return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [gain.id] }] };
+            }
+            if (wire.commands.some((command) => command.kind === 'insert-device')) {
+                return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [plugin.id, gain.id] }] };
+            }
+            return APPLIED;
+        });
+        const request = {
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            hostedEffectActivations: [{ instanceId: 'late-instance', activation: activation.promise }],
+        };
+
+        const started = await startHeldSession(request);
+        expect(started.outcome).toBe('started');
+        expect(nativeLiveGraphSession.rolling).toBe(true);
+        expect(nativeLiveGraphSession.nativeChainByStripId.get('audio-1')).toEqual([gain.id]);
+        expect(appliedBatches().at(-1)?.commands).toContainEqual({
+            kind: 'set-transport',
+            playing: true,
+            positionSeconds: 0,
+            locate: false,
+        });
+
+        // PluginHost publishes this snapshot before the activation receipt resolves.
+        externalPluginParameterStore.set({
+            byInstanceId: { 'late-instance': { engineAttached: true, parameters: [] } },
+        });
+        activation.resolve({ status: 'active' });
+
+        await vi.waitFor(
+            () => {
+                expect(nativeLiveGraphSession.nativeChainByStripId.get('audio-1')).toEqual([plugin.id, gain.id]);
+            },
+            { timeout: 1000 }
+        );
+        const splice = appliedBatches().find((batch) =>
+            batch.commands.some((command) => command.kind === 'insert-device')
+        );
+        expect(splice?.replaceTopology).toBeUndefined();
+        expect(splice?.commands).toEqual([{ kind: 'insert-device', trackId: 'audio-1', device: plugin, index: 0 }]);
+        expect(nativeLiveGraphSession.rolling).toBe(true);
+        expect(topologyBatches()).toHaveLength(1);
+    });
+
+    it.each([
+        { status: 'active' as const, attachment: 'pending' as const },
+        { status: 'failed' as const, reason: 'load refused' },
+    ])('does not splice a pending or failed activation while a successful sibling joins', async (outcome) => {
+        const rejected = Promise.withResolvers<typeof outcome>();
+        const accepted = Promise.withResolvers<{ status: 'active' }>();
+        const first = externalPluginDevice('not-ready');
+        const second = externalPluginDevice('ready');
+        const gain: Device = {
+            id: 'saved-gain',
+            name: 'Gain',
+            type: 'builtin-gain',
+            bypassed: false,
+            parameterValues: { 'gain-level': -6 },
+        };
+        trackStore.set({
+            tracks: [createTrack({ id: 'audio-1', devices: [first, second, gain] })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        mocks.programmeOverride = PLAYING_PROGRAMME;
+        mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
+            const wire = batch as NativeGraphWireBatch;
+            if (wire.replaceTopology) {
+                return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [gain.id] }] };
+            }
+            if (wire.commands.some((command) => command.kind === 'insert-device')) {
+                return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [second.id, gain.id] }] };
+            }
+            return APPLIED;
+        });
+        const request = {
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            hostedEffectActivations: [
+                { instanceId: 'not-ready', activation: rejected.promise },
+                { instanceId: 'ready', activation: accepted.promise },
+            ],
+        };
+        expect((await startHeldSession(request)).outcome).toBe('started');
+        externalPluginParameterStore.set({
+            byInstanceId: {
+                'not-ready': { engineAttached: true, parameters: [] },
+                ready: { engineAttached: true, parameters: [] },
+            },
+        });
+        rejected.resolve(outcome);
+        accepted.resolve({ status: 'active' });
+        await vi.waitFor(() =>
+            expect(nativeLiveGraphSession.nativeChainByStripId.get('audio-1')).toEqual([second.id, gain.id])
+        );
+        const inserts = appliedBatches().flatMap((batch) =>
+            batch.commands.filter((command) => command.kind === 'insert-device')
+        );
+        expect(inserts).toEqual([{ kind: 'insert-device', trackId: 'audio-1', device: second, index: 0 }]);
+        expect(nativeLiveGraphSession.rolling).toBe(true);
+    });
+
+    it('does not splice a previous play after Stop and a successor starts', async () => {
+        const old = Promise.withResolvers<{ status: 'active' }>();
+        const current = Promise.withResolvers<{ status: 'active' }>();
+        const oldDevice = externalPluginDevice('old');
+        const newDevice = externalPluginDevice('new');
+        const gain: Device = {
+            id: 'saved-gain',
+            name: 'Gain',
+            type: 'builtin-gain',
+            bypassed: false,
+            parameterValues: { 'gain-level': -6 },
+        };
+        const setTrack = (devices: Device[]) =>
+            trackStore.set({
+                tracks: [createTrack({ id: 'audio-1', devices })],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+        setTrack([oldDevice, newDevice, gain]);
+        mocks.programmeOverride = PLAYING_PROGRAMME;
+        mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
+            const wire = batch as NativeGraphWireBatch;
+            if (wire.replaceTopology) {
+                return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [gain.id] }] };
+            }
+            if (wire.commands.some((command) => command.kind === 'insert-device')) {
+                return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [newDevice.id, gain.id] }] };
+            }
+            return APPLIED;
+        });
+        const base = { positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE };
+        const oldRequest = { ...base, hostedEffectActivations: [{ instanceId: 'old', activation: old.promise }] };
+        const newRequest = { ...base, hostedEffectActivations: [{ instanceId: 'new', activation: current.promise }] };
+        await startHeldSession(oldRequest);
+        await stopNativeLiveGraphSession({ positionSeconds: 0 });
+        await startHeldSession(newRequest);
+        externalPluginParameterStore.set({
+            byInstanceId: {
+                old: { engineAttached: true, parameters: [] },
+                new: { engineAttached: true, parameters: [] },
+            },
+        });
+        old.resolve({ status: 'active' });
+        current.resolve({ status: 'active' });
+        await vi.waitFor(() =>
+            expect(nativeLiveGraphSession.nativeChainByStripId.get('audio-1')).toEqual([newDevice.id, gain.id])
+        );
+        const inserts = appliedBatches().flatMap((batch) =>
+            batch.commands.filter((command) => command.kind === 'insert-device')
+        );
+        expect(inserts).toEqual([{ kind: 'insert-device', trackId: 'audio-1', device: newDevice, index: 0 }]);
+        expect(nativeLiveGraphSession.rolling).toBe(true);
+    });
+
+    it('does not splice an outgoing project activation into an equivalent replacement root', async () => {
+        const activation = Promise.withResolvers<{ status: 'active' }>();
+        const plugin = externalPluginDevice('same-instance');
+        const gain: Device = {
+            id: 'saved-gain',
+            name: 'Gain',
+            type: 'builtin-gain',
+            bypassed: false,
+            parameterValues: { 'gain-level': -6 },
+        };
+        const track = createTrack({ id: 'audio-1', devices: [plugin, gain] });
+        trackStore.set({ tracks: [track], selectedTrackId: null, ghostClips: [] });
+        mocks.programmeOverride = PLAYING_PROGRAMME;
+        mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
+            const wire = batch as NativeGraphWireBatch;
+            if (wire.replaceTopology) {
+                return { ...APPLIED, reports: [{ kind: 'track', id: 'audio-1', deviceIds: [gain.id] }] };
+            }
+            return APPLIED;
+        });
+        let root = 'outgoing';
+        const isCurrent = vi.fn(() => root === 'outgoing');
+        const request = {
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            recordingOwner: { identity: 'outgoing', isCurrent },
+            hostedEffectActivations: [{ instanceId: 'same-instance', activation: activation.promise }],
+        };
+        expect((await startHeldSession(request)).outcome).toBe('started');
+        const epoch = nativeLiveGraphSession.rearmEpoch;
+        const backend = nativeLiveGraphSession.backend;
+        expect(nativeLiveGraphSession.nativeChainByStripId.get('audio-1')).toEqual([gain.id]);
+        isCurrent.mockClear();
+
+        // A replacement may retain every saved id, so only root authority changes.
+        root = 'replacement';
+        trackStore.set({ tracks: [structuredClone(track)], selectedTrackId: null, ghostClips: [] });
+        externalPluginParameterStore.set({
+            byInstanceId: { 'same-instance': { engineAttached: true, parameters: [] } },
+        });
+        activation.resolve({ status: 'active' });
+        await vi.waitFor(() => expect(isCurrent).toHaveBeenCalled());
+
+        expect(nativeLiveGraphSession.rearmEpoch).toBe(epoch);
+        expect(nativeLiveGraphSession.backend).toBe(backend);
+        expect(nativeLiveGraphSession.rolling).toBe(true);
+        expect(nativeLiveGraphSession.nativeChainByStripId.get('audio-1')).toEqual([gain.id]);
+        expect(
+            appliedBatches()
+                .flatMap((batch) => batch.commands)
+                .filter((command) => command.kind === 'insert-device')
+        ).toEqual([]);
+    });
+
     it('corrects nothing when the start attached no instances', async () => {
         await startHeldSession({
             positionSeconds: 0,
