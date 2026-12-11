@@ -86,6 +86,14 @@ async function attachAudioWitness(
             const audioEngineInternals = Container.get(AudioEngineInternalsToken);
             const clock: typeof import('../../src/modules/AudioEngine/models/RecordingRingProtocol') =
                 await import('/src/modules/AudioEngine/models/RecordingRingProtocol.ts');
+            const layout: typeof import('../../src/infra/audioWorklet/recordingRingLayout') =
+                await import('/src/infra/audioWorklet/recordingRingLayout.ts');
+            const controlInts: number = layout.RECORDING_RING_CONTROL_INTS;
+            if (!Number.isInteger(controlInts) || controlInts <= 0) {
+                throw new Error(
+                    `Loop Station witness needs a positive integer RECORDING_RING_CONTROL_INTS, received ${String(controlInts)}`
+                );
+            }
             const context = getAudioContext();
             const capacity = 2 ** 20;
             let threeBeat: ThreeBeatWitness | null = null;
@@ -272,7 +280,7 @@ async function attachAudioWitness(
                         apply(post, receiver, args) {
                             const message = args[0] as { type?: string; sab?: unknown } | undefined;
                             if (message?.type === 'init' && message.sab instanceof SharedArrayBuffer) {
-                                control = new Int32Array(message.sab, 0, clock.RECORDING_RING_CONTROL_INTS);
+                                control = new Int32Array(message.sab, 0, controlInts);
                             }
                             Reflect.apply(post, receiver, args);
                         },
