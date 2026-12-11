@@ -13,6 +13,19 @@ const JOB_KEYS = new Set(['name', 'needs', 'if', 'runs-on', 'timeout-minutes', '
 const RUN_STEP_KEYS = new Set(['name', 'run', 'if', 'env', 'timeout-minutes']);
 const WORKFLOW_KEYS = new Set(['name', 'on', 'permissions', 'env', 'jobs']);
 const CALL_KEYS = new Set(['inputs', 'outputs']);
+const BROWSER_SOURCE_EXTENSIONS = ['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'json'];
+const BROWSER_SOURCE_PATHS = [
+    ...['src', 'public', 'tests', 'electron'].flatMap((directory) =>
+        BROWSER_SOURCE_EXTENSIONS.map((extension) => `:(glob)${directory}/**/*.${extension}`)
+    ),
+    ':(icase,glob)scripts/*e2e*',
+    '*playwright.config.*',
+    '*vite.config.*',
+    'tsconfig.json',
+    'tsconfig.app.json',
+    'tsconfig.e2e.json',
+];
+const SCRIPTS_DIRECTORY = '(^|[^[:alnum:]_-])scripts';
 const CHECKER = /^node (scripts\/check[A-Z][a-zA-Z0-9]*\.ts)$/;
 const PACKAGE_CHECK =
     /^pnpm (?:run )?(?:deps:validate|lint(?::full)?|typecheck(?::(?:test|scripts|e2e|electron))?|test:(?:barrel-mocks|collection-scope|command-schema|health-gates|release-inventory)|wasm:verify)$/;
@@ -224,15 +237,39 @@ function checkerSpec(path: string): string {
     return path.replace('scripts/', 'scripts/__tests__/').replace(/\.ts$/, '.spec.ts');
 }
 
+function checkoutHasNoMatch(
+    root: string,
+    revision: string,
+    mode: '-E' | '-F',
+    pattern: string,
+    paths: readonly string[]
+): boolean {
+    const result = spawnSync('git', ['grep', '--quiet', '-I', mode, '-e', pattern, revision, '--', ...paths], {
+        cwd: root,
+    });
+    return result.status === 1;
+}
+
+function ambiguousCheckerReferences(stem: string): string {
+    const prefixes = Array.from(stem, (_, index) => stem.slice(0, index + 1)).join('|');
+    const quote = '["\'`]';
+    return [
+        `${SCRIPTS_DIRECTORY}/(${prefixes})([^[:alnum:]_./-]|$)`,
+        `${SCRIPTS_DIRECTORY}/[^"'\`[:space:]]*[][?*{}$\\\\]`,
+        `${SCRIPTS_DIRECTORY}(/?["']|[$])`,
+        `${quote}([.][.]?/|/)+scripts/?${quote}`,
+    ].join('|');
+}
+
 function isDedicatedChecker(root: string, revision: string, path: string): boolean {
     const stem = path.slice('scripts/'.length, -'.ts'.length);
     const allowed = [VALIDATION_WORKFLOW, SNAPSHOT, path, checkerSpec(path)];
     const exclusions = allowed.map((item) => `:(exclude,literal)${item}`);
-    // Browser entry points can reference a checker from any tracked text file.
-    const references = spawnSync('git', ['grep', '--quiet', '-I', '-F', '-e', stem, revision, '--', ...exclusions], {
-        cwd: root,
-    });
-    return references.status === 1;
+    // A computed load can omit the full name. Treat visible prefixes and directory-level paths as dependencies.
+    return (
+        checkoutHasNoMatch(root, revision, '-F', stem, exclusions) &&
+        checkoutHasNoMatch(root, revision, '-E', ambiguousCheckerReferences(stem), BROWSER_SOURCE_PATHS)
+    );
 }
 
 function allowedCompanions(
@@ -249,7 +286,14 @@ function allowedCompanions(
             (path === SNAPSHOT && status === 'M') ||
             (specs.has(path) && (status === 'A' || status === 'M'))
     );
-    return allowed && added.every(({ path }) => isDedicatedChecker(root, checkout, path));
+    if (!allowed || added.length === 0) {
+        return allowed;
+    }
+    // HTML can load directly from scripts without any JavaScript import in the product graph.
+    return (
+        checkoutHasNoMatch(root, checkout, '-E', `${SCRIPTS_DIRECTORY}([^[:alnum:]_-]|$)`, ['*.html', '*.htm']) &&
+        added.every(({ path }) => isDedicatedChecker(root, checkout, path))
+    );
 }
 
 /** A mixed or unproven workflow edit keeps the existing full browser route. */

@@ -590,19 +590,69 @@ describe('required affected verification', () => {
         expect(changedStaticCheckers(before, after)).toBeUndefined();
     });
 
+    const checker = 'checkValidationFixture';
+    const checkerTag = `<script type="module" src="/scripts/${checker}.ts"></script>\n`;
     it.each([
-        { companion: 'dedicated checker', mixedPath: undefined, browser: false },
+        { companion: 'dedicated checker', browser: false },
         { companion: 'browser entry script', mixedPath: 'scripts/e2eServerIdentity.ts', browser: true },
         { companion: 'browser spec', mixedPath: 'tests/e2e/tuner.spec.ts', browser: true },
-        { companion: 'checker referenced by the browser checkout', mixedPath: undefined, browser: true },
-        { companion: 'checker referenced by index.html', htmlPath: 'index.html', browser: true },
-        { companion: 'checker referenced by public/checker.html', htmlPath: 'public/checker.html', browser: true },
+        {
+            companion: 'checker referenced by the browser checkout',
+            baseFile: { path: SMOKE_SPEC, contents: `export const optionalChecker = '../../scripts/${checker}.ts';\n` },
+            browser: true,
+        },
+        {
+            companion: 'checker referenced by index.html',
+            baseFile: { path: 'index.html', contents: checkerTag },
+            browser: true,
+        },
+        {
+            companion: 'checker referenced by public/checker.html',
+            baseFile: { path: 'public/checker.html', contents: checkerTag },
+            browser: true,
+        },
+        {
+            companion: 'computed HTML module import',
+            baseFile: {
+                path: 'index.html',
+                contents: '<script type="module">void import("/scripts/check" + "ValidationFixture.ts");</script>\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'computed checker prefix in product code',
+            baseFile: {
+                path: 'src/fixture.ts',
+                contents: 'export const load = () => import("/scripts/che" + "ckValidationFixture.ts");\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'script directory template in a browser helper',
+            baseFile: {
+                path: 'tests/e2e/fixture.ts',
+                contents: 'export const load = (name: string) => import(`../../scripts/${name}.ts`);\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'script directory glob in browser configuration',
+            baseFile: {
+                path: 'vite.config.ts',
+                contents: 'export const modules = import.meta.glob("./scripts/*.ts");\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'unrelated static import in the browser checkout',
+            baseFile: { path: SMOKE_SPEC, contents: 'export { identity } from "../../scripts/e2eServerIdentity";\n' },
+            browser: false,
+        },
     ])(
         'plans isolated validation commands with companion $companion',
-        ({ companion, mixedPath, htmlPath, browser }) => {
+        ({ mixedPath, baseFile, browser }) => {
             const root = temporaryRoot();
             const source = readFileSync(VALIDATION_WORKFLOW, 'utf8');
-            const checker = 'checkValidationFixture';
             const write = (path: string, contents: string) => {
                 mkdirSync(dirname(join(root, path)), { recursive: true });
                 writeFileSync(join(root, path), contents);
@@ -616,17 +666,11 @@ describe('required affected verification', () => {
             for (const spec of INVENTORY) {
                 fixtureBrowserCase(root, spec);
             }
-            if (mixedPath === 'scripts/e2eServerIdentity.ts') {
-                write(mixedPath, 'export const identity = true;\n');
-            }
-            if (companion === 'checker referenced by the browser checkout') {
-                appendFileSync(
-                    join(root, SMOKE_SPEC),
-                    `export const optionalChecker = '../../scripts/${checker}.ts';\n`
-                );
-            }
-            if (htmlPath !== undefined) {
-                write(htmlPath, `<script type="module" src="/scripts/${checker}.ts"></script>\n`);
+            write('scripts/e2eServerIdentity.ts', 'export const identity = true;\n');
+            if (baseFile !== undefined) {
+                const { path, contents } = baseFile;
+                mkdirSync(dirname(join(root, path)), { recursive: true });
+                appendFileSync(join(root, path), contents);
             }
             const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
             git('init', '-qb', 'main');
