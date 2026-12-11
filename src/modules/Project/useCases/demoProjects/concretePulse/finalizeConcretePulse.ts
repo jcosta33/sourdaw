@@ -5,7 +5,7 @@ import { finalizeTemplate } from '../../projectTemplates/templateHelpers/finaliz
 import { setChordProgression } from '../../projectTemplates/templateHelpers/setChordProgression';
 import { setMasterChain } from '../../projectTemplates/templateHelpers/setMasterChain';
 
-import { FINAL_TWO_BARS_START, SECTION, TOTAL_BEATS } from './concretePulseConstants';
+import { LAST_BAR_START, SECTION, TOTAL_BEATS } from './concretePulseConstants';
 
 import type { ConcretePulseTracks } from './createConcretePulseTracks';
 
@@ -27,7 +27,7 @@ export async function finalizeConcretePulse(tracks: ConcretePulseTracks): Promis
         { beat: SECTION.ignition, name: 'Ignition' },
         { beat: SECTION.final, name: 'Full Circuit' },
         { beat: SECTION.outro, name: 'Decay' },
-        { beat: FINAL_TWO_BARS_START, name: 'Last Bar' },
+        { beat: LAST_BAR_START, name: 'Last Bar' },
     ]);
 
     setChordProgression({

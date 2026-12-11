@@ -1,6 +1,6 @@
 import { createAutomationLane, restoreAutomationSnapshot } from '#/modules/Automation/useCases';
 
-import { FINAL_TWO_BARS_START, SECTION, TOTAL_BEATS } from './concretePulseConstants';
+import { FINAL_TWO_BARS_START, PERCUSSION_ENTRANCE, SECTION, TOTAL_BEATS } from './concretePulseConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { ConcretePulseTracks } from './createConcretePulseTracks';
@@ -130,7 +130,7 @@ function instrumentAutomation(tracks: ConcretePulseTracks): AutomationLane[] {
             maxValue: 1,
             points: [
                 { beat: SECTION.intro, value: 0, curve: 'linear', tension: 0 },
-                { beat: 64, value: 0.34, curve: 'linear', tension: 0 },
+                { beat: PERCUSSION_ENTRANCE, value: 0.34, curve: 'linear', tension: 0 },
                 { beat: SECTION.breakdown, value: 0.26, curve: 'linear', tension: 0 },
                 { beat: SECTION.final, value: 0.42, curve: 'linear', tension: 0 },
                 { beat: 304, value: 0.3, curve: 'smooth', tension: 0.25 },

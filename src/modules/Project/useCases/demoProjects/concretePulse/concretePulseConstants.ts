@@ -1,7 +1,9 @@
 export const BPM = 132;
 export const TOTAL_BEATS = 320;
 export const BEATS_PER_BAR = 4;
+export const SEQUENCE_STEP = 0.25;
 export const FINAL_TWO_BARS_START = TOTAL_BEATS - 2 * BEATS_PER_BAR;
+export const LAST_BAR_START = TOTAL_BEATS - BEATS_PER_BAR;
 
 export const SECTION = {
     intro: 0,
@@ -13,6 +15,8 @@ export const SECTION = {
     outro: 272,
     end: TOTAL_BEATS,
 } as const;
+
+export const PERCUSSION_ENTRANCE = SECTION.groove + 8 * BEATS_PER_BAR;
 
 export const PITCH = {
     F1: 29,

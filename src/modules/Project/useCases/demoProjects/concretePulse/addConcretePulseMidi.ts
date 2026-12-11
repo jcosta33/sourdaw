@@ -7,9 +7,11 @@ import {
     BEATS_PER_BAR,
     DRUM,
     FINAL_TWO_BARS_START,
+    PERCUSSION_ENTRANCE,
     PITCH,
     SECTION,
     SEQUENCE_PATTERN,
+    SEQUENCE_STEP,
     TOTAL_BEATS,
 } from './concretePulseConstants';
 
@@ -185,7 +187,7 @@ function addPercussionMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Syncopated Machinery',
         ranges: [
-            [64, SECTION.breakdown],
+            [PERCUSSION_ENTRANCE, SECTION.breakdown],
             [SECTION.final, FINAL_TWO_BARS_START],
         ],
         writeBar: ({ relativeStart, barIndex }) => {
@@ -255,7 +257,7 @@ function addSequenceMidi(input: TrackMidiInput): void {
                 notes.push(
                     note(
                         checkedIndex(SEQUENCE_PATTERN, step) + octaveLift,
-                        relativeStart + step * 0.25,
+                        relativeStart + step * SEQUENCE_STEP,
                         step % 4 === 0 ? 0.22 : 0.16,
                         step % 4 === 0 ? 96 : 68 + ((barIndex + step) % 5) * 4
                     )
@@ -349,7 +351,7 @@ function addMetalMidi(input: TrackMidiInput): void {
         ...input,
         name: 'Metal Answers',
         ranges: [
-            [64, SECTION.breakdown],
+            [PERCUSSION_ENTRANCE, SECTION.breakdown],
             [SECTION.final, SECTION.end],
         ],
         writeBar: ({ relativeStart, barIndex }) => {

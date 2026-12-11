@@ -280,6 +280,16 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     expect(arrangement.midi.notesByClipId).toEqual(midiStore.value?.notesByClipId);
     expect(arrangement.tracks.tracks.map((track) => track.id)).toEqual(tracks.map((track) => track.id));
 
+    expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
+        ['Signal', 0],
+        ['Bass In', 32],
+        ['Ride Lift', 96],
+        ['Beatless', 128],
+        ['Ignition', 160],
+        ['Full Circuit', 176],
+        ['Decay', 272],
+        ['Last Bar', 316],
+    ]);
     expect(markerStore.value?.sections.map((section) => [section.name, section.startBeat, section.endBeat])).toEqual([
         ['Signal', 0, 32],
         ['Contact', 32, 96],
@@ -290,11 +300,30 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         ['Decay', 272, 320],
     ]);
 
-    const sequenceFilter = automationStore.value?.lanes.find(
-        (lane) => lane.trackId === sequence.id && lane.parameterId === 'filterCutoff'
-    );
-    assert.isDefined(sequenceFilter);
-    expect(sequenceFilter.points.map((point) => [point.beat, point.value])).toEqual([
+    expect(automationStore.value?.lanes.map((lane) => [trackNameById.get(lane.trackId), lane.parameterId])).toEqual([
+        ['Hypnotic Sequence', 'filterCutoff'],
+        ['Hypnotic Sequence', 'gain'],
+        ['Rolling Bass', 'gain'],
+        ['Dub Chords', 'gain'],
+        ['Warehouse Atmosphere', 'filterCutoff'],
+        ['Metal Dialogue', 'gain'],
+        ['Dotted Delay', 'feedback'],
+    ]);
+    const expectAutomationPoints = (
+        trackName: string,
+        parameterId: string,
+        expectedPoints: readonly (readonly [number, number])[]
+    ) => {
+        const lane = automationStore.value?.lanes.find(
+            (candidate) => trackNameById.get(candidate.trackId) === trackName && candidate.parameterId === parameterId
+        );
+        assert.isDefined(lane, `${trackName}: ${parameterId}`);
+        expect(
+            lane.points.map((point) => [point.beat, point.value]),
+            `${trackName}: ${parameterId}`
+        ).toEqual(expectedPoints);
+    };
+    expectAutomationPoints('Hypnotic Sequence', 'filterCutoff', [
         [0, 520],
         [32, 900],
         [96, 2800],
@@ -307,5 +336,59 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [272, 2400],
         [312, 680],
         [320, 480],
+    ]);
+    expectAutomationPoints('Hypnotic Sequence', 'gain', [
+        [0, 0.36],
+        [96, 0.46],
+        [128, 0.28],
+        [176, 0.5],
+        [304, 0.4],
+        [320, 0.24],
+    ]);
+    expectAutomationPoints('Rolling Bass', 'gain', [
+        [0, 0],
+        [28, 0],
+        [32, 0.72],
+        [124, 0.78],
+        [128, 0],
+        [172, 0],
+        [176, 0.82],
+        [304, 0.72],
+        [312, 0],
+        [320, 0],
+    ]);
+    expectAutomationPoints('Dub Chords', 'gain', [
+        [0, 0],
+        [32, 0.42],
+        [96, 0.5],
+        [128, 0.46],
+        [176, 0.56],
+        [304, 0.4],
+        [320, 0.2],
+    ]);
+    expectAutomationPoints('Warehouse Atmosphere', 'filterCutoff', [
+        [0, 700],
+        [96, 1500],
+        [128, 2400],
+        [160, 4200],
+        [176, 1100],
+        [272, 1600],
+        [320, 600],
+    ]);
+    expectAutomationPoints('Metal Dialogue', 'gain', [
+        [0, 0],
+        [64, 0.34],
+        [128, 0.26],
+        [176, 0.42],
+        [304, 0.3],
+        [320, 0.12],
+    ]);
+    expectAutomationPoints('Dotted Delay', 'feedback', [
+        [0, 0.36],
+        [124, 0.58],
+        [128, 0.64],
+        [172, 0.72],
+        [176, 0.4],
+        [320, 0.32],
     ]);
 });

@@ -1,4 +1,11 @@
-import { BPM, DRUM, PITCH, SEQUENCE_PATTERN } from '../../demoProjects/concretePulse/concretePulseConstants';
+import {
+    BEATS_PER_BAR,
+    BPM,
+    DRUM,
+    PITCH,
+    SEQUENCE_PATTERN,
+    SEQUENCE_STEP,
+} from '../../demoProjects/concretePulse/concretePulseConstants';
 
 export type PreviewVoice = 'kick' | 'snare' | 'hat' | 'bass' | 'lead' | 'pad' | 'chord' | 'pluck';
 
@@ -310,13 +317,15 @@ const concretePulse: TemplatePreview = {
             velocity: index % 2 === 0 ? 52 : 76,
             voice: 'hat' as const,
         })),
-        ...SEQUENCE_PATTERN.map((pitch, index) => ({
-            beat: index * 0.5,
-            duration: 0.2,
-            pitch,
-            velocity: index % 4 === 0 ? 96 : 74,
-            voice: 'lead' as const,
-        })),
+        ...[0, 1].flatMap((bar) =>
+            SEQUENCE_PATTERN.map((pitch, index) => ({
+                beat: bar * BEATS_PER_BAR + index * SEQUENCE_STEP,
+                duration: 0.2,
+                pitch,
+                velocity: index % 4 === 0 ? 96 : 74,
+                voice: 'lead' as const,
+            }))
+        ),
         { beat: 1.5, duration: 0.35, pitch: PITCH.F3, velocity: 72, voice: 'chord' },
         { beat: 1.5, duration: 0.35, pitch: PITCH.C4, velocity: 66, voice: 'chord' },
         { beat: 5.5, duration: 0.35, pitch: PITCH.Ab3, velocity: 72, voice: 'chord' },
