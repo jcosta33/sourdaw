@@ -17,6 +17,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
@@ -29,6 +30,7 @@ import {
     restoreClapAuxReturnFromProject,
 } from '#/modules/Routing/useCases';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
     type AudioGraphBackend,
     type AudioGraphCommand,
@@ -37,7 +39,6 @@ import {
 import { type EngineTransportMaps, type EngineTransportPosition } from '../../../models/EngineTransportPosition';
 import { startInputMonitoring as startInputMonitoringRepo } from '../../../repositories/audioRecorder/inputMonitoring';
 import { readSettledDefaultMonitorTrackIds } from '../../../repositories/audioRecorder/readSettledDefaultMonitorTrackIds';
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { getEngineTransportPosition } from '../../../repositories/engineTransport/getEngineTransportPosition';
 import { type SetEngineTransportMapsResult } from '../../../repositories/engineTransport/setEngineTransportMaps';
 import { withNativeTimelineMaterialTransport } from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
@@ -327,9 +328,11 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 // The write door's Web Audio twin is the other module's concern; what this
 // file observes is the native half it queues on the session chain. Doubled so
 // the real door can run without standing up a Web Audio graph.
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { updateDeviceParam: vi.fn(), updateDevicePatch: vi.fn(), updateDeviceBypass: vi.fn() },
-}));
+const audioEngine = {
+    updateDeviceParam: vi.fn(),
+    updateDevicePatch: vi.fn(),
+    updateDeviceBypass: vi.fn(),
+} satisfies Partial<AudioEngine>;
 vi.mock('../projectLiveGraphTopology', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../projectLiveGraphTopology')>();
     return {
@@ -707,6 +710,7 @@ function attachReportedInstancesInStore(): void {
 }
 
 beforeEach(async () => {
+    fillAudioEngineToken(audioEngine as unknown as AudioEngine);
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     disarmNativeLiveAutomationWriter();
     mocks.availability = { available: true, transport };

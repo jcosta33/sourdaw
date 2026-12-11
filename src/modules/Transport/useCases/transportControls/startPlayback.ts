@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { audioEngine, nativeLiveGraphSessionOffered, resumeEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken, nativeLiveGraphSessionOffered, resumeEngine } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -32,7 +32,7 @@ import type { TransportState } from '../../models/TransportState';
  * browser build prepares its first window before admitting the roll; a desktop
  * build decides when the native session settles or the hold cap expires.
  */
-export const startPlayback = inject({ audioEngine })(
+export const startPlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         async function startPlayback(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
             audioEngine.beginAudioPreviewIntent().release();

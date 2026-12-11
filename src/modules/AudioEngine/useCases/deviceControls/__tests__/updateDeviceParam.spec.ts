@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { clampDeviceParamWrite, trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { isDeviceCarriedByNativeSession } from '../../livePlayback/isDeviceCarriedByNativeSession';
 import { sendNativeDeviceParameters } from '../../livePlayback/sendNativeDeviceParameters';
 import { updateDeviceParam } from '../updateDeviceParam';
@@ -11,10 +11,8 @@ import { updateDeviceParameters } from '../updateDeviceParameters';
 
 registerDeviceEnginePorts();
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        updateDeviceParam: vi.fn(),
-    },
+const audioEngine = vi.hoisted(() => ({
+    updateDeviceParam: vi.fn(),
 }));
 
 vi.mock('../../livePlayback/isDeviceCarriedByNativeSession', () => ({
@@ -52,6 +50,7 @@ function projectHolding(device: Device): void {
 }
 
 beforeEach(() => {
+    fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
     vi.mocked(audioEngine.updateDeviceParam).mockReset();
     vi.mocked(sendNativeDeviceParameters).mockClear();
     vi.mocked(isDeviceCarriedByNativeSession).mockReset();

@@ -26,9 +26,9 @@ import {
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
 import { stoppedEngineTransportPosition } from '../../../models/EngineTransportPosition';
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
+import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { resetAudioGraph } from '../../engineAccess/resetAudioGraph';
 import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
 import { nativeEnginePlayheadFeed } from '../nativeEnginePlayheadFeedState';
@@ -267,7 +267,7 @@ describe('mirrorDeviceChainDelta', () => {
             'sends a rolling stock Gain write %s',
             async (timing) => {
                 const { entered, reply, insert } = holdGainInsert();
-                const webAudioWrite = vi.spyOn(audioEngine, 'updateDeviceParam');
+                const webAudioWrite = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
                 try {
                     expect((await entered).commands).toEqual([
                         expect.objectContaining({
@@ -341,7 +341,7 @@ describe('mirrorDeviceChainDelta', () => {
                     expect(nativeLiveGraphSession.downstreamStripIds.has(after.id)).toBe(false);
                     setProjectTrack(after);
                     const { entered, reply, insert } = holdGainInsert();
-                    const webAudioWrite = vi.spyOn(audioEngine, 'updateDeviceParam');
+                    const webAudioWrite = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
                     try {
                         expect((await entered).commands).toEqual([
                             expect.objectContaining({
@@ -424,7 +424,7 @@ describe('mirrorDeviceChainDelta', () => {
                         return reply.promise;
                     });
                     const insert = mirrorDeviceChainDelta({ before: initial, after: next });
-                    const webAudioWrite = vi.spyOn(audioEngine, 'updateDeviceParam');
+                    const webAudioWrite = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
                     const applied = {
                         ...APPLIED,
                         reports: [{ kind: 'track' as const, id: after.id, deviceIds: reportedIds }],

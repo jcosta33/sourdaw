@@ -83,6 +83,7 @@ export async function replayTempoMapMacroAction(
         { type: 'editTempoMap', payload: { edit: intent.edit } },
         {
             ...options,
+            replaysRecordedAction: true,
             observeMaterializedAction: (canonical) => {
                 if (canonical.type === 'editTempoMap') {
                     // Noop admission has no plan. Read its actual owner in this same

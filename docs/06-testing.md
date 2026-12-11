@@ -1014,21 +1014,35 @@ a file without a recording weighs as the median file.
 CodeQL runs for JavaScript/TypeScript and relevant workflow or security configuration changes;
 the PR secret scan and dependency review remain in required validation even when CodeQL is skipped.
 
+### Required PR lint
+
+The lint job reads the plan for the tested GitHub merge commit and checks it against its own
+checkout. For deltas confined to regular Rust files under crate source or test directories, the
+job records that it can skip the JavaScript and TypeScript lint engines. When an edit changes
+only eligible test callback bodies in existing `src/**/__tests__/**/*.spec.ts` files, the job
+runs the lint engines on exactly those files. Eligibility preserves the rest of each test
+module and excludes module loading, ambient declarations, and CommonJS exports inside the
+edited bodies.
+
+Structural edits, mixed changes, lint configuration and ledger changes, and unavailable or
+unrecognized lint plans take the full lint route. Nightly always runs full lint.
+
 ### Required PR unit coverage
 
-The four isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
+The six isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
 instruments production sources selectively so test helpers, dependencies and compiler tooling
-run without coverage instrumentation. The coverage job checks all four reports belong to the
+run without coverage instrumentation. The coverage job checks all six reports belong to the
 current run attempt and tested revision, merges them into one production report and contributes
 its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
 covered/total counts, the uncovered changed file and line list in `gate.json`, and shard
 wall-clock durations.
 
 The isolated PR coverage child computes all file assignments using Vitest's default sharder, then
-assigns `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` to shard four to spread the
+assigns `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` to the last shard to spread the
 work of the Agent acceptance corpus. It requires exactly one collected copy of that file and the
-four-shard matrix. Every other file keeps its default assignment, and Vitest still orders the selected
-files for dispatch. Nightly and local runs use Vitest's default sequencer.
+six-shard matrix. It also assigns selected measured expensive specs to shard one. Every other file
+keeps its default assignment, and Vitest still orders the selected files for dispatch. Nightly and
+local runs use Vitest's default sequencer.
 
 Coverage applies to production TypeScript and TSX under `src/`. It excludes declarations, test
 specs and test helpers, the test setup and the app bootstrap entry point. The coverage configuration

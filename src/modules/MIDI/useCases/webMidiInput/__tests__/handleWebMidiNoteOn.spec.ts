@@ -71,7 +71,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isMidiTransformDevice: actual.isMidiTransformDevice,
         applyNoteExpression: apply_note_expression,
         builtinSynthVoice: { read: () => synthVoices },
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_swap.replacement ?? engine_double,
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,

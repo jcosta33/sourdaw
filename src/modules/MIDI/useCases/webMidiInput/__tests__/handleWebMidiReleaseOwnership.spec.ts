@@ -66,7 +66,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: vi.fn() },
         writeNativeBuiltinParameters: vi.fn(),
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,

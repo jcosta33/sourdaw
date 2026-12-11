@@ -41,7 +41,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     writeNativeBuiltinParameters: vi.fn(),
     analyzePitchForClip: vi.fn(),
     applyNoteExpression: vi.fn(),
-    audioEngine: {},
+    AudioEngineToken: {},
     ensureBusStrip: vi.fn(),
     exportCachedAudioBuffers: () => Promise.resolve({}),
     getCompensationDelay: vi.fn(),

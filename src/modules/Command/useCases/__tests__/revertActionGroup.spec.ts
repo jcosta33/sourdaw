@@ -77,12 +77,12 @@ describe('revertActionGroup', () => {
         expect(mocks.executeAppAction).toHaveBeenNthCalledWith(
             1,
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: g2.id }
+            { skipUndo: true, skipMacroRecording: true, replaysRecordedAction: true, undoEntryId: g2.id }
         );
         expect(mocks.executeAppAction).toHaveBeenNthCalledWith(
             2,
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: g1.id }
+            { skipUndo: true, skipMacroRecording: true, replaysRecordedAction: true, undoEntryId: g1.id }
         );
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(2);
         // Group entries are stripped from past and prepended (in order) to future.
@@ -130,6 +130,7 @@ describe('revertActionGroup', () => {
             {
                 skipUndo: true,
                 skipMacroRecording: true,
+                replaysRecordedAction: true,
                 undoEntryId: legacy.id,
                 authorizeFirstHandler: expect.any(Function),
             }
@@ -170,7 +171,7 @@ describe('revertActionGroup', () => {
                     replacement: { present: true, enabled: true, loopOriginBeat: null },
                 },
             },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: legacy.id }
+            { skipUndo: true, skipMacroRecording: true, replaysRecordedAction: true, undoEntryId: legacy.id }
         );
     });
 
@@ -219,7 +220,7 @@ describe('revertActionGroup', () => {
         await Promise.all([inFlightMutation, revert]);
         expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith(
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: '1' }
+            { skipUndo: true, skipMacroRecording: true, replaysRecordedAction: true, undoEntryId: '1' }
         );
     });
 

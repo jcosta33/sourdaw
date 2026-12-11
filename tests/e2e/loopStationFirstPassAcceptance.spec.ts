@@ -77,8 +77,13 @@ async function attachAudioWitness(
         async ({ id, inputLatency, useSharedTap }) => {
             const { getAudioContext, getCompensationDelay }: typeof import('../../src/modules/AudioEngine/useCases') =
                 await import('/src/modules/AudioEngine/useCases/index.ts');
-            const { audioEngineInternals }: { audioEngineInternals: { monitorDimNode: GainNode } } =
+            const { Container }: typeof import('../../src/infra/di/Container') =
+                await import('/src/infra/di/Container.ts');
+            const {
+                AudioEngineInternalsToken,
+            }: typeof import('../../src/modules/AudioEngine/repositories/createWebAudioEngine') =
                 await import('/src/modules/AudioEngine/repositories/createWebAudioEngine.ts');
+            const audioEngineInternals = Container.get(AudioEngineInternalsToken);
             const clock: typeof import('../../src/modules/AudioEngine/models/RecordingRingProtocol') =
                 await import('/src/modules/AudioEngine/models/RecordingRingProtocol.ts');
             const context = getAudioContext();

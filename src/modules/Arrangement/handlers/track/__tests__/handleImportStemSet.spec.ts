@@ -93,7 +93,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateDeviceParam: mocks.updateDeviceParam,
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
         getCompensationDelay: vi.fn(),

@@ -16,6 +16,10 @@ on:
         required: false
         default: broad
         type: string
+      lint:
+        description: Checkout-bound lint plan. An absent or unrecognized plan runs full lint.
+        required: false
+        type: string
     outputs:
       heavy:
         description: Whether the caller's event admits the heavy lane.
@@ -461,7 +465,8 @@ jobs:
         env:
           SOURDAW_LINT_CONCURRENCY: auto
           SOURDAW_LINT_THREADS: '0'
-        run: pnpm lint:full
+          PR_LINT_PLAN: ${{ inputs.lint }}
+        run: node scripts/prLintScope.ts
 
   boundaries:
     name: Module boundaries

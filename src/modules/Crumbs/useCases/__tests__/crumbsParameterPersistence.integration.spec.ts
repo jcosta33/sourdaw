@@ -47,7 +47,7 @@ beforeEach(() => {
  * addresses a live AudioContext that does not exist under Vitest — which is also
  * what lets the drag guard count engine writes and prove the transient half still
  * reaches audio. The other listed AudioEngine keys are unread graph-coverage stubs
- * (`vi.fn()` and `audioEngine: {}`), not live barrel exports.
+ * (`vi.fn()` and `AudioEngineToken: {}`), not live barrel exports.
  */
 
 const engineWrites: { trackId: string; deviceId: string; paramId: string; value: number }[] = [];
@@ -103,7 +103,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),

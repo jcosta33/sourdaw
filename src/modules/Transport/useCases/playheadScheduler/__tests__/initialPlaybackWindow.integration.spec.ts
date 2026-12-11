@@ -250,7 +250,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         relocateNoteExpression: vi.fn(),
         registerScheduledSource: vi.fn(),
         scheduleFaustNote: vi.fn(),
-        audioEngine: {
+        AudioEngineToken: {
             beginAudioPreviewIntent: () => ({
                 signal: new AbortController().signal,
                 isCurrent: () => true,

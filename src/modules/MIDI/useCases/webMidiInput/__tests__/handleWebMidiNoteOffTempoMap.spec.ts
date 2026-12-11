@@ -48,7 +48,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: vi.fn() },
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
         getFactoryDrumKitByIndex: () => null,

@@ -178,7 +178,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         })),
         scheduleFaustNote: vi.fn(),
         startFaustNote: vi.fn(),
-        audioEngine: actual.audioEngine,
+        AudioEngineToken: actual.AudioEngineToken,
         readAudioEngine: actual.readAudioEngine,
         // Pulled in transitively by Levain's param bridge and the web-MIDI
         // message-handler bundle through the real MIDI use-case barrel below;
