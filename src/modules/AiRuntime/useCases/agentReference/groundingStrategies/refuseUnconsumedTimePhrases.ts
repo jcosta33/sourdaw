@@ -78,6 +78,15 @@ function refuseClausePhrases(
 }
 
 /**
+ * Whether no command answers for a claim: it belongs to no command clause, or, while a clause commands this call's
+ * action, to a command clause that resolves no action ("make it 8 bars long"), which no call grounded from its own
+ * clause consumes.
+ */
+function isUnclaimed(claim: TimePhraseClaim, { actionName, commandedActions }: FigureScope): boolean {
+    return claim.owner === null || (commandedActions.has(actionName) && claim.owner.actionType === null);
+}
+
+/**
  * The claims this call answers for: those of every clause commanding its action, or, when no clause resolves
  * to it, every claim, since any phrase of the request may then be its.
  */
@@ -99,7 +108,7 @@ function refuseTimePhrases(
     actionName: string,
     bindings: readonly TimePhraseBinding[]
 ): string | null {
-    const unclaimed = claims.find((claim) => claim.owner === null);
+    const unclaimed = claims.find((claim) => isUnclaimed(claim, { actionName, commandedActions }));
     if (unclaimed !== undefined) {
         return describeUnclaimed(unclaimed.phrase);
     }
@@ -141,7 +150,7 @@ function refuseUnreadFigures(
     bindings: readonly TimePhraseBinding[],
     declared: readonly FigureBinding[]
 ): string | null {
-    const unclaimed = claims.find((claim) => claim.owner === null);
+    const unclaimed = claims.find((claim) => isUnclaimed(claim, scope));
     if (unclaimed !== undefined) {
         return describeUnclaimed(unclaimed.phrase);
     }
@@ -152,11 +161,12 @@ function refuseUnreadFigures(
 /**
  * The whole-request time-phrase guard, for an action that declares the time phrases it consumes; null for any
  * other action and for a request this call may run on. It reads every time phrase the request states, gives
- * each to the command clause it belongs to, and refuses when a phrase belongs to no command, when a phrase of
- * this action's clauses is one it cannot bind, or when two bind to one argument. It then fails closed on every
- * figure or number word no time phrase reads: one no command owns, or one in this action's clauses that no figure
- * the action declares consumes, is refused. A phrase or figure another command's clause holds is that
- * command's, so it never refuses this call.
+ * each to the command clause it belongs to, and refuses when a phrase belongs to no command (or, while a clause
+ * commands this action, to a command clause that resolves no action), when a phrase of this action's clauses is
+ * one it cannot bind, or when two bind to one argument. It then fails closed on every figure or number word no
+ * time phrase reads: one no command owns, or one in this action's clauses that no figure the action declares
+ * consumes, is refused. A phrase or figure another command's clause holds is that command's, so it never refuses
+ * this call.
  */
 export function refuseUnconsumedTimePhrases({
     actionName,

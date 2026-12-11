@@ -166,6 +166,17 @@ describe('the whole-request time-phrase guard', () => {
         expect(result.rejections).toEqual([{ index: 0, name, reason }]);
     });
 
+    it.each([
+        [`${REMOVE}, make it 8 bars long`, unconsumed('8 bars', 'a count of bars')],
+        [`${REMOVE}, make it 3 times`, unconsumed('3', FIGURE)],
+        [`${REMOVE}, make it 4/4`, unconsumed('4/4', FIGURE)],
+    ])('refuses "%s", whose command clause resolves no action, as consumed by no command', (prompt, reason) => {
+        const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason }]);
+    });
+
     it('refuses a count in a clause that runs on to another object with no verb of its own', () => {
         const result = ground(
             [{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }],
