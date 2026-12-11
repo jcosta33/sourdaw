@@ -145,7 +145,7 @@ export const templates: ProjectTemplate[] = [
         id: 'demo-concrete-pulse',
         name: 'Concrete Pulse',
         description:
-            'A 132 BPM F-minor techno trip: 33 MIDI tracks across a 112-bar showcase with a full 16-pad Toaster kit, rolling sidechained bass, hypnotic sequencing, dub chords, Fermenter instruments, Levain strings, Crumbs granular, extensive automation and spatial FX.',
+            'A 132 BPM F-minor techno trip: 33 MIDI tracks across a 112-bar showcase with a full 16-pad Toaster kit, rolling sidechained bass, hypnotic sequencing, dub chords, Fermenter instruments, Levain strings, Grand Boule piano, extensive automation and spatial FX.',
         category: 'demo',
         executionBoundary: 'app-action',
         create: () => createSuccessfulTemplate(createConcretePulseDemo),
