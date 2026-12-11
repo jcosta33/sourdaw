@@ -759,9 +759,10 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         const second = [...first, ...delivered(['every-pass', 'later-passes'])];
         const third = [...second, ...delivered(['every-pass', 'later-passes'])];
 
-        const bendRangeAfter = (messages: readonly ControllerWrite[]) =>
-            decodeRegisteredParameterState(messages).bendRangeSemitones;
-        expect([first, second, third].map(bendRangeAfter)).toEqual([3, 3, 3]);
+        const [afterFirst, afterSecond, afterThird] = [first, second, third].map(decodeRegisteredParameterState);
+        expect(afterFirst?.bendRangeSemitones).toBe(3);
+        expect(afterSecond).toEqual(afterFirst);
+        expect(afterThird).toEqual(afterFirst);
     });
 });
 
