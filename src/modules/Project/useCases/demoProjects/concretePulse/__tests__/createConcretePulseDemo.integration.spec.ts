@@ -3,12 +3,23 @@ import { assert, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import {
+    clampDeviceParameterValue,
+    isDeviceParameterAutomatable,
+    quantiseDeviceParameterValue,
+} from '#/modules/Arrangement/useCases';
 import { markerStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
-import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
+import {
+    getFactoryDrumKitByIndex,
+    projectStripAutomationWrites,
+    resolveDrumKitBy,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
+import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
+import { projectClipControllerEvents } from '#/modules/MIDI/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
 import { transportStore } from '#/modules/Transport/stores';
@@ -276,6 +287,23 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         templateId: 'concrete-pulse-push',
         amount: 0.32,
     });
+    const concretePush = grooveTemplateStore.value?.templates.find((template) => template.id === 'concrete-pulse-push');
+    assert.isDefined(concretePush);
+    expect(concretePush.subdivision).toBe('1/16');
+    expect(concretePush.slots).toEqual([
+        { index: 1, timingOffset: 0.072, dynamicsOffset: 0 },
+        { index: 2, timingOffset: -0.032, dynamicsOffset: 0 },
+        { index: 3, timingOffset: 0.104, dynamicsOffset: 0 },
+        { index: 5, timingOffset: 0.072, dynamicsOffset: 0 },
+        { index: 6, timingOffset: -0.032, dynamicsOffset: 0 },
+        { index: 7, timingOffset: 0.104, dynamicsOffset: 0 },
+        { index: 9, timingOffset: 0.072, dynamicsOffset: 0 },
+        { index: 10, timingOffset: -0.032, dynamicsOffset: 0 },
+        { index: 11, timingOffset: 0.104, dynamicsOffset: 0 },
+        { index: 13, timingOffset: 0.072, dynamicsOffset: 0 },
+        { index: 14, timingOffset: -0.032, dynamicsOffset: 0 },
+        { index: 15, timingOffset: 0.104, dynamicsOffset: 0 },
+    ]);
     expect(vcaGroupStore.value?.groups.map((group) => group.name)).toEqual([
         'Drums VCA',
         'Bass VCA',
@@ -286,21 +314,31 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     expect(new Set(vcaMembership).size).toBe(33);
     expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
 
-    const glassBells = tracks.find((track) => track.name === 'Glass Bells');
     const naanSitar = tracks.find((track) => track.name === 'Naan Sitar');
-    assert.isDefined(glassBells);
     assert.isDefined(naanSitar);
-    const bellsClipId = glassBells.clips[0]?.id ?? '';
     const sitarClipId = naanSitar.clips[0]?.id ?? '';
-    expect(
-        midiStore.value?.ccByClipId[bellsClipId]?.map((event) => [event.controller, event.value, event.beat])
-    ).toEqual([
-        [74, 28, 0],
-        [74, 64, 96],
-        [74, 96, 128],
-        [74, 52, 176],
-        [74, 88, 272],
-        [74, 24, 440],
+    const projectedControllers = tracks.flatMap((track) =>
+        track.clips.flatMap((clip) =>
+            projectClipControllerEvents({
+                controlChanges: midiStore.value?.ccByClipId[clip.id] ?? [],
+                clip,
+                fromBeat: 0,
+                toBeat: 448,
+            }).map((event) => [event.controller, event.value, event.beat])
+        )
+    );
+    expect(projectedControllers).toEqual([
+        [11, 28, 0],
+        [1, 18, 64],
+        [11, 64, 96],
+        [1, 62, 128],
+        [11, 96, 144],
+        [1, 34, 176],
+        [11, 52, 192],
+        [1, 76, 272],
+        [11, 88, 288],
+        [1, 12, 440],
+        [11, 24, 444],
     ]);
     expect(midiStore.value?.pitchBendByClipId[sitarClipId]?.map((event) => [event.value, event.beat])).toEqual([
         [0, 0],
@@ -312,8 +350,8 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [0, 385.5],
         [0, 440],
     ]);
-    expect(absoluteNotes(naanSitar).some((note) => note.pressure > 0)).toBe(true);
-    expect(absoluteNotes(levainStrings).some((note) => note.pressure > 0)).toBe(true);
+    expect(absoluteNotes(naanSitar).some((note) => (note.pressure ?? 0) > 0)).toBe(true);
+    expect(absoluteNotes(levainStrings).some((note) => (note.pressure ?? 0) > 0)).toBe(true);
 
     for (const trackName of ['Kick', 'Clap', 'Closed Hat', 'Open Hat', 'Cowbell', 'Rim & Shaker']) {
         const track = tracks.find((candidate) => candidate.name === trackName);
@@ -472,6 +510,13 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         ['Decay', 352, 448],
     ]);
 
+    const master = tracks.find((track) => track.name === 'Master');
+    assert.isDefined(master);
+    const masterWidener = master.devices.find((device) => device.type === 'builtin-stereo-widener');
+    assert.isDefined(masterWidener);
+    expect(masterWidener.parameterValues['width-amount']).toBe(1);
+    const masterWidthParameterId = `${masterWidener.id}:width-amount`;
+
     expect(automationStore.value?.lanes.map((lane) => [trackNameById.get(lane.trackId), lane.parameterId])).toEqual([
         ['Hypnotic Sequence', 'filterCutoff'],
         ['Hypnotic Sequence', 'gain'],
@@ -507,7 +552,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         ['Levain Strings', 'pan'],
         ['Crumbs Granular', 'masterGain'],
         ['Proof Chamber', 'decay'],
-        ['Master', 'width-amount'],
+        ['Master', masterWidthParameterId],
     ]);
     const expectAutomationPoints = (
         trackName: string,
@@ -591,4 +636,55 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [176, 0.4],
         [448, 0.32],
     ]);
+    expectAutomationPoints('Master', masterWidthParameterId, [
+        [0, 1],
+        [128, 1.25],
+        [176, 1.1],
+        [272, 1.35],
+        [448, 0.9],
+    ]);
+
+    const masterWidthLane = automationStore.value?.lanes.find(
+        (lane) => lane.trackId === master.id && lane.parameterId === masterWidthParameterId
+    );
+    assert.isDefined(masterWidthLane);
+    const secondsPerBeat = 60 / 132;
+    const projectedMasterWidth = projectStripAutomationWrites({
+        track: master,
+        admittedSendBusIds: [],
+        lanes: [masterWidthLane],
+        regionStartSeconds: 0,
+        durationSeconds: secondsPerBeat,
+        changes: [{ beat: 0, tempo: 132 }],
+        projectBeatToSeconds: (beat) => beat * secondsPerBeat,
+        sampleRate: 48_000,
+        compensationDelaySec: 0,
+        vcaMultiplier: 1,
+        slewTickSeconds: 0,
+        resolveLaneCeiling: getAutomationLaneCeiling,
+        deviceEntries: [{ deviceId: masterWidener.id, deviceType: masterWidener.type }],
+        deviceParameterLaw: {
+            acceptsAutomation: ({ deviceId, deviceType, parameterId }) =>
+                deviceId === masterWidener.id &&
+                masterWidener.parameterValues[parameterId] !== undefined &&
+                isDeviceParameterAutomatable({ deviceType, paramId: parameterId }),
+            clampValue: clampDeviceParameterValue,
+            quantiseValue: quantiseDeviceParameterValue,
+        },
+    });
+    expect(projectedMasterWidth.outcome).toBe('converted');
+    if (projectedMasterWidth.outcome !== 'converted') {
+        throw new Error('Master Width automation was not converted');
+    }
+    const masterWidthWrite = projectedMasterWidth.entries.find(
+        (entry) => entry.target.kind === 'device-parameter' && entry.target.deviceId === masterWidener.id
+    );
+    assert.isDefined(masterWidthWrite);
+    expect(masterWidthWrite.target).toEqual({
+        kind: 'device-parameter',
+        trackId: master.id,
+        deviceId: masterWidener.id,
+        parameterId: 'width-amount',
+    });
+    expect(masterWidthWrite.writes[0]).toEqual({ shape: 'step', value: 1, time: 0 });
 });

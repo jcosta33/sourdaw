@@ -27,7 +27,13 @@ describe('setGroove', () => {
             resolution: 0.25,
             intensity: 0.5,
         });
-        expect(mocks.createGrooveTemplate).toHaveBeenCalledTimes(1);
+        expect(mocks.createGrooveTemplate).toHaveBeenCalledExactlyOnceWith({
+            id: 'test-groove',
+            name: 'Test',
+            subdivision: '1/16',
+            slots: [{ index: 1, timingOffset: 0.48, dynamicsOffset: 0 }],
+            provenance: { type: 'builtin', sourceId: 'project-template:test-groove' },
+        });
         expect(mocks.assignGrooveTemplate).toHaveBeenCalledExactlyOnceWith({
             consumerType: 'sequencer',
             consumerId: 'project',

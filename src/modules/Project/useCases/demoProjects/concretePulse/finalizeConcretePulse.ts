@@ -1,5 +1,6 @@
 import { addMarkers } from '../../projectTemplates/templateHelpers/addMarkers';
 import { addSections } from '../../projectTemplates/templateHelpers/addSections';
+import { buildDevice } from '../../projectTemplates/templateHelpers/buildDevice';
 import { createVca } from '../../projectTemplates/templateHelpers/createVca';
 import { finalizeTemplate } from '../../projectTemplates/templateHelpers/finalizeTemplate';
 import { setChordProgression } from '../../projectTemplates/templateHelpers/setChordProgression';
@@ -8,9 +9,10 @@ import { setMasterChain } from '../../projectTemplates/templateHelpers/setMaster
 
 import { LAST_BAR_START, SECTION, TOTAL_BEATS } from './concretePulseConstants';
 
+import type { Track } from '#/modules/Arrangement/stores';
 import type { ConcretePulseTracks } from './createConcretePulseTracks';
 
-export async function finalizeConcretePulse(tracks: ConcretePulseTracks): Promise<void> {
+function addArrangementStructure(): void {
     addSections([
         { startBeat: SECTION.intro, endBeat: SECTION.groove, name: 'Signal', color: 'oklch(0.5 0.12 185)' },
         { startBeat: SECTION.groove, endBeat: SECTION.lift, name: 'Contact', color: 'oklch(0.56 0.16 32)' },
@@ -32,7 +34,9 @@ export async function finalizeConcretePulse(tracks: ConcretePulseTracks): Promis
         { beat: SECTION.outro, name: 'Decay' },
         { beat: LAST_BAR_START, name: 'Last Bar' },
     ]);
+}
 
+function setMusicalTiming(): void {
     setChordProgression({
         chords: [
             { root: 5, quality: 'min7', duration: 16 },
@@ -45,13 +49,25 @@ export async function finalizeConcretePulse(tracks: ConcretePulseTracks): Promis
     setGroove({
         id: 'concrete-pulse-push',
         name: 'Concrete Push',
-        offsets: [0, 0.018, -0.008, 0.026],
+        offsets: [0, 0.018, -0.008, 0.026, 0, 0.018, -0.008, 0.026, 0, 0.018, -0.008, 0.026, 0, 0.018, -0.008, 0.026],
         resolution: 0.25,
         intensity: 0.32,
     });
-    setMasterChain(tracks.masterTrack, 'edm');
+}
 
-    const orderedTracks = [
+export function setupConcretePulseMaster(masterTrack: Track): string {
+    setMasterChain(masterTrack, 'edm');
+    const widener = buildDevice({
+        type: 'builtin-stereo-widener',
+        name: 'Master Width',
+        params: { 'width-amount': 1 },
+    });
+    masterTrack.devices = [...masterTrack.devices, widener];
+    return widener.id;
+}
+
+function orderedTracks(tracks: ConcretePulseTracks): Track[] {
+    return [
         tracks.masterTrack,
         tracks.reverbBus,
         tracks.delayBus,
@@ -81,38 +97,50 @@ export async function finalizeConcretePulse(tracks: ConcretePulseTracks): Promis
         tracks.atmosphere,
         tracks.metal,
     ];
+}
 
+function vcaGroups(tracks: ConcretePulseTracks) {
+    return [
+        createVca({
+            name: 'Drums VCA',
+            members: [
+                tracks.kick,
+                tracks.clap,
+                tracks.closedHat,
+                tracks.openHat,
+                tracks.cowbell,
+                tracks.percussion,
+                ...tracks.toasterPads,
+            ],
+        }),
+        createVca({ name: 'Bass VCA', members: [tracks.bass, tracks.subHarmonics] }),
+        createVca({
+            name: 'Music VCA',
+            members: [tracks.sequence, tracks.dubChords, tracks.glassBells, tracks.naanSitar, tracks.pullmanOrgan],
+        }),
+        createVca({
+            name: 'Texture VCA',
+            members: [tracks.atmosphere, tracks.metal, tracks.levainStrings, tracks.crumbsGranular],
+        }),
+    ];
+}
+
+function sidechainRoutes(tracks: ConcretePulseTracks) {
+    return [
+        { trigger: tracks.kick, target: tracks.bass, deviceId: tracks.bassSidechainId },
+        { trigger: tracks.kick, target: tracks.dubChords, deviceId: tracks.chordSidechainId },
+        { trigger: tracks.kick, target: tracks.subHarmonics, deviceId: tracks.subSidechainId },
+        { trigger: tracks.kick, target: tracks.levainStrings, deviceId: tracks.stringsSidechainId },
+    ];
+}
+
+export async function finalizeConcretePulse(tracks: ConcretePulseTracks): Promise<void> {
+    addArrangementStructure();
+    setMusicalTiming();
     await finalizeTemplate({
-        tracks: orderedTracks,
+        tracks: orderedTracks(tracks),
         selectTrackId: tracks.sequence.id,
-        vcaGroups: [
-            createVca({
-                name: 'Drums VCA',
-                members: [
-                    tracks.kick,
-                    tracks.clap,
-                    tracks.closedHat,
-                    tracks.openHat,
-                    tracks.cowbell,
-                    tracks.percussion,
-                    ...tracks.toasterPads,
-                ],
-            }),
-            createVca({ name: 'Bass VCA', members: [tracks.bass, tracks.subHarmonics] }),
-            createVca({
-                name: 'Music VCA',
-                members: [tracks.sequence, tracks.dubChords, tracks.glassBells, tracks.naanSitar, tracks.pullmanOrgan],
-            }),
-            createVca({
-                name: 'Texture VCA',
-                members: [tracks.atmosphere, tracks.metal, tracks.levainStrings, tracks.crumbsGranular],
-            }),
-        ],
-        sidechainRoutes: [
-            { trigger: tracks.kick, target: tracks.bass, deviceId: tracks.bassSidechainId },
-            { trigger: tracks.kick, target: tracks.dubChords, deviceId: tracks.chordSidechainId },
-            { trigger: tracks.kick, target: tracks.subHarmonics, deviceId: tracks.subSidechainId },
-            { trigger: tracks.kick, target: tracks.levainStrings, deviceId: tracks.stringsSidechainId },
-        ],
+        vcaGroups: vcaGroups(tracks),
+        sidechainRoutes: sidechainRoutes(tracks),
     });
 }

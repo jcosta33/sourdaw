@@ -1,6 +1,6 @@
 import { addConcretePulseMidi } from './addConcretePulseMidi';
 import { createConcretePulseTracks } from './createConcretePulseTracks';
-import { finalizeConcretePulse } from './finalizeConcretePulse';
+import { finalizeConcretePulse, setupConcretePulseMaster } from './finalizeConcretePulse';
 import { restoreConcretePulseAutomation } from './restoreConcretePulseAutomation';
 
 /**
@@ -11,6 +11,7 @@ import { restoreConcretePulseAutomation } from './restoreConcretePulseAutomation
 export async function createConcretePulseDemo(): Promise<void> {
     const tracks = createConcretePulseTracks();
     addConcretePulseMidi(tracks);
-    restoreConcretePulseAutomation(tracks);
+    const masterWidthDeviceId = setupConcretePulseMaster(tracks.masterTrack);
+    restoreConcretePulseAutomation(tracks, masterWidthDeviceId);
     await finalizeConcretePulse(tracks);
 }

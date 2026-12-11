@@ -1,9 +1,9 @@
 import { setMidiStoreState } from '#/modules/MIDI/useCases';
 
-import { addConcretePulseShowcaseMidi } from './addConcretePulseShowcaseMidi';
 import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 
+import { addConcretePulseShowcaseMidi } from './addConcretePulseShowcaseMidi';
 import {
     BEATS_PER_BAR,
     DRUM,

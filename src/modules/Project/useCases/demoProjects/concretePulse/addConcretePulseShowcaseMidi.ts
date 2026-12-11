@@ -43,104 +43,103 @@ function checkedIndex<TValue>(values: readonly TValue[], index: number): TValue 
     return value;
 }
 
+type PadContext = {
+    padIndex: number;
+    barIndex: number;
+    barStart: number;
+    mainGroove: boolean;
+    fullGroove: boolean;
+    lateGroove: boolean;
+};
+
+function hitsAt(offsets: readonly number[], duration: number, velocity: number): PadHit[] {
+    return offsets.map((offset) => ({ offset, duration, velocity }));
+}
+
+function repeatingHits(count: number, step: number, duration: number, velocityAt: (index: number) => number): PadHit[] {
+    return Array.from({ length: count }, (_, index) => ({
+        offset: index * step,
+        duration,
+        velocity: velocityAt(index),
+    }));
+}
+
+function backbeatHits(duration: number, firstVelocity: number, secondVelocity: number): PadHit[] {
+    return [
+        { offset: 1, duration, velocity: firstVelocity },
+        { offset: 3, duration, velocity: secondVelocity },
+    ];
+}
+
+function transitionTomHits({ padIndex, barIndex, barStart }: PadContext): PadHit[] {
+    if (barStart < 64 || barIndex % 8 !== 7) {
+        return [];
+    }
+    const firstOffset = 3 + (padIndex - 6) * 0.25;
+    return [
+        { offset: firstOffset, duration: 0.16, velocity: 70 + padIndex * 2 },
+        { offset: Math.min(3.75, firstOffset + 0.5), duration: 0.14, velocity: 62 + padIndex * 2 },
+    ];
+}
+
+const PAD_PATTERNS: readonly ((context: PadContext) => PadHit[])[] = [
+    ({ fullGroove }) => (fullGroove ? hitsAt([0, 1, 2, 3], 0.18, 94) : []),
+    ({ mainGroove }) => (mainGroove ? backbeatHits(0.14, 88, 94) : []),
+    ({ mainGroove, barStart }) =>
+        mainGroove || barStart >= SECTION.ignition
+            ? repeatingHits(8, 0.5, 0.06, (index) => (index % 2 === 0 ? 52 : 70))
+            : [],
+    ({ mainGroove }) => (mainGroove ? hitsAt([0.5, 1.5, 2.5, 3.5], 0.2, 72) : []),
+    ({ barStart }) => (barStart >= SECTION.lift && barStart < 440 ? backbeatHits(0.16, 72, 80) : []),
+    ({ lateGroove }) =>
+        lateGroove
+            ? [
+                  { offset: 0.75, duration: 0.07, velocity: 56 },
+                  { offset: 2.75, duration: 0.07, velocity: 64 },
+              ]
+            : [],
+    transitionTomHits,
+    transitionTomHits,
+    transitionTomHits,
+    ({ barStart }) => (CRASH_BEATS.has(barStart) ? [{ offset: 0, duration: 1.5, velocity: 86 }] : []),
+    ({ fullGroove }) => (fullGroove ? repeatingHits(8, 0.5, 0.12, (index) => (index % 2 === 0 ? 44 : 58)) : []),
+    ({ barStart }) =>
+        barStart >= SECTION.lift && barStart < SECTION.outro ? hitsAt([0.25, 1.25, 2.25, 3.25], 0.12, 54) : [],
+    ({ lateGroove, barIndex }) =>
+        lateGroove && barIndex % 2 === 0
+            ? [
+                  { offset: 0.75, duration: 0.1, velocity: 58 },
+                  { offset: 2.5, duration: 0.1, velocity: 64 },
+              ]
+            : [],
+    ({ lateGroove }) => (lateGroove ? repeatingHits(16, 0.25, 0.05, (index) => 36 + (index % 4) * 5) : []),
+    ({ barStart, barIndex }) =>
+        barStart >= SECTION.lift && barIndex % 2 === 0
+            ? [
+                  { offset: 0.5, duration: 0.08, velocity: 48 },
+                  { offset: 2.75, duration: 0.08, velocity: 58 },
+              ]
+            : [],
+    ({ barStart, barIndex }) =>
+        barStart >= SECTION.breakdown && barIndex % 2 === 1
+            ? [
+                  { offset: 1.75, duration: 0.12, velocity: 46 },
+                  { offset: 3.75, duration: 0.12, velocity: 54 },
+              ]
+            : [],
+];
+
 function padHits(padIndex: number, barIndex: number): PadHit[] {
     const barStart = barIndex * BEATS_PER_BAR;
-    const mainGroove =
-        (barStart >= 32 && barStart < SECTION.breakdown) || (barStart >= SECTION.final && barStart < 440);
-    const fullGroove = barStart >= SECTION.final && barStart < 440;
-    const lateGroove = barStart >= 64 && barStart < TOTAL_BEATS;
-    switch (padIndex) {
-        case 0:
-            return fullGroove ? [0, 1, 2, 3].map((offset) => ({ offset, duration: 0.18, velocity: 94 })) : [];
-        case 1:
-            return mainGroove
-                ? [
-                      { offset: 1, duration: 0.14, velocity: 88 },
-                      { offset: 3, duration: 0.14, velocity: 94 },
-                  ]
-                : [];
-        case 2:
-            return mainGroove || barStart >= SECTION.ignition
-                ? Array.from({ length: 8 }, (_, index) => ({
-                      offset: index * 0.5,
-                      duration: 0.06,
-                      velocity: index % 2 === 0 ? 52 : 70,
-                  }))
-                : [];
-        case 3:
-            return mainGroove ? [0.5, 1.5, 2.5, 3.5].map((offset) => ({ offset, duration: 0.2, velocity: 72 })) : [];
-        case 4:
-            return barStart >= SECTION.lift && barStart < 440
-                ? [
-                      { offset: 1, duration: 0.16, velocity: 72 },
-                      { offset: 3, duration: 0.16, velocity: 80 },
-                  ]
-                : [];
-        case 5:
-            return lateGroove
-                ? [
-                      { offset: 0.75, duration: 0.07, velocity: 56 },
-                      { offset: 2.75, duration: 0.07, velocity: 64 },
-                  ]
-                : [];
-        case 6:
-        case 7:
-        case 8: {
-            if (barStart < 64 || barIndex % 8 !== 7) {
-                return [];
-            }
-            const firstOffset = 3 + (padIndex - 6) * 0.25;
-            return [
-                { offset: firstOffset, duration: 0.16, velocity: 70 + padIndex * 2 },
-                { offset: Math.min(3.75, firstOffset + 0.5), duration: 0.14, velocity: 62 + padIndex * 2 },
-            ];
-        }
-        case 9:
-            return CRASH_BEATS.has(barStart) ? [{ offset: 0, duration: 1.5, velocity: 86 }] : [];
-        case 10:
-            return fullGroove
-                ? Array.from({ length: 8 }, (_, index) => ({
-                      offset: index * 0.5,
-                      duration: 0.12,
-                      velocity: index % 2 === 0 ? 44 : 58,
-                  }))
-                : [];
-        case 11:
-            return barStart >= SECTION.lift && barStart < SECTION.outro
-                ? [0.25, 1.25, 2.25, 3.25].map((offset) => ({ offset, duration: 0.12, velocity: 54 }))
-                : [];
-        case 12:
-            return lateGroove && barIndex % 2 === 0
-                ? [
-                      { offset: 0.75, duration: 0.1, velocity: 58 },
-                      { offset: 2.5, duration: 0.1, velocity: 64 },
-                  ]
-                : [];
-        case 13:
-            return lateGroove
-                ? Array.from({ length: 16 }, (_, index) => ({
-                      offset: index * 0.25,
-                      duration: 0.05,
-                      velocity: 36 + (index % 4) * 5,
-                  }))
-                : [];
-        case 14:
-            return barStart >= SECTION.lift && barIndex % 2 === 0
-                ? [
-                      { offset: 0.5, duration: 0.08, velocity: 48 },
-                      { offset: 2.75, duration: 0.08, velocity: 58 },
-                  ]
-                : [];
-        case 15:
-            return barStart >= SECTION.breakdown && barIndex % 2 === 1
-                ? [
-                      { offset: 1.75, duration: 0.12, velocity: 46 },
-                      { offset: 3.75, duration: 0.12, velocity: 54 },
-                  ]
-                : [];
-        default:
-            return [];
-    }
+    const context: PadContext = {
+        padIndex,
+        barIndex,
+        barStart,
+        mainGroove: (barStart >= 32 && barStart < SECTION.breakdown) || (barStart >= SECTION.final && barStart < 440),
+        fullGroove: barStart >= SECTION.final && barStart < 440,
+        lateGroove: barStart >= 64 && barStart < TOTAL_BEATS,
+    };
+    return PAD_PATTERNS[padIndex]?.(context) ?? [];
 }
 
 function addToasterMidi(tracks: ConcretePulseShowcaseTracks, notesByClipId: NotesByClipId): void {
@@ -259,29 +258,28 @@ export function addConcretePulseShowcaseMidi(tracks: ConcretePulseShowcaseTracks
     const notesByClipId: NotesByClipId = {};
     addToasterMidi(tracks, notesByClipId);
     addPerformanceClip(tracks.subHarmonics, 'Reese Harmonic Cycle', subHarmonicsNotes(), notesByClipId);
-    const bellsClipId = addPerformanceClip(
-        tracks.glassBells,
-        'Glass Bell Constellation',
-        glassBellsNotes(),
-        notesByClipId
-    );
+    addPerformanceClip(tracks.glassBells, 'Glass Bell Constellation', glassBellsNotes(), notesByClipId);
     const sitarClipId = addPerformanceClip(tracks.naanSitar, 'Sitar Calls', sitarNotes(), notesByClipId);
-    const organClipId = addPerformanceClip(tracks.pullmanOrgan, 'Pullman Chord Journey', organNotes(), notesByClipId);
-    addPerformanceClip(tracks.levainStrings, 'Levain String Arc', stringsNotes(), notesByClipId);
+    addPerformanceClip(tracks.pullmanOrgan, 'Pullman Chord Journey', organNotes(), notesByClipId);
+    const stringsClipId = addPerformanceClip(tracks.levainStrings, 'Levain String Arc', stringsNotes(), notesByClipId);
     addPerformanceClip(tracks.crumbsGranular, 'Granular Micro-stabs', crumbsNotes(), notesByClipId);
 
     return {
         notesByClipId,
         ccByClipId: {
-            [bellsClipId]: [
-                cc(74, 28, 0),
-                cc(74, 64, 96),
-                cc(74, 96, 128),
-                cc(74, 52, 176),
-                cc(74, 88, 272),
-                cc(74, 24, 440),
+            [stringsClipId]: [
+                cc(11, 28, 0),
+                cc(1, 18, 64),
+                cc(11, 64, 96),
+                cc(1, 62, 128),
+                cc(11, 96, 144),
+                cc(1, 34, 176),
+                cc(11, 52, 192),
+                cc(1, 76, 272),
+                cc(11, 88, 288),
+                cc(1, 12, 440),
+                cc(11, 24, 444),
             ],
-            [organClipId]: [cc(1, 18, 64), cc(1, 62, 128), cc(1, 34, 176), cc(1, 76, 272), cc(1, 12, 440)],
         },
         pitchBendByClipId: {
             [sitarClipId]: [

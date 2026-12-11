@@ -106,15 +106,10 @@ function createFermenter(input: FermenterInput): Track {
     return track;
 }
 
-function createShowcaseInstruments(): Omit<ConcretePulseShowcaseTracks, 'proofBus' | 'toasterFolder' | 'toasterPads'> {
-    const showcaseFolder = createFolder({
-        name: 'Showcase Instruments',
-        color: 'oklch(0.55 0.12 215)',
-        collapsed: false,
-    });
+function createSubHarmonics(parentId: string): Pick<ConcretePulseShowcaseTracks, 'subHarmonics' | 'subSidechainId'> {
     const subHarmonics = createFermenter({
         name: 'Sub Harmonics',
-        parentId: showcaseFolder.id,
+        parentId,
         presetId: 'fermenter-reese-bass',
         color: 'oklch(0.52 0.16 345)',
         gain: 0,
@@ -147,10 +142,13 @@ function createShowcaseInstruments(): Omit<ConcretePulseShowcaseTracks, 'proofBu
         release: 140,
         makeup: 1,
     });
+    return { subHarmonics, subSidechainId };
+}
 
+function createGlassBells(parentId: string): Pick<ConcretePulseShowcaseTracks, 'glassBells'> {
     const glassBells = createFermenter({
         name: 'Glass Bells',
-        parentId: showcaseFolder.id,
+        parentId,
         presetId: 'fermenter-fm-bell',
         color: 'oklch(0.7 0.1 190)',
         gain: 0.18,
@@ -164,10 +162,13 @@ function createShowcaseInstruments(): Omit<ConcretePulseShowcaseTracks, 'proofBu
             params: { 'chorus-rate': 0.2, 'chorus-depth': 8, 'chorus-feedback': 0.2, 'chorus-mix': 0.34 },
         }),
     ];
+    return { glassBells };
+}
 
+function createNaanSitar(parentId: string): Pick<ConcretePulseShowcaseTracks, 'naanSitar'> {
     const naanSitar = createFermenter({
         name: 'Naan Sitar',
-        parentId: showcaseFolder.id,
+        parentId,
         presetId: 'fermenter-sitar',
         color: 'oklch(0.66 0.15 55)',
         gain: 0,
@@ -181,10 +182,13 @@ function createShowcaseInstruments(): Omit<ConcretePulseShowcaseTracks, 'proofBu
             params: { 'delay-time': 340, 'delay-feedback': 0.34, 'delay-mix': 0.22 },
         }),
     ];
+    return { naanSitar };
+}
 
+function createPullmanOrgan(parentId: string): Pick<ConcretePulseShowcaseTracks, 'pullmanOrgan'> {
     const pullmanOrgan = createFermenter({
         name: 'Pullman Organ',
-        parentId: showcaseFolder.id,
+        parentId,
         presetId: 'fermenter-fm-organ',
         color: 'oklch(0.6 0.12 130)',
         gain: 0,
@@ -198,10 +202,15 @@ function createShowcaseInstruments(): Omit<ConcretePulseShowcaseTracks, 'proofBu
             params: { 'phaser-rate': 0.12, 'phaser-depth': 0.4, 'phaser-feedback': 0.3, 'phaser-stages': 6 },
         }),
     ];
+    return { pullmanOrgan };
+}
 
+function createLevainStrings(
+    parentId: string
+): Pick<ConcretePulseShowcaseTracks, 'levainStrings' | 'stringsSidechainId'> {
     const levainStrings = createInstrumentTrack({
         name: 'Levain Strings',
-        parentId: showcaseFolder.id,
+        parentId,
         deviceType: 'levain',
         deviceName: 'Levain Strings',
         deviceParams: {
@@ -226,10 +235,13 @@ function createShowcaseInstruments(): Omit<ConcretePulseShowcaseTracks, 'proofBu
         release: 220,
         makeup: 1,
     });
+    return { levainStrings, stringsSidechainId };
+}
 
+function createCrumbsGranular(parentId: string): Pick<ConcretePulseShowcaseTracks, 'crumbsGranular'> {
     const crumbsGranular = createInstrumentTrack({
         name: 'Crumbs Granular',
-        parentId: showcaseFolder.id,
+        parentId,
         deviceType: 'builtin-crumbs',
         deviceName: 'Crumbs',
         deviceParams: { masterGain: 0.55, attack: 0.004, decay: 0.22, sustain: 0.3, release: 0.35 },
@@ -245,17 +257,23 @@ function createShowcaseInstruments(): Omit<ConcretePulseShowcaseTracks, 'proofBu
             params: { 'autopan-rate': 0.18, 'autopan-depth': 0.7 },
         }),
     ];
+    return { crumbsGranular };
+}
 
+function createShowcaseInstruments(): Omit<ConcretePulseShowcaseTracks, 'proofBus' | 'toasterFolder' | 'toasterPads'> {
+    const showcaseFolder = createFolder({
+        name: 'Showcase Instruments',
+        color: 'oklch(0.55 0.12 215)',
+        collapsed: false,
+    });
     return {
         showcaseFolder,
-        subHarmonics,
-        subSidechainId,
-        glassBells,
-        naanSitar,
-        pullmanOrgan,
-        levainStrings,
-        stringsSidechainId,
-        crumbsGranular,
+        ...createSubHarmonics(showcaseFolder.id),
+        ...createGlassBells(showcaseFolder.id),
+        ...createNaanSitar(showcaseFolder.id),
+        ...createPullmanOrgan(showcaseFolder.id),
+        ...createLevainStrings(showcaseFolder.id),
+        ...createCrumbsGranular(showcaseFolder.id),
     };
 }
 
