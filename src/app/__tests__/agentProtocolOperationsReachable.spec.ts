@@ -54,7 +54,7 @@ function buildTransformManifest(operationNames: readonly string[]): ProtocolMani
             owner: 'MIDI',
             schemaVersion: 1,
             capabilities: ['x'],
-            operations: operationNames.map((name) => ({ name, version: '1', availability: 'available' as const })),
+            operations: operationNames.map((name) => ({ name, version: '1', availability: 'available' })),
             availability: 'available',
             compatibility: {
                 mode: 'discard-retired',
@@ -129,6 +129,27 @@ describe('agent protocol catalog operations the agent can run', () => {
             findUnrunnableOperations(
                 buildTransformManifest(['quantizeNotes', 'restoreMidiClipNotes']),
                 runtimeTypes,
+                runnable
+            )
+        ).toEqual([
+            'contract "transform" publishes operation "restoreMidiClipNotes" as available, but the agent cannot run it',
+        ]);
+    });
+
+    it('treats a visible registration as unrunnable when the runtime does not name it', () => {
+        const knownTypes = new Set(['quantizeNotes', 'restoreMidiClipNotes']);
+        const runnable = deriveRunnableNames(
+            [
+                { actionType: 'quantizeNotes', discoverability: 'visible' },
+                { actionType: 'restoreMidiClipNotes', discoverability: 'visible' },
+            ],
+            new Set(['quantizeNotes'])
+        );
+
+        expect(
+            findUnrunnableOperations(
+                buildTransformManifest(['quantizeNotes', 'restoreMidiClipNotes']),
+                knownTypes,
                 runnable
             )
         ).toEqual([
