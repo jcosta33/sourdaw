@@ -325,16 +325,16 @@ function failuresOf(
     stride = 1
 ): { count: number; first: string[] } {
     const failures: string[] = [];
-    histories.forEach((history, index) => {
+    for (const [index, history] of histories.entries()) {
         if (index % stride !== 0) {
-            return;
+            continue;
         }
         const restore = projectChasedRegisteredParameters(history);
-        const problems = scenario(history, restore).flatMap((played) => oracle(history, played));
-        if (problems.length > 0) {
-            failures.push(`${history.map(({ controller }) => controller).join(' ')}: ${problems[0]}`);
+        const [firstProblem] = scenario(history, restore).flatMap((played) => oracle(history, played));
+        if (firstProblem !== undefined) {
+            failures.push(`${history.map(({ controller }) => controller).join(' ')}: ${firstProblem}`);
         }
-    });
+    }
     return { count: failures.length, first: failures.slice(0, 3) };
 }
 
