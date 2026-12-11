@@ -368,8 +368,13 @@ function addMetalMidi(input: TrackMidiInput): void {
         name: 'Breakdown Signals',
         startBeat: SECTION.breakdown,
         endBeat: SECTION.final,
-        writeBar: ({ relativeStart, barIndex }) =>
-            barIndex % 2 === 0 ? [note(barIndex % 4 === 0 ? PITCH.F5 : PITCH.Eb5, relativeStart + 2.5, 1.2, 48)] : [],
+        writeBar: ({ relativeStart, barIndex }) => {
+            if (barIndex % 2 !== 0) {
+                return [];
+            }
+            const pitch = barIndex % 4 === 0 ? PITCH.F5 : PITCH.Eb5;
+            return [note(pitch, relativeStart + 2.5, 1.2, 48)];
+        },
     });
 }
 
