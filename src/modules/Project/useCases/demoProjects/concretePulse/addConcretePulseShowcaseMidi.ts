@@ -216,6 +216,8 @@ function sitarNotes(): MidiNote[] {
     return phraseStarts.flatMap((phraseStart, phraseIndex) =>
         phrase.map((pitch, noteIndex) => ({
             ...note(pitch, phraseStart + noteIndex * 0.5, 0.42, 58 + ((noteIndex + phraseIndex) % 5) * 6),
+            // The channel lane owns these bends; a centered note scalar would mask an onset move.
+            pitchBend: undefined,
             pressure: 26 + noteIndex * 9,
         }))
     );

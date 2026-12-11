@@ -11,6 +11,7 @@ import {
 } from '#/modules/Arrangement/useCases';
 import {
     getFactoryDrumKitByIndex,
+    projectNoteExpressionCurves,
     projectStripAutomationWrites,
     resolveDrumKitBy,
     resolveStoredControllerHosting,
@@ -20,7 +21,7 @@ import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
-import { projectClipControllerEvents } from '#/modules/MIDI/useCases';
+import { projectChannelBend, projectClipControllerEvents } from '#/modules/MIDI/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
 import { transportStore } from '#/modules/Transport/stores';
@@ -317,7 +318,9 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
 
     const naanSitar = tracks.find((track) => track.name === 'Naan Sitar');
     assert.isDefined(naanSitar);
-    const sitarClipId = naanSitar.clips[0]?.id ?? '';
+    const sitarClip = naanSitar.clips[0];
+    assert.isDefined(sitarClip);
+    const sitarClipId = sitarClip.id;
     const projectedControllers = tracks.flatMap((track) =>
         track.clips.flatMap((clip) =>
             projectClipControllerEvents({
@@ -358,6 +361,37 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [1500, 384.5],
         [0, 385.5],
         [0, 440],
+    ]);
+    const sitarFrameAtBeat = (beat: number) => Math.round(beat * (60 / 132) * 48_000);
+    const sitarChannelBend = projectChannelBend({
+        clips: [
+            {
+                clip: sitarClip,
+                controlChanges: midiStore.value?.ccByClipId[sitarClipId] ?? [],
+                pitchBends: midiStore.value?.pitchBendByClipId[sitarClipId] ?? [],
+            },
+        ],
+        frameAtBeat: sitarFrameAtBeat,
+    });
+    const sitarBendNotes = absoluteNotes(naanSitar).filter((note) =>
+        [128.5, 240.5, 384.5].includes(note.absoluteStart)
+    );
+    expect(sitarBendNotes).toHaveLength(3);
+    expect(
+        sitarBendNotes.map(
+            (note) =>
+                projectNoteExpressionCurves({
+                    note,
+                    channelBend: sitarChannelBend,
+                    startBeat: note.absoluteStart,
+                    releaseFrame: sitarFrameAtBeat(note.absoluteStart + note.duration),
+                    frameAtBeat: sitarFrameAtBeat,
+                }).atStart
+        )
+    ).toEqual([
+        { pressure: 35, slide: 0, pitchBend: 1200, pitchBendRangeSemitones: 2 },
+        { pressure: 35, slide: 0, pitchBend: -900, pitchBendRangeSemitones: 2 },
+        { pressure: 35, slide: 0, pitchBend: 1500, pitchBendRangeSemitones: 2 },
     ]);
     const expectedSitarPressure = Array.from({ length: 8 }, () => [26, 35, 44, 53, 62, 71, 80, 89]).flat();
     const expectedLevainPressure = Array.from({ length: 25 }, () => [41, 56, 71]).flat();
