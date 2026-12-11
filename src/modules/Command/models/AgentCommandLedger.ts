@@ -359,6 +359,9 @@ const VALUE_GROUNDING_PACKET = '#7980';
 /** The tracker packet in which the planner declares the span of the request it read for an edit that takes no range. */
 const DECLARED_SPAN_PACKET = '#8043';
 
+/** The tracker packet that pins the ids a time edit creates in its command arguments. */
+const ID_PINNING_PACKET = '#8054';
+
 /** Why an edit that takes no range stays unregistered until the planner declares the span it read. */
 const TIME_PHRASE_REASON =
     'but the command takes no range, so no time phrase the request states can bind to it, and recognising every such phrase can never prove a request states none; it stays unregistered until the planner declares the span of the request it read.';
@@ -386,7 +389,7 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
     {
         kind: 'interim-unsupported',
         category: 'project-timeline',
-        packet: VALUE_GROUNDING_PACKET,
+        packet: ID_PINNING_PACKET,
         reason: 'Global time edits that delete, insert or duplicate time, whose handlers refuse what they cannot apply and undo exactly, but each run draws fresh ids for what it creates (the clips a cut or copy creates, and the tempo and meter changes an insertion carries across its gap), so one serialized command run on two identical projects leaves different ids; they stay unregistered until those ids are pinned in the command arguments at admission (#8054).',
         actionTypes: ['deleteTime', 'insertTime', 'duplicateTimeRange'],
     },

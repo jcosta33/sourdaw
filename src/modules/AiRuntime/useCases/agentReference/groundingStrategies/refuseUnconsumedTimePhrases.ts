@@ -193,8 +193,8 @@ function refuseUnreadFigures(
  * commands this action, to a command clause that resolves no action), when a phrase of this action's clauses is
  * one it cannot bind, or when two bind to one argument. It then fails closed on every figure or number word no
  * time phrase reads: one no command owns, one in this action's clauses that no figure the action declares
- * consumes, and a second of a declared form in one command clause's figures, is refused. A phrase or figure another command's clause holds is that command's, so it never refuses
- * this call.
+ * consumes, and a second of a declared form in one command clause's figures, is refused. A phrase or figure
+ * another command's clause holds is that command's, so it never refuses this call.
  */
 export function refuseUnconsumedTimePhrases({
     actionName,
