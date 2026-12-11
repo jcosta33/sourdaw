@@ -95,6 +95,7 @@ function make_dependencies(
         isDeviceCarriedByNativeSession: () => true,
         takesCarriedNativeNotes: () => false,
         sendNativeLiveMidiChannel: send,
+        releaseNativeLiveHolds: vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined),
         ...overrides,
     };
 }
@@ -238,5 +239,140 @@ describe('forwardLiveChannelMessageToHostedSink', () => {
         await settle_sends(send);
 
         expect(send).not.toHaveBeenCalled();
+    });
+
+    describe('while a native Stop has parked the session (#7685)', () => {
+        function parked(release: ForwardDependencies['releaseNativeLiveHolds']) {
+            const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => true);
+            const deps = make_dependencies(send, {
+                isDeviceCarriedByNativeSession: () => false,
+                releaseNativeLiveHolds: release,
+            });
+            return { send, deps };
+        }
+
+        it('asks the engine to release the pedal a lift names, on the lift channel, and sends nothing', () => {
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+            const { send, deps } = parked(release);
+
+            forwardLiveChannelMessageToHostedSink(deps, {
+                channel: 4,
+                message: { kind: 'control-change', controller: 64, value: 0 },
+            });
+
+            expect(release.mock.calls).toEqual([[{ channel: 4, holds: ['sustain'] }]]);
+            expect(send).not.toHaveBeenCalled();
+        });
+
+        it('releases the sostenuto and soft pedals by their own names', () => {
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+            const { deps } = parked(release);
+
+            forwardLiveChannelMessageToHostedSink(deps, {
+                channel: 1,
+                message: { kind: 'control-change', controller: 66, value: 0 },
+            });
+            forwardLiveChannelMessageToHostedSink(deps, {
+                channel: 1,
+                message: { kind: 'control-change', controller: 67, value: 63 },
+            });
+
+            expect(release.mock.calls).toEqual([
+                [{ channel: 1, holds: ['sostenuto'] }],
+                [{ channel: 1, holds: ['soft'] }],
+            ]);
+        });
+
+        it('releases every hold on the channel for Reset All Controllers', () => {
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+            const { deps } = parked(release);
+
+            forwardLiveChannelMessageToHostedSink(deps, {
+                channel: 7,
+                message: { kind: 'control-change', controller: 121, value: 0 },
+            });
+
+            expect(release.mock.calls).toEqual([[{ channel: 7 }]]);
+        });
+
+        it('releases the wheel for a bend back at centre and not for an off-centre bend', () => {
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+            const { deps } = parked(release);
+
+            forwardLiveChannelMessageToHostedSink(deps, { channel: 2, message: { kind: 'pitch-bend', value: 9000 } });
+            expect(release).not.toHaveBeenCalled();
+
+            forwardLiveChannelMessageToHostedSink(deps, { channel: 2, message: { kind: 'pitch-bend', value: 8192 } });
+            expect(release.mock.calls).toEqual([[{ channel: 2, holds: ['wheel'] }]]);
+        });
+
+        it('keeps a pedal press, a partial sustain, another controller and pressure dropped', () => {
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+            const { send, deps } = parked(release);
+
+            forwardLiveChannelMessageToHostedSink(deps, { channel: 0, message: SUSTAIN_PRESS });
+            forwardLiveChannelMessageToHostedSink(deps, {
+                channel: 0,
+                message: { kind: 'control-change', controller: 64, value: 40 },
+            });
+            forwardLiveChannelMessageToHostedSink(deps, { channel: 0, message: MOD_WHEEL });
+            forwardLiveChannelMessageToHostedSink(deps, {
+                channel: 0,
+                message: { kind: 'channel-pressure', value: 0 },
+            });
+
+            expect(release).not.toHaveBeenCalled();
+            expect(send).not.toHaveBeenCalled();
+        });
+
+        it('releases nothing when the track has no hosted sink at all', () => {
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+            const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => true);
+            const deps = make_dependencies(send, {
+                getTrackStoreState: () => track_state([{ id: 'fermenter-1', type: 'fermenter' }]),
+                isDeviceCarriedByNativeSession: () => false,
+                takesCarriedNativeNotes: () => true,
+                releaseNativeLiveHolds: release,
+            });
+
+            forwardLiveChannelMessageToHostedSink(deps, {
+                channel: 0,
+                message: { kind: 'control-change', controller: 64, value: 0 },
+            });
+
+            expect(release).not.toHaveBeenCalled();
+        });
+
+        it('reports a release the session could not carry through the log and does not throw', async () => {
+            const failure = new Error('bridge closed');
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => {
+                throw failure;
+            });
+            const { deps } = parked(release);
+
+            forwardLiveChannelMessageToHostedSink(deps, {
+                channel: 4,
+                message: { kind: 'control-change', controller: 64, value: 0 },
+            });
+            await Promise.resolve();
+            await Promise.resolve();
+
+            expect(logger_warn).toHaveBeenCalledTimes(1);
+            expect(logger_warn.mock.calls[0]?.[0]).toMatch(/^\[MIDI\] /);
+        });
+    });
+
+    it('does not release anything for a lift the carried instrument takes itself', async () => {
+        const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+        const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => true);
+
+        forwardLiveChannelMessageToHostedSink(make_dependencies(send, { releaseNativeLiveHolds: release }), {
+            channel: 0,
+            message: { kind: 'control-change', controller: 64, value: 0 },
+        });
+        await settle_sends(send);
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(release).not.toHaveBeenCalled();
     });
 });

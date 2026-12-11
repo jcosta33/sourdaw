@@ -15,6 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     sendNativeLiveMidiControl: vi.fn(async () => true),
     sendNativeLiveMidiNote: vi.fn(async () => true),
+    releaseNativeLiveHolds: vi.fn(async () => undefined),
+    discardNativeLiveHoldReleases: vi.fn(async () => undefined),
     audioEngine: {
         context: { currentTime: 0 },
         getTrackStrip: () => undefined,

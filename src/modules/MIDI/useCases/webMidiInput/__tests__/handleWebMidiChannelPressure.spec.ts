@@ -30,6 +30,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getFactoryDrumKitByIndex: () => null,
     isDeviceCarriedByNativeSession: () => false,
     sendNativeLiveMidiChannel: async () => true,
+    releaseNativeLiveHolds: async () => undefined,
+    discardNativeLiveHoldReleases: async () => undefined,
     sendNativeLiveMidiControl: async () => true,
     sendNativeLiveMidiNote: async () => true,
     takesCarriedNativeNotes: () => false,
@@ -142,6 +144,8 @@ describe('handleWebMidiChannelPressure passing pressure through to a hosted inst
             isDeviceCarriedByNativeSession: () => true,
             takesCarriedNativeNotes: () => carriesNotes,
             sendNativeLiveMidiChannel: send_native_live_midi_channel,
+            releaseNativeLiveHolds: async () => undefined,
+            discardNativeLiveHoldReleases: async () => undefined,
         };
         return handleWebMidiChannelPressure._factory(dependencies);
     }
