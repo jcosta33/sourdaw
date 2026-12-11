@@ -7,6 +7,16 @@ import type {
     configureOfflineMidiEventProjection,
     configureOfflineYeastMidiProcessing,
 } from '#/modules/AudioEngine/useCases';
+import type { createOfflineAutomationEvaluator, getAutomationValueAtBeat } from '#/modules/Automation/useCases';
+import type {
+    createChordPitchProjector,
+    createGrooveMidiEventProjector,
+    projectChannelBend,
+    projectChasedRegisteredParameters,
+    projectClipControllerEvents,
+    resolveMidiNoteArticulationId,
+    shouldPlayMidiEvent,
+} from '#/modules/MIDI/useCases';
 
 type DeviceParameterLaw = Parameters<typeof configureOfflineDeviceParameterLaw>[0];
 type MidiEventProjection = Parameters<typeof configureOfflineMidiEventProjection>[0];
@@ -21,15 +31,15 @@ type ExternalLawInput = Parameters<DeviceParameterLaw['clampExternalPluginValue'
 const mocks = vi.hoisted(() => ({
     configureOfflineDeviceParameterLaw: vi.fn<(input: DeviceParameterLaw) => void>(),
     configureOfflineMidiEventProjection: vi.fn<(input: MidiEventProjection) => void>(),
-    createChordPitchProjector: vi.fn(),
-    createGrooveMidiEventProjector: vi.fn(),
-    createOfflineAutomationEvaluator: vi.fn(),
-    getAutomationValueAtBeat: vi.fn(),
-    projectChannelBend: vi.fn(),
-    projectChasedRegisteredParameters: vi.fn(),
-    projectClipControllerEvents: vi.fn(),
-    resolveMidiNoteArticulationId: vi.fn(),
-    shouldPlayMidiEvent: vi.fn(),
+    createChordPitchProjector: vi.fn<typeof createChordPitchProjector>(),
+    createGrooveMidiEventProjector: vi.fn<typeof createGrooveMidiEventProjector>(),
+    createOfflineAutomationEvaluator: vi.fn<typeof createOfflineAutomationEvaluator>(),
+    getAutomationValueAtBeat: vi.fn<typeof getAutomationValueAtBeat>(),
+    projectChannelBend: vi.fn<typeof projectChannelBend>(),
+    projectChasedRegisteredParameters: vi.fn<typeof projectChasedRegisteredParameters>(),
+    projectClipControllerEvents: vi.fn<typeof projectClipControllerEvents>(),
+    resolveMidiNoteArticulationId: vi.fn<typeof resolveMidiNoteArticulationId>(),
+    shouldPlayMidiEvent: vi.fn<typeof shouldPlayMidiEvent>(),
     configureOfflinePpqEndpointProjection: vi.fn(),
     configureOfflineYeastMidiProcessing: vi.fn<(input: YeastProcessing) => void>(),
     acceptsExternalPluginAutomationParameter: vi.fn(),

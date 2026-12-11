@@ -70,7 +70,11 @@ import {
 } from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { type AudioGraphMidiNoteEvent, type AudioGraphScheduledMidiEvent } from '../../../models/AudioGraphBackend';
+import {
+    type AudioGraphMidiChannelEvent,
+    type AudioGraphMidiNoteEvent,
+    type AudioGraphScheduledMidiEvent,
+} from '../../../models/AudioGraphBackend';
 import {
     type OfflineMidiEventProjector,
     type OfflineChordPitchProjector,
@@ -564,7 +568,9 @@ describe('projectLiveMidiProgramme', () => {
             hostedChannelMessages: {
                 ccByClipId: { 'clip-1': [{ id: 'press', controller: 64, value: 127, beat: 2, channel: 0 }] },
                 pitchBendByClipId: {},
-                projectClipControllers: () => [{ beat: 2, channel: 0, controller: 64, value: 127, closesClip: false }],
+                projectClipControllers: () => [
+                    { id: 'press', beat: 2, channel: 0, controller: 64, value: 127, closesClip: false },
+                ],
                 projectChannelBend: null,
                 registeredParameterChase: 'none',
             },
@@ -610,7 +616,8 @@ describe('projectLiveMidiProgramme', () => {
                 },
                 pitchBendByClipId: {},
                 projectClipControllers: () =>
-                    stored.map(({ beat, value }) => ({
+                    stored.map(({ beat, value }, index) => ({
+                        id: `cc-${index}`,
                         beat,
                         channel: 0,
                         controller: 1,
@@ -943,7 +950,7 @@ describe('projectLiveMidiProgramme', () => {
             const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
             const programme = projectProgramme({
                 stripTracks: [voicedTrack([clip])],
-                notesByClipId: { 'clip-1': notes },
+                notesByClipId: { 'clip-1': [...notes] },
             });
             return notesOf(programme.targets[0]?.events).map((event) => [
                 Math.round(event.time * SAMPLE_RATE),
@@ -1944,14 +1951,7 @@ describe('the hosted chase entry table (#7685)', () => {
             hostedChannelMessages: {
                 ccByClipId: { 'clip-1': controllers },
                 pitchBendByClipId: {},
-                projectClipControllers: () =>
-                    controllers.map((controller) => ({
-                        beat: controller.beat,
-                        channel: controller.channel,
-                        controller: controller.controller,
-                        value: controller.value,
-                        closesClip: false,
-                    })),
+                projectClipControllers: () => controllers.map((controller) => ({ ...controller, closesClip: false })),
                 projectChannelBend: null,
                 registeredParameterChase: projectChasedRegisteredParameters,
             },
@@ -1963,8 +1963,21 @@ describe('the hosted chase entry table (#7685)', () => {
         });
     }
 
-    function controlsOf(events: readonly { message: { kind: string; controller?: number; value?: number } }[]) {
-        return events.map(({ message }): Control => [message.controller ?? -1, message.value ?? -1]);
+    function channelEventsOf(events: readonly AudioGraphScheduledMidiEvent[]): AudioGraphMidiChannelEvent[] {
+        return events.flatMap((event) => (isMidiNoteEvent(event) ? [] : [event]));
+    }
+
+    function controlsOf(events: readonly AudioGraphMidiChannelEvent[]): Control[] {
+        return events.map(({ message }): Control => {
+            if (message.kind !== 'control-change') {
+                throw new Error(`expected a controller message, got ${message.kind}`);
+            }
+            return [message.controller, message.value];
+        });
+    }
+
+    function stepsOf(events: readonly AudioGraphMidiChannelEvent[]): AudioGraphMidiChannelEvent[] {
+        return events.filter(({ message }) => message.kind === 'control-change' && message.controller === 96);
     }
 
     /** The pass that renders after an edge at the target: admitted from it, looping from it unless `null`. */
@@ -2027,7 +2040,7 @@ describe('the hosted chase entry table (#7685)', () => {
         expect(target).toBeDefined();
 
         expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget(null)) ?? [])).toEqual([[1, 100]]);
-        expect(controlsOf((target?.events ?? []).filter((event) => !isMidiNoteEvent(event)))).toEqual([
+        expect(controlsOf(channelEventsOf(target?.events ?? []))).toEqual([
             [1, 10],
             [1, 100],
         ]);
@@ -2045,11 +2058,9 @@ describe('the hosted chase entry table (#7685)', () => {
         };
         const sequence = programmeOf(row, { loopStartSeconds: null }).targets[0];
         expect(sequence).toBeDefined();
-        const steps = (events: readonly { message?: { controller?: number } }[]) =>
-            events.filter((event) => event.message?.controller === 96);
 
-        expect(steps(sequence?.events ?? [])).toHaveLength(1);
-        expect(steps(sequence?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget(null)) ?? [])).toHaveLength(0);
+        expect(stepsOf(channelEventsOf(sequence?.events ?? []))).toHaveLength(1);
+        expect(stepsOf(sequence?.chaseAt?.(seconds(TARGET_BEAT), entryAtTarget(null)) ?? [])).toHaveLength(0);
     });
 
     /**
@@ -2072,7 +2083,7 @@ describe('the hosted chase entry table (#7685)', () => {
             const target = programmeOf(row, {
                 loopStartSeconds: seconds(TARGET_BEAT) + subFrame / SAMPLE_RATE,
             }).targets[0];
-            const messages = (target?.events ?? []).filter((event) => !isMidiNoteEvent(event));
+            const messages = channelEventsOf(target?.events ?? []);
 
             expect(controlsOf(messages)).toEqual(row.wrapDelivered);
             expect(messages.map((event) => event.time)).toEqual(messages.map(() => seconds(TARGET_BEAT)));
@@ -2083,8 +2094,6 @@ describe('the hosted chase entry table (#7685)', () => {
         const target = programmeOf(row).targets[0];
         expect(target).toBeDefined();
 
-        expect(controlsOf((target?.events ?? []).filter((event) => !isMidiNoteEvent(event)))).toEqual(
-            row.wrapDelivered
-        );
+        expect(controlsOf(channelEventsOf(target?.events ?? []))).toEqual(row.wrapDelivered);
     });
 });

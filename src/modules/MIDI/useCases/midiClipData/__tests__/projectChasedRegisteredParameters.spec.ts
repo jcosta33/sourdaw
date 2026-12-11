@@ -109,7 +109,7 @@ describe('projectChasedRegisteredParameters', () => {
     ])(
         'is idempotent for $name: a chase played on top of the stream, once or twice, leaves the same range',
         ({ stream }) => {
-            const rangeAfter = (messages: readonly ReturnType<typeof cc>[]): number | null => {
+            const rangeAfter = (messages: readonly ReturnType<typeof cc>[]): number | undefined => {
                 const state = createMidiChannelControllerState();
                 for (const { controller, value } of messages) {
                     applyRegisteredParameterChange(state, controller, value);

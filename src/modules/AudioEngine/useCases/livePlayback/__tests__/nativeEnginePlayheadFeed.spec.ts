@@ -46,10 +46,10 @@ vi.mock('../rearmNativeLiveAutomationWriterInPlace', () => ({
     rearmNativeLiveAutomationWriterInPlace: vi.fn(),
 }));
 vi.mock('../pumpNativeLiveMidiWriter', () => ({
-    pumpNativeLiveMidiWriter: vi.fn(),
+    pumpNativeLiveMidiWriter: vi.fn<typeof pumpNativeLiveMidiWriter>(),
 }));
 vi.mock('../rearmNativeLiveMidiWriterInPlace', () => ({
-    rearmNativeLiveMidiWriterInPlace: vi.fn(),
+    rearmNativeLiveMidiWriterInPlace: vi.fn<typeof rearmNativeLiveMidiWriterInPlace>(),
 }));
 
 const rollingAt = (positionSeconds: number) => ({

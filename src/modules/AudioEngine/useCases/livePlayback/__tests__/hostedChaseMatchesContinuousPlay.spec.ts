@@ -225,6 +225,9 @@ function isExemptFromReset(controller: number): boolean {
 function resetAllControllers(instrument: Instrument, channel: number): void {
     for (const key of instrument.controllers.keys()) {
         const [keyChannel, controller] = key.split(':').map(Number);
+        if (controller === undefined) {
+            throw new Error(`the controller key ${key} names no controller`);
+        }
         if (keyChannel === channel && !isExemptFromReset(controller)) {
             instrument.controllers.set(key, controller === EXPRESSION ? 127 : 0);
         }
@@ -995,10 +998,12 @@ function checkFrameOf(testCase: Case, landedFrame: number): number {
 
 type EntryGridTally = { points: number; failed: number; byClass: Record<string, number>; first: string[] };
 
+const STATE_PARTS = ['controllers', 'pedals', 'bends', 'pressure', 'parameters'] as const;
+
 function differingParts(held: ReturnType<typeof stateOf>, owed: ReturnType<typeof stateOf>): string[] {
-    return (Object.keys(owed) as (keyof typeof owed)[])
-        .filter((part) => JSON.stringify(held[part]) !== JSON.stringify(owed[part]))
-        .map((part) => `${part} held ${JSON.stringify(held[part])} owed ${JSON.stringify(owed[part])}`);
+    return STATE_PARTS.filter((part) => JSON.stringify(held[part]) !== JSON.stringify(owed[part])).map(
+        (part) => `${part} held ${JSON.stringify(held[part])} owed ${JSON.stringify(owed[part])}`
+    );
 }
 
 async function checkEntryGrid(testCase: Case, tally: EntryGridTally, fraction: number): Promise<void> {

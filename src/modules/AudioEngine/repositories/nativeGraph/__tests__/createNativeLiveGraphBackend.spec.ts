@@ -89,7 +89,7 @@ describe('createNativeLiveGraphBackend', () => {
     });
 
     it('sends a monitor-shadowed roll as the shadow, then the transport, then the roll’s chase', async () => {
-        const applyGraphCommands = vi.fn().mockResolvedValue({
+        const applyGraphCommands = vi.fn<NativeGraphTransport['applyGraphCommands']>().mockResolvedValue({
             acceptance: 'accepted',
             application: 'applied',
             runtimeRevision: 1,
@@ -110,7 +110,10 @@ describe('createNativeLiveGraphBackend', () => {
             ],
         }));
 
-        const sent = applyGraphCommands.mock.calls[0]?.[0] as { batch: { commands: { kind: string }[] } };
+        const sent = applyGraphCommands.mock.calls[0]?.[0];
+        if (!sent) {
+            throw new Error('the roll sent no batch');
+        }
         expect(sent.batch.commands.map((command) => command.kind)).toEqual([
             'set-monitor-shadow',
             'set-transport',

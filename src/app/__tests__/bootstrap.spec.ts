@@ -26,6 +26,11 @@ import type { setModulationDependencies } from '#/modules/Automation/useCases';
 import type { configureDurableAssetCommitProof } from '#/modules/Collaboration/useCases';
 import type { resetActionReplayAuthority, syncActionReplayMetadata } from '#/modules/Command/useCases';
 import type { subscribeToPublishedActionHistory } from '#/modules/CrdtDocument/useCases';
+import type {
+    projectChannelBend,
+    projectChasedRegisteredParameters,
+    projectClipControllerEvents,
+} from '#/modules/MIDI/useCases';
 import type { setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import type { NotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
@@ -36,9 +41,9 @@ const elasticRootMocks = vi.hoisted(() => ({
 // One distinct double per MIDI projection the offline render is handed, so a
 // projection wired into another's slot is told apart.
 const offlineMidiProjections = vi.hoisted(() => ({
-    projectClipControllerEvents: vi.fn(),
-    projectChannelBend: vi.fn(),
-    projectChasedRegisteredParameters: vi.fn(),
+    projectClipControllerEvents: vi.fn<typeof projectClipControllerEvents>(),
+    projectChannelBend: vi.fn<typeof projectChannelBend>(),
+    projectChasedRegisteredParameters: vi.fn<typeof projectChasedRegisteredParameters>(),
 }));
 
 // Members whose callbacks the composition root builds itself. Each is a distinct

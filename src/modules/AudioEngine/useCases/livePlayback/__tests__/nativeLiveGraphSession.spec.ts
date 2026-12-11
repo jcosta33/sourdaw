@@ -89,6 +89,11 @@ import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGr
 
 registerDeviceEnginePorts();
 
+type ChasedControllerMessage = {
+    channel: number;
+    message: { kind: 'control-change'; controller: number; value: number };
+};
+
 const mocks = vi.hoisted(() => ({
     /** What `probeNativeGraphTransport` answers. The whole of the runtime gate. */
     availability: null as unknown,
@@ -159,17 +164,13 @@ const mocks = vi.hoisted(() => ({
      * records, beside each, the entry of the pass that renders after the edge
      * that the edge's caller handed the fold.
      */
-    hostedChase: [{ channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } }] as {
-        channel: number;
-        message: { kind: 'control-change'; controller: number; value: number };
-    }[],
+    hostedChase: ((): ChasedControllerMessage[] => [
+        { channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } },
+    ])(),
     /** The state a hosted target holds, by its track, where it differs from `hostedChase`. */
-    hostedChaseByTrackId: new Map<
-        string,
-        { channel: number; message: { kind: 'control-change'; controller: number; value: number } }[]
-    >(),
-    foldedAt: [] as number[],
-    foldedEntries: [] as { admittedFromSeconds: number; loopStartSeconds: number | null }[],
+    hostedChaseByTrackId: new Map<string, ChasedControllerMessage[]>(),
+    foldedAt: new Array<number>(),
+    foldedEntries: new Array<{ admittedFromSeconds: number; loopStartSeconds: number | null }>(),
     warn: vi.fn<(message: string) => void>(),
     /** Every bridge call this session made, in order. */
     wireCalls: [] as string[],
@@ -5337,8 +5338,17 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
     }
 
     /** Every wire command of every batch the engine was handed, in order, batch by batch. */
+    function isWireBatch(batch: unknown): batch is NativeGraphWireBatch {
+        return typeof batch === 'object' && batch !== null && 'commands' in batch && Array.isArray(batch.commands);
+    }
+
     function wireBatches(): NativeGraphWireBatch['commands'][] {
-        return mocks.applyGraphCommands.mock.calls.map(([input]) => (input.batch as NativeGraphWireBatch).commands);
+        return mocks.applyGraphCommands.mock.calls.map(([input]) => {
+            if (!isWireBatch(input.batch)) {
+                throw new Error('the engine was handed a batch with no commands');
+            }
+            return input.batch.commands;
+        });
     }
 
     const CHASED_PEDAL = {
