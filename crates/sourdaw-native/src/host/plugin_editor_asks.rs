@@ -50,6 +50,11 @@ pub(crate) const EDITOR_DRAIN_HOP_DEADLINE: Duration = Duration::from_millis(50)
 /// The asks drain's retry rule; see [`EditorDrainRetry`].
 static ASK_RETRY: EditorDrainRetry = EditorDrainRetry::new("editor window ask");
 
+#[cfg(test)]
+pub(crate) fn ask_retry() -> &'static EditorDrainRetry {
+    &ASK_RETRY
+}
+
 /// The shell window an editor is drawn into, as the backend addresses it.
 struct EditorSessionWindow {
     window: Arc<dyn PluginEditorWindow>,
@@ -468,5 +473,43 @@ mod tests {
             1,
             "the new run of failures is a new episode with its own one line"
         );
+    }
+
+    /// #8075: both drains' backoff is process-wide and keyed by an instance id
+    /// every fixture reuses, so an episode one test leaves would make the next
+    /// test's drain sit "inst-1" out. Taking the guard ends every episode.
+    #[test]
+    fn the_hint_guard_ends_the_episodes_an_earlier_test_left_on_both_drains() {
+        fn no_reraise() {}
+        let window = Arc::new(RefusingWindow::default());
+        let (_engine_plugins, runtime) = {
+            let _guard = hint_test_support::guard();
+            instance_with_open_editor(Arc::clone(&window) as Arc<dyn PluginEditorWindow>, |_| {})
+        };
+        let drains = [
+            ask_retry(),
+            crate::host::plugin_host_requests::resize_retry(),
+        ];
+
+        {
+            let _guard = hint_test_support::guard();
+            for retry in drains {
+                retry.unreached(&runtime, "inst-1", &"refused", no_reraise);
+                retry.unreached(&runtime, "inst-1", &"refused", no_reraise);
+                assert_eq!(
+                    retry.logged_lines("inst-1"),
+                    1,
+                    "the earlier test leaves an open episode"
+                );
+            }
+        }
+
+        let _guard = hint_test_support::guard();
+        for retry in drains {
+            assert!(
+                retry.admits("inst-1", no_reraise),
+                "a fresh guard must not inherit the earlier test's backoff"
+            );
+        }
     }
 }

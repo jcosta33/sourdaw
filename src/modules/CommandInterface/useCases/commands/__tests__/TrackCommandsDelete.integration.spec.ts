@@ -10,7 +10,7 @@ import {
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    createAudioEngine,
     startInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -38,6 +38,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
         },
     };
 });
+
+const audioEngine = createAudioEngine();
 
 describe('palette Delete Track commits capture ownership through the registered action', () => {
     const originalMediaDevices = navigator.mediaDevices;
@@ -96,7 +98,7 @@ describe('palette Delete Track commits capture ownership through the registered 
     }
 
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine);
         fillActionDispatchRegisteredPorts();
         actionHarness.opens.length = 0;
         configureAutomergeStoragePort(null);

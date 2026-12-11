@@ -79,6 +79,13 @@
  * ADR 0052's Message contract tables every answer by state.
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, LevainInstance } from '../wasm/daw_dsp.js';
 
@@ -269,6 +276,7 @@ class LevainProcessor extends AudioWorkletProcessor {
     _instance: LevainInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
     // The message of the fault that set `_faulted`, posted again to a host that asks after it.
     _faultMessage: string | null = null;
@@ -719,7 +727,7 @@ class LevainProcessor extends AudioWorkletProcessor {
         if (
             (msg.type === 'noteOn' || msg.type === 'noteOff' || msg.type === 'noteExpression' || msg.type === 'cc') &&
             msg.sampleFrame !== undefined &&
-            msg.sampleFrame >= currentFrame
+            msg.sampleFrame >= nextWorkletFrame(this._clock, currentFrame)
         ) {
             // `>=`, not `>`: a message at exactly this frame still queues, so it
             // cannot dispatch at once and overtake one already queued for it. The
@@ -1101,6 +1109,7 @@ class LevainProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (this._disposed) {
             return false;
         }
@@ -1120,7 +1129,6 @@ class LevainProcessor extends AudioWorkletProcessor {
         const out1 = output[1];
         const frames = out0.length;
         const processFrames = Math.min(frames, 4096);
-        const blockStart = currentFrame;
         const blockEnd = blockStart + frames;
 
         // Due controllers still apply while bypassed, so a newer immediate

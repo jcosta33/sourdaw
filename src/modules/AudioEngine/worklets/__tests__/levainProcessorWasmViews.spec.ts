@@ -156,8 +156,8 @@ describe('LevainProcessor WASM-view lifecycle (audit RT-1 / RT-7)', () => {
 
         const firstOffset = 37;
         const secondOffset = 92;
-        send(proc, { type: 'cc', cc: 7, value: 40, sampleFrame: firstOffset });
-        send(proc, { type: 'cc', cc: 7, value: 90, sampleFrame: secondOffset });
+        send(proc, { type: 'cc', cc: 7, value: 40, sampleFrame: FRAMES + firstOffset });
+        send(proc, { type: 'cc', cc: 7, value: 90, sampleFrame: FRAMES + secondOffset });
         growOnSecondSpan = true;
         const output = makeBlock();
         const counter = createViewCounter(memory);

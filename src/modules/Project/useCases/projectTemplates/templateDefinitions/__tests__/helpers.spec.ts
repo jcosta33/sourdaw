@@ -29,13 +29,19 @@ describe('helpers', () => {
         }
     });
 
-    it('keeps Nebula Drift as the only bundled demo', () => {
+    it('exposes both bundled demos with executable app-action templates', () => {
         const demos = templates.filter((template) => template.category === 'demo');
 
-        expect(demos.map((template) => template.id)).toEqual(['demo-nebula-drift']);
+        expect(demos.map((template) => template.id)).toEqual(['demo-nebula-drift', 'demo-concrete-pulse']);
         expect(demos[0]).toMatchObject({
             name: 'Nebula Drift',
             executionBoundary: 'app-action',
         });
+        expect(demos[1]).toMatchObject({
+            name: 'Concrete Pulse',
+            executionBoundary: 'app-action',
+        });
+        expect(demos[1]?.description).toContain('132 BPM F-minor techno');
+        expect(typeof demos[1]?.create).toBe('function');
     });
 });

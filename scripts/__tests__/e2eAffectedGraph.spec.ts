@@ -514,12 +514,15 @@ describe('affected E2E graph', () => {
         withRuntimeSources(
             known,
             {
-                [host]: `new Worker(new URL('./crustWorker.ts', import.meta.url), { type: 'module' });`,
+                [host]: `if (typeof Worker === 'function') {
+                    new Worker(new URL('./crustWorker.ts', import.meta.url), { type: 'module' });
+                }`,
                 [worker]: 'export const ready = true;',
             },
             (root) => {
                 expect(selectCompleted(root, known)).toMatchObject({ kind: 'narrow', owners: ['Tuner'] });
                 const completed = completeRuntimeGraph(root, known);
+                expect(completed.workerEntries.has(worker)).toBe(true);
                 expect(completed.graph.find((node) => node.source === host)?.dependencies).toContainEqual({
                     resolved: worker,
                 });

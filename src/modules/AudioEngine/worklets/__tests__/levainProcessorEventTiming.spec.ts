@@ -110,18 +110,21 @@ async function loadProcessor(layered = false): Promise<{ processor: LevainProces
     return { processor, send };
 }
 
-async function renderWorklet(events: PortMessage[]): Promise<Float32Array[]> {
+async function renderWorklet(
+    events: PortMessage[],
+    observedFrames = [0, QUANTUM, 2 * QUANTUM]
+): Promise<Float32Array[]> {
     const { processor, send } = await loadProcessor();
     for (const event of events) {
         send(event);
     }
-    const pcm = makeChannels(2, RENDER_FRAMES);
+    const pcm = makeChannels(2, observedFrames.length * QUANTUM);
     const output = makeChannels(2, QUANTUM);
-    for (let frame = 0; frame < RENDER_FRAMES; frame += QUANTUM) {
-        vi.stubGlobal('currentFrame', frame);
+    for (const [quantum, observedFrame] of observedFrames.entries()) {
+        vi.stubGlobal('currentFrame', observedFrame);
         expect(processor.process([], [output])).toBe(true);
         for (let channel = 0; channel < pcm.length; channel++) {
-            pcm[channel]!.set(output[channel]!, frame);
+            pcm[channel]!.set(output[channel]!, quantum * QUANTUM);
         }
     }
     expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
@@ -231,6 +234,29 @@ describe('shipped LevainProcessor event timing', () => {
             expected.set(reference[channel]!.subarray(0, RENDER_FRAMES - offset), offset);
             expect(pcm[channel]).toEqual(expected);
         }
+    });
+
+    it('starts and releases both channels on their scheduled samples through a stale frame', async () => {
+        const attackFrame = 149;
+        const releaseFrame = 200;
+        const beforeRelease: DspSpan[] = [
+            { frames: QUANTUM },
+            { frames: attackFrame - QUANTUM },
+            { frames: releaseFrame - attackFrame, apply: startVoice },
+        ];
+        const remainder = 2 * QUANTUM - releaseFrame;
+        const expected = await renderDsp(
+            [...beforeRelease, { frames: remainder, apply: releaseVoice }, { frames: QUANTUM }],
+            { segmented: true }
+        );
+        const held = await renderDsp([...beforeRelease, { frames: remainder }, { frames: QUANTUM }], {
+            segmented: true,
+        });
+        const actual = await renderWorklet([noteOn(attackFrame), noteOff(releaseFrame)], [0, 0, 2 * QUANTUM]);
+
+        expect(stereoOnsets(actual)).toEqual([attackFrame, attackFrame]);
+        expect(firstStereoDifferences(held, actual)).toEqual([releaseFrame, releaseFrame]);
+        expect(actual).toEqual(expected);
     });
 
     it('renders a neutral held note continuously across variable DSP spans', async () => {

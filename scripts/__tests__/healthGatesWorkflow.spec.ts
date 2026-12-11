@@ -435,6 +435,8 @@ const PATHS_FILTER_ACTION = 'dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec37
 const PATHS_FILTER_FIRST_ATTEMPT_STEP = 'Filter changed paths';
 const PATHS_FILTER_RETRY_STEP = 'Retry changed-paths filter after a transient API failure';
 const PATHS_FILTER_RETRY_CONDITION = "steps.filter.outcome == 'failure'";
+const PATHS_FILTER_BACKOFF_STEP = 'Wait before retrying the changed-paths filter';
+const PATHS_FILTER_BACKOFF_RUN = 'sleep 60';
 // The split's two gate scripts must stay claimed by the decide scopes. The
 // rust filter's claim of the server script dates from the combined gate; the
 // split added the rust script beside it. A gate script no scope claims is
@@ -590,12 +592,12 @@ function assertWorkflowPermissions(candidate: UnknownRecord): void {
 function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const scope = jobAt(candidate, 'scope');
     const outputs = recordAt(scope, 'outputs');
-    for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql']) {
+    for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql', 'lint']) {
         if (outputs[name] !== `\${{ steps.plan.outputs.${name} }}`) {
             throw new Error(`required scope must export ${name} from its plan`);
         }
     }
-    if (Object.keys(outputs).length !== 5) {
+    if (Object.keys(outputs).length !== 6) {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
@@ -736,8 +738,8 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
 
 function assertScopeContract(candidate: UnknownRecord): string {
     const callerInputs = recordAt(recordAt(recordAt(candidate, 'on'), 'workflow_call'), 'inputs');
-    if (JSON.stringify(Object.keys(callerInputs).sort()) !== JSON.stringify(['browser', 'profile'])) {
-        throw new Error('shared validation must expose browser and affected profile inputs');
+    if (JSON.stringify(Object.keys(callerInputs).sort()) !== JSON.stringify(['browser', 'lint', 'profile'])) {
+        throw new Error('shared validation must expose browser, lint, and affected profile inputs');
     }
     const decide = jobAt(candidate, 'decide');
     if (decide.if !== undefined) {
@@ -803,11 +805,19 @@ function assertRepositoryIndependentScope(
     const steps = arrayAt(decide, 'steps').map((step) => asRecord(step, 'scope step'));
     if (
         JSON.stringify(steps.map((step) => step.name)) !==
-        JSON.stringify([PATHS_FILTER_FIRST_ATTEMPT_STEP, PATHS_FILTER_RETRY_STEP, 'Resolve scope'])
+        JSON.stringify([
+            PATHS_FILTER_FIRST_ATTEMPT_STEP,
+            PATHS_FILTER_BACKOFF_STEP,
+            PATHS_FILTER_RETRY_STEP,
+            'Resolve scope',
+        ])
     ) {
         throw new Error('API-only scope must not acquire a repository checkout or extra step');
     }
-    for (const step of steps.slice(0, 2)) {
+    for (const step of [
+        stepNamed(decide, PATHS_FILTER_FIRST_ATTEMPT_STEP),
+        stepNamed(decide, PATHS_FILTER_RETRY_STEP),
+    ]) {
         const options = recordAt(step, 'with');
         if (
             step.uses !== PATHS_FILTER_ACTION ||
@@ -888,7 +898,18 @@ function assertDecideFilterRetryContract(candidate: UnknownRecord): void {
     if (firstAttempt.uses !== PATHS_FILTER_ACTION) {
         throw new Error('the first paths-filter attempt must stay on its pinned action revision');
     }
+    const backoff = stepNamed(decide, PATHS_FILTER_BACKOFF_STEP);
+    if (backoff.if !== PATHS_FILTER_RETRY_CONDITION) {
+        throw new Error('the retry backoff must wait exactly when the first paths-filter attempt failed');
+    }
+    if (backoff.uses !== undefined || backoff.run !== PATHS_FILTER_BACKOFF_RUN) {
+        throw new Error('the retry backoff must only wait long enough to outlast a short API outage');
+    }
     const retry = stepNamed(decide, PATHS_FILTER_RETRY_STEP);
+    const steps = arrayAt(decide, 'steps');
+    if (steps.indexOf(retry) !== steps.indexOf(backoff) + 1) {
+        throw new Error('the retry must run directly after its backoff');
+    }
     if (retry.id !== 'filter-retry') {
         throw new Error(
             'the retry paths-filter attempt must retain the filter-retry step id the scope coalescing reads'
@@ -2327,6 +2348,9 @@ function assertJobGraph(set: WorkflowSet): void {
         recordAt(jobAt(health, 'validation'), 'with').mode !== undefined
     ) {
         throw new Error('required browser smoke must consume the affected scope');
+    }
+    if (recordAt(jobAt(health, 'validation'), 'with').lint !== '${{ needs.scope.outputs.lint }}') {
+        throw new Error('required lint must consume the affected scope');
     }
     const e2eBuild = jobAt(health, 'e2e-build');
     if (
@@ -4594,6 +4618,34 @@ describe('health gates workflow contract', () => {
             'the retry must run exactly when the first paths-filter attempt failed'
         );
 
+        // Mutation-kill: a retry fired at once lands inside the same upstream
+        // outage as the first attempt and fails with it (#8045).
+        const removedBackoff = asRecord(structuredClone(validationWorkflow), 'removed retry backoff');
+        const removedBackoffSteps = arrayAt(jobAt(removedBackoff, 'decide'), 'steps');
+        const removedStep = stepNamed(jobAt(removedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP);
+        removedBackoffSteps.splice(removedBackoffSteps.indexOf(removedStep), 1);
+        expect(() => assertDecideFilterRetryContract(removedBackoff)).toThrow(
+            `missing workflow step: ${PATHS_FILTER_BACKOFF_STEP}`
+        );
+        const instantBackoff = asRecord(structuredClone(validationWorkflow), 'instant retry backoff');
+        stepNamed(jobAt(instantBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP).run = 'sleep 0';
+        expect(() => assertDecideFilterRetryContract(instantBackoff)).toThrow(
+            'the retry backoff must only wait long enough to outlast a short API outage'
+        );
+        const ungatedBackoff = asRecord(structuredClone(validationWorkflow), 'ungated retry backoff');
+        stepNamed(jobAt(ungatedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP).if = '${{ !cancelled() }}';
+        expect(() => assertDecideFilterRetryContract(ungatedBackoff)).toThrow(
+            'the retry backoff must wait exactly when the first paths-filter attempt failed'
+        );
+        const reorderedBackoff = asRecord(structuredClone(validationWorkflow), 'reordered retry backoff');
+        const reorderedSteps = arrayAt(jobAt(reorderedBackoff, 'decide'), 'steps');
+        const movedStep = stepNamed(jobAt(reorderedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP);
+        reorderedSteps.splice(reorderedSteps.indexOf(movedStep), 1);
+        reorderedSteps.push(movedStep);
+        expect(() => assertDecideFilterRetryContract(reorderedBackoff)).toThrow(
+            'the retry must run directly after its backoff'
+        );
+
         // Mutation-kill: a retry from a different action revision is an
         // unpinned action in the required lane.
         const driftingRetry = asRecord(structuredClone(validationWorkflow), 'drifting retry action');
@@ -5249,7 +5301,7 @@ describe('health gates workflow contract', () => {
         }
         expect(jobMinutes - reservedStepMinutes).toBeGreaterThanOrEqual(5);
         expect(stepNamed(lint, 'Lint')['timeout-minutes']).toBe(20);
-        expect(stepNamed(lint, 'Lint').run).toBe('pnpm lint:full');
+        expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
     });
 
     it('reserves bounded setup, full lint, and cleanup time in the lint job', () => {
@@ -5270,11 +5322,62 @@ describe('health gates workflow contract', () => {
         expect(() => assertLintTimeBudgets(overlong)).toThrow('five minutes for cleanup');
         const lint = jobAt(validationWorkflow, 'lint');
         expect(lint.if).toBe("needs.decide.outputs.code == 'true'");
-        expect(stepNamed(lint, 'Lint').run).toBe('pnpm lint:full');
+        expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
         expect(recordAt(stepNamed(lint, 'Lint'), 'env')).toEqual({
             SOURDAW_LINT_CONCURRENCY: 'auto',
             SOURDAW_LINT_THREADS: '0',
+            PR_LINT_PLAN: '${{ inputs.lint }}',
         });
+    });
+
+    it('runs focused lint only for a plan bound to the checkout and keeps lint failures visible', () => {
+        const git = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
+        expect(git.status, git.stderr).toBe(0);
+        const checkout = git.stdout.trim();
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-lint-plan-'));
+        const lint = stepNamed(jobAt(validationWorkflow, 'lint'), 'Lint');
+        try {
+            writeFileSync(join(directory, 'pnpm'), '#!/bin/sh\nprintf "%s\\n" "$@"\nexit "${LINT_EXIT:-0}"\n', {
+                mode: 0o755,
+            });
+            const run = (plan: unknown, exitCode = '0') =>
+                spawnSync('bash', ['-c', stringAt(lint, 'run')], {
+                    env: {
+                        ...process.env,
+                        PATH: `${directory}${delimiter}${process.env.PATH}`,
+                        GITHUB_SHA: checkout,
+                        PR_LINT_PLAN: typeof plan === 'string' ? plan : JSON.stringify(plan),
+                        LINT_EXIT: exitCode,
+                    },
+                    encoding: 'utf8',
+                });
+            const file = 'src/modules/Tuner/models/__tests__/A4Reference.spec.ts';
+            const focused = run({ mode: 'files', checkout, files: [file] }, '7');
+            expect(focused.stdout).toBe(`lint\n--\n${file}\n`);
+            expect(focused.status).toBe(7);
+
+            const native = run({ mode: 'rust-only', checkout });
+            expect(native.status).toBe(0);
+            expect(native.stdout).toContain('verified merge changes only Rust source');
+            expect(native.stdout).not.toContain('lint:full');
+
+            for (const plan of [
+                '',
+                'malformed',
+                { mode: 'files', checkout, files: [] },
+                { mode: 'files', checkout, files: ['--fix'] },
+                { mode: 'files', checkout, files: ['src/__tests__/missing.spec.ts'] },
+                { mode: 'rust-only', checkout: 'a'.repeat(40) },
+                { mode: 'rust-only', checkout, files: [file] },
+                { mode: 'surprise', checkout },
+            ]) {
+                const fallback = run(plan, '7');
+                expect(fallback.stdout, JSON.stringify(plan)).toBe('lint:full\n');
+                expect(fallback.status).toBe(7);
+            }
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
     });
 
     it('lets a refused or stalled setup-node cache restore fall through to an uncached install', () => {

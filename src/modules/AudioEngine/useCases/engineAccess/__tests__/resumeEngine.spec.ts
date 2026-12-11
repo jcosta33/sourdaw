@@ -8,15 +8,13 @@ const mocks = vi.hoisted(() => ({
     engineResume: vi.fn<() => Promise<void>>(),
 }));
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        resume: mocks.engineResume,
-    },
-}));
+const audioEngine = {
+    resume: mocks.engineResume,
+};
 
 describe('resumeEngine', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
     });
 

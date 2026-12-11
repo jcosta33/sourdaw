@@ -1,12 +1,12 @@
 import { inject } from '#/infra/di/inject';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken } from '#/modules/AudioEngine/useCases';
 
 import { getTransportState } from '../../repositories/transport/getTransportState';
 
 import { pausePlayback } from './pausePlayback';
 import { startPlayback } from './startPlayback';
 
-export const setPlayback = inject({ audioEngine })(
+export const setPlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function setPlayback(playing: boolean): void {
             audioEngine.beginAudioPreviewIntent().release();

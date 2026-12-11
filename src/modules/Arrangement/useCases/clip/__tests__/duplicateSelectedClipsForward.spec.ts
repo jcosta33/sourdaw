@@ -34,11 +34,9 @@ const { mockTrackStore, mockExecuteAppActionBatch, mockNotifyUser, mockSetClipSe
         mockNotifyUser: vi.fn(),
     }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({ trackStore: mockTrackStore }));
-vi.mock('#/modules/Arrangement/useCases', () => ({
-    prepareDuplicateClipTargetId: mockPrepareTargetId,
-    setClipSelection: mockSetClipSelection,
-}));
+vi.mock('../../../stores/trackStore', () => ({ trackStore: mockTrackStore }));
+vi.mock('../prepareDuplicateClipTargetId', () => ({ prepareDuplicateClipTargetId: mockPrepareTargetId }));
+vi.mock('../../clipSelection/setClipSelection', () => ({ setClipSelection: mockSetClipSelection }));
 vi.mock('#/modules/Command/useCases', () => ({ executeAppActionBatch: mockExecuteAppActionBatch }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mockNotifyUser }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: vi.fn() } }));
@@ -204,6 +202,33 @@ describe('duplicateSelectedClipsForward', () => {
         await duplicateSelectedClipsForward(['c1']);
 
         expect(mockSetClipSelection).not.toHaveBeenCalled();
+    });
+
+    it('warns when the copies committed but history or save failed, and still selects them', async () => {
+        mockExecuteAppActionBatch.mockResolvedValueOnce({
+            status: 'committed-with-warning',
+            warning: 'history port threw',
+            actions: [],
+        });
+
+        await expect(duplicateSelectedClipsForward(['c1'])).resolves.toBe(true);
+
+        expect(mockNotifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Duplicate clips forward committed with a project warning: history port threw',
+            'warning'
+        );
+        expect(mockSetClipSelection).toHaveBeenCalledExactlyOnceWith(['copy-1']);
+    });
+
+    it('warns when the copies may have committed, without claiming them', async () => {
+        mockExecuteAppActionBatch.mockResolvedValueOnce({ status: 'ambiguous', reason: 'receipt lost', actions: [] });
+
+        await duplicateSelectedClipsForward(['c1']);
+
+        expect(mockNotifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Duplicate clips forward may have committed: receipt lost',
+            'warning'
+        );
     });
 
     it('stays silent when the batch commits', async () => {

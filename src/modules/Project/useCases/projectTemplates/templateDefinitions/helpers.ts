@@ -1,3 +1,4 @@
+import { createConcretePulseDemo } from '../../demoProjects/concretePulse/createConcretePulseDemo';
 import { demo5_NebulaDrift } from '../../demoProjects/nebulaDrift/createNebulaDriftDemo';
 import { type OutgoingProjectDisposition } from '../../projectPersistence/helpers/resetCrdtProjectWithTransportStopped';
 import { newProject } from '../../projectPersistence/newProject';
@@ -139,5 +140,14 @@ export const templates: ProjectTemplate[] = [
         category: 'demo',
         executionBoundary: 'app-action',
         create: () => createSuccessfulTemplate(demo5_NebulaDrift),
+    },
+    {
+        id: 'demo-concrete-pulse',
+        name: 'Concrete Pulse',
+        description:
+            'A 132 BPM F-minor techno trip: four-on-the-floor drums, rolling sidechained bass, a hypnotic filter sequence, dub chords, Fermenter atmosphere and metallic percussion across an 80-bar club arrangement.',
+        category: 'demo',
+        executionBoundary: 'app-action',
+        create: () => createSuccessfulTemplate(createConcretePulseDemo),
     },
 ];

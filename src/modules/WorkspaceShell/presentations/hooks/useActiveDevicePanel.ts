@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { findYeastDevice } from '#/modules/Yeast/useCases';
 
+import { type ShowDevicePanelGenericPayload } from '../../events/WorkspaceEvents';
 import { type DevicePanelKind, devicePanelKindOf } from '../../models/DevicePanelByDeviceType';
 import { onShowDevicePanel } from '../../useCases/panels/devicePanels/onShowDevicePanel';
 
@@ -22,7 +23,7 @@ import { onShowDevicePanel } from '../../useCases/panels/devicePanels/onShowDevi
  * instruments browser, `trackId === null`) stay open across selection
  * changes, matching the "global" opening semantics.
  */
-export type ActiveDevicePanel =
+type DevicePanelIdentity =
     | { kind: 'fermenter'; deviceId: string; trackId: string | null }
     | { kind: 'toaster'; deviceId: string; trackId: string | null }
     | { kind: 'levain'; deviceId: string; trackId: string | null }
@@ -36,6 +37,10 @@ export type ActiveDevicePanel =
     | { kind: 'crust'; deviceId: string; trackId: string | null }
     | { kind: 'sampler'; deviceId: string; trackId: string | null }
     | { kind: 'grandBoule'; deviceId: string; trackId: string | null };
+
+export type ActiveDevicePanel = DevicePanelIdentity & {
+    openingPointer?: ShowDevicePanelGenericPayload['openingPointer'];
+};
 
 type UseActiveDevicePanelResult = {
     activePanel: ActiveDevicePanel | null;
@@ -57,7 +62,7 @@ export function useActiveDevicePanel(): UseActiveDevicePanelResult {
 
     useEffect(() => {
         type NeedsDeviceId = Exclude<DevicePanelKind, 'yeast'>;
-        type DeviceVariant<Kind extends NeedsDeviceId> = Extract<ActiveDevicePanel, { kind: Kind }>;
+        type DeviceVariant<Kind extends NeedsDeviceId> = Extract<DevicePanelIdentity, { kind: Kind }>;
         const currentTrackId = (): string | null => trackStore.value?.selectedTrackId ?? null;
         // Yeast rack state is per device instance (issue #2422), so the panel
         // must name its device: the event payload's deviceId when the opener
@@ -104,31 +109,24 @@ export function useActiveDevicePanel(): UseActiveDevicePanelResult {
             grandBoule: (deviceId) =>
                 ({ kind: 'grandBoule', deviceId, trackId: currentTrackId() }) satisfies DeviceVariant<'grandBoule'>,
         };
-        const openForKind =
-            <Kind extends NeedsDeviceId>(kind: Kind) =>
-            (param: { deviceId: string | null }) => {
-                if (param.deviceId === null) {
-                    setActivePanel(null);
-                    return;
-                }
-                setActivePanel(devicePanelBuilders[kind](param.deviceId));
-            };
         let previousTracks = trackStore.value;
         const subs = [
-            onShowDevicePanel(({ deviceType, deviceId }) => {
+            onShowDevicePanel(({ deviceType, deviceId, openingPointer }) => {
                 const kind = devicePanelKindOf(deviceType);
                 if (kind === null) {
                     return;
                 }
+                let panel: DevicePanelIdentity;
                 if (kind === 'yeast') {
-                    setActivePanel({
-                        kind: 'yeast',
-                        deviceId: yeastDeviceIdForOpen(deviceId),
-                        trackId: currentTrackId(),
-                    });
-                    return;
+                    panel = { kind, deviceId: yeastDeviceIdForOpen(deviceId), trackId: currentTrackId() };
+                } else {
+                    if (deviceId === null) {
+                        setActivePanel(null);
+                        return;
+                    }
+                    panel = devicePanelBuilders[kind](deviceId);
                 }
-                openForKind(kind)({ deviceId });
+                setActivePanel(openingPointer ? { ...panel, openingPointer } : panel);
             }),
             trackStore.subscribe((state) => {
                 const before = previousTracks;

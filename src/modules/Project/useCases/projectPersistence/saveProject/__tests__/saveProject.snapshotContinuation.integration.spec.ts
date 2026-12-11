@@ -51,9 +51,9 @@ let lockManager: ControlledLockManager;
 async function openProjectWithCachedStereoClip() {
     const [
         {
-            audioEngine,
             cacheAudioBuffer,
             configureDurableAudioBufferOwnership,
+            createAudioEngine,
             registerAudioEngine,
             restoreCachedAudioBuffersFromIdb,
         },
@@ -99,7 +99,8 @@ async function openProjectWithCachedStereoClip() {
         import('#/app/__tests__/fillTransportRegisteredPorts'),
     ]);
     injectDependencies(notifyUser, { eventBus: { emit: vi.fn(() => Promise.resolve()) } });
-    registerAudioEngine();
+    const audioEngine = createAudioEngine();
+    registerAudioEngine(audioEngine);
     const context = audioEngine.context as AudioContext & { createBuffer: typeof createAudioBuffer };
     context.createBuffer = createAudioBuffer;
     await restoreCachedAudioBuffersFromIdb({ audioContext: context });

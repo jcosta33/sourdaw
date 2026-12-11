@@ -1365,15 +1365,14 @@ describe('LevainProcessor message handling', () => {
         });
     });
 
-    it('enqueues a future-dated note and drains it within the process block window', async () => {
+    it('renders scheduled events in the corrected half-open window when the raw frame repeats', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         calls.length = 0;
 
-        // currentFrame stubbed at 0 ⇒ blockEndFrame = 128. A note at 64 drains; 200 stays.
         send(proc, { type: 'noteOn', note: 60, velocity: 90, sampleFrame: 64 });
         send(proc, { type: 'noteOff', note: 60, sampleFrame: 200 });
-
+        send(proc, { type: 'noteOn', note: 62, velocity: 80, sampleFrame: 256 });
         expect(calls).toEqual([]);
 
         proc.process([], [makeChannels(2, FRAMES)]);
@@ -1382,10 +1381,29 @@ describe('LevainProcessor message handling', () => {
             { method: 'note_on', args: [60, 90] },
             { method: 'render_span', args: [64] },
         ]);
+        calls.length = 0;
 
-        // Further blocks (static currentFrame=0 → still blockEndFrame 128) drain nothing.
+        // The raw frame is still 0, but this call renders [128, 256).
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(calls.filter((call) => call.method === 'note_on')).toHaveLength(1);
+        expect(calls).toEqual([
+            { method: 'render_span', args: [72] },
+            { method: 'note_off', args: [60] },
+            { method: 'render_span', args: [56] },
+        ]);
+        calls.length = 0;
+
+        // The raw frame has not caught up. Frame 255 is already past and
+        // dispatches immediately; frame 256 stays behind the queued note-on.
+        send(proc, { type: 'noteOff', note: 60, sampleFrame: 255 });
+        send(proc, { type: 'noteOff', note: 62, sampleFrame: 256 });
+        expect(calls).toEqual([{ method: 'note_off', args: [60] }]);
+        vi.stubGlobal('currentFrame', 256);
+        proc.process([], [makeChannels(2, FRAMES)]);
+        expect(calls).toEqual([
+            { method: 'note_off', args: [60] },
+            { method: 'note_on', args: [62, 80] },
+            { method: 'note_off', args: [62] },
+        ]);
     });
 
     it('voices a note landing on a block boundary in that block, not the one before it', async () => {
