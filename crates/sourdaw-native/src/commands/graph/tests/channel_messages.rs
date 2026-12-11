@@ -335,6 +335,44 @@ fn chase_midi_channel_refuses_a_number_midi_has_no_room_for_by_name() {
 }
 
 #[test]
+fn chase_midi_channel_refuses_a_channel_mode_message_by_name() {
+    for controller in [120, 121, 127] {
+        let mut registry = registry_with_hosted_device("t1", "d1");
+        let batch = chase_midi_channel_batch(
+            "t1",
+            "d1",
+            0,
+            json!({ "kind": "control-change", "controller": controller, "value": 0 }),
+        );
+
+        let refusal = map_wire_batch(&batch, &mut registry)
+            .expect_err("a chase never carries a channel mode message");
+
+        assert!(
+            refusal.contains("chase-midi-channel: ")
+                && refusal.contains(&format!("controller {controller}"))
+                && refusal.contains("channel mode message"),
+            "refusal must name the command and the controller: {refusal}"
+        );
+    }
+}
+
+#[test]
+fn chase_midi_channel_admits_the_last_controller_below_channel_mode() {
+    let mut registry = registry_with_hosted_device("t1", "d1");
+    let batch = chase_midi_channel_batch(
+        "t1",
+        "d1",
+        0,
+        json!({ "kind": "control-change", "controller": 119, "value": 5 }),
+    );
+
+    let mapped = map_wire_batch(&batch, &mut registry).expect("controller 119 is chased");
+
+    assert_eq!(mapped.ops.len(), 1);
+}
+
+#[test]
 fn chase_midi_channel_refuses_a_device_that_is_not_a_hosted_plugin_by_name() {
     let message = json!({ "kind": "control-change", "controller": 1, "value": 64 });
     let mut registry = registry_with_builtin_device("t1", "d-ferm", BuiltinEffectType::Fermenter);

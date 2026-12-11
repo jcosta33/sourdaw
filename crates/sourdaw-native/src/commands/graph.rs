@@ -3132,6 +3132,25 @@ fn build_channel_event(
     Ok(MidiNoteEvent::channel_message(channel, message))
 }
 
+/// Controllers 120 through 127 are channel mode messages; they act on the
+/// instrument rather than describe state, so a chase refuses them.
+fn refuse_chased_channel_mode(
+    event: &MidiNoteEvent,
+    command: &'static str,
+) -> Result<(), GraphRefusal> {
+    match event.message {
+        MidiChannelMessage::ControlChange { controller, .. }
+            if (120..=127).contains(&controller) =>
+        {
+            Err(GraphRefusal::ChasedChannelMode {
+                command,
+                controller: u16::from(controller),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
 /// The engine plugin id of a device the engine hosts as a plugin, refused by
 /// name for a built-in body or a sampler: raw channel messages are for the
 /// instruments that read them.
@@ -6427,6 +6446,7 @@ fn map_command(
             let plugin_id =
                 hosted_device_plugin_id(registry, track_id, device_id, "chase-midi-channel")?;
             let event = build_channel_event(*channel, *message, "chase-midi-channel")?;
+            refuse_chased_channel_mode(&event, "chase-midi-channel")?;
             ops.push(GraphCommand::ChaseMidi(plugin_id, event));
             Ok(())
         }

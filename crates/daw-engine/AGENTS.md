@@ -159,7 +159,8 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   Built-in bodies voice keys alone and pass every channel message by.
 - **A chase is stored material, banked and flushed behind the drain's debts**: a play start, a
   locate and a loop wrap land the playhead where controllers, pedals and a bend are already in
-  force, and the control side states that state as `ChaseMidi` commands. The drain only banks
+  force, and the control side states that state as `ChaseMidi` commands (the native decode refuses a
+  chase carrying a channel mode message, controllers 120 to 127, by name). The drain only banks
   each on its device (128 per device, a full bank refuses and counts; a device that receives no
   block drops it at the door, untracked; a note is no chase state). The banks flush after the
   drain's owed note-offs, pedal lifts and live releases and after the drain's end has spared the
