@@ -593,6 +593,7 @@ describe('required affected verification', () => {
     const checker = 'checkValidationFixture';
     const checkerTag = `<script type="module" src="/scripts/${checker}.ts"></script>\n`;
     it.each([
+        { companion: 'workflow-only static command', workflowOnly: true, browser: false },
         { companion: 'dedicated checker', browser: false },
         { companion: 'browser entry script', mixedPath: 'scripts/e2eServerIdentity.ts', browser: true },
         { companion: 'browser spec', mixedPath: 'tests/e2e/tuner.spec.ts', browser: true },
@@ -628,6 +629,24 @@ describe('required affected verification', () => {
             browser: true,
         },
         {
+            companion: 'computed import in a public loader',
+            entryHtml: '<script type="module" src="/loader.js"></script>\n',
+            baseFile: {
+                path: 'public/loader.js',
+                contents: 'void import("/scr" + "ipts/checkValidation" + "Fixture.ts");\n',
+            },
+            browser: true,
+        },
+        {
+            companion: 'multiline computed HTML module import',
+            baseFile: {
+                path: 'index.html',
+                contents:
+                    '<script type="module">\nvoid import(\n  "/scr"\n  + "ipts/checkValidation"\n  + "Fixture.ts"\n);\n</script>\n',
+            },
+            browser: true,
+        },
+        {
             companion: 'script directory template in a browser helper',
             baseFile: {
                 path: 'tests/e2e/fixture.ts',
@@ -650,7 +669,7 @@ describe('required affected verification', () => {
         },
     ])(
         'plans isolated validation commands with companion $companion',
-        ({ mixedPath, baseFile, browser }) => {
+        ({ mixedPath, baseFile, entryHtml, workflowOnly, browser }) => {
             const root = temporaryRoot();
             const source = readFileSync(VALIDATION_WORKFLOW, 'utf8');
             const write = (path: string, contents: string) => {
@@ -667,6 +686,9 @@ describe('required affected verification', () => {
                 fixtureBrowserCase(root, spec);
             }
             write('scripts/e2eServerIdentity.ts', 'export const identity = true;\n');
+            if (entryHtml !== undefined) {
+                write('index.html', entryHtml);
+            }
             if (baseFile !== undefined) {
                 const { path, contents } = baseFile;
                 mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -681,12 +703,15 @@ describe('required affected verification', () => {
             const base = git('rev-parse', 'HEAD');
             git('switch', '-qc', 'candidate');
 
-            const modified = source.replace('run: pnpm typecheck:electron', `run: node scripts/${checker}.ts`);
+            const command = workflowOnly ? 'pnpm run typecheck:electron' : `node scripts/${checker}.ts`;
+            const modified = source.replace('run: pnpm typecheck:electron', `run: ${command}`);
             expect(modified).not.toBe(source);
             write(VALIDATION_WORKFLOW, modified);
-            write(`scripts/${checker}.ts`, 'export const validate = true;\n');
-            write(`scripts/__tests__/${checker}.spec.ts`, 'export {};\n');
-            write(snapshot, '{"validation":{}}\n');
+            if (!workflowOnly) {
+                write(`scripts/${checker}.ts`, 'export const validate = true;\n');
+                write(`scripts/__tests__/${checker}.spec.ts`, 'export {};\n');
+                write(snapshot, '{"validation":{}}\n');
+            }
             if (mixedPath !== undefined) {
                 appendFileSync(join(root, mixedPath), '// mixed edit\n');
             }
@@ -699,6 +724,9 @@ describe('required affected verification', () => {
             git('add', '.');
             git('commit', '-qm', 'advance base');
             git('merge', '-q', '--no-ff', '-m', 'integrate candidate', 'candidate');
+            if (workflowOnly) {
+                expect(git('diff', '--name-only', 'HEAD^1', 'HEAD')).toBe(VALIDATION_WORKFLOW);
+            }
 
             const output = join(root, 'github-output');
             const result = spawnSync(process.execPath, [resolve('scripts/prValidationScope.ts'), 'plan'], {

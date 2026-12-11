@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 
+import ts from 'typescript';
 import { isAlias, isMap, isNode, isScalar, isSeq, parseDocument, type YAMLMap } from 'yaml';
 
 import { git, parseChangedRecords, SELECTION_INPUTS, type ChangedRecord } from './prValidationScopeCheckout.ts';
@@ -25,6 +26,7 @@ const BROWSER_SOURCE_PATHS = [
     'tsconfig.app.json',
     'tsconfig.e2e.json',
 ];
+const HTML_SOURCE_PATHS = [':(icase)*.html', ':(icase)*.htm'];
 const SCRIPTS_DIRECTORY = '(^|[^[:alnum:]_-])scripts';
 const SCRIPT_QUOTE = '["\'`]';
 const AMBIGUOUS_SCRIPT_REFERENCE = [
@@ -257,6 +259,72 @@ function checkoutHasNoMatch(
     return result.status === 1;
 }
 
+function containsAddition(node: ts.Node): boolean {
+    return (
+        (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) ||
+        ts.forEachChild(node, containsAddition) === true
+    );
+}
+
+function hasConcatenatedImport(path: string, contents: string): boolean {
+    const source = ts.createSourceFile(path, contents, ts.ScriptTarget.Latest);
+    const visit = (node: ts.Node): boolean => {
+        if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+            const argument = node.arguments[0];
+            if (argument && containsAddition(argument)) {
+                return true;
+            }
+        }
+        return ts.forEachChild(node, visit) === true;
+    };
+    return visit(source);
+}
+
+function hasConcatenatedHtmlImport(contents: string): boolean {
+    const tags = contents.matchAll(/<script\b(?:[^>'"]|'[^']*'|"[^"]*")*>([\s\S]*?)<\/script\s*>/gi);
+    return [...tags].some(([, script]) => script !== undefined && hasConcatenatedImport('inline.js', script));
+}
+
+function checkoutHasNoConcatenatedImports(root: string, revision: string): boolean {
+    const candidates = spawnSync(
+        'git',
+        [
+            'grep',
+            '-lzI',
+            '--all-match',
+            '-E',
+            '-e',
+            '(^|[^[:alnum:]_$])import[[:space:]]*([(/]|$)',
+            '-e',
+            '[+]',
+            revision,
+            '--',
+            ...BROWSER_SOURCE_PATHS,
+            ...HTML_SOURCE_PATHS,
+        ],
+        { cwd: root, encoding: 'utf8' }
+    );
+    if (candidates.status === 1) {
+        return true;
+    }
+    if (candidates.status !== 0) {
+        return false;
+    }
+    const files = candidates.stdout.split('\0');
+    if (files.pop() !== '' || files.length === 0) {
+        return false;
+    }
+    const prefix = `${revision}:`;
+    return files.every((file) => {
+        if (!file.startsWith(prefix)) {
+            return false;
+        }
+        const path = file.slice(prefix.length);
+        const contents = git(root, ['show', file]);
+        return /\.html?$/i.test(path) ? !hasConcatenatedHtmlImport(contents) : !hasConcatenatedImport(path, contents);
+    });
+}
+
 function isDedicatedChecker(root: string, revision: string, path: string): boolean {
     const stem = path.slice('scripts/'.length, -'.ts'.length);
     const allowed = [VALIDATION_WORKFLOW, SNAPSHOT, path, checkerSpec(path)];
@@ -284,11 +352,10 @@ function allowedCompanions(
     // Computed loads may omit the checker name. Veto HTML scripts-directory references and visible
     // checker prefixes, globs, templates, or directory paths in browser source and config.
     return (
-        checkoutHasNoMatch(root, checkout, '-E', `${SCRIPTS_DIRECTORY}([^[:alnum:]_-]|$)`, [
-            ':(icase)*.html',
-            ':(icase)*.htm',
-        ]) &&
+        checkoutHasNoMatch(root, checkout, '-E', `${SCRIPTS_DIRECTORY}([^[:alnum:]_-]|$)`, HTML_SOURCE_PATHS) &&
         checkoutHasNoMatch(root, checkout, '-E', AMBIGUOUS_SCRIPT_REFERENCE, BROWSER_SOURCE_PATHS) &&
+        // Parse direct import arguments to catch split strings without inferring values through other code.
+        checkoutHasNoConcatenatedImports(root, checkout) &&
         added.every(({ path }) => isDedicatedChecker(root, checkout, path))
     );
 }
