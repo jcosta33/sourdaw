@@ -218,6 +218,7 @@ describe('findWriteProtectionRefusal', () => {
                     id: 'open',
                     name: 'Open Track',
                     activeAlternativeId: 'active',
+                    showVariationLanes: true,
                     clips: [ClipDummy.create({ id: 'held', name: 'Held Clip', endBeat: 8, locked: true })],
                     alternatives: [
                         {
