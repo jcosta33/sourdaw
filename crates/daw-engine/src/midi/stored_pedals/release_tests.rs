@@ -1,0 +1,381 @@
+//! The release of the player's live holds and the wheel claim it reads
+//! ([`StoredPedals::release_pedal`], [`StoredPedals::release_wheel`]).
+
+use super::*;
+
+const SUSTAIN: usize = 0;
+
+fn control(channel: i16, controller: u8, value: u8) -> MidiNoteEvent {
+    MidiNoteEvent::channel_message(
+        channel,
+        MidiChannelMessage::ControlChange { controller, value },
+    )
+}
+
+fn bend(channel: i16, value: u16) -> MidiNoteEvent {
+    MidiNoteEvent::channel_message(channel, MidiChannelMessage::PitchBend { value })
+}
+
+fn pedal_controller(pedal: usize) -> u8 {
+    PEDALS[pedal]
+}
+
+fn seen(event: &MidiNoteEvent) -> (i16, MidiChannelMessage) {
+    (event.channel, event.message)
+}
+
+fn lift(channel: i16, pedal: usize) -> (i16, MidiChannelMessage) {
+    (
+        channel,
+        MidiChannelMessage::ControlChange {
+            controller: pedal_controller(pedal),
+            value: 0,
+        },
+    )
+}
+
+/// Queue `event` for the device and hand it to the instrument.
+fn deliver_live(pedals: &mut StoredPedals, event: MidiNoteEvent) {
+    pedals.queue_live(&event);
+    pedals.confirm_queued_live(&[event]);
+}
+
+/// Send what a release answers as the player's own message, delivered.
+fn deliver_release(pedals: &mut StoredPedals, event: Option<MidiNoteEvent>) {
+    let event = event.expect("the release sends a message");
+    deliver_live(pedals, event);
+}
+
+/// Pay the owed edge lifts and hand the instrument that queue.
+fn edge_lifts(pedals: &mut StoredPedals) -> Vec<(i16, MidiChannelMessage)> {
+    let mut queue = MidiEventBuffer::new();
+    pedals.pay_owed(&mut queue, |queue, event| queue.try_push(event));
+    pedals.confirm_queued_live(queue.as_slice());
+    queue.as_slice().iter().map(seen).collect()
+}
+
+fn deliver_owed(pedals: &mut StoredPedals) -> Vec<(i16, MidiChannelMessage)> {
+    let mut paid = Vec::new();
+    pedals.pay_owed_live_releases(|event| {
+        paid.push(event);
+        true
+    });
+    pedals.confirm_queued_live(&paid);
+    paid.iter().map(seen).collect()
+}
+
+fn for_each_pedal_and_channel(mut scenario: impl FnMut(usize, i16)) {
+    for pedal in 0..PEDALS.len() {
+        for channel in 0..16i16 {
+            scenario(pedal, channel);
+        }
+    }
+}
+
+#[test]
+fn a_standing_claim_is_released_with_the_players_lift_for_each_pedal_and_channel() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(channel, pedal_controller(pedal), 127));
+        let released = pedals.release_pedal(channel, pedal);
+        assert_eq!(released.as_ref().map(seen), Some(lift(channel, pedal)));
+        deliver_release(&mut pedals, released);
+        assert!(
+            pedals.release_pedal(channel, pedal).is_none(),
+            "a released claim is not released again (pedal {pedal}, channel {channel})"
+        );
+        pedals.track(&control(channel, pedal_controller(pedal), 127));
+        pedals.owe_lifts();
+        assert_eq!(
+            edge_lifts(&mut pedals),
+            vec![lift(channel, pedal)],
+            "the claim ended, so the next edge lifts a stored press (pedal {pedal}, channel {channel})"
+        );
+    });
+}
+
+#[test]
+fn a_live_press_still_queued_is_released_with_the_players_lift() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&control(channel, pedal_controller(pedal), 127));
+        let released = pedals.release_pedal(channel, pedal);
+        assert_eq!(released.as_ref().map(seen), Some(lift(channel, pedal)));
+    });
+}
+
+#[test]
+fn nothing_is_released_where_the_player_holds_nothing() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let mut pedals = StoredPedals::default();
+        pedals.track(&control(channel, pedal_controller(pedal), 127));
+        assert!(pedals.release_pedal(channel, pedal).is_none());
+        pedals.owe_lifts();
+        assert_eq!(
+            edge_lifts(&mut pedals),
+            vec![lift(channel, pedal)],
+            "the stored press is still the next edge's to lift (pedal {pedal}, channel {channel})"
+        );
+    });
+}
+
+#[test]
+fn a_hold_is_released_on_its_own_pedal_and_channel_only() {
+    let mut pedals = StoredPedals::default();
+    deliver_live(&mut pedals, control(1, 64, 127));
+    assert!(pedals.release_pedal(0, SUSTAIN).is_none());
+    assert!(pedals.release_pedal(1, 1).is_none());
+    assert!(pedals.release_pedal(1, 2).is_none());
+    assert!(pedals.release_pedal(16, SUSTAIN).is_none());
+    assert!(pedals.release_pedal(1, SUSTAIN).is_some());
+}
+
+#[test]
+fn a_standing_claim_the_instrument_holds_with_the_store_ends_without_a_lift() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(channel, pedal_controller(pedal), 127));
+        pedals.track(&control(channel, pedal_controller(pedal), 127));
+        assert!(
+            pedals.release_pedal(channel, pedal).is_none(),
+            "stored playback holds it too: nothing is sent (pedal {pedal}, channel {channel})"
+        );
+        pedals.owe_lifts();
+        assert_eq!(
+            edge_lifts(&mut pedals),
+            vec![lift(channel, pedal)],
+            "the claim ended, so the edge no longer spares it (pedal {pedal}, channel {channel})"
+        );
+    });
+}
+
+#[test]
+fn a_queued_press_the_store_also_holds_claims_nothing_once_it_arrives() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let press = control(channel, pedal_controller(pedal), 127);
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&press);
+        pedals.track(&press);
+        assert!(pedals.release_pedal(channel, pedal).is_none());
+        pedals.confirm_queued_live(&[press]);
+        pedals.owe_lifts();
+        assert_eq!(
+            edge_lifts(&mut pedals),
+            vec![lift(channel, pedal)],
+            "pedal {pedal}, channel {channel}"
+        );
+    });
+}
+
+#[test]
+fn a_release_a_device_refuses_owes_the_lift_for_the_pedal_the_instrument_holds() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(channel, pedal_controller(pedal), 127));
+        let released = pedals.release_pedal(channel, pedal).expect("a lift");
+        pedals.refuse_live(&released);
+        assert!(pedals.owes_live_releases(), "pedal {pedal}, channel {channel}");
+        assert_eq!(deliver_owed(&mut pedals), vec![lift(channel, pedal)]);
+        assert!(!pedals.owes_live_lifts());
+    });
+}
+
+#[test]
+fn a_press_sent_after_a_release_claims_the_pedal_again() {
+    let mut pedals = StoredPedals::default();
+    deliver_live(&mut pedals, control(0, 64, 127));
+    let released = pedals.release_pedal(0, SUSTAIN).expect("a lift");
+    let press = control(0, 64, 127);
+    pedals.queue_live(&released);
+    pedals.queue_live(&press);
+    pedals.confirm_queued_live(&[released, press]);
+    assert!(
+        pedals.release_pedal(0, SUSTAIN).is_some(),
+        "the later press is the player's claim"
+    );
+}
+
+#[test]
+fn a_live_bend_off_centre_the_instrument_received_is_the_players_wheel() {
+    for channel in 0..16i16 {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, bend(channel, 12_000));
+        for other in 0..16i16 {
+            let expected = if other == channel {
+                WheelRelease::Recentre
+            } else {
+                WheelRelease::Nothing
+            };
+            assert_eq!(pedals.release_wheel(other), expected, "bend on {channel}");
+        }
+    }
+}
+
+#[test]
+fn a_centred_live_bend_lets_the_wheel_go() {
+    let mut pedals = StoredPedals::default();
+    deliver_live(&mut pedals, bend(2, 12_000));
+    deliver_live(&mut pedals, bend(2, PITCH_BEND_CENTRE));
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Nothing);
+}
+
+#[test]
+fn reset_all_controllers_the_instrument_receives_lets_the_wheel_go_live_or_stored() {
+    let reset = control(2, CC_RESET_ALL_CONTROLLERS, 0);
+    let mut live = StoredPedals::default();
+    deliver_live(&mut live, bend(2, 12_000));
+    deliver_live(&mut live, reset);
+    assert_eq!(live.release_wheel(2), WheelRelease::Nothing);
+
+    let mut stored = StoredPedals::default();
+    deliver_live(&mut stored, bend(2, 12_000));
+    stored.track(&reset);
+    stored.confirm_queued_live(&[reset]);
+    assert_eq!(stored.release_wheel(2), WheelRelease::Nothing);
+
+    let mut other_channel = StoredPedals::default();
+    deliver_live(&mut other_channel, bend(2, 12_000));
+    other_channel.track(&control(3, CC_RESET_ALL_CONTROLLERS, 0));
+    other_channel.confirm_queued_live(&[control(3, CC_RESET_ALL_CONTROLLERS, 0)]);
+    assert_eq!(other_channel.release_wheel(2), WheelRelease::Recentre);
+}
+
+#[test]
+fn a_stored_bend_after_the_players_latest_bend_lets_the_wheel_go() {
+    let mut pedals = StoredPedals::default();
+    deliver_live(&mut pedals, bend(2, 12_000));
+    let stored = bend(2, 9_000);
+    pedals.track(&stored);
+    pedals.confirm_queued_live(&[stored]);
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Nothing);
+}
+
+#[test]
+fn a_stored_bend_queued_behind_a_live_bend_ends_its_claim_in_the_same_queue() {
+    let mut pedals = StoredPedals::default();
+    let live = bend(2, 12_000);
+    let stored = bend(2, 9_000);
+    pedals.queue_live(&live);
+    pedals.track(&stored);
+    pedals.confirm_queued_live(&[live, stored]);
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Nothing);
+}
+
+#[test]
+fn a_live_bend_queued_after_a_stored_one_is_the_players_wheel() {
+    let mut pedals = StoredPedals::default();
+    let stored = bend(2, 9_000);
+    let live = bend(2, 12_000);
+    pedals.track(&stored);
+    pedals.queue_live(&live);
+    pedals.confirm_queued_live(&[stored, live]);
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Recentre);
+}
+
+#[test]
+fn a_refused_bend_claims_nothing_until_its_payment_arrives() {
+    let mut pedals = StoredPedals::default();
+    pedals.refuse_live(&bend(2, 12_000));
+    assert_eq!(pedals.wheel_claim, 0);
+    assert_eq!(deliver_owed(&mut pedals), vec![(2, bend(2, 12_000).message)]);
+    assert_eq!(pedals.wheel_claim, 1 << 2);
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Recentre);
+}
+
+#[test]
+fn a_payment_of_a_centred_bend_lets_the_wheel_go() {
+    let mut pedals = StoredPedals::default();
+    deliver_live(&mut pedals, bend(2, 12_000));
+    pedals.refuse_live(&bend(2, PITCH_BEND_CENTRE));
+    deliver_owed(&mut pedals);
+    assert_eq!(pedals.wheel_claim, 0);
+}
+
+#[test]
+fn a_live_bend_the_buffer_shed_claims_nothing_and_is_owed() {
+    let mut pedals = StoredPedals::default();
+    pedals.queue_live(&bend(2, 12_000));
+    pedals.confirm_queued_live(&[]);
+    assert_eq!(pedals.wheel_claim, 0);
+    assert!(pedals.owes_live_bends());
+}
+
+#[test]
+fn a_discarded_live_bend_claims_nothing() {
+    let mut pedals = StoredPedals::default();
+    pedals.queue_live(&bend(2, 12_000));
+    pedals.forget_queued_live();
+    assert_eq!(pedals.wheel_claim, 0);
+}
+
+#[test]
+fn a_bend_queued_and_not_yet_received_is_released_from_the_queue() {
+    let mut pedals = StoredPedals::default();
+    pedals.queue_live(&bend(2, 12_000));
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Recentre);
+}
+
+#[test]
+fn a_centred_bend_already_queued_needs_no_recentring() {
+    let mut pedals = StoredPedals::default();
+    deliver_live(&mut pedals, bend(2, 12_000));
+    pedals.queue_live(&bend(2, PITCH_BEND_CENTRE));
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Nothing);
+}
+
+#[test]
+fn an_owed_bend_off_centre_is_replaced_with_the_centred_one() {
+    let mut pedals = StoredPedals::default();
+    pedals.refuse_live(&bend(2, 12_000));
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Replaced);
+    assert_eq!(
+        deliver_owed(&mut pedals),
+        vec![(2, MidiChannelMessage::PitchBend { value: PITCH_BEND_CENTRE })]
+    );
+}
+
+#[test]
+fn an_owed_centred_bend_needs_no_recentring_though_the_wheel_is_claimed() {
+    let mut pedals = StoredPedals::default();
+    deliver_live(&mut pedals, bend(2, 12_000));
+    pedals.refuse_live(&bend(2, PITCH_BEND_CENTRE));
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Nothing);
+}
+
+#[test]
+fn a_payment_queued_before_a_replacement_settles_nothing() {
+    let mut pedals = StoredPedals::default();
+    pedals.refuse_live(&bend(2, 12_000));
+    let mut paid = Vec::new();
+    pedals.pay_owed_live_releases(|event| {
+        paid.push(event);
+        true
+    });
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Replaced);
+    pedals.confirm_queued_live(&paid);
+    assert!(
+        pedals.owes_live_bends(),
+        "the older payment's arrival does not settle the centred debt"
+    );
+    assert_eq!(
+        deliver_owed(&mut pedals),
+        vec![(2, MidiChannelMessage::PitchBend { value: PITCH_BEND_CENTRE })]
+    );
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Nothing);
+}
+
+#[test]
+fn a_released_wheel_is_not_released_again() {
+    let mut pedals = StoredPedals::default();
+    deliver_live(&mut pedals, bend(2, 12_000));
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Recentre);
+    deliver_live(&mut pedals, centred_bend(2));
+    assert_eq!(pedals.release_wheel(2), WheelRelease::Nothing);
+}
+
+#[test]
+fn a_wheel_off_the_sixteen_channels_is_released_nowhere() {
+    let mut pedals = StoredPedals::default();
+    assert_eq!(pedals.release_wheel(16), WheelRelease::Nothing);
+    assert_eq!(pedals.release_wheel(-1), WheelRelease::Nothing);
+}
