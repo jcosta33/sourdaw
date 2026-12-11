@@ -432,21 +432,28 @@ impl StoredPedals {
         self.owe_bend(channel, PITCH_BEND_CENTRE);
     }
 
-    /// Whether the player holds `pedal` on the channel of `bit`: a claim no
-    /// queued lift or Reset All Controllers has let go, or a live press still
-    /// queued. A queued All Notes Off does not count against the claim: it
-    /// leaves the pedal down, and a discard of the queue would leave the claim
-    /// standing, so a release decided on it would strand the pedal.
+    /// Whether a release has `pedal` on the channel of `bit` to let go: a claim
+    /// no queued lift or Reset All Controllers has let go, a live press still
+    /// queued, or a pedal the instrument has down. A queued All Notes Off does
+    /// not count against the claim: it leaves the pedal down, and a discard of
+    /// the queue would leave the claim standing, so a release decided on it
+    /// would strand the pedal. A delivered All Notes Off ends the claim and
+    /// leaves the pedal down, so the instrument's own record carries it: with
+    /// no stored press holding the pedal (`engaged`), it can only be down from
+    /// the player's press, because a stored press stops being engaged only
+    /// through a delivered lift, which also lets the pedal go, or through an
+    /// edge spared under the player's foot.
     fn player_holds_pedal(&self, pedal: usize, bit: u16) -> bool {
         let standing = self.live[pedal] & !self.queued_live_lift[pedal];
-        (standing | self.queued_live_pressed[pedal]) & bit != 0
+        (standing | self.queued_live_pressed[pedal] | self.instrument_down[pedal]) & bit != 0
     }
 
     /// Let the player's hold on `pedal` and `channel` go, as if they had sent
     /// its lift, and answer the lift to send, if any.
     ///
-    /// Nothing is sent without a claim: a stored press the player does not
-    /// hold is the store's, and a stop lifts it. A pedal stored playback also
+    /// Nothing is sent where the player neither claims the pedal nor put it
+    /// down on the instrument: a stored press the player does not hold is the
+    /// store's, and a stop lifts it. A pedal stored playback also
     /// holds stays down on the instrument for it: only the claim ends, so the
     /// next edge or the written lift raises it, and a lift sent now would
     /// raise a pedal the arrangement has down. Otherwise the lift is the

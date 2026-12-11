@@ -146,6 +146,46 @@ fn a_press_queued_before_an_all_notes_off_is_released_with_a_lift() {
     assert!(pedals.release_pedal(0, SUSTAIN).is_some());
 }
 
+/// All Notes Off ends the player's claim but leaves their press down on the
+/// instrument, so the release still lifts it: the old instrument must not stay
+/// sustained.
+#[test]
+fn a_pedal_the_player_put_down_is_lifted_after_a_delivered_all_notes_off() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(channel, pedal_controller(pedal), 127));
+        deliver_live(&mut pedals, control(channel, CC_ALL_NOTES_OFF, 0));
+        assert_eq!(
+            pedals.release_pedal(channel, pedal).as_ref().map(seen),
+            Some(lift(channel, pedal)),
+            "pedal {pedal}, channel {channel}"
+        );
+    });
+}
+
+/// Stored playback holding the pedal keeps it: after the player's All Notes Off
+/// the release sends nothing, and the stored lift or the next edge raises it.
+#[test]
+fn a_pedal_stored_playback_holds_is_not_lifted_after_a_delivered_all_notes_off() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let press = control(channel, pedal_controller(pedal), 127);
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, press);
+        pedals.track(&press);
+        deliver_live(&mut pedals, control(channel, CC_ALL_NOTES_OFF, 0));
+        assert!(
+            pedals.release_pedal(channel, pedal).is_none(),
+            "pedal {pedal}, channel {channel}"
+        );
+        pedals.owe_lifts();
+        assert_eq!(
+            edge_lifts(&mut pedals),
+            vec![lift(channel, pedal)],
+            "pedal {pedal}, channel {channel}"
+        );
+    });
+}
+
 /// A lift queued ahead of the release lifts the store's press too, so the
 /// store no longer holds the pedal and the player's later press is lifted.
 #[test]

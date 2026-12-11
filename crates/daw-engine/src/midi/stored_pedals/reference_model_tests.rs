@@ -236,8 +236,9 @@ enum PedalMove {
     Lift,
     ResetAllControllers,
     AllNotesOff,
-    /// The player's claim let go by a release: a lift where the store does not
-    /// hold the pedal, only the claim's end where it does.
+    /// A release of a pedal the player claims or has down on the instrument: a
+    /// lift where the store does not hold the pedal, only the claim's end where
+    /// it does.
     Release,
 }
 
@@ -293,10 +294,6 @@ impl Coverage {
 struct Reference {
     wheel: u16,
     claim: bool,
-    /// An All Notes Off the device took ended the claim earlier in this
-    /// block: the pedal is still down under the player's foot, so a release
-    /// after it still lifts it.
-    claim_ended_by_all_notes_off: bool,
     stored_lane_down: bool,
     edge_owed: bool,
     pedal_down: bool,
@@ -309,7 +306,6 @@ impl Reference {
         Self {
             wheel: CENTRE,
             claim: false,
-            claim_ended_by_all_notes_off: false,
             stored_lane_down: false,
             edge_owed: false,
             pedal_down: false,
@@ -342,7 +338,6 @@ impl Reference {
             self.apply_live_move(live, delivered);
         }
         self.moves_len = 0;
-        self.claim_ended_by_all_notes_off = false;
     }
 
     fn apply_live_move(&mut self, live: LiveMove, delivered: u64) {
@@ -355,20 +350,17 @@ impl Reference {
             }
             PedalMove::Lift | PedalMove::ResetAllControllers => {
                 self.claim = false;
-                self.claim_ended_by_all_notes_off = false;
                 self.pedal_down = false;
                 self.stored_lane_down = false;
             }
             PedalMove::AllNotesOff => {
                 if live.queued {
-                    self.claim_ended_by_all_notes_off |= self.claim;
                     self.claim = false;
                 }
             }
             PedalMove::Release => {
-                if self.claim || self.claim_ended_by_all_notes_off {
+                if self.claim || self.pedal_down {
                     self.claim = false;
-                    self.claim_ended_by_all_notes_off = false;
                     self.pedal_down = self.stored_lane_down;
                 }
             }
