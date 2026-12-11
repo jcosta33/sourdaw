@@ -595,9 +595,11 @@ describe('required affected verification', () => {
         { companion: 'browser entry script', mixedPath: 'scripts/e2eServerIdentity.ts', browser: true },
         { companion: 'browser spec', mixedPath: 'tests/e2e/tuner.spec.ts', browser: true },
         { companion: 'checker referenced by the browser checkout', mixedPath: undefined, browser: true },
+        { companion: 'checker referenced by index.html', htmlPath: 'index.html', browser: true },
+        { companion: 'checker referenced by public/checker.html', htmlPath: 'public/checker.html', browser: true },
     ])(
         'plans isolated validation commands with companion $companion',
-        ({ companion, mixedPath, browser }) => {
+        ({ companion, mixedPath, htmlPath, browser }) => {
             const root = temporaryRoot();
             const source = readFileSync(VALIDATION_WORKFLOW, 'utf8');
             const checker = 'checkValidationFixture';
@@ -622,6 +624,9 @@ describe('required affected verification', () => {
                     join(root, SMOKE_SPEC),
                     `export const optionalChecker = '../../scripts/${checker}.ts';\n`
                 );
+            }
+            if (htmlPath !== undefined) {
+                write(htmlPath, `<script type="module" src="/scripts/${checker}.ts"></script>\n`);
             }
             const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
             git('init', '-qb', 'main');

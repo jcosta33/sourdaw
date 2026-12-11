@@ -13,13 +13,6 @@ const JOB_KEYS = new Set(['name', 'needs', 'if', 'runs-on', 'timeout-minutes', '
 const RUN_STEP_KEYS = new Set(['name', 'run', 'if', 'env', 'timeout-minutes']);
 const WORKFLOW_KEYS = new Set(['name', 'on', 'permissions', 'env', 'jobs']);
 const CALL_KEYS = new Set(['inputs', 'outputs']);
-const REFERENCE_PATHS = [
-    'src',
-    'tests',
-    'scripts',
-    '.github',
-    ...['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'json'].map((extension) => `*.${extension}`),
-];
 const CHECKER = /^node (scripts\/check[A-Z][a-zA-Z0-9]*\.ts)$/;
 const PACKAGE_CHECK =
     /^pnpm (?:run )?(?:deps:validate|lint(?::full)?|typecheck(?::(?:test|scripts|e2e|electron))?|test:(?:barrel-mocks|collection-scope|command-schema|health-gates|release-inventory)|wasm:verify)$/;
@@ -235,11 +228,10 @@ function isDedicatedChecker(root: string, revision: string, path: string): boole
     const stem = path.slice('scripts/'.length, -'.ts'.length);
     const allowed = [VALIDATION_WORKFLOW, SNAPSHOT, path, checkerSpec(path)];
     const exclusions = allowed.map((item) => `:(exclude,literal)${item}`);
-    const references = spawnSync(
-        'git',
-        ['grep', '--quiet', '-I', '-F', '-e', stem, revision, '--', ...REFERENCE_PATHS, ...exclusions],
-        { cwd: root }
-    );
+    // Browser entry points can reference a checker from any tracked text file.
+    const references = spawnSync('git', ['grep', '--quiet', '-I', '-F', '-e', stem, revision, '--', ...exclusions], {
+        cwd: root,
+    });
     return references.status === 1;
 }
 
