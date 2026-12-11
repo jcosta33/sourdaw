@@ -518,7 +518,7 @@
     "src/modules/Yeast/presentations/createYeastPreviewPresenter.ts": 600,
     "src/modules/Yeast/presentations/views/GrooveDropTarget.tsx": 600,
     "src/modules/Yeast/presentations/views/GrooveTemplateLifecycleControls.tsx": 600,
-    "src/modules/Yeast/presentations/views/YeastPanel.tsx": 1076,
+    "src/modules/Yeast/presentations/views/YeastPanel.tsx": 798,
     "src/modules/Yeast/presentations/views/YeastPreviewSurface.tsx": 600,
     "src/modules/Yeast/stores/yeastAutomergeStorage.ts": 813,
     "src/modules/Yeast/workers/MidiRack.ts": 600,
