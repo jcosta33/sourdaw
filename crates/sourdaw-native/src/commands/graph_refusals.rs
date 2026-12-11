@@ -336,6 +336,13 @@ pub(crate) enum GraphRefusal {
         command: &'static str,
         device_id: String,
     },
+    /// A raw channel message was aimed at a device the engine does not host as
+    /// a plugin: a built-in body voices keys alone, so it would take the
+    /// message for something else.
+    NotHostedDevice {
+        command: &'static str,
+        device_id: String,
+    },
     ProbabilityOutOfRange {
         probability: f64,
     },
@@ -365,10 +372,15 @@ pub(crate) enum GraphRefusal {
     /// A scheduled channel message carrying a number MIDI has no room for:
     /// a controller or 7-bit value past 127, a bend past 16383.
     ChannelMessageOutOfRange {
+        command: &'static str,
         what: &'static str,
         value: u16,
         max: u16,
     },
+    /// A release of live holds that names no hold: an empty list releases
+    /// nothing, and an absent one means every hold, so the empty list is a
+    /// producer's mistake rather than a request.
+    NoLiveHoldNamed,
     ClearWindowInverted {
         from_frame: u64,
         to_frame: u64,
@@ -858,9 +870,22 @@ impl fmt::Display for GraphRefusal {
                 f,
                 "send-midi-control: value {value} is outside 0..={MAX_MIDI_CONTROLLER_VALUE}"
             ),
-            Self::ChannelMessageOutOfRange { what, value, max } => {
-                write!(f, "schedule-midi: {what} {value} is outside 0..={max}")
+            Self::ChannelMessageOutOfRange {
+                command,
+                what,
+                value,
+                max,
+            } => {
+                write!(f, "{command}: {what} {value} is outside 0..={max}")
             }
+            Self::NotHostedDevice { command, device_id } => write!(
+                f,
+                "{command}: device '{device_id}' is not a hosted plugin; a built-in body takes no channel messages"
+            ),
+            Self::NoLiveHoldNamed => f.write_str(
+                "release-live-holds: holds is empty; omit it to release every hold, or name \
+                 at least one of sustain, sostenuto, soft, wheel",
+            ),
             Self::ClearWindowInverted {
                 from_frame,
                 to_frame,

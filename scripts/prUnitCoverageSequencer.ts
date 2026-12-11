@@ -7,6 +7,12 @@ import type { BaseSequencer, TestSpecification, Vitest } from 'vitest/node';
 export const PR_UNIT_COVERAGE_SHARD_ENV = 'SOURDAW_PR_UNIT_COVERAGE_SHARD';
 
 const agentAcceptanceSpec = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+// Hosted coverage runs 48671694695 and 48666329631 place these costs on shard four.
+const balancedSpecs = [
+    'scripts/__tests__/laneAdoption.spec.ts',
+    'scripts/__tests__/lintQualityIntegration.spec.ts',
+    'src/modules/AiRuntime/useCases/__tests__/refinementValueBinding.spec.ts',
+];
 
 export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSequencer): typeof BaseSequencer {
     return class PrUnitCoverageSequencer extends DefaultSequencer {
@@ -36,10 +42,20 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
                 throw new Error(`PR unit coverage requires exactly one Agent acceptance spec, found ${matches.length}`);
             }
 
-            if (this.shardIndex !== unitCoverageShardCount) {
-                return defaultFiles.filter((spec) => spec !== agent);
+            const balancedPaths = new Set(balancedSpecs.map((path) => resolve(this.ctx.config.root, path)));
+            const pinned = files.filter(({ moduleId }) => balancedPaths.has(moduleId));
+            const retained = defaultFiles.filter(
+                (spec) =>
+                    (spec !== agent || this.shardIndex === unitCoverageShardCount) &&
+                    (!balancedPaths.has(spec.moduleId) || this.shardIndex === 1)
+            );
+            if (this.shardIndex === 1) {
+                retained.push(...pinned.filter((spec) => !defaultFiles.includes(spec)));
             }
-            return defaultFiles.includes(agent) ? defaultFiles : [...defaultFiles, agent];
+            if (this.shardIndex === unitCoverageShardCount && !defaultFiles.includes(agent)) {
+                retained.push(agent);
+            }
+            return retained;
         }
     };
 }

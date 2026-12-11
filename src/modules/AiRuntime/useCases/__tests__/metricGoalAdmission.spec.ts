@@ -12,7 +12,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { clearHandlerRegistry, getHandlerMap, registerHandlerMap } from '#/modules/Command/stores';
 import { executeVersionedCommandBatchEnvelope, parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
@@ -151,7 +151,7 @@ describe('metric goal admission at the final Command boundary', () => {
         clearPendingActionConfirmations();
         clearChatMessages();
         collaborationStore.set(structuredClone(initialCollaboration));
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
     });
 
     it('executes a selected Play preset once through real submission and Command admission', async () => {

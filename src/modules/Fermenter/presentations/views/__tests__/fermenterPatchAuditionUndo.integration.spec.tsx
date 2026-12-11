@@ -26,7 +26,7 @@ import {
     persistDevicePatch,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import {
     clearHandlerRegistry,
@@ -1426,6 +1426,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     it.each(['device', 'track'] as const)(
         'restores a patch before its recorded %s removal and replays the complete group',
         async (removed) => {
+            const audioEngine = readAudioEngine();
             vi.spyOn(audioEngine, 'setTrackMute').mockImplementation(() => undefined);
             vi.spyOn(audioEngine, 'setTrackGain').mockImplementation(() => undefined);
             vi.spyOn(audioEngine, 'setTrackPan').mockImplementation(() => undefined);

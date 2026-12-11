@@ -4419,14 +4419,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/executeBriefCompile.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/executePlannedActions.ts": {
         "eslint/complexity": {
             "count": 1
@@ -13714,7 +13706,7 @@
     },
     "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-lines-per-function": {
             "count": 5
@@ -13724,11 +13716,6 @@
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 4
-        }
-    },
-    "src/modules/Grinder/presentations/views/__tests__/GrinderDisclosure.integration.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 2
         }
     },
     "src/modules/Grinder/repositories/neuralLibraryPersistence/classifyGrinderNeuralPersistenceError.ts": {
@@ -18254,9 +18241,6 @@
     "src/modules/WorkspaceShell/presentations/hooks/useActiveDevicePanel.ts": {
         "eslint/max-lines-per-function": {
             "count": 2
-        },
-        "typescript/no-unnecessary-type-parameters": {
-            "count": 1
         }
     },
     "src/modules/WorkspaceShell/presentations/hooks/useAppInitialization.ts": {

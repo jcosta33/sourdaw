@@ -114,7 +114,13 @@ describe('undo', () => {
 
         expect(mocks.executeAppAction).toHaveBeenCalledWith(
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: entry.id, onCommitted: expect.any(Function) }
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+                undoEntryId: entry.id,
+                onCommitted: expect.any(Function),
+            }
         );
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({
             past: [],
@@ -279,6 +285,7 @@ describe('undo', () => {
             onCommitted: expect.any(Function),
             skipUndo: true,
             skipMacroRecording: true,
+            replaysRecordedAction: true,
         });
         expect(mocks.undoStoreSet).toHaveBeenLastCalledWith({
             past: [expect.not.objectContaining({ groupId: 'legacy-group' })],
@@ -306,7 +313,13 @@ describe('undo', () => {
 
         expect(mocks.executeAppAction).toHaveBeenCalledWith(
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: undoable.id, onCommitted: expect.any(Function) }
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+                undoEntryId: undoable.id,
+                onCommitted: expect.any(Function),
+            }
         );
         // The inert entry is dropped without reaching future: nothing was undone for
         // it, so redo must never re-apply its action.
@@ -325,7 +338,13 @@ describe('undo', () => {
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
         expect(mocks.executeAppAction).toHaveBeenCalledWith(
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: undoable.id, onCommitted: expect.any(Function) }
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+                undoEntryId: undoable.id,
+                onCommitted: expect.any(Function),
+            }
         );
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [], future: [undoable] });
     });
@@ -346,7 +365,13 @@ describe('undo', () => {
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
         expect(mocks.executeAppAction).toHaveBeenCalledWith(
             { type: 'stopPlayback' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: real.id, onCommitted: expect.any(Function) }
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+                undoEntryId: real.id,
+                onCommitted: expect.any(Function),
+            }
         );
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [previous], future: [real] });
         expect(mocks.undoTreeMoveTo).toHaveBeenCalledWith('previous');
@@ -401,6 +426,7 @@ describe('undo', () => {
             {
                 skipUndo: true,
                 skipMacroRecording: true,
+                replaysRecordedAction: true,
                 undoEntryId: entry.id,
                 authorizeFirstHandler: expect.any(Function),
                 onCommitted: expect.any(Function),
@@ -436,7 +462,13 @@ describe('undo', () => {
                     replacement: { present: true, enabled: true, loopOriginBeat: null },
                 },
             },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: entry.id, onCommitted: expect.any(Function) }
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+                undoEntryId: entry.id,
+                onCommitted: expect.any(Function),
+            }
         );
     });
 
@@ -460,6 +492,7 @@ describe('undo', () => {
             {
                 skipUndo: true,
                 skipMacroRecording: true,
+                replaysRecordedAction: true,
                 undoEntryId: valued.id,
                 authorizeFirstHandler: expect.any(Function),
                 onCommitted: expect.any(Function),

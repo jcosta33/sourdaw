@@ -1359,7 +1359,7 @@ describe('drum bus prompt workflow', () => {
         clearPendingActionConfirmations();
         audioEngineUseCases.configureRuntimeGraphProjectRevisionValidator(null);
         audioEngineUseCases.configureRuntimeGraphTopologyValidator(null);
-        audioEngineUseCases.audioEngine.setUseCaseDeviceCollaborators(null);
+        audioEngineUseCases.readAudioEngine().setUseCaseDeviceCollaborators(null);
         clearAgentSectionRenderArtifacts();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         markerStore.set({ markers: [], sections: [] });

@@ -250,7 +250,9 @@ function usesPlatformBindings(source: ts.SourceFile, names: readonly string[]): 
                 ts.isPropertyAccessExpression(parent) &&
                 parent.expression === node &&
                 parent.name.text === 'location';
-            if (!constructor && !type && !location) {
+            const capabilityCheck =
+                node.text === 'Worker' && ts.isTypeOfExpression(parent) && parent.expression === node;
+            if (!constructor && !type && !location && !capabilityCheck) {
                 unproven = true;
             }
         }

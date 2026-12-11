@@ -41,6 +41,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { inputMonitoringSession } from '../inputMonitoringSession';
 import { stopInputMonitoring as stopRuntimeInputMonitoring } from '../stopInputMonitoring';
 
@@ -57,18 +58,16 @@ const engine = vi.hoisted(() => ({
 
 const getUserMedia = vi.fn<() => Promise<{ getTracks: () => Array<{ stop: () => void }> }>>();
 
-vi.mock('../../createWebAudioEngine', () => ({
-    audioEngine: {
-        context: { createMediaStreamSource: engine.createMediaStreamSource },
-        ensureTrackStrip: engine.ensureTrackStrip,
-        initializeTrackStripFromSnapshot: engine.initializeTrackStripFromSnapshot,
-        setTrackGain: engine.setTrackGain,
-        setTrackPan: engine.setTrackPan,
-        setTrackMute: engine.setTrackMute,
-        setTrackSoloGate: engine.setTrackSoloGate,
-        getRuntimeGraphRevision: () => 0,
-    },
-}));
+const audioEngine = {
+    context: { createMediaStreamSource: engine.createMediaStreamSource },
+    ensureTrackStrip: engine.ensureTrackStrip,
+    initializeTrackStripFromSnapshot: engine.initializeTrackStripFromSnapshot,
+    setTrackGain: engine.setTrackGain,
+    setTrackPan: engine.setTrackPan,
+    setTrackMute: engine.setTrackMute,
+    setTrackSoloGate: engine.setTrackSoloGate,
+    getRuntimeGraphRevision: () => 0,
+} as unknown as AudioEngine;
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     removeTrackStrip: engine.removeTrackStrip,
@@ -164,7 +163,7 @@ describe('track deletion releases the input monitor at Command commit', () => {
     }
 
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine);
         fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         stopInputMonitoring();
