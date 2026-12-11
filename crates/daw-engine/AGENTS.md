@@ -177,7 +177,9 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   outdates no banked chase: the chase lands behind it and the instrument ends on
   the stored state. A chase presses pedals only, except the lift a stored
   Reset All Controllers folds to, which never reaches a pedal the player holds, as an edge's
-  lift does not.
+  lift does not. A far locate's re-arm gap can drop the first replayed frame's stored messages as
+  late, and a chase leaves that frame's registered-parameter bytes to the pass, so those bytes
+  are lost with them: an accepted limit, not a chase duty.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
   note-off found room, so the note stays in the sounding set and the next stop, locate, wrap or
   clear owes it again. Dropping the record along with the event turns one refused message into a

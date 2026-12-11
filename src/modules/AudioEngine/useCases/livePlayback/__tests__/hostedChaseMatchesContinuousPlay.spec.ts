@@ -838,17 +838,20 @@ function placedAt(frame: number, fraction: number, sampleRate: number): PlacedPo
 
 /**
  * A far locate's re-arm lands after the first rendered frame, so the engine
- * drops that frame's stored messages as late and the chase is their only
- * carrier. These rows hold an absolute message on the first rendered frame (a
- * Data Entry behind a select written earlier; a controller on the loop start,
- * where the entry rule and the lead-in clamp meet), hand the instrument the
- * chase alone, and compare it to the linear timeline. A step on the loop
- * start's frame is lost with the rest of the frame, so that row compares
- * everything but the registered parameters.
+ * drops that frame's stored messages as late. These rows hold an absolute
+ * message on the first rendered frame, hand the instrument the chase alone, and
+ * compare it to the linear timeline. A controller on the loop start, where the
+ * entry rule and the lead-in clamp meet, is carried by the chase, which folds
+ * every absolute message through that frame; it compares everything but the
+ * registered parameters. A registered-family message (a Data Entry behind a
+ * select written earlier) is not carried: the chase folds the registered
+ * family only up to what the pass replays, so the frame's own message is the
+ * pass's and is lost with the rest of the frame when the re-arm drops it, the
+ * recorded limit. The chase alone then holds the state written one frame back.
  */
 const FAR_LOCATE_ROWS = [
-    { id: 'data-entry', comparesParameters: true },
-    { id: 'cc-on-loop-start', comparesParameters: false },
+    { id: 'data-entry', comparesParameters: true, carries: 'leaves to the pass', framesBack: 1 },
+    { id: 'cc-on-loop-start', comparesParameters: false, carries: 'carries', framesBack: 0 },
 ] as const;
 
 const FAR_LOCATE_POINTS = casesOf().flatMap((testCase) =>
@@ -867,8 +870,8 @@ const FAR_LOCATE_POINTS = casesOf().flatMap((testCase) =>
             const frame = landingFrame(testCase, rowFrame);
             const name =
                 `${testCase.sampleRate} Hz, delay ${testCase.delayName}, ${testCase.mode}: ` +
-                `a chase alone at frame ${frame}, ${fraction} into it, carries ${farRow.id}`;
-            return [[name, testCase, frame, farRow.comparesParameters, fraction] as const];
+                `a chase alone at frame ${frame}, ${fraction} into it, ${farRow.carries} ${farRow.id}`;
+            return [[name, testCase, frame, farRow.comparesParameters, fraction, farRow.framesBack] as const];
         })
     )
 );
@@ -1462,6 +1465,15 @@ const ENTRY_FRAME_VARIANTS: readonly EntryFrameVariant[] = [
         bendRangeChannelZero: true,
         differences: writtenByteDifferences,
     },
+    // The bend range selected again after its data: the decoder then holds no data byte, so the chase re-sends none.
+    {
+        name: 'bend range reselected',
+        anchored: false,
+        freshChannelZero: false,
+        reselectChannelZero: true,
+        bendRangeChannelZero: true,
+        differences: writtenByteDifferences,
+    },
 ];
 
 /** The last history parameter's whole select, again, after its data. */
@@ -1687,7 +1699,7 @@ describe('a hosted instrument entered at a frame holds the state continuous play
         expect(stateOf(instrument)).toEqual(stateOf(stateWrittenThrough(testCase, testCase.loopStartFrame - 1)));
     });
 
-    it.each(FAR_LOCATE_POINTS)('%s', async (_name, testCase, frame, comparesParameters, fraction) => {
+    it.each(FAR_LOCATE_POINTS)('%s', async (_name, testCase, frame, comparesParameters, fraction, framesBack) => {
         installSession(testCase);
         const position = placedAt(frame, fraction, testCase.sampleRate);
         await armAt(testCase, position.seconds);
@@ -1695,7 +1707,7 @@ describe('a hosted instrument entered at a frame holds the state continuous play
         hear(instrument, chaseEvents(position.seconds));
 
         const held = stateOf(instrument);
-        const owed = stateOf(linearStateAt(testCase, position.frame));
+        const owed = stateOf(linearStateAt(testCase, position.frame - framesBack));
         expect(comparesParameters ? held : { ...held, parameters: [] }).toEqual(
             comparesParameters ? owed : { ...owed, parameters: [] }
         );

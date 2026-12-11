@@ -80,7 +80,9 @@ import { resolveTrackClipsWithComping, type ResolvedClip } from '../offlineRende
 
 import { channelMessagesInSpan } from './channelMessagesInSpan';
 import { chaseHostedChannelState } from './chaseHostedChannelState';
+import { chaseRegisteredParameterState } from './chaseRegisteredParameterState';
 import { compareMidiEventsOnFrames } from './compareMidiEventsOnFrames';
+import { firstAdmittedSeconds } from './firstAdmittedSeconds';
 import { type ResolutionTempoTimeline } from './liveTempoTimeline';
 import { mergeChannelMessages } from './mergeChannelMessages';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
@@ -639,48 +641,49 @@ function scheduledTarget(
             storesChannelState: false,
         };
     }
-    // An entry chase leaves out the relative steps on the position's own frame,
-    // which the store plays itself; a wrap's chase is stored after that frame's
-    // messages and includes them.
-    function chaseAtFrame(atFrame: number, includesPositionFrameSteps: boolean): AudioGraphMidiChannelEvent[] {
-        return chaseHostedChannelState({
+    // The registered family is folded up to the first written frame the pass
+    // replays and no further, so each of its bytes reaches the instrument once.
+    function chaseInput(
+        atFrame: number,
+        registeredBoundaryFrame: number,
+        registered: boolean
+    ): Parameters<typeof chaseHostedChannelState>[0] {
+        return {
             stream,
             atFrame,
             sampleRate: input.sampleRate,
-            includesPositionFrameSteps,
-            registeredParameterChase: input.hostedChannelMessages.registeredParameterChase,
-        });
+            registeredBoundaryFrame,
+            registeredParameterChase: registered ? input.hostedChannelMessages.registeredParameterChase : 'none',
+        };
     }
     const loopStartFrame =
         positions.loopStartSeconds === null ? null : secondsToFrames(positions.loopStartSeconds, input.sampleRate);
-    const wrapChase = loopStartFrame === null ? [] : chaseAtFrame(loopStartFrame, true);
+    // A wrap's registered restore is the state strictly before the loop start,
+    // ahead of that frame's own messages, which the pass replays; the other
+    // controllers are folded through the frame and stored after them.
+    const wrapRegistered =
+        loopStartFrame === null ? [] : chaseRegisteredParameterState(chaseInput(loopStartFrame, loopStartFrame, true));
+    const wrapOthers =
+        loopStartFrame === null ? [] : chaseHostedChannelState(chaseInput(loopStartFrame, loopStartFrame, false));
     const delayFrames = positions.compensationDelayFrames;
-    // The lead-in decision belongs to the pass that renders after the edge: the
-    // entry it is admitted from and the loop start it wraps to, never the pass
-    // in flight and never where the roll landed. A pass entered before the loop
-    // start plays the lead-in from the frame it renders first.
+    // The pass that renders after the edge decides, never the pass in flight and
+    // never where the roll landed: the first written frame it replays is the one
+    // it renders first, or, for a pass that entered inside the loop, the loop
+    // start (`admissionSpan`), so the lead-in the delay carried in is folded.
     function chaseAtEntry(engineFrame: number, entry: ChaseEntry): AudioGraphMidiChannelEvent[] {
         const writtenFrame = engineFrame - delayFrames;
-        const admittedFromFrame = secondsToFrames(entry.admittedFromSeconds, input.sampleRate);
-        const entryLoopStartFrame =
-            entry.loopStartSeconds === null ? null : secondsToFrames(entry.loopStartSeconds, input.sampleRate);
-        // A pass that entered inside the loop admits no message written before
-        // the loop start (`admissionSpan`), so what the delay carried in from
-        // there is folded rather than played.
-        if (
-            entryLoopStartFrame !== null &&
-            admittedFromFrame >= entryLoopStartFrame &&
-            writtenFrame < entryLoopStartFrame &&
-            entryLoopStartFrame <= engineFrame
-        ) {
-            return chaseAtFrame(entryLoopStartFrame - 1, true);
-        }
-        return chaseAtFrame(writtenFrame, false);
+        const firstAdmittedFrame = secondsToFrames(
+            firstAdmittedSeconds(entry.admittedFromSeconds, delayFrames, input.sampleRate, entry.loopStartSeconds),
+            input.sampleRate
+        );
+        const replaysFrom = Math.max(writtenFrame, firstAdmittedFrame);
+        const foldsLeadIn = replaysFrom > writtenFrame;
+        return chaseHostedChannelState(chaseInput(foldsLeadIn ? replaysFrom - 1 : writtenFrame, replaysFrom, true));
     }
     return {
         events: mergeChannelMessages(
             events,
-            [...channelMessagesInSpan(stream, span, input.sampleRate), ...wrapChase],
+            [...wrapRegistered, ...channelMessagesInSpan(stream, span, input.sampleRate), ...wrapOthers],
             input.sampleRate
         ),
         chaseAt: (engineSeconds, entry) => chaseAtEntry(secondsToFrames(engineSeconds, input.sampleRate), entry),

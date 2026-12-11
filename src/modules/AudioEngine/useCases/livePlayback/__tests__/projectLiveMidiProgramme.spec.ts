@@ -1783,11 +1783,12 @@ describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
  * chase rides in is pinned in `nativeLiveGraphSession.spec.ts`, and the chase's
  * agreement with continuous play in `hostedChaseMatchesContinuousPlay.spec.ts`.
  *
- * A play start and a locate fold every absolute message through the target
- * frame (a locate beyond the old store's window has no other carrier, and a
- * duplicate is idempotent) and leave out a relative step on it, which the store
- * plays and a second application would step twice; the loop start's chase
- * includes the steps, because it is stored after that frame's messages.
+ * A play start and a locate fold every absolute controller through the target
+ * frame (a duplicate is idempotent) and the registered family strictly before
+ * it, because the pass replays that frame's registered bytes and a byte told
+ * twice is not neutral. The loop start's registered chase is the same state,
+ * stored ahead of that frame's own messages; its other controllers are stored
+ * after them.
  */
 describe('the hosted chase entry table (#7685)', () => {
     const TARGET_BEAT = 8;
@@ -1896,17 +1897,8 @@ describe('the hosted chase entry table (#7685)', () => {
         {
             name: 'a data entry on the target',
             stored: [...SELECT_BEND_RANGE, [0, 6, 12]],
-            entryChase: [
-                [101, 0],
-                [100, 0],
-                [6, 12],
-            ],
-            wrapDelivered: [
-                [6, 12],
-                [101, 0],
-                [100, 0],
-                [6, 12],
-            ],
+            entryChase: SELECTED,
+            wrapDelivered: [...SELECTED, [6, 12]],
         },
         {
             name: 'a data entry after the target',
@@ -1924,7 +1916,7 @@ describe('the hosted chase entry table (#7685)', () => {
             name: 'a data increment on the target',
             stored: [...SELECT_BEND_RANGE, [0, 96, 0]],
             entryChase: SELECTED,
-            wrapDelivered: [[96, 0], ...SELECTED, [96, 0]],
+            wrapDelivered: [...SELECTED, [96, 0]],
         },
         {
             name: 'a data increment after the target',
@@ -1995,7 +1987,12 @@ describe('the hosted chase entry table (#7685)', () => {
         expect(chase.every((event) => event.time === seconds(TARGET_BEAT))).toBe(true);
     });
 
-    /** The far locate and the play start with nothing stored around the target: the chase alone carries the frame. */
+    /**
+     * The far locate and the play start with nothing stored around the target:
+     * the chase alone carries every absolute controller on the frame and no
+     * registered-family message, the frame's own registered bytes being the
+     * pass's (the recorded far-locate limit).
+     */
     it.each([
         ['a sustain press on the target', [[0, 64, 127]], [[64, 127]]],
         [
@@ -2006,18 +2003,10 @@ describe('the hosted chase entry table (#7685)', () => {
             ],
             [[1, 90]],
         ],
-        [
-            'a data entry on the target',
-            [...SELECT_BEND_RANGE, [0, 6, 12]],
-            [
-                [101, 0],
-                [100, 0],
-                [6, 12],
-            ],
-        ],
+        ['a data entry on the target', [...SELECT_BEND_RANGE, [0, 6, 12]], SELECTED],
         ['a data increment on the target', [...SELECT_BEND_RANGE, [0, 96, 0]], SELECTED],
     ] as const)(
-        '%s: a locate and a play start chase every absolute message on the frame and no step',
+        '%s: a locate and a play start chase every absolute controller on the frame and no registered message',
         (_name, stored, chase) => {
             const target = programmeOf({ name: _name, stored, entryChase: chase, wrapDelivered: [] }).targets[0];
             expect(target).toBeDefined();
@@ -2090,10 +2079,13 @@ describe('the hosted chase entry table (#7685)', () => {
         }
     );
 
-    it.each(ROWS)('$name: the loop start stores its chase after that frame’s own messages', (row) => {
-        const target = programmeOf(row).targets[0];
-        expect(target).toBeDefined();
+    it.each(ROWS)(
+        '$name: the loop start stores its registered chase ahead of that frame’s own messages, the rest after',
+        (row) => {
+            const target = programmeOf(row).targets[0];
+            expect(target).toBeDefined();
 
-        expect(controlsOf(channelEventsOf(target?.events ?? []))).toEqual(row.wrapDelivered);
-    });
+            expect(controlsOf(channelEventsOf(target?.events ?? []))).toEqual(row.wrapDelivered);
+        }
+    );
 });

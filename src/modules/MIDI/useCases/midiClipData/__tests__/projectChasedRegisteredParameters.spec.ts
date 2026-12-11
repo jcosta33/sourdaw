@@ -49,15 +49,7 @@ describe('projectChasedRegisteredParameters', () => {
 
     it('restores each of two parameters’ data behind its own select, the one written last last', () => {
         expect(
-            projectChasedRegisteredParameters([
-                cc(101, 0),
-                cc(100, 0),
-                cc(6, 12),
-                cc(101, 0),
-                cc(100, 1),
-                cc(6, 50),
-                cc(38, 7),
-            ])
+            projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(6, 12), cc(100, 1), cc(6, 50), cc(38, 7)])
         ).toEqual([cc(101, 0), cc(100, 0), cc(6, 12), cc(101, 0), cc(100, 1), cc(6, 50), cc(38, 7)]);
     });
 
@@ -87,12 +79,13 @@ describe('projectChasedRegisteredParameters', () => {
         ).toEqual([cc(101, 0, 0), cc(100, 0, 0), cc(6, 12, 0), cc(101, 0, 1), cc(100, 0, 1), cc(6, 24, 1)]);
     });
 
-    it('lets a Data Entry MSB supersede the pending LSB, as the machine does', () => {
-        expect(projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(6, 1), cc(38, 50), cc(6, 2)])).toEqual([
-            cc(101, 0),
-            cc(100, 0),
-            cc(6, 2),
-        ]);
+    it('sends the writes since the select as sent, so the machine itself lets a Data Entry MSB supersede the pending LSB', () => {
+        const stream = [cc(101, 0), cc(100, 0), cc(6, 1), cc(38, 50), cc(6, 2)];
+
+        expect(projectChasedRegisteredParameters(stream)).toEqual(stream);
+        expect(decodeRegisteredParameterState(projectChasedRegisteredParameters(stream))).toEqual(
+            decodeRegisteredParameterState(stream)
+        );
     });
 
     it('restores an increment on the bend range behind the data it stepped from', () => {
@@ -174,12 +167,12 @@ describe('projectChasedRegisteredParameters', () => {
         ]);
     });
 
-    it('drops an increment a fresh Data Entry follows', () => {
-        expect(projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(6, 2), cc(96, 0), cc(6, 5)])).toEqual([
-            cc(101, 0),
-            cc(100, 0),
-            cc(6, 5),
-        ]);
+    it('leaves an increment a fresh Data Entry follows to the machine, which that Data Entry resets', () => {
+        const stream = [cc(101, 0), cc(100, 0), cc(6, 2), cc(96, 0), cc(6, 5)];
+        const chased = projectChasedRegisteredParameters(stream);
+
+        expect(chased).toEqual(stream);
+        expect(decodeRegisteredParameterState(chased).bendRangeSemitones).toBe(5);
     });
 
     it('keeps an increment across a reselect of its parameter, which the machine keeps the value for', () => {
@@ -195,12 +188,13 @@ describe('projectChasedRegisteredParameters', () => {
             );
         });
 
-        it('drops the data held before when an MSB written since supersedes all of it', () => {
-            expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(6, 76), cc(99, 5), cc(6, 41)])).toEqual([
-                cc(99, 5),
-                cc(98, 2),
-                cc(6, 41),
-            ]);
+        it('still sends the data held before when an MSB written since supersedes all of it, which the machine then does', () => {
+            const stream = [cc(99, 5), cc(98, 2), cc(6, 76), cc(99, 5), cc(6, 41)];
+            const chased = projectChasedRegisteredParameters(stream);
+
+            expect(chased).toEqual([cc(99, 5), cc(98, 2), cc(6, 76), cc(99, 5), cc(98, 2), cc(6, 41)]);
+            expect(valuesByParameter(chased)).toEqual(valuesByParameter(stream));
+            expect(decodeRegisteredParameterState(chased)).toEqual(decodeRegisteredParameterState(stream));
         });
 
         it('ends on the select when nothing was written after the last select', () => {

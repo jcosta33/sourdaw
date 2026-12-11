@@ -29,6 +29,33 @@ type ParameterData = {
     trail: DataMessage[];
 };
 
+/**
+ * One parameter's history: its data as the fold compresses it, and the split at
+ * the select that last arrived. The decoder zeroes its data bytes on every
+ * select, so what a restore owes that select is the data held before it and,
+ * after a select again, the writes that followed it exactly as they were sent.
+ */
+type ParameterRecord = {
+    data: ParameterData;
+    /** The data as it stood when the parameter was last selected; `undefined` when it held none. */
+    before: ParameterData | undefined;
+    /** The bend range the channel held at that select, which steps in `before` are measured from. */
+    bendRangeAtSelect: number | undefined;
+    /** Every Data Entry and step taken since that select, as sent. */
+    since: DataMessage[];
+    /** How many steps open `since` with no Data Entry before them, and the bend range they left. */
+    leadingSteps: number;
+    bendRangeAfterLeadingSteps: number | undefined;
+};
+
+type ChannelFold = {
+    state: MidiChannelControllerState;
+    /** Ordered by each parameter's last write, so the one written last is restored last. */
+    parameters: Map<string, ParameterRecord>;
+    /** The parameter now selected; `undefined` for none or the null one. */
+    selected: ParameterRecord | undefined;
+};
+
 function parameterKey(kind: SelectedParameterKind, msb: number, lsb: number): string {
     return `${kind}:${msb}:${lsb}`;
 }
@@ -58,6 +85,10 @@ function isStep(message: DataMessage): boolean {
     return message.controller === CC_DATA_INCREMENT || message.controller === CC_DATA_DECREMENT;
 }
 
+function hasData(data: ParameterData): boolean {
+    return data.dataMsb !== undefined || data.trail.length > 0;
+}
+
 /**
  * What the Data Entry, Increment or Decrement the machine just took did to the
  * parameter it was selected to.
@@ -70,31 +101,11 @@ function isStep(message: DataMessage): boolean {
  * moved and the steps end there; it steps nothing else, so any other
  * parameter a Data Entry (MSB or LSB) had written before the steps keeps its
  * MSB, steps and LSB raw, in the order they were sent, and one with no Data
- * Entry before them drops the steps and keeps only the LSB. A
- * fresh select does not end the run, because the select resets the machine's
- * data bytes but not the value it stepped. The final selection is therefore
- * restored in two parts (`finalSelectionMessages`): the data it held before its
- * last select, then the select again, then only the writes since, because the
- * decoder's data bytes hold nothing else after that select.
+ * Entry before them drops the steps and keeps only the LSB. A fresh select does
+ * not end the run, because the select resets the machine's data bytes but not
+ * the value it stepped.
  */
-function recordDataEntry(
-    dataByParameter: Map<string, ParameterData>,
-    state: MidiChannelControllerState,
-    message: ChannelControllerMessage
-): void {
-    const { selectedParameterKind: kind } = state;
-    if (kind === null) {
-        return;
-    }
-    const key = parameterKey(kind, state.selectedParameterMsb, state.selectedParameterLsb);
-    const data = dataByParameter.get(key) ?? {
-        kind,
-        msb: state.selectedParameterMsb,
-        lsb: state.selectedParameterLsb,
-        dataMsb: undefined,
-        anchored: false,
-        trail: [],
-    };
+function recordDataEntry(data: ParameterData, state: MidiChannelControllerState, message: DataMessage): void {
     const { controller, value } = message;
     const hadDataEntry = data.anchored;
     if (controller === CC_DATA_ENTRY_MSB || controller === CC_DATA_ENTRY_LSB) {
@@ -108,9 +119,6 @@ function recordDataEntry(
     } else {
         data.trail.push({ controller, value });
     }
-    // Reinserted so the parameter written last is restored last.
-    dataByParameter.delete(key);
-    dataByParameter.set(key, data);
 }
 
 /**
@@ -153,26 +161,31 @@ function isPitchBendSensitivity(data: ParameterData): boolean {
     return data.kind === 'rpn' && data.msb === 0 && data.lsb === 0;
 }
 
-/**
- * A step with no Data Entry before it moves a value the channel never had
- * written, so replaying it raw would step again on every chase. Bend range is
- * restored as the absolute value the machine holds, written as the Data Entry
- * `stepBendRange` itself stores; any other parameter has no value to restore.
- */
-function anchorSteps(data: ParameterData, state: MidiChannelControllerState): ParameterData | null {
-    if (data.anchored || data.trail.length === 0) {
-        return data;
-    }
-    if (!isPitchBendSensitivity(data) || state.bendRangeSemitones === undefined) {
-        return null;
-    }
-    const semitones = Math.trunc(state.bendRangeSemitones);
+/** The Data Entry of the value `stepBendRange` itself stores for a bend range. */
+function bendRangeEntry(data: ParameterData, bendRangeSemitones: number): ParameterData {
+    const semitones = Math.trunc(bendRangeSemitones);
     return {
         ...data,
         dataMsb: semitones,
         anchored: true,
-        trail: [{ controller: CC_DATA_ENTRY_LSB, value: Math.round((state.bendRangeSemitones - semitones) * 100) }],
+        trail: [{ controller: CC_DATA_ENTRY_LSB, value: Math.round((bendRangeSemitones - semitones) * 100) }],
     };
+}
+
+/**
+ * A step with no Data Entry before it moves a value the channel never had
+ * written, so replaying it raw would step again on every chase. Bend range is
+ * restored as the absolute value the machine held; any other parameter has no
+ * value to restore.
+ */
+function anchorSteps(data: ParameterData, bendRangeSemitones: number | undefined): ParameterData | null {
+    if (data.anchored || data.trail.length === 0) {
+        return data;
+    }
+    if (!isPitchBendSensitivity(data) || bendRangeSemitones === undefined) {
+        return null;
+    }
+    return bendRangeEntry(data, bendRangeSemitones);
 }
 
 function isSelectController(controller: number): boolean {
@@ -184,117 +197,105 @@ function isSelectController(controller: number): boolean {
     );
 }
 
-/**
- * What the parameter selected now was written, split at the select that last
- * arrived: its data as the fold held it then, and what was written to it since,
- * in the form the fold keeps it. A select leaves the decoder's data bytes
- * holding only the writes after it.
- */
-type SelectedWrites = {
-    before: ParameterData | undefined;
-    since: Map<string, ParameterData>;
-};
-
-type ChannelFold = {
-    state: MidiChannelControllerState;
-    dataByParameter: Map<string, ParameterData>;
-    writes: SelectedWrites;
-};
-
-function beginSelectedWrites(
-    state: MidiChannelControllerState,
-    dataByParameter: Map<string, ParameterData>
-): SelectedWrites {
-    const since = new Map<string, ParameterData>();
+/** The select the machine just took: the parameter it names starts a new run of writes, with what it held so far as `before`. */
+function beginSelectedParameter(fold: ChannelFold): ParameterRecord | undefined {
+    const { state } = fold;
     const { selectedParameterKind: kind, selectedParameterMsb: msb, selectedParameterLsb: lsb } = state;
     if (kind === null || getSelectedParameterNumber(state) === null) {
-        return { before: undefined, since };
+        return undefined;
     }
-    const held = dataByParameter.get(parameterKey(kind, msb, lsb));
-    since.set(parameterKey(kind, msb, lsb), {
-        kind,
-        msb,
-        lsb,
-        dataMsb: undefined,
-        anchored: held?.anchored ?? false,
-        trail: [],
-    });
-    return { before: held && { ...held, trail: [...held.trail] }, since };
+    const key = parameterKey(kind, msb, lsb);
+    const record = fold.parameters.get(key) ?? {
+        data: { kind, msb, lsb, dataMsb: undefined, anchored: false, trail: [] },
+        before: undefined,
+        bendRangeAtSelect: undefined,
+        since: [],
+        leadingSteps: 0,
+        bendRangeAfterLeadingSteps: undefined,
+    };
+    record.before = hasData(record.data) ? { ...record.data, trail: [...record.data.trail] } : undefined;
+    record.bendRangeAtSelect = state.bendRangeSemitones;
+    record.since = [];
+    record.leadingSteps = 0;
+    record.bendRangeAfterLeadingSteps = undefined;
+    fold.parameters.set(key, record);
+    return record;
+}
+
+function recordWrite(fold: ChannelFold, record: ParameterRecord, message: DataMessage): void {
+    const { state } = fold;
+    recordDataEntry(record.data, state, message);
+    const opensTheRun = record.since.every(isStep) && !record.before?.anchored;
+    record.since.push(message);
+    if (opensTheRun && isStep(message)) {
+        record.leadingSteps += 1;
+        record.bendRangeAfterLeadingSteps = state.bendRangeSemitones;
+    }
+    const key = parameterKey(record.data.kind, record.data.msb, record.data.lsb);
+    fold.parameters.delete(key);
+    fold.parameters.set(key, record);
 }
 
 function foldChannel(messages: readonly ChannelControllerMessage[]): ChannelFold {
-    const state = createMidiChannelControllerState();
-    const dataByParameter = new Map<string, ParameterData>();
-    const fold: ChannelFold = { state, dataByParameter, writes: beginSelectedWrites(state, dataByParameter) };
+    const fold: ChannelFold = { state: createMidiChannelControllerState(), parameters: new Map(), selected: undefined };
     for (const message of messages) {
         const { controller, value } = message;
-        const taken = applyRegisteredParameterChange(state, controller, value);
-        if (taken && isSelectController(controller)) {
-            fold.writes = beginSelectedWrites(state, dataByParameter);
+        if (!applyRegisteredParameterChange(fold.state, controller, value)) {
+            continue;
         }
-        if (taken && isDataController(controller) && getSelectedParameterNumber(state) !== null) {
-            recordDataEntry(dataByParameter, state, message);
-            recordDataEntry(fold.writes.since, state, message);
+        if (isSelectController(controller)) {
+            fold.selected = beginSelectedParameter(fold);
+        } else if (isDataController(controller) && fold.selected) {
+            recordWrite(fold, fold.selected, { controller, value });
         }
     }
     return fold;
 }
 
-function parameterBlocks(channel: number, fold: ChannelFold, exceptKey: string | null): ChannelControllerMessage[] {
-    const messages: ChannelControllerMessage[] = [];
-    for (const [key, held] of fold.dataByParameter) {
-        const data = key === exceptKey ? null : anchorSteps(held, fold.state);
-        if (data) {
-            messages.push(...selectMessages(channel, data.kind, data.msb, data.lsb), ...dataMessages(channel, data));
-        }
+/**
+ * The writes a parameter took since its last select, as sent. Steps that open
+ * them with no Data Entry before them moved a value the channel never had
+ * written: the bend range is restored as the value they left, any other
+ * parameter drops them.
+ */
+function sinceMessages(channel: number, record: ParameterRecord): ChannelControllerMessage[] {
+    const rest = record.since.slice(record.leadingSteps).map((message) => ({ channel, ...message }));
+    const { bendRangeAfterLeadingSteps } = record;
+    if (record.leadingSteps === 0 || !isPitchBendSensitivity(record.data) || bendRangeAfterLeadingSteps === undefined) {
+        return rest;
     }
-    return messages;
+    return [...dataMessages(channel, bendRangeEntry(record.data, bendRangeAfterLeadingSteps)), ...rest];
 }
 
 /**
- * The final selection: its select, the data it held before it was last selected
- * and, after that data, its select again, because the decoder's data bytes hold
- * only the writes since the last select. Then those writes alone. A Data Entry
- * MSB among them supersedes everything held before, so the earlier data and the
- * second select are then not sent.
+ * One parameter's restore: its select, the data it held before it was last
+ * selected, its select again (only when that data was sent, because the decoder
+ * zeroes its data bytes on a select), then the writes since, as sent.
  */
-function finalSelectionMessages(
-    channel: number,
-    fold: ChannelFold,
-    selected: Readonly<{ kind: SelectedParameterKind; key: string }>
-): ChannelControllerMessage[] {
-    const { state, writes } = fold;
-    const select = selectMessages(channel, selected.kind, state.selectedParameterMsb, state.selectedParameterLsb);
-    const earlier = writes.before ? anchorSteps(writes.before, state) : null;
-    const recent = writes.since.get(selected.key);
-    const recentData = recent ? anchorSteps(recent, state) : null;
-    const superseded = recentData?.dataMsb !== undefined;
-    const earlierMessages = earlier && !superseded ? dataMessages(channel, earlier) : [];
-    const messages = [...select];
-    if (earlierMessages.length > 0) {
-        messages.push(...earlierMessages, ...select);
-    }
-    if (recentData) {
-        messages.push(...dataMessages(channel, recentData));
-    }
-    return messages;
+function restoreParameter(channel: number, record: ParameterRecord): ChannelControllerMessage[] {
+    const { kind, msb, lsb } = record.data;
+    const select = selectMessages(channel, kind, msb, lsb);
+    const earlier = record.before ? anchorSteps(record.before, record.bendRangeAtSelect) : null;
+    const earlierMessages = earlier ? dataMessages(channel, earlier) : [];
+    const reselect = earlierMessages.length > 0 ? [...earlierMessages, ...select] : [];
+    return [...select, ...reselect, ...sinceMessages(channel, record)];
 }
 
 function chaseChannel(channel: number, messages: readonly ChannelControllerMessage[]): ChannelControllerMessage[] {
     const fold = foldChannel(messages);
-    const { state } = fold;
+    const { state, selected } = fold;
     const { selectedParameterKind: kind } = state;
     if (kind === null) {
         return [];
     }
-    if (getSelectedParameterNumber(state) === null) {
-        return [
-            ...parameterBlocks(channel, fold, null),
-            ...selectMessages(channel, kind, state.selectedParameterMsb, state.selectedParameterLsb),
-        ];
+    const written = Array.from(fold.parameters.values()).filter(
+        (record) => record !== selected && hasData(record.data)
+    );
+    const blocks = written.flatMap((record) => restoreParameter(channel, record));
+    if (!selected) {
+        return [...blocks, ...selectMessages(channel, kind, state.selectedParameterMsb, state.selectedParameterLsb)];
     }
-    const key = parameterKey(kind, state.selectedParameterMsb, state.selectedParameterLsb);
-    return [...parameterBlocks(channel, fold, key), ...finalSelectionMessages(channel, fold, { kind, key })];
+    return [...blocks, ...restoreParameter(channel, selected)];
 }
 
 /**
@@ -304,7 +305,7 @@ function chaseChannel(channel: number, messages: readonly ChannelControllerMessa
  *
  * The state is not one value per controller: a Data Entry means what the
  * parameter selected when it arrived says. Each parameter that was written
- * data is restored as its own select followed by the data written to it, the
+ * data is restored in the decoder's own two parts (`restoreParameter`), the
  * parameter written last last, and the channel ends on the selection the
  * messages left in force, the Null RPN included, so a later Data Entry
  * addresses the same parameter it would have. A Data Entry the machine ignores
@@ -312,14 +313,12 @@ function chaseChannel(channel: number, messages: readonly ChannelControllerMessa
  * state, and is not restored.
  *
  * Data Increment and Decrement move a parameter from where it stands, so they
- * are part of that state: the run written after a parameter's latest Data
- * Entry is restored raw behind that data, which replays what stored playback
- * sent and is idempotent because the Data Entry resets the value first. Steps
- * with no Data Entry before them are not restored raw, because a chase must
- * restore absolute state and a relative step would add again on every chase
- * (every loop wrap): the bend range is restored as the Data Entry of the value
- * the machine holds, and any other parameter, having no value written, drops
- * them. A step the machine ignores is dropped like a Data Entry.
+ * are part of that state, and a chase must restore absolute state because a
+ * relative step would add again on every chase (every loop wrap). A step is
+ * restored raw behind the Data Entry that set the value it moves. Steps with no
+ * Data Entry before them are not: the bend range is restored as the Data Entry
+ * of the value the machine holds, and any other parameter, having no value
+ * written, drops them. A step the machine ignores is dropped like a Data Entry.
  */
 export function projectChasedRegisteredParameters(
     messages: readonly ChannelControllerMessage[]

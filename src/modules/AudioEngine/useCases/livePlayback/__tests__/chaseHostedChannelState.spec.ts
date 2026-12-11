@@ -45,15 +45,16 @@ const bend = (time: number, value: number, channel = 0): AudioGraphMidiChannelEv
 
 const frameOf = (seconds: number): number => Math.round(seconds * SAMPLE_RATE);
 
+/** The state at `atSeconds`, the registered family folded up to the frame the pass replays from (`replaysFromSeconds`). */
 function chase(
     stream: readonly AudioGraphMidiChannelEvent[],
     atSeconds: number,
-    includesPositionFrameSteps = true
+    replaysFromSeconds = atSeconds
 ): AudioGraphMidiChannelEvent[] {
     return chaseHostedChannelState({
         stream,
         atFrame: frameOf(atSeconds),
-        includesPositionFrameSteps,
+        registeredBoundaryFrame: frameOf(replaysFromSeconds),
         sampleRate: SAMPLE_RATE,
         registeredParameterChase: projectChasedRegisteredParameters,
     });
@@ -218,7 +219,7 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
 
     it('restores both datas of two registered parameters in a row, each behind its own select', () => {
         const chased = chase(
-            [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(3, 101, 0), cc(3, 100, 1), cc(4, 6, 50), cc(4, 38, 7)],
+            [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(3, 100, 1), cc(4, 6, 50), cc(4, 38, 7)],
             5
         );
 
@@ -252,7 +253,7 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
             chaseHostedChannelState({
                 stream,
                 atFrame: frameOf(4),
-                includesPositionFrameSteps: true,
+                registeredBoundaryFrame: frameOf(4),
                 sampleRate: SAMPLE_RATE,
                 registeredParameterChase: 'none',
             })
@@ -269,46 +270,39 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         ]);
     });
 
-    it('folds every absolute message on the position’s own frame, in an entry chase too', () => {
+    it('does not fold a message a whole frame after the position', () => {
+        expect(chase([cc(4 + 1 / SAMPLE_RATE, 64, 127)], 4)).toEqual([]);
+    });
+});
+
+describe('chaseHostedChannelState — the registered family is folded up to the frame the pass replays', () => {
+    const control = (controller: number, value: number): AudioGraphMidiChannelMessage => ({
+        kind: 'control-change',
+        controller,
+        value,
+    });
+
+    it('folds every absolute controller on the position’s own frame, but no registered message there', () => {
         const stream = [cc(1, 1, 40), cc(2, 1, 90), cc(2.5, 1, 100)];
 
-        expect(chase(stream, 2, false)).toEqual([cc(2, 1, 90)]);
-        expect(chase(stream, 2, true)).toEqual([cc(2, 1, 90)]);
-        expect(chase([cc(2, 64, 127)], 2, false)).toEqual([cc(2, 64, 127)]);
-        expect(chase([cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12)], 2, false).map(({ message }) => message)).toEqual([
-            { kind: 'control-change', controller: 101, value: 0 },
-            { kind: 'control-change', controller: 100, value: 0 },
-            { kind: 'control-change', controller: 6, value: 12 },
+        expect(chase(stream, 2)).toEqual([cc(2, 1, 90)]);
+        expect(chase([cc(2, 64, 127)], 2)).toEqual([cc(2, 64, 127)]);
+        expect(messages(chase([cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12)], 2))).toEqual([
+            control(101, 0),
+            control(100, 0),
         ]);
     });
 
-    it('chases a data entry on the position’s own frame behind the select written earlier, so both copies set the bend range', () => {
-        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12)];
-        const entry = chase(stream, 2, false);
-        const selectBeforeData = [
-            { kind: 'control-change', controller: 101, value: 0 },
-            { kind: 'control-change', controller: 100, value: 0 },
-            { kind: 'control-change', controller: 6, value: 12 },
-        ];
-
-        expect(messages(entry)).toEqual(selectBeforeData);
-        expect(entry.every((event) => event.time === 2)).toBe(true);
-        expect(messages(chase(stream, 1.5, false))).toEqual(selectBeforeData.slice(0, 2));
-    });
-
-    it('leaves a relative step on the position’s own frame out of an entry chase, and keeps it in a wrap’s', () => {
+    it('leaves a relative step on the position’s own frame to the pass', () => {
         const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 2), cc(2, 96, 0)];
-        const steps = (events: AudioGraphMidiChannelEvent[]) =>
-            messages(events).filter((message) => message.kind === 'control-change' && message.controller === 96);
 
-        expect(steps(chase(stream, 2, false))).toEqual([]);
-        expect(steps(chase(stream, 2, true))).toHaveLength(1);
+        expect(messages(chase(stream, 2))).toEqual([control(101, 0), control(100, 0), control(6, 2)]);
     });
 
     it('anchors a step before the frame on a machine state that leaves the on-frame step out', () => {
         const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1.5, 96, 0), cc(2, 96, 0)];
 
-        expect(chase(stream, 2, false).map(({ message }) => message)).toEqual([
+        expect(chase(stream, 2).map(({ message }) => message)).toEqual([
             { kind: 'control-change', controller: 101, value: 0 },
             { kind: 'control-change', controller: 100, value: 0 },
             { kind: 'control-change', controller: 6, value: 3 },
@@ -316,229 +310,166 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         ]);
     });
 
-    it('does not fold a message a whole frame after the position', () => {
-        expect(chase([cc(4 + 1 / SAMPLE_RATE, 64, 127)], 4)).toEqual([]);
-    });
-});
+    it('folds the lead-in before the frame the pass replays from and leaves that frame to it', () => {
+        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1.5, 6, 4), cc(2, 6, 9), cc(2.5, 6, 11)];
 
-describe('chaseHostedChannelState — the entry frame’s data and steps address the selection in force before it', () => {
-    const control = (controller: number, value: number): AudioGraphMidiChannelMessage => ({
-        kind: 'control-change',
-        controller,
-        value,
-    });
-    const selectRpnZero = [control(101, 0), control(100, 0)];
-    const selectNrpn = [control(99, 5), control(98, 7)];
-    const rpnZeroWithData = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 10)];
-
-    it('ends on the selection before the frame when a Data Entry comes before the frame’s first select', () => {
-        const stream = [...rpnZeroWithData.slice(0, 2), cc(2, 6, 12), cc(2, 99, 5), cc(2, 98, 7)];
-
-        expect(messages(chase(stream, 2, false))).toEqual([
-            ...selectRpnZero,
-            control(6, 12),
-            ...selectNrpn,
-            ...selectRpnZero,
-        ]);
+        expect(messages(chase(stream, 1.75, 2))).toEqual([control(101, 0), control(100, 0), control(6, 4)]);
     });
 
-    it('ends on the selection before the frame when a Data Entry LSB comes before the frame’s first select', () => {
-        const stream = [...rpnZeroWithData.slice(0, 2), cc(1, 6, 12), cc(2, 38, 5), cc(2, 99, 5), cc(2, 98, 7)];
-
-        expect(messages(chase(stream, 2, false)).slice(-3)).toEqual([...selectRpnZero, control(6, 12)]);
-    });
-
-    it('ends on the selection before the frame when a Data Decrement comes before the frame’s first select', () => {
-        const stream = [...rpnZeroWithData.slice(0, 2), cc(1, 6, 12), cc(2, 97, 0), cc(2, 101, 0), cc(2, 100, 1)];
-
-        expect(messages(chase(stream, 2, false)).slice(-3)).toEqual([...selectRpnZero, control(6, 12)]);
-    });
-
-    it('ends on the selection before the frame when a step comes before the frame’s first NRPN select', () => {
-        const stream = [...rpnZeroWithData, cc(2, 96, 0), cc(2, 99, 5), cc(2, 98, 7)];
-
-        expect(messages(chase(stream, 2, false))).toEqual([
-            ...selectRpnZero,
-            control(6, 10),
-            ...selectNrpn,
-            ...selectRpnZero,
-            control(6, 10),
-        ]);
-    });
-
-    it('ends on the selection before the frame when a step comes before the frame’s Reset All Controllers', () => {
-        const stream = [...rpnZeroWithData, cc(2, 96, 0), cc(2, 121, 0)];
-
-        expect(messages(chase(stream, 2, false))).toEqual([
-            ...selectRpnZero,
-            control(6, 10),
-            control(101, 127),
-            control(100, 127),
-            ...selectRpnZero,
-            control(6, 10),
-        ]);
-    });
-
-    it('ends on the null selection before the frame, the null included', () => {
-        const stream = [
-            ...rpnZeroWithData,
-            cc(1.5, 101, 127),
-            cc(1.5, 100, 127),
-            cc(2, 6, 12),
-            cc(2, 99, 5),
-            cc(2, 98, 7),
-        ];
-
-        expect(messages(chase(stream, 2, false)).slice(-2)).toEqual([control(101, 127), control(100, 127)]);
-    });
-
-    const nullRpn = [control(101, 127), control(100, 127)];
-    const nullNrpn = [control(99, 127), control(98, 127)];
-
-    /** What the decoder holds after the chase and then the entry frame play, and after the whole stream plays. */
-    function decodedAfterChaseAndFrame(stream: AudioGraphMidiChannelEvent[], at: number) {
+    /** What the decoder holds after the chase and then every message on the frame play, and after the whole stream plays. */
+    function decodedAfterChaseAndFrame(stream: AudioGraphMidiChannelEvent[], at: number, channel = 0) {
         const controllers = (events: readonly AudioGraphMidiChannelEvent[]) =>
-            events.flatMap(({ message }) =>
-                message.kind === 'control-change' ? [{ controller: message.controller, value: message.value }] : []
-            );
+            events.flatMap(({ channel: eventChannel, message }) => {
+                if (eventChannel !== channel || message.kind !== 'control-change') {
+                    return [];
+                }
+                return [{ controller: message.controller, value: message.value }];
+            });
         const frame = stream.filter((event) => event.time === at);
         return {
-            chased: decodeRegisteredParameterState([...controllers(chase(stream, at, false)), ...controllers(frame)]),
+            chased: decodeRegisteredParameterState([...controllers(chase(stream, at)), ...controllers(frame)]),
             continuous: decodeRegisteredParameterState(controllers(stream.filter((event) => event.time <= at))),
         };
     }
 
-    it('ends on the Null RPN when nothing was selected before a frame whose first select half is an NRPN half', () => {
-        const stream = [cc(2, 6, 12), cc(2, 99, 5), cc(2, 98, 7)];
-
-        expect(messages(chase(stream, 2, false))).toEqual([...selectNrpn, ...nullRpn]);
-    });
-
-    it('starts a fresh channel’s lone NRPN LSB half over the Null RPN at 0', () => {
-        const stream = [cc(2, 6, 12), cc(2, 98, 7)];
+    it.each([
+        {
+            name: 'a Data Entry before the frame’s first select, which addresses the selection before the frame',
+            stream: [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(2, 99, 5), cc(2, 98, 7)],
+        },
+        {
+            name: 'a Data Entry LSB before the frame’s first select',
+            stream: [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 12), cc(2, 38, 5), cc(2, 99, 5), cc(2, 98, 7)],
+        },
+        {
+            name: 'a Data Decrement before the frame’s first select',
+            stream: [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 12), cc(2, 97, 0), cc(2, 101, 0), cc(2, 100, 1)],
+        },
+        {
+            name: 'a step before the frame’s first NRPN select',
+            stream: [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 10), cc(2, 96, 0), cc(2, 99, 5), cc(2, 98, 7)],
+        },
+        {
+            name: 'a null selection before the frame',
+            stream: [
+                cc(1, 101, 0),
+                cc(1, 100, 0),
+                cc(1, 6, 10),
+                cc(1.5, 101, 127),
+                cc(1.5, 100, 127),
+                cc(2, 6, 12),
+                cc(2, 99, 5),
+                cc(2, 98, 7),
+            ],
+        },
+        {
+            name: 'data between the two halves of an NRPN select',
+            stream: [cc(1, 99, 1), cc(1, 98, 2), cc(1, 6, 10), cc(2, 99, 5), cc(2, 6, 40), cc(2, 98, 3)],
+        },
+        {
+            name: 'a step between the two halves of an RPN select',
+            stream: [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 12), cc(2, 101, 0), cc(2, 96, 0), cc(2, 100, 1)],
+        },
+        {
+            name: 'every data message after the frame’s last select',
+            stream: [cc(1, 99, 1), cc(1, 98, 2), cc(1, 6, 10), cc(2, 99, 5), cc(2, 98, 3), cc(2, 6, 40)],
+        },
+        {
+            name: 'a frame with no select',
+            stream: [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 10), cc(2, 6, 3)],
+        },
+        {
+            name: 'a Data Entry on a fresh channel before an NRPN half',
+            stream: [cc(2, 6, 12), cc(2, 99, 5), cc(2, 98, 7)],
+        },
+        {
+            name: 'a lone NRPN LSB half over a fresh channel',
+            stream: [cc(2, 6, 12), cc(2, 98, 7)],
+        },
+        {
+            name: 'a Data Entry LSB and an NRPN MSB half on a fresh channel',
+            stream: [cc(2, 38, 60), cc(2, 99, 5)],
+        },
+        {
+            name: 'a lone RPN LSB half over a fresh channel',
+            stream: [cc(2, 6, 12), cc(2, 100, 1)],
+        },
+        {
+            name: 'a return to an NRPN whose Data Entry MSB and LSB were written before',
+            stream: [cc(1, 99, 3), cc(1, 98, 4), cc(1, 6, 20), cc(1, 38, 30), cc(2, 6, 9), cc(2, 101, 0)],
+        },
+        {
+            name: 'a return to a bend range only steps reached',
+            stream: [cc(1, 101, 0), cc(1, 100, 0), cc(1, 96, 0), cc(2, 38, 10), cc(2, 101, 0)],
+        },
+        {
+            name: 'a frame select of a parameter nothing was written to',
+            stream: [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(2, 99, 5), cc(2, 98, 7)],
+        },
+        {
+            name: 'a Data Entry before the frame’s first select, onto an NRPN selected before',
+            stream: [cc(1, 99, 9), cc(1, 98, 4), cc(1, 6, 10), cc(2, 6, 12), cc(2, 101, 0), cc(2, 100, 0)],
+        },
+    ])('lands the state continuous play leaves for $name', ({ stream }) => {
         const { chased, continuous } = decodedAfterChaseAndFrame(stream, 2);
 
-        expect(messages(chase(stream, 2, false)).slice(-2)).toEqual(nullRpn);
-        expect(continuous).toMatchObject({ kind: 'nrpn', selectedMsb: 0, selectedLsb: 7 });
         expect(chased).toEqual(continuous);
     });
 
-    it('starts a fresh channel’s lone NRPN MSB half over the Null RPN at 0 after a Data Entry LSB', () => {
-        const stream = [cc(2, 38, 60), cc(2, 99, 5)];
-        const { chased, continuous } = decodedAfterChaseAndFrame(stream, 2);
-
-        expect(continuous).toMatchObject({ kind: 'nrpn', selectedMsb: 5, selectedLsb: 0 });
-        expect(chased).toEqual(continuous);
-    });
-
-    it('ends on the Null NRPN when nothing was selected before a frame whose first select half is an RPN half', () => {
-        const stream = [cc(2, 6, 12), cc(2, 100, 1)];
-        const { chased, continuous } = decodedAfterChaseAndFrame(stream, 2);
-
-        expect(messages(chase(stream, 2, false)).slice(-2)).toEqual(nullNrpn);
-        expect(continuous).toMatchObject({ kind: 'rpn', selectedMsb: 0, selectedLsb: 1 });
-        expect(chased).toEqual(continuous);
-    });
-
-    it('re-sends the data of the parameter it returns to, because a select zeroes the data bytes', () => {
-        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 5), cc(2, 38, 10), cc(2, 101, 0)];
-        const { chased, continuous } = decodedAfterChaseAndFrame(stream, 2);
-
-        expect(continuous.bendRangeSemitones).toBeCloseTo(5.1);
-        expect(chased).toEqual(continuous);
-        expect(messages(chase(stream, 2, false)).slice(-3)).toEqual([control(101, 0), control(100, 0), control(6, 5)]);
-    });
-
-    it('re-sends an NRPN’s Data Entry MSB and LSB behind the select it returns to', () => {
-        const stream = [cc(1, 99, 3), cc(1, 98, 4), cc(1, 6, 20), cc(1, 38, 30), cc(2, 6, 9), cc(2, 101, 0)];
-        const { chased, continuous } = decodedAfterChaseAndFrame(stream, 2);
-
-        expect(messages(chase(stream, 2, false)).slice(-4)).toEqual([
-            control(99, 3),
-            control(98, 4),
-            control(6, 20),
-            control(38, 30),
-        ]);
-        expect(chased).toEqual(continuous);
-    });
-
-    it('re-sends a bend range only steps reached as the absolute value the fold restores', () => {
-        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 96, 0), cc(2, 38, 10), cc(2, 101, 0)];
-        const { chased, continuous } = decodedAfterChaseAndFrame(stream, 2);
-
-        expect(messages(chase(stream, 2, false)).slice(-4)).toEqual([
-            control(101, 0),
-            control(100, 0),
-            control(6, 3),
-            control(38, 0),
-        ]);
-        expect(continuous.bendRangeSemitones).toBeCloseTo(3.1);
-        expect(chased).toEqual(continuous);
-    });
-
-    it('sends no data behind the select it returns to when nothing was written to it', () => {
-        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(2, 99, 5), cc(2, 98, 7)];
-
-        expect(messages(chase(stream, 2, false)).slice(-2)).toEqual([control(101, 0), control(100, 0)]);
-    });
-
-    it('ends on the NRPN selected before the frame when the frame’s Data Entry comes before its first select', () => {
-        const stream = [cc(1, 99, 9), cc(1, 98, 4), cc(1, 6, 10), cc(2, 6, 12), cc(2, 101, 0), cc(2, 100, 0)];
-
-        expect(messages(chase(stream, 2, false)).slice(-3)).toEqual([control(99, 9), control(98, 4), control(6, 10)]);
-    });
-
-    it('leaves a frame that starts with a selection change, and a frame with none, as the fold gives them', () => {
-        const startsWithSelect = [...rpnZeroWithData, cc(2, 99, 5), cc(2, 98, 7), cc(2, 6, 3)];
-        const noSelect = [...rpnZeroWithData, cc(2, 6, 3)];
-
-        expect(messages(chase(startsWithSelect, 2, false)).slice(-3)).toEqual([...selectNrpn, control(6, 3)]);
-        expect(messages(chase(noSelect, 2, false))).toEqual([...selectRpnZero, control(6, 3)]);
-    });
-
-    it('leaves a wrap’s chase on the selection the frame leaves', () => {
-        const stream = [...rpnZeroWithData, cc(2, 6, 12), cc(2, 99, 5), cc(2, 98, 7)];
-
-        expect(messages(chase(stream, 2, true)).slice(-2)).toEqual(selectNrpn);
-    });
-
-    const heldNrpnOneTwo = [cc(1, 99, 1), cc(1, 98, 2), cc(1, 6, 10)];
-
-    it('ends on the selection before the frame when data sits between the two halves of a select', () => {
-        const stream = [...heldNrpnOneTwo, cc(2, 99, 5), cc(2, 6, 40), cc(2, 98, 3)];
-
-        expect(messages(chase(stream, 2, false)).slice(-3)).toEqual([control(99, 1), control(98, 2), control(6, 10)]);
-    });
-
-    it('ends on the selection before the frame when a step sits between the two halves of an RPN select', () => {
-        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 12), cc(2, 101, 0), cc(2, 96, 0), cc(2, 100, 1)];
-
-        expect(messages(chase(stream, 2, false)).slice(-3)).toEqual([...selectRpnZero, control(6, 12)]);
-    });
-
-    it('keeps the frame’s final selection when every data message follows its last selection change', () => {
-        const stream = [...heldNrpnOneTwo, cc(2, 99, 5), cc(2, 98, 3), cc(2, 6, 40)];
-
-        expect(messages(chase(stream, 2, false)).slice(-3)).toEqual([control(99, 5), control(98, 3), control(6, 40)]);
-    });
-
-    it('decides each channel on its own frame messages and its own earlier selection', () => {
-        const channelZeroDataBetweenHalves = [cc(2, 99, 5, 0), cc(2, 6, 40, 0), cc(2, 98, 3, 0)];
-        const channelOneDataAfterSelect = [cc(2, 99, 7, 1), cc(2, 98, 8, 1), cc(2, 6, 9, 1)];
+    it('lands the state continuous play leaves on each channel on its own', () => {
         const stream = [
-            ...heldNrpnOneTwo,
+            cc(1, 99, 1),
+            cc(1, 98, 2),
+            cc(1, 6, 10),
             cc(1, 101, 0, 1),
             cc(1, 100, 0, 1),
             cc(1, 6, 12, 1),
-            ...channelZeroDataBetweenHalves,
-            ...channelOneDataAfterSelect,
+            cc(2, 99, 5, 0),
+            cc(2, 6, 40, 0),
+            cc(2, 98, 3, 0),
+            cc(2, 99, 7, 1),
+            cc(2, 98, 8, 1),
+            cc(2, 6, 9, 1),
         ];
-        const chased = chase(stream, 2, false);
-        const tailOf = (channel: number, count: number) =>
-            messages(chased.filter((event) => event.channel === channel)).slice(-count);
 
-        expect(tailOf(0, 3)).toEqual([control(99, 1), control(98, 2), control(6, 10)]);
-        expect(tailOf(1, 3)).toEqual([control(99, 7), control(98, 8), control(6, 9)]);
+        for (const channel of [0, 1]) {
+            const { chased, continuous } = decodedAfterChaseAndFrame(stream, 2, channel);
+            expect(chased).toEqual(continuous);
+        }
+    });
+
+    describe('the failures of the earlier rounds', () => {
+        it('gives a fresh channel’s CC38 then CC99=5 the NRPN 5:0 continuous play selects', () => {
+            const stream = [cc(2, 38, 60), cc(2, 99, 5)];
+            const { chased, continuous } = decodedAfterChaseAndFrame(stream, 2);
+
+            expect(continuous).toMatchObject({ kind: 'nrpn', selectedMsb: 5, selectedLsb: 0 });
+            expect(chased).toEqual(continuous);
+        });
+
+        it('gives RPN 0:0 held at 5 and a frame of CC38=10 then CC101=0 the range 5.10', () => {
+            const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 5), cc(2, 38, 10), cc(2, 101, 0)];
+            const { chased, continuous } = decodedAfterChaseAndFrame(stream, 2);
+
+            expect(continuous.bendRangeSemitones).toBeCloseTo(5.1);
+            expect(chased).toEqual(continuous);
+        });
+
+        it('gives RPN 0:0 selected again after its data, then CC38=60 and CC101=0 on the frame, the range 0.60', () => {
+            const stream = [
+                cc(1, 101, 0),
+                cc(1, 100, 0),
+                cc(1, 6, 5),
+                cc(1.5, 101, 0),
+                cc(1.5, 100, 0),
+                cc(2, 38, 60),
+                cc(2, 101, 0),
+            ];
+            const { chased, continuous } = decodedAfterChaseAndFrame(stream, 2);
+
+            expect(continuous.bendRangeSemitones).toBeCloseTo(0.6);
+            expect(chased).toEqual(continuous);
+        });
     });
 });
 
@@ -659,11 +590,12 @@ describe('chaseHostedChannelState — a stored Reset All Controllers folds into 
         expect(chase(stream, 3).filter((event) => event.channel === 0)).toEqual([cc(3, 1, 40, 0), cc(3, 64, 127, 0)]);
     });
 
-    it('sends a pedal lift for a stored reset only when the position is at or past it', () => {
+    it('sends a pedal lift for a stored reset only when the position is at or past it, the reset’s own null select left to the pass', () => {
         const stream = [cc(1, 66, 127), cc(2, RESET, 0)];
 
         expect(chase(stream, 1.5)).toEqual([cc(1.5, 66, 127)]);
-        expect(chase(stream, 2)).toEqual([cc(2, 66, 0), ...nullSelect(2)]);
+        expect(chase(stream, 2)).toEqual([cc(2, 66, 0)]);
+        expect(chase(stream, 2.25, 2.25)).toEqual([cc(2.25, 66, 0), ...nullSelect(2.25)]);
     });
 
     it('sends no lift for a soft pedal the fold already held up', () => {

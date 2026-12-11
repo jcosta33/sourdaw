@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
-import { projectChasedRegisteredParameters } from '#/modules/MIDI/useCases';
+import { decodeRegisteredParameterState, projectChasedRegisteredParameters } from '#/modules/MIDI/useCases';
 
 import {
     type AudioGraphApplyResult,
@@ -659,12 +659,6 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         expect(programme.targets[0]?.events.every(isMidiNoteEvent)).toBe(true);
     });
 
-    const registered = (controller: number, value: number) => ({
-        channel: 0,
-        controller,
-        value,
-    });
-
     /** RPN 0 selected on beat 1, then a Data Increment on beat 2: a step with no Data Entry before it. */
     function writeUnanchoredBendRangeStep(): void {
         midiStore.set({
@@ -721,9 +715,10 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
     });
 
     /**
-     * A loop through two wraps, entered from before its start: every message a
+     * A loop through two wraps, entered from before its start, with a Data
+     * Increment no Data Entry ever set stored before the loop: every message a
      * pass delivers (the entry chase, the stored messages, the wrap's restore)
-     * is fed to the registered-parameter state in time order, and the state
+     * is fed to the registered-parameter decoder in time order, and the range
      * must be the same after the first pass and the second. A relative step
      * replayed by the wrap's chase would move the bend range once per pass.
      */
@@ -764,10 +759,9 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
         const second = [...first, ...delivered(['every-pass', 'later-passes'])];
         const third = [...second, ...delivered(['every-pass', 'later-passes'])];
 
-        const stateAfterFirst = projectChasedRegisteredParameters(first);
-        expect(stateAfterFirst).toEqual([registered(101, 0), registered(100, 0), registered(6, 3), registered(38, 0)]);
-        expect(projectChasedRegisteredParameters(second)).toEqual(stateAfterFirst);
-        expect(projectChasedRegisteredParameters(third)).toEqual(stateAfterFirst);
+        const bendRangeAfter = (messages: readonly ControllerWrite[]) =>
+            decodeRegisteredParameterState(messages).bendRangeSemitones;
+        expect([first, second, third].map(bendRangeAfter)).toEqual([3, 3, 3]);
     });
 });
 
@@ -943,11 +937,11 @@ describe('a loop start between two frames under a data increment stored on it', 
                 { channel: 0, controller: 96, value: 0 },
             ];
             const stateAfterEachPass = passes.map((_pass, index) =>
-                projectChasedRegisteredParameters([entry, ...passes.slice(0, index + 1)].flat())
+                decodeRegisteredParameterState([entry, ...passes.slice(0, index + 1)].flat())
             );
 
-            expect(projectChasedRegisteredParameters(continuousPlay)).toEqual(continuousPlay);
-            expect(stateAfterEachPass).toEqual([continuousPlay, continuousPlay, continuousPlay]);
+            expect(decodeRegisteredParameterState(continuousPlay)).toMatchObject({ bendRangeSemitones: 3 });
+            expect(stateAfterEachPass).toEqual(passes.map(() => decodeRegisteredParameterState(continuousPlay)));
         }
     );
 

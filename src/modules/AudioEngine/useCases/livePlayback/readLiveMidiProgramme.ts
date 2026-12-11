@@ -23,6 +23,7 @@ import { audioBufferCache } from '../../stores/audioBufferCache';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { registeredParameterChase } from '../registeredParameterChase';
 
+import { admissionSpan } from './admissionSpan';
 import { bakedStripIds } from './bakedStripIds';
 import { carriedEngineHostedStripIds } from './carriedEngineHostedStripIds';
 import { compareMidiEventsOnFrames } from './compareMidiEventsOnFrames';
@@ -79,34 +80,6 @@ type LiveMidiEvent = LiveMidiTarget['events'][number];
 
 /** A target's events with the passes each belongs to, index for index. */
 export type LiveMidiReadTarget = LiveMidiTarget & Readonly<{ passScopes: readonly LoopPassScope[] }>;
-
-/**
- * The span one strip's notes are admitted against, by written time.
- *
- * Straight through, a note is admitted by where it sounds, so the span moves by
- * the delay. A looping pass admits the loop's own material whole, because what
- * the delay pushes past the loop end wraps to the next pass's start, and the
- * lead-in the delay carries into the loop only when the pass enters from before
- * the loop start. The span is moved by the delay's whole frames, on frames.
- */
-function admissionSpan(
-    span: LiveMidiSpan,
-    delayFrames: number,
-    sampleRate: number,
-    loop?: LoopPassRegion | null
-): LiveMidiSpan {
-    const startFrame = secondsToFrames(span.startSeconds, sampleRate);
-    const writtenStartSeconds = (startFrame - delayFrames) / sampleRate;
-    if (!loop) {
-        const endFrame = secondsToFrames(span.endSeconds, sampleRate);
-        return { startSeconds: writtenStartSeconds, endSeconds: (endFrame - delayFrames) / sampleRate };
-    }
-    const entersFromBefore = startFrame < secondsToFrames(loop.startSeconds, sampleRate);
-    return {
-        startSeconds: entersFromBefore ? writtenStartSeconds : loop.startSeconds,
-        endSeconds: loop.endSeconds,
-    };
-}
 
 type StrikePlacement = Readonly<{ shiftFrames: number; scope: LoopPassScope }>;
 type PlacedEvent = Readonly<{ event: LiveMidiEvent; scope: LoopPassScope }>;
