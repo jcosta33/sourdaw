@@ -1,4 +1,4 @@
-import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
@@ -86,6 +86,39 @@ export function withRackDevice<Payload extends object>(
     rack: AddressedRack | null
 ): Payload & { deviceId?: string } {
     return namingYeastDevice(payload, rack?.deviceId ?? null);
+}
+
+type RackActionType =
+    | 'addYeastProcessor'
+    | 'removeYeastProcessor'
+    | 'reorderYeastProcessor'
+    | 'setYeastArpPattern'
+    | 'setYeastProcessorBypass'
+    | 'setYeastProcessorParam';
+
+export type YeastRackAction = Extract<AppAction, { type: RackActionType }>;
+
+/** The rack `action` edits, resolved exactly as its handler resolves it. */
+function resolveActionRack(action: YeastRackAction, context: HandlerValidationContext): AddressedRack | null {
+    if (action.type === 'addYeastProcessor') {
+        return resolveAddRack(action.payload, context);
+    }
+    return resolveProcessorRack(action.payload);
+}
+
+/**
+ * Whether two rack actions of one batch edit the same rack. Racks duplicated before #7982 share processor ids,
+ * so a processor id alone cannot tell two racks apart. An action whose rack does not resolve might edit either
+ * rack, so it counts as editing the same one.
+ */
+export function editsSameRack(
+    action: YeastRackAction,
+    other: YeastRackAction,
+    context: HandlerValidationContext
+): boolean {
+    const rack = resolveActionRack(action, context);
+    const otherRack = resolveActionRack(other, context);
+    return !rack || !otherRack || rack.deviceId === otherRack.deviceId;
 }
 
 /** The processor `processorId` in `rack`, or `undefined` when no rack resolved or the id is not in it. */

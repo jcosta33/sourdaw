@@ -1,19 +1,23 @@
 import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { setYeastProcessorBypass } from '../useCases/setYeastProcessorBypass';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { findRackProcessor, resolveProcessorRack, withRackDevice } from './rackState';
+import { editsSameRack, findRackProcessor, resolveProcessorRack, withRackDevice } from './rackState';
 
-type BypassPayload = { processorId: string; expectedBypassed: boolean; deviceId?: string };
+type BypassAction = Extract<AppAction, { type: 'setYeastProcessorBypass' }>;
 
-/** The bypass state as the batch's preceding same-processor actions leave it. */
-function plannedBypassed(liveBypassed: boolean, context: HandlerValidationContext, processorId: string): boolean {
+/** The bypass state as the batch's preceding actions on the same processor of the same rack leave it. */
+function plannedBypassed(liveBypassed: boolean, context: HandlerValidationContext, current: BypassAction): boolean {
     let bypassed = liveBypassed;
     for (const action of context.actions.slice(0, context.actionIndex)) {
-        if (action.type === 'setYeastProcessorBypass' && action.payload.processorId === processorId) {
+        if (
+            action.type === 'setYeastProcessorBypass' &&
+            action.payload.processorId === current.payload.processorId &&
+            editsSameRack(current, action, context)
+        ) {
             bypassed = action.payload.bypassed;
         }
     }
@@ -21,12 +25,12 @@ function plannedBypassed(liveBypassed: boolean, context: HandlerValidationContex
 }
 
 /** The flag the action replaces: as the batch leaves it, else live, else the one the action expects. */
-function previousBypassedOf(payload: BypassPayload, context: HandlerValidationContext | undefined): boolean {
-    const processor = findRackProcessor(resolveProcessorRack(payload), payload.processorId);
+function previousBypassedOf(action: BypassAction, context: HandlerValidationContext | undefined): boolean {
+    const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
     if (!processor) {
-        return payload.expectedBypassed;
+        return action.payload.expectedBypassed;
     }
-    return context ? plannedBypassed(processor.bypassed, context, payload.processorId) : processor.bypassed;
+    return context ? plannedBypassed(processor.bypassed, context, action) : processor.bypassed;
 }
 
 export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorBypass'>({
@@ -42,7 +46,7 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         }
         return (
             admitsBatchYeastEdit(action, context) &&
-            plannedBypassed(processor.bypassed, context, action.payload.processorId) === action.payload.expectedBypassed
+            plannedBypassed(processor.bypassed, context, action) === action.payload.expectedBypassed
         );
     },
     execute: (action) => {
@@ -75,7 +79,7 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
     canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedBypassed'),
     describe: (action, context) => {
         const rack = resolveProcessorRack(action.payload);
-        const previousBypassed = previousBypassedOf(action.payload, context);
+        const previousBypassed = previousBypassedOf(action, context);
         return {
             label: 'Set Yeast bypass',
             inverseAction: {

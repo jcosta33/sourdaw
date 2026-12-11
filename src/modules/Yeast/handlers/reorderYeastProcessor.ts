@@ -1,23 +1,29 @@
 import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { reorderYeastProcessor } from '../useCases/reorderYeastProcessor';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { moveProcessorId, processorOrder, resolveProcessorRack, withRackDevice } from './rackState';
+import { editsSameRack, moveProcessorId, processorOrder, resolveProcessorRack, withRackDevice } from './rackState';
 
 function isSameOrder(left: readonly string[], right: readonly string[]): boolean {
     return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
-/** The rack's id sequence as the batch's preceding reorder actions leave it.
- *  An undo batch replays inverses sequentially, so a guard must read the
- *  projected sequence, not the live pre-batch one. */
-function plannedOrder(liveOrder: readonly string[], context: HandlerValidationContext): readonly string[] {
+type ReorderAction = Extract<AppAction, { type: 'reorderYeastProcessor' }>;
+
+/** The rack's id sequence as the batch's preceding reorder actions on the same
+ *  rack leave it. An undo batch replays inverses sequentially, so a guard must
+ *  read the projected sequence, not the live pre-batch one. */
+function plannedOrder(
+    liveOrder: readonly string[],
+    context: HandlerValidationContext,
+    current: ReorderAction
+): readonly string[] {
     let order = liveOrder;
     for (const action of context.actions.slice(0, context.actionIndex)) {
-        if (action.type === 'reorderYeastProcessor') {
+        if (action.type === 'reorderYeastProcessor' && editsSameRack(current, action, context)) {
             order = moveProcessorId(order, action.payload.processorId, action.payload.toIndex);
         }
     }
@@ -36,7 +42,7 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         if (!rack) {
             return false;
         }
-        const planned = plannedOrder(processorOrder(rack.state), context);
+        const planned = plannedOrder(processorOrder(rack.state), context, action);
         // The move runs against the rack the plan reads, so a processor it lacks or a slot past the end is refused unwritten.
         return (
             admitsBatchYeastEdit(action, context) &&
@@ -84,7 +90,7 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
     describe: (action, context) => {
         const rack = resolveProcessorRack(action.payload);
         const liveOrder = rack ? processorOrder(rack.state) : [];
-        const currentOrder = context ? plannedOrder(liveOrder, context) : liveOrder;
+        const currentOrder = context ? plannedOrder(liveOrder, context, action) : liveOrder;
         const fromIndex = currentOrder.indexOf(action.payload.processorId);
         const movedOrder = moveProcessorId(currentOrder, action.payload.processorId, action.payload.toIndex);
         return {

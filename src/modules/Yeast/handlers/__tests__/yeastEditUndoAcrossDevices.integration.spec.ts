@@ -118,6 +118,38 @@ async function seedRackBThenActivateA(): Promise<void> {
     setActiveYeastDevice(DEVICE_A);
 }
 
+const ADDED_PROCESSOR_ID = 'transposer-on-b';
+
+/**
+ * Seeds rack B as {@link seedRackBThenActivateA} does, then gives active rack A the same processor ids, as racks
+ * duplicated before #7982 hold them: the Arpeggiator (with a different pattern), the Velocity processor, and the
+ * id the add row puts on rack B.
+ */
+async function seedSharedIdRacksThenActivateA(): Promise<void> {
+    await seedRackBThenActivateA();
+    await addArpeggiator();
+    await executeAppAction({
+        type: 'setYeastArpPattern',
+        payload: { processorId: PROCESSOR_ID, steps: patternWithFirstVelocity(77), deviceId: DEVICE_A },
+    });
+    await executeAppAction({
+        type: 'addYeastProcessor',
+        payload: { processorId: SECOND_PROCESSOR_ID, type: 'velocity', name: 'Velocity' },
+    });
+    await executeAppAction({
+        type: 'addYeastProcessor',
+        payload: { processorId: ADDED_PROCESSOR_ID, type: 'transposer', name: 'Transposer' },
+    });
+    flushAutomergeStorageWrites();
+}
+
+type RackSeed = { name: string; seed: () => Promise<void> };
+
+const RACK_SEEDS: RackSeed[] = [
+    { name: 'rack A holds none of their processor ids', seed: seedRackBThenActivateA },
+    { name: 'rack A holds the same processor ids', seed: seedSharedIdRacksThenActivateA },
+];
+
 function setParamOn(deviceId: string, paramId: string, value: number): AppAction {
     return {
         type: 'setYeastProcessorParam',
@@ -203,7 +235,7 @@ const RACK_EDIT_ROWS: RackEditRow[] = [
         name: 'addYeastProcessor',
         action: () => ({
             type: 'addYeastProcessor',
-            payload: { processorId: 'transposer-on-b', type: 'transposer', name: 'Transposer', deviceId: DEVICE_B },
+            payload: { processorId: ADDED_PROCESSOR_ID, type: 'transposer', name: 'Transposer', deviceId: DEVICE_B },
         }),
     },
     {
@@ -230,6 +262,37 @@ const RACK_EDIT_ROWS: RackEditRow[] = [
             },
         }),
     },
+];
+
+/** One atomic batch editing the same field of the same processor id on rack A and on rack B, each naming its device. */
+type CrossDeviceBatchRow = { name: string; actions: () => AppAction[] };
+
+function bypassArpeggiatorOn(deviceId: string): AppAction {
+    return {
+        type: 'setYeastProcessorBypass',
+        payload: { processorId: PROCESSOR_ID, bypassed: true, expectedBypassed: false, deviceId },
+    };
+}
+
+function moveArpeggiatorDownOn(deviceId: string): AppAction {
+    return {
+        type: 'reorderYeastProcessor',
+        payload: {
+            processorId: PROCESSOR_ID,
+            toIndex: 1,
+            expectedOrder: readYeastRack(deviceId).processors.map((entry) => entry.id),
+            deviceId,
+        },
+    };
+}
+
+const CROSS_DEVICE_BATCH_ROWS: CrossDeviceBatchRow[] = [
+    {
+        name: 'one parameter',
+        actions: () => [setParamOn(DEVICE_A, 'rate_denom', 12), setParamOn(DEVICE_B, 'rate_denom', 14)],
+    },
+    { name: 'the bypass flag', actions: () => [bypassArpeggiatorOn(DEVICE_A), bypassArpeggiatorOn(DEVICE_B)] },
+    { name: 'the order', actions: () => [moveArpeggiatorDownOn(DEVICE_A), moveArpeggiatorDownOn(DEVICE_B)] },
 ];
 
 type ActivationRow = { name: string; activateDeviceA: () => void; pinBeforeEdit: boolean };
@@ -318,37 +381,75 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         }
     );
 
-    it.each(RACK_EDIT_ROWS)(
-        '$name edits, undoes and redoes rack B while rack A stays active and untouched',
-        async ({ action }) => {
-            await seedRackBThenActivateA();
+    describe.each(RACK_SEEDS)('when $name', ({ seed }) => {
+        it.each(RACK_EDIT_ROWS)(
+            '$name edits, undoes and redoes rack B while rack A stays active and untouched',
+            async ({ action }) => {
+                await seed();
+                const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+                const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+                vi.mocked(setYeastRuntimeProjection).mockClear();
+                vi.mocked(applyYeastRuntimeProjection).mockClear();
+
+                await executeAppAction(action());
+                flushAutomergeStorageWrites();
+                const rackBEdited = structuredClone(readYeastRack(DEVICE_B));
+                expect(rackBEdited).not.toEqual(rackBBefore);
+                expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+
+                await undo();
+                flushAutomergeStorageWrites();
+                expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+                expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+                expect(undoHistoryStore.value?.future).toHaveLength(1);
+
+                await redo();
+                flushAutomergeStorageWrites();
+                expect(readYeastRack(DEVICE_B)).toEqual(rackBEdited);
+                expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+
+                // The edits never moved the active rack or played rack B through the runtime.
+                expect(getActiveYeastDeviceId()).toBe(DEVICE_A);
+                expect(yeastStore.value?.processors).toEqual(rackABefore.processors);
+                expect(setYeastRuntimeProjection).not.toHaveBeenCalled();
+                expect(applyYeastRuntimeProjection).not.toHaveBeenCalled();
+            }
+        );
+    });
+
+    it.each(CROSS_DEVICE_BATCH_ROWS)(
+        'plans an atomic batch editing $name on both racks per rack, so undo and redo restore each rack exactly',
+        async ({ actions }) => {
+            await seedSharedIdRacksThenActivateA();
+            expect(readYeastRack(DEVICE_A).processors.map((entry) => entry.id)).toEqual([
+                PROCESSOR_ID,
+                SECOND_PROCESSOR_ID,
+                ADDED_PROCESSOR_ID,
+            ]);
             const rackABefore = structuredClone(readYeastRack(DEVICE_A));
             const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
-            vi.mocked(setYeastRuntimeProjection).mockClear();
-            vi.mocked(applyYeastRuntimeProjection).mockClear();
 
-            await executeAppAction(action());
+            await executeAppActionBatch(actions(), {
+                source: 'prompt',
+                requireCompensation: true,
+                groupId: 'cross-device-batch',
+                groupLabel: 'Cross-device batch',
+            });
             flushAutomergeStorageWrites();
+            const rackAEdited = structuredClone(readYeastRack(DEVICE_A));
             const rackBEdited = structuredClone(readYeastRack(DEVICE_B));
+            expect(rackAEdited).not.toEqual(rackABefore);
             expect(rackBEdited).not.toEqual(rackBBefore);
-            expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
 
             await undo();
             flushAutomergeStorageWrites();
-            expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
             expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
-            expect(undoHistoryStore.value?.future).toHaveLength(1);
+            expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
 
             await redo();
             flushAutomergeStorageWrites();
+            expect(readYeastRack(DEVICE_A)).toEqual(rackAEdited);
             expect(readYeastRack(DEVICE_B)).toEqual(rackBEdited);
-            expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
-
-            // The edits never moved the active rack or played rack B through the runtime.
-            expect(getActiveYeastDeviceId()).toBe(DEVICE_A);
-            expect(yeastStore.value?.processors).toEqual(rackABefore.processors);
-            expect(setYeastRuntimeProjection).not.toHaveBeenCalled();
-            expect(applyYeastRuntimeProjection).not.toHaveBeenCalled();
         }
     );
 

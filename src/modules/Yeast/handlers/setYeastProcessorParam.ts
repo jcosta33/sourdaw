@@ -1,19 +1,14 @@
 import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type YeastProcessorInfo } from '../stores/yeastStore';
 import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../useCases/setYeastProcessorParam';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { findRackProcessor, resolveProcessorRack, withRackDevice } from './rackState';
+import { editsSameRack, findRackProcessor, resolveProcessorRack, withRackDevice } from './rackState';
 
-type ParamPayload = {
-    processorId: string;
-    paramId: string;
-    value: number;
-    expectedValue?: number;
-};
+type ParamAction = Extract<AppAction, { type: 'setYeastProcessorParam' }>;
 
 function isGrooveAmount(processor: YeastProcessorInfo, paramId: string): boolean {
     return processor.type === 'groove' && paramId === GROOVE_AMOUNT_PARAM;
@@ -24,22 +19,26 @@ function liveParamValue(processor: YeastProcessorInfo, paramId: string): number 
 }
 
 /**
- * The parameter value as the batch's preceding same-key actions leave it. A
- * coalesced gesture replays its inverses as one batch, so a guard must read the
- * sequentially projected value, not the live pre-batch one — the same
- * projection prior siblings force out of `selectTake`.
+ * The parameter value as the batch's preceding same-key actions on the same
+ * rack leave it. A coalesced gesture replays its inverses as one batch, so a
+ * guard must read the sequentially projected value, not the live pre-batch one
+ * — the same projection prior siblings force out of `selectTake`.
  */
 function plannedParamValue(
     liveValue: number | undefined,
     context: HandlerValidationContext,
-    payload: ParamPayload
+    current: ParamAction
 ): number | undefined {
     let value = liveValue;
     for (const action of context.actions.slice(0, context.actionIndex)) {
         if (action.type !== 'setYeastProcessorParam') {
             continue;
         }
-        if (action.payload.processorId !== payload.processorId || action.payload.paramId !== payload.paramId) {
+        if (
+            action.payload.processorId !== current.payload.processorId ||
+            action.payload.paramId !== current.payload.paramId ||
+            !editsSameRack(current, action, context)
+        ) {
             continue;
         }
         value = action.payload.value;
@@ -73,11 +72,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         if (!admitsBatchYeastEdit(action, context)) {
             return false;
         }
-        const plannedValue = plannedParamValue(
-            liveParamValue(processor, action.payload.paramId),
-            context,
-            action.payload
-        );
+        const plannedValue = plannedParamValue(liveParamValue(processor, action.payload.paramId), context, action);
         // A batch's grouped undo restores the value the edit replaces, which a parameter the processor never held lacks.
         if (context.actions.length > 1 && plannedValue === undefined) {
             return false;
@@ -130,7 +125,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         const rack = resolveProcessorRack(action.payload);
         const processor = findRackProcessor(rack, action.payload.processorId);
         const liveValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
-        const previousValue = context ? plannedParamValue(liveValue, context, action.payload) : liveValue;
+        const previousValue = context ? plannedParamValue(liveValue, context, action) : liveValue;
         return {
             label: 'Set Yeast parameter',
             // Restores the pre-gesture value; no inverse when the parameter was
