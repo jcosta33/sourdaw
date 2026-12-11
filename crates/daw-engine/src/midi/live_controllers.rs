@@ -410,6 +410,7 @@ mod tests {
             owed.refuse_live(&cc(0, controller, 5));
         }
         owed.refuse_live(&cc(0, 5, 5));
+        owed.refuse_live(&cc(0, 95, 5));
         owed.refuse_live(&cc(0, 102, 5));
         owed.refuse_live(&cc(0, 119, 5));
         let mut owed_controllers: Vec<u8> = pay(&mut owed)
@@ -420,7 +421,7 @@ mod tests {
             })
             .collect();
         owed_controllers.sort_unstable();
-        assert_eq!(owed_controllers, vec![5, 102, 119]);
+        assert_eq!(owed_controllers, vec![5, 95, 102, 119]);
     }
 
     #[test]
@@ -532,6 +533,81 @@ mod tests {
         pay(&mut owed);
         owed.confirm_queued_live(&[cc(1, 1, 10), cc(0, 2, 10)]);
         assert!(owed.owes_any());
+    }
+
+    #[test]
+    fn a_payment_settles_on_the_channel_it_was_owed_on() {
+        let mut owed = LiveControllers::default();
+        owed.refuse_live(&cc(9, 74, 10));
+        owed.refuse_live(&cc(15, 1, 20));
+        owed.refuse_live(&pressure(15, 30));
+        pay(&mut owed);
+        owed.confirm_queued_live(&[cc(9, 74, 10), cc(15, 1, 20), pressure(15, 30)]);
+        assert!(!owed.owes_any());
+    }
+
+    #[test]
+    fn a_newer_value_on_any_channel_supersedes_an_owed_one() {
+        let mut owed = LiveControllers::default();
+        owed.refuse_live(&cc(9, 74, 10));
+        owed.refuse_live(&pressure(15, 20));
+        owed.queue_live(&cc(9, 74, 90));
+        owed.queue_live(&pressure(15, 30));
+        assert!(!owed.owes_any(), "the newer values carry the position");
+    }
+
+    #[test]
+    fn a_value_refused_after_its_payment_was_queued_is_paid_in_its_place() {
+        let mut owed = LiveControllers::default();
+        owed.refuse_live(&cc(9, 74, 10));
+        owed.refuse_live(&pressure(15, 20));
+        pay(&mut owed);
+        owed.refuse_live(&cc(9, 74, 50));
+        owed.refuse_live(&pressure(15, 30));
+        assert!(owed.owes_unpaid(), "the newer value is not in any queue yet");
+        assert_eq!(
+            values(&pay(&mut owed)),
+            vec![
+                (9, cc_message(74, 50)),
+                (15, MidiChannelMessage::ChannelPressure { value: 30 }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_value_refused_after_an_older_one_was_queued_is_owed_when_the_older_one_is_shed() {
+        let mut owed = LiveControllers::default();
+        owed.queue_live(&cc(1, 1, 10));
+        owed.refuse_live(&cc(1, 1, 90));
+        owed.confirm_queued_live(&[]);
+        assert_eq!(values(&pay(&mut owed)), vec![(1, cc_message(1, 90))]);
+    }
+
+    #[test]
+    fn a_payment_a_discard_took_is_paid_again() {
+        let mut owed = LiveControllers::default();
+        owed.refuse_live(&cc(0, 1, 10));
+        pay(&mut owed);
+        owed.forget_queued_live();
+        assert_eq!(values(&pay(&mut owed)), vec![(0, cc_message(1, 10))]);
+    }
+
+    #[test]
+    fn a_payment_already_queued_is_not_queued_again_and_the_answer_says_whether_one_was() {
+        let mut owed = LiveControllers::default();
+        assert!(!owed.pay_owed(|_| true), "nothing is owed");
+        owed.refuse_live(&cc(0, 1, 10));
+        assert!(owed.pay_owed(|_| true), "the payment was queued");
+        assert!(!owed.pay_owed(|_| true), "it is queued already");
+    }
+
+    #[test]
+    fn a_refused_pressure_is_unpaid_until_it_is_queued() {
+        let mut owed = LiveControllers::default();
+        owed.refuse_live(&pressure(3, 5));
+        assert!(owed.owes_unpaid());
+        pay(&mut owed);
+        assert!(!owed.owes_unpaid());
     }
 
     #[test]
