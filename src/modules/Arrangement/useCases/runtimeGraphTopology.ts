@@ -49,11 +49,12 @@ function createWebAudioGraphTopologyNode(track: Track): RuntimeGraphTopologyNode
         devices: node.devices
             .filter((device) => !isBuiltinSynthDevice(device.type) && !isDrumDevice(device.type))
             // Grinder presets persist additional patch fields without changing the node's declared controls.
-            .map((device) =>
-                device.type === GRINDER_DESCRIPTOR.id
-                    ? { ...device, parameterIds: GRINDER_WEB_AUDIO_CONTROL_IDS }
-                    : device
-            ),
+            .map((device) => {
+                if (device.type !== GRINDER_DESCRIPTOR.id) {
+                    return device;
+                }
+                return { ...device, parameterIds: GRINDER_WEB_AUDIO_CONTROL_IDS };
+            }),
     };
 }
 
