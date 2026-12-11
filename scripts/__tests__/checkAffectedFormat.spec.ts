@@ -1,0 +1,169 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+    chmodSync,
+    mkdtempSync,
+    mkdirSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+const script = resolve('scripts/checkAffectedFormat.ts');
+const roots: string[] = [];
+
+function fixture() {
+    const root = mkdtempSync(join(tmpdir(), 'affected-format-'));
+    roots.push(root);
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    const write = (path: string, content: string) => {
+        const target = join(root, path);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, content);
+    };
+    git('init', '-q', '-b', 'base');
+    write('.git/info/exclude', 'bin/\nevent.json\narguments.json\n');
+    git('config', 'user.email', 'fixture@example.invalid');
+    git('config', 'user.name', 'Fixture');
+    write('src/existing.ts', 'const existing = 1;\n');
+    write('README.md', 'before\n');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    git('checkout', '-qb', 'feature');
+    const run = (
+        files: Record<string, string>,
+        event = 'pull_request',
+        prepare?: (root: string) => void,
+        advanceBase = false
+    ) => {
+        for (const [path, content] of Object.entries(files)) write(path, content);
+        prepare?.(root);
+        git('add', '.');
+        git('commit', '-qm', 'feature');
+        const head = git('rev-parse', 'HEAD');
+        git('checkout', '-q', 'base');
+        if (advanceBase) {
+            write('src/base-only.ts', 'const x = 1;\n');
+            git('add', '.');
+            git('commit', '-qm', 'advance base');
+        }
+        git('merge', '--no-ff', '-qm', 'integration', head);
+        const bin = join(root, 'bin');
+        mkdirSync(bin);
+        const output = join(root, 'arguments.json');
+        write(
+            'bin/pnpm',
+            `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(output)}, JSON.stringify(process.argv.slice(2)));\n`
+        );
+        chmodSync(join(bin, 'pnpm'), 0o755);
+        const eventPath = join(root, 'event.json');
+        write('event.json', JSON.stringify({ pull_request: { base: { sha: base }, head: { sha: head } } }));
+        const result = spawnSync(process.execPath, [script], {
+            cwd: root,
+            encoding: 'utf8',
+            env: {
+                ...process.env,
+                PATH: `${bin}:${process.env.PATH}`,
+                GITHUB_EVENT_NAME: event,
+                GITHUB_EVENT_PATH: eventPath,
+                GITHUB_SHA: git('rev-parse', 'HEAD'),
+            },
+        });
+        return { result, args: () => JSON.parse(readFileSync(output, 'utf8')) as string[], root };
+    };
+    return { run };
+}
+
+afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe('affected formatting', () => {
+    it('checks only eligible changed files with literal paths', () => {
+        const { result, args, root } = fixture().run({
+            'src/[odd] name.tsx': 'bad\n',
+            'scripts/probe.ts': 'bad\n',
+            'scripts/ignored.tsx': 'bad\n',
+            'README.md': 'after\n',
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(args()).toEqual([
+            'exec',
+            'prettier',
+            '--check',
+            join(root, 'scripts/probe.ts'),
+            join(root, 'src/[odd] name.tsx'),
+        ]);
+        const actual = spawnSync(
+            process.execPath,
+            [resolve('node_modules/prettier/bin/prettier.cjs'), '--check', join(root, 'src/[odd] name.tsx')],
+            { cwd: root, encoding: 'utf8' }
+        );
+        expect(actual.status, actual.stderr).toBe(1);
+        expect(actual.stderr).toContain('[odd] name.tsx');
+    });
+    it('does not invoke Prettier for documentation-only changes', () => {
+        const { result, args } = fixture().run({ 'README.md': 'after\n' });
+        expect(result.status, result.stderr).toBe(0);
+        expect(args).toThrow();
+    });
+    it.each(['.prettierignore', 'src/.prettierrc', 'package.json', 'pnpm-lock.yaml'])(
+        'checks the full tree when %s changes',
+        (path) => {
+            const { result, args } = fixture().run({ [path]: path === 'package.json' ? '{}\n' : 'changed\n' });
+            expect(result.status, result.stderr).toBe(0);
+            expect(args()).toEqual([
+                'exec',
+                'prettier',
+                '--check',
+                'src/**/*.{ts,tsx}',
+                'scripts/**/*.ts',
+                'electron/**/*.ts',
+            ]);
+        }
+    );
+    it('ignores changes already present in the actual first parent', () => {
+        const { result, args, root } = fixture().run({ 'src/feature.ts': 'bad\n' }, 'pull_request', undefined, true);
+        expect(result.status, result.stderr).toBe(0);
+        expect(args()).toEqual(['exec', 'prettier', '--check', join(root, 'src/feature.ts')]);
+    });
+    it('selects the destination of a rename and skips the deleted source', () => {
+        const { result, args, root } = fixture().run({}, 'pull_request', (root) => {
+            renameSync(join(root, 'src/existing.ts'), join(root, 'src/renamed.ts'));
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(args()).toEqual(['exec', 'prettier', '--check', join(root, 'src/renamed.ts')]);
+    });
+    it('falls back to the full tree for an affected symlink', () => {
+        const { result, args } = fixture().run({}, 'pull_request', (root) => {
+            symlinkSync('existing.ts', join(root, 'src/link.ts'));
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(args()).toEqual([
+            'exec',
+            'prettier',
+            '--check',
+            'src/**/*.{ts,tsx}',
+            'scripts/**/*.ts',
+            'electron/**/*.ts',
+        ]);
+    });
+    it('checks the full tree for non-PR invocations', () => {
+        const { result, args } = fixture().run({ 'README.md': 'after\n' }, 'schedule');
+        expect(result.status, result.stderr).toBe(0);
+        expect(args()).toEqual([
+            'exec',
+            'prettier',
+            '--check',
+            'src/**/*.{ts,tsx}',
+            'scripts/**/*.ts',
+            'electron/**/*.ts',
+        ]);
+    });
+});
