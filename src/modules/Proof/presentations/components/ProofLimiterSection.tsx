@@ -57,9 +57,9 @@ export const ProofLimiterSection = ({
                 }
             />
 
-            <div className={`flex gap-4 ${patch.limBypassed ? 'opacity-30' : ''}`}>
+            <div className={`flex flex-wrap gap-4 ${patch.limBypassed ? 'opacity-30' : ''}`}>
                 {/* Controls */}
-                <Row align="stretch" gap={3}>
+                <Row wrap align="stretch" gap={3}>
                     <Stack align="center" gap={0.5}>
                         <RotaryKnob
                             value={patch.limCeiling}

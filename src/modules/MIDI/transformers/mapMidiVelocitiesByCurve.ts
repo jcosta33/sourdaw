@@ -53,7 +53,7 @@ export function mapMidiVelocitiesByCurve(input: MapMidiVelocitiesByCurveInput): 
     const range = currentMax - currentMin || 1;
 
     return input.notes.map((node) => {
-        const normalized = (node.velocity - currentMin) / range;
+        const normalized = currentMax === currentMin ? 0.5 : (node.velocity - currentMin) / range;
         // The expand curve overshoots 1, which would otherwise land above maxVelocity.
         const curved = Math.min(1, Math.max(0, applyMidiVelocityCurve(normalized, input.curve)));
         const newVelocity = Math.round(input.minVelocity + curved * (input.maxVelocity - input.minVelocity));

@@ -7559,13 +7559,34 @@ const schemaDefinitions = [
         additionalProperties: false,
     },
     {
+        type: 'literal',
+        value: 'redo',
+    },
+    {
+        anyOf: [929, 413],
+    },
+    {
         type: 'object',
         properties: {
+            direction: 930,
+            feedback: 345,
+            slotId: 1,
+        },
+        required: ['direction', 'slotId'],
+        additionalProperties: false,
+    },
+    {
+        type: 'object',
+        properties: {
+            direction: 345,
             feedback: 0,
             slotId: 1,
         },
         required: ['slotId'],
         additionalProperties: false,
+    },
+    {
+        anyOf: [931, 932],
     },
     {
         type: 'object',
@@ -7644,7 +7665,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             modulatorId: 1,
-            patch: 936,
+            patch: 940,
         },
         required: ['modulatorId', 'patch'],
         additionalProperties: false,
@@ -8044,7 +8065,7 @@ const schemaIdByActionType = {
     toggleCountIn: 865,
     toggleInspector: 116,
     toggleLoop: 116,
-    toggleLoopRecord: 929,
+    toggleLoopRecord: 933,
     toggleMetronome: 116,
     toggleNodeView: 116,
     togglePlayback: 116,
@@ -8056,19 +8077,19 @@ const schemaIdByActionType = {
     toggleSidebar: 116,
     toggleSoloSafe: 159,
     toggleUndoTree: 116,
-    transposeNotes: 930,
-    triggerScene: 931,
-    trimClipEnd: 932,
-    trimClipStart: 933,
+    transposeNotes: 934,
+    triggerScene: 935,
+    trimClipEnd: 936,
+    trimClipStart: 937,
     undo: 116,
     unfreezeTrack: 159,
-    ungroupTracks: 934,
-    updateChordEvent: 935,
-    updateModulator: 937,
-    variationMidi: 938,
+    ungroupTracks: 938,
+    updateChordEvent: 939,
+    updateModulator: 941,
+    variationMidi: 942,
     zoomToFit: 116,
     zoomToSelection: 116,
-    zoomTracksVertical: 939,
+    zoomTracksVertical: 943,
 } as const satisfies Readonly<Record<AppActionType, number>>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

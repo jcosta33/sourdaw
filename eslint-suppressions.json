@@ -564,11 +564,6 @@
       "count": 1
     }
   },
-  "src/modules/Proof/presentations/views/ProofPanel.tsx": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx": {
     "react-hooks/refs": {
       "count": 2

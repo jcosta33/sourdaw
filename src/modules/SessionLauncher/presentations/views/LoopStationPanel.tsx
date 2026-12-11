@@ -1,6 +1,6 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { Circle, Eraser, Link2, Lock, Play, Plus, Square, Undo2, Unlock, Unlink } from 'lucide-react';
+import { Circle, Eraser, Link2, Lock, Play, Plus, Redo2, Square, Undo2, Unlock, Unlink } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
@@ -32,7 +32,6 @@ import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { toggleArm } from '../../useCases/loopStation/toggleArm';
 import { toggleSync } from '../../useCases/loopStation/toggleSync';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
-import { undoLastLayer } from '../../useCases/loopStation/undoLastLayer';
 import { formatBarBeat, formatLoopProgress } from '../helpers/loopStationProgress';
 
 const emptyLoopState: LoopStationState = {
@@ -96,6 +95,15 @@ function getSlotBackgroundClass(state: LoopSlotState): string {
         return 'bg-[var(--color-accent-mint)]/10';
     }
     return 'bg-surface-inset';
+}
+
+function isUndoDisabled(slot: LoopSlot): boolean {
+    return (
+        slot.overdubHistory === 'pending' ||
+        slot.overdubHistory === 'redo' ||
+        slot.layers.length === 0 ||
+        (slot.layers.at(-1)?.mixedOverdub === true && slot.overdubHistory !== 'undo')
+    );
 }
 
 type TrackRef = { id: string; name: string; color: string | null; canStartCapture: boolean };
@@ -338,10 +346,34 @@ const LoopStationSlotCell = ({
                     size="icon-xs"
                     className="size-5"
                     aria-label={`Undo last layer on slot ${row + 1}`}
-                    disabled={slot.layers.length === 0 || slot.layers.at(-1)?.mixedOverdub}
-                    onClick={() => undoLastLayer(slot.id)}
+                    disabled={isUndoDisabled(slot)}
+                    onClick={() => {
+                        void executeUserAppAction(
+                            { type: 'toggleLoopRecord', payload: { slotId: slot.id, direction: 'undo' } },
+                            { skipMacroRecording: true }
+                        ).catch((error: unknown) =>
+                            logger.error(new Error('Loop Station Undo failed', { cause: error }))
+                        );
+                    }}
                 >
-                    <Undo2 className="size-2.5" />
+                    <Undo2 aria-hidden="true" className="size-2.5" />
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="size-5"
+                    aria-label={`Redo last layer on slot ${row + 1}`}
+                    disabled={slot.overdubHistory !== 'redo'}
+                    onClick={() => {
+                        void executeUserAppAction(
+                            { type: 'toggleLoopRecord', payload: { slotId: slot.id, direction: 'redo' } },
+                            { skipMacroRecording: true }
+                        ).catch((error: unknown) =>
+                            logger.error(new Error('Loop Station Redo failed', { cause: error }))
+                        );
+                    }}
+                >
+                    <Redo2 aria-hidden="true" className="size-2.5" />
                 </Button>
                 <Button
                     variant="ghost"

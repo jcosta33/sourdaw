@@ -46,6 +46,8 @@ const callbackWiring = vi.hoisted(() => {
         setWebMidiRealtimeProcessor: vi.fn(() => disposeWebMidiRealtimeProcessor),
         destroyWebMidi: vi.fn<() => void>(),
         teardownYeastRuntime: vi.fn<() => void>(),
+        copyYeastRack: vi.fn<(sourceDeviceId: string, targetDeviceId: string) => () => void>(),
+        setDeviceStateCopiers: vi.fn<(copiers: Record<string, unknown>) => void>(),
         cleanupUnusedFreezeFiles: vi.fn<() => Promise<void>>(() => Promise.resolve()),
         setCommandDeviceVersionsResolver: vi.fn<(resolver: (deviceType: string) => string | undefined) => void>(),
         getDeviceContractVersionForCommand: vi.fn<(deviceType: string) => string | undefined>(),
@@ -459,6 +461,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 vi.mock('#/modules/Arrangement/useCases', () => ({
     getDeviceManifestProtocolContract: noop,
     setClipAudioAssetStager: noop,
+    setDeviceStateCopiers: callbackWiring.setDeviceStateCopiers,
     stageAudioBufferAsset: noop,
     acceptsExternalPluginAutomationParameter: noop,
     clampDeviceParameterValue: noop,
@@ -905,6 +908,7 @@ vi.mock('#/modules/Yeast/stores', () => ({
 
 vi.mock('#/modules/Yeast/useCases', () => ({
     configureYeastRuntime: noop,
+    copyYeastRack: callbackWiring.copyYeastRack,
     createOfflineYeastMidiProcessor: noop,
     getYeastHandlers: sentinelHandlers('Yeast'),
     processRealtimeMidiInput: noop,
@@ -1151,6 +1155,12 @@ describe('bootstrap', () => {
         expect(assertCanonicalLlmActionStrategiesMock.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
             registerProductionCommandHandlersMock.mock.invocationCallOrder[0] ?? Infinity
         );
+    });
+
+    it('registers the Yeast rack copier Arrangement cannot import for a duplicated Yeast device', () => {
+        expect(callbackWiring.setDeviceStateCopiers).toHaveBeenCalledExactlyOnceWith({
+            yeast: callbackWiring.copyYeastRack,
+        });
     });
 
     it('configures both offline tempo directions through Transport', () => {
