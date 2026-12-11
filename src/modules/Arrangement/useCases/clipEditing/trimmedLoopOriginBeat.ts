@@ -14,7 +14,11 @@ export function trimmedLoopOriginBeat(
         return unchanged;
     }
     const anchor = payload.appliedLoopOriginBeat === undefined ? payload.loopOriginBeat : payload.appliedLoopOriginBeat;
-    const plan = planStartTrim(clip, payload.newStartBeat, anchor, payload.midiOffsetBeats);
+    const plan = planStartTrim(clip, payload.newStartBeat, {
+        anchorBeat: anchor,
+        audioOffsetBeats: payload.audioOffsetBeats,
+        midiOffsetBeats: payload.midiOffsetBeats,
+    });
     if (plan === null || plan === 'refused') {
         return unchanged;
     }
