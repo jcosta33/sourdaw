@@ -26,6 +26,13 @@ const BROWSER_SOURCE_PATHS = [
     'tsconfig.e2e.json',
 ];
 const SCRIPTS_DIRECTORY = '(^|[^[:alnum:]_-])scripts';
+const SCRIPT_QUOTE = '["\'`]';
+const AMBIGUOUS_SCRIPT_REFERENCE = [
+    `${SCRIPTS_DIRECTORY}/(check|(c|ch|che|chec)([^[:alnum:]_./-]|$))`,
+    `${SCRIPTS_DIRECTORY}/[^"'\`[:space:]]*[][?*{}$\\\\]`,
+    `${SCRIPTS_DIRECTORY}(/?["']|[$])`,
+    `${SCRIPT_QUOTE}([.][.]?/|/)+scripts/?${SCRIPT_QUOTE}`,
+].join('|');
 const CHECKER = /^node (scripts\/check[A-Z][a-zA-Z0-9]*\.ts)$/;
 const PACKAGE_CHECK =
     /^pnpm (?:run )?(?:deps:validate|lint(?::full)?|typecheck(?::(?:test|scripts|e2e|electron))?|test:(?:barrel-mocks|collection-scope|command-schema|health-gates|release-inventory)|wasm:verify)$/;
@@ -250,26 +257,11 @@ function checkoutHasNoMatch(
     return result.status === 1;
 }
 
-function ambiguousCheckerReferences(stem: string): string {
-    const prefixes = Array.from(stem, (_, index) => stem.slice(0, index + 1)).join('|');
-    const quote = '["\'`]';
-    return [
-        `${SCRIPTS_DIRECTORY}/(${prefixes})([^[:alnum:]_./-]|$)`,
-        `${SCRIPTS_DIRECTORY}/[^"'\`[:space:]]*[][?*{}$\\\\]`,
-        `${SCRIPTS_DIRECTORY}(/?["']|[$])`,
-        `${quote}([.][.]?/|/)+scripts/?${quote}`,
-    ].join('|');
-}
-
 function isDedicatedChecker(root: string, revision: string, path: string): boolean {
     const stem = path.slice('scripts/'.length, -'.ts'.length);
     const allowed = [VALIDATION_WORKFLOW, SNAPSHOT, path, checkerSpec(path)];
     const exclusions = allowed.map((item) => `:(exclude,literal)${item}`);
-    // A computed load can omit the full name. Treat visible prefixes and directory-level paths as dependencies.
-    return (
-        checkoutHasNoMatch(root, revision, '-F', stem, exclusions) &&
-        checkoutHasNoMatch(root, revision, '-E', ambiguousCheckerReferences(stem), BROWSER_SOURCE_PATHS)
-    );
+    return checkoutHasNoMatch(root, revision, '-F', stem, exclusions);
 }
 
 function allowedCompanions(
@@ -289,9 +281,14 @@ function allowedCompanions(
     if (!allowed || added.length === 0) {
         return allowed;
     }
-    // HTML can load directly from scripts without any JavaScript import in the product graph.
+    // Computed loads may omit the checker name. Veto HTML scripts-directory references and visible
+    // checker prefixes, globs, templates, or directory paths in browser source and config.
     return (
-        checkoutHasNoMatch(root, checkout, '-E', `${SCRIPTS_DIRECTORY}([^[:alnum:]_-]|$)`, ['*.html', '*.htm']) &&
+        checkoutHasNoMatch(root, checkout, '-E', `${SCRIPTS_DIRECTORY}([^[:alnum:]_-]|$)`, [
+            ':(icase)*.html',
+            ':(icase)*.htm',
+        ]) &&
+        checkoutHasNoMatch(root, checkout, '-E', AMBIGUOUS_SCRIPT_REFERENCE, BROWSER_SOURCE_PATHS) &&
         added.every(({ path }) => isDedicatedChecker(root, checkout, path))
     );
 }
