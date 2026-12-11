@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { type RecordingMidiAdmission } from '#/modules/Arrangement/stores';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken } from '#/modules/AudioEngine/useCases';
 import { readBeatAtSamples } from '#/modules/Transport/stores';
 
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
@@ -24,7 +24,7 @@ type SealHeldRecordedMidiNotesInput = {
 };
 
 /** Close registered held keys inside the recording's existing Stop commit. */
-export const sealHeldRecordedMidiNotes = inject({ audioEngine })(
+export const sealHeldRecordedMidiNotes = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function sealHeldRecordedMidiNotes({
             clipId,

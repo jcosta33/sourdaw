@@ -16,6 +16,9 @@ import { readUndoHistoryAudioBufferIds } from '../../useCases/readUndoHistoryAud
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isReverseClipSessionEntry } from './isReverseClipSessionEntry';
+import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
+
+type ReverseClipAction = Extract<AppAction, { type: 'reverseClip' }>;
 
 function findAudioClip(clipId: string) {
     for (const track of getTrackStoreState()?.tracks ?? []) {
@@ -61,7 +64,7 @@ function captureBeatAlias(value: number | undefined): { present: false } | { pre
 }
 
 /** The batch is a singleton, so the live stores are the state this action plans against. */
-function findRefusal(action: Extract<AppAction, { type: 'reverseClip' }>): string | null {
+function findRefusal(action: ReverseClipAction): string | null {
     const { clipId } = action.payload;
     const owner = getTrackStoreState()?.tracks.find((track) =>
         track.clips.some((candidate) => candidate.id === clipId)
@@ -73,13 +76,7 @@ function findRefusal(action: Extract<AppAction, { type: 'reverseClip' }>): strin
     if (clip.type !== 'audio' || !clip.audioBufferId) {
         return `Clip "${clipId}" is not an audio clip with audio to reverse`;
     }
-    if (clip.locked) {
-        return `Clip "${clipId}" is locked`;
-    }
-    if (owner.frozen === true) {
-        return `Track "${owner.id}" is frozen`;
-    }
-    return findAudioRefusal(clip, action.payload.reversedBufferId);
+    return findWriteProtectionRefusal({ clipIds: [clipId] }) ?? findAudioRefusal(clip, action.payload.reversedBufferId);
 }
 
 /**
@@ -113,6 +110,7 @@ function findAudioRefusal(clip: Clip, reversedBufferId: string | undefined): str
 
 export const handleReverseClip = createHandler<'reverseClip'>({
     batchExecution: 'singleton',
+    admitForwardDispatch: admitWriteTargets((action: ReverseClipAction) => ({ clipIds: [action.payload.clipId] })),
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
     validateSessionEntry: isReverseClipSessionEntry,

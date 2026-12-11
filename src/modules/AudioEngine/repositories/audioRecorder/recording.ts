@@ -16,17 +16,14 @@
  * the first call to startAudioRecording.
  */
 
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
-import {
-    isRecordingSampleCount,
-    readRecordingPublication,
-    RECORDING_RING_CONTROL_INTS,
-} from '../../models/RecordingRingProtocol';
+import { isRecordingSampleCount, readRecordingPublication } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
+import { AudioEngineToken } from '../../stores/audioEngineToken';
 import { audioRecordingStore } from '../../stores/audioRecordingStore';
-import { audioEngine } from '../createWebAudioEngine';
 
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
@@ -60,7 +57,7 @@ type StartAudioRecording = (
     ) => void
 ) => Promise<boolean>;
 
-export const startAudioRecording: StartAudioRecording = inject({ audioEngine, logger })(
+export const startAudioRecording: StartAudioRecording = inject({ audioEngine: AudioEngineToken, logger })(
     ({ audioEngine, logger }) =>
         async function startAudioRecording(
             trackId: string,
@@ -194,6 +191,12 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine, lo
                         return;
                     }
                     session.producerStopFrameCount = publishedSampleCount;
+                    const publication = readRecordingPublication(control);
+                    if (publication.status === 'stable' && publication.correctedQuanta > 0) {
+                        logger.info(
+                            `Recording on track ${trackId} dated ${publication.correctedQuanta} render quanta past a stale worklet currentFrame`
+                        );
+                    }
                     readyRecordingWorker.postMessage({ type: 'stop', expectedFinalSampleCount: publishedSampleCount });
                     cleanupNodesForRecordingSession(session);
                 };

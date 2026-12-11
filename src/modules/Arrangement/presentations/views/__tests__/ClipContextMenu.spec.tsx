@@ -543,31 +543,28 @@ describe('ClipContextMenu', () => {
         expect(handleAiDenoiseClip).not.toHaveBeenCalled();
     });
 
-    it('removes every selected clip on multi-select delete', () => {
+    it('deletes every selected clip in one batch, so the gesture is one undo step', async () => {
+        vi.mocked(executeAppActionBatch).mockResolvedValue({ status: 'committed', actions: [] });
         clipSelectionStore.set({
             ...defaultClipSelectionState,
             selectedClipIds: ['clip1', 'clip2'],
         });
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
         fireEvent.click(screen.getByRole('button', { name: /^Delete/ }));
-        expect(executeUserAppAction).toHaveBeenCalledTimes(2);
-        expect(executeUserAppAction).toHaveBeenNthCalledWith(
-            1,
-            { type: 'removeClip', payload: { clipId: 'clip1' } },
-            { groupId: expect.any(String), groupLabel: 'Delete 2 clips' }
+        await waitFor(() => expect(executeAppActionBatch).toHaveBeenCalledTimes(1));
+        expect(executeAppActionBatch).toHaveBeenCalledWith(
+            [
+                { type: 'removeClip', payload: { clipId: 'clip1' } },
+                { type: 'removeClip', payload: { clipId: 'clip2' } },
+            ],
+            { groupId: expect.stringMatching(/^delete-clips-.+/), groupLabel: 'Delete 2 clips', source: 'manual' }
         );
-        expect(executeUserAppAction).toHaveBeenNthCalledWith(
-            2,
-            { type: 'removeClip', payload: { clipId: 'clip2' } },
-            { groupId: expect.any(String), groupLabel: 'Delete 2 clips' }
-        );
-        // One gesture is one undo group: both per-clip dispatches share it.
-        const [firstOptions, secondOptions] = vi.mocked(executeUserAppAction).mock.calls.map((call) => call[1]);
-        expect(secondOptions?.groupId).toBe(firstOptions?.groupId);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(removeClip).not.toHaveBeenCalled();
     });
 
-    it('mints a fresh undo group id per delete gesture', () => {
+    it('mints a fresh undo group id per delete gesture', async () => {
+        vi.mocked(executeAppActionBatch).mockResolvedValue({ status: 'committed', actions: [] });
         clipSelectionStore.set({
             ...defaultClipSelectionState,
             selectedClipIds: ['clip1', 'clip2'],
@@ -579,35 +576,47 @@ describe('ClipContextMenu', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
         fireEvent.click(screen.getByRole('button', { name: /^Delete/ }));
 
-        const groupIds = vi.mocked(executeUserAppAction).mock.calls.map((call) => call[1]?.groupId);
-        expect(groupIds).toHaveLength(4);
-        // Within one gesture the id is shared; across two gestures it is fresh,
-        // so each gesture is its own undo step.
-        expect(groupIds[0]).toBe(groupIds[1]);
-        expect(groupIds[2]).toBe(groupIds[3]);
-        expect(groupIds[0]).not.toBe(groupIds[2]);
+        await waitFor(() => expect(executeAppActionBatch).toHaveBeenCalledTimes(2));
+        const [first, second] = vi.mocked(executeAppActionBatch).mock.calls.map((call) => call[1]?.groupId);
+        // Each gesture is its own undo step.
+        expect(first).toEqual(expect.any(String));
+        expect(second).not.toBe(first);
     });
 
-    it('duplicates every selected clip on multi-select duplicate', () => {
+    it('duplicates the selection forward by its span in one batch, as Cmd+D does', async () => {
+        vi.mocked(executeAppActionBatch).mockResolvedValue({ status: 'committed', actions: [] });
         clipSelectionStore.set({
             ...defaultClipSelectionState,
             selectedClipIds: ['clip1', 'clip2'],
         });
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
         fireEvent.click(screen.getByRole('button', { name: /^Duplicate/ }));
-        expect(executeUserAppAction).toHaveBeenCalledTimes(2);
-        expect(executeUserAppAction).toHaveBeenNthCalledWith(
-            1,
-            { type: 'duplicateClip', payload: { clipId: 'clip1' } },
-            { groupId: expect.any(String), groupLabel: 'Duplicate 2 clips' }
+        await waitFor(() => expect(executeAppActionBatch).toHaveBeenCalledTimes(1));
+        // clip1 (0-4) and clip2 (4-8) span 8 beats, so each copy lands 8 beats later.
+        expect(executeAppActionBatch).toHaveBeenCalledWith(
+            [
+                {
+                    type: 'duplicateClipAt',
+                    payload: {
+                        clipId: 'clip1',
+                        destinationTrackId: 't1',
+                        startBeat: 8,
+                        targetClipId: expect.any(String),
+                    },
+                },
+                {
+                    type: 'duplicateClipAt',
+                    payload: {
+                        clipId: 'clip2',
+                        destinationTrackId: 't1',
+                        startBeat: 12,
+                        targetClipId: expect.any(String),
+                    },
+                },
+            ],
+            expect.objectContaining({ groupLabel: 'Duplicate 2 clips forward', source: 'manual' })
         );
-        expect(executeUserAppAction).toHaveBeenNthCalledWith(
-            2,
-            { type: 'duplicateClip', payload: { clipId: 'clip2' } },
-            { groupId: expect.any(String), groupLabel: 'Duplicate 2 clips' }
-        );
-        const [firstOptions, secondOptions] = vi.mocked(executeUserAppAction).mock.calls.map((call) => call[1]);
-        expect(secondOptions?.groupId).toBe(firstOptions?.groupId);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(duplicateClip).not.toHaveBeenCalled();
     });
 
@@ -757,16 +766,17 @@ describe('ClipContextMenu', () => {
         });
     });
 
-    it('deletes only the targeted clip when a single clip is selected', () => {
+    it('deletes only the targeted clip when a single clip is selected', async () => {
+        vi.mocked(executeAppActionBatch).mockResolvedValue({ status: 'committed', actions: [] });
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
         fireEvent.click(screen.getByRole('button', { name: /^Delete/ }));
-        // Single selection → one dispatch for just the one clip, still grouped
-        // so the gesture is one undo step.
-        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
-        expect(executeUserAppAction).toHaveBeenCalledWith(
-            { type: 'removeClip', payload: { clipId: 'clip1' } },
-            { groupId: expect.any(String), groupLabel: 'Delete 1 clip' }
-        );
+        await waitFor(() => expect(executeAppActionBatch).toHaveBeenCalledTimes(1));
+        expect(executeAppActionBatch).toHaveBeenCalledWith([{ type: 'removeClip', payload: { clipId: 'clip1' } }], {
+            groupId: expect.stringMatching(/^delete-clips-.+/),
+            groupLabel: 'Delete 1 clip',
+            source: 'manual',
+        });
+        expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(removeClip).not.toHaveBeenCalled();
     });
 

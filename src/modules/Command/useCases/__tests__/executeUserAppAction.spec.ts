@@ -7,6 +7,7 @@ import {
     AppActionBlockedError,
     AppActionConflictError,
     AppActionNotDispatchedError,
+    AppActionProtectionRefusedError,
 } from '../../errors/AppActionExecutionError';
 import { executeAppAction } from '../executeAppAction';
 import { executeUserAppAction } from '../executeUserAppAction';
@@ -59,6 +60,30 @@ describe('executeUserAppAction', () => {
         await executeUserAppAction({ type: 'addTrack', payload: { name: 'New track', kind: 'audio' } });
         expect(notifyUser).toHaveBeenCalledWith(
             "Add track was refused because the project can't be changed right now.",
+            'warning'
+        );
+    });
+
+    it('names the protected target when a locked clip or frozen track refused the action', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(
+            new AppActionProtectionRefusedError('reverseClip', 'Clip "verse" is locked')
+        );
+
+        await executeUserAppAction({ type: 'reverseClip', payload: { clipId: 'verse' } });
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Reverse clip was refused: Clip "verse" is locked.',
+            'warning'
+        );
+    });
+
+    it('keeps the generic warning for a protection refusal that states no reason', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(new AppActionProtectionRefusedError('reverseClip'));
+
+        await executeUserAppAction({ type: 'reverseClip', payload: { clipId: 'verse' } });
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            "Reverse clip was refused because the project can't be changed right now.",
             'warning'
         );
     });

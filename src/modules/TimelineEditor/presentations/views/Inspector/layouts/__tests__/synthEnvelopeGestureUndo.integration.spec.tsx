@@ -17,9 +17,9 @@ import { installTransactionalIndexedDb } from '#/infra/testing/installTransactio
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getPluginById } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
     getAudioContext,
     initEngineDeviceCollaborators,
+    readAudioEngine,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -139,7 +139,7 @@ function makeDevice(type: SynthType, absent?: Stage): Device {
     return { id: DEVICE_ID, name: type, type, bypassed: false, parameterValues };
 }
 function installEngineDevice(device: Device, trackId: string): void {
-    const strip = audioEngine.ensureTrackStrip(trackId);
+    const strip = readAudioEngine().ensureTrackStrip(trackId);
     const node = new AudioContext().createGain();
     strip.deviceNodes.push({
         deviceId: device.id,
@@ -168,7 +168,7 @@ function seed(type: SynthType = 'builtin-synth', absent?: Stage): void {
         ghostClips: [],
     });
     for (const track of trackStore.value?.tracks ?? []) {
-        const strip = audioEngine.ensureTrackStrip(track.id);
+        const strip = readAudioEngine().ensureTrackStrip(track.id);
         strip.deviceNodes.length = 0;
         for (const device of track.devices) {
             installEngineDevice(device, track.id);
@@ -465,7 +465,7 @@ describe('actual registered Synth envelope through real project and history', ()
         vi.clearAllMocks();
         engineWrites.length = 0;
         fillAudioEngineToken();
-        Object.assign(audioEngine.context, createMockAudioContext());
+        Object.assign(readAudioEngine().context, createMockAudioContext());
         initEngineDeviceCollaborators();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Synth envelope gesture');
@@ -514,7 +514,7 @@ describe('actual registered Synth envelope through real project and history', ()
             markReverted: () => ({ status: 'unavailable' as const }),
             clear: () => undefined,
         });
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });
         agentProjectRepairStateStore.set(null);

@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-    beginRecordingRingWrite,
-    clearRecordingSampleZeroContextFrame,
-    completeRecordingRingWrite,
-    readRecordingPublication,
     RECORDING_RING_CONTROL_INTS,
     RECORDING_RING_SAMPLE_ZERO_FRAME_HIGH_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_LOW_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX,
+} from '#/infra/audioWorklet/recordingRingLayout';
+
+import {
+    beginRecordingRingWrite,
+    clearRecordingSampleZeroContextFrame,
+    completeRecordingRingWrite,
+    readRecordingPublication,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../RecordingRingProtocol';

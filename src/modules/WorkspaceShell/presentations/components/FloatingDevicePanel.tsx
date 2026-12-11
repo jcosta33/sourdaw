@@ -22,6 +22,9 @@ import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { clamp } from '#/utils/Math/clamp';
 import { beginDragGesture, isDragGestureActive, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
+import { type ShowDevicePanelGenericPayload } from '../../events/WorkspaceEvents';
+import { useOpeningPointerAdmission } from '../hooks/useOpeningPointerAdmission';
+
 type Size = { width: number; height: number };
 export type DevicePanelGeometry = Size & { left: number; top: number };
 
@@ -46,6 +49,7 @@ type FloatingDevicePanelProps = {
     labelColor: string;
     borderColor: string;
     geometry: DevicePanelGeometry | null;
+    openingPointer?: ShowDevicePanelGenericPayload['openingPointer'];
     setGeometry: Dispatch<SetStateAction<DevicePanelGeometry | null>>;
     otherSurfaceOwnsEscape: (dialog: Element | null, target: EventTarget | null) => boolean;
     onClose: () => void;
@@ -413,6 +417,7 @@ export function FloatingDevicePanel({
     labelColor,
     borderColor,
     geometry,
+    openingPointer,
     setGeometry,
     otherSurfaceOwnsEscape,
     onClose,
@@ -426,6 +431,7 @@ export function FloatingDevicePanel({
     const bounds = fitGeometry(geometry, area);
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
+    useOpeningPointerAdmission(dialogRef, openingPointer);
     const { flushMovement, focusResize, blurResize, ...titleMovement } = useTitleMovement(
         bounds,
         area,

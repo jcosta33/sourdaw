@@ -1351,6 +1351,9 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: 4 lexical device keys plus 1 member assignment (#7166),
         // `track.devices = preset.devices.map(…)`.
         'src/modules/Project/useCases/demoProjects/demoUtils/applyPreset.ts': 5,
+        // Count provenance: measured 3 — device arrays passed to `createBus`,
+        // which owns their track assignment.
+        'src/modules/Project/useCases/demoProjects/concretePulse/createConcretePulseTracks.ts': 3,
         // Count provenance: measured 7 in code — the `parameterValues:` patch
         // literals. A header-comment mention of `devices: []` on the child MIDI
         // tracks no longer counts. Plus 12 member assignments (#7166): `.devices = …`

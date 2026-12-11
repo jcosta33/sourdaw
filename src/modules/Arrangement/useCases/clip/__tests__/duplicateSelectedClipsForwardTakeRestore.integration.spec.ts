@@ -5,8 +5,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
-import { addClip, createTrack, getArrangementHandlers, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -23,6 +21,12 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { createTrack } from '../../createTrack';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { setTrackStoreState } from '../../setTrackStoreState';
+import { addClip } from '../addClip';
 import { duplicateSelectedClipsForward } from '../duplicateSelectedClipsForward';
 
 beforeEach(() => {

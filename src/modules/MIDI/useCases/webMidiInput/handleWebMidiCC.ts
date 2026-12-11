@@ -4,6 +4,7 @@ import { applyNoteExpression, readAudioEngine, resolveStoredControllerHosting } 
 import {
     CC_ALL_NOTES_OFF,
     CC_ALL_SOUND_OFF,
+    isControllerCc,
     isDataEntryCc,
     MPE_FIRST_MEMBER_CHANNEL,
 } from '../../models/MidiControllerState';
@@ -18,11 +19,15 @@ import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 import { isRegisteredParameterController } from '../../services/registeredParameterState';
 import { readLiveRegisteredStateRows } from '../recordedControllerTake/readLiveRegisteredStateRows';
 
-import { isCapturedByMidiLearn } from './isCapturedByMidiLearn';
+import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
+import { isCapturedByMidiLearn, type MidiLearnSnapshot } from './isCapturedByMidiLearn';
+import { isOwnedByMidiMapping } from './isOwnedByMidiMapping';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
+import { readPedalLift } from './readPedalLift';
 import { recordChannelEvent } from './recordChannelEvent';
 import { admitsRecordedControlChange } from './recordedControlChangeAdmission';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
+import { releaseLiveHoldsReportingFailure, type LiveHoldReleaseDependencies } from './releaseLiveHoldsReportingFailure';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveDeviceNode } from './resolveDeviceNode';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
@@ -32,6 +37,49 @@ import { routePedalToBodies } from './routePedalToBodies';
 const CC_CHANNEL_VOLUME = 7;
 const CC_PAN = 10;
 const PAN_RANGE = 50;
+
+/**
+ * Whether the raw controller also goes through to the hosted instrument (MIDI
+ * thru). The decoder's verdict comes first: an RPN select and a data entry are
+ * consumed there, and the instrument reads them as the keyboard sent them. A
+ * controller something here acts on instead stays here, by the resolved number
+ * an LSB reports: Channel Volume and Pan drive the track's fader and pan, and a
+ * controller a MIDI Learn mapping owns drives its mapped parameter. Sending
+ * either on as well would apply the move twice. A pedal the instrument already
+ * holds stays down when its controller stops going through, until a lift or
+ * Reset All Controllers reaches it, so a lift that is withheld asks the engine
+ * to release that pedal on its channel instead ({@link releaseWithheldPedalLift}).
+ */
+function passesThroughToHostedSink(
+    learnState: MidiLearnSnapshot,
+    channel: number,
+    cc: number,
+    controlChange: Readonly<{ consumed: boolean; cc: number }>
+): boolean {
+    if (controlChange.consumed || !isControllerCc(cc)) {
+        return true;
+    }
+    if (controlChange.cc === CC_CHANNEL_VOLUME || controlChange.cc === CC_PAN) {
+        return false;
+    }
+    return !isOwnedByMidiMapping(learnState, channel, controlChange.cc);
+}
+
+/**
+ * A pedal lift that MIDI Learn or a mapping keeps from the hosted instrument
+ * would leave the pedal the instrument holds down, so the engine is asked to
+ * release that pedal on its channel. A press, or a controller that is no pedal,
+ * asks for nothing.
+ */
+function releaseWithheldPedalLift(
+    deps: LiveHoldReleaseDependencies,
+    input: Readonly<{ channel: number; cc: number; value: number }>
+): void {
+    const lift = readPedalLift(input.cc, input.value);
+    if (lift) {
+        void releaseLiveHoldsReportingFailure(deps, { channel: input.channel, ...lift });
+    }
+}
 
 export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
     (deps) =>
@@ -43,6 +91,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
         ): void {
             const learnState = deps.getMidiLearnState();
             if (isCapturedByMidiLearn(learnState)) {
+                releaseWithheldPedalLift(deps, { channel, cc, value });
                 deps.completeMidiLearn(channel, cc);
                 return;
             }
@@ -77,6 +126,15 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 registeredStateBefore = readLiveRegisteredStateRows();
             }
             const controlChange = ingestChannelControlChange({ channel, cc, value });
+
+            if (passesThroughToHostedSink(learnState, channel, cc, controlChange)) {
+                forwardLiveChannelMessageToHostedSink(deps, {
+                    channel,
+                    message: { kind: 'control-change', controller: cc, value },
+                });
+            } else {
+                releaseWithheldPedalLift(deps, { channel, cc, value });
+            }
             if (controlChange.consumed && earlierBendRange !== undefined) {
                 const bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
                 if (bendRangeSemitones !== earlierBendRange) {
