@@ -197,6 +197,9 @@ describe('Yeast undo session mirror (#2111)', () => {
         expect(new Set(rehydrated.map((entry) => entry.groupId)).size).toBe(1);
         for (const entry of rehydrated) {
             expect(entry.kind === 'action' && entry.inverseAction).toBeTruthy();
+            // The device each inverse and redo was stamped with survives the persisted round trip.
+            expect(entry.kind === 'action' && entry.inverseAction?.payload).toMatchObject({ deviceId: DEVICE_ID });
+            expect(entry.kind === 'action' && entry.redoAction?.payload).toMatchObject({ deviceId: DEVICE_ID });
         }
 
         // The registered inverses re-execute: one undo reverts the whole

@@ -71,6 +71,16 @@ export type YeastGrooveAssignmentSnapshot = {
     readonly amount: number;
 };
 
+/*
+ * `deviceId` — the Yeast device whose rack a rack action edits. Every rack action carries it
+ * optionally: when present the action reads and writes that device's rack whichever device is
+ * active, and refuses as a conflict when the device is no longer in the project or its rack lacks
+ * the processor; when absent the action edits the active device's rack (the pinned device, else
+ * the selected track's first Yeast device), as every entry recorded before the field existed does.
+ * Each recorded inverse and redo names the device its forward edit resolved, so undo never follows
+ * a later selection or pin to another rack. Like the `expected*` guards it is replay metadata the
+ * provider argument validators do not admit.
+ */
 export type YeastAppAction =
     | {
           /**
@@ -86,7 +96,7 @@ export type YeastAppAction =
            * this action too would record the same gesture twice.
            */
           type: 'setYeastProcessorParam';
-          payload: { processorId: string; paramId: string; value: number; expectedValue?: number };
+          payload: { processorId: string; paramId: string; value: number; expectedValue?: number; deviceId?: string };
       }
     | {
           /**
@@ -102,6 +112,7 @@ export type YeastAppAction =
               processorId: string;
               steps: readonly YeastArpStepSnapshot[];
               expectedSteps?: readonly YeastArpStepSnapshot[];
+              deviceId?: string;
           };
       }
     | {
@@ -109,7 +120,7 @@ export type YeastAppAction =
            *  shape. `expectedBypassed` is required: a bypass write always knows the
            *  state it replaces. */
           type: 'setYeastProcessorBypass';
-          payload: { processorId: string; bypassed: boolean; expectedBypassed: boolean };
+          payload: { processorId: string; bypassed: boolean; expectedBypassed: boolean; deviceId?: string };
       }
     | {
           /**
@@ -134,6 +145,7 @@ export type YeastAppAction =
                    *  undoable dispatch. */
                   readonly grooveAssignments?: readonly YeastGrooveAssignmentSnapshot[];
               };
+              deviceId?: string;
           };
       }
     | {
@@ -147,7 +159,12 @@ export type YeastAppAction =
            * restore re-binds them (#4124).
            */
           type: 'removeYeastProcessor';
-          payload: { processorId: string; expectedProcessor: YeastProcessorSnapshot; expectedIndex: number };
+          payload: {
+              processorId: string;
+              expectedProcessor: YeastProcessorSnapshot;
+              expectedIndex: number;
+              deviceId?: string;
+          };
       }
     | {
           /**
@@ -157,7 +174,7 @@ export type YeastAppAction =
            * moving the processor back guarded on the post-move sequence.
            */
           type: 'reorderYeastProcessor';
-          payload: { processorId: string; toIndex: number; expectedOrder: readonly string[] };
+          payload: { processorId: string; toIndex: number; expectedOrder: readonly string[]; deviceId?: string };
       };
 
 declare module '#/utils/handlerContract' {

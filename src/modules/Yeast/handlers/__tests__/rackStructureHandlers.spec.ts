@@ -28,6 +28,9 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
+    // No Yeast device in the project: every action edits the store's rack, unbound.
+    getActiveYeastDeviceId: () => null,
+    nonActiveYeastDeviceId: () => null,
     // The real commitYeastProjection's groove reconcile reads the rack union.
     readAllYeastRacks: () => [mocks.storeValue.value ?? { processors: [], uiLevel: 1 }],
 }));
@@ -109,7 +112,7 @@ describe('handleAddYeastProcessor', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.addUseCase).toHaveBeenCalledWith('chord', 'chord-9', 'Chord');
+        expect(mocks.addUseCase).toHaveBeenCalledWith(null, 'chord', { processorId: 'chord-9', name: 'Chord' });
     });
 
     it('conflicts when the materialized id is already taken', () => {
@@ -328,7 +331,7 @@ describe('handleRemoveYeastProcessor', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.removeUseCase).toHaveBeenCalledWith('filter-1');
+        expect(mocks.removeUseCase).toHaveBeenCalledWith(null, 'filter-1');
     });
 
     it('refuses when the processor was edited since the snapshot', () => {
@@ -449,7 +452,7 @@ describe('handleReorderYeastProcessor', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.reorderUseCase).toHaveBeenCalledWith(0, 1);
+        expect(mocks.reorderUseCase).toHaveBeenCalledWith(null, 0, 1);
     });
 
     it('refuses when the rack sequence diverged', () => {

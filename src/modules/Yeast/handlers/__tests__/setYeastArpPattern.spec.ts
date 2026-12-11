@@ -18,6 +18,9 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
+    // No Yeast device in the project: every action edits the store's rack, unbound.
+    getActiveYeastDeviceId: () => null,
+    nonActiveYeastDeviceId: () => null,
 }));
 vi.mock('../../useCases/setYeastArpPattern', () => ({
     setYeastArpPattern: mocks.setPatternUseCase,
@@ -53,7 +56,7 @@ describe('handleSetYeastArpPattern', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.setPatternUseCase).toHaveBeenCalledWith('arp-1', steps);
+        expect(mocks.setPatternUseCase).toHaveBeenCalledWith(null, 'arp-1', steps);
     });
 
     it('refuses with nothing written when the decoded pattern diverged', async () => {

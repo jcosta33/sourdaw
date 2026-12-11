@@ -23,9 +23,11 @@ import { templateArpeggiatorAuthoring } from '../templateArpeggiatorAuthoring';
 // registrar itself cannot load while they are mocked whole.
 templateArpeggiatorAuthoring.configure({
     focusRack: setActiveYeastDevice,
-    addProcessor: addYeastProcessor,
+    addProcessor: (type, processorId, name) => {
+        addYeastProcessor(null, type, { processorId, name });
+    },
     setProcessorParam: async (processorId, name, value) => {
-        await setYeastProcessorParam(processorId, name, value);
+        await setYeastProcessorParam(null, processorId, { name, value });
     },
 });
 
@@ -56,17 +58,17 @@ describe('configureYeastArpeggiator', () => {
             swing: 0.1,
         });
 
-        expect(mocks.addYeastProcessor).toHaveBeenCalledExactlyOnceWith(
-            'arpeggiator',
-            'arpeggiator-edm-arp',
-            'Arpeggiator'
-        );
+        // `null`: the writes land on the rack the template pinned.
+        expect(mocks.addYeastProcessor).toHaveBeenCalledExactlyOnceWith(null, 'arpeggiator', {
+            processorId: 'arpeggiator-edm-arp',
+            name: 'Arpeggiator',
+        });
         // The rack processor's own param arms, not device-parameter ids.
         expect(mocks.setYeastProcessorParam.mock.calls).toEqual([
-            ['arpeggiator-edm-arp', 'mode', 2],
-            ['arpeggiator-edm-arp', 'rate_denom', 16],
-            ['arpeggiator-edm-arp', 'gate', 0.7],
-            ['arpeggiator-edm-arp', 'swing', 0.1],
+            [null, 'arpeggiator-edm-arp', { name: 'mode', value: 2 }],
+            [null, 'arpeggiator-edm-arp', { name: 'rate_denom', value: 16 }],
+            [null, 'arpeggiator-edm-arp', { name: 'gate', value: 0.7 }],
+            [null, 'arpeggiator-edm-arp', { name: 'swing', value: 0.1 }],
         ]);
     });
 

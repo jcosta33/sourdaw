@@ -5,7 +5,7 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 import { reorderYeastProcessor } from '../useCases/reorderYeastProcessor';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { findLiveProcessor, moveProcessorId, processorOrder, readYeastRackState } from './rackState';
+import { moveProcessorId, processorOrder, rackDeviceIdOf, readYeastRackState, withRackDevice } from './rackState';
 
 function isSameOrder(left: readonly string[], right: readonly string[]): boolean {
     return left.length === right.length && left.every((id, index) => id === right[index]);
@@ -32,7 +32,7 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
     // relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const state = readYeastRackState();
+        const state = readYeastRackState(rackDeviceIdOf(action.payload));
         if (!state) {
             return false;
         }
@@ -47,7 +47,8 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         );
     },
     execute: (action) => {
-        const state = readYeastRackState();
+        const deviceId = rackDeviceIdOf(action.payload);
+        const state = readYeastRackState(deviceId);
         if (!state) {
             return { status: 'conflict' };
         }
@@ -62,7 +63,7 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         if (fromIndex === action.payload.toIndex) {
             return { status: 'no-write' };
         }
-        const grooveChanged = reorderYeastProcessor(fromIndex, action.payload.toIndex);
+        const grooveChanged = reorderYeastProcessor(deviceId, fromIndex, action.payload.toIndex);
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -73,22 +74,17 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         };
     },
     isNoop: (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
-        if (!processor) {
-            return false;
-        }
-        const state = readYeastRackState();
+        const state = readYeastRackState(rackDeviceIdOf(action.payload));
         if (!state) {
             return false;
         }
-        return (
-            state.processors.findIndex((candidate) => candidate.id === action.payload.processorId) ===
-            action.payload.toIndex
-        );
+        const index = state.processors.findIndex((candidate) => candidate.id === action.payload.processorId);
+        return index >= 0 && index === action.payload.toIndex;
     },
     canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedOrder'),
     describe: (action, context) => {
-        const state = readYeastRackState();
+        const deviceId = rackDeviceIdOf(action.payload);
+        const state = readYeastRackState(deviceId);
         const liveOrder = state ? processorOrder(state) : [];
         const currentOrder = context ? plannedOrder(liveOrder, context) : liveOrder;
         const fromIndex = currentOrder.indexOf(action.payload.processorId);
@@ -102,19 +98,25 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
                     ? null
                     : {
                           type: 'reorderYeastProcessor',
-                          payload: {
-                              processorId: action.payload.processorId,
-                              toIndex: fromIndex,
-                              expectedOrder: movedOrder,
-                          },
+                          payload: withRackDevice(
+                              {
+                                  processorId: action.payload.processorId,
+                                  toIndex: fromIndex,
+                                  expectedOrder: movedOrder,
+                              },
+                              deviceId
+                          ),
                       },
             redoAction: {
                 type: 'reorderYeastProcessor',
-                payload: {
-                    processorId: action.payload.processorId,
-                    toIndex: action.payload.toIndex,
-                    expectedOrder: currentOrder,
-                },
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        toIndex: action.payload.toIndex,
+                        expectedOrder: currentOrder,
+                    },
+                    deviceId
+                ),
             },
         };
     },

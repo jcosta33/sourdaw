@@ -307,7 +307,7 @@ const PEER_CASES: PeerCase[] = [
         type: 'setYeastProcessorParam',
         action: () => setParam('arp-1', 'pattern_len', 4),
         read: () => processor('arp-1').params?.pattern_len,
-        peer: () => setYeastProcessorParam('arp-1', 'pattern_len', 5),
+        peer: () => setYeastProcessorParam(null, 'arp-1', { name: 'pattern_len', value: 5 }),
         peerValue: 5,
         expectedKey: 'expectedValue',
     },
@@ -316,7 +316,7 @@ const PEER_CASES: PeerCase[] = [
         type: 'setYeastArpPattern',
         action: () => setPattern('arp-1', 40),
         read: () => decodeArpPatternParams(processor('arp-1').params)[0]?.velocity,
-        peer: () => setYeastArpPattern('arp-1', patternWithVelocity(90)),
+        peer: () => setYeastArpPattern(null, 'arp-1', patternWithVelocity(90)),
         peerValue: 90,
         expectedKey: 'expectedSteps',
     },
@@ -325,7 +325,7 @@ const PEER_CASES: PeerCase[] = [
         type: 'reorderYeastProcessor',
         action: () => reorder('arp-1', 2, PROCESSOR_IDS),
         read: order,
-        peer: async () => reorderYeastProcessor(1, 0),
+        peer: async () => reorderYeastProcessor(null, 1, 0),
         peerValue: ['arp-3', 'arp-2', 'arp-1'],
         // The same peer move after the undo has restored the rack to its seed order.
         redoPeerValue: ['arp-2', 'arp-1', 'arp-3'],
@@ -336,10 +336,10 @@ const PEER_CASES: PeerCase[] = [
         type: 'setYeastProcessorBypass',
         action: () => setBypass('arp-1', true),
         read: () => processor('arp-1').bypassed,
-        peer: async () => setYeastProcessorBypass('arp-1', false),
+        peer: async () => setYeastProcessorBypass(null, 'arp-1', false),
         peerValue: false,
         // After the undo the flag is false, so only a peer writing true makes the redo stale.
-        redoPeer: async () => setYeastProcessorBypass('arp-1', true),
+        redoPeer: async () => setYeastProcessorBypass(null, 'arp-1', true),
         redoPeerValue: true,
         expectedKey: 'expectedBypassed',
     },
@@ -404,8 +404,8 @@ describe('Yeast processor edit admission and replay', () => {
             });
         }
         // Writing a pattern stores its length, so seed both patterns once: the exact-rack comparisons start from it.
-        await setYeastArpPattern('arp-1', patternWithVelocity(SEED_VELOCITY));
-        await setYeastArpPattern('arp-2', patternWithVelocity(SEED_VELOCITY));
+        await setYeastArpPattern(null, 'arp-1', patternWithVelocity(SEED_VELOCITY));
+        await setYeastArpPattern(null, 'arp-2', patternWithVelocity(SEED_VELOCITY));
         flushAutomergeStorageWrites();
         clearUndoHistory();
         if (strip) {
@@ -556,7 +556,7 @@ describe('Yeast processor edit admission and replay', () => {
                 [setParam('arp-1', 'pattern_len', 4), setBypass('arp-2', true)],
                 ATOMIC_OPTIONS
             );
-            await setYeastProcessorParam('arp-1', 'pattern_len', 5);
+            await setYeastProcessorParam(null, 'arp-1', { name: 'pattern_len', value: 5 });
             const peerRack = snapshotRack();
 
             await undo();
@@ -572,7 +572,7 @@ describe('Yeast processor edit admission and replay', () => {
                 ATOMIC_OPTIONS
             );
             await undo();
-            await setYeastProcessorParam('arp-1', 'pattern_len', 5);
+            await setYeastProcessorParam(null, 'arp-1', { name: 'pattern_len', value: 5 });
             const peerRack = snapshotRack();
 
             await redo();

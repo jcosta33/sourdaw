@@ -18,6 +18,9 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
+    // No Yeast device in the project: every action edits the store's rack, unbound.
+    getActiveYeastDeviceId: () => null,
+    nonActiveYeastDeviceId: () => null,
 }));
 vi.mock('../../useCases/setYeastProcessorParam', () => ({
     GROOVE_AMOUNT_PARAM: 'amount',
@@ -54,7 +57,7 @@ describe('handleSetYeastProcessorParam', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.setParamUseCase).toHaveBeenCalledWith('filter-1', 'gate', 1.2);
+        expect(mocks.setParamUseCase).toHaveBeenCalledWith(null, 'filter-1', { name: 'gate', value: 1.2 });
     });
 
     it('writes when expectedValue still matches the live value', async () => {

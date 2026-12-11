@@ -42,7 +42,8 @@ const runtimeMocks = vi.hoisted(() => ({
     getYeastRuntimeError: vi.fn((): string | undefined => undefined),
 }));
 
-vi.mock('../../stores/yeastStore', () => ({ yeastStore: store }));
+// Every edit addresses the active rack the mocked store holds.
+vi.mock('../../stores/yeastStore', () => ({ yeastStore: store, nonActiveYeastDeviceId: () => null }));
 vi.mock('../../engine/yeastRuntime', () => ({
     applyYeastRuntimeProjection: runtimeMocks.applyYeastRuntimeProjection,
     getYeastRuntimeStatus: runtimeMocks.getYeastRuntimeStatus,
@@ -68,7 +69,7 @@ describe('setYeastProcessorParam', () => {
     });
 
     it.each(['learn', 'clear'])('does not persist the Chord Memory %s command as a parameter', async (name) => {
-        await setYeastProcessorParam('cm-1', name, 1);
+        await setYeastProcessorParam(null, 'cm-1', { name, value: 1 });
 
         expect(commit).not.toHaveBeenCalled();
         expect(store.value.processors[0]?.params).toEqual({ transpose_mode: 1 });
@@ -76,7 +77,7 @@ describe('setYeastProcessorParam', () => {
 
     it('still persists durable Chord Memory parameters', async () => {
         commit.mockReturnValueOnce(true);
-        expect(await setYeastProcessorParam('cm-1', 'transpose_mode', 0)).toBe(true);
+        expect(await setYeastProcessorParam(null, 'cm-1', { name: 'transpose_mode', value: 0 })).toBe(true);
 
         expect(commit).toHaveBeenCalledWith([
             {
@@ -88,7 +89,7 @@ describe('setYeastProcessorParam', () => {
     });
 
     it('should route groove amount through the MIDI-owned assignment without changing Yeast storage', async () => {
-        await setYeastProcessorParam('groove-1', 'amount', 0.75);
+        await setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 });
 
         expect(grooveMocks.setYeastGrooveTemplate).toHaveBeenCalledWith('groove-1', 'pocket-1', 0.75);
         expect(commit).not.toHaveBeenCalled();
@@ -99,11 +100,11 @@ describe('setYeastProcessorParam', () => {
         const error = new Error('assignment failed');
         grooveMocks.setYeastGrooveTemplate.mockRejectedValueOnce(error);
 
-        await expect(setYeastProcessorParam('groove-1', 'amount', 0.75)).rejects.toBe(error);
+        await expect(setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 })).rejects.toBe(error);
     });
 
     it('previews a transient groove amount without creating an assignment or durable store write', async () => {
-        expect(await setYeastProcessorParam('groove-1', 'amount', 0.75, true)).toBe(false);
+        expect(await setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 }, true)).toBe(false);
 
         expect(runtimeMocks.applyYeastRuntimeProjection).toHaveBeenCalledWith([
             {
@@ -125,8 +126,8 @@ describe('setYeastProcessorParam', () => {
         });
 
         commit.mockReturnValueOnce(true);
-        expect(await setYeastProcessorParam('cm-1', 'transpose_mode', 0)).toBe(true);
-        expect(await setYeastProcessorParam('groove-1', 'amount', 0.75, true)).toBe(false);
+        expect(await setYeastProcessorParam(null, 'cm-1', { name: 'transpose_mode', value: 0 })).toBe(true);
+        expect(await setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 }, true)).toBe(false);
         unsubscribe();
 
         expect(revisions).toHaveLength(4);
@@ -171,7 +172,12 @@ describe('setYeastProcessorParam', () => {
             revisions.push(revision);
         });
 
-        const update = setYeastProcessorParam(input.processorId, input.parameterName, input.value, input.transient);
+        const update = setYeastProcessorParam(
+            null,
+            input.processorId,
+            { name: input.parameterName, value: input.value },
+            input.transient
+        );
         expect(revisions).toHaveLength(1);
         expect(revisions[0]).toMatchObject({ phase: 'pending', transient: input.transient });
 
@@ -194,7 +200,9 @@ describe('setYeastProcessorParam', () => {
             revisions.push(revision);
         });
 
-        await expect(setYeastProcessorParam('groove-1', 'amount', 0.75, true)).rejects.toBe(error);
+        await expect(setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 }, true)).rejects.toBe(
+            error
+        );
         unsubscribe();
 
         expect(revisions).toHaveLength(1);

@@ -4,7 +4,14 @@ import { createHandler } from '#/utils/createHandler';
 import { readYeastGrooveAssignments } from '../useCases/readYeastGrooveAssignments';
 import { removeYeastProcessor } from '../useCases/removeYeastProcessor';
 
-import { findProcessor, isSameProcessorSnapshot, readYeastRackState } from './rackState';
+import {
+    findLiveProcessor,
+    findProcessor,
+    isSameProcessorSnapshot,
+    rackDeviceIdOf,
+    readYeastRackState,
+    withRackDevice,
+} from './rackState';
 
 export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>({
     // Conflicts when the live processor no longer matches `expectedProcessor`
@@ -15,13 +22,12 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
     // on it.
     canReportConflict: true,
     validate: (action) => {
-        const state = readYeastRackState();
-        const processor = state ? findProcessor(state, action.payload.processorId) : undefined;
+        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
         return processor !== undefined && isSameProcessorSnapshot(processor, action.payload.expectedProcessor);
     },
     execute: (action) => {
-        const state = readYeastRackState();
-        const processor = state ? findProcessor(state, action.payload.processorId) : undefined;
+        const deviceId = rackDeviceIdOf(action.payload);
+        const processor = findLiveProcessor(deviceId, action.payload.processorId);
         if (!processor) {
             return { status: 'conflict' };
         }
@@ -30,7 +36,7 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
         }
         // Also deletes the processor's groove assignments in the MIDI store;
         // the addYeastProcessor restore leg re-binds the ones captured below.
-        const grooveChanged = removeYeastProcessor(action.payload.processorId);
+        const grooveChanged = removeYeastProcessor(deviceId, action.payload.processorId);
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -41,12 +47,12 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
         };
     },
     isNoop: (action) => {
-        const state = readYeastRackState();
+        const state = readYeastRackState(rackDeviceIdOf(action.payload));
         return state ? findProcessor(state, action.payload.processorId) === undefined : false;
     },
     describe: (action) => {
-        const state = readYeastRackState();
-        const processor = state ? findProcessor(state, action.payload.processorId) : undefined;
+        const deviceId = rackDeviceIdOf(action.payload);
+        const processor = findLiveProcessor(deviceId, action.payload.processorId);
         // describe() runs before the write, so these snapshots are the
         // processor and its groove assignments exactly as the restore leg
         // will re-insert / re-bind them.
@@ -58,24 +64,30 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
                     ? null
                     : {
                           type: 'addYeastProcessor',
-                          payload: {
-                              processorId: action.payload.processorId,
-                              type: processor.type,
-                              name: processor.name,
-                              restore: {
-                                  processor,
-                                  atIndex: action.payload.expectedIndex,
-                                  grooveAssignments,
+                          payload: withRackDevice(
+                              {
+                                  processorId: action.payload.processorId,
+                                  type: processor.type,
+                                  name: processor.name,
+                                  restore: {
+                                      processor,
+                                      atIndex: action.payload.expectedIndex,
+                                      grooveAssignments,
+                                  },
                               },
-                          },
+                              deviceId
+                          ),
                       },
             redoAction: {
                 type: 'removeYeastProcessor',
-                payload: {
-                    processorId: action.payload.processorId,
-                    expectedProcessor: action.payload.expectedProcessor,
-                    expectedIndex: action.payload.expectedIndex,
-                },
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        expectedProcessor: action.payload.expectedProcessor,
+                        expectedIndex: action.payload.expectedIndex,
+                    },
+                    deviceId
+                ),
             },
         };
     },

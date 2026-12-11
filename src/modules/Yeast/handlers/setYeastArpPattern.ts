@@ -6,7 +6,7 @@ import { type ArpStep, decodeArpPatternParams } from '../models/ArpPattern';
 import { setYeastArpPattern } from '../useCases/setYeastArpPattern';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { findLiveProcessor, isSameSnapshot } from './rackState';
+import { findLiveProcessor, isSameSnapshot, rackDeviceIdOf, withRackDevice } from './rackState';
 
 /** The pattern as the batch's preceding same-processor actions leave it. A
  *  paint stroke replays its inverses as one batch, so a guard must read the
@@ -34,7 +34,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     // on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
         if (processor?.type !== 'arpeggiator') {
             return false;
         }
@@ -51,7 +51,8 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         );
     },
     execute: async (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const deviceId = rackDeviceIdOf(action.payload);
+        const processor = findLiveProcessor(deviceId, action.payload.processorId);
         if (processor?.type !== 'arpeggiator') {
             return { status: 'conflict' };
         }
@@ -62,7 +63,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
-        const grooveChanged = await setYeastArpPattern(action.payload.processorId, action.payload.steps);
+        const grooveChanged = await setYeastArpPattern(deviceId, action.payload.processorId, action.payload.steps);
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -73,7 +74,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         };
     },
     isNoop: (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
         if (processor?.type !== 'arpeggiator') {
             return false;
         }
@@ -81,7 +82,8 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     },
     canReapplyAfterDivergence: (action) => action.payload.expectedSteps !== undefined,
     describe: (action, context) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const deviceId = rackDeviceIdOf(action.payload);
+        const processor = findLiveProcessor(deviceId, action.payload.processorId);
         const liveSteps = processor ? decodeArpPatternParams(processor.params) : [];
         const previousSteps = context ? plannedSteps(liveSteps, context, action.payload.processorId) : liveSteps;
         return {
@@ -90,21 +92,27 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
                 ? null
                 : {
                       type: 'setYeastArpPattern',
-                      payload: {
-                          processorId: action.payload.processorId,
-                          steps: previousSteps,
-                          expectedSteps: action.payload.steps,
-                      },
+                      payload: withRackDevice(
+                          {
+                              processorId: action.payload.processorId,
+                              steps: previousSteps,
+                              expectedSteps: action.payload.steps,
+                          },
+                          deviceId
+                      ),
                   },
             // Redo runs against the post-undo state, whose pattern is exactly
             // the pre-execution pattern read here.
             redoAction: {
                 type: 'setYeastArpPattern',
-                payload: {
-                    processorId: action.payload.processorId,
-                    steps: action.payload.steps,
-                    expectedSteps: previousSteps,
-                },
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        steps: action.payload.steps,
+                        expectedSteps: previousSteps,
+                    },
+                    deviceId
+                ),
             },
         };
     },

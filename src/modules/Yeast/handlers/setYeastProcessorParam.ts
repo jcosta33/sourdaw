@@ -6,7 +6,7 @@ import { type YeastProcessorInfo } from '../stores/yeastStore';
 import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../useCases/setYeastProcessorParam';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { findLiveProcessor } from './rackState';
+import { findLiveProcessor, rackDeviceIdOf, withRackDevice } from './rackState';
 
 type ParamPayload = {
     processorId: string;
@@ -61,7 +61,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     // step-over (#2881) relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
         if (!processor) {
             return false;
         }
@@ -85,7 +85,8 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         return valueMatchesExpected(action.payload.expectedValue, plannedValue);
     },
     execute: async (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const deviceId = rackDeviceIdOf(action.payload);
+        const processor = findLiveProcessor(deviceId, action.payload.processorId);
         if (!processor) {
             return { status: 'conflict' };
         }
@@ -101,11 +102,10 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
-        const grooveChanged = await setYeastProcessorParam(
-            action.payload.processorId,
-            action.payload.paramId,
-            action.payload.value
-        );
+        const grooveChanged = await setYeastProcessorParam(deviceId, action.payload.processorId, {
+            name: action.payload.paramId,
+            value: action.payload.value,
+        });
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -116,7 +116,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         };
     },
     isNoop: (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
         if (!processor) {
             return false;
         }
@@ -127,7 +127,8 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     },
     canReapplyAfterDivergence: (action) => action.payload.expectedValue !== undefined,
     describe: (action, context) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const deviceId = rackDeviceIdOf(action.payload);
+        const processor = findLiveProcessor(deviceId, action.payload.processorId);
         const liveValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
         const previousValue = context ? plannedParamValue(liveValue, context, action.payload) : liveValue;
         return {
@@ -140,12 +141,15 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
                     ? null
                     : {
                           type: 'setYeastProcessorParam',
-                          payload: {
-                              processorId: action.payload.processorId,
-                              paramId: action.payload.paramId,
-                              value: previousValue,
-                              expectedValue: action.payload.value,
-                          },
+                          payload: withRackDevice(
+                              {
+                                  processorId: action.payload.processorId,
+                                  paramId: action.payload.paramId,
+                                  value: previousValue,
+                                  expectedValue: action.payload.value,
+                              },
+                              deviceId
+                          ),
                       },
             // Redo runs against the post-undo state, whose value is exactly the
             // pre-execution value read here.
@@ -154,12 +158,15 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
                     ? undefined
                     : {
                           type: 'setYeastProcessorParam',
-                          payload: {
-                              processorId: action.payload.processorId,
-                              paramId: action.payload.paramId,
-                              value: action.payload.value,
-                              expectedValue: previousValue,
-                          },
+                          payload: withRackDevice(
+                              {
+                                  processorId: action.payload.processorId,
+                                  paramId: action.payload.paramId,
+                                  value: action.payload.value,
+                                  expectedValue: previousValue,
+                              },
+                              deviceId
+                          ),
                       },
         };
     },

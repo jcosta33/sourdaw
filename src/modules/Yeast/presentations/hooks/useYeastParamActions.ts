@@ -68,6 +68,11 @@ export type YeastParamActions = {
     ) => void;
 };
 
+/** A mid-gesture preview of the visible rack: an audio projection only, never project truth. */
+function previewYeastParam(processorId: string, name: string, value: number): void {
+    void setYeastProcessorParam(null, processorId, { name, value }, true).catch(() => undefined);
+}
+
 /**
  * Presentation facade binding Yeast knobs to the guarded, undoable param
  * actions. Gesture display state and settle coalescing live here, mirroring
@@ -139,7 +144,7 @@ export function useYeastParamActions(): YeastParamActions {
             // Preview only: the transient use-case path applies an audio
             // projection and writes no project truth, so nothing here records
             // history. The settle below is the gesture's single dispatch.
-            void setYeastProcessorParam(processorId, paramId, value, true).catch(() => undefined);
+            previewYeastParam(processorId, paramId, value);
             return;
         }
         const wasOpen = openKeys.current.delete(key);
@@ -178,7 +183,7 @@ export function useYeastParamActions(): YeastParamActions {
         if (isTransient) {
             openKeys.current.add(key);
             showGestureValue(key, amount);
-            void setYeastProcessorParam(processorId, GROOVE_AMOUNT_PARAM, amount, true).catch(() => undefined);
+            previewYeastParam(processorId, GROOVE_AMOUNT_PARAM, amount);
             return;
         }
         showGestureValue(key, amount);

@@ -1,12 +1,13 @@
 import { getStraightGrooveTemplateId } from '#/modules/MIDI/useCases';
 
 import { publishAppliedYeastPreviewRevision, publishPendingYeastPreviewRevision } from '../stores/yeastPreviewRevision';
-import { yeastStore } from '../stores/yeastStore';
+import { nonActiveYeastDeviceId, yeastStore, type YeastProcessorInfo } from '../stores/yeastStore';
 
 import { applyYeastControlProjection } from './applyYeastControlProjection';
-import { commitYeastProjection } from './commitYeastProjection';
+import { commitYeastDeviceRack } from './commitYeastDeviceRack';
 import { createYeastRuntimeProjection } from './createYeastRuntimeProjection';
 import { getYeastGrooveAssignment } from './getYeastGrooveAssignment';
+import { readYeastDeviceRack } from './readYeastDeviceRack';
 import { setYeastGrooveTemplate } from './setYeastGrooveTemplate';
 
 /**
@@ -44,13 +45,31 @@ function createPreviewYeastProcessorProjection(id: string, name: string, value: 
     });
 }
 
-export async function setYeastProcessorParam(
+function withParam(
+    processors: readonly YeastProcessorInfo[],
     id: string,
     name: string,
-    value: number,
+    value: number
+): YeastProcessorInfo[] {
+    return processors.map((entry) =>
+        entry.id === id ? { ...entry, params: { ...entry.params, [name]: value } } : entry
+    );
+}
+
+type YeastParamWrite = { name: string; value: number };
+
+/**
+ * Write one processor parameter on `deviceId`'s rack (`null`: the active rack). Transient
+ * previews, preview revisions and the groove-amount route serve the rack the panel shows, so
+ * another device's rack takes committed plain parameters only.
+ */
+export async function setYeastProcessorParam(
+    deviceId: string | null,
+    id: string,
+    { name, value }: YeastParamWrite,
     isTransient = false
 ): Promise<boolean> {
-    const state = yeastStore.value;
+    const state = readYeastDeviceRack(deviceId);
     if (!state) {
         return false;
     }
@@ -61,6 +80,12 @@ export async function setYeastProcessorParam(
     }
     if (processor.type === 'chordMemory' && (name === 'learn' || name === 'clear')) {
         return false;
+    }
+    if (nonActiveYeastDeviceId(deviceId) !== null) {
+        if (isTransient || (processor.type === 'groove' && name === GROOVE_AMOUNT_PARAM)) {
+            return false;
+        }
+        return commitYeastDeviceRack(deviceId, withParam(state.processors, id, name, value));
     }
     if (isTransient) {
         const projection = createPreviewYeastProcessorProjection(id, name, value);
@@ -89,11 +114,7 @@ export async function setYeastProcessorParam(
     }
     const revisionDetails = { processorId: id, parameterName: name, transient: false };
     const revision = publishPendingYeastPreviewRevision(revisionDetails);
-    const grooveChanged = commitYeastProjection(
-        state.processors.map((entry) =>
-            entry.id === id ? { ...entry, params: { ...entry.params, [name]: value } } : entry
-        )
-    );
+    const grooveChanged = commitYeastDeviceRack(deviceId, withParam(state.processors, id, name, value));
     const currentState = yeastStore.value;
     if (!currentState) {
         return grooveChanged;

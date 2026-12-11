@@ -1,17 +1,32 @@
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
-import { yeastStore, type YeastProcessorInfo, type YeastState } from '../stores/yeastStore';
+import { getActiveYeastDeviceId, type YeastProcessorInfo, type YeastState } from '../stores/yeastStore';
+import { readYeastDeviceRack } from '../useCases/readYeastDeviceRack';
 
-/** Live rack state, or `null` when the store has not hydrated yet. */
-export function readYeastRackState(): YeastState | null {
-    return yeastStore.value;
+/** The device whose rack an action edits: the one it names, else the active device. */
+export function rackDeviceIdOf(payload: { readonly deviceId?: string }): string | null {
+    return payload.deviceId ?? getActiveYeastDeviceId();
 }
 
-/** The one live processor, or `undefined` when the rack has not hydrated or the
- *  id is not in it. */
-export function findLiveProcessor(processorId: string): YeastProcessorInfo | undefined {
-    const state = yeastStore.value;
+/** `payload` bound to the device its rack resolved to; with no device to name it stays unbound. */
+export function withRackDevice<Payload extends object>(
+    payload: Payload,
+    deviceId: string | null
+): Payload & { deviceId?: string } {
+    return deviceId === null ? payload : { ...payload, deviceId };
+}
+
+/** Live state of `deviceId`'s rack, or `null` when the store has not hydrated
+ *  yet or the device is gone. */
+export function readYeastRackState(deviceId: string | null): YeastState | null {
+    return readYeastDeviceRack(deviceId);
+}
+
+/** The one live processor of `deviceId`'s rack, or `undefined` when the rack is
+ *  unreadable or the id is not in it. */
+export function findLiveProcessor(deviceId: string | null, processorId: string): YeastProcessorInfo | undefined {
+    const state = readYeastDeviceRack(deviceId);
     return state ? findProcessor(state, processorId) : undefined;
 }
 

@@ -17,6 +17,9 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
+    // No Yeast device in the project: every action edits the store's rack, unbound.
+    getActiveYeastDeviceId: () => null,
+    nonActiveYeastDeviceId: () => null,
 }));
 vi.mock('../../useCases/setYeastProcessorBypass', () => ({
     setYeastProcessorBypass: mocks.bypassUseCase,
@@ -44,7 +47,7 @@ describe('handleSetYeastProcessorBypass', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.bypassUseCase).toHaveBeenCalledWith('filter-1', true);
+        expect(mocks.bypassUseCase).toHaveBeenCalledWith(null, 'filter-1', true);
     });
 
     it('refuses with nothing written when the live flag diverged', () => {

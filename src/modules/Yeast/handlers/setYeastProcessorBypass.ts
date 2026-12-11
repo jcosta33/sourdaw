@@ -5,7 +5,9 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 import { setYeastProcessorBypass } from '../useCases/setYeastProcessorBypass';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { findLiveProcessor } from './rackState';
+import { findLiveProcessor, rackDeviceIdOf, withRackDevice } from './rackState';
+
+type BypassPayload = { processorId: string; expectedBypassed: boolean; deviceId?: string };
 
 /** The bypass state as the batch's preceding same-processor actions leave it. */
 function plannedBypassed(liveBypassed: boolean, context: HandlerValidationContext, processorId: string): boolean {
@@ -19,11 +21,8 @@ function plannedBypassed(liveBypassed: boolean, context: HandlerValidationContex
 }
 
 /** The flag the action replaces: as the batch leaves it, else live, else the one the action expects. */
-function previousBypassedOf(
-    payload: { processorId: string; expectedBypassed: boolean },
-    context: HandlerValidationContext | undefined
-): boolean {
-    const processor = findLiveProcessor(payload.processorId);
+function previousBypassedOf(payload: BypassPayload, context: HandlerValidationContext | undefined): boolean {
+    const processor = findLiveProcessor(rackDeviceIdOf(payload), payload.processorId);
     if (!processor) {
         return payload.expectedBypassed;
     }
@@ -37,7 +36,7 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
     // registry honesty spec; undo step-over (#2881) relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
         if (!processor) {
             return false;
         }
@@ -47,14 +46,15 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         );
     },
     execute: (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const deviceId = rackDeviceIdOf(action.payload);
+        const processor = findLiveProcessor(deviceId, action.payload.processorId);
         if (!processor) {
             return { status: 'conflict' };
         }
         if (processor.bypassed !== action.payload.expectedBypassed) {
             return { status: 'conflict' };
         }
-        const grooveChanged = setYeastProcessorBypass(action.payload.processorId, action.payload.bypassed);
+        const grooveChanged = setYeastProcessorBypass(deviceId, action.payload.processorId, action.payload.bypassed);
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -65,31 +65,38 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         };
     },
     isNoop: (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
+        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
         return processor !== undefined && processor.bypassed === action.payload.bypassed;
     },
     canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedBypassed'),
     describe: (action, context) => {
+        const deviceId = rackDeviceIdOf(action.payload);
         const previousBypassed = previousBypassedOf(action.payload, context);
         return {
             label: 'Set Yeast bypass',
             inverseAction: {
                 type: 'setYeastProcessorBypass',
-                payload: {
-                    processorId: action.payload.processorId,
-                    bypassed: previousBypassed,
-                    expectedBypassed: action.payload.bypassed,
-                },
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        bypassed: previousBypassed,
+                        expectedBypassed: action.payload.bypassed,
+                    },
+                    deviceId
+                ),
             },
             // Redo runs against the post-undo state, whose bypass flag is
             // exactly the pre-execution flag read here.
             redoAction: {
                 type: 'setYeastProcessorBypass',
-                payload: {
-                    processorId: action.payload.processorId,
-                    bypassed: action.payload.bypassed,
-                    expectedBypassed: previousBypassed,
-                },
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        bypassed: action.payload.bypassed,
+                        expectedBypassed: previousBypassed,
+                    },
+                    deviceId
+                ),
             },
         };
     },

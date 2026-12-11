@@ -442,6 +442,44 @@ describe('createAutomergeStorage', () => {
         expect(reduce).not.toHaveBeenCalled();
     });
 
+    it("reads only the current owner's pending journal, and none once its write rolls back or commits", () => {
+        const { port } = createTestPort({ initialDoc: { state: { count: 0 } } });
+        configureAutomergeStoragePort(port);
+        let nextTag = 0;
+        const storage = createAutomergeStorage<{ count: number }, readonly number[]>('root', 'state', {
+            writeMetadata: {
+                captureMode: 'operation',
+                capture: () => [++nextTag],
+                reduce: ({ current, captured }) => (current ? [...current, ...captured] : captured),
+            },
+        });
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.readOwnPendingWriteMetadata()).toBeNull();
+
+        const rolledBack = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ count: 1 });
+            storage.set({ count: 2 });
+        });
+        expect(rolledBack.scope(() => storage.readOwnPendingWriteMetadata())).toEqual([1, 2]);
+        expect(storage.readOwnPendingWriteMetadata()).toBeNull();
+        rolledBack.abort();
+
+        const committed = runWithAutomergeStorageTransaction(undefined, () => undefined);
+        expect(committed.scope(() => storage.readOwnPendingWriteMetadata())).toBeNull();
+        committed.scope(() => storage.set({ count: 3 }));
+        expect(committed.scope(() => storage.readOwnPendingWriteMetadata())).toEqual([3]);
+        committed.commit();
+        expect(storage.readOwnPendingWriteMetadata()).toBeNull();
+
+        storage.set({ count: 4 });
+        expect(storage.readOwnPendingWriteMetadata()).toEqual([4]);
+        const foreign = runWithAutomergeStorageTransaction(undefined, () => undefined);
+        expect(foreign.scope(() => storage.readOwnPendingWriteMetadata())).toBeNull();
+        foreign.abort();
+        flushAutomergeStorageWrites();
+        expect(storage.readOwnPendingWriteMetadata()).toBeNull();
+    });
+
     it('keeps an empty captured journal on its owner replay path after a newer scoped commit', () => {
         const { doc, port } = createTestPort({ initialDoc: { state: { count: 0 } } });
         configureAutomergeStoragePort(port);
