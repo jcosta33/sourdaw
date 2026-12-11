@@ -22,14 +22,19 @@
  * chase is the only carrier left; a doubled absolute message changes nothing.
  * The one exception is the registered-parameter selection, because replaying a
  * selection is not neutral: a Data Entry or a step addresses the selection in
- * force when it plays. A channel whose entry frame plays a Data Entry (6, 38) or
- * a step (96, 97) before the frame's first selection change (101, 100, 99, 98
- * or Reset All Controllers, which nulls the selection) therefore ends its
- * chased registered block on the selection in force before the frame, taken
- * from the MIDI fold of what lies before the frame, so the pass replays that
- * data and those steps to the parameter continuous play applied them to. The
- * parameter values are still folded through the whole frame. A frame that
- * starts with a selection change, or holds none, folds as above.
+ * force when it plays. Per channel, a chased registered block therefore ends on
+ * the selection in force before the entry frame whenever any Data Entry (6, 38)
+ * or step (96, 97) on that frame comes before the frame's last selection
+ * change, the selection in force before the frame being taken from the MIDI
+ * fold of what lies before it, so the pass replays the frame's data and steps
+ * to the parameter continuous play applied them to. A selection change is each
+ * of 101, 100, 99, 98 and Reset All Controllers (which nulls the selection)
+ * counted on its own, because a select is two messages and data can sit
+ * between them: CC99, then data, then CC98 addresses a half-changed selection
+ * that the frame's final selection is not. Where every data entry and step on
+ * the frame follows its last selection change, or the frame holds none, the
+ * channel keeps the frame's final selection. The parameter values are still
+ * folded through the whole frame.
  * A loop wrap stores the chase at the loop start, ordered after that frame's
  * stored messages, and includes the steps too: its restore is absolute (a Data
  * Entry resets a value before any step behind it, an unanchored step is a Data
@@ -304,29 +309,29 @@ function isOnEntryFrame(input: ChaseInput, event: AudioGraphMidiChannelEvent): b
 }
 
 /**
- * The channels whose entry frame plays a Data Entry or a step before its first
- * selection change and changes the selection afterwards: the fold ends such a
- * channel on the selection the frame leaves, but the pass replays that data and
- * those steps first, to the selection in force before the frame.
+ * The channels whose entry frame plays a Data Entry or a step before the
+ * frame's last selection change, each half of a select counted on its own: the
+ * fold ends such a channel on the selection the frame leaves, but the pass
+ * replays that data and those steps first, to the selection in force when each
+ * plays, which the frame's last change has not reached.
  */
 function channelsAddressingTheSelectionBeforeTheFrame(input: ChaseInput): number[] {
-    const startsWithData = new Map<number, boolean>();
-    const changesSelection = new Set<number>();
-    for (const event of input.stream) {
+    const firstDataIndex = new Map<number, number>();
+    const lastSelectionIndex = new Map<number, number>();
+    for (const [index, event] of input.stream.entries()) {
         const { message } = event;
         if (message.kind !== 'control-change' || !isOnEntryFrame(input, event)) {
             continue;
         }
         if (isSelectionChange(message.controller)) {
-            changesSelection.add(event.channel);
-            startsWithData.set(event.channel, startsWithData.get(event.channel) ?? false);
-        } else if (isDataOrStep(message.controller)) {
-            startsWithData.set(event.channel, startsWithData.get(event.channel) ?? true);
+            lastSelectionIndex.set(event.channel, index);
+        } else if (isDataOrStep(message.controller) && !firstDataIndex.has(event.channel)) {
+            firstDataIndex.set(event.channel, index);
         }
     }
     const channels: number[] = [];
-    for (const [channel, startsWith] of startsWithData) {
-        if (startsWith && changesSelection.has(channel)) {
+    for (const [channel, dataIndex] of firstDataIndex) {
+        if (dataIndex < (lastSelectionIndex.get(channel) ?? -1)) {
             channels.push(channel);
         }
     }

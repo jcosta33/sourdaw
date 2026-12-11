@@ -108,10 +108,12 @@ type Case = Readonly<{
 /* ── The instrument ─────────────────────────────────────────────────────── */
 
 type ParameterValue = { msb: number; lsb: number; steps: number };
+type SelectedKind = 'rpn' | 'nrpn';
 type ChannelParameters = {
-    selected: 'rpn' | 'nrpn' | null;
-    rpn: { msb: number | null; lsb: number | null };
-    nrpn: { msb: number | null; lsb: number | null };
+    selected: SelectedKind | null;
+    /** The one number both banks share: a select of the other bank starts it over from zero, as the live input's own machine does. */
+    msb: number;
+    lsb: number;
     values: Map<string, ParameterValue>;
 };
 
@@ -145,37 +147,40 @@ function channelParameters(instrument: Instrument, channel: number): ChannelPara
     if (existing) {
         return existing;
     }
-    const created: ChannelParameters = {
-        selected: null,
-        rpn: { msb: null, lsb: null },
-        nrpn: { msb: null, lsb: null },
-        values: new Map(),
-    };
+    const created: ChannelParameters = { selected: null, msb: 0, lsb: 0, values: new Map() };
     instrument.parameters.set(channel, created);
     return created;
 }
 
 function selectedParameter(parameters: ChannelParameters): string | null {
-    if (parameters.selected === null) {
+    const { selected, msb, lsb } = parameters;
+    if (selected === null || (msb === 127 && lsb === 127)) {
         return null;
     }
-    const { msb, lsb } = parameters[parameters.selected];
-    if (msb === null || lsb === null || (msb === 127 && lsb === 127)) {
-        return null;
+    return `${selected}:${msb}:${lsb}`;
+}
+
+function selectHalf(parameters: ChannelParameters, kind: SelectedKind, isMsb: boolean, value: number): void {
+    if (parameters.selected !== kind) {
+        parameters.msb = 0;
+        parameters.lsb = 0;
     }
-    return `${parameters.selected}:${msb}:${lsb}`;
+    parameters.selected = kind;
+    if (isMsb) {
+        parameters.msb = value;
+    } else {
+        parameters.lsb = value;
+    }
 }
 
 function applyRegisteredParameter(instrument: Instrument, channel: number, controller: number, value: number): void {
     const parameters = channelParameters(instrument, channel);
     if (controller === 101 || controller === 100) {
-        parameters.selected = 'rpn';
-        parameters.rpn = controller === 101 ? { ...parameters.rpn, msb: value } : { ...parameters.rpn, lsb: value };
+        selectHalf(parameters, 'rpn', controller === 101, value);
         return;
     }
     if (controller === 99 || controller === 98) {
-        parameters.selected = 'nrpn';
-        parameters.nrpn = controller === 99 ? { ...parameters.nrpn, msb: value } : { ...parameters.nrpn, lsb: value };
+        selectHalf(parameters, 'nrpn', controller === 99, value);
         return;
     }
     const key = selectedParameter(parameters);
@@ -245,8 +250,8 @@ function resetAllControllers(instrument: Instrument, channel: number): void {
     }
     const parameters = channelParameters(instrument, channel);
     parameters.selected = 'rpn';
-    parameters.rpn = { msb: 127, lsb: 127 };
-    parameters.nrpn = { msb: 127, lsb: 127 };
+    parameters.msb = 127;
+    parameters.lsb = 127;
 }
 
 function receive(instrument: Instrument, channel: number, message: AudioGraphMidiChannelMessage): void {
@@ -1104,10 +1109,11 @@ async function checkEntryGrid(testCase: Case, tally: EntryGridTally, fraction: n
 
 /* ── The entry frame's registered-parameter messages ────────────────────── */
 
-type FrameMessage = 'select' | 'data' | 'step' | 'reset';
-const FRAME_MESSAGES: readonly FrameMessage[] = ['select', 'data', 'step', 'reset'];
+/** One message each: both halves of an NRPN and of an RPN select, a Data Entry, a Data Increment and a Reset All Controllers. */
+type FrameMessage = 'cc99' | 'cc98' | 'cc101' | 'cc100' | 'data' | 'step' | 'reset';
+const FRAME_MESSAGES: readonly FrameMessage[] = ['cc99', 'cc98', 'cc101', 'cc100', 'data', 'step', 'reset'];
 
-/** Every ordered sequence of one to three messages, repetition allowed: 4 + 16 + 64. */
+/** Every ordered sequence of one to three messages, repetition allowed: 7 + 49 + 343. */
 function sequencesUpTo(length: number): FrameMessage[][] {
     let level: FrameMessage[][] = [[]];
     const all: FrameMessage[][] = [];
@@ -1120,50 +1126,71 @@ function sequencesUpTo(length: number): FrameMessage[][] {
 
 const ENTRY_FRAME_SEQUENCES = sequencesUpTo(3);
 
-/** A parameter, selected and given data, that none of the frame's selects names. */
-function frameHistoryRows(testCase: Case): StoredRow[] {
-    const beatOfFrame = (frame: number): number => beatAtFrame(frame, testCase.sampleRate);
-    return [
-        {
-            id: 'history-nrpn-msb',
-            beat: beatOfFrame(frameAt(secondsAtBeat(0.5), testCase.sampleRate)),
-            controller: 99,
-            value: 1,
-        },
-        {
-            id: 'history-nrpn-lsb',
-            beat: beatOfFrame(frameAt(secondsAtBeat(0.5), testCase.sampleRate)),
-            controller: 98,
-            value: 2,
-        },
-        {
-            id: 'history-data',
-            beat: beatOfFrame(frameAt(secondsAtBeat(0.75), testCase.sampleRate)),
-            controller: 6,
-            value: 10,
-        },
-    ];
+type SelectedParameter = Readonly<{
+    msbController: number;
+    lsbController: number;
+    msb: number;
+    lsb: number;
+    data: number;
+}>;
+
+/** Channel 0 holds RPN 2:1 with data, then NRPN 1:2 with data, so a half of either select names another parameter. */
+const CHANNEL_ZERO_HISTORY: readonly SelectedParameter[] = [
+    { msbController: 101, lsbController: 100, msb: 2, lsb: 1, data: 7 },
+    { msbController: 99, lsbController: 98, msb: 1, lsb: 2, data: 10 },
+];
+/** Channel 1 holds NRPN 9:4 with data. */
+const CHANNEL_ONE_HISTORY: readonly SelectedParameter[] = [
+    { msbController: 99, lsbController: 98, msb: 9, lsb: 4, data: 20 },
+];
+
+/** Each parameter selected, then given data, a quarter beat apart before the entry frame, on `channel`. */
+function frameHistoryRows(testCase: Case, channel: number, history: readonly SelectedParameter[]): StoredRow[] {
+    const beatOnItsFrame = (beat: number): number =>
+        beatAtFrame(frameAt(secondsAtBeat(beat), testCase.sampleRate), testCase.sampleRate);
+    return history.flatMap(({ msbController, lsbController, msb, lsb, data }, index): StoredRow[] => {
+        const selectBeat = beatOnItsFrame(0.5 + index * 0.5);
+        const dataBeat = beatOnItsFrame(0.75 + index * 0.5);
+        return [
+            { id: `history-${channel}-${index}-msb`, beat: selectBeat, controller: msbController, value: msb, channel },
+            { id: `history-${channel}-${index}-lsb`, beat: selectBeat, controller: lsbController, value: lsb, channel },
+            { id: `history-${channel}-${index}-data`, beat: dataBeat, controller: 6, value: data, channel },
+        ];
+    });
 }
 
-/** The sequence written on one frame, in order; each select names another parameter and each data entry another value. */
+/** The controller and value each message writes at its place in the sequence. */
+const FRAME_MESSAGE_CONTROLS: Record<FrameMessage, (index: number) => { controller: number; value: number }> = {
+    cc99: () => ({ controller: 99, value: 5 }),
+    cc98: (index) => ({ controller: 98, value: 3 + index }),
+    cc101: () => ({ controller: 101, value: 3 }),
+    cc100: (index) => ({ controller: 100, value: 4 + index }),
+    data: (index) => ({ controller: 6, value: 40 + index }),
+    step: () => ({ controller: 96, value: 0 }),
+    reset: () => ({ controller: RESET_ALL_CONTROLLERS, value: 0 }),
+};
+
+/**
+ * The sequence written on channel 0's entry frame, in order, one row per message.
+ * Each select half carries a value other than the pre-frame selection's, so a
+ * half-changed selection is a parameter of its own, and each data entry another value.
+ */
 function sequenceRows(sequence: readonly FrameMessage[], frame: number, testCase: Case): StoredRow[] {
     const beat = beatAtFrame(frame, testCase.sampleRate);
-    return sequence.flatMap((message, index): StoredRow[] => {
-        const id = `frame-${index}-${message}`;
-        if (message === 'select') {
-            return [
-                { id: `${id}-msb`, beat, controller: 99, value: 5 },
-                { id: `${id}-lsb`, beat, controller: 98, value: 3 + index },
-            ];
-        }
-        if (message === 'data') {
-            return [{ id, beat, controller: 6, value: 40 + index }];
-        }
-        if (message === 'step') {
-            return [{ id, beat, controller: 96, value: 0 }];
-        }
-        return [{ id, beat, controller: RESET_ALL_CONTROLLERS, value: 0 }];
+    return sequence.map((message, index): StoredRow => {
+        const { controller, value } = FRAME_MESSAGE_CONTROLS[message](index);
+        return { id: `frame-${index}-${message}`, beat, controller, value };
     });
+}
+
+/** Channel 1's fixed entry frame: a whole select, then data, so its chase keeps the frame's own selection. */
+function channelOneFrameRows(frame: number, testCase: Case): StoredRow[] {
+    const beat = beatAtFrame(frame, testCase.sampleRate);
+    return [
+        { id: 'frame-ch1-msb', beat, controller: 99, value: 6, channel: 1 },
+        { id: 'frame-ch1-lsb', beat, controller: 98, value: 7, channel: 1 },
+        { id: 'frame-ch1-data', beat, controller: 6, value: 33, channel: 1 },
+    ];
 }
 
 function entryFramePoint(
@@ -1304,11 +1331,16 @@ describe('a hosted instrument entered at a frame holds the state continuous play
     });
 
     it.each(ENTRY_FRAME_SEQUENCE_POINTS)(
-        '%s: every ordered sequence of one to three data, step, select and reset messages on the entry frame ends where continuous play does',
+        '%s: every ordered sequence of one to three select halves, data, step and reset messages on one channel’s entry frame, beside a second channel’s, ends both where continuous play does',
         async (_name, testCase, writtenFrame) => {
             const failures: string[] = [];
             for (const sequence of ENTRY_FRAME_SEQUENCES) {
-                const rows = [...frameHistoryRows(testCase), ...sequenceRows(sequence, writtenFrame, testCase)];
+                const rows = [
+                    ...frameHistoryRows(testCase, 0, CHANNEL_ZERO_HISTORY),
+                    ...frameHistoryRows(testCase, 1, CHANNEL_ONE_HISTORY),
+                    ...sequenceRows(sequence, writtenFrame, testCase),
+                    ...channelOneFrameRows(writtenFrame, testCase),
+                ];
                 const store = installSession(testCase, rows);
                 const position = placedAt(writtenFrame + testCase.delayFrames, 0, testCase.sampleRate);
                 await armAt(testCase, position.seconds);
@@ -1326,10 +1358,11 @@ describe('a hosted instrument entered at a frame holds the state continuous play
                 }
             }
 
-            expect(ENTRY_FRAME_SEQUENCES).toHaveLength(84);
-            expect(failures.length, `${failures.length} of 84 differ, first: ${failures.slice(0, 3).join(' | ')}`).toBe(
-                0
-            );
+            expect(ENTRY_FRAME_SEQUENCES).toHaveLength(399);
+            expect(
+                failures.length,
+                `${failures.length} of 399 differ, first: ${failures.slice(0, 3).join(' | ')}`
+            ).toBe(0);
         }
     );
 

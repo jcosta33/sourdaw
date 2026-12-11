@@ -402,6 +402,45 @@ describe('chaseHostedChannelState — the entry frame’s data and steps address
 
         expect(messages(chase(stream, 2, true)).slice(-2)).toEqual(selectNrpn);
     });
+
+    const heldNrpnOneTwo = [cc(1, 99, 1), cc(1, 98, 2), cc(1, 6, 10)];
+
+    it('ends on the selection before the frame when data sits between the two halves of a select', () => {
+        const stream = [...heldNrpnOneTwo, cc(2, 99, 5), cc(2, 6, 40), cc(2, 98, 3)];
+
+        expect(messages(chase(stream, 2, false)).slice(-2)).toEqual([control(99, 1), control(98, 2)]);
+    });
+
+    it('ends on the selection before the frame when a step sits between the two halves of an RPN select', () => {
+        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 12), cc(2, 101, 0), cc(2, 96, 0), cc(2, 100, 1)];
+
+        expect(messages(chase(stream, 2, false)).slice(-2)).toEqual(selectRpnZero);
+    });
+
+    it('keeps the frame’s final selection when every data message follows its last selection change', () => {
+        const stream = [...heldNrpnOneTwo, cc(2, 99, 5), cc(2, 98, 3), cc(2, 6, 40)];
+
+        expect(messages(chase(stream, 2, false)).slice(-3)).toEqual([control(99, 5), control(98, 3), control(6, 40)]);
+    });
+
+    it('decides each channel on its own frame messages and its own earlier selection', () => {
+        const channelZeroDataBetweenHalves = [cc(2, 99, 5, 0), cc(2, 6, 40, 0), cc(2, 98, 3, 0)];
+        const channelOneDataAfterSelect = [cc(2, 99, 7, 1), cc(2, 98, 8, 1), cc(2, 6, 9, 1)];
+        const stream = [
+            ...heldNrpnOneTwo,
+            cc(1, 101, 0, 1),
+            cc(1, 100, 0, 1),
+            cc(1, 6, 12, 1),
+            ...channelZeroDataBetweenHalves,
+            ...channelOneDataAfterSelect,
+        ];
+        const chased = chase(stream, 2, false);
+        const tailOf = (channel: number, count: number) =>
+            messages(chased.filter((event) => event.channel === channel)).slice(-count);
+
+        expect(tailOf(0, 2)).toEqual([control(99, 1), control(98, 2)]);
+        expect(tailOf(1, 3)).toEqual([control(99, 7), control(98, 8), control(6, 9)]);
+    });
 });
 
 describe('chaseHostedChannelState — a stored Reset All Controllers folds into its RP-015 values', () => {
