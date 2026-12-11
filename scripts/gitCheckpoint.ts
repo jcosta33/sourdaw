@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 import { checkpointArguments } from './gitCheckpointArguments.ts';
 import { checkpointDiscovery, selectCheckpointSources } from './gitCheckpointDiscovery.ts';
-import { checkpointMountOptions } from './gitCheckpointMount.ts';
+import { checkpointMountOptions, checkpointReceiptRoot } from './gitCheckpointMount.ts';
 import { command, diagnosticEnv, processIdentity, runCheckpointSample } from './gitCheckpointProcess.ts';
 
 import type { Readable } from 'node:stream';
@@ -433,14 +433,29 @@ function captureStderr(
     });
     return () => ({ path: stderrPath, base64: Buffer.concat(stderr).toString('base64'), omittedBytes: omitted });
 }
+function checkpointWriterExit(child: ChildProcess) {
+    return new Promise<{ code: number | null; signal: NodeJS.Signals | null; error?: string }>((resolve) => {
+        child.on('error', (error) => resolve({ code: null, signal: null, error: error.message }));
+        child.on('close', (code, signal) => resolve({ code, signal }));
+    });
+}
+function discoveryCommand(executable: string, args: string[], raw = false) {
+    return command(executable, args, diagnosticEnv, 750, raw);
+}
 async function main(args: string[]) {
     if (args[0] !== 'add' && args[0] !== 'commit') {
         console.error('Usage: node scripts/gitCheckpoint.ts add|commit [git arguments]');
         process.exitCode = 2;
         return;
     }
-    const root =
-        process.env.SOURDAW_CHECKPOINT_DIR ?? join(homedir(), '.agents', 'artifacts', 'sourdaw', 'git-checkpoints');
+    let root: string;
+    try {
+        root = checkpointReceiptRoot(process.env.SOURDAW_CHECKPOINT_DIR, homedir(), discoveryCommand);
+    } catch (error) {
+        console.error(`checkpoint: ${error instanceof Error ? error.message : 'artifact discovery failed'}`);
+        process.exitCode = 1;
+        return;
+    }
     mkdirSync(root, { recursive: true, mode: 0o700 });
     const directory = mkdtempSync(join(root, 'checkpoint-'));
     chmodSync(directory, 0o700);
@@ -511,12 +526,7 @@ async function main(args: string[]) {
         save,
         join(directory, 'stall-partial.json')
     );
-    const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; error?: string }>(
-        (resolve) => {
-            child.on('error', (error) => resolve({ code: null, signal: null, error: error.message }));
-            child.on('close', (code, signal) => resolve({ code, signal }));
-        }
-    );
+    const exit = await checkpointWriterExit(child);
     clearTimeout(timer);
     evidence.writerExitedAtMonotonicNs = process.hrtime.bigint().toString();
     evidence.writerExitedAtUtc = new Date().toISOString();

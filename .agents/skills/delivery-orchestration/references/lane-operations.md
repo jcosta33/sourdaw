@@ -9,9 +9,13 @@ writer PID. The initial private receipt must be created before Git starts; failu
 refuses the checkpoint. Once Git starts, a diagnostic storage failure does not change its result.
 Receipts contain selected source and index hashes, Git metadata, bounded stderr and a
 stall observation; retain them when a checkpoint fails. They may contain private paths and Git
-output. They default to `~/.agents/artifacts/sourdaw/git-checkpoints`; set `SOURDAW_CHECKPOINT_DIR`
-to a private directory outside the worktree to choose their location, under the artifact workspace
-([Artifacts](../../../../AGENTS.md#artifacts)) when the checkout's drive is not the home directory's. The watchdog does not stop a stalled writer or prevent Trace2 backpressure. Writer sampling uses a
+output. They default to the artifact workspace ([Artifacts](../../../../AGENTS.md#artifacts)): discovery resolves the
+primary checkout as the parent of `git rev-parse --git-common-dir`, then compares the primary and home mount points
+from strictly parsed `df -P` output. Same-mount artifacts use the home directory; otherwise they use the primary
+checkout's mount. Unsupported or malformed discovery, including a primary checkout that is itself the mount point,
+refuses the checkpoint before receipt creation or the Git writer and requires an explicit `SOURDAW_CHECKPOINT_DIR`.
+That override bypasses discovery and chooses a private directory outside the worktree. The watchdog does not stop a
+stalled writer or prevent Trace2 backpressure. Writer sampling uses a
 best-effort PID and start identity check; the check is not atomic and the process can exit or its
 PID can be reused before sampling. Shared receivers are never sampled. A failed
 syscall pathname requires separately authorized observation arranged before the write; a receipt or
