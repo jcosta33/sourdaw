@@ -273,6 +273,23 @@ fn a_hold_is_released_on_its_own_pedal_and_channel_only() {
     assert!(pedals.release_pedal(1, SUSTAIN).is_some());
 }
 
+/// A channel the sixteen have no room for aliases no channel: it releases
+/// nothing where the player holds channel 0 or 15.
+#[test]
+fn a_pedal_off_the_sixteen_channels_is_released_nowhere() {
+    for pedal in 0..PEDALS.len() {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(0, pedal_controller(pedal), 127));
+        deliver_live(&mut pedals, control(15, pedal_controller(pedal), 127));
+        for channel in [16, 32, -1, i16::MIN, i16::MAX] {
+            assert!(
+                pedals.release_pedal(channel, pedal).is_none(),
+                "pedal {pedal}, channel {channel}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_standing_claim_the_instrument_holds_with_the_store_ends_without_a_lift() {
     for_each_pedal_and_channel(|pedal, channel| {
@@ -549,6 +566,82 @@ fn a_payment_queued_before_a_replacement_settles_nothing() {
         vec![(2, MidiChannelMessage::PitchBend { value: PITCH_BEND_CENTRE })]
     );
     assert_eq!(pedals.release_wheel(2), WheelRelease::Nothing);
+}
+
+/// What another channel owes or has queued says nothing of this channel's wheel.
+#[test]
+fn a_bend_another_channel_owes_or_has_queued_leaves_this_wheel_alone() {
+    for channel in 0..16i16 {
+        let other = (channel + 1) % 16;
+        let mut owing = StoredPedals::default();
+        owing.refuse_live(&bend(other, 12_000));
+        assert_eq!(
+            owing.release_wheel(channel),
+            WheelRelease::Nothing,
+            "owed on {other}, released {channel}"
+        );
+        let mut queued = StoredPedals::default();
+        queued.queue_live(&bend(other, 12_000));
+        assert_eq!(
+            queued.release_wheel(channel),
+            WheelRelease::Nothing,
+            "queued on {other}, released {channel}"
+        );
+    }
+}
+
+/// A bend another channel owes does not turn this channel's recentring into a
+/// replacement of a debt it does not have: the centred bend is still sent.
+#[test]
+fn a_bend_another_channel_owes_does_not_stop_this_wheel_being_recentred() {
+    for channel in 0..16i16 {
+        let other = (channel + 1) % 16;
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, bend(channel, 12_000));
+        pedals.refuse_live(&bend(other, 13_000));
+        assert_eq!(
+            pedals.release_wheel(channel),
+            WheelRelease::Recentre,
+            "claimed on {channel}, owed on {other}"
+        );
+        assert!(
+            pedals.owes_live_releases(),
+            "the other channel's debt stays owed"
+        );
+    }
+}
+
+/// The latest position known decides, and a bend queued is later than a bend
+/// owed: a centred bend queued behind an owed off-centre one leaves nothing to
+/// recentre.
+#[test]
+fn a_centred_bend_queued_after_an_owed_one_needs_no_recentring() {
+    for channel in 0..16i16 {
+        let mut pedals = StoredPedals::default();
+        pedals.refuse_live(&bend(channel, 12_000));
+        pedals.queue_live(&bend(channel, 8_192));
+        assert_eq!(
+            pedals.release_wheel(channel),
+            WheelRelease::Nothing,
+            "channel {channel}"
+        );
+    }
+}
+
+/// An off-centre bend queued behind an owed centred one is the position to let
+/// go: the centred bend owed is the replacement, paid behind it.
+#[test]
+fn an_off_centre_bend_queued_after_an_owed_centred_one_is_replaced() {
+    for channel in 0..16i16 {
+        let mut pedals = StoredPedals::default();
+        pedals.refuse_live(&bend(channel, 8_192));
+        pedals.queue_live(&bend(channel, 12_000));
+        assert_eq!(
+            pedals.release_wheel(channel),
+            WheelRelease::Replaced,
+            "channel {channel}"
+        );
+    }
 }
 
 #[test]
