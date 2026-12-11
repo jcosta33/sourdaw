@@ -122,8 +122,7 @@ fn a_chase_banked_after_a_locate_survives_it_and_follows_the_edge_releases() {
     let (mut harness, received) = playing_harness();
     harness.send(chase(64, 127));
     harness.render(BLOCK);
-    harness.send(GraphCommand::SeekFrames(LOCATE_FRAME));
-    harness.send(chase(1, 100));
+    harness.send_in_one_drain([GraphCommand::SeekFrames(LOCATE_FRAME), chase(1, 100)]);
     harness.render(BLOCK);
 
     assert_eq!(
@@ -133,7 +132,7 @@ fn a_chase_banked_after_a_locate_survives_it_and_follows_the_edge_releases() {
             Delivered::Control(64, 0),
             Delivered::Control(1, 100)
         ],
-        "the locate lifts the old chased pedal, then the new chase lands behind the lift"
+        "the locate lifts the old chased pedal, then the new chase of the same drain lands behind the lift"
     );
 }
 
