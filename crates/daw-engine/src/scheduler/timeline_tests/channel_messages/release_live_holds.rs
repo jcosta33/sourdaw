@@ -34,6 +34,16 @@ fn handed(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<(i16, MidiChannelM
         .collect()
 }
 
+/// A release neither registers nor frees an effect, and moves no arrival, so
+/// the ledger and the compensation pass leave it out.
+#[test]
+fn a_release_frees_no_effect_slot_and_moves_no_arrival() {
+    let command = release_everything();
+
+    assert_eq!(command.effect_table_delta(), 0);
+    assert!(!command.dirties_compensation());
+}
+
 /// A live sustain press is let go by the release: the next block hands the
 /// instrument the player's lift.
 #[test]
