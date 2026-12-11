@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
     publishInvalidRecordingInput,
     RECORDING_RING_CONTROL_INTS,
@@ -8,7 +11,6 @@ import {
     storeRecordingSampleZeroContextFrame,
 } from '../../../models/RecordingRingProtocol';
 import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
-import { audioEngine } from '../../createWebAudioEngine';
 import { liveLoopRecordingTempFiles } from '../loopRecordingTempFiles';
 import { startAudioRecording } from '../recording';
 import {
@@ -24,20 +26,18 @@ vi.mock('#/infra/logger/appLogger', () => ({
     logger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
 
-vi.mock('../../createWebAudioEngine', () => ({
-    audioEngine: {
-        isAudioAvailable: () => true,
-        resume: vi.fn().mockResolvedValue(undefined),
-        context: {
-            sampleRate: 48000,
-            get currentTime() {
-                return contextTime;
-            },
-            createBuffer: vi.fn(),
-            createMediaStreamSource: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
+const audioEngine = {
+    isAudioAvailable: () => true,
+    resume: vi.fn().mockResolvedValue(undefined),
+    context: {
+        sampleRate: 48000,
+        get currentTime() {
+            return contextTime;
         },
+        createBuffer: vi.fn(),
+        createMediaStreamSource: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
     },
-}));
+} as unknown as AudioEngine;
 
 class RecorderPort {
     onmessage: ((event: { data: unknown }) => void) | null = null;
@@ -169,6 +169,7 @@ function startSlot(slotId: string, inputId = 'microphone', startFrame?: number) 
 
 beforeEach(() => {
     vi.clearAllMocks();
+    fillAudioEngineToken(audioEngine);
     vi.useFakeTimers();
     contextTime = 0;
     nodes.length = 0;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
 type InstrumentSnapshot = Readonly<{
@@ -65,16 +66,6 @@ const arrangementTrack = vi.hoisted(() => ({
     id: 'track-a',
     kind: 'midi',
     devices: [{ id: 'fermenter-a', type: 'fermenter', parameterValues: { gain: 0.5 } }],
-}));
-
-vi.mock('#/infra/di/Container', () => ({
-    Container: {
-        clear: vi.fn(),
-        get: vi.fn(() => ({
-            on: eventBusOnMock,
-            emit: eventBusEmitMock,
-        })),
-    },
 }));
 
 vi.mock('#/modules/Arrangement/stores', () => ({
@@ -149,6 +140,7 @@ vi.mock('../getMidiInputTrackOwnerId', () => ({
 }));
 
 import { pendingYeastRelease } from '../../../repositories/webMidi/pendingYeastRelease';
+import { WebMidiEventBus } from '../../../repositories/webMidi/webMidiEventBus';
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import * as subject from '../initWebMidi';
 
@@ -158,6 +150,7 @@ describe('initWebMidi', () => {
     beforeEach(() => {
         getTrackStripMock.mockReset();
         injectDependencies(subject.initWebMidi, { audioEngine: { getTrackStrip: getTrackStripMock } });
+        Container.set(WebMidiEventBus, { on: eventBusOnMock, emit: eventBusEmitMock });
         disposeWebMidiSubscriptions();
         initializeWebMidiMock.mockClear();
         setMidiInputTrackMock.mockClear();

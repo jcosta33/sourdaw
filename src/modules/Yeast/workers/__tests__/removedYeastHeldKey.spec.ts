@@ -63,7 +63,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
     return {
         ...actual,
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,

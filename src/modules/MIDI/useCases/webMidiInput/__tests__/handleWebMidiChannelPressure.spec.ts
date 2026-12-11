@@ -23,7 +23,6 @@ const engine_double = vi.hoisted(() => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     builtinSynthVoice: { read: vi.fn() },
-    audioEngine: engine_double,
     readAudioEngine: () => engine_double,
     applyNoteExpression: apply_note_expression,
     getCompensationDelay: () => 0,

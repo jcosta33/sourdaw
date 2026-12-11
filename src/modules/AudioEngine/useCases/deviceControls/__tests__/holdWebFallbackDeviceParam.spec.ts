@@ -11,10 +11,10 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { clampDeviceParamWrite, trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { sendNativeDeviceParameters } from '../../livePlayback/sendNativeDeviceParameters';
 import { captureDeviceParameterRuntimeWriteAuthority } from '../captureDeviceParameterRuntimeWriteAuthority';
 import { captureDeviceParameterRuntimeWriteReceipt } from '../captureDeviceParameterRuntimeWriteReceipt';
@@ -23,10 +23,8 @@ import { updateDeviceParam } from '../updateDeviceParam';
 
 registerDeviceEnginePorts();
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        updateDeviceParam: vi.fn(),
-    },
+const audioEngine = vi.hoisted(() => ({
+    updateDeviceParam: vi.fn(),
 }));
 
 vi.mock('../../livePlayback/sendNativeDeviceParameters', () => ({
@@ -55,6 +53,7 @@ function projectHolding(device: Device): void {
 
 describe('holdWebFallbackDeviceParam', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.mocked(audioEngine.updateDeviceParam).mockClear();
         vi.mocked(sendNativeDeviceParameters).mockClear();
         vi.mocked(clampDeviceParamWrite).mockReset();

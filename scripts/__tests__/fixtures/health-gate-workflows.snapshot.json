@@ -48,7 +48,8 @@
           "matrix": "${{ steps.plan.outputs.matrix }}",
           "browser": "${{ steps.plan.outputs.browser }}",
           "browser-ai": "${{ steps.plan.outputs.browser-ai }}",
-          "codeql": "${{ steps.plan.outputs.codeql }}"
+          "codeql": "${{ steps.plan.outputs.codeql }}",
+          "lint": "${{ steps.plan.outputs.lint }}"
         },
         "steps": [
           {
@@ -122,7 +123,8 @@
         "uses": "./.github/workflows/validation.yml",
         "with": {
           "browser": "${{ needs.scope.outputs.browser == 'true' }}",
-          "profile": "${{ needs.scope.outputs.profile }}"
+          "profile": "${{ needs.scope.outputs.profile }}",
+          "lint": "${{ needs.scope.outputs.lint }}"
         }
       },
       "e2e-build": {
@@ -563,6 +565,11 @@
             "required": false,
             "default": "broad",
             "type": "string"
+          },
+          "lint": {
+            "description": "Checkout-bound lint plan. An absent or unrecognized plan runs full lint.",
+            "required": false,
+            "type": "string"
           }
         },
         "outputs": {
@@ -828,9 +835,10 @@
             "timeout-minutes": 20,
             "env": {
               "SOURDAW_LINT_CONCURRENCY": "auto",
-              "SOURDAW_LINT_THREADS": "0"
+              "SOURDAW_LINT_THREADS": "0",
+              "PR_LINT_PLAN": "${{ inputs.lint }}"
             },
-            "run": "pnpm lint:full"
+            "run": "node scripts/prLintScope.ts"
           }
         ]
       },
