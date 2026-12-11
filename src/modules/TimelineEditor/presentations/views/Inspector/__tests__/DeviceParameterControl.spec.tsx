@@ -195,11 +195,98 @@ describe('DeviceParameterControl', () => {
     it('should render rotary knob for float parameters', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
         expect(screen.getByTestId('rotary-knob')).toBeInTheDocument();
+        expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     });
 
     it('gives the rotary knob the parameter name as its accessible name', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
         expect(screen.getByTestId('rotary-knob')).toHaveAttribute('aria-label', 'Gain');
+    });
+
+    it('renders a declared bool as a named switch with its checked state', () => {
+        const param = declaredParam('builtin-stereo-widener', 'width-mono-bass-steep');
+        expect(param.type).toBe('bool');
+        const device: Device = {
+            id: 'device-widener',
+            name: 'Stereo Widener',
+            type: 'builtin-stereo-widener',
+            bypassed: false,
+            parameterValues: { 'width-mono-bass-steep': 1 },
+        };
+
+        render(<DeviceParameterControl param={param} device={device} trackId="track-1" />);
+
+        const control = screen.getByRole('switch', { name: 'Steep Mono Bass' });
+        expect(control).toBeChecked();
+        expect(control).toHaveAttribute('aria-checked', 'true');
+        expect(control).not.toHaveAttribute('aria-pressed');
+        expect(screen.queryByTestId('rotary-knob')).not.toBeInTheDocument();
+        expect(screen.getByTestId('midi-learn-btn')).toBeInTheDocument();
+    });
+
+    it('toggles a bool to exact 0 and 1 values through the guarded user action', () => {
+        const param = declaredParam('builtin-stereo-widener', 'width-mono-bass-steep');
+        const device: Device = {
+            id: 'device-widener',
+            name: 'Stereo Widener',
+            type: 'builtin-stereo-widener',
+            bypassed: false,
+            parameterValues: { 'width-mono-bass-steep': 1 },
+        };
+        const view = render(<DeviceParameterControl param={param} device={device} trackId="track-1" />);
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Steep Mono Bass' }));
+
+        expect(mockSetDeviceParameter).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).toHaveBeenNthCalledWith(
+            1,
+            {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'device-widener',
+                    paramId: 'width-mono-bass-steep',
+                    value: 0,
+                    expectedTrackId: 'track-1',
+                    expectedDeviceType: 'builtin-stereo-widener',
+                    expectedDeviceIds: ['device-widener'],
+                    expectedValuePresent: true,
+                    expectedValue: 1,
+                    expectedTrackFrozen: undefined,
+                },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
+
+        view.rerender(
+            <DeviceParameterControl
+                param={{ ...param, value: 0 }}
+                device={{ ...device, parameterValues: { 'width-mono-bass-steep': 0 } }}
+                trackId="track-1"
+            />
+        );
+        const offControl = screen.getByRole('switch', { name: 'Steep Mono Bass' });
+        expect(offControl).not.toBeChecked();
+        fireEvent.click(offControl);
+
+        expect(mockExecuteUserAppAction).toHaveBeenNthCalledWith(
+            2,
+            {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'device-widener',
+                    paramId: 'width-mono-bass-steep',
+                    value: 1,
+                    expectedTrackId: 'track-1',
+                    expectedDeviceType: 'builtin-stereo-widener',
+                    expectedDeviceIds: ['device-widener'],
+                    expectedValuePresent: true,
+                    expectedValue: 0,
+                    expectedTrackFrozen: undefined,
+                },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
+        expect(mockExecuteUserAppAction).toHaveBeenCalledTimes(2);
     });
 
     it('scopes the rotary MIDI target to the parameter owner', () => {
