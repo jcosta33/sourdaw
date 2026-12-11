@@ -1,0 +1,199 @@
+//! A chase is stored channel state restored at an edge: banked by the drain,
+//! flushed behind what the drain's edges owe, tracked as stored material,
+//! superseded by later live input and dropped by a later edge.
+
+use super::*;
+
+const BLOCK: usize = 64;
+const LOCATE_FRAME: u64 = 1_000;
+
+fn chase(controller: u8, value: u8) -> GraphCommand {
+    GraphCommand::ChaseMidi(
+        7,
+        MidiNoteEvent::channel_message(0, control(controller, value)),
+    )
+}
+
+fn playing_harness() -> (Harness, Arc<Mutex<Vec<ReceivedMessage>>>) {
+    let mut harness = Harness::new(256);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.render(BLOCK);
+    (harness, received)
+}
+
+#[test]
+fn a_chase_after_a_locate_reaches_the_instrument_once() {
+    let (mut harness, received) = playing_harness();
+    harness.send(GraphCommand::SeekFrames(LOCATE_FRAME));
+    harness.send(chase(1, 100));
+    harness.render(BLOCK);
+
+    assert_eq!(delivered(&received), vec![Delivered::Control(1, 100)]);
+}
+
+#[test]
+fn a_chased_press_is_lifted_by_the_next_stop_like_a_stored_one() {
+    let (mut harness, received) = playing_harness();
+    harness.send(chase(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(64, 127), Delivered::Control(64, 0)],
+        "the stop lifts the pedal the chase pressed"
+    );
+}
+
+#[test]
+fn a_chase_banked_before_a_locate_in_the_same_drain_is_dropped() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([chase(1, 100), GraphCommand::SeekFrames(LOCATE_FRAME)]);
+    harness.render(BLOCK);
+
+    assert_eq!(delivered(&received), vec![]);
+}
+
+#[test]
+fn a_chase_banked_before_a_locate_of_a_stopped_transport_is_dropped() {
+    let mut harness = Harness::new(256);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send_in_one_drain([chase(1, 100), GraphCommand::SeekFrames(LOCATE_FRAME)]);
+    harness.render(BLOCK);
+
+    assert_eq!(delivered(&received), vec![]);
+}
+
+#[test]
+fn a_chase_banked_before_a_stop_in_the_same_drain_is_dropped() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chase(1, 100),
+        GraphCommand::SetTransport(TransportState::default()),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(delivered(&received), vec![]);
+}
+
+#[test]
+fn a_chase_banked_after_a_locate_survives_it_and_follows_the_edge_releases() {
+    let (mut harness, received) = playing_harness();
+    harness.send(chase(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SeekFrames(LOCATE_FRAME));
+    harness.send(chase(1, 100));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+            Delivered::Control(1, 100)
+        ],
+        "the locate lifts the old chased pedal, then the new chase lands behind the lift"
+    );
+}
+
+#[test]
+fn a_live_controller_queued_later_supersedes_the_chase_of_the_same_controller() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([chase(1, 100), chase(11, 90), live_control(1, 50)]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(1, 50), Delivered::Control(11, 90)],
+        "only the chase the live message outdates is dropped"
+    );
+}
+
+#[test]
+fn a_live_reset_all_controllers_drops_every_chase_on_its_channel() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chase(1, 100),
+        chase(11, 90),
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(1, control(1, 70))),
+        live_control(121, 0),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(121, 0), Delivered::Control(1, 70)],
+        "channel 0's chases are dropped and channel 1's survive"
+    );
+}
+
+#[test]
+fn a_live_registered_parameter_message_drops_the_whole_chased_block() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chase(101, 0),
+        chase(100, 0),
+        chase(6, 12),
+        chase(1, 100),
+        live_control(101, 0),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(101, 0), Delivered::Control(1, 100)],
+        "a fragment of the block behind the player's select would write under it"
+    );
+}
+
+#[test]
+fn a_chased_lift_never_reaches_a_pedal_the_player_holds() {
+    let (mut harness, received) = playing_harness();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SeekFrames(LOCATE_FRAME));
+    harness.send(chase(64, 0));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(64, 127)],
+        "no 64=0 reaches the instrument under the player's foot"
+    );
+}
+
+#[test]
+fn a_chased_lift_reaches_a_pedal_nobody_holds() {
+    let (mut harness, received) = playing_harness();
+    harness.send(GraphCommand::SeekFrames(LOCATE_FRAME));
+    harness.send(chase(64, 0));
+    harness.render(BLOCK);
+
+    assert_eq!(delivered(&received), vec![Delivered::Control(64, 0)]);
+}
+
+#[test]
+fn a_chase_flood_sheds_no_live_press_queued_ahead_of_it() {
+    let (mut harness, received) = playing_harness();
+    // Distinct (channel, controller) keys, so no flooded value replaces
+    // another: the press is the oldest standing value the buffer could shed.
+    let flood = (0..2i16).flat_map(|channel| {
+        (0..120u8)
+            .filter(move |controller| channel != 0 || *controller != 64)
+            .map(move |controller| {
+                GraphCommand::ChaseMidi(
+                    7,
+                    MidiNoteEvent::channel_message(channel, control(controller, 1)),
+                )
+            })
+    });
+    harness.send_in_one_drain(std::iter::once(live_control(64, 127)).chain(flood));
+    harness.render(BLOCK);
+
+    assert!(
+        delivered(&received).contains(&Delivered::Control(64, 127)),
+        "the player's press queued ahead of the chase flood arrives"
+    );
+}
