@@ -14,6 +14,7 @@ import {
     readCheckoutDiff,
     SELECTION_INPUTS,
 } from './prValidationScopeCheckout.ts';
+import { hasIsolatedValidationCommandChange, VALIDATION_WORKFLOW } from './prValidationWorkflowScope.ts';
 import { isRepositoryTooling } from './repositoryToolingPaths.ts';
 import { isPlaywrightCollected, isVitestCollected } from './vitestCollectionPatterns.ts';
 
@@ -356,7 +357,8 @@ export function selectValidationPlan(
     packageScriptOnly = false,
     affected?: AffectedSelection,
     coverage?: CoverageSelection,
-    testSide?: readonly TestSideRoute[]
+    testSide?: readonly TestSideRoute[],
+    isolatedValidationCommands = false
 ): ValidationPlan {
     if (paths.length === 0) {
         throw new Error('Changed path list is empty');
@@ -380,6 +382,11 @@ export function selectValidationPlan(
             continue;
         }
         codeql ||= needsCodeql(path);
+        if (isolatedValidationCommands && path === VALIDATION_WORKFLOW) {
+            nonBrowser = true;
+            reasons.push({ path, reason: 'isolated static validation commands; broad non-browser validation' });
+            continue;
+        }
         const reason = toolingReason(path, packageScriptOnly);
         if (reason !== null) {
             tooling = true;
@@ -495,17 +502,22 @@ async function affectedFromCheckout(
     root: string,
     base: string,
     head: string,
-    diff: string,
+    integration: ReturnType<typeof readCheckoutDiff>,
     specs: readonly string[],
     coverageMap: { path: string | undefined; createdAt: string | undefined }
 ): Promise<{
     paths: string[];
     packageScriptOnly: boolean;
+    isolatedValidationCommands?: boolean;
     affected?: AffectedSelection;
     coverage?: CoverageSelection;
     testSide?: TestSideRoute[];
 }> {
+    const { diff } = integration;
     const paths = parseChangedPaths(diff);
+    if (paths.includes(VALIDATION_WORKFLOW) && hasIsolatedValidationCommandChange(root, integration)) {
+        return { paths, packageScriptOnly: false, isolatedValidationCommands: true };
+    }
     const packageScriptOnly = paths.includes('package.json') && isOperationalPackageScriptChange(diff, base, head);
     const changedProductPaths = productPathsOf(paths, specs, packageScriptOnly);
     const graphInputsDirty = spawnSync(
@@ -581,21 +593,27 @@ async function main(): Promise<void> {
         throw new Error('Plan requires immutable base/head SHAs and GITHUB_OUTPUT');
     }
     const integration = readCheckoutDiff(root, base, head);
-    const { checkout, firstParent, diff } = integration;
+    const { checkout, firstParent } = integration;
     const specs = listSpecs(root);
-    const { paths, packageScriptOnly, affected, coverage, testSide } = await affectedFromCheckout(
-        root,
-        firstParent,
-        checkout,
-        diff,
-        specs,
-        { path: process.env.E2E_COVERAGE_MAP, createdAt: process.env.E2E_COVERAGE_MAP_CREATED_AT }
-    );
+    const { paths, packageScriptOnly, affected, coverage, testSide, isolatedValidationCommands } =
+        await affectedFromCheckout(root, firstParent, checkout, integration, specs, {
+            path: process.env.E2E_COVERAGE_MAP,
+            createdAt: process.env.E2E_COVERAGE_MAP_CREATED_AT,
+        });
     console.log(
         JSON.stringify({ eventBase: base, candidateHead: head, integrationFirstParent: firstParent, checkout })
     );
     const durations = readSpecDurations();
-    const plan = selectValidationPlan(paths, specs, durations, packageScriptOnly, affected, coverage, testSide);
+    const plan = selectValidationPlan(
+        paths,
+        specs,
+        durations,
+        packageScriptOnly,
+        affected,
+        coverage,
+        testSide,
+        isolatedValidationCommands
+    );
     if (affected?.kind === 'full') {
         plan.reasons.push({ path: 'affected graph', reason: affected.reason });
     }
