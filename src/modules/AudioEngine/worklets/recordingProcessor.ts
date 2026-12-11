@@ -24,13 +24,14 @@ import {
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
     publishInvalidRecordingInput,
+    RECORDING_DIAGNOSTIC,
     storeRecordingCorrectedQuanta,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../models/RecordingRingProtocol';
 
 type RecordingMsg =
-    | { type: 'init'; sab: SharedArrayBuffer; channelCount?: 1 | 2 }
+    | { type: 'init'; sab: SharedArrayBuffer; channelCount?: 1 | 2; ringDiagnosticSab?: SharedArrayBuffer }
     | { type: 'start'; startFrame?: number }
     | { type: 'stop'; endFrame?: number };
 
@@ -109,6 +110,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
     _endFrame: number | undefined;
     _stopped = { type: 'stopped', publishedSampleCount: 0 };
     _active = false;
+    _diagnostic: Int32Array | null = null;
 
     constructor() {
         super();
@@ -119,6 +121,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                     const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
                     this._target = { control, ring: new Float32Array(sab, RECORDING_RING_CONTROL_BYTES) };
                     this._channelCount = data.channelCount ?? 1;
+                    this._diagnostic = data.ringDiagnosticSab ? new Int32Array(data.ringDiagnosticSab) : null;
                     this._publishedSampleCount = 0;
                     this._correctedQuanta = 0;
                     this._nextContextFrame = null;
@@ -157,11 +160,11 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         const inputBus = inputs[0];
         const input = inputBus?.[0];
         if (!inputBus || !input || input.length === 0) {
-            return this.recordSilentQuantum(target);
+            return this.recordSilentQuantum(target, inputBus);
         }
 
         const right = this._channelCount === 2 ? inputBus[1] : undefined;
-        return this.recordRange(target, input, right);
+        return this.recordRange(target, input, right, inputBus);
     }
 
     /**
@@ -171,15 +174,20 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
      * inside it is still reached. An untimed take before its first frame skips it, keeping its
      * sample zero on the first frame that carried input.
      */
-    private recordSilentQuantum(target: RingTarget): boolean {
+    private recordSilentQuantum(target: RingTarget, inputBus: Float32Array[] | undefined): boolean {
         if (this._nextContextFrame === null && this._startFrame === undefined) {
             return true;
         }
         const silence = this._silence;
-        return this.recordRange(target, silence, this._channelCount === 2 ? silence : undefined);
+        return this.recordRange(target, silence, this._channelCount === 2 ? silence : undefined, inputBus);
     }
 
-    private recordRange(target: RingTarget, left: Float32Array, right: Float32Array | undefined): boolean {
+    private recordRange(
+        target: RingTarget,
+        left: Float32Array,
+        right: Float32Array | undefined,
+        inputBus: Float32Array[] | undefined
+    ): boolean {
         const blockStart = this._clock.frame;
         const blockEnd = blockStart + left.length;
         const start = this._startFrame;
@@ -189,7 +197,14 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
 
         const firstFrame = Math.max(blockStart, start ?? blockStart);
         const lastFrameExclusive = Math.min(blockEnd, this._endFrame ?? blockEnd);
-        if (lastFrameExclusive <= firstFrame || !this.hasCompleteInput(target, left, right, firstFrame)) {
+        let rejection: number = RECORDING_DIAGNOSTIC.emptyRange;
+        if (lastFrameExclusive > firstFrame) {
+            rejection = this.inputRejection(target, left, right, firstFrame);
+        }
+        if (rejection !== 0) {
+            this._range.firstFrame = firstFrame;
+            this._range.until = lastFrameExclusive;
+            this.recordRejection(target, rejection, inputBus, left);
             this._active = false;
             publishInvalidRecordingInput(target.control);
             return false;
@@ -218,19 +233,66 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         return true;
     }
 
-    private hasCompleteInput(
+    // Word zero is published last. Numeric operands use unsigned low/high words;
+    // -1/-1 denotes absence. No allocations on the audio thread.
+    private recordRejection(
+        target: RingTarget,
+        reason: number,
+        inputBus: Float32Array[] | undefined,
+        left: Float32Array
+    ): void {
+        const diagnostic = this._diagnostic;
+        if (!diagnostic || Atomics.load(diagnostic, RECORDING_DIAGNOSTIC.reason) !== 0) {
+            return;
+        }
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.currentFrame, currentFrame);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.leftLength, inputBus?.[0]?.length);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.rightLength, inputBus?.[1]?.length);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.firstFrame, this._range.firstFrame);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.lastFrameExclusive, this._range.until);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.startFrame, this._startFrame);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.endFrame, this._endFrame);
+        this.storeDiagnosticNumber(
+            diagnostic,
+            RECORDING_DIAGNOSTIC.expectedFrame,
+            this._nextContextFrame ?? this._startFrame
+        );
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.channelCount, this._channelCount);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.ringCapacity, target.ring.length);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.publishedSampleCount, this._publishedSampleCount);
+        Atomics.store(diagnostic, RECORDING_DIAGNOSTIC.substitutedSilence, left === this._silence ? 1 : 0);
+        Atomics.store(diagnostic, RECORDING_DIAGNOSTIC.reason, reason);
+    }
+
+    private storeDiagnosticNumber(target: Int32Array, index: number, value: number | undefined): void {
+        if (value === undefined) {
+            Atomics.store(target, index, -1);
+            Atomics.store(target, index + 1, -1);
+            return;
+        }
+        const high = Math.floor(value / 0x1_0000_0000);
+        Atomics.store(target, index, value - high * 0x1_0000_0000);
+        Atomics.store(target, index + 1, high);
+    }
+
+    private inputRejection(
         { ring }: RingTarget,
         left: Float32Array,
         right: Float32Array | undefined,
         firstFrame: number
-    ): boolean {
+    ): number {
         const stereo = this._channelCount === 2;
-        if (stereo && (right?.length !== left.length || ring.length % 2 !== 0)) {
-            return false;
+        if (stereo && right?.length !== left.length) {
+            return RECORDING_DIAGNOSTIC.stereoChannels;
+        }
+        if (stereo && ring.length % 2 !== 0) {
+            return RECORDING_DIAGNOSTIC.stereoCapacity;
         }
         const start = this._startFrame;
         const expected = this._nextContextFrame ?? start;
-        return (!stereo && start === undefined) || expected === undefined || firstFrame === expected;
+        return (!stereo && start === undefined) || expected === undefined || firstFrame === expected
+            ? 0
+            : RECORDING_DIAGNOSTIC.continuity;
     }
 
     private acknowledgeStop(): void {
