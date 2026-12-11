@@ -33,6 +33,14 @@ const elasticRootMocks = vi.hoisted(() => ({
     install: vi.fn<typeof import('#/modules/ElasticAudio/useCases').setElasticRootIdentityProvider>(),
 }));
 
+// One distinct double per MIDI projection the offline render is handed, so a
+// projection wired into another's slot is told apart.
+const offlineMidiProjections = vi.hoisted(() => ({
+    projectClipControllerEvents: vi.fn(),
+    projectChannelBend: vi.fn(),
+    projectChasedRegisteredParameters: vi.fn(),
+}));
+
 // Members whose callbacks the composition root builds itself. Each is a distinct
 // double so a spec can capture the callback bootstrap registered and observe which
 // dependency it forwards to. `beforeUnloadSpy` records the window listeners the
@@ -765,8 +773,9 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     isValidMidiTimeStateRestorePlan: isValidMidiTimeStateRestorePlanMock,
     createChordPitchProjector: noop,
     createGrooveMidiEventProjector: noop,
-    projectClipControllerEvents: noop,
-    projectChannelBend: noop,
+    projectClipControllerEvents: offlineMidiProjections.projectClipControllerEvents,
+    projectChannelBend: offlineMidiProjections.projectChannelBend,
+    projectChasedRegisteredParameters: offlineMidiProjections.projectChasedRegisteredParameters,
     resolveMidiNoteArticulationId: () => null,
     shouldPlayMidiEvent: () => true,
     setWebMidiRealtimeProcessor: callbackWiring.setWebMidiRealtimeProcessor,
@@ -1173,7 +1182,11 @@ describe('bootstrap', () => {
 
     it('hands the offline render the MIDI module’s own stored-controller and channel-bend projections', () => {
         expect(configureOfflineMidiProjectionMock).toHaveBeenCalledExactlyOnceWith(
-            expect.objectContaining({ projectClipControllers: noop, projectChannelBend: noop })
+            expect.objectContaining({
+                projectClipControllers: offlineMidiProjections.projectClipControllerEvents,
+                projectChannelBend: offlineMidiProjections.projectChannelBend,
+                projectChasedRegisteredParameters: offlineMidiProjections.projectChasedRegisteredParameters,
+            })
         );
     });
 

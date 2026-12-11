@@ -1,0 +1,364 @@
+/**
+ * The controller, pedal and bend state a hosted instrument holds at a position
+ * (#7685).
+ *
+ * A locate, a play start and a loop wrap land the playhead where the stored
+ * messages that set the state lie behind it. The chase is a fold of the target's
+ * whole stored stream, so each case asserts what the instrument must be told at
+ * the position, and what it must not: a lift the edge already pays, a
+ * controller nothing has written, a pedal the stream has let go of.
+ *
+ * Streams come from the composition root's real controller and bend projectors
+ * through `projectHostedChannelStream`, never from a hand-built list, so the
+ * clip-boundary order is the order the live scheduler posts.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { type Track } from '#/modules/Arrangement/stores';
+import {
+    projectChannelBend,
+    projectChasedRegisteredParameters,
+    projectClipControllerEvents,
+} from '#/modules/MIDI/useCases';
+
+import { type AudioGraphMidiChannelEvent, type AudioGraphMidiChannelMessage } from '../../../models/AudioGraphBackend';
+import { type ResolvedClip } from '../../offlineRender/resolveTrackClipsWithComping';
+import { chaseHostedChannelState } from '../chaseHostedChannelState';
+import { projectHostedChannelStream } from '../projectHostedChannelStream';
+
+const SAMPLE_RATE = 48_000;
+const SECONDS_PER_BEAT = 0.5;
+const beatToSeconds = (beat: number): number => beat * SECONDS_PER_BEAT;
+
+const cc = (time: number, controller: number, value: number, channel = 0): AudioGraphMidiChannelEvent => ({
+    time,
+    channel,
+    message: { kind: 'control-change', controller, value },
+});
+const bend = (time: number, value: number, channel = 0): AudioGraphMidiChannelEvent => ({
+    time,
+    channel,
+    message: { kind: 'pitch-bend', value },
+});
+
+const frameOf = (seconds: number): number => Math.round(seconds * SAMPLE_RATE);
+
+function chase(
+    stream: readonly AudioGraphMidiChannelEvent[],
+    atSeconds: number,
+    includesPositionFrameSteps = true
+): AudioGraphMidiChannelEvent[] {
+    return chaseHostedChannelState({
+        stream,
+        atFrame: frameOf(atSeconds),
+        includesPositionFrameSteps,
+        sampleRate: SAMPLE_RATE,
+        projectRegisteredParameters: projectChasedRegisteredParameters,
+    });
+}
+
+function messages(events: readonly AudioGraphMidiChannelEvent[]): AudioGraphMidiChannelMessage[] {
+    return events.map((event) => event.message);
+}
+
+describe('chaseHostedChannelState — the state in force at a position', () => {
+    it.each([
+        {
+            name: 'a pedal held across the position is pressed again',
+            stream: [cc(1, 64, 127), cc(4, 64, 0)],
+            at: 2,
+            expected: [{ kind: 'control-change', controller: 64, value: 127 }],
+        },
+        {
+            name: 'a lift on the position’s own frame leaves nothing to press, and is never emitted',
+            stream: [cc(1, 64, 127), cc(4, 64, 0)],
+            at: 4,
+            expected: [],
+        },
+        {
+            name: 'a pedal let go before the position is neither pressed nor lifted',
+            stream: [cc(1, 64, 127), cc(2, 64, 0)],
+            at: 3,
+            expected: [],
+        },
+        {
+            name: 'a half sustain still holds, and sostenuto reads engaged from 64',
+            stream: [cc(1, 64, 20), cc(1, 66, 63), cc(1, 67, 64)],
+            at: 2,
+            expected: [
+                { kind: 'control-change', controller: 64, value: 20 },
+                { kind: 'control-change', controller: 67, value: 64 },
+            ],
+        },
+        {
+            name: 'a bend mid-ramp restores the value in force',
+            stream: [bend(1, 10_192), bend(2, 12_192)],
+            at: 2.5,
+            expected: [{ kind: 'pitch-bend', value: 12_192 }],
+        },
+        {
+            name: 'a channel the stream bends only later is centred',
+            stream: [bend(1, 10_192), bend(2, 12_192)],
+            at: 0.5,
+            expected: [{ kind: 'pitch-bend', value: 8192 }],
+        },
+        {
+            name: 'a channel the stream never bends is left alone',
+            stream: [cc(1, 1, 90)],
+            at: 2,
+            expected: [{ kind: 'control-change', controller: 1, value: 90 }],
+        },
+        {
+            name: 'a controller first written after the position gets nothing, not a guessed default',
+            stream: [cc(3, 1, 90)],
+            at: 2,
+            expected: [],
+        },
+        {
+            name: 'an RPN select and its data entry come last, in the order they were written in',
+            stream: [cc(0.5, 101, 0), cc(0.5, 100, 0), cc(0.5, 6, 12), cc(0.75, 1, 40)],
+            at: 1,
+            expected: [
+                { kind: 'control-change', controller: 1, value: 40 },
+                { kind: 'control-change', controller: 101, value: 0 },
+                { kind: 'control-change', controller: 100, value: 0 },
+                { kind: 'control-change', controller: 6, value: 12 },
+            ],
+        },
+        {
+            name: 'a data entry written before any select is no state, and the one after it is restored behind it',
+            stream: [cc(0.1, 6, 3), cc(0.2, 101, 0), cc(0.3, 6, 12)],
+            at: 1,
+            expected: [
+                { kind: 'control-change', controller: 101, value: 0 },
+                { kind: 'control-change', controller: 100, value: 0 },
+                { kind: 'control-change', controller: 6, value: 12 },
+            ],
+        },
+        {
+            name: 'a centred bend goes ahead of every written value',
+            stream: [cc(0.5, 1, 90), bend(3, 9000, 1)],
+            at: 1,
+            expected: [
+                { kind: 'pitch-bend', value: 8192 },
+                { kind: 'control-change', controller: 1, value: 90 },
+            ],
+        },
+        {
+            name: 'values come out in the order each was last written, not first written',
+            stream: [cc(0.5, 1, 90), cc(0.75, 64, 127), cc(0.9, 1, 40)],
+            at: 1,
+            expected: [
+                { kind: 'control-change', controller: 64, value: 127 },
+                { kind: 'control-change', controller: 1, value: 40 },
+            ],
+        },
+        {
+            name: 'channel pressure restores its last value',
+            stream: [
+                { time: 0.5, channel: 0, message: { kind: 'channel-pressure', value: 30 } },
+                { time: 0.75, channel: 0, message: { kind: 'channel-pressure', value: 55 } },
+            ],
+            at: 1,
+            expected: [{ kind: 'channel-pressure', value: 55 }],
+        },
+    ] satisfies readonly {
+        name: string;
+        stream: readonly AudioGraphMidiChannelEvent[];
+        at: number;
+        expected: readonly AudioGraphMidiChannelMessage[];
+    }[])('$name', ({ stream, at, expected }) => {
+        const chased = chase(stream, at);
+
+        expect(messages(chased)).toEqual(expected);
+        expect(chased.every((event) => event.time === at)).toBe(true);
+    });
+
+    it('keeps each channel’s state apart', () => {
+        const chased = chase([cc(1, 64, 127, 0), cc(1, 64, 127, 1), cc(2, 64, 0, 1)], 3);
+
+        expect(chased).toEqual([cc(3, 64, 127, 0)]);
+    });
+
+    it('chases no channel mode message and keeps the controller written before them', () => {
+        const chased = chase([cc(1, 1, 90), cc(2, 123, 0), cc(3, 121, 0), cc(3, 120, 0)], 4);
+
+        expect(chased).toEqual([cc(4, 1, 90)]);
+    });
+
+    it('chases no data increment or decrement as a controller, with no parameter selected', () => {
+        expect(chase([cc(1, 96, 0), cc(2, 97, 0)], 3)).toEqual([]);
+    });
+
+    it('chases a registered parameter behind its select and ends on the selection the stream left, the null included', () => {
+        const chased = chase([cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(3, 101, 127), cc(3, 100, 127)], 4);
+
+        expect(chased.map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+            { kind: 'control-change', controller: 101, value: 127 },
+            { kind: 'control-change', controller: 100, value: 127 },
+        ]);
+    });
+
+    it('restores both datas of two registered parameters in a row, each behind its own select', () => {
+        const chased = chase(
+            [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(3, 101, 0), cc(3, 100, 1), cc(4, 6, 50), cc(4, 38, 7)],
+            5
+        );
+
+        expect(chased.map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 1 },
+            { kind: 'control-change', controller: 6, value: 50 },
+            { kind: 'control-change', controller: 38, value: 7 },
+        ]);
+    });
+
+    it('restores a data increment as part of the registered parameter it stepped, not as a controller', () => {
+        const chased = chase([cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 2), cc(3, 96, 0), cc(3, 1, 9)], 4);
+
+        expect(chased.map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 1, value: 9 },
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 2 },
+            { kind: 'control-change', controller: 96, value: 0 },
+        ]);
+    });
+
+    it('chases no registered-parameter state where none is injected', () => {
+        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(3, 1, 9)];
+
+        expect(
+            chaseHostedChannelState({
+                stream,
+                atFrame: frameOf(4),
+                includesPositionFrameSteps: true,
+                sampleRate: SAMPLE_RATE,
+                projectRegisteredParameters: null,
+            })
+        ).toEqual([cc(4, 1, 9)]);
+    });
+
+    it('folds a message whose seconds fall one ulp after the position but round to its frame', () => {
+        const position = 4;
+        const justAfter = position + Number.EPSILON * 8;
+        expect(justAfter).toBeGreaterThan(position);
+
+        expect(messages(chase([cc(justAfter, 64, 127)], position))).toEqual([
+            { kind: 'control-change', controller: 64, value: 127 },
+        ]);
+    });
+
+    it('folds every absolute message on the position’s own frame, in an entry chase too', () => {
+        const stream = [cc(1, 1, 40), cc(2, 1, 90), cc(2.5, 1, 100)];
+
+        expect(chase(stream, 2, false)).toEqual([cc(2, 1, 90)]);
+        expect(chase(stream, 2, true)).toEqual([cc(2, 1, 90)]);
+        expect(chase([cc(2, 64, 127)], 2, false)).toEqual([cc(2, 64, 127)]);
+        expect(chase([cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12)], 2, false).map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+        ]);
+    });
+
+    it('leaves a relative step on the position’s own frame out of an entry chase, and keeps it in a wrap’s', () => {
+        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 2), cc(2, 96, 0)];
+        const steps = (events: AudioGraphMidiChannelEvent[]) =>
+            messages(events).filter((message) => message.kind === 'control-change' && message.controller === 96);
+
+        expect(steps(chase(stream, 2, false))).toEqual([]);
+        expect(steps(chase(stream, 2, true))).toHaveLength(1);
+    });
+
+    it('anchors a step before the frame on a machine state that leaves the on-frame step out', () => {
+        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1.5, 96, 0), cc(2, 96, 0)];
+
+        expect(chase(stream, 2, false).map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 3 },
+            { kind: 'control-change', controller: 38, value: 0 },
+        ]);
+    });
+
+    it('does not fold a message a whole frame after the position', () => {
+        expect(chase([cc(4 + 1 / SAMPLE_RATE, 64, 127)], 4)).toEqual([]);
+    });
+});
+
+describe('chaseHostedChannelState — across a clip boundary the real producer posts', () => {
+    function clip(overrides: Partial<Track['clips'][number]>): ResolvedClip {
+        const base: Track['clips'][number] = {
+            id: 'clip',
+            trackId: 'midi-1',
+            name: 'clip',
+            startBeat: 0,
+            endBeat: 1,
+            type: 'midi',
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#00ff00',
+            locked: false,
+            muted: false,
+            ...overrides,
+        };
+        return {
+            ...base,
+            regionStartBeat: base.startBeat,
+            regionEndBeat: base.endBeat,
+            sourceStartBeat: base.startBeat,
+        };
+    }
+
+    const START = 2 / 3;
+    const BOUNDARY = START + 4 / 3;
+    const OFFSET = 1 / 3;
+
+    function streamOf(secondClipRows: readonly { id: string; controller: number; value: number; beat: number }[]) {
+        const first = clip({ id: 'clip-a', startBeat: START, endBeat: BOUNDARY, midiOffsetBeats: OFFSET });
+        const second = clip({ id: 'clip-b', startBeat: BOUNDARY, endBeat: BOUNDARY + 2 });
+        return projectHostedChannelStream({
+            clips: [first, second],
+            source: {
+                ccByClipId: {
+                    'clip-a': [
+                        { id: 'down', controller: 64, value: 127, beat: OFFSET, channel: 0 },
+                        { id: 'lift', controller: 64, value: 0, beat: OFFSET + 4 / 3, channel: 0 },
+                    ],
+                    'clip-b': secondClipRows.map((row) => ({ ...row, channel: 0 })),
+                },
+                pitchBendByClipId: {},
+                projectClipControllers: projectClipControllerEvents,
+                projectChannelBend,
+                projectChasedRegisteredParameters: null,
+            },
+            projectBeatToSeconds: beatToSeconds,
+            sampleRate: SAMPLE_RATE,
+        });
+    }
+
+    it('holds the pedal the next clip presses on its head, whatever order the lift and the press tie in', () => {
+        const stream = streamOf([{ id: 'head', controller: 64, value: 127, beat: 0 }]);
+
+        expect(messages(chase(stream, beatToSeconds(BOUNDARY)))).toEqual([
+            { kind: 'control-change', controller: 64, value: 127 },
+        ]);
+    });
+
+    it('chases no sustain at all where the next clip holds none', () => {
+        const stream = streamOf([{ id: 'mod', controller: 1, value: 50, beat: 0 }]);
+
+        expect(messages(chase(stream, beatToSeconds(BOUNDARY)))).toEqual([
+            { kind: 'control-change', controller: 1, value: 50 },
+        ]);
+    });
+});

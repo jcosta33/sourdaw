@@ -13,6 +13,9 @@ import { projectRollPosition } from '../projectRollPosition';
 /** The region a loop gesture engaged, one second long from 2 to 3. */
 const LOOP_REGION = { enabled: true, startSeconds: 2, endSeconds: 3 };
 
+/** A rate on which every expected position below is a whole frame. */
+const SAMPLE_RATE = 48000;
+
 describe('projectRollPosition', () => {
     it('carries the position forward by the context time the start cost', () => {
         expect(
@@ -22,6 +25,7 @@ describe('projectRollPosition', () => {
                 nowContextSeconds: 10.08,
                 loopRegion: null,
                 loopEnabled: false,
+                sampleRate: SAMPLE_RATE,
             })
         ).toBeCloseTo(2.58, 9);
     });
@@ -38,6 +42,7 @@ describe('projectRollPosition', () => {
                 nowContextSeconds: 9.9,
                 loopRegion: null,
                 loopEnabled: false,
+                sampleRate: SAMPLE_RATE,
             })
         ).toBe(2.5);
     });
@@ -52,8 +57,38 @@ describe('projectRollPosition', () => {
                 nowContextSeconds: 10.08,
                 loopRegion: LOOP_REGION,
                 loopEnabled: true,
+                sampleRate: SAMPLE_RATE,
             })
         ).toBeCloseTo(2.03, 9);
+    });
+
+    it('wraps a projection that lands on the loop end frame though its seconds fall a float step short', () => {
+        // The engine loops on whole frames: a projection that rounds to the
+        // loop end's frame is already back at the loop start, and an
+        // unwrapped answer would roll the engine onto the seam a loop ahead.
+        expect(
+            projectRollPosition({
+                positionSeconds: 2.95,
+                anchoredAtContextSeconds: 10,
+                nowContextSeconds: 10.05 - 1e-9,
+                loopRegion: LOOP_REGION,
+                loopEnabled: true,
+                sampleRate: SAMPLE_RATE,
+            })
+        ).toBe(2);
+    });
+
+    it('returns the whole frame it lands on, never the sub-frame seconds of the projection', () => {
+        expect(
+            projectRollPosition({
+                positionSeconds: 2.5,
+                anchoredAtContextSeconds: 10,
+                nowContextSeconds: 10 + 0.4 / SAMPLE_RATE,
+                loopRegion: null,
+                loopEnabled: false,
+                sampleRate: SAMPLE_RATE,
+            })
+        ).toBe(2.5);
     });
 
     it('advances linearly within the loop when the projection has not reached loop end', () => {
@@ -66,6 +101,7 @@ describe('projectRollPosition', () => {
                 nowContextSeconds: 10.08,
                 loopRegion: LOOP_REGION,
                 loopEnabled: true,
+                sampleRate: SAMPLE_RATE,
             })
         ).toBeCloseTo(2.28, 9);
     });
@@ -80,6 +116,7 @@ describe('projectRollPosition', () => {
                 nowContextSeconds: 10.08,
                 loopRegion: LOOP_REGION,
                 loopEnabled: true,
+                sampleRate: SAMPLE_RATE,
             })
         ).toBeCloseTo(0.58, 9);
     });
@@ -94,6 +131,7 @@ describe('projectRollPosition', () => {
                 nowContextSeconds: 10.08,
                 loopRegion: LOOP_REGION,
                 loopEnabled: true,
+                sampleRate: SAMPLE_RATE,
             })
         ).toBeCloseTo(3.58, 9);
     });
@@ -108,6 +146,7 @@ describe('projectRollPosition', () => {
                 nowContextSeconds: 10.08,
                 loopRegion: LOOP_REGION,
                 loopEnabled: false,
+                sampleRate: SAMPLE_RATE,
             })
         ).toBeCloseTo(3.03, 9);
     });
@@ -120,6 +159,7 @@ describe('projectRollPosition', () => {
                 nowContextSeconds: 10.08,
                 loopRegion: { enabled: true, startSeconds: 2, endSeconds: 2 },
                 loopEnabled: true,
+                sampleRate: SAMPLE_RATE,
             })
         ).toBeCloseTo(3.03, 9);
     });
