@@ -817,7 +817,7 @@ describe('handleReverseClip', () => {
 
         function seed(clip: Record<string, unknown> | null, track: Record<string, unknown> = {}): void {
             mocks.getTrackStoreState.mockReturnValue({
-                tracks: [{ id: 't1', clips: clip ? [{ ...baseClip, ...clip }] : [], ...track }],
+                tracks: [{ id: 't1', name: 'Audio 1', clips: clip ? [{ ...baseClip, ...clip }] : [], ...track }],
             });
         }
 
@@ -868,8 +868,8 @@ describe('handleReverseClip', () => {
                 {},
                 'Clip "c1" is not an audio clip with audio to reverse',
             ],
-            ['a locked clip', { locked: true }, {}, 'Clip "c1" is locked'],
-            ['a clip on a frozen track', {}, { frozen: true }, 'Track "t1" is frozen'],
+            ['a locked clip', { locked: true }, {}, 'Clip "Verse" on track "Audio 1" is locked'],
+            ['a clip on a frozen track', {}, { frozen: true }, 'Track "Audio 1" is frozen'],
             [
                 'a looping clip the source clock cannot mirror',
                 { loopEnabled: true, endBeat: 4, loopLength: 2, audioOffsetSeconds: 0.5 },

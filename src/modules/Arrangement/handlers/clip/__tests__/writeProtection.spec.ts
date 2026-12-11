@@ -10,15 +10,26 @@ function seedProject(): void {
         tracks: [
             TrackDummy.create({
                 id: 'open',
+                name: 'Open Track',
                 clips: [
-                    ClipDummy.create({ id: 'free', trackId: 'open', startBeat: 0, endBeat: 4 }),
-                    ClipDummy.create({ id: 'held', trackId: 'open', startBeat: 4, endBeat: 8, locked: true }),
+                    ClipDummy.create({ id: 'free', trackId: 'open', name: 'Free Clip', startBeat: 0, endBeat: 4 }),
+                    ClipDummy.create({
+                        id: 'held',
+                        trackId: 'open',
+                        name: 'Held Clip',
+                        startBeat: 4,
+                        endBeat: 8,
+                        locked: true,
+                    }),
                 ],
             }),
             TrackDummy.create({
                 id: 'frozen',
+                name: 'Frozen Track',
                 frozen: true,
-                clips: [ClipDummy.create({ id: 'baked', trackId: 'frozen', startBeat: 0, endBeat: 4 })],
+                clips: [
+                    ClipDummy.create({ id: 'baked', trackId: 'frozen', name: 'Baked Clip', startBeat: 0, endBeat: 4 }),
+                ],
             }),
         ],
         selectedTrackId: null,
@@ -38,21 +49,158 @@ describe('findWriteProtectionRefusal', () => {
         expect(findWriteProtectionRefusal({})).toBeNull();
     });
 
-    it('names the first locked clip among several declared clips', () => {
-        expect(findWriteProtectionRefusal({ clipIds: ['free', 'held', 'baked'] })).toBe('Clip "held" is locked');
+    it('names the first locked clip and its owning track among several declared clips', () => {
+        expect(findWriteProtectionRefusal({ clipIds: ['free', 'held', 'baked'] })).toBe(
+            'Clip "Held Clip" on track "Open Track" is locked'
+        );
     });
 
     it('names the frozen track holding a declared clip', () => {
-        expect(findWriteProtectionRefusal({ clipIds: ['baked'] })).toBe('Track "frozen" is frozen');
+        expect(findWriteProtectionRefusal({ clipIds: ['baked'] })).toBe('Track "Frozen Track" is frozen');
     });
 
     it('names a declared frozen track', () => {
-        expect(findWriteProtectionRefusal({ trackIds: ['open', 'frozen'] })).toBe('Track "frozen" is frozen');
+        expect(findWriteProtectionRefusal({ trackIds: ['open', 'frozen'] })).toBe('Track "Frozen Track" is frozen');
     });
 
-    it('refuses a time edit that would move a clip ending after its beat, and admits one past every clip', () => {
-        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toContain('Clip "held" is locked');
+    it('keeps a direct locked-clip refusal ahead of its owning track freeze', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'frozen',
+                    name: 'Frozen Track',
+                    frozen: true,
+                    clips: [ClipDummy.create({ id: 'held', name: 'Held Clip', locked: true })],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        expect(findWriteProtectionRefusal({ clipIds: ['held'] })).toBe(
+            'Clip "Held Clip" on track "Frozen Track" is locked'
+        );
+    });
+
+    it('names the protected clip in a time edit and admits one past every clip', () => {
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toBe(
+            'Clip "Held Clip" on track "Open Track" is locked and this edit would move it; unlock the clip first'
+        );
         expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 8 })).toBeNull();
+    });
+
+    it('keeps a time-edit track freeze ahead of its clip lock and retains the unfreeze guidance', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'frozen',
+                    name: 'Frozen Track',
+                    frozen: true,
+                    clips: [ClipDummy.create({ id: 'held', name: 'Held Clip', locked: true })],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 0 })).toBe(
+            'Track "Frozen Track" is frozen and holds clip "Held Clip", which this edit would move; unfreeze the track first'
+        );
+    });
+
+    it('disambiguates repeated clip names on one track in direct and time-edit refusals', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'open',
+                    name: 'Open Track',
+                    clips: [
+                        ClipDummy.create({ id: 'other', name: 'Repeated Clip', startBeat: 0, endBeat: 4 }),
+                        ClipDummy.create({
+                            id: 'held',
+                            name: 'Repeated Clip',
+                            startBeat: 4,
+                            endBeat: 8,
+                            locked: true,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        expect(findWriteProtectionRefusal({ clipIds: ['held'] })).toBe(
+            'Clip "Repeated Clip" (held) on track "Open Track" is locked'
+        );
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toBe(
+            'Clip "Repeated Clip" (held) on track "Open Track" is locked and this edit would move it; unlock the clip first'
+        );
+    });
+
+    it('uses distinct owning track names to distinguish repeated clip names without exposing ids', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'first',
+                    name: 'First Track',
+                    clips: [ClipDummy.create({ id: 'free', name: 'Repeated Clip' })],
+                }),
+                TrackDummy.create({
+                    id: 'second',
+                    name: 'Second Track',
+                    clips: [ClipDummy.create({ id: 'held', name: 'Repeated Clip', locked: true })],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        expect(findWriteProtectionRefusal({ clipIds: ['held'] })).toBe(
+            'Clip "Repeated Clip" on track "Second Track" is locked'
+        );
+    });
+
+    it('disambiguates repeated track names in direct and time-edit refusals', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'frozen-a',
+                    name: 'Repeated Track',
+                    frozen: true,
+                    clips: [ClipDummy.create({ id: 'baked', name: 'Baked Clip' })],
+                }),
+                TrackDummy.create({ id: 'open-b', name: 'Repeated Track' }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        expect(findWriteProtectionRefusal({ trackIds: ['frozen-a'] })).toBe(
+            'Track "Repeated Track" (frozen-a) is frozen'
+        );
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 0 })).toBe(
+            'Track "Repeated Track" (frozen-a) is frozen and holds clip "Baked Clip", which this edit would move; unfreeze the track first'
+        );
+    });
+
+    it('disambiguates a locked clip owning track when track names repeat', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'first', name: 'Repeated Track' }),
+                TrackDummy.create({
+                    id: 'second',
+                    name: 'Repeated Track',
+                    clips: [ClipDummy.create({ id: 'held', name: 'Held Clip', locked: true })],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        expect(findWriteProtectionRefusal({ clipIds: ['held'] })).toBe(
+            'Clip "Held Clip" on track "Repeated Track" (second) is locked'
+        );
     });
 
     it('reads the targets a handler declares from the action payload', () => {
@@ -61,6 +209,8 @@ describe('findWriteProtectionRefusal', () => {
         }));
 
         expect(admit({ payload: { clipIds: ['free'] } })).toBeNull();
-        expect(admit({ payload: { clipIds: ['free', 'held'] } })).toBe('Clip "held" is locked');
+        expect(admit({ payload: { clipIds: ['free', 'held'] } })).toBe(
+            'Clip "Held Clip" on track "Open Track" is locked'
+        );
     });
 });
