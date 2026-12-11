@@ -66,6 +66,7 @@ export { projectClipControllerEvents } from './midiClipData/projectClipControlle
 export { projectClipControllerRestore } from './midiClipData/projectClipControllerRestore';
 export { projectChannelBend } from './midiClipData/projectChannelBend';
 export { projectChasedRegisteredParameters } from './midiClipData/projectChasedRegisteredParameters';
+export { decodeRegisteredParameterState } from './midiClipData/decodeRegisteredParameterState';
 export { midiClipGlueStateMatches } from './midiClipData/midiClipGlueStateMatches';
 export { restoreMidiClipGlueState } from './midiClipData/restoreMidiClipGlueState';
 export { removeMidiClipData } from './midiClipData/removeMidiClipData';
