@@ -110,11 +110,18 @@ function bendMessages(input: ProjectHostedChannelStreamInput): AudioGraphMidiCha
 }
 
 /**
- * Every channel message the target's clips store, controllers then bends, each
- * in posting order and none dropped for lying outside a span. It is what the
- * chase folds, because the state in force at a position is written by messages
- * behind it.
+ * Every channel message the target's clips store, in frame order (controllers
+ * ahead of bends on one frame, each kind in posting order) and none dropped for
+ * lying outside a span. It is what the chase folds, because the state in force at
+ * a position is written by messages behind it.
  */
 export function projectHostedChannelStream(input: ProjectHostedChannelStreamInput): AudioGraphMidiChannelEvent[] {
-    return [...controllerMessages(input), ...bendMessages(input)];
+    const messages = [...controllerMessages(input), ...bendMessages(input)];
+    // The fold's last write is the last in this order, so a bend a Reset All
+    // Controllers follows must come after it. The sort is stable: on one frame
+    // the controllers stay ahead of the bends.
+    return messages.sort(
+        (left, right) =>
+            secondsToFrames(left.time, input.sampleRate) - secondsToFrames(right.time, input.sampleRate)
+    );
 }

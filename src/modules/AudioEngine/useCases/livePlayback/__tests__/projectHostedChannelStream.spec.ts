@@ -266,6 +266,37 @@ describe('projectHostedChannelStream — messages merged with the notes (#7685)'
         });
     }
 
+    it('orders controllers and bends by frame, so a Reset All Controllers after a bend is the later write', () => {
+        const playing: ResolvedClip = { ...clip(), regionStartBeat: 4, regionEndBeat: 8, sourceStartBeat: 0 };
+
+        const stream = projectHostedChannelStream({
+            clips: [playing],
+            source: {
+                ccByClipId: {
+                    'clip-a': [
+                        { id: 'reset', controller: 121, value: 0, beat: 2, channel: 0 },
+                        { id: 'wheel', controller: 1, value: 9, beat: 0.5, channel: 0 },
+                    ],
+                },
+                pitchBendByClipId: {
+                    'clip-a': [
+                        { id: 'bend-early', value: 4096, beat: 1, channel: 0 },
+                        { id: 'bend-late', value: 2000, beat: 3, channel: 0 },
+                    ],
+                },
+                projectClipControllers: projectClipControllerEvents,
+                projectChannelBend,
+                registeredParameterChase: 'none',
+            },
+            projectBeatToSeconds: (beat) => beat * SECONDS_PER_BEAT,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(
+            stream.map(({ message }) => (message.kind === 'control-change' ? message.controller : message.kind))
+        ).toEqual([1, 'pitch-bend', 121, 'pitch-bend']);
+    });
+
     it('B4: two moves ascending by one ulp inside one frame keep their written times', () => {
         const messages = messagesFor([[move(1, 4), move(2, 4.000000000000001)]]);
 
@@ -366,12 +397,12 @@ describe('projectHostedChannelStream — a frozen take’s stored rows (#7685)',
             expected: [
                 control(2.25, 0, 1, 64),
                 control(2.5, 0, 64, 127),
+                bend(3, 4096),
                 control(3.5, 0, 64, 0),
                 control(4.25, 0, 1, 64),
                 control(4.5, 0, 64, 127),
-                control(5.5, 0, 64, 0),
-                bend(3, 4096),
                 bend(5, 4096),
+                control(5.5, 0, 64, 0),
             ],
         },
         {
@@ -404,7 +435,7 @@ describe('projectHostedChannelStream — a frozen take’s stored rows (#7685)',
             name: 'sends a clip without a take its own stored rows, unchanged',
             clips: [resolvedClip({ id: 'clip-a', startBeat: 4, endBeat: 8 })],
             stored: { ccByClipId: STORED.ccByClipId, pitchBendByClipId: STORED.pitchBendByClipId },
-            expected: [control(2.25, 2, 1, 64), control(2.5, 0, 64, 127), control(3.5, 0, 64, 0), bend(3, 4096)],
+            expected: [control(2.25, 2, 1, 64), control(2.5, 0, 64, 127), bend(3, 4096), control(3.5, 0, 64, 0)],
         },
     ];
 
