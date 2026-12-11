@@ -150,6 +150,87 @@ fn a_live_controller_queued_later_supersedes_the_chase_of_the_same_controller() 
     );
 }
 
+#[test]
+fn a_chase_for_a_device_bypassed_later_in_the_drain_is_dropped_untracked() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([chase(64, 127), GraphCommand::SetBypass(7, true)]);
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![],
+        "the press never reached the instrument, so the stop owes it no lift"
+    );
+}
+
+#[test]
+fn a_chased_note_takes_no_room_in_the_bank() {
+    let (mut harness, received) = playing_harness();
+    let note = || {
+        GraphCommand::ChaseMidi(
+            7,
+            MidiNoteEvent::channel_message(0, MidiChannelMessage::Note),
+        )
+    };
+    let mut drain: Vec<GraphCommand> = (0..128).map(|_| note()).collect();
+    drain.push(chase(1, 100));
+    harness.send_in_one_drain(drain);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(1, 100)],
+        "128 notes leave the bank room for the one real chase"
+    );
+}
+
+#[test]
+fn a_live_controller_leaves_the_chase_of_the_neighbouring_controller_standing() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chase(0, 10),
+        chase(1, 100),
+        chase(2, 20),
+        live_control(1, 50),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(1, 50),
+            Delivered::Control(0, 10),
+            Delivered::Control(2, 20)
+        ],
+        "only controller 1's chase is outdated, and the survivors flush in banked order"
+    );
+}
+
+#[test]
+fn a_live_controller_supersedes_only_the_chase_on_its_own_channel() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chase(1, 100),
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(1, control(1, 70))),
+        live_control_on(1, 1, 50),
+    ]);
+    harness.render(BLOCK);
+
+    let channels_and_values: Vec<(i16, MidiChannelMessage)> = messages(&received)
+        .into_iter()
+        .map(|(_, channel, message)| (channel, message))
+        .collect();
+    assert_eq!(
+        channels_and_values,
+        vec![(1, control(1, 50)), (0, control(1, 100))],
+        "channel 1's chase is dropped by its live word, channel 0's survives"
+    );
+}
+
 fn chased(message: MidiChannelMessage) -> GraphCommand {
     GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, message))
 }
@@ -232,6 +313,31 @@ fn a_live_registered_parameter_message_drops_the_whole_chased_block() {
         vec![Delivered::Control(101, 0), Delivered::Control(1, 100)],
         "a fragment of the block behind the player's select would write under it"
     );
+}
+
+const REGISTERED_PARAMETER_FAMILY: [u8; 8] = [99, 98, 101, 100, 6, 38, 96, 97];
+
+#[test]
+fn every_registered_parameter_controller_is_in_the_chased_block_a_live_one_drops() {
+    for member in REGISTERED_PARAMETER_FAMILY {
+        let (mut harness, received) = playing_harness();
+        harness.send_in_one_drain([chase(member, 5), chase(1, 100), live_control(101, 0)]);
+        harness.render(BLOCK);
+        assert_eq!(
+            delivered(&received),
+            vec![Delivered::Control(101, 0), Delivered::Control(1, 100)],
+            "the chased controller {member} belongs to the block a live select drops"
+        );
+
+        let (mut harness, received) = playing_harness();
+        harness.send_in_one_drain([chase(100, 0), chase(1, 100), live_control(member, 5)]);
+        harness.render(BLOCK);
+        assert_eq!(
+            delivered(&received),
+            vec![Delivered::Control(member, 5), Delivered::Control(1, 100)],
+            "the live controller {member} drops the chased block"
+        );
+    }
 }
 
 fn handed(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<MidiChannelMessage> {
@@ -338,6 +444,29 @@ fn a_chased_lift_never_reaches_a_pedal_the_player_holds() {
         delivered(&received),
         vec![Delivered::Control(64, 127)],
         "no 64=0 reaches the instrument under the player's foot"
+    );
+}
+
+#[test]
+fn a_chased_lift_is_withheld_only_on_the_channel_whose_pedal_the_player_holds() {
+    let (mut harness, received) = playing_harness();
+    harness.send(live_control_on(1, 64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SeekFrames(LOCATE_FRAME));
+    harness.send_in_one_drain([
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(1, control(64, 0))),
+        chase(64, 0),
+    ]);
+    harness.render(BLOCK);
+
+    let channels_and_values: Vec<(i16, MidiChannelMessage)> = messages(&received)
+        .into_iter()
+        .map(|(_, channel, message)| (channel, message))
+        .collect();
+    assert_eq!(
+        channels_and_values,
+        vec![(1, control(64, 127)), (0, control(64, 0))],
+        "channel 1's lift is withheld under the player's foot, channel 0's reaches"
     );
 }
 
