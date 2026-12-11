@@ -182,6 +182,17 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         expect(chased).toEqual([cc(3, 64, 127, 0)]);
     });
 
+    it('keeps each channel’s bend and pressure apart', () => {
+        const pressure = (time: number, value: number, channel: number): AudioGraphMidiChannelEvent => ({
+            time,
+            channel,
+            message: { kind: 'channel-pressure', value },
+        });
+        const stream = [bend(1, 10_000, 0), bend(1, 11_000, 1), pressure(1, 90, 0), pressure(1, 70, 1)];
+
+        expect(chase(stream, 3)).toEqual(stream.map((event) => ({ ...event, time: 3 })));
+    });
+
     it('chases no channel mode message and keeps the controller written before them', () => {
         const chased = chase([cc(1, 1, 90), cc(2, 123, 0), cc(3, 120, 0), cc(3, 122, 127)], 4);
 
