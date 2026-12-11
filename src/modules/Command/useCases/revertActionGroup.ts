@@ -36,6 +36,7 @@ async function replayEntryInverse(entry: UndoEntry, authorizeFirstHandler?: () =
             undoEntryId: entry.id,
             skipUndo: true,
             skipMacroRecording: true,
+            replaysRecordedAction: true,
         };
         if (authorizeFirstHandler) {
             options.authorizeFirstHandler = authorizeFirstHandler;

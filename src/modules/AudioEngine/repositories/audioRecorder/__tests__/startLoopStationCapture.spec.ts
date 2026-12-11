@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
+
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
     publishInvalidRecordingInput,
-    RECORDING_RING_CONTROL_INTS,
+    storeRecordingCorrectedQuanta,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../../../models/RecordingRingProtocol';
 import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
-import { audioEngine } from '../../createWebAudioEngine';
 import { liveLoopRecordingTempFiles } from '../loopRecordingTempFiles';
 import { startAudioRecording } from '../recording';
 import {
@@ -23,20 +26,18 @@ vi.mock('#/infra/logger/appLogger', () => ({
     logger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
 
-vi.mock('../../createWebAudioEngine', () => ({
-    audioEngine: {
-        isAudioAvailable: () => true,
-        resume: vi.fn().mockResolvedValue(undefined),
-        context: {
-            sampleRate: 48000,
-            get currentTime() {
-                return contextTime;
-            },
-            createBuffer: vi.fn(),
-            createMediaStreamSource: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
+const audioEngine = {
+    isAudioAvailable: () => true,
+    resume: vi.fn().mockResolvedValue(undefined),
+    context: {
+        sampleRate: 48000,
+        get currentTime() {
+            return contextTime;
         },
+        createBuffer: vi.fn(),
+        createMediaStreamSource: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
     },
-}));
+} as unknown as AudioEngine;
 
 class RecorderPort {
     onmessage: ((event: { data: unknown }) => void) | null = null;
@@ -168,6 +169,7 @@ function startSlot(slotId: string, inputId = 'microphone', startFrame?: number) 
 
 beforeEach(() => {
     vi.clearAllMocks();
+    fillAudioEngineToken(audioEngine);
     vi.useFakeTimers();
     contextTime = 0;
     nodes.length = 0;
@@ -238,11 +240,13 @@ describe('startLoopStationCapture', () => {
         expect(nodes[1]!.port.postMessage).toHaveBeenLastCalledWith({ type: 'stop' });
         expect(nodes[0]!.port.postMessage).not.toHaveBeenCalledWith({ type: 'stop' });
         expect(nodes[2]!.port.postMessage).not.toHaveBeenCalledWith({ type: 'stop' });
+        storeRecordingCorrectedQuanta(nodes[1]!.port.readControl(), 2);
         complete(1, 200, 12, 2);
         await expect(a.terminal).resolves.toMatchObject({
             kind: 'completed',
             buffer: { length: 6, numberOfChannels: 2 },
             inputLatencySeconds: 0.004,
+            correctedQuanta: 2,
         });
         expect(nodes[1]!.port.close).toHaveBeenCalledTimes(1);
         expect(workers[1]!.postMessage).toHaveBeenLastCalledWith({ type: 'stop', expectedFinalSampleCount: 12 });
@@ -271,6 +275,7 @@ describe('startLoopStationCapture', () => {
         await expect(b.terminal).resolves.toMatchObject({
             kind: 'completed',
             buffer: { length: 8, numberOfChannels: 2 },
+            correctedQuanta: 0,
         });
         expect(stereo.track.stop).toHaveBeenCalledTimes(1);
         expect(liveLoopRecordingTempFiles.size).toBe(0);

@@ -2,23 +2,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { deactivateTrackStrip } from '../deactivateTrackStrip';
 
-const mocks = vi.hoisted(() => ({
+const mocks = {
     engineDeactivateTrackStrip: vi.fn<(trackId: string) => void>(),
     engineRemoveTrackStrip: vi.fn<(trackId: string) => void>(),
-}));
+};
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        deactivateTrackStrip: mocks.engineDeactivateTrackStrip,
-        removeTrackStrip: mocks.engineRemoveTrackStrip,
-    },
-}));
+const audioEngine = {
+    deactivateTrackStrip: mocks.engineDeactivateTrackStrip,
+    removeTrackStrip: mocks.engineRemoveTrackStrip,
+} satisfies Partial<AudioEngine>;
 
 describe('deactivateTrackStrip', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as AudioEngine);
         vi.clearAllMocks();
     });
 

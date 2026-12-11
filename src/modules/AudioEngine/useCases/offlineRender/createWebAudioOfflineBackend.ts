@@ -405,9 +405,11 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 // engine instrument — so a producer never aims one here.
                 return null;
             case 'send-midi-note':
+            case 'send-midi-channel':
+            case 'release-live-holds':
             case 'send-midi-control':
                 // An offline render has no player: no live keys, and no foot on
-                // a pedal. A message with no timeline position has no frame
+                // a pedal, so there is nothing to release. A message with no timeline position has no frame
                 // this carrier could place it on.
                 return null;
             case 'insert-device':

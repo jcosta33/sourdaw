@@ -37,10 +37,10 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import {
-    audioEngine,
     builtinSynthVoice,
     configureOfflineMidiEventProjection,
     configureOfflinePpqEndpointProjection,
+    readAudioEngine,
     renderTrackSubgraphOffline,
     type startAudioRecording,
 } from '#/modules/AudioEngine/useCases';
@@ -303,28 +303,20 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
                 },
             };
         },
-        audioEngine: {
-            ...real.audioEngine,
-            ensureTrackStrip: real.audioEngine.ensureTrackStrip.bind(real.audioEngine),
-            getTrackStrip: real.audioEngine.getTrackStrip.bind(real.audioEngine),
-            beginAudioPreviewIntent: () => ({
-                signal: new AbortController().signal,
-                isCurrent: () => true,
-                release: vi.fn(),
-            }),
-            setTransportInfo: vi.fn(),
+        readAudioEngine: () => {
+            const engine = real.readAudioEngine();
+            return {
+                ...engine,
+                ensureTrackStrip: engine.ensureTrackStrip.bind(engine),
+                getTrackStrip: engine.getTrackStrip.bind(engine),
+                beginAudioPreviewIntent: () => ({
+                    signal: new AbortController().signal,
+                    isCurrent: () => true,
+                    release: vi.fn(),
+                }),
+                setTransportInfo: vi.fn(),
+            };
         },
-        readAudioEngine: () => ({
-            ...real.audioEngine,
-            ensureTrackStrip: real.audioEngine.ensureTrackStrip.bind(real.audioEngine),
-            getTrackStrip: real.audioEngine.getTrackStrip.bind(real.audioEngine),
-            beginAudioPreviewIntent: () => ({
-                signal: new AbortController().signal,
-                isCurrent: () => true,
-                release: vi.fn(),
-            }),
-            setTransportInfo: vi.fn(),
-        }),
         stopAllScheduled: vi.fn(),
         refreshSidechainAlignment: vi.fn(),
         scheduleAdjustmentLayers: vi.fn(),
@@ -467,7 +459,9 @@ vi.mock('../../scheduling/scheduleMetronome', () => ({ scheduleMetronome: vi.fn(
 vi.mock('../../scheduling/applyAutomation/applyAutomation', () => ({ applyAutomation: () => new Set() }));
 vi.mock('../../scheduling/applyAutomation/applyVcaGains', () => ({ applyVcaGains: vi.fn() }));
 vi.mock('../../transportControls/panicYeastRuntime', () => ({ panicYeastRuntime: () => Promise.resolve() }));
-vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: vi.fn() }));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
+}));
 vi.mock('../../evaluateFollowActions', () => ({
     evaluateFollowActions: () => ({ jumpToPosition: hardware.followJump, shouldStop: false }),
 }));
@@ -593,6 +587,7 @@ function reloadSavedRecordingGeometryWithLiveHistory(): void {
 describe('punch audio capture loop placement', () => {
     beforeEach(async () => {
         fillAudioEngineToken();
+        fillAudioEngineToken(readAudioEngine());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('punch audio capture loop placement');
         removeCrdtDoc('root');
@@ -4065,6 +4060,7 @@ describe('punch audio capture loop placement', () => {
                 recordingMidiSourceBeatAt,
                 isRecordingMidiInputExcluded,
             });
+            const audioEngine = readAudioEngine();
             const contextDescriptors = Object.getOwnPropertyDescriptors(audioEngine.context);
             const platform = createMockAudioContext();
             Object.defineProperties(audioEngine.context, Object.getOwnPropertyDescriptors(platform));
