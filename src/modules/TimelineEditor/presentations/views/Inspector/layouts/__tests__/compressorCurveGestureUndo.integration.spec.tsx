@@ -458,9 +458,16 @@ describe('actual registered Compressor curve through real project and history', 
             expect(writes().map((write) => write.value)).toEqual([-15, -30, -45, -45]);
             expect(writes().every((write) => write.paramId === thresholdId)).toBe(true);
             expect(Object.keys(rawValues()).sort()).toEqual(Object.keys(before).sort());
-            // The built-in compressor adds knee and its Auto Makeup switch.
-            const expectedControls = type === 'builtin-sidechain-compressor' ? 5 : 7;
-            expect(screen.getAllByRole('slider')).toHaveLength(expectedControls);
+            // The built-in compressor adds knee; Auto Makeup is a separate switch.
+            const expectedSliders = type === 'builtin-sidechain-compressor' ? 5 : 6;
+            expect(screen.getAllByRole('slider')).toHaveLength(expectedSliders);
+            if (type === 'builtin-compressor') {
+                const autoMakeup = screen.getByRole('switch', { name: 'Auto Makeup' });
+                expect(autoMakeup).not.toBeChecked();
+                expect(autoMakeup).toHaveTextContent('OFF');
+            } else {
+                expect(screen.queryByRole('switch', { name: 'Auto Makeup' })).not.toBeInTheDocument();
+            }
             await act(() => undo());
             expect(rawValues()).toEqual(before);
             expect(values()).toEqual(before);

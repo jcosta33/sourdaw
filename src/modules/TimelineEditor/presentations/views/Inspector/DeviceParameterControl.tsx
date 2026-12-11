@@ -518,7 +518,7 @@ export const DeviceParameterControl = ({ param, device, trackId }: DeviceParamet
 
     const renderSliderOrKnob = () => {
         if (isBool) {
-            const checked = value === 1;
+            const checked = quantiseDeviceParameterValue({ deviceType: device.type, paramId: param.id, value }) === 1;
             return (
                 <DawPluginToggle
                     pressed={checked}
