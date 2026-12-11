@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import {
-    readRecordingPublication,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
     RECORDING_RING_COUNT_LOW_INDEX,
@@ -9,6 +8,10 @@ import {
     RECORDING_RING_SAMPLE_ZERO_FRAME_LOW_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX,
     RECORDING_RING_SEQUENCE_INDEX,
+} from '#/infra/audioWorklet/recordingRingLayout';
+
+import {
+    readRecordingPublication,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../../models/RecordingRingProtocol';
@@ -196,54 +199,75 @@ describe('RecordingWorkletProcessor (real instance)', () => {
     });
 
     it.each([
-        { cutoff: 90, retained: 0 },
-        { cutoff: 112, retained: 4 },
-        { cutoff: 118, retained: 6 },
-        { cutoff: 130, retained: 8 },
-        { cutoff: 116.5, retained: null },
-    ])('immediately settles the mono Stop prefix at frame $cutoff', ({ cutoff, retained }) => {
-        const { sab, control } = makeSab(16);
-        send(proc, { type: 'init', sab, trackStopPrefix: true });
-        send(proc, { type: 'start' });
-        vi.stubGlobal('currentFrame', 100);
-        proc.process([[Float32Array.of(1, 2, 3, 4)]]);
-        vi.stubGlobal('currentFrame', 116);
-        proc.process([[Float32Array.of(5, 6, 7, 8)]]);
+        { cutoff: 96, retained: 0 },
+        { cutoff: 256, retained: 128 },
+        { cutoff: 300, retained: 172 },
+        { cutoff: 410, retained: 256 },
+        { cutoff: 300.5, retained: null },
+    ])(
+        'immediately settles the mono Stop prefix at frame $cutoff after correcting a stale label',
+        ({ cutoff, retained }) => {
+            const { sab, control } = makeSab(256);
+            send(proc, { type: 'init', sab, trackStopPrefix: true });
+            send(proc, { type: 'start' });
+            vi.stubGlobal('currentFrame', 128);
+            proc.process([[new Float32Array(128).fill(0.25)]]);
+            proc.process([[new Float32Array(128).fill(-0.5)]]);
 
-        send(proc, { type: 'stop', prefixEndFrame: cutoff });
-        vi.stubGlobal('currentFrame', 132);
-        proc.process([[Float32Array.of(9, 10)]]);
-        expect(publishedCount(control)).toBe(8);
-        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
-            type: 'stopped',
-            publishedSampleCount: 8,
-            prefixEndFrame: cutoff,
-            prefixFrameCount: retained,
-            sampleZeroContextFrame: 100,
-        });
-    });
+            send(proc, { type: 'stop', prefixEndFrame: cutoff });
+            vi.stubGlobal('currentFrame', 384);
+            proc.process([[new Float32Array(128).fill(1)]]);
+            expect(readRecordingPublication(control)).toMatchObject({ sampleCount: 256, correctedQuanta: 1 });
+            expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+                type: 'stopped',
+                publishedSampleCount: 256,
+                prefixEndFrame: cutoff,
+                prefixFrameCount: retained,
+                sampleZeroContextFrame: 128,
+            });
+        }
+    );
 
     it.each([
-        { cutoff: 101, retained: null },
-        { cutoff: 335, retained: 59 },
-    ])('only dates frame $cutoff if the bounded gap history covers it', ({ cutoff, retained }) => {
-        const { sab, control } = makeSab(128);
+        { cutoff: 255, retained: 127 },
+        { cutoff: 256, retained: 128 },
+        { cutoff: 257, retained: null },
+        { cutoff: 448, retained: null },
+    ])(
+        'only proves Stop at frame $cutoff through the first run when it did not observe a quantum',
+        ({ cutoff, retained }) => {
+            const { sab, control } = makeSab(256);
+            send(proc, { type: 'init', sab, trackStopPrefix: true });
+            send(proc, { type: 'start' });
+            vi.stubGlobal('currentFrame', 128);
+            proc.process([[new Float32Array(128).fill(0.25)]]);
+            vi.stubGlobal('currentFrame', 384);
+            proc.process([[new Float32Array(128).fill(-0.5)]]);
+
+            send(proc, { type: 'stop', prefixEndFrame: cutoff });
+            expect(readRecordingPublication(control)).toMatchObject({ sampleCount: 256, correctedQuanta: 0 });
+            expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+                type: 'stopped',
+                publishedSampleCount: 256,
+                prefixEndFrame: cutoff,
+                prefixFrameCount: retained,
+                sampleZeroContextFrame: 128,
+            });
+        }
+    );
+
+    it('acknowledges the full untimed mono drain across a discontinuity when Stop asks for no prefix', () => {
+        const { sab, control } = makeSab(256);
         send(proc, { type: 'init', sab, trackStopPrefix: true });
         send(proc, { type: 'start' });
-        for (let index = 0; index < 80; index++) {
-            vi.stubGlobal('currentFrame', 100 + index * 4);
-            proc.process([[Float32Array.of(0.25)]]);
-        }
+        vi.stubGlobal('currentFrame', 128);
+        proc.process([[new Float32Array(128).fill(0.25)]]);
+        vi.stubGlobal('currentFrame', 384);
+        proc.process([[new Float32Array(128).fill(-0.5)]]);
 
-        send(proc, { type: 'stop', prefixEndFrame: cutoff });
-        expect(publishedCount(control)).toBe(80);
-        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
-            type: 'stopped',
-            publishedSampleCount: 80,
-            prefixEndFrame: cutoff,
-            prefixFrameCount: retained,
-            sampleZeroContextFrame: 100,
-        });
+        send(proc, { type: 'stop' });
+        expect(publishedCount(control)).toBe(256);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'stopped', publishedSampleCount: 256 });
     });
 
     it('rejects a timed mono window if the first input arrived after its start frame', () => {
@@ -420,6 +444,75 @@ describe('RecordingWorkletProcessor (real instance)', () => {
             expect(proc.process([[]])).toBe(false);
             expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
             expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(QUANTUM * 2);
+        });
+    });
+
+    describe('a currentFrame that Chrome left on the previous quantum', () => {
+        const QUANTUM = 128;
+        const quantum = (value: number): Float32Array => new Float32Array(QUANTUM).fill(value);
+        const at = (frame: number): void => {
+            vi.stubGlobal('currentFrame', frame);
+        };
+        const stableCorrectedQuanta = (control: Int32Array): number => {
+            const publication = readRecordingPublication(control);
+            if (publication.status !== 'stable') {
+                throw new Error(`expected stable publication, got ${publication.status}`);
+            }
+            return publication.correctedQuanta;
+        };
+
+        it('records the repeated quantum on its own frames and counts the correction', () => {
+            const { sab, control, ring } = makeSab(2048);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start', startFrame: 384 });
+
+            at(384);
+            expect(proc.process([[quantum(1), quantum(-1)]])).toBe(true);
+            at(384);
+            expect(proc.process([[quantum(2), quantum(-2)]])).toBe(true);
+            send(proc, { type: 'stop', endFrame: 768 });
+            at(640);
+            expect(proc.process([[quantum(3), quantum(-3)]])).toBe(true);
+
+            expect(publishedSampleZeroFrame(control)).toBe(384);
+            expect(publishedCount(control)).toBe(3 * QUANTUM * 2);
+            expect(stableCorrectedQuanta(control)).toBe(1);
+            expect(Array.from(ring.slice(254, 258))).toEqual([1, -1, 2, -2]);
+            expect(Array.from(ring.slice(510, 514))).toEqual([2, -2, 3, -3]);
+            expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+                type: 'stopped',
+                publishedSampleCount: 3 * QUANTUM * 2,
+            });
+        });
+
+        it('still abandons a take whose next quantum skipped one', () => {
+            const { sab, control } = makeSab(2048);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start', startFrame: 384 });
+
+            at(384);
+            proc.process([[quantum(1), quantum(-1)]]);
+            at(640);
+
+            expect(proc.process([[quantum(2), quantum(-2)]])).toBe(false);
+            expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+            expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(QUANTUM * 2);
+        });
+
+        it('still abandons a take whose currentFrame went back', () => {
+            const { sab, control } = makeSab(2048);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start', startFrame: 384 });
+
+            at(384);
+            proc.process([[quantum(1), quantum(-1)]]);
+            at(512);
+            proc.process([[quantum(2), quantum(-2)]]);
+            at(384);
+
+            expect(proc.process([[quantum(3), quantum(-3)]])).toBe(false);
+            expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+            expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(2 * QUANTUM * 2);
         });
     });
 

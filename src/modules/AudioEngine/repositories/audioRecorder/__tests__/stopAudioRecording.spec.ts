@@ -1,14 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
-import {
-    RECORDING_RING_CONTROL_INTS,
-    storeRecordingSampleCount,
-    storeRecordingSampleZeroContextFrame,
-} from '../../../models/RecordingRingProtocol';
+import { storeRecordingSampleCount, storeRecordingSampleZeroContextFrame } from '../../../models/RecordingRingProtocol';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { cleanupNodesForRecordingSession } from '../cleanupNodesForRecordingSession';
 import { startAudioRecording } from '../recording';

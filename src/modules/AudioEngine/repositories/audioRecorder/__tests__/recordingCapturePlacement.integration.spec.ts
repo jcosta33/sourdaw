@@ -5,6 +5,7 @@ import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegistere
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -62,11 +63,7 @@ import {
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import { stoppedEngineTransportPosition } from '../../../models/EngineTransportPosition';
-import {
-    readRecordingPublication,
-    RECORDING_RING_CONTROL_BYTES,
-    RECORDING_RING_CONTROL_INTS,
-} from '../../../models/RecordingRingProtocol';
+import { readRecordingPublication } from '../../../models/RecordingRingProtocol';
 import { audioBufferCache, clearRuntimeAudioBufferCache } from '../../../stores/audioBufferCache';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
@@ -955,8 +952,9 @@ describe('real recorder first-frame capture placement', () => {
             const renderThrough = (endFrame: number): void => {
                 while (renderedFrames < endFrame) {
                     const blockLength = Math.min(128, endFrame - renderedFrames);
-                    const frame = sampleZero + renderedFrames;
-                    vi.stubGlobal('currentFrame', frame);
+                    // The Stop-straddling call sees the preceding quantum's label.
+                    const observedFrame = renderedFrames === 5888 ? 5760 : renderedFrames;
+                    vi.stubGlobal('currentFrame', sampleZero + observedFrame);
                     if (silentQuantum && renderedFrames === 128) {
                         processor.process([[]]);
                     } else {
@@ -968,12 +966,16 @@ describe('real recorder first-frame capture placement', () => {
                             ],
                         ]);
                     }
+                    if (renderedFrames === 5888) {
+                        expect(publication()).toMatchObject({ sampleCount: 6016, correctedQuanta: 1 });
+                    }
                     renderedFrames += blockLength;
                 }
             };
             renderThrough(5888);
             expect(publication()).toMatchObject({
                 sampleCount: 5888,
+                correctedQuanta: 0,
                 sampleZeroContextFrame: sampleZero,
             });
 
@@ -989,6 +991,7 @@ describe('real recorder first-frame capture placement', () => {
                 expect(publication()).toMatchObject({
                     sampleCount: finalizedFrames,
                     sampleZeroContextFrame: sampleZero,
+                    correctedQuanta: 1,
                 });
                 expect(worker.messages).toEqual(['init', 'start']);
                 expect(worker.finalized).toBeNull();

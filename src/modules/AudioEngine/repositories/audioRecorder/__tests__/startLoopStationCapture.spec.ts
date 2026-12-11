@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
     publishInvalidRecordingInput,
-    RECORDING_RING_CONTROL_INTS,
+    storeRecordingCorrectedQuanta,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../../../models/RecordingRingProtocol';
@@ -239,11 +240,13 @@ describe('startLoopStationCapture', () => {
         expect(nodes[1]!.port.postMessage).toHaveBeenLastCalledWith({ type: 'stop' });
         expect(nodes[0]!.port.postMessage).not.toHaveBeenCalledWith({ type: 'stop' });
         expect(nodes[2]!.port.postMessage).not.toHaveBeenCalledWith({ type: 'stop' });
+        storeRecordingCorrectedQuanta(nodes[1]!.port.readControl(), 2);
         complete(1, 200, 12, 2);
         await expect(a.terminal).resolves.toMatchObject({
             kind: 'completed',
             buffer: { length: 6, numberOfChannels: 2 },
             inputLatencySeconds: 0.004,
+            correctedQuanta: 2,
         });
         expect(nodes[1]!.port.close).toHaveBeenCalledTimes(1);
         expect(workers[1]!.postMessage).toHaveBeenLastCalledWith({ type: 'stop', expectedFinalSampleCount: 12 });
@@ -272,6 +275,7 @@ describe('startLoopStationCapture', () => {
         await expect(b.terminal).resolves.toMatchObject({
             kind: 'completed',
             buffer: { length: 8, numberOfChannels: 2 },
+            correctedQuanta: 0,
         });
         expect(stereo.track.stop).toHaveBeenCalledTimes(1);
         expect(liveLoopRecordingTempFiles.size).toBe(0);

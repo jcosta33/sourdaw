@@ -459,7 +459,9 @@ vi.mock('../../scheduling/scheduleMetronome', () => ({ scheduleMetronome: vi.fn(
 vi.mock('../../scheduling/applyAutomation/applyAutomation', () => ({ applyAutomation: () => new Set() }));
 vi.mock('../../scheduling/applyAutomation/applyVcaGains', () => ({ applyVcaGains: vi.fn() }));
 vi.mock('../../transportControls/panicYeastRuntime', () => ({ panicYeastRuntime: () => Promise.resolve() }));
-vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: vi.fn() }));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
+}));
 vi.mock('../../evaluateFollowActions', () => ({
     evaluateFollowActions: () => ({ jumpToPosition: hardware.followJump, shouldStop: false }),
 }));

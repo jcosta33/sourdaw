@@ -23,9 +23,11 @@ import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessa
 import { isCapturedByMidiLearn, type MidiLearnSnapshot } from './isCapturedByMidiLearn';
 import { isOwnedByMidiMapping } from './isOwnedByMidiMapping';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
+import { readPedalLift } from './readPedalLift';
 import { recordChannelEvent } from './recordChannelEvent';
 import { admitsRecordedControlChange } from './recordedControlChangeAdmission';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
+import { releaseLiveHoldsReportingFailure, type LiveHoldReleaseDependencies } from './releaseLiveHoldsReportingFailure';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveDeviceNode } from './resolveDeviceNode';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
@@ -45,7 +47,8 @@ const PAN_RANGE = 50;
  * controller a MIDI Learn mapping owns drives its mapped parameter. Sending
  * either on as well would apply the move twice. A pedal the instrument already
  * holds stays down when its controller stops going through, until a lift or
- * Reset All Controllers reaches it.
+ * Reset All Controllers reaches it, so a lift that is withheld asks the engine
+ * to release that pedal on its channel instead ({@link releaseWithheldPedalLift}).
  */
 function passesThroughToHostedSink(
     learnState: MidiLearnSnapshot,
@@ -62,6 +65,22 @@ function passesThroughToHostedSink(
     return !isOwnedByMidiMapping(learnState, channel, controlChange.cc);
 }
 
+/**
+ * A pedal lift that MIDI Learn or a mapping keeps from the hosted instrument
+ * would leave the pedal the instrument holds down, so the engine is asked to
+ * release that pedal on its channel. A press, or a controller that is no pedal,
+ * asks for nothing.
+ */
+function releaseWithheldPedalLift(
+    deps: LiveHoldReleaseDependencies,
+    input: Readonly<{ channel: number; cc: number; value: number }>
+): void {
+    const lift = readPedalLift(input.cc, input.value);
+    if (lift) {
+        void releaseLiveHoldsReportingFailure(deps, { channel: input.channel, ...lift });
+    }
+}
+
 export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
     (deps) =>
         function handleWebMidiCC(
@@ -72,6 +91,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
         ): void {
             const learnState = deps.getMidiLearnState();
             if (isCapturedByMidiLearn(learnState)) {
+                releaseWithheldPedalLift(deps, { channel, cc, value });
                 deps.completeMidiLearn(channel, cc);
                 return;
             }
@@ -112,6 +132,8 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                     channel,
                     message: { kind: 'control-change', controller: cc, value },
                 });
+            } else {
+                releaseWithheldPedalLift(deps, { channel, cc, value });
             }
             if (controlChange.consumed && earlierBendRange !== undefined) {
                 const bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
