@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createSlotPlaybackProgressReader } from '../createSlotPlaybackProgressReader';
-import { loopSlotAudio } from '../loopSlotAudio';
+import { loopSlotAudio, type LoopSlotPlayback } from '../loopSlotAudio';
 
 const audio = vi.hoisted(() => ({ getAudioContext: vi.fn(), getCachedAudioBuffer: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
@@ -12,7 +12,19 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 const context = { currentTime: 0, sampleRate: 48000, state: 'running' };
 const cacheHold = { retain: vi.fn(), release: vi.fn() };
 function voice(startFrame: number) {
-    return { startFrame, sampleRate: 48000, ready: Promise.resolve(), stop: vi.fn() };
+    return {
+        startFrame,
+        sampleRate: 48000,
+        ready: Promise.resolve(),
+        isSounding: vi.fn(() => true),
+        replaceBuffer: vi.fn(),
+        openOverdubPreview: vi.fn(() => ({
+            prepare: vi.fn().mockResolvedValue(undefined),
+            finish: vi.fn<() => number | undefined>(),
+            dispose: vi.fn(),
+        })),
+        stop: vi.fn(),
+    } satisfies NonNullable<LoopSlotPlayback['playing']>;
 }
 function install(slotId: string, startFrame: number) {
     const playing = voice(startFrame);

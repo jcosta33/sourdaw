@@ -34,7 +34,19 @@ function play(startFrame: number) {
         kind: 'loop',
         bufferId: 'pcm',
         cacheHold: hold,
-        playing: { startFrame, sampleRate: 48000, ready: Promise.resolve(), stop: vi.fn() },
+        playing: {
+            startFrame,
+            sampleRate: 48000,
+            ready: Promise.resolve(),
+            isSounding: vi.fn(() => true),
+            replaceBuffer: vi.fn(),
+            openOverdubPreview: vi.fn(() => ({
+                prepare: vi.fn().mockResolvedValue(undefined),
+                finish: vi.fn<() => number | undefined>(),
+                dispose: vi.fn(),
+            })),
+            stop: vi.fn(),
+        },
     });
 }
 
