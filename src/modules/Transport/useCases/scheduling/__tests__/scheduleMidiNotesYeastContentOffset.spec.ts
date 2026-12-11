@@ -151,7 +151,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     return {
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
-        readAudioEngine: vi.fn(),
         readStoredControllerDefault: actual.readStoredControllerDefault,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         hasPadOutputHost: actual.hasPadOutputHost,
@@ -186,9 +185,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // Pulled in transitively by Levain's param bridge and the web-MIDI
         // message-handler bundle through the real MIDI use-case barrel below;
         // omitted members fail the file at import.
-        audioEngine: {},
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(() => null),
         isDeviceCarriedByNativeSession: vi.fn(() => false),
+        sendNativeLiveMidiChannel: vi.fn(),
+        releaseNativeLiveHolds: vi.fn(),
+        discardNativeLiveHoldReleases: vi.fn(),
         sendNativeLiveMidiControl: vi.fn(),
         sendNativeLiveMidiNote: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),

@@ -245,7 +245,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
             disconnect: vi.fn(),
         })),
     })),
-    audioEngine: {
+    AudioEngineToken: {
         setTransportInfo: (...args: unknown[]): void => {
             harness.setTransportInfo(...args);
         },

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
-import { audioEngine, stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
+import { stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
 import { panicCrumbs } from '#/modules/Crumbs/useCases';
 import { resetMidiState } from '#/modules/MIDI/useCases';
 import { yeastPanic } from '#/modules/Yeast/useCases';
@@ -50,13 +50,14 @@ const previewIntents = vi.hoisted(() => {
 vi.mock('../../playheadScheduler/stopPlayheadScheduler', () => ({
     stopPlayheadScheduler: vi.fn(),
 }));
+const audioEngine = vi.hoisted(() => ({
+    beginAudioPreviewIntent: previewIntents.beginOrdinary,
+    beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
+    setTransportInfo: vi.fn(),
+}));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    audioEngine: {
-        beginAudioPreviewIntent: previewIntents.beginOrdinary,
-        beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
-        setTransportInfo: vi.fn(),
-    },
+    AudioEngineToken: audioEngine,
     getAudioContext: vi.fn(() => ({ currentTime: 1, sampleRate: 48000 })),
     stopAllScheduled: vi.fn(),
     stopNativeLiveGraphSession: vi.fn(() => Promise.resolve({ outcome: 'declined', reason: 'no session' })),

@@ -65,7 +65,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     addMidiFxToStrip: vi.fn(),
     analyzePitchForClip: vi.fn(),
     applyRuntimeGraphDelta: vi.fn(),
-    audioEngine: {},
+    AudioEngineToken: {},
     cacheAudioBuffer: vi.fn(),
     clearReportedLatency: vi.fn(),
     createRuntimeGraphTopologyFingerprint: vi.fn(),

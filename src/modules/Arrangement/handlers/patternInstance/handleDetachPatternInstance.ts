@@ -2,10 +2,10 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
-import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { detachPatternInstance } from '../../useCases/patternInstance/detachPatternInstance';
 import { getPatternInstanceLinkState } from '../../useCases/patternInstance/getPatternInstanceLinkState';
 import { isPatternInstanceLinkCurrent } from '../../useCases/patternInstance/isPatternInstanceLinkCurrent';
+import { admitWriteTargets, findWriteProtectionRefusal } from '../clip/writeProtection';
 
 import { isDetachPatternInstanceSessionEntry } from './isDetachPatternInstanceSessionEntry';
 
@@ -30,20 +30,14 @@ function findRefusal(action: DetachAction): string | null {
     if (target.status !== 'eligible') {
         return `Clip "${clipId}" is on a track that cannot be edited`;
     }
-    const owner = getTrackStoreState()?.tracks.find((track) => track.clips.some((clip) => clip.id === clipId));
-    if (owner?.frozen === true) {
-        return `Track "${owner.id}" is frozen`;
-    }
-    if (owner?.clips.find((clip) => clip.id === clipId)?.locked === true) {
-        return `Clip "${clipId}" is locked`;
-    }
-    return null;
+    return findWriteProtectionRefusal({ clipIds: [clipId] });
 }
 
 export const handleDetachPatternInstance = createHandler<'detachPatternInstance'>({
     batchExecution: 'singleton',
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
+    admitForwardDispatch: admitWriteTargets((action: DetachAction) => ({ clipIds: [action.payload.clipId] })),
     validateSessionEntry: isDetachPatternInstanceSessionEntry,
     // A clip that already carries no link is already detached.
     isNoop: (action) => {

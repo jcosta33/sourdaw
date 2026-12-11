@@ -551,7 +551,7 @@ export function isFramedGrandBouleMsg(msg: GrandBouleDispatchMsg): msg is GrandB
  * `sampleFrame` is expressed in.
  *
  * The worker reads it off the ring write head plus the consumer offset, the
- * offline worklet off `currentFrame`. `endFrame` is exclusive: a frame landing
+ * offline worklet off its worklet frame clock. `endFrame` is exclusive: a frame landing
  * exactly on it belongs to the next block.
  */
 export type GrandBouleBlockFrames = {
