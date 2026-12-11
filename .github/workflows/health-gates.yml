@@ -142,10 +142,11 @@ jobs:
 
   affected:
     name: Affected workflows
-    # The producer overlaps validation. Admit consumers only after both required predecessors complete.
-    needs: [scope, validation, e2e-build]
+    # Browsers consume the selected build while validation runs independently.
+    # Gate joins both branches and requires success from each.
+    needs: [scope, e2e-build]
     if: >-
-      ${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && needs.validation.result == 'success' &&
+      ${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' &&
           ((fromJSON(needs.scope.outputs.matrix || '{"include":[]}').include[0] != null && needs.e2e-build.result == 'success') ||
            (fromJSON(needs.scope.outputs.matrix || '{"include":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}
     uses: ./.github/workflows/heavy-gates.yml
