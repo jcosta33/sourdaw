@@ -845,6 +845,62 @@ describe('projectLiveMidiProgramme', () => {
         expect(events[0]).toEqual({ time: seconds(1), note: 48, velocity: 100, channel: 0, isNoteOn: true });
     });
 
+    // A note shorter than half a frame rounds its off onto its on's frame, and
+    // the engine would then receive the release first (#7687): every note lasts
+    // at least one frame, and a same-key re-strike waits for the release's frame.
+    describe('a sub-frame note reaches the instrument struck before it is released', () => {
+        const SUB_FRAME_BEATS = 0.00001;
+        const SUB_FRAME_STEP_BEATS = 0.00002;
+
+        function frameEvents(notes: readonly MidiNote[]): [number, boolean][] {
+            const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+            const programme = projectProgramme({
+                stripTracks: [voicedTrack([clip])],
+                notesByClipId: { 'clip-1': notes },
+            });
+            return notesOf(programme.targets[0]?.events).map((event) => [
+                Math.round(event.time * SAMPLE_RATE),
+                event.isNoteOn,
+            ]);
+        }
+        const frame = Math.round(seconds(1) * SAMPLE_RATE);
+
+        it('3. a sub-frame note alone: its on before its own off, a frame apart', () => {
+            expect(frameEvents([note({ id: 'n1', startBeat: 1, duration: SUB_FRAME_BEATS })])).toEqual([
+                [frame, true],
+                [frame + 1, false],
+            ]);
+        });
+
+        it('4. a sub-frame note then a same-key re-strike on that frame: strike, own release, re-strike', () => {
+            expect(
+                frameEvents([
+                    note({ id: 'n1', startBeat: 1, duration: SUB_FRAME_BEATS }),
+                    note({ id: 'n2', startBeat: 1 + SUB_FRAME_STEP_BEATS, duration: 1 }),
+                ])
+            ).toEqual([
+                [frame, true],
+                [frame + 1, false],
+                [frame + 1, true],
+                [frame + 24_000, false],
+            ]);
+        });
+
+        it('5. two sub-frame notes on one key in one frame: s1, o1, s2, o2', () => {
+            expect(
+                frameEvents([
+                    note({ id: 'n1', startBeat: 1, duration: SUB_FRAME_BEATS }),
+                    note({ id: 'n2', startBeat: 1 + SUB_FRAME_STEP_BEATS, duration: SUB_FRAME_BEATS }),
+                ])
+            ).toEqual([
+                [frame, true],
+                [frame + 1, false],
+                [frame + 1, true],
+                [frame + 2, false],
+            ]);
+        });
+    });
+
     /**
      * A pad is struck and decays on its own envelope, so a clip's release
      * chokes a sound the web carrier lets ring (`scheduleTrackClips.ts`

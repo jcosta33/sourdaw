@@ -359,6 +359,30 @@ describe('compensated material across a loop seam', () => {
         ]);
     });
 
+    // A loop end between two frames rounds down to the frame the delayed note lands
+    // on: that frame is the loop end's own, so it is past the loop although its
+    // seconds, a third of a frame under the loop end's, are not.
+    it('takes a note whose delayed frame is the loop end’s frame as past the loop, though its seconds fall short', () => {
+        writeNotes('lead', [7.75]);
+        mocks.delayByStripId.set('lead', DELAY_SECONDS);
+        const loopRegion = { startSeconds: LOOP.startSeconds, endSeconds: LOOP.endSeconds + 0.3 / SAMPLE_RATE };
+
+        const programme = readLiveMidiProgramme({
+            stripTracks: [strip('lead')],
+            attachedInstanceIds: new Set(),
+            carriedStripIds: new Set(['lead']),
+            sampleRate: SAMPLE_RATE,
+            span: LOOP,
+            loopRegion,
+        });
+        const target = programme.targets[0];
+
+        expect(frameOf(loopRegion.endSeconds)).toBe(frameOf(7.75 + DELAY_SECONDS));
+        expect(
+            target?.events.map((event, index) => `${identity(event)}:${target.passScopes[index] ?? 'unscoped'}`)
+        ).toEqual([`${frameOf(4)}:60:on:later-passes`, `${frameOf(4.5)}:60:off:later-passes`]);
+    });
+
     it('wraps a hosted instrument’s controller the compensation moves past the loop end, ahead of a strike it meets', () => {
         writeNotes('lead', [5], [5, 7.9]);
         mocks.delayByStripId.set('lead', DELAY_SECONDS);

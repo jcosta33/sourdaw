@@ -237,12 +237,23 @@ function resolveSameKeyOverlaps(notes: readonly ProjectedNote[], sampleRate: num
     function frameOf(seconds: number): number {
         return secondsToFrames(seconds, sampleRate);
     }
+    // A note sounds for at least one frame, so no note reaches the instrument
+    // released before it is struck.
+    function offFrameOf(note: ProjectedNote): number {
+        return Math.max(frameOf(note.offSeconds), frameOf(note.onSeconds) + 1);
+    }
     const ordered = [...notes].sort((left, right) => frameOf(left.onSeconds) - frameOf(right.onSeconds));
     const kept: ProjectedNote[] = [];
     for (const note of ordered) {
         for (;;) {
             const previous = kept.at(-1);
-            if (!previous || frameOf(previous.offSeconds) <= frameOf(note.onSeconds)) {
+            if (!previous || offFrameOf(previous) <= frameOf(note.onSeconds)) {
+                break;
+            }
+            if (frameOf(previous.offSeconds) <= frameOf(previous.onSeconds)) {
+                // A sub-frame note has no sounding stretch to trim: the re-strike
+                // waits for its release, which ranks before a strike on one frame.
+                note.onSeconds = offFrameOf(previous) / sampleRate;
                 break;
             }
             const trimmedOffFrame = frameOf(note.onSeconds) - 1;
@@ -255,6 +266,11 @@ function resolveSameKeyOverlaps(notes: readonly ProjectedNote[], sampleRate: num
             kept.pop();
         }
         kept.push(note);
+    }
+    for (const note of kept) {
+        if (frameOf(note.offSeconds) <= frameOf(note.onSeconds)) {
+            note.offSeconds = offFrameOf(note) / sampleRate;
+        }
     }
     return kept;
 }
@@ -624,21 +640,27 @@ function scheduledTarget(
             projectRegisteredParameters: input.hostedChannelMessages.projectChasedRegisteredParameters,
         });
     }
-    function chaseAtLoopStart(): AudioGraphMidiChannelEvent[] {
-        if (positions.loopStartSeconds === null) {
-            return [];
-        }
-        return chaseAtFrame(secondsToFrames(positions.loopStartSeconds, input.sampleRate), true);
-    }
-    const wrapChase = chaseAtLoopStart();
+    const loopStartFrame =
+        positions.loopStartSeconds === null ? null : secondsToFrames(positions.loopStartSeconds, input.sampleRate);
+    const wrapChase = loopStartFrame === null ? [] : chaseAtFrame(loopStartFrame, true);
     const delayFrames = positions.compensationDelayFrames;
+    function chaseAtEntry(engineFrame: number): AudioGraphMidiChannelEvent[] {
+        const writtenFrame = engineFrame - delayFrames;
+        // An entry inside the loop admits no message written before the loop
+        // start (`admissionSpan`), so what the delay carried in from there is
+        // folded rather than played.
+        if (loopStartFrame !== null && writtenFrame < loopStartFrame && loopStartFrame <= engineFrame) {
+            return chaseAtFrame(loopStartFrame - 1, true);
+        }
+        return chaseAtFrame(writtenFrame, false);
+    }
     return {
         events: mergeChannelMessages(
             events,
             [...channelMessagesInSpan(stream, span, input.sampleRate), ...wrapChase],
             input.sampleRate
         ),
-        chaseAt: (engineSeconds) => chaseAtFrame(secondsToFrames(engineSeconds, input.sampleRate) - delayFrames, false),
+        chaseAt: (engineSeconds) => chaseAtEntry(secondsToFrames(engineSeconds, input.sampleRate)),
         storesChannelState: stream.length > 0,
     };
 }

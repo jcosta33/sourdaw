@@ -22,6 +22,7 @@ import { mergeChannelMessages } from '../mergeChannelMessages';
 
 const SAMPLE_RATE = 48_000;
 const T = 2;
+const FRAME = 1 / SAMPLE_RATE;
 
 type Labelled<Event> = Event & { label: string };
 
@@ -60,6 +61,27 @@ const rows: readonly Row[] = [
         notes: [on('old on', 1), off('old off', T), on('new on', T + 1e-7)],
         messages: [],
         expected: ['old on', 'old off', 'new on'],
+    },
+    // The projection gives every note a frame of its own (R8-B), so the notes
+    // below arrive as `eventsForSpan` posts them: a sub-frame note released one
+    // frame after its strike, a same-key re-strike on that release's frame.
+    {
+        name: '3a. a sub-frame note alone: its on before its own off',
+        notes: [on('on', T), off('off', T + FRAME)],
+        messages: [],
+        expected: ['on', 'off'],
+    },
+    {
+        name: '3b. a sub-frame note then a same-key re-strike on its release frame: strike, own release, re-strike',
+        notes: [on('s1', T), off('o1', T + FRAME), on('s2', T + FRAME)],
+        messages: [],
+        expected: ['s1', 'o1', 's2'],
+    },
+    {
+        name: '3c. two sub-frame notes on one key: s1, o1, s2, o2',
+        notes: [on('s1', T), off('o1', T + FRAME), on('s2', T + FRAME), off('o2', T + 2 * FRAME)],
+        messages: [],
+        expected: ['s1', 'o1', 's2', 'o2'],
     },
     {
         name: '3. a strike float-earlier than a release of another key on its frame: the release still settles first',

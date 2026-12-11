@@ -269,6 +269,30 @@ type StoredRow = Readonly<{ id: string; beat: number; controller?: number; value
  * the delay carries over the seam to the next pass's loop start.
  */
 function storedRows(sampleRate: number, delayFrames: number, loopEndFrame: number): StoredRow[] {
+    return [...leadInRows(sampleRate, delayFrames), ...loopedRows(sampleRate, delayFrames, loopEndFrame)];
+}
+
+/**
+ * Three rows written five frames into the delay's lead-in: that many frames
+ * before the loop start the delay carries in, so they land five frames after
+ * it. Only a delay deeper than five frames has such a row, and it is written
+ * once, before the loop, so the stream stays loop-consistent.
+ */
+function leadInRows(sampleRate: number, delayFrames: number): StoredRow[] {
+    const LEAD_IN_FRAMES = 5;
+    if (delayFrames <= LEAD_IN_FRAMES) {
+        return [];
+    }
+    const loopStartFrame = frameAt(secondsAtBeat(LOOP_START_BEAT), sampleRate);
+    const beat = beatAtFrame(loopStartFrame - delayFrames + LEAD_IN_FRAMES, sampleRate);
+    return [
+        { id: 'lead-in-increment', beat, controller: 96, value: 0 },
+        { id: 'lead-in-cc', beat, controller: 2, value: 77 },
+        { id: 'lead-in-press', beat, controller: SOSTENUTO, value: 127 },
+    ];
+}
+
+function loopedRows(sampleRate: number, delayFrames: number, loopEndFrame: number): StoredRow[] {
     return [
         { id: 'sustain-press', beat: 0.25, controller: SUSTAIN, value: 127 },
         { id: 'cc1-first', beat: 0.5, controller: 1, value: 40 },
@@ -574,6 +598,39 @@ async function continuousPlayOf(testCase: Case): Promise<ContinuousPlay> {
     return played;
 }
 
+/* ── The reference model ────────────────────────────────────────────────── */
+
+/**
+ * The state an entry at engine frame P owes, independent of the writer and of
+ * the engine's store: every stored row written at or before frame P − D on the
+ * linear timeline, applied in order to a fresh instrument. A looped entry whose
+ * written frame lies before the loop start while P is at or past it (the delay
+ * carries the lead-in into the loop) also takes the rows written before the
+ * loop start, because the pass admits none of them to play.
+ */
+function linearStateAt(testCase: Case, positionFrame: number): Instrument {
+    const { sampleRate, delayFrames, loopStartFrame } = testCase;
+    const writtenFrame = positionFrame - delayFrames;
+    const leadInCarried =
+        testCase.mode === 'looped' && writtenFrame < loopStartFrame && loopStartFrame <= positionFrame;
+    const lastFrame = leadInCarried ? loopStartFrame - 1 : writtenFrame;
+    const instrument = freshInstrument();
+    const framed = storedRows(sampleRate, delayFrames, testCase.loopEndFrame).map((row) => ({
+        row,
+        frame: frameAt(secondsAtBeat(row.beat), sampleRate),
+    }));
+    const rows = framed.filter(({ frame }) => frame <= lastFrame).sort((left, right) => left.frame - right.frame);
+    for (const { row } of rows) {
+        if (row.controller !== undefined) {
+            receive(instrument, 0, { kind: 'control-change', controller: row.controller, value: row.value });
+        }
+        if (row.bend) {
+            receive(instrument, 0, { kind: 'pitch-bend', value: PITCH_BEND_CENTRE + row.value });
+        }
+    }
+    return instrument;
+}
+
 /* ── The comparison ─────────────────────────────────────────────────────── */
 
 const rollingProjector: NonNullable<typeof offlinePpqEndpointProjectorState.project> = ({
@@ -656,6 +713,18 @@ describe('a hosted instrument entered at a frame holds the state continuous play
         hear(instrument, chaseEvents(positionSeconds));
         hear(instrument, store.render(position.frame, position.frame + 1));
 
-        expect(stateOf(instrument)).toEqual(stateOf(continuous));
+        // Just after a wrap the engine has lifted the pedals and the wrap's chase,
+        // placed a delay late like every other stamp, has not landed yet, so
+        // continuous play is briefly behind the linear timeline there.
+        const afterWrapLag =
+            testCase.mode === 'looped' &&
+            position.frame >= testCase.loopStartFrame &&
+            position.frame < testCase.loopStartFrame + testCase.delayFrames;
+        const references = [linearStateAt(testCase, position.frame)];
+        if (!afterWrapLag) {
+            references.push(continuous);
+        }
+
+        expect(references.map((reference) => stateOf(reference))).toEqual(references.map(() => stateOf(instrument)));
     });
 });
