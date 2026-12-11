@@ -1,11 +1,9 @@
 import { addMarkers } from '../../projectTemplates/templateHelpers/addMarkers';
 import { addSections } from '../../projectTemplates/templateHelpers/addSections';
-import { buildDevice } from '../../projectTemplates/templateHelpers/buildDevice';
 import { createVca } from '../../projectTemplates/templateHelpers/createVca';
 import { finalizeTemplate } from '../../projectTemplates/templateHelpers/finalizeTemplate';
 import { setChordProgression } from '../../projectTemplates/templateHelpers/setChordProgression';
 import { setGroove } from '../../projectTemplates/templateHelpers/setGroove';
-import { setMasterChain } from '../../projectTemplates/templateHelpers/setMasterChain';
 
 import { LAST_BAR_START, SECTION, TOTAL_BEATS } from './concretePulseConstants';
 
@@ -53,17 +51,6 @@ function setMusicalTiming(): void {
         resolution: 0.25,
         intensity: 0.32,
     });
-}
-
-export function setupConcretePulseMaster(masterTrack: Track): string {
-    setMasterChain(masterTrack, 'edm');
-    const widener = buildDevice({
-        type: 'builtin-stereo-widener',
-        name: 'Master Width',
-        params: { 'width-amount': 1 },
-    });
-    masterTrack.devices = [...masterTrack.devices, widener];
-    return widener.id;
 }
 
 function orderedTracks(tracks: ConcretePulseTracks): Track[] {

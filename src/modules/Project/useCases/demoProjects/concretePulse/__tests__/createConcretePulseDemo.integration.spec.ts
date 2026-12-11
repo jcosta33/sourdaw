@@ -3,12 +3,12 @@ import { assert, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { markerStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     isDeviceParameterAutomatable,
     quantiseDeviceParameterValue,
 } from '#/modules/Arrangement/useCases';
-import { markerStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
 import {
     getFactoryDrumKitByIndex,
     projectStripAutomationWrites,
@@ -345,9 +345,9 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     assert.isDefined(levainReceiver);
     const levainHosting = resolveStoredControllerHosting(levainReceiver.type);
     assert.isDefined(levainHosting);
-    expect(levainHosting.moves).toBe('raw-controllers');
-    expect(levainHosting.controllerDefaults.has(1)).toBe(true);
-    expect(levainHosting.controllerDefaults.has(11)).toBe(true);
+    expect(levainHosting?.moves).toBe('raw-controllers');
+    expect(levainHosting?.controllerDefaults.has(1)).toBe(true);
+    expect(levainHosting?.controllerDefaults.has(11)).toBe(true);
     expect(resolveStoredControllerHosting('fermenter')).toBeNull();
     expect(midiStore.value?.pitchBendByClipId[sitarClipId]?.map((event) => [event.value, event.beat])).toEqual([
         [0, 0],

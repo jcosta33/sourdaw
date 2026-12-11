@@ -50,7 +50,7 @@ function padAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLane[] {
     );
 }
 
-function instrumentAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLane[] {
+function subHarmonicsAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLane[] {
     return [
         automation({
             track: tracks.subHarmonics,
@@ -83,6 +83,11 @@ function instrumentAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLa
                 point(TOTAL_BEATS, 400),
             ],
         }),
+    ];
+}
+
+function melodicAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLane[] {
+    return [
         automation({
             track: tracks.glassBells,
             parameterId: 'gain',
@@ -130,6 +135,11 @@ function instrumentAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLa
                 point(TOTAL_BEATS, 0.12),
             ],
         }),
+    ];
+}
+
+function textureAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLane[] {
+    return [
         automation({
             track: tracks.levainStrings,
             parameterId: 'gain',
@@ -176,6 +186,10 @@ function instrumentAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLa
             ],
         }),
     ];
+}
+
+function instrumentAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLane[] {
+    return [...subHarmonicsAutomation(tracks), ...melodicAutomation(tracks), ...textureAutomation(tracks)];
 }
 
 export function createConcretePulseShowcaseAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLane[] {

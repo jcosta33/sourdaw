@@ -1,7 +1,8 @@
 import { addConcretePulseMidi } from './addConcretePulseMidi';
 import { createConcretePulseTracks } from './createConcretePulseTracks';
-import { finalizeConcretePulse, setupConcretePulseMaster } from './finalizeConcretePulse';
+import { finalizeConcretePulse } from './finalizeConcretePulse';
 import { restoreConcretePulseAutomation } from './restoreConcretePulseAutomation';
+import { setupConcretePulseMaster } from './setupConcretePulseMaster';
 
 /**
  * Concrete Pulse — 132 BPM F minor, 112 bars of editable, club-focused techno.
