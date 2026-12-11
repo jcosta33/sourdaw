@@ -96,7 +96,12 @@ let contextTime = 23;
 const FIRST_FRAME = { sampleZeroContextFrame: 23_040, sampleRate: SAMPLE_RATE };
 
 type Result =
-    | (typeof FIRST_FRAME & { kind: 'completed'; buffer: AudioBuffer; inputLatencySeconds: number })
+    | (typeof FIRST_FRAME & {
+          kind: 'completed';
+          buffer: AudioBuffer;
+          inputLatencySeconds: number;
+          correctedQuanta: number;
+      })
     | { kind: 'failed'; reason: string };
 
 function capture() {
@@ -104,7 +109,7 @@ function capture() {
     const terminal = Promise.withResolvers<Result>();
     const handle = { firstFrame: firstFrame.promise, terminal: terminal.promise, stop: vi.fn(), dispose: vi.fn() };
     const complete = (buffer = createBuffer(2, 40, SAMPLE_RATE), frame = FIRST_FRAME) => {
-        terminal.resolve({ ...frame, kind: 'completed', buffer, inputLatencySeconds: 0.002 });
+        terminal.resolve({ ...frame, kind: 'completed', buffer, inputLatencySeconds: 0.002, correctedQuanta: 0 });
     };
     return { firstFrame, terminal, handle, complete };
 }

@@ -82,15 +82,6 @@
   },
   {
     "type": "contract-reexport",
-    "from": "src/modules/AudioEngine/useCases/engineAccess/getAudioContext.ts",
-    "to": "src/modules/AudioEngine/repositories/createWebAudioEngine.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
     "from": "src/modules/Automation/stores/automationStore.ts",
     "to": "src/modules/Automation/models/Automation.ts",
     "rule": {

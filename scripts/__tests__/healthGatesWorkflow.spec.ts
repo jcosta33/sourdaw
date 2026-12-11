@@ -592,12 +592,12 @@ function assertWorkflowPermissions(candidate: UnknownRecord): void {
 function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const scope = jobAt(candidate, 'scope');
     const outputs = recordAt(scope, 'outputs');
-    for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql']) {
+    for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql', 'lint']) {
         if (outputs[name] !== `\${{ steps.plan.outputs.${name} }}`) {
             throw new Error(`required scope must export ${name} from its plan`);
         }
     }
-    if (Object.keys(outputs).length !== 5) {
+    if (Object.keys(outputs).length !== 6) {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
@@ -738,8 +738,8 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
 
 function assertScopeContract(candidate: UnknownRecord): string {
     const callerInputs = recordAt(recordAt(recordAt(candidate, 'on'), 'workflow_call'), 'inputs');
-    if (JSON.stringify(Object.keys(callerInputs).sort()) !== JSON.stringify(['browser', 'profile'])) {
-        throw new Error('shared validation must expose browser and affected profile inputs');
+    if (JSON.stringify(Object.keys(callerInputs).sort()) !== JSON.stringify(['browser', 'lint', 'profile'])) {
+        throw new Error('shared validation must expose browser, lint, and affected profile inputs');
     }
     const decide = jobAt(candidate, 'decide');
     if (decide.if !== undefined) {
@@ -2348,6 +2348,9 @@ function assertJobGraph(set: WorkflowSet): void {
         recordAt(jobAt(health, 'validation'), 'with').mode !== undefined
     ) {
         throw new Error('required browser smoke must consume the affected scope');
+    }
+    if (recordAt(jobAt(health, 'validation'), 'with').lint !== '${{ needs.scope.outputs.lint }}') {
+        throw new Error('required lint must consume the affected scope');
     }
     const e2eBuild = jobAt(health, 'e2e-build');
     if (
@@ -5298,7 +5301,7 @@ describe('health gates workflow contract', () => {
         }
         expect(jobMinutes - reservedStepMinutes).toBeGreaterThanOrEqual(5);
         expect(stepNamed(lint, 'Lint')['timeout-minutes']).toBe(20);
-        expect(stepNamed(lint, 'Lint').run).toBe('pnpm lint:full');
+        expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
     });
 
     it('reserves bounded setup, full lint, and cleanup time in the lint job', () => {
@@ -5319,11 +5322,62 @@ describe('health gates workflow contract', () => {
         expect(() => assertLintTimeBudgets(overlong)).toThrow('five minutes for cleanup');
         const lint = jobAt(validationWorkflow, 'lint');
         expect(lint.if).toBe("needs.decide.outputs.code == 'true'");
-        expect(stepNamed(lint, 'Lint').run).toBe('pnpm lint:full');
+        expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
         expect(recordAt(stepNamed(lint, 'Lint'), 'env')).toEqual({
             SOURDAW_LINT_CONCURRENCY: 'auto',
             SOURDAW_LINT_THREADS: '0',
+            PR_LINT_PLAN: '${{ inputs.lint }}',
         });
+    });
+
+    it('runs focused lint only for a plan bound to the checkout and keeps lint failures visible', () => {
+        const git = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
+        expect(git.status, git.stderr).toBe(0);
+        const checkout = git.stdout.trim();
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-lint-plan-'));
+        const lint = stepNamed(jobAt(validationWorkflow, 'lint'), 'Lint');
+        try {
+            writeFileSync(join(directory, 'pnpm'), '#!/bin/sh\nprintf "%s\\n" "$@"\nexit "${LINT_EXIT:-0}"\n', {
+                mode: 0o755,
+            });
+            const run = (plan: unknown, exitCode = '0') =>
+                spawnSync('bash', ['-c', stringAt(lint, 'run')], {
+                    env: {
+                        ...process.env,
+                        PATH: `${directory}${delimiter}${process.env.PATH}`,
+                        GITHUB_SHA: checkout,
+                        PR_LINT_PLAN: typeof plan === 'string' ? plan : JSON.stringify(plan),
+                        LINT_EXIT: exitCode,
+                    },
+                    encoding: 'utf8',
+                });
+            const file = 'src/modules/Tuner/models/__tests__/A4Reference.spec.ts';
+            const focused = run({ mode: 'files', checkout, files: [file] }, '7');
+            expect(focused.stdout).toBe(`lint\n--\n${file}\n`);
+            expect(focused.status).toBe(7);
+
+            const native = run({ mode: 'rust-only', checkout });
+            expect(native.status).toBe(0);
+            expect(native.stdout).toContain('verified merge changes only Rust source');
+            expect(native.stdout).not.toContain('lint:full');
+
+            for (const plan of [
+                '',
+                'malformed',
+                { mode: 'files', checkout, files: [] },
+                { mode: 'files', checkout, files: ['--fix'] },
+                { mode: 'files', checkout, files: ['src/__tests__/missing.spec.ts'] },
+                { mode: 'rust-only', checkout: 'a'.repeat(40) },
+                { mode: 'rust-only', checkout, files: [file] },
+                { mode: 'surprise', checkout },
+            ]) {
+                const fallback = run(plan, '7');
+                expect(fallback.stdout, JSON.stringify(plan)).toBe('lint:full\n');
+                expect(fallback.status).toBe(7);
+            }
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
     });
 
     it('lets a refused or stalled setup-node cache restore fall through to an uncached install', () => {

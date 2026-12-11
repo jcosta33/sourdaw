@@ -64,7 +64,7 @@ const io = vi.hoisted(() => ({
 // Arrangement operation, recording lifecycle, admission and scheduler is real.
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    audioEngine: {
+    AudioEngineToken: {
         get context() {
             return io.context;
         },

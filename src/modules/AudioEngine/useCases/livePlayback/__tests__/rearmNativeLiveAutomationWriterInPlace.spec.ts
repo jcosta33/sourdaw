@@ -68,12 +68,12 @@ import {
     type AudioGraphParameterTarget,
     type AudioGraphParameterWrite,
 } from '../../../models/AudioGraphBackend';
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { offlineDeviceParameterLawState } from '../../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import {
     offlinePpqEndpointProjectorState,
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { armNativeLiveAutomationWriter } from '../armNativeLiveAutomationWriter';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
@@ -1433,6 +1433,7 @@ describe('live store edits on the existing writer pass', () => {
             });
             // The native writer is under test; isolate the parallel Web Audio
             // outputs whose browser graph factories the shared context stub lacks.
+            const audioEngine = readAudioEngine();
             const muteOutput = vi.spyOn(audioEngine, 'setTrackMute').mockImplementation(() => undefined);
             const soloOutput = vi.spyOn(audioEngine, 'setTrackSoloGate').mockImplementation(() => undefined);
             try {

@@ -61,7 +61,7 @@
 //! MIDI FX, and the ledger confirms it. Every push goes through the real
 //! block buffer and the real shedding rule.
 
-use super::StoredPedals;
+use super::{centred_bend, StoredPedals, WheelRelease};
 use crate::midi::channel_message_shedding::{
     is_sheddable, push_keeping_held_events, push_sparing_pedal_presses,
 };
@@ -101,6 +101,7 @@ enum Token {
     LiveBendCentre,
     LiveResetAllControllers,
     LiveAllNotesOff,
+    ReleaseLiveHolds,
     RefuseNext,
     ShedNext,
     ShedLate,
@@ -114,7 +115,7 @@ enum Token {
 /// Every token but `Stop`: the harness answers a stop and a locate alike
 /// (both owe the stored pedals' lifts, `owe_all_releases`), so `Stop` would
 /// repeat `Locate`'s subtree. The finishes stop.
-const ALPHABET: [Token; 18] = [
+const ALPHABET: [Token; 19] = [
     Token::LivePress,
     Token::LiveHalfPress,
     Token::LiveLift,
@@ -126,6 +127,7 @@ const ALPHABET: [Token; 18] = [
     Token::LiveBendCentre,
     Token::LiveResetAllControllers,
     Token::LiveAllNotesOff,
+    Token::ReleaseLiveHolds,
     Token::RefuseNext,
     Token::ShedNext,
     Token::ShedLate,
@@ -149,6 +151,7 @@ impl Token {
             Self::LiveBendCentre => "live-bend-8192",
             Self::LiveResetAllControllers => "live-cc121",
             Self::LiveAllNotesOff => "live-cc123",
+            Self::ReleaseLiveHolds => "release-live-holds",
             Self::RefuseNext => "refuse-next",
             Self::ShedNext => "shed-next",
             Self::ShedLate => "shed-late",
@@ -233,6 +236,10 @@ enum PedalMove {
     Lift,
     ResetAllControllers,
     AllNotesOff,
+    /// A release of a pedal the player claims or has down on the instrument: a
+    /// lift where the store does not hold the pedal, only the claim's end where
+    /// it does.
+    Release,
 }
 
 /// One live pedal move of the current block, and whether the device queued
@@ -349,6 +356,12 @@ impl Reference {
             PedalMove::AllNotesOff => {
                 if live.queued {
                     self.claim = false;
+                }
+            }
+            PedalMove::Release => {
+                if self.claim || self.pedal_down {
+                    self.claim = false;
+                    self.pedal_down = self.stored_lane_down;
                 }
             }
         }
@@ -575,6 +588,7 @@ impl Run {
             Token::LiveAllNotesOff => {
                 self.send_pedal_move(PedalMove::AllNotesOff, channel_mode(ALL_NOTES_OFF));
             }
+            Token::ReleaseLiveHolds => self.release_live_holds(),
             Token::RefuseNext => self.refuse_next = true,
             Token::ShedNext => self.shed_next = true,
             Token::ShedLate => self.shed_late = true,
@@ -591,6 +605,26 @@ impl Run {
         let event = self.tagged(message);
         let queued = self.send_live(event);
         self.model.note_move(kind, queued, event.event_id_hash);
+    }
+
+    /// The scheduler's `release_live_holds` on this channel and the sustain
+    /// pedal and the wheel: what the ledger answers is sent as the player's
+    /// own message. The model reads the release off the contract alone: it
+    /// ends the player's claim, lifts the instrument unless the store holds
+    /// the pedal too, and recentres the wheel.
+    fn release_live_holds(&mut self) {
+        let lift = self.pedals.release_pedal(CHANNEL, 0);
+        let mut event = self.tagged(sustain(0));
+        let queued = lift.is_none_or(|_| self.send_live(event));
+        if lift.is_none() {
+            event.event_id_hash = 0;
+        }
+        self.model
+            .note_move(PedalMove::Release, queued, event.event_id_hash);
+        if self.pedals.release_wheel(CHANNEL) == WheelRelease::Recentre {
+            self.send_live(centred_bend(CHANNEL));
+        }
+        self.model.wheel = CENTRE;
     }
 
     fn send_bend(&mut self, value: u16) {
@@ -1018,4 +1052,74 @@ fn every_short_sequence_leaves_the_pedal_and_wheel_where_the_contract_says() {
         },
         "every edge outcome and a seam comparison were reached"
     );
+}
+
+fn step_all(run: &mut Run, buffer: &mut MidiEventBuffer, tokens: &[Token]) {
+    for token in tokens {
+        run.step(*token, buffer);
+    }
+}
+
+/// The player holds a pedal stored playback also holds. The release ends the
+/// claim and sends nothing, so the arrangement's press stays down on the
+/// instrument until its own lift arrives, or a stop lifts it because the claim
+/// no longer spares it.
+#[test]
+fn a_release_of_a_live_claim_over_a_stored_press_keeps_the_pedal_down() {
+    let mut buffer = MidiEventBuffer::new();
+    let mut run = Run::new();
+    step_all(
+        &mut run,
+        &mut buffer,
+        &[
+            Token::StoredPress,
+            Token::Deliver,
+            Token::LivePress,
+            Token::Deliver,
+        ],
+    );
+    run.step(Token::ReleaseLiveHolds, &mut buffer);
+    assert_eq!(run.queued.len, 0, "the release sends no lift");
+    run.step(Token::Deliver, &mut buffer);
+    assert!(
+        run.instrument.pedal_down,
+        "the store's press stays down under the released claim"
+    );
+
+    let mut stopped = run;
+    step_all(
+        &mut stopped,
+        &mut buffer,
+        &[Token::Stop, Token::Deliver, Token::Deliver],
+    );
+    assert!(!stopped.instrument.pedal_down, "the stop lifts it");
+    assert!(stopped.is_settled(), "{}", stopped.state());
+
+    let mut written_lift = run;
+    step_all(
+        &mut written_lift,
+        &mut buffer,
+        &[Token::StoredLift, Token::Deliver],
+    );
+    assert!(
+        !written_lift.instrument.pedal_down,
+        "the written lift raises it"
+    );
+    assert!(written_lift.is_settled(), "{}", written_lift.state());
+}
+
+/// Without the store's press the same release lifts the instrument.
+#[test]
+fn a_release_of_a_live_claim_the_store_does_not_hold_lifts_the_pedal() {
+    let mut buffer = MidiEventBuffer::new();
+    let mut run = Run::new();
+    step_all(&mut run, &mut buffer, &[Token::LivePress, Token::Deliver]);
+    assert!(run.instrument.pedal_down);
+    step_all(
+        &mut run,
+        &mut buffer,
+        &[Token::ReleaseLiveHolds, Token::Deliver],
+    );
+    assert!(!run.instrument.pedal_down);
+    assert!(run.is_settled(), "{}", run.state());
 }

@@ -16,6 +16,7 @@ import { type nativeTimelineMaterialLeases } from '../../repositories/nativeGrap
 import { getSelectedInputId } from '../audioDeviceSelection/getSelectedInputId';
 import { effectiveMasterGain } from '../engineAccess/masterGainState';
 
+import { flushPendingLiveHoldReleasesAfterApply } from './flushPendingLiveHoldReleasesAfterApply';
 import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
@@ -140,6 +141,7 @@ function createSessionBackend(
         materialOwner,
         captureNativeAdmission,
         acquireNativeSampleBank: getAudioDeviceRuntimeSink().acquireNativeSampleBank,
+        onBatchApplied: flushPendingLiveHoldReleasesAfterApply,
     });
 }
 

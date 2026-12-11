@@ -25,7 +25,7 @@ import { ProofPanel } from '../ProofPanel';
 // Mock it so the latency readout assertion can pin a known, non-44100 rate.
 // getAudioSampleRate, getDeviceOutputNode, and isEngineAudioAvailable are wired
 // spies; the other AudioEngine keys listed in the mock are unread graph-coverage
-// stubs (`vi.fn()` and `audioEngine: {}`).
+// stubs (`vi.fn()`).
 const sampleRateMock = vi.fn<() => number>(() => 48_000);
 const { persistDevicePatchMock, persistedProjectPatches } = vi.hoisted(() => {
     const persistedProjectPatches = new Map<string, Record<string, unknown>>();
@@ -90,7 +90,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
@@ -145,6 +145,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,

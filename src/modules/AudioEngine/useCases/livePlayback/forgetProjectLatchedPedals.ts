@@ -11,10 +11,16 @@
  * project, for a runtime repair and on the pre-commit teardown an abort then
  * restores, and forgetting there would bring the rebuilt bodies up with their
  * pedals raised while the player's foot is still down.
+ *
+ * The live-hold releases still owed go with it: they name the left project's
+ * claims, and a release is never resent into the next one (#7685).
  */
 
 import { forgetLatchedLiveMidiControls } from '../../services/liveMidiControlLatch';
 
+import { clearPendingLiveHoldReleases } from './clearPendingLiveHoldReleases';
+
 export function forgetProjectLatchedPedals(): void {
     forgetLatchedLiveMidiControls();
+    clearPendingLiveHoldReleases();
 }

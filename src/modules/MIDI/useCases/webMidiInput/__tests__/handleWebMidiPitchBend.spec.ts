@@ -37,7 +37,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         builtinSynthVoice: { read: () => synthVoices },
         writeNativeBuiltinParameters: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         applyNoteExpression: apply_note_expression,
         getDefaultBendRangeSemitones: () => 48,
@@ -45,6 +45,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
     };

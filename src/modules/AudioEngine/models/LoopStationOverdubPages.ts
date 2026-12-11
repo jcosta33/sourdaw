@@ -7,6 +7,8 @@ export const overdubControl = {
     finished: 2,
     missed: 3,
     retired: 4,
+    /** Quanta the preview dated past a stale `currentFrame` (see `workletFrameClock`). */
+    correctedQuanta: 5,
 } as const;
 
 export const overdubPosition = {

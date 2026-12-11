@@ -2,7 +2,7 @@ import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioEngine } from '../../models/AudioEngineState';
-import { audioEngine } from '../createWebAudioEngine';
+import { AudioEngineToken } from '../../stores/audioEngineToken';
 
 import {
     inputMonitoringAdmissionChecks,
@@ -28,7 +28,7 @@ import { stopTrackInputMonitoring } from './stopTrackInputMonitoring';
  * stopping one track's monitoring can never disconnect another. Idempotent per
  * track and key — a track already monitoring this key only re-ensures its edge.
  */
-export const startInputMonitoring = inject({ audioEngine })(
+export const startInputMonitoring = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         async function startInputMonitoring(
             trackId: string,
