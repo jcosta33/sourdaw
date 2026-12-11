@@ -1155,12 +1155,19 @@ type SelectedParameter = Readonly<{
     msb: number;
     lsb: number;
     data: number;
+    /** A Data Entry LSB written after the MSB, when the history gives one. */
+    dataLsb?: number;
 }>;
 
 /** Channel 0 holds RPN 2:1 with data, then NRPN 1:2 with data, so a half of either select names another parameter. */
 const CHANNEL_ZERO_HISTORY: readonly SelectedParameter[] = [
     { msbController: 101, lsbController: 100, msb: 2, lsb: 1, data: 7 },
     { msbController: 99, lsbController: 98, msb: 1, lsb: 2, data: 10 },
+];
+/** Channel 0 holds NRPN 1:2 with data, then the bend range (RPN 0:0) with a Data Entry MSB and LSB. */
+const CHANNEL_ZERO_BEND_RANGE_HISTORY: readonly SelectedParameter[] = [
+    ...CHANNEL_ZERO_HISTORY.slice(1),
+    { msbController: 101, lsbController: 100, msb: 0, lsb: 0, data: 5, dataLsb: 9 },
 ];
 /** Channel 1 holds NRPN 9:4 with data. */
 const CHANNEL_ONE_HISTORY: readonly SelectedParameter[] = [
@@ -1178,9 +1185,10 @@ function frameHistoryRows(
     history: readonly SelectedParameter[],
     withData: boolean
 ): StoredRow[] {
-    return history.flatMap(({ msbController, lsbController, msb, lsb, data }, index): StoredRow[] => {
+    return history.flatMap(({ msbController, lsbController, msb, lsb, data, dataLsb }, index): StoredRow[] => {
         const selectBeat = beatOnItsFrame(testCase, 0.5 + index * 0.5);
         const dataBeat = beatOnItsFrame(testCase, 0.75 + index * 0.5);
+        const dataLsbBeat = beatOnItsFrame(testCase, 0.85 + index * 0.5);
         const select: StoredRow[] = [
             { id: `history-${channel}-${index}-msb`, beat: selectBeat, controller: msbController, value: msb, channel },
             { id: `history-${channel}-${index}-lsb`, beat: selectBeat, controller: lsbController, value: lsb, channel },
@@ -1188,10 +1196,19 @@ function frameHistoryRows(
         if (!withData) {
             return select;
         }
-        return [
-            ...select,
+        const entry: StoredRow[] = [
             { id: `history-${channel}-${index}-data`, beat: dataBeat, controller: 6, value: data, channel },
         ];
+        if (dataLsb !== undefined) {
+            entry.push({
+                id: `history-${channel}-${index}-data-lsb`,
+                beat: dataLsbBeat,
+                controller: 38,
+                value: dataLsb,
+                channel,
+            });
+        }
+        return [...select, ...entry];
     });
 }
 
@@ -1330,6 +1347,8 @@ type EntryFrameVariant = Readonly<{
     freshChannelZero: boolean;
     /** Channel 0 selects its last history parameter again after that parameter's data, with no data after it. */
     reselectChannelZero: boolean;
+    /** Channel 0's last pre-frame selection is the bend range (RPN 0:0), with a Data Entry MSB and LSB written to it. */
+    bendRangeChannelZero: boolean;
     /** What differs between the instrument and the state continuous play owes, one entry each. */
     differences: (held: Instrument, owed: Instrument) => string[];
 }>;
@@ -1407,6 +1426,7 @@ const ENTRY_FRAME_VARIANTS: readonly EntryFrameVariant[] = [
         anchored: true,
         freshChannelZero: false,
         reselectChannelZero: false,
+        bendRangeChannelZero: false,
         differences: wholeStateDifferences,
     },
     {
@@ -1414,6 +1434,7 @@ const ENTRY_FRAME_VARIANTS: readonly EntryFrameVariant[] = [
         anchored: false,
         freshChannelZero: false,
         reselectChannelZero: false,
+        bendRangeChannelZero: false,
         differences: writtenByteDifferences,
     },
     {
@@ -1421,18 +1442,27 @@ const ENTRY_FRAME_VARIANTS: readonly EntryFrameVariant[] = [
         anchored: false,
         freshChannelZero: true,
         reselectChannelZero: false,
+        bendRangeChannelZero: false,
+        differences: writtenByteDifferences,
+    },
+    // Unanchored, so compared by written bytes: a step on a parameter that never held a Data Entry MSB leaves its value unknown, and the store here holds both passes' copies of the loop start frame.
+    {
+        name: 'reselected',
+        anchored: false,
+        freshChannelZero: false,
+        reselectChannelZero: true,
+        bendRangeChannelZero: false,
+        differences: writtenByteDifferences,
+    },
+    {
+        name: 'bend range',
+        anchored: false,
+        freshChannelZero: false,
+        reselectChannelZero: false,
+        bendRangeChannelZero: true,
         differences: writtenByteDifferences,
     },
 ];
-
-/** Select A, its data, select A again, then an empty entry frame on channel 0. */
-const RESELECTED_VARIANT: EntryFrameVariant = {
-    name: 'reselected',
-    anchored: false,
-    freshChannelZero: false,
-    reselectChannelZero: true,
-    differences: wholeStateDifferences,
-};
 
 /** The last history parameter's whole select, again, after its data. */
 function reselectRows(testCase: Case, history: readonly SelectedParameter[]): StoredRow[] {
@@ -1445,6 +1475,10 @@ function reselectRows(testCase: Case, history: readonly SelectedParameter[]): St
         { id: 'reselect-0-msb', beat, controller: last.msbController, value: last.msb, channel: 0 },
         { id: 'reselect-0-lsb', beat, controller: last.lsbController, value: last.lsb, channel: 0 },
     ];
+}
+
+function channelZeroHistoryOf(variant: EntryFrameVariant): readonly SelectedParameter[] {
+    return variant.bendRangeChannelZero ? CHANNEL_ZERO_BEND_RANGE_HISTORY : CHANNEL_ZERO_HISTORY;
 }
 
 /** The pre-frame rows of both channels: the anchors when `anchored`, then each channel's history. */
@@ -1467,15 +1501,21 @@ function preFrameRows(testCase: Case, variant: EntryFrameVariant): StoredRow[] {
             reached.filter((key, index) => reached.indexOf(key) === index && !historyKeys.includes(key))
         );
     };
+    const history = channelZeroHistoryOf(variant);
     const channelZero: StoredRow[] = [];
     if (!variant.freshChannelZero) {
         channelZero.push(
-            ...anchors(0, CHANNEL_ZERO_HISTORY, []),
-            ...frameHistoryRows(testCase, 0, CHANNEL_ZERO_HISTORY, variant.anchored || variant.reselectChannelZero)
+            ...anchors(0, history, []),
+            ...frameHistoryRows(
+                testCase,
+                0,
+                history,
+                variant.anchored || variant.reselectChannelZero || variant.bendRangeChannelZero
+            )
         );
     }
     if (variant.reselectChannelZero) {
-        channelZero.push(...reselectRows(testCase, CHANNEL_ZERO_HISTORY));
+        channelZero.push(...reselectRows(testCase, history));
     }
     return [
         ...channelZero,
@@ -1722,18 +1762,6 @@ describe('a hosted instrument entered at a frame holds the state continuous play
                 { instrument: failures.instrument.length, decoder: failures.decoder.length },
                 `of 819 differ; instrument first: ${firstOf(failures.instrument)}; decoder first: ${firstOf(failures.decoder)}`
             ).toEqual({ instrument: 0, decoder: 0 });
-        }
-    );
-
-    it.each(ENTRY_FRAME_SEQUENCE_POINTS)(
-        '%s: a parameter selected, given data and selected again with no data after ends both where continuous play does',
-        async (_name, testCase, writtenFrame) => {
-            const failures = await entryFrameFailures(testCase, writtenFrame, RESELECTED_VARIANT, [[]]);
-
-            expect({ instrument: failures.instrument, decoder: failures.decoder }).toEqual({
-                instrument: [],
-                decoder: [],
-            });
         }
     );
 
