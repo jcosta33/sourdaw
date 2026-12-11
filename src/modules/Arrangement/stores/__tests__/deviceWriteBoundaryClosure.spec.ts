@@ -1354,6 +1354,12 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: measured 3 — device arrays passed to `createBus`,
         // which owns their track assignment.
         'src/modules/Project/useCases/demoProjects/concretePulse/createConcretePulseTracks.ts': 3,
+        // Count provenance: measured 8 — the Proof Chamber device array plus seven
+        // template-local chain assignments before finalizeTemplate publishes the tracks.
+        'src/modules/Project/useCases/demoProjects/concretePulse/createConcretePulseShowcase.ts': 8,
+        // Count provenance: measured 1 — the Master Width chain assignment before
+        // finalizeTemplate publishes the master track.
+        'src/modules/Project/useCases/demoProjects/concretePulse/setupConcretePulseMaster.ts': 1,
         // Count provenance: measured 7 in code — the `parameterValues:` patch
         // literals. A header-comment mention of `devices: []` on the child MIDI
         // tracks no longer counts. Plus 12 member assignments (#7166): `.devices = …`

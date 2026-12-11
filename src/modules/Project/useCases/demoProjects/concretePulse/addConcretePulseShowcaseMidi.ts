@@ -82,22 +82,60 @@ function transitionTomHits({ padIndex, barIndex, barStart }: PadContext): PadHit
     ];
 }
 
+function closedHatHits({ mainGroove, barStart }: PadContext): PadHit[] {
+    if (!mainGroove && barStart < SECTION.ignition) {
+        return [];
+    }
+    return repeatingHits(8, 0.5, 0.06, (index) => (index % 2 === 0 ? 52 : 70));
+}
+
+function rimHits({ lateGroove }: PadContext): PadHit[] {
+    if (!lateGroove) {
+        return [];
+    }
+    return [
+        { offset: 0.75, duration: 0.07, velocity: 56 },
+        { offset: 2.75, duration: 0.07, velocity: 64 },
+    ];
+}
+
+function claveHits({ lateGroove, barIndex }: PadContext): PadHit[] {
+    if (!lateGroove || barIndex % 2 !== 0) {
+        return [];
+    }
+    return [
+        { offset: 0.75, duration: 0.1, velocity: 58 },
+        { offset: 2.5, duration: 0.1, velocity: 64 },
+    ];
+}
+
+function firstPercussionHits({ barStart, barIndex }: PadContext): PadHit[] {
+    if (barStart < SECTION.lift || barIndex % 2 !== 0) {
+        return [];
+    }
+    return [
+        { offset: 0.5, duration: 0.08, velocity: 48 },
+        { offset: 2.75, duration: 0.08, velocity: 58 },
+    ];
+}
+
+function secondPercussionHits({ barStart, barIndex }: PadContext): PadHit[] {
+    if (barStart < SECTION.breakdown || barIndex % 2 !== 1) {
+        return [];
+    }
+    return [
+        { offset: 1.75, duration: 0.12, velocity: 46 },
+        { offset: 3.75, duration: 0.12, velocity: 54 },
+    ];
+}
+
 const PAD_PATTERNS: readonly ((context: PadContext) => PadHit[])[] = [
     ({ fullGroove }) => (fullGroove ? hitsAt([0, 1, 2, 3], 0.18, 94) : []),
     ({ mainGroove }) => (mainGroove ? backbeatHits(0.14, 88, 94) : []),
-    ({ mainGroove, barStart }) =>
-        mainGroove || barStart >= SECTION.ignition
-            ? repeatingHits(8, 0.5, 0.06, (index) => (index % 2 === 0 ? 52 : 70))
-            : [],
+    closedHatHits,
     ({ mainGroove }) => (mainGroove ? hitsAt([0.5, 1.5, 2.5, 3.5], 0.2, 72) : []),
     ({ barStart }) => (barStart >= SECTION.lift && barStart < 440 ? backbeatHits(0.16, 72, 80) : []),
-    ({ lateGroove }) =>
-        lateGroove
-            ? [
-                  { offset: 0.75, duration: 0.07, velocity: 56 },
-                  { offset: 2.75, duration: 0.07, velocity: 64 },
-              ]
-            : [],
+    rimHits,
     transitionTomHits,
     transitionTomHits,
     transitionTomHits,
@@ -105,28 +143,10 @@ const PAD_PATTERNS: readonly ((context: PadContext) => PadHit[])[] = [
     ({ fullGroove }) => (fullGroove ? repeatingHits(8, 0.5, 0.12, (index) => (index % 2 === 0 ? 44 : 58)) : []),
     ({ barStart }) =>
         barStart >= SECTION.lift && barStart < SECTION.outro ? hitsAt([0.25, 1.25, 2.25, 3.25], 0.12, 54) : [],
-    ({ lateGroove, barIndex }) =>
-        lateGroove && barIndex % 2 === 0
-            ? [
-                  { offset: 0.75, duration: 0.1, velocity: 58 },
-                  { offset: 2.5, duration: 0.1, velocity: 64 },
-              ]
-            : [],
+    claveHits,
     ({ lateGroove }) => (lateGroove ? repeatingHits(16, 0.25, 0.05, (index) => 36 + (index % 4) * 5) : []),
-    ({ barStart, barIndex }) =>
-        barStart >= SECTION.lift && barIndex % 2 === 0
-            ? [
-                  { offset: 0.5, duration: 0.08, velocity: 48 },
-                  { offset: 2.75, duration: 0.08, velocity: 58 },
-              ]
-            : [],
-    ({ barStart, barIndex }) =>
-        barStart >= SECTION.breakdown && barIndex % 2 === 1
-            ? [
-                  { offset: 1.75, duration: 0.12, velocity: 46 },
-                  { offset: 3.75, duration: 0.12, velocity: 54 },
-              ]
-            : [],
+    firstPercussionHits,
+    secondPercussionHits,
 ];
 
 function padHits(padIndex: number, barIndex: number): PadHit[] {
