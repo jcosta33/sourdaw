@@ -178,7 +178,9 @@ const NATIVE_CRATE_DEPENDENCY_KEY =
 // under a generic kernel in a guest; the seed only builds, so it stops before.
 const NATIVE_LINUX_GUEST_TEST_STEP = 'Test the ALSA sequencer paths under the generic kernel';
 const NATIVE_LINUX_GUEST_STEPS = [
+    'Install sequencer guest tools',
     'Fetch a generic kernel with the ALSA sequencer',
+    'Unpack the verified guest kernel',
     'Enable KVM for the sequencer guest',
     NATIVE_LINUX_GUEST_TEST_STEP,
 ];
@@ -520,6 +522,7 @@ const isolationScriptSource = readFileSync(join(repositoryRoot, DEPLOY_WEB_ISOLA
 const { document: workflowDocument, parsed: workflow } = loadWorkflow('health-gates.yml');
 const { parsed: validationWorkflow } = loadWorkflow('validation.yml');
 const { parsed: cargoDependencySeed } = loadWorkflow('cargo-dependency-seed.yml');
+const { parsed: guestKernelCache } = loadWorkflow('guest-kernel-cache.yml');
 const { parsed: heavyWorkflow } = loadWorkflow('heavy-gates.yml');
 const { document: nightlyDocument, parsed: nightly } = loadWorkflow('nightly.yml');
 const { parsed: nightlyEvidenceReporter } = loadWorkflow('nightly-evidence-report.yml');
@@ -1916,6 +1919,7 @@ type WorkflowSet = {
     health: UnknownRecord;
     validation: UnknownRecord;
     cargoDependencySeed: UnknownRecord;
+    guestKernelCache: UnknownRecord;
     heavy: UnknownRecord;
     nightly: UnknownRecord;
     nightlyEvidenceReporter: UnknownRecord;
@@ -1930,6 +1934,7 @@ function workflowSet(): WorkflowSet {
         health: workflow,
         validation: validationWorkflow,
         cargoDependencySeed,
+        guestKernelCache,
         heavy: heavyWorkflow,
         nightly,
         nightlyEvidenceReporter,
@@ -1946,6 +1951,7 @@ function cloneWorkflows(label: string): WorkflowSet {
         health: asRecord(clone.health, `${label} health`),
         validation: asRecord(clone.validation, `${label} validation`),
         cargoDependencySeed: asRecord(clone.cargoDependencySeed, `${label} cargo dependency seed`),
+        guestKernelCache: asRecord(clone.guestKernelCache, `${label} guest kernel cache`),
         heavy: asRecord(clone.heavy, `${label} heavy`),
         nightly: asRecord(clone.nightly, `${label} nightly`),
         nightlyEvidenceReporter: asRecord(clone.nightlyEvidenceReporter, `${label} nightly evidence reporter`),
@@ -1978,6 +1984,7 @@ function workflowFiles(set: WorkflowSet): ReadonlyArray<readonly [string, Unknow
         ['health-gates.yml', set.health],
         ['validation.yml', set.validation],
         ['cargo-dependency-seed.yml', set.cargoDependencySeed],
+        ['guest-kernel-cache.yml', set.guestKernelCache],
         ['heavy-gates.yml', set.heavy],
         ['nightly.yml', set.nightly],
         ['nightly-evidence-report.yml', set.nightlyEvidenceReporter],
@@ -6164,6 +6171,75 @@ describe('health gates workflow contract', () => {
         expect(stepNamed(jobAt(seed, 'rust'), 'Rust workspace health gates').run).toBe(
             'sh scripts/health-gates-rust.sh'
         );
+    });
+
+    it('populates guest kernel archives on main and restores them before the required guest boot', () => {
+        const actionPath = './.github/actions/guest-kernel-archives';
+        const action = asRecord(
+            parseDocument(readFileSync(join(actionPath, 'action.yml'), 'utf8')).toJSON(),
+            actionPath
+        );
+        const steps = recordAt(action, 'runs');
+        const restore = stepNamed(steps, 'Look up the exact guest kernel archive cache');
+        const acquire = stepNamed(steps, 'Verify or download the guest kernel archives');
+        const save = stepNamed(steps, 'Save the verified archives for other pull requests');
+        expect(restore.uses).toBe('actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(save.uses).toBe('actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(restore.with).toEqual({
+            ...asRecord(save.with, 'save options'),
+            'lookup-only': '${{ inputs.seed-cache }}',
+        });
+        expect(save.with).toEqual({
+            path: '${{ runner.temp }}/guest-kernel-archives',
+            key: '${{ steps.resolve.outputs.key }}',
+        });
+        expect(save.if).toBe(
+            "inputs.seed-cache == 'true' && github.ref == 'refs/heads/main' && steps.archives.outputs.cache-hit != 'true'"
+        );
+        expect(acquire.if).toBe("inputs.seed-cache != 'true' || steps.archives.outputs.cache-hit != 'true'");
+        expect(arrayAt(steps, 'steps')).toEqual([
+            stepNamed(steps, 'Resolve the guest kernel archive identity'),
+            restore,
+            acquire,
+            save,
+        ]);
+
+        const seed = jobAt(guestKernelCache, 'seed');
+        expect(guestKernelCache.permissions).toEqual({ contents: 'read' });
+        expect(guestKernelCache.on).toMatchObject({
+            push: { branches: ['main'] },
+            schedule: [{ cron: expect.any(String) }],
+        });
+        expect(seed.if).toBe("github.ref == 'refs/heads/main'");
+        expect(seed['runs-on']).toBe('ubuntu-latest');
+        expect(stepNamed(seed, 'Seed the generic guest kernel archive cache')).toMatchObject({
+            uses: actionPath,
+            with: { 'seed-cache': 'true' },
+        });
+
+        const consumer = jobAt(validationWorkflow, 'native-linux');
+        const fetch = stepNamed(consumer, 'Fetch a generic kernel with the ALSA sequencer');
+        expect(fetch.uses).toBe(actionPath);
+        expect(fetch.with).toBeUndefined();
+        const unpack = stepNamed(consumer, 'Unpack the verified guest kernel');
+        expect(unpack.env).toEqual({
+            KERNEL_VERSION: '${{ steps.guest-kernel.outputs.kernel }}',
+            KERNEL_ARCHIVES: '${{ steps.guest-kernel.outputs.directory }}',
+        });
+        expect(unpack.run).toContain('snd-seq.ko*');
+
+        for (const path of [join(actionPath.slice(2), 'action.yml'), 'scripts/guestKernelArchives.py']) {
+            expect(scopeFilterPatterns(validationWorkflow, 'rust')).toContain(path);
+            expect(recordAt(recordAt(guestKernelCache, 'on'), 'push').paths).toContain(path);
+        }
+    });
+
+    it('accepts warm archives only after verification and preserves a failed cold download', () => {
+        const result = spawnSync('python3', ['-B', '-m', 'unittest', 'scripts.__tests__.guestKernelArchives_test'], {
+            encoding: 'utf8',
+        });
+        expect(result.error).toBeUndefined();
+        expect(result.status, result.stdout + result.stderr).toBe(0);
     });
 
     it('invalidates both macOS index identities for every Cargo graph input', () => {
