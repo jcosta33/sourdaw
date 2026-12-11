@@ -182,7 +182,7 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
     });
 
     it('chases no channel mode message and keeps the controller written before them', () => {
-        const chased = chase([cc(1, 1, 90), cc(2, 123, 0), cc(3, 121, 0), cc(3, 120, 0)], 4);
+        const chased = chase([cc(1, 1, 90), cc(2, 123, 0), cc(3, 120, 0), cc(3, 122, 127)], 4);
 
         expect(chased).toEqual([cc(4, 1, 90)]);
     });
@@ -291,6 +291,108 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
 
     it('does not fold a message a whole frame after the position', () => {
         expect(chase([cc(4 + 1 / SAMPLE_RATE, 64, 127)], 4)).toEqual([]);
+    });
+});
+
+describe('chaseHostedChannelState — a stored Reset All Controllers folds into its RP-015 values', () => {
+    const RESET = 121;
+    const nullSelect = (time: number, channel = 0): AudioGraphMidiChannelEvent[] => [
+        cc(time, 101, 127, channel),
+        cc(time, 100, 127, channel),
+    ];
+
+    it('ends a position after the reset on the reset values: controller 0, pedal lifted, bend centred', () => {
+        const stream = [cc(1, 64, 127), cc(1, 1, 100), bend(1.2, 10_192), cc(2, RESET, 0)];
+
+        expect(chase(stream, 3)).toEqual([cc(3, 64, 0), cc(3, 1, 0), bend(3, 8192), ...nullSelect(3)]);
+    });
+
+    it('takes a write after the reset over the reset value', () => {
+        const stream = [cc(1, 1, 100), cc(2, RESET, 0), cc(2.5, 1, 50)];
+
+        expect(chase(stream, 3)).toEqual([cc(3, 1, 50), ...nullSelect(3)]);
+    });
+
+    it('takes a reset after the position as no reset at all', () => {
+        expect(chase([cc(1, 1, 100), cc(2, RESET, 0)], 1.5)).toEqual([cc(1.5, 1, 100)]);
+    });
+
+    it('sets expression to 127 and channel pressure to 0', () => {
+        const stream = [
+            cc(1, 11, 20),
+            { time: 1, channel: 0, message: { kind: 'channel-pressure', value: 90 } } as const,
+            cc(2, RESET, 0),
+        ];
+
+        expect(chase(stream, 3)).toEqual([
+            cc(3, 11, 127),
+            { time: 3, channel: 0, message: { kind: 'channel-pressure', value: 0 } },
+            ...nullSelect(3),
+        ]);
+    });
+
+    it('leaves the exempt controllers as written', () => {
+        const stream = [
+            cc(1, 0, 3),
+            cc(1, 32, 4),
+            cc(1, 7, 100),
+            cc(1, 10, 30),
+            cc(1, 74, 80),
+            cc(1, 91, 60),
+            cc(2, RESET, 0),
+        ];
+
+        expect(chase(stream, 3)).toEqual([
+            ...stream.slice(0, 6).map((event) => ({ ...event, time: 3 })),
+            ...nullSelect(3),
+        ]);
+    });
+
+    it('adds no entry for a controller the stream never wrote before the reset', () => {
+        expect(chase([cc(2, RESET, 0)], 3)).toEqual(nullSelect(3));
+    });
+
+    it('sends no lift for a pedal the fold already held up', () => {
+        expect(chase([cc(1, 64, 127), cc(1.5, 64, 0), cc(2, RESET, 0)], 3)).toEqual(nullSelect(3));
+    });
+
+    it('keeps the bend range data across the reset and nulls the selection', () => {
+        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 12), cc(2, RESET, 0)];
+
+        expect(chase(stream, 3).map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+            { kind: 'control-change', controller: 101, value: 127 },
+            { kind: 'control-change', controller: 100, value: 127 },
+        ]);
+    });
+
+    it('nulls a selection the reset finds with no data written', () => {
+        expect(chase([cc(1, 101, 1), cc(1, 100, 2), cc(2, RESET, 0)], 3)).toEqual(nullSelect(3));
+    });
+
+    it('keeps a selection made after the reset', () => {
+        const chased = chase([cc(2, RESET, 0), cc(2.5, 101, 0), cc(2.5, 100, 0), cc(2.6, 6, 7)], 3);
+
+        expect(chased.map(({ message }) => message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 7 },
+        ]);
+    });
+
+    it('leaves another channel’s state alone', () => {
+        const stream = [cc(1, 1, 40, 0), cc(1, 64, 127, 0), cc(2, RESET, 0, 1)];
+
+        expect(chase(stream, 3).filter((event) => event.channel === 0)).toEqual([cc(3, 1, 40, 0), cc(3, 64, 127, 0)]);
+    });
+
+    it('sends a pedal lift for a stored reset only when the position is at or past it', () => {
+        const stream = [cc(1, 66, 127), cc(2, RESET, 0)];
+
+        expect(chase(stream, 1.5)).toEqual([cc(1.5, 66, 127)]);
+        expect(chase(stream, 2)).toEqual([cc(2, 66, 0), ...nullSelect(2)]);
     });
 });
 
