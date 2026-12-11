@@ -409,11 +409,11 @@ describe('YeastPanel', () => {
         storeMock.yeastState = {
             processors: [
                 {
-                    id: 'transpose-1',
-                    name: 'Pitch shift',
-                    type: 'transposer',
+                    id: 'arp-1',
+                    name: 'Lead arp',
+                    type: 'arpeggiator',
                     bypassed: false,
-                    params: { semitones: 7 },
+                    params: { mode: 1 },
                 },
                 { id: 'arp-2', name: 'Phrase arp', type: 'arpeggiator', bypassed: false, params: { mode: 2 } },
             ],
@@ -426,16 +426,16 @@ describe('YeastPanel', () => {
         fireEvent.click(chain.getByRole('button', { name: 'Inspect Phrase arp' }));
         const mode = chain.getByRole('combobox', { name: /^Mode$/ });
         expect(mode).toHaveValue('2');
-        expect(chain.getByRole('button', { name: 'Inspect Pitch shift' })).toHaveAttribute('aria-expanded', 'false');
+        expect(chain.getByRole('button', { name: 'Inspect Lead arp' })).toHaveAttribute('aria-expanded', 'false');
 
         fireEvent.change(mode, { target: { value: '3' } });
         await waitFor(() => {
             expect(storeMock.yeastState?.processors.map(({ id, params }) => ({ id, params }))).toEqual([
-                { id: 'transpose-1', params: { semitones: 7 } },
+                { id: 'arp-1', params: { mode: 1 } },
                 { id: 'arp-2', params: { mode: 3 } },
             ]);
             expect(runtimeMocks.applyProjection).toHaveBeenLastCalledWith([
-                { id: 'transpose-1', type: 'transposer', bypassed: false, params: { semitones: 7 } },
+                { id: 'arp-1', type: 'arpeggiator', bypassed: false, params: { mode: 1 } },
                 { id: 'arp-2', type: 'arpeggiator', bypassed: false, params: { mode: 3 } },
             ]);
         });
