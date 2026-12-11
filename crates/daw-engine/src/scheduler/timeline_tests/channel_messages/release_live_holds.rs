@@ -1,0 +1,331 @@
+//! `ReleaseLiveHolds` and the live controllers a device refused, observed as
+//! what the instrument is handed block by block.
+
+use super::*;
+use crate::midi::stored_pedals::LiveHolds;
+
+const BLOCK: usize = 64;
+
+fn release(channels: u16, holds: LiveHolds) -> GraphCommand {
+    GraphCommand::ReleaseLiveHolds { channels, holds }
+}
+
+fn release_everything() -> GraphCommand {
+    release(u16::MAX, LiveHolds::ALL)
+}
+
+fn live_on(channel: i16, message: MidiChannelMessage) -> GraphCommand {
+    GraphCommand::SendMidiNote(7, MidiNoteEvent::channel_message(channel, message))
+}
+
+fn bend(value: u16) -> MidiChannelMessage {
+    MidiChannelMessage::PitchBend { value }
+}
+
+fn pressure(value: u8) -> MidiChannelMessage {
+    MidiChannelMessage::ChannelPressure { value }
+}
+
+/// The channel messages the instrument was handed, in order.
+fn handed(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<(i16, MidiChannelMessage)> {
+    messages(received)
+        .into_iter()
+        .map(|(_, channel, message)| (channel, message))
+        .collect()
+}
+
+/// A live sustain press is let go by the release: the next block hands the
+/// instrument the player's lift.
+#[test]
+fn a_released_live_sustain_is_lifted_at_the_next_block() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(release_everything());
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![(0, control(64, 127)), (0, control(64, 0))]
+    );
+}
+
+/// A live press sent after the release in the same drain lands after it: the
+/// instrument is lifted then pressed, the claim stands, and a stop lifts only
+/// what the store pressed.
+#[test]
+fn a_press_sent_after_a_release_in_the_same_drain_supersedes_it() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(70, 0, control(64, 127))]));
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([release_everything(), live_control(64, 127)]);
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![
+            (0, control(64, 127)),
+            (0, control(64, 0)),
+            (0, control(64, 127)),
+            (0, control(64, 127)),
+        ],
+        "lift then press at the head; the stop leaves the pedal the player holds down"
+    );
+}
+
+/// A release a bypassed device refuses owes the lift, paid at the first block
+/// the device is handed again.
+#[test]
+fn a_release_under_bypass_is_paid_at_the_first_block_after_the_un_bypass() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(release_everything());
+    harness.render(BLOCK);
+    assert_eq!(handed(&received), vec![(0, control(64, 127))]);
+
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received),
+        vec![(0, control(64, 127)), (0, control(64, 0))]
+    );
+}
+
+/// A bent wheel is recentred by the release, and a bend sent after it in the
+/// same drain leaves the instrument bent.
+#[test]
+fn a_released_wheel_is_recentred_and_a_later_bend_in_the_drain_bends_it_again() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_on(0, bend(12_000)));
+    harness.render(BLOCK);
+    harness.send(release_everything());
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received),
+        vec![(0, bend(12_000)), (0, bend(8_192))]
+    );
+
+    harness.send_in_one_drain([release_everything(), live_on(0, bend(10_000))]);
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received).split_off(2),
+        vec![(0, bend(10_000))],
+        "the wheel was already centred, so only the player's later bend is handed"
+    );
+
+    harness.send_in_one_drain([live_on(0, bend(11_000)), release_everything()]);
+    harness.send(live_on(0, bend(9_000)));
+    harness.render(BLOCK);
+    harness.send(release_everything());
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received).last(),
+        Some(&(0, bend(8_192))),
+        "the later bend is the player's wheel, and a release recentres it"
+    );
+}
+
+/// A pedal only the store holds is not the player's: the release sends
+/// nothing and the next stop still lifts it.
+#[test]
+fn a_release_leaves_a_stored_sustain_the_player_does_not_hold_for_the_stop() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+    harness.render(BLOCK);
+    harness.send(release_everything());
+    harness.render(BLOCK);
+    assert_eq!(handed(&received), vec![(0, control(64, 127))]);
+
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received),
+        vec![(0, control(64, 127)), (0, control(64, 0))]
+    );
+}
+
+/// The player holds a pedal stored playback also holds: the release ends the
+/// claim and sends no lift. The pedal stays down on the instrument until the
+/// stop lifts it, because the claim no longer spares it.
+#[test]
+fn a_release_of_a_pedal_the_store_also_holds_ends_the_claim_without_a_lift() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(release_everything());
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received),
+        vec![(0, control(64, 127)), (0, control(64, 127))],
+        "the player's press and the stored one; the release sends nothing"
+    );
+
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received).last(),
+        Some(&(0, control(64, 0))),
+        "the stop lifts the stored press the claim no longer spares"
+    );
+}
+
+/// Only the channels in the mask and the holds named are released.
+#[test]
+fn a_release_leaves_the_channels_and_holds_it_does_not_name() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_on(0, control(64, 127)));
+    harness.send(live_on(1, control(64, 127)));
+    harness.send(live_on(1, control(66, 127)));
+    harness.send(live_on(1, bend(12_000)));
+    harness.render(BLOCK);
+    let before = handed(&received).len();
+
+    harness.send(release(
+        0b10,
+        LiveHolds {
+            sustain: true,
+            ..LiveHolds::default()
+        },
+    ));
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received).split_off(before),
+        vec![(1, control(64, 0))],
+        "channel 1's sustain alone"
+    );
+
+    let before = handed(&received).len();
+    harness.send(release(
+        0b11,
+        LiveHolds {
+            wheel: true,
+            ..LiveHolds::default()
+        },
+    ));
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received).split_off(before),
+        vec![(1, bend(8_192))],
+        "channel 1's wheel; channel 0 never bent"
+    );
+
+    let before = handed(&received).len();
+    harness.send(release(
+        0b01,
+        LiveHolds {
+            sostenuto: true,
+            soft: true,
+            ..LiveHolds::default()
+        },
+    ));
+    harness.render(BLOCK);
+    assert_eq!(handed(&received).split_off(before), vec![]);
+}
+
+/// A controller a bypassed device refused is owed and handed at the first
+/// block after the un-bypass, so it does not stay stale until moved again.
+#[test]
+fn a_refused_controller_is_handed_at_the_first_block_after_the_un_bypass() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(1, 40));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_control(1, 70));
+    harness.send(live_control(1, 90));
+    harness.send(live_on(2, pressure(33)));
+    harness.render(BLOCK);
+    assert_eq!(handed(&received), vec![(0, control(1, 40))]);
+
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received).split_off(1),
+        vec![(0, control(1, 90)), (2, pressure(33))],
+        "the latest refused value of each, and the pressure"
+    );
+
+    harness.render(BLOCK);
+    assert_eq!(handed(&received).len(), 3, "a settled debt is not paid twice");
+}
+
+/// A queue a bypass discards unread owes the controllers it carried.
+#[test]
+fn a_discarded_controller_is_handed_after_the_un_bypass() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send_in_one_drain([
+        live_control(1, 55),
+        live_on(3, pressure(12)),
+        GraphCommand::SetBypass(7, true),
+    ]);
+    harness.render(BLOCK);
+    assert_eq!(handed(&received), vec![]);
+
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received),
+        vec![(0, control(1, 55)), (3, pressure(12))]
+    );
+}
+
+/// A newer value sent as the device is handed blocks again follows the owed
+/// one, so the instrument ends on the player's latest position.
+#[test]
+fn a_newer_value_follows_the_owed_one() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_control(1, 10));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([GraphCommand::SetBypass(7, false), live_control(1, 99)]);
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![(0, control(1, 10)), (0, control(1, 99))]
+    );
+}
+
+/// The registered and non-registered parameter family, pedals' siblings and
+/// the mode messages are never replayed out of order at a later block head.
+#[test]
+fn the_parameter_family_is_not_owed() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SetBypass(7, true));
+    for controller in [6, 38, 96, 97, 98, 99, 100, 101, 120, 122] {
+        harness.send(live_control(controller, 5));
+    }
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+
+    assert_eq!(handed(&received), vec![]);
+}
