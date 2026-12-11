@@ -8,9 +8,10 @@ import type { BaseSequencer, TestSpecification, Vitest } from 'vitest/node';
 
 export const PR_UNIT_COVERAGE_SHARD_ENV = 'SOURDAW_PR_UNIT_COVERAGE_SHARD';
 
-const agentAcceptancePath = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
-// Typical non-test work per file, expressed in the same units as the reported test durations.
-const baseCostMs = 1_800;
+/** Reserve one shard for the long Agent acceptance corpus before allocating other specs. */
+const AGENT_ACCEPTANCE_PATH = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+/** Use the hosted median non-test cost per file so unmeasured suites still consume capacity. */
+const BASE_SPEC_COST_MS = 1_800;
 
 type Shard = {
     specs: TestSpecification[];
@@ -32,7 +33,7 @@ function lightestShard(shards: Shard[]): Shard {
 function placeUnmeasuredSpecs(shards: Shard[], specs: TestSpecification[]): void {
     for (let index = 0; index < specs.length; index += 1) {
         const shard = lightestShard(shards);
-        shard.costMs += baseCostMs;
+        shard.costMs += BASE_SPEC_COST_MS;
         shard.unmeasuredCount += 1;
     }
 
@@ -65,7 +66,7 @@ function partitionSpecs(root: string, files: TestSpecification[]): Shard[] {
         return { spec, path, key, durationMs: prUnitTestDurationsMs.get(path) ?? 0 };
     });
 
-    const matches = candidates.filter(({ path }) => path === agentAcceptancePath);
+    const matches = candidates.filter(({ path }) => path === AGENT_ACCEPTANCE_PATH);
     const [agent] = matches;
     if (agent === undefined || matches.length !== 1) {
         throw new Error(`PR unit coverage requires exactly one Agent acceptance spec, found ${matches.length}`);
@@ -76,7 +77,7 @@ function partitionSpecs(root: string, files: TestSpecification[]): Shard[] {
         costMs: 0,
         unmeasuredCount: 0,
     }));
-    shards.push({ specs: [agent.spec], costMs: baseCostMs + agent.durationMs, unmeasuredCount: 0 });
+    shards.push({ specs: [agent.spec], costMs: BASE_SPEC_COST_MS + agent.durationMs, unmeasuredCount: 0 });
     const rest = candidates.filter((candidate) => candidate !== agent);
     const measured = rest
         .filter(({ durationMs }) => durationMs > 0)
@@ -84,18 +85,20 @@ function partitionSpecs(root: string, files: TestSpecification[]): Shard[] {
     for (const { spec, durationMs } of measured) {
         const shard = lightestShard(shards);
         shard.specs.push(spec);
-        shard.costMs += baseCostMs + durationMs;
+        shard.costMs += BASE_SPEC_COST_MS + durationMs;
     }
 
-    const unmeasured = rest
-        .filter(({ durationMs }) => durationMs === 0)
-        .map((candidate) => ({
-            ...candidate,
-            hash: createHash('sha1').update(`/${candidate.path}`).digest('hex'),
-        }))
-        .sort((left, right) => compareKeys(left.hash, right.hash) || compareKeys(left.key, right.key))
-        .map(({ spec }) => spec);
-    placeUnmeasuredSpecs(shards, unmeasured);
+    const unmeasured = rest.filter(({ durationMs }) => durationMs === 0);
+    const hashedUnmeasured = unmeasured.map(({ key, path, spec }) => ({
+        key,
+        spec,
+        hash: createHash('sha1').update(`/${path}`).digest('hex'),
+    }));
+    const unmeasuredByPathHash = hashedUnmeasured.toSorted(
+        (left, right) => compareKeys(left.hash, right.hash) || compareKeys(left.key, right.key)
+    );
+    const unmeasuredSpecs = unmeasuredByPathHash.map(({ spec }) => spec);
+    placeUnmeasuredSpecs(shards, unmeasuredSpecs);
     return shards;
 }
 
