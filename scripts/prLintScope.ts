@@ -123,6 +123,14 @@ export function planPrLint(
     return FULL;
 }
 
+function validTargetPaths(root: string, paths: unknown[]): paths is string[] {
+    const isTarget = (path: unknown): path is string =>
+        typeof path === 'string' && UNIT_SPEC.test(path) && isRegularFile(root, path);
+    return (
+        paths.length > 0 && paths.length <= MAX_FILES && new Set(paths).size === paths.length && paths.every(isTarget)
+    );
+}
+
 function readPlan(root: string, value: string | undefined, expectedCheckout: string | undefined): LintPlan {
     if (!value || !expectedCheckout || !/^[a-f0-9]{40}$/u.test(expectedCheckout)) {
         return FULL;
@@ -144,16 +152,8 @@ function readPlan(root: string, value: string | undefined, expectedCheckout: str
             return { mode: 'rust-only', checkout: expectedCheckout };
         }
         if (plan.mode === 'files' && keyCount === 3 && 'files' in plan && Array.isArray(plan.files)) {
-            const paths: unknown[] = plan.files;
-            const isTarget = (path: unknown): path is string =>
-                typeof path === 'string' && UNIT_SPEC.test(path) && isRegularFile(root, path);
-            if (
-                paths.length > 0 &&
-                paths.length <= MAX_FILES &&
-                new Set(paths).size === paths.length &&
-                paths.every(isTarget)
-            ) {
-                return { mode: 'files', checkout: expectedCheckout, files: paths };
+            if (validTargetPaths(root, plan.files)) {
+                return { mode: 'files', checkout: expectedCheckout, files: plan.files };
             }
         }
     } catch {
