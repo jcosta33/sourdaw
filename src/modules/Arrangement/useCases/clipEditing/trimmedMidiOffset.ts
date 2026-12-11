@@ -13,13 +13,11 @@ export function trimmedMidiOffset(
     if (!Number.isFinite(payload.newStartBeat)) {
         return unchanged;
     }
-    const plan = planStartTrim(
-        clip,
-        payload.newStartBeat,
-        payload.loopOriginBeat,
-        payload.audioOffsetBeats,
-        payload.midiOffsetBeats
-    );
+    const plan = planStartTrim(clip, payload.newStartBeat, {
+        anchorBeat: payload.loopOriginBeat,
+        audioOffsetBeats: payload.audioOffsetBeats,
+        midiOffsetBeats: payload.midiOffsetBeats,
+    });
     if (plan === null || plan === 'refused') {
         return unchanged;
     }

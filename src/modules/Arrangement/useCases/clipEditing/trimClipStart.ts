@@ -114,13 +114,11 @@ export function trimClipStart(
             if (requiresAudioSourceTrim(context, restoreAnchorBeat)) {
                 return trimAudioSource(context, newStartBeat, restoreAnchorBeat);
             }
-            const plan = planStartTrim(
-                context,
-                newStartBeat,
-                restoreAnchorBeat,
-                restoreAudioOffsetBeats,
-                restoreMidiOffsetBeats
-            );
+            const plan = planStartTrim(context, newStartBeat, {
+                anchorBeat: restoreAnchorBeat,
+                audioOffsetBeats: restoreAudioOffsetBeats,
+                midiOffsetBeats: restoreMidiOffsetBeats,
+            });
             if (plan === null) {
                 return context;
             }

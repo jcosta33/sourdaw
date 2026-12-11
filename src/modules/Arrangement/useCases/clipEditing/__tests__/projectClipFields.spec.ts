@@ -305,7 +305,7 @@ describe('projectClipFields', () => {
                 midiOffsetBeats: null,
             },
         };
-        const plan = planStartTrim(structuredClone(midi), 0, undefined, null, null);
+        const plan = planStartTrim(structuredClone(midi), 0, { audioOffsetBeats: null, midiOffsetBeats: null });
 
         projectClipFields(action, projected);
 

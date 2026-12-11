@@ -27,6 +27,12 @@ export type StartTrimPlan = {
     rowShiftBeats: number | null;
 };
 
+type StartTrimRestoration = {
+    anchorBeat?: number | null;
+    audioOffsetBeats?: number | null;
+    midiOffsetBeats?: number | null;
+};
+
 /** The clip with its head at `startBeat`, carrying the anchor the trim leaves it. */
 function withTrimmedHead(
     context: Clip,
@@ -55,13 +61,16 @@ function withTrimmedHead(
     } else {
         restoredAnchorBeat = restoreAnchorBeat;
     }
+    let audioOffsetBeats: number;
+    if (restoreAudioOffsetBeats === undefined) {
+        audioOffsetBeats = (context.audioOffsetBeats ?? 0) + delta;
+    } else {
+        audioOffsetBeats = restoreAudioOffsetBeats ?? 0;
+    }
     const updated = {
         ...context,
         startBeat,
-        audioOffsetBeats:
-            restoreAudioOffsetBeats === undefined
-                ? (context.audioOffsetBeats ?? 0) + delta
-                : (restoreAudioOffsetBeats ?? 0),
+        audioOffsetBeats,
         ...loopOriginEntry(restoredAnchorBeat === null ? undefined : restoredAnchorBeat),
     };
     if (restoredAnchorBeat === null) {
@@ -139,23 +148,23 @@ function planMidiOffset(
 export function planStartTrim(
     context: Clip,
     newStartBeat: number,
-    anchorBeat: number | null | undefined,
-    restoredAudioOffsetBeats: number | null | undefined,
-    restoredMidiOffsetBeats: number | null | undefined
+    restoration: StartTrimRestoration = {}
 ): StartTrimPlan | 'refused' | null {
     if (!(newStartBeat < context.endBeat)) {
         return null;
     }
     // Non-finite figures are corrupted data, dropped to the absent form (#5198, #5512).
-    const restoreAnchorBeat = normalizeTrimRestoration(anchorBeat);
-    const restoreAudioOffsetBeats = normalizeTrimRestoration(restoredAudioOffsetBeats);
-    const restoreMidiOffsetBeats = normalizeTrimRestoration(restoredMidiOffsetBeats);
+    const restoreAnchorBeat = normalizeTrimRestoration(restoration.anchorBeat);
+    const restoreAudioOffsetBeats = normalizeTrimRestoration(restoration.audioOffsetBeats);
+    const restoreMidiOffsetBeats = normalizeTrimRestoration(restoration.midiOffsetBeats);
     const startBeat = Math.max(0, newStartBeat);
     const updated = withTrimmedHead(context, startBeat, restoreAnchorBeat, restoreAudioOffsetBeats);
-    const plan =
-        context.type !== 'midi'
-            ? { clip: updated, rowShiftBeats: null }
-            : planMidiOffset(context, updated, startBeat - context.startBeat, restoreMidiOffsetBeats);
+    let plan: StartTrimPlan | 'refused';
+    if (context.type !== 'midi') {
+        plan = { clip: updated, rowShiftBeats: null };
+    } else {
+        plan = planMidiOffset(context, updated, startBeat - context.startBeat, restoreMidiOffsetBeats);
+    }
     if (plan !== 'refused' && restoreAudioOffsetBeats === null) {
         delete plan.clip.audioOffsetBeats;
     }
