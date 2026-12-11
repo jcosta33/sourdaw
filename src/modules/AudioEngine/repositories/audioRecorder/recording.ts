@@ -194,6 +194,12 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine, lo
                         return;
                     }
                     session.producerStopFrameCount = publishedSampleCount;
+                    const publication = readRecordingPublication(control);
+                    if (publication.status === 'stable' && publication.correctedQuanta > 0) {
+                        logger.info(
+                            `Recording on track ${trackId} dated ${publication.correctedQuanta} render quanta past a stale worklet currentFrame`
+                        );
+                    }
                     readyRecordingWorker.postMessage({ type: 'stop', expectedFinalSampleCount: publishedSampleCount });
                     cleanupNodesForRecordingSession(session);
                 };

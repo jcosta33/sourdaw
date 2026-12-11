@@ -98,10 +98,14 @@ async function attachAudioWitness(
                     stamps: new Int32Array(new SharedArrayBuffer((capacity + 1) * Int32Array.BYTES_PER_ELEMENT)),
                 };
             }
+            // The witnesses date their quanta with the production frame clock, never a copy of it.
+            const frameClockUrl = new URL('/src/infra/audioWorklet/workletFrameClock.ts', location.href).href;
             const moduleUrl = URL.createObjectURL(
                 new Blob(
                     [
                         `
+            import { advanceWorkletFrameClock, createWorkletFrameClock } from '${frameClockUrl}';
+
             class LoopStationTestTap extends AudioWorkletProcessor {
                 constructor({ processorOptions }) {
                     super();
@@ -109,20 +113,23 @@ async function attachAudioWitness(
                     this.callbacks = processorOptions.callbacks
                         ? new LoopStationTapCallbacks(processorOptions.callbacks)
                         : null;
+                    this.clock = createWorkletFrameClock();
                 }
                 process(inputs, [[silence]]) {
+                    const observedFrame = currentFrame;
+                    const blockStart = advanceWorkletFrameClock(this.clock, observedFrame, silence.length);
                     if (!this.shared) {
                         const [output, input, reference] = inputs;
-                        this.port.postMessage({ frame: currentFrame, output, input, reference });
+                        this.port.postMessage({ frame: blockStart, output, input, reference });
                         return true;
                     }
                     const { pcm, stamps } = this.shared;
                     const capacity = stamps.length - 1;
                     if (this.callbacks) {
-                        this.callbacks.begin(inputs, silence.length, Atomics.load(stamps, 0));
+                        this.callbacks.begin(inputs, silence.length, Atomics.load(stamps, 0), blockStart, observedFrame);
                     }
                     for (let i = 0; i < silence.length; i++) {
-                        const frame = currentFrame + i;
+                        const frame = blockStart + i;
                         const slot = frame % capacity;
                         for (let side = 0; side < 3; side++) {
                             pcm[slot * 6 + side * 2] = inputs[side]?.[0]?.[i] ?? 0;
@@ -130,7 +137,7 @@ async function attachAudioWitness(
                         }
                         stamps[slot + 1] = frame + 1;
                     }
-                    const frontier = currentFrame + silence.length;
+                    const frontier = blockStart + silence.length;
                     Atomics.store(stamps, 0, frontier);
                     this.callbacks?.complete(frontier);
                     return true;
@@ -142,8 +149,10 @@ async function attachAudioWitness(
                 constructor({ processorOptions }) {
                     super();
                     this.ring = processorOptions;
+                    this.clock = createWorkletFrameClock();
                 }
                 process(inputs, [[silence]]) {
+                    const blockStart = advanceWorkletFrameClock(this.clock, currentFrame, silence.length);
                     const left = inputs[0]?.[0];
                     const right = inputs[0]?.[1];
                     if (!left || !right || left.length !== silence.length || right.length !== silence.length) {
@@ -151,7 +160,7 @@ async function attachAudioWitness(
                     }
                     const { pcm, stamps } = this.ring;
                     for (let i = 0; i < silence.length; i++) {
-                        const frame = currentFrame + i;
+                        const frame = blockStart + i;
                         const slot = frame % stamps.length;
                         Atomics.store(stamps, slot, 0);
                         pcm[slot * 2] = left[i];

@@ -372,6 +372,75 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         });
     });
 
+    describe('a currentFrame that Chrome left on the previous quantum', () => {
+        const QUANTUM = 128;
+        const quantum = (value: number): Float32Array => new Float32Array(QUANTUM).fill(value);
+        const at = (frame: number): void => {
+            vi.stubGlobal('currentFrame', frame);
+        };
+        const stableCorrectedQuanta = (control: Int32Array): number => {
+            const publication = readRecordingPublication(control);
+            if (publication.status !== 'stable') {
+                throw new Error(`expected stable publication, got ${publication.status}`);
+            }
+            return publication.correctedQuanta;
+        };
+
+        it('records the repeated quantum on its own frames and counts the correction', () => {
+            const { sab, control, ring } = makeSab(2048);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start', startFrame: 384 });
+
+            at(384);
+            expect(proc.process([[quantum(1), quantum(-1)]])).toBe(true);
+            at(384);
+            expect(proc.process([[quantum(2), quantum(-2)]])).toBe(true);
+            send(proc, { type: 'stop', endFrame: 768 });
+            at(640);
+            expect(proc.process([[quantum(3), quantum(-3)]])).toBe(true);
+
+            expect(publishedSampleZeroFrame(control)).toBe(384);
+            expect(publishedCount(control)).toBe(3 * QUANTUM * 2);
+            expect(stableCorrectedQuanta(control)).toBe(1);
+            expect(Array.from(ring.slice(254, 258))).toEqual([1, -1, 2, -2]);
+            expect(Array.from(ring.slice(510, 514))).toEqual([2, -2, 3, -3]);
+            expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+                type: 'stopped',
+                publishedSampleCount: 3 * QUANTUM * 2,
+            });
+        });
+
+        it('still abandons a take whose next quantum skipped one', () => {
+            const { sab, control } = makeSab(2048);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start', startFrame: 384 });
+
+            at(384);
+            proc.process([[quantum(1), quantum(-1)]]);
+            at(640);
+
+            expect(proc.process([[quantum(2), quantum(-2)]])).toBe(false);
+            expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+            expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(QUANTUM * 2);
+        });
+
+        it('still abandons a take whose currentFrame went back', () => {
+            const { sab, control } = makeSab(2048);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start', startFrame: 384 });
+
+            at(384);
+            proc.process([[quantum(1), quantum(-1)]]);
+            at(512);
+            proc.process([[quantum(2), quantum(-2)]]);
+            at(384);
+
+            expect(proc.process([[quantum(3), quantum(-3)]])).toBe(false);
+            expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+            expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(2 * QUANTUM * 2);
+        });
+    });
+
     it('stop sets inactive and acknowledges the final cumulative sample count', () => {
         const { sab, control } = makeSab(16);
         send(proc, { type: 'init', sab });

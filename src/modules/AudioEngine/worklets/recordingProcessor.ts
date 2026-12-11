@@ -16,6 +16,8 @@
  *   → { type: 'stopped', publishedSampleCount: number } total samples written
  */
 
+import { advanceWorkletFrameClock, createWorkletFrameClock } from '#/infra/audioWorklet/workletFrameClock';
+
 import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
@@ -23,6 +25,7 @@ import {
     publishInvalidRecordingInput,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
+    storeRecordingCorrectedQuanta,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../models/RecordingRingProtocol';
@@ -100,6 +103,8 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
     _silence = new Float32Array(RENDER_QUANTUM_FRAMES);
     _channelCount: 1 | 2 = 1;
     _publishedSampleCount = 0;
+    _correctedQuanta = 0;
+    _clock = createWorkletFrameClock();
     _nextContextFrame: number | null = null;
     _startFrame: number | undefined;
     _endFrame: number | undefined;
@@ -116,12 +121,14 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                     this._target = { control, ring: new Float32Array(sab, RECORDING_RING_CONTROL_BYTES) };
                     this._channelCount = data.channelCount ?? 1;
                     this._publishedSampleCount = 0;
+                    this._correctedQuanta = 0;
                     this._nextContextFrame = null;
                     this._startFrame = undefined;
                     this._endFrame = undefined;
                     Atomics.store(control, 0, 0);
                     storeRecordingSampleCount(control, 0);
                     clearRecordingSampleZeroContextFrame(control);
+                    storeRecordingCorrectedQuanta(control, 0);
                     break;
                 }
                 case 'start':
@@ -143,6 +150,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][]): boolean {
+        advanceWorkletFrameClock(this._clock, currentFrame, RENDER_QUANTUM_FRAMES);
         const target = this._target;
         if (!this._active || !target) {
             return true;
@@ -173,13 +181,14 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
     }
 
     private recordRange(target: RingTarget, left: Float32Array, right: Float32Array | undefined): boolean {
-        const blockEnd = currentFrame + left.length;
+        const blockStart = this._clock.frame;
+        const blockEnd = blockStart + left.length;
         const start = this._startFrame;
         if (start !== undefined && blockEnd <= start) {
             return true;
         }
 
-        const firstFrame = Math.max(currentFrame, start ?? currentFrame);
+        const firstFrame = Math.max(blockStart, start ?? blockStart);
         const lastFrameExclusive = Math.min(blockEnd, this._endFrame ?? blockEnd);
         if (lastFrameExclusive <= firstFrame || !this.hasCompleteInput(target, left, right, firstFrame)) {
             this._active = false;
@@ -188,9 +197,13 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         }
 
         const range = this._range;
-        range.from = firstFrame - currentFrame;
-        range.until = lastFrameExclusive - currentFrame;
+        range.from = firstFrame - blockStart;
+        range.until = lastFrameExclusive - blockStart;
         range.firstFrame = firstFrame;
+        if (this._clock.corrected) {
+            this._correctedQuanta++;
+            storeRecordingCorrectedQuanta(target.control, this._correctedQuanta);
+        }
         this._publishedSampleCount = writeRingRelease(
             target.ring,
             target.control,
