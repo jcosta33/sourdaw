@@ -88,6 +88,40 @@ describe('createNativeLiveGraphBackend', () => {
         backend.dispose();
     });
 
+    it('sends a monitor-shadowed roll as the shadow, then the transport, then the roll’s chase', async () => {
+        const applyGraphCommands = vi.fn<NativeGraphTransport['applyGraphCommands']>().mockResolvedValue({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 1,
+            reports: [],
+        });
+        const backend = createNativeLiveGraphBackend({ transport: stubTransport(applyGraphCommands) });
+
+        await backend.rollAtFinalAdmission(2.5, () => ({
+            positionSeconds: 2.5,
+            monitorShadowed: true,
+            followingCommands: [
+                {
+                    kind: 'chase-midi-channel',
+                    target: { trackId: 'midi-1', deviceId: 'device-i-midi' },
+                    channel: 0,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+            ],
+        }));
+
+        const sent = applyGraphCommands.mock.calls[0]?.[0];
+        if (!sent) {
+            throw new Error('the roll sent no batch');
+        }
+        expect(sent.batch.commands.map((command) => command.kind)).toEqual([
+            'set-monitor-shadow',
+            'set-transport',
+            'chase-midi-channel',
+        ]);
+        backend.dispose();
+    });
+
     it('applies the serialized batch through apply_graph_commands', async () => {
         const applyGraphCommands = vi.fn().mockResolvedValue({
             acceptance: 'accepted',

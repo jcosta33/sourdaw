@@ -56,11 +56,13 @@ import { logger } from '#/infra/logger/appLogger';
 import { type Track } from '#/modules/Arrangement/stores';
 
 import { type AudioGraphDeviceTarget, type AudioGraphScheduledMidiEvent } from '../../models/AudioGraphBackend';
+import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
 
 import { applyMidiBatch } from './applyMidiBatch';
 import { type LoopPassScope } from './delayedLoopPassPlacement';
 import { isMidiNoteEvent } from './isMidiNoteEvent';
 import { loopMidiWindowBatch } from './loopMidiWindowBatch';
+import { loopRegionOfPassEnteredAt } from './loopRegionOfPassEnteredAt';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import {
     nativeLiveMidiWriter,
@@ -71,6 +73,7 @@ import {
 } from './nativeLiveMidiWriterState';
 import { type LiveMidiProgrammeExclusion, type LiveMidiSpan } from './projectLiveMidiProgramme';
 import { readLiveMidiProgramme } from './readLiveMidiProgramme';
+import { secondsToFrames } from './secondsToFrames';
 import { settleOwedMidiClears } from './settleOwedMidiClears';
 import { watchNativeLiveMidiEdits } from './watchNativeLiveMidiEdits';
 
@@ -110,7 +113,7 @@ function indexLoopMidiFrames(
 ): readonly LiveMidiFrameGroup[] {
     const groups: { frame: number; firstEventIndex: number; endEventIndex: number }[] = [];
     for (const [index, event] of events.entries()) {
-        const frame = Math.round(event.time * sampleRate);
+        const frame = secondsToFrames(event.time, sampleRate);
         const previous = groups.at(-1);
         if (previous?.frame === frame) {
             previous.endEventIndex = index + 1;
@@ -152,15 +155,16 @@ function indexLoopMidiNotePartners(
     return partners;
 }
 
-function passSpan(input: ArmNativeLiveMidiWriterInput): PassSpan {
-    const { loopRegion, loopEnabled } = nativeLiveGraphSession;
-    if (!loopEnabled || !loopRegion || input.positionSeconds >= loopRegion.endSeconds) {
+function passSpan(input: ArmNativeLiveMidiWriterInput, loopRegion: EngineLoopRegion | null): PassSpan {
+    const positionFrame = secondsToFrames(input.positionSeconds, input.sampleRate);
+    if (!loopRegion) {
         // Keep the source identity of already-sounding notes so a rewrite can
         // reserve their real releases. The window admits no past note-ons.
         return { startSeconds: 0, endSeconds: Number.POSITIVE_INFINITY, looping: false };
     }
+    const entersFromBefore = positionFrame < secondsToFrames(loopRegion.startSeconds, input.sampleRate);
     return {
-        startSeconds: Math.min(input.positionSeconds, loopRegion.startSeconds),
+        startSeconds: entersFromBefore ? positionFrame / input.sampleRate : loopRegion.startSeconds,
         endSeconds: loopRegion.endSeconds,
         looping: true,
     };
@@ -231,7 +235,7 @@ function prepareLoopMidi(
     sampleRate: number
 ): Pick<LiveMidiWriterTarget, 'loopFrameGroups' | 'loopNotePartners' | 'loopOpeningNoteOffIndices' | 'loopPassScopes'> {
     const partners = indexLoopMidiNotePartners(events, passScopes);
-    const position = Math.round(positionSeconds * sampleRate);
+    const position = secondsToFrames(positionSeconds, sampleRate);
     const spanningOffs: number[] = [];
     for (const [index, event] of events.entries()) {
         const partner = partners[index];
@@ -240,8 +244,8 @@ function prepareLoopMidi(
             isMidiNoteEvent(event) &&
             !event.isNoteOn &&
             onset &&
-            Math.round(event.time * sampleRate) >= position &&
-            Math.round(onset.time * sampleRate) < position
+            secondsToFrames(event.time, sampleRate) >= position &&
+            secondsToFrames(onset.time, sampleRate) < position
         ) {
             spanningOffs.push(index);
         }
@@ -255,8 +259,8 @@ function prepareLoopMidi(
 }
 
 export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInput): Promise<void> {
-    const span = passSpan(input);
-    const loopRegion = span.looping ? nativeLiveGraphSession.loopRegion : null;
+    const loopRegion = loopRegionOfPassEnteredAt(input.positionSeconds, input.sampleRate);
+    const span = passSpan(input, loopRegion);
     const programme = readLiveMidiProgramme({
         stripTracks: input.stripTracks,
         attachedInstanceIds: input.attachedInstanceIds,
@@ -302,6 +306,7 @@ export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInpu
                 deviceName: device?.name ?? entry.target.deviceId,
                 trackName: trackNameById.get(entry.target.trackId) ?? entry.target.trackId,
                 events: entry.events,
+                chaseAt: entry.chaseAt,
                 ...prepareLoopMidi(entry.events, entry.passScopes, input.positionSeconds, input.sampleRate),
                 cursor: 0,
                 held: 0,

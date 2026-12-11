@@ -152,10 +152,34 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   messages (120 to 127), which are events, with Reset All Controllers owed by its own ledger; and
   the registered and non-registered parameter family with Data Entry (6, 38, 96 to 101), which
   are messages to a state machine, where a latest value replayed out of order with its selecting
-  messages could select or write the wrong parameter. No edge moves the player's
+  messages could select or write the wrong parameter. No edge itself moves the player's
   other controls either: a bend, pressure or controller played live stays where the player left
-  it through a stop, a locate and a wrap.
+  it through a stop, a locate and a wrap. A chase that follows an edge applies stored state, and
+  a held wheel or controller takes the chased stored value just as stored playback would set it.
   Built-in bodies voice keys alone and pass every channel message by.
+- **A chase is stored material, banked and flushed behind the drain's debts**: a play start, a
+  locate and a loop wrap land the playhead where controllers, pedals and a bend are already in
+  force, and the control side states that state as `ChaseMidi` commands (the native decode refuses a
+  chase carrying a channel mode message, controllers 120 to 127, by name). The drain only banks
+  each on its device (128 per device, a full bank refuses and counts; a device that receives no
+  block drops it at the door, untracked; a note is no chase state). The banks flush after the
+  drain's owed note-offs, pedal lifts and live releases and after the drain's end has spared the
+  live presses queued, through the same shedding rule a stored render push keeps, so a chase
+  sheds no live pedal press queued ahead of it. What reaches the buffer is tracked as stored: a
+  chased press is lifted by the next stop, locate or wrap and a chased bend ends the player's
+  wheel claim; a refusal is counted, not retried. A stop, a locate or a wrap later in the
+  drain drops every chase banked before it, because the position it was folded for is gone. A
+  live message queued later in the drain supersedes the banked chases it outdates: the same
+  channel and controller, bend or pressure; Reset All Controllers drops the channel's whole
+  bank; a registered-parameter or Data Entry message (6, 38, 96 to 101) drops the channel's
+  whole banked registered-parameter block. A release of the player's live holds
+  speaks for the player but states no position, so its lift or centred bend
+  outdates no banked chase: the chase lands behind it and the instrument ends on
+  the stored state. A chase presses pedals only, except the lift a stored
+  Reset All Controllers folds to, which never reaches a pedal the player holds, as an edge's
+  lift does not. A far locate's re-arm gap can drop the first replayed frame's stored messages as
+  late, and a chase leaves that frame's registered-parameter bytes to the pass, so those bytes
+  are lost with them: an accepted limit, not a chase duty.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
   note-off found room, so the note stays in the sounding set and the next stop, locate, wrap or
   clear owes it again. Dropping the record along with the event turns one refused message into a

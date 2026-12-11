@@ -384,6 +384,7 @@ describe('frozen print / replay mixer parity', () => {
             },
         });
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,

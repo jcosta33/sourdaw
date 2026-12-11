@@ -121,6 +121,7 @@ describe('resolveRenderContext', () => {
     it('carries the channel bend projection the composition root injected, which a render places stored bend with', () => {
         const projectChannelBend = () => [];
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector:
                 () =>
                 ({ events }) =>

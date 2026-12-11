@@ -406,6 +406,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 return null;
             case 'send-midi-note':
             case 'send-midi-channel':
+            case 'chase-midi-channel':
             case 'release-live-holds':
             case 'send-midi-control':
                 // An offline render has no player: no live keys, and no foot on

@@ -26,11 +26,24 @@ import type { setModulationDependencies } from '#/modules/Automation/useCases';
 import type { configureDurableAssetCommitProof } from '#/modules/Collaboration/useCases';
 import type { resetActionReplayAuthority, syncActionReplayMetadata } from '#/modules/Command/useCases';
 import type { subscribeToPublishedActionHistory } from '#/modules/CrdtDocument/useCases';
+import type {
+    projectChannelBend,
+    projectChasedRegisteredParameters,
+    projectClipControllerEvents,
+} from '#/modules/MIDI/useCases';
 import type { setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import type { NotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 const elasticRootMocks = vi.hoisted(() => ({
     install: vi.fn<typeof import('#/modules/ElasticAudio/useCases').setElasticRootIdentityProvider>(),
+}));
+
+// One distinct double per MIDI projection the offline render is handed, so a
+// projection wired into another's slot is told apart.
+const offlineMidiProjections = vi.hoisted(() => ({
+    projectClipControllerEvents: vi.fn<typeof projectClipControllerEvents>(),
+    projectChannelBend: vi.fn<typeof projectChannelBend>(),
+    projectChasedRegisteredParameters: vi.fn<typeof projectChasedRegisteredParameters>(),
 }));
 
 // Members whose callbacks the composition root builds itself. Each is a distinct
@@ -765,8 +778,9 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     isValidMidiTimeStateRestorePlan: isValidMidiTimeStateRestorePlanMock,
     createChordPitchProjector: noop,
     createGrooveMidiEventProjector: noop,
-    projectClipControllerEvents: noop,
-    projectChannelBend: noop,
+    projectClipControllerEvents: offlineMidiProjections.projectClipControllerEvents,
+    projectChannelBend: offlineMidiProjections.projectChannelBend,
+    projectChasedRegisteredParameters: offlineMidiProjections.projectChasedRegisteredParameters,
     resolveMidiNoteArticulationId: () => null,
     shouldPlayMidiEvent: () => true,
     setWebMidiRealtimeProcessor: callbackWiring.setWebMidiRealtimeProcessor,
@@ -1173,7 +1187,14 @@ describe('bootstrap', () => {
 
     it('hands the offline render the MIDI module’s own stored-controller and channel-bend projections', () => {
         expect(configureOfflineMidiProjectionMock).toHaveBeenCalledExactlyOnceWith(
-            expect.objectContaining({ projectClipControllers: noop, projectChannelBend: noop })
+            expect.objectContaining({
+                projectClipControllers: offlineMidiProjections.projectClipControllerEvents,
+                projectChannelBend: offlineMidiProjections.projectChannelBend,
+                projectChasedRegisteredParameters: offlineMidiProjections.projectChasedRegisteredParameters,
+            })
+        );
+        expect(configureOfflineMidiProjectionMock.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
+            registerProductionCommandHandlersMock.mock.invocationCallOrder[0] ?? Infinity
         );
     });
 

@@ -21,13 +21,17 @@ import { offlineMidiEventProjectorState } from '../../repositories/offlineSchedu
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { audioBufferCache } from '../../stores/audioBufferCache';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
+import { registeredParameterChase } from '../registeredParameterChase';
 
+import { admissionSpan } from './admissionSpan';
 import { bakedStripIds } from './bakedStripIds';
 import { carriedEngineHostedStripIds } from './carriedEngineHostedStripIds';
+import { compareMidiEventsOnFrames } from './compareMidiEventsOnFrames';
 import { placeDelayedInLoopPass, type LoopPassRegion, type LoopPassScope } from './delayedLoopPassPlacement';
 import { isMidiNoteEvent } from './isMidiNoteEvent';
 import { liveTempoTimeline } from './liveTempoTimeline';
 import { projectLiveMidiProgramme, type LiveMidiProgramme, type LiveMidiSpan } from './projectLiveMidiProgramme';
+import { secondsToFrames } from './secondsToFrames';
 
 export type ReadLiveMidiProgrammeInput = Readonly<{
     /** The strips this session built, in project order. */
@@ -46,7 +50,11 @@ export type ReadLiveMidiProgrammeInput = Readonly<{
     /** The frame grid this session's notes are placed on. */
     sampleRate: number;
     span: LiveMidiSpan;
-    /** The region the engine wraps this pass over, or `null` when it plays straight through. */
+    /**
+     * The region the engine wraps this pass over, or `null` when it plays
+     * straight through. Its edges are the transport's exact seconds; every
+     * comparison against them is made on frames.
+     */
     loopRegion?: LoopPassRegion | null;
     /**
      * The compensation the same play's clips were placed with. A strip it names
@@ -73,43 +81,20 @@ type LiveMidiEvent = LiveMidiTarget['events'][number];
 /** A target's events with the passes each belongs to, index for index. */
 export type LiveMidiReadTarget = LiveMidiTarget & Readonly<{ passScopes: readonly LoopPassScope[] }>;
 
-/**
- * The span one strip's notes are admitted against, by written time.
- *
- * Straight through, a note is admitted by where it sounds, so the span moves by
- * the delay. A looping pass admits the loop's own material whole, because what
- * the delay pushes past the loop end wraps to the next pass's start, and the
- * lead-in the delay carries into the loop only when the pass enters from before
- * the loop start.
- */
-function admissionSpan(span: LiveMidiSpan, delay: number, loop?: LoopPassRegion | null): LiveMidiSpan {
-    if (!loop) {
-        return { startSeconds: span.startSeconds - delay, endSeconds: span.endSeconds - delay };
-    }
-    const entersFromBefore = span.startSeconds < loop.startSeconds;
-    return {
-        startSeconds: entersFromBefore ? span.startSeconds - delay : loop.startSeconds,
-        endSeconds: loop.endSeconds,
-    };
-}
-
-type StrikePlacement = Readonly<{ shift: number; scope: LoopPassScope }>;
+type StrikePlacement = Readonly<{ shiftFrames: number; scope: LoopPassScope }>;
 type PlacedEvent = Readonly<{ event: LiveMidiEvent; scope: LoopPassScope }>;
 
 function noteKey(event: AudioGraphMidiNoteEvent): number {
     return event.channel * 128 + event.note;
 }
 
-/** Where an event sits on a shared time: releases, then channel messages, then strikes, as the projection merges them. */
-function rankOnTime(event: LiveMidiEvent): number {
-    if (!isMidiNoteEvent(event)) {
-        return 1;
-    }
-    return event.isNoteOn ? 2 : 0;
-}
-
-function placeOnOwnTime(event: LiveMidiEvent, delay: number, loop?: LoopPassRegion | null): PlacedEvent {
-    const placement = placeDelayedInLoopPass(event.time, delay, loop);
+function placeOnOwnTime(
+    event: LiveMidiEvent,
+    delayFrames: number,
+    sampleRate: number,
+    loop?: LoopPassRegion | null
+): PlacedEvent {
+    const placement = placeDelayedInLoopPass(event.time, delayFrames, sampleRate, loop);
     return { event: { ...event, time: placement.time }, scope: placement.scope };
 }
 
@@ -126,33 +111,39 @@ function loopStrikesOf(placed: readonly PlacedEvent[]): AudioGraphMidiNoteEvent[
  * the loop end and one near its start never meet; wrapped, they share the next
  * pass, and the engine holds one bit per key. The wrapped strike always comes
  * first, because its overshoot past the loop end is shorter than the delay
- * every loop strike carries, so only the wrapped release moves.
+ * every loop strike carries, so only the wrapped release moves. Compared and
+ * moved on whole frames.
  */
-function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], frameSeconds: number): PlacedEvent[] {
+function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], sampleRate: number): PlacedEvent[] {
+    function frameOf(event: LiveMidiEvent): number {
+        return secondsToFrames(event.time, sampleRate);
+    }
     const loopStrikes = loopStrikesOf(placed);
-    const wrappedStrikeTimes = new Map<number, number>();
+    const wrappedStrikeFrames = new Map<number, number>();
     return placed.map((entry) => {
         const { event } = entry;
         if (entry.scope !== 'later-passes' || !isMidiNoteEvent(event)) {
             return entry;
         }
         if (event.isNoteOn) {
-            wrappedStrikeTimes.set(noteKey(event), event.time);
+            wrappedStrikeFrames.set(noteKey(event), frameOf(event));
             return entry;
         }
-        const struck = wrappedStrikeTimes.get(noteKey(event));
-        wrappedStrikeTimes.delete(noteKey(event));
+        const struck = wrappedStrikeFrames.get(noteKey(event));
+        wrappedStrikeFrames.delete(noteKey(event));
+        if (struck === undefined) {
+            return entry;
+        }
         const nextLoopStrike = loopStrikes.find(
             (strike) =>
-                noteKey(strike) === noteKey(event) &&
-                struck !== undefined &&
-                strike.time > struck &&
-                strike.time < event.time
+                noteKey(strike) === noteKey(event) && frameOf(strike) > struck && frameOf(strike) < frameOf(event)
         );
         if (!nextLoopStrike) {
             return entry;
         }
-        return { ...entry, event: { ...event, time: nextLoopStrike.time - frameSeconds } };
+        // A note lasts at least one frame, as `resolveSameKeyOverlaps` keeps it.
+        const releaseFrame = Math.max(frameOf(nextLoopStrike) - 1, struck + 1);
+        return { ...entry, event: { ...event, time: releaseFrame / sampleRate } };
     });
 }
 
@@ -163,34 +154,39 @@ function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], frameS
  * strike's own shift, so a wrapped note wraps whole and a note that only rings
  * past the seam keeps the release the seam already gives it. Every other event,
  * a channel message included, is placed on its own written time, so a
- * controller the delay pushes past the loop end wraps as a strike does.
+ * controller the delay pushes past the loop end wraps as a strike does. The
+ * shift a release takes from its strike is a whole number of frames.
  */
 function placeTargetEvents(
     events: readonly LiveMidiEvent[],
-    delay: number,
+    delayFrames: number,
     sampleRate: number,
     loop?: LoopPassRegion | null
 ): Readonly<{ events: LiveMidiEvent[]; passScopes: LoopPassScope[] }> {
+    function frameOf(event: LiveMidiEvent): number {
+        return secondsToFrames(event.time, sampleRate);
+    }
     const strikes = new Map<number, StrikePlacement>();
     const placed = events.map((event): PlacedEvent => {
         if (!isMidiNoteEvent(event)) {
-            return placeOnOwnTime(event, delay, loop);
+            return placeOnOwnTime(event, delayFrames, sampleRate, loop);
         }
         const strike = event.isNoteOn ? undefined : strikes.get(noteKey(event));
         if (strike) {
             strikes.delete(noteKey(event));
-            return { event: { ...event, time: event.time + strike.shift }, scope: strike.scope };
+            return {
+                event: { ...event, time: (frameOf(event) + strike.shiftFrames) / sampleRate },
+                scope: strike.scope,
+            };
         }
-        const entry = placeOnOwnTime(event, delay, loop);
+        const entry = placeOnOwnTime(event, delayFrames, sampleRate, loop);
         if (event.isNoteOn) {
-            strikes.set(noteKey(event), { shift: entry.event.time - event.time, scope: entry.scope });
+            strikes.set(noteKey(event), { shiftFrames: frameOf(entry.event) - frameOf(event), scope: entry.scope });
         }
         return entry;
     });
-    const resolved = endWrappedNotesBeforeLoopStrikes(placed, 1 / sampleRate);
-    resolved.sort(
-        (left, right) => left.event.time - right.event.time || rankOnTime(left.event) - rankOnTime(right.event)
-    );
+    const resolved = endWrappedNotesBeforeLoopStrikes(placed, sampleRate);
+    resolved.sort((left, right) => compareMidiEventsOnFrames(left.event, right.event, sampleRate));
     return { events: resolved.map((entry) => entry.event), passScopes: resolved.map((entry) => entry.scope) };
 }
 
@@ -209,13 +205,13 @@ function placeTargetEvents(
  */
 function compensateTargets(
     targets: LiveMidiProgramme['targets'],
-    compensationDelaySeconds: (stripId: string) => number,
+    compensationDelayFrames: (stripId: string) => number,
     sampleRate: number,
     loop?: LoopPassRegion | null
 ): LiveMidiReadTarget[] {
     return targets.map((entry) => ({
         ...entry,
-        ...placeTargetEvents(entry.events, compensationDelaySeconds(entry.target.trackId), sampleRate, loop),
+        ...placeTargetEvents(entry.events, compensationDelayFrames(entry.target.trackId), sampleRate, loop),
     }));
 }
 
@@ -241,10 +237,13 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
         return { ...EMPTY_PROGRAMME, probabilitySeed };
     }
     const hostedStripIds = carriedEngineHostedStripIds(input.carriedStripIds, input.stripTracks);
-    function compensationDelaySeconds(stripId: string): number {
-        return (
-            input.compensationDelaysByStripId?.get(stripId) ?? getCompensationDelay(stripId, undefined, hostedStripIds)
-        );
+    // The one place the delay crosses from seconds to frames on the MIDI path:
+    // every stamp it moves, the admission span it shifts and the entry chase it
+    // is taken off take these whole frames and never convert it again.
+    function compensationDelayFrames(stripId: string): number {
+        const delaySeconds =
+            input.compensationDelaysByStripId?.get(stripId) ?? getCompensationDelay(stripId, undefined, hostedStripIds);
+        return secondsToFrames(delaySeconds, input.sampleRate);
     }
     const projected = projectLiveMidiProgramme({
         stripTracks: input.stripTracks,
@@ -271,13 +270,19 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
             pitchBendByClipId: midi.pitchBendByClipId,
             projectClipControllers,
             projectChannelBend,
+            registeredParameterChase: registeredParameterChase.read('readLiveMidiProgramme'),
         },
         span: input.span,
-        spanForStrip: (stripId) => admissionSpan(input.span, compensationDelaySeconds(stripId), input.loopRegion),
+        spanForStrip: (stripId) =>
+            admissionSpan(input.span, compensationDelayFrames(stripId), input.sampleRate, input.loopRegion),
+        chaseForStrip: (stripId) => ({
+            loopStartSeconds: input.loopRegion?.startSeconds ?? null,
+            compensationDelayFrames: compensationDelayFrames(stripId),
+        }),
     });
     return {
         ...projected,
-        targets: compensateTargets(projected.targets, compensationDelaySeconds, input.sampleRate, input.loopRegion),
+        targets: compensateTargets(projected.targets, compensationDelayFrames, input.sampleRate, input.loopRegion),
         probabilitySeed,
     };
 }

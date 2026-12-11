@@ -453,6 +453,7 @@ describe('renderTrackSubgraphOffline', () => {
             },
         });
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,
@@ -585,6 +586,7 @@ describe('renderTrackSubgraphOffline', () => {
         });
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => {
                 abortController.abort();
                 return input.events;
@@ -726,6 +728,7 @@ describe('renderTrackSubgraphOffline', () => {
     it('bends the baked notes by the channel bend projection the render was configured with', async () => {
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,
@@ -1279,6 +1282,7 @@ describe('renderTrackSubgraphOffline', () => {
             // is not scheduling, and the tally must agree with the scheduler.
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
             configureOfflineMidiEventProjection({
+                projectChasedRegisteredParameters: () => [],
                 createProjector: () => () => [],
                 selectProbability: () => true,
                 createChordPitchProjector: () => (input) => input.pitch,
@@ -1317,6 +1321,7 @@ describe('renderTrackSubgraphOffline', () => {
         it('counts nothing when every note loses its probability roll', async () => {
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
             configureOfflineMidiEventProjection({
+                projectChasedRegisteredParameters: () => [],
                 createProjector: () => (input) => input.events,
                 selectProbability: () => false,
                 createChordPitchProjector: () => (input) => input.pitch,

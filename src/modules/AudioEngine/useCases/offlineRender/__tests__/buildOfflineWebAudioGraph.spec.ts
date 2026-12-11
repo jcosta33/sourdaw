@@ -122,6 +122,7 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             beatAtSecondsFromAnchor,
         });
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,
