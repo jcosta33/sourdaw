@@ -1,9 +1,10 @@
 import { getObjectId } from '@automerge/automerge';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -25,7 +26,7 @@ import {
     persistDevicePatch,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import {
     clearHandlerRegistry,
@@ -216,6 +217,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     let otherPatch: FermenterPatch;
 
     beforeEach(async () => {
+        fillAudioEngineToken();
         notices = [];
         const bus = createEventBus<{
             'ui.notify': NotifyPayload;
@@ -852,23 +854,24 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         if (!next) {
             throw new Error('Expected Blank Dough factory preset');
         }
+        const currentPatch = within(screen.getByRole('group', { name: 'Current patch' }));
         fireEvent.click(screen.getByRole('button', { name: /^Blank Dough$/ }));
         await waitFor(() => expect(committedPatch()).toEqual(next));
         expect(getFermenterState(DEVICE_ID).patch).toEqual(next);
         expect(readFermenterPatchFromProjectDevice(projectedTrack().devices[0]!)).toEqual(next);
-        expect(screen.getByText('Current scene').nextElementSibling).toHaveTextContent(next.name);
+        expect(currentPatch.getByText(next.name, { exact: true })).toBeInTheDocument();
         expectUntouchedPartial();
         await act(() => undo());
         await waitFor(() => expect(committedPatch()).toEqual(auditioned));
         expect(getFermenterState(DEVICE_ID).patch).toEqual(auditioned);
         expect(readFermenterPatchFromProjectDevice(projectedTrack().devices[0]!)).toEqual(auditioned);
-        expect(screen.getByText('Current scene').nextElementSibling).toHaveTextContent(auditioned.name);
+        expect(currentPatch.getByText(auditioned.name, { exact: true })).toBeInTheDocument();
         expectCanonicalPartial();
         await act(() => redo());
         await waitFor(() => expect(committedPatch()).toEqual(next));
         expect(getFermenterState(DEVICE_ID).patch).toEqual(next);
         expect(readFermenterPatchFromProjectDevice(projectedTrack().devices[0]!)).toEqual(next);
-        expect(screen.getByText('Current scene').nextElementSibling).toHaveTextContent(next.name);
+        expect(currentPatch.getByText(next.name, { exact: true })).toBeInTheDocument();
         expectCanonicalPartial();
     });
 
@@ -1423,6 +1426,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     it.each(['device', 'track'] as const)(
         'restores a patch before its recorded %s removal and replays the complete group',
         async (removed) => {
+            const audioEngine = readAudioEngine();
             vi.spyOn(audioEngine, 'setTrackMute').mockImplementation(() => undefined);
             vi.spyOn(audioEngine, 'setTrackGain').mockImplementation(() => undefined);
             vi.spyOn(audioEngine, 'setTrackPan').mockImplementation(() => undefined);

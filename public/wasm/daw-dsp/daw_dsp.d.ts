@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:bff848645c833d5b033decb7a42fb1fc4bc0bd9b90d3518490ee0baa7dcabab6
+// @wasm-bindgen-dts crate-source: sha256:59a5254474f05cbf8647680e05f98069e433c7be47aa215b96e8ffc8af8ab025
 /* tslint:disable */
 /* eslint-disable */
 

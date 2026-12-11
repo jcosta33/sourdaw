@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+
 type InstrumentSnapshot = Readonly<{
     id: string;
     devices: readonly Readonly<{ id: string; type: string }>[];
@@ -8,7 +11,10 @@ type InstrumentSnapshot = Readonly<{
 type RouteYeastNoteOffs = (
     instrumentTrack: InstrumentSnapshot | null,
     noteOffs: readonly { channel: number; note: number }[],
-    options: { emitGrandBouleEvent: (deviceId: string, midiNote: number) => void }
+    options: {
+        emitGrandBouleEvent: (deviceId: string, midiNote: number) => void;
+        getTrackStrip: (trackId: string) => unknown;
+    }
 ) => void;
 
 type ReleaseHeldYeastVoices = (instrumentTrackId: string, channel: number, pitch: number, sampleFrame?: number) => void;
@@ -53,6 +59,8 @@ const releaseCapturedYeastVoicesMock = vi.hoisted(() => vi.fn<ReleaseCapturedYea
 const actualCoarseModule = vi.hoisted(() => ({
     releaseCapturedYeastVoices: null as ReleaseCapturedYeastVoices | null,
 }));
+const subscribeToHostedSinkMoveMock = vi.hoisted(() => vi.fn());
+const subscribeToInputResetMock = vi.hoisted(() => vi.fn());
 const trackStoreSubscribeMock = vi.hoisted(() => vi.fn());
 const eventBusOnMock = vi.hoisted(() => vi.fn());
 const eventBusEmitMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -60,15 +68,6 @@ const arrangementTrack = vi.hoisted(() => ({
     id: 'track-a',
     kind: 'midi',
     devices: [{ id: 'fermenter-a', type: 'fermenter', parameterValues: { gain: 0.5 } }],
-}));
-
-vi.mock('#/infra/di/Container', () => ({
-    Container: {
-        get: vi.fn(() => ({
-            on: eventBusOnMock,
-            emit: eventBusEmitMock,
-        })),
-    },
 }));
 
 vi.mock('#/modules/Arrangement/stores', () => ({
@@ -142,12 +141,26 @@ vi.mock('../getMidiInputTrackOwnerId', () => ({
     getMidiInputTrackOwnerId: getMidiInputTrackOwnerIdMock,
 }));
 
+vi.mock('../subscribeToHostedSinkMove', () => ({
+    subscribeToHostedSinkMove: subscribeToHostedSinkMoveMock,
+}));
+
+vi.mock('../subscribeToInputReset', () => ({
+    subscribeToInputReset: subscribeToInputResetMock,
+}));
+
 import { pendingYeastRelease } from '../../../repositories/webMidi/pendingYeastRelease';
+import { WebMidiEventBus } from '../../../repositories/webMidi/webMidiEventBus';
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import * as subject from '../initWebMidi';
 
+const getTrackStripMock = vi.fn();
+
 describe('initWebMidi', () => {
     beforeEach(() => {
+        getTrackStripMock.mockReset();
+        injectDependencies(subject.initWebMidi, { audioEngine: { getTrackStrip: getTrackStripMock } });
+        Container.set(WebMidiEventBus, { on: eventBusOnMock, emit: eventBusEmitMock });
         disposeWebMidiSubscriptions();
         initializeWebMidiMock.mockClear();
         setMidiInputTrackMock.mockClear();
@@ -157,6 +170,8 @@ describe('initWebMidi', () => {
         releaseCapturedMock.mockClear();
         releaseCapturedMock.mockImplementation((_trackId, noteOffs) => [...noteOffs]);
         releaseHeldYeastVoicesMock.mockClear();
+        subscribeToHostedSinkMoveMock.mockClear();
+        subscribeToInputResetMock.mockClear();
         releaseCapturedYeastVoicesMock.mockReset();
         trackStoreSubscribeMock.mockReset();
         eventBusOnMock.mockReset();
@@ -211,6 +226,16 @@ describe('initWebMidi', () => {
         ]);
     });
 
+    it('starts the hosted-sink-move watch and the input-reset release on every init', async () => {
+        eventBusOnMock.mockImplementation(() => () => {});
+
+        await subject.initWebMidi();
+        await subject.initWebMidi();
+
+        expect(subscribeToHostedSinkMoveMock).toHaveBeenCalledTimes(2);
+        expect(subscribeToInputResetMock).toHaveBeenCalledTimes(2);
+    });
+
     it('routes a fully captured lifecycle batch without touching the current-node route (#4873)', async () => {
         eventBusOnMock.mockImplementation(() => () => {});
         await subject.initWebMidi();
@@ -247,6 +272,10 @@ describe('initWebMidi', () => {
 
         expect(routeYeastNoteOffsMock).toHaveBeenCalledTimes(1);
         expect(routeYeastNoteOffsMock.mock.calls[0]?.[1]).toEqual([leftover]);
+        const strip = { trackId: 'track-a' };
+        getTrackStripMock.mockReturnValue(strip);
+        expect(routeYeastNoteOffsMock.mock.calls[0]?.[2].getTrackStrip('track-a')).toBe(strip);
+        expect(getTrackStripMock).toHaveBeenCalledExactlyOnceWith('track-a');
         expect(routeYeastNoteOffsMock.mock.calls[0]?.[0]).toEqual({
             id: 'track-a',
             receiver: { id: 'fermenter-a', type: 'fermenter', controlsKey: 'fermenterControls' },

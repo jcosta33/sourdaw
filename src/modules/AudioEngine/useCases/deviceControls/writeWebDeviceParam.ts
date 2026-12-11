@@ -1,6 +1,6 @@
 import { clampDeviceParamWrite } from '#/modules/Arrangement/stores';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 import { withDeviceParameterRuntimeWriteOwner } from './withDeviceParameterRuntimeWriteOwner';
 
@@ -18,7 +18,7 @@ export function writeWebDeviceParam(
 ): number {
     const clamped = clampDeviceParamWrite({ deviceId, paramId, value });
     withDeviceParameterRuntimeWriteOwner(trackId, deviceId, paramId, runtimeOwner, () => {
-        audioEngine.updateDeviceParam(trackId, deviceId, paramId, clamped);
+        readAudioEngine().updateDeviceParam(trackId, deviceId, paramId, clamped);
     });
     return clamped;
 }

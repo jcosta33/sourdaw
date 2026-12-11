@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import {
     projectPpqEndpoints,
     restoreTimelineMapSnapshot,
@@ -15,6 +16,7 @@ const HALF_SAMPLE_SECONDS = 0.5 / SAMPLE_RATE;
 
 describe('resolveHistoryAwareRenderContext', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         restoreTransportSnapshot({ tempo: 120 });
         restoreTimelineMapSnapshot({ tempoMap: { changes: [] } });
         configureOfflinePpqEndpointProjection({

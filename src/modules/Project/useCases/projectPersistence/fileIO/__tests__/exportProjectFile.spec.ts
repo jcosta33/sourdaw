@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
 import { exportCachedAudioBuffers } from '#/modules/AudioEngine/useCases';
@@ -436,8 +436,4 @@ describe('exportProjectFile', () => {
         expect(notifyUser).toHaveBeenCalledWith('Failed to export project', 'error');
         expect(notifyUser).not.toHaveBeenCalledWith('Project exported successfully', 'info');
     });
-});
-
-afterEach(() => {
-    projectOriginalMediaPort.configure(null);
 });

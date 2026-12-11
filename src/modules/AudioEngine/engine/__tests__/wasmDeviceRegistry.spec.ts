@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
@@ -97,11 +98,11 @@ describe('findWasmDescriptor', () => {
         bacteriaNodeMocks.createBacteriaNode.mockReset();
         bacteriaNodeMocks.setModAssignments.mockReset();
         externalLatencyRegistry.clear();
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     afterEach(() => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         externalLatencyRegistry.clear();
     });
 
@@ -131,7 +132,7 @@ describe('findWasmDescriptor', () => {
             proofNodeMocks.setParam('ab_bypass', 0);
         });
         proofNodeMocks.createProofNode.mockResolvedValue(createProofNodeResult());
-        setAudioDeviceRuntimeSink({ syncProofPatch });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), syncProofPatch });
         const descriptor = findWasmDescriptor('proof');
         if (!descriptor) {
             throw new Error('Missing actual Proof descriptor');
@@ -171,7 +172,7 @@ describe('findWasmDescriptor', () => {
         });
         const registerProofDevice = vi.fn();
         proofNodeMocks.createProofNode.mockResolvedValue(createProofNodeResult());
-        setAudioDeviceRuntimeSink({ registerProofDevice, syncProofPatch });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), registerProofDevice, syncProofPatch });
 
         const desc = findWasmDescriptor('proof');
         if (!desc) {
@@ -209,7 +210,7 @@ describe('findWasmDescriptor', () => {
             proofNodeMocks.setParam('lim_ceiling', -0.1);
         });
         proofNodeMocks.createProofNode.mockResolvedValue(createProofNodeResult());
-        setAudioDeviceRuntimeSink({ syncProofPatch });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), syncProofPatch });
 
         const desc = findWasmDescriptor('proof');
         if (!desc) {
@@ -253,7 +254,12 @@ describe('findWasmDescriptor', () => {
             throw new Error('patch sync failed');
         });
         proofNodeMocks.createProofNode.mockResolvedValue(createProofNodeResult());
-        setAudioDeviceRuntimeSink({ registerProofDevice, unregisterProofDevice, syncProofPatch });
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            registerProofDevice,
+            unregisterProofDevice,
+            syncProofPatch,
+        });
 
         const desc = findWasmDescriptor('proof');
         if (!desc) {
@@ -290,7 +296,7 @@ describe('findWasmDescriptor', () => {
     it('should still sync a real in-memory Proof patch when no flat params are queued', async () => {
         const syncProofPatch = vi.fn();
         proofNodeMocks.createProofNode.mockResolvedValue(createProofNodeResult());
-        setAudioDeviceRuntimeSink({ syncProofPatch });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), syncProofPatch });
 
         const desc = findWasmDescriptor('proof');
         if (!desc) {

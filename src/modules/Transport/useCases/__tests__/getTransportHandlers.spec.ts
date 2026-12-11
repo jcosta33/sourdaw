@@ -33,6 +33,7 @@ const EXPECTED_KEYS = [
     'setTimeSignature',
     'addTimeSignatureChange',
     'removeTimeSignatureChange',
+    'restoreTimeSignatureChanges',
     'togglePreRoll',
     'setPreRollBars',
 ] as const;

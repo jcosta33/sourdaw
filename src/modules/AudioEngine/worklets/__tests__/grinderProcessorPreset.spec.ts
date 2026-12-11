@@ -136,10 +136,13 @@ describe('GrinderProcessor grouped presets', () => {
     it('retains a pre-preset timed event at the native sample, including a later event with the same value', async () => {
         const tickets = new GrinderTimedParameterControl();
         const processor = await createLiveProcessor(tickets);
-        const earlier = tickets.reserve(0, 8, 5, 0);
-        const later = tickets.reserve(0, 8, 9, 0);
+        // The render thread advances `currentFrame` one 128-frame quantum per call.
+        const presetFrame = 128;
+        const manualFrame = 256;
+        const earlier = tickets.reserve(0, 8, presetFrame + 1, 0);
+        const later = tickets.reserve(0, 8, presetFrame + 5, 0);
         render(processor, { gain: new Float32Array([5]) });
-        vi.stubGlobal('currentFrame', 4);
+        vi.stubGlobal('currentFrame', presetFrame);
         send(processor, preset({ parameters: [{ parameterId: 'gain', value: 2 }], overrides: [] }));
 
         render(processor, {
@@ -150,7 +153,7 @@ describe('GrinderProcessor grouped presets', () => {
         expect(getGrinderAutomationValue(0, 1)).toBeCloseTo(beforeTimedWrite, 6);
         expect(getGrinderAutomationValue(0, 2)).toBeCloseTo(smoothing(beforeTimedWrite, 8, 1), 6);
 
-        vi.stubGlobal('currentFrame', 8);
+        vi.stubGlobal('currentFrame', manualFrame);
         send(processor, manualGain(1, 2));
         render(processor, {
             gain: new Float32Array([9]),

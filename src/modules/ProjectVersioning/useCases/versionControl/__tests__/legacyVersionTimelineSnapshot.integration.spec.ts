@@ -1,6 +1,7 @@
 import { toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { Container } from '#/infra/di/Container';
@@ -253,6 +254,7 @@ describe('legacy version timeline snapshot round trip', () => {
         // bootstrap performs sequences on it.
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         Container.clear();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         registerCrdtStorageRuntime();
         registerProjectLifecycle();

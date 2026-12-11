@@ -26,10 +26,16 @@ import {
     getPlannedDevicePatchState,
     getPluginById,
     persistDevicePatch,
+    setTimeOperationDependencies,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
 import { updateDeviceParam, updateDevicePatch } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
+import {
+    isValidAutomationTimeStateRestorePlan,
+    prepareAutomationTimeOperation,
+    prepareAutomationTimeStateRestore,
+} from '#/modules/Automation/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import {
     createCrdtDoc,
@@ -42,11 +48,21 @@ import {
 import { fermenterStore } from '#/modules/Fermenter/stores';
 import { hydrateFermenterFromProject, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { captureRectifierHeavyPreset } from '#/modules/Grinder/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
+import { chordTrackStore, midiStore } from '#/modules/MIDI/stores';
+import {
+    isValidMidiTimeStateRestorePlan,
+    prepareMidiGlobalTimeTransaction,
+    prepareMidiTimeStateRestore,
+} from '#/modules/MIDI/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { getToasterPresetDeviceState } from '#/modules/Toaster/useCases';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import {
+    isValidTimelineMapStateRestorePlan,
+    prepareTimelineMapStateRestore,
+    prepareTimelineMapTimeOperation,
+} from '#/modules/Transport/useCases';
 import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -1313,6 +1329,23 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         reason: 'Audio warping requires an existing audio clip.',
     },
     {
+        title: 'restoreChordTrackState refuses an undo over a chord track edited since the command it undoes',
+        actionType: 'restoreChordTrackState',
+        createDivergedAction: () => {
+            chordTrackStore.set({ enabled: true, events: [] });
+            return {
+                type: 'restoreChordTrackState',
+                payload: { expected: { enabled: false, events: [] }, replacement: { enabled: true, events: [] } },
+            };
+        },
+        verifyRefusalNonEffects: () => {
+            expect(chordTrackStore.value).toEqual({ enabled: true, events: [] });
+        },
+        cleanup: () => {
+            chordTrackStore.set({ enabled: false, events: [] });
+        },
+    },
+    {
         title: 'setClipWarpState refuses a missing audio target',
         actionType: 'setClipWarpState',
         divergedAction: {
@@ -1383,6 +1416,27 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
                 audioSourcePromotion: { version: 1, clips: [], takes: [], regions: [], gaps: [], gapFieldPresence: [] },
             },
         },
+    },
+    // The live transport holds the default 1 count-in bar and 2 pre-roll bars, both off.
+    {
+        title: 'setCountInBars refuses to write against a diverged bar count',
+        actionType: 'setCountInBars',
+        divergedAction: { type: 'setCountInBars', payload: { bars: 3, expectedBars: 5 } },
+    },
+    {
+        title: 'setPreRollBars refuses to write against a diverged bar count',
+        actionType: 'setPreRollBars',
+        divergedAction: { type: 'setPreRollBars', payload: { bars: 3, expectedBars: 5 } },
+    },
+    {
+        title: 'toggleCountIn refuses to write against a diverged state',
+        actionType: 'toggleCountIn',
+        divergedAction: { type: 'toggleCountIn', payload: { enabled: false, expectedEnabled: true } },
+    },
+    {
+        title: 'togglePreRoll refuses to write against a diverged state',
+        actionType: 'togglePreRoll',
+        divergedAction: { type: 'togglePreRoll', payload: { enabled: false, expectedEnabled: true } },
     },
     {
         title: 'restoreLoopRegion refuses to write against a collaborator loop edit',
@@ -1692,6 +1746,50 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         title: 'restoreTempoMapEdit refuses a captured inverse after its row diverges',
         actionType: 'restoreTempoMapEdit',
         createDivergedAction: () => createDivergedTempoMapAction('restoreTempoMapEdit'),
+    },
+    {
+        title: 'restoreReversedClip refuses an undo onto a clip that no longer holds the reversed buffer',
+        actionType: 'restoreReversedClip',
+        divergedAction: {
+            type: 'restoreReversedClip',
+            payload: {
+                clipId: 'clip-live',
+                expectedAudioBufferId: 'reversed-not-held',
+                audioBufferId: 'buffer-before',
+                name: 'Live clip',
+            },
+        },
+    },
+    {
+        title: 'restoreTimeSignatureChanges refuses a restore over a meter list edited since',
+        actionType: 'restoreTimeSignatureChanges',
+        divergedAction: {
+            type: 'restoreTimeSignatureChanges',
+            payload: {
+                expected: [{ id: 'ts-expected', beat: 16, numerator: 3, denominator: 4 }],
+                replacement: [],
+            },
+        },
+    },
+    {
+        title: 'restoreTimeOperationState refuses a restore plan the live project no longer matches',
+        actionType: 'restoreTimeOperationState',
+        createDivergedAction: () => {
+            setTimeOperationDependencies({
+                savedRestorePlanValidators: {
+                    automation: isValidAutomationTimeStateRestorePlan,
+                    midi: isValidMidiTimeStateRestorePlan,
+                    timelineMap: isValidTimelineMapStateRestorePlan,
+                },
+                prepareAutomationTimeOperation,
+                prepareAutomationTimeStateRestore,
+                prepareMidiGlobalTimeTransaction,
+                prepareMidiTimeStateRestore,
+                prepareTimelineMapTimeOperation,
+                prepareTimelineMapStateRestore,
+            });
+            return { type: 'restoreTimeOperationState', payload: { plan: { version: 1 } } };
+        },
     },
 ];
 

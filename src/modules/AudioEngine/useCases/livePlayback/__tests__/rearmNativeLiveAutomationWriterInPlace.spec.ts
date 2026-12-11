@@ -22,6 +22,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import {
@@ -67,12 +68,12 @@ import {
     type AudioGraphParameterTarget,
     type AudioGraphParameterWrite,
 } from '../../../models/AudioGraphBackend';
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { offlineDeviceParameterLawState } from '../../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import {
     offlinePpqEndpointProjectorState,
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { armNativeLiveAutomationWriter } from '../armNativeLiveAutomationWriter';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
@@ -1419,6 +1420,7 @@ describe('live store edits on the existing writer pass', () => {
         'restores a pending $control control after typed revert and re-arm following $application',
         async ({ control, application }) => {
             Container.clear();
+            fillAudioEngineToken();
             installFreshRootDocument();
             clearHandlerRegistry();
             registerHandlerMap(getArrangementHandlers());
@@ -1431,6 +1433,7 @@ describe('live store edits on the existing writer pass', () => {
             });
             // The native writer is under test; isolate the parallel Web Audio
             // outputs whose browser graph factories the shared context stub lacks.
+            const audioEngine = readAudioEngine();
             const muteOutput = vi.spyOn(audioEngine, 'setTrackMute').mockImplementation(() => undefined);
             const soloOutput = vi.spyOn(audioEngine, 'setTrackSoloGate').mockImplementation(() => undefined);
             try {
@@ -1639,6 +1642,7 @@ describe('live store edits on the existing writer pass', () => {
 
     it('replays raw gain after the owning typed VCA action with a gain lane, without one and with automation off', async () => {
         Container.clear();
+        fillAudioEngineToken();
         installFreshRootDocument();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerFaustDSP } from '#/modules/PluginHost/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 import {
@@ -119,27 +120,23 @@ const { mocks } = vi.hoisted(() => {
     };
 });
 
-vi.mock('../../repositories/createWebAudioEngine', async () => {
-    const { createAudioPreviewIntents } = await import('../../services/audioPreview/createAudioPreviewIntents');
-    mocks.previewIntents.current = createAudioPreviewIntents();
-    return {
-        audioEngine: {
-            ensureTrackStrip: mocks.ensureTrackStrip,
-            context: mocks.audioContext,
-            beginAudioPreviewIntent: () => {
-                const registry = mocks.previewIntents.current;
-                if (registry === null) {
-                    throw new Error('The real preview intent fixture is unavailable.');
-                }
-                const intent = registry.beginOrdinary();
-                if (mocks.previewReady.current === undefined) {
-                    return intent;
-                }
-                return { ...intent, ready: mocks.previewReady.current };
-            },
-        },
-    };
-});
+mocks.previewIntents.current = createAudioPreviewIntents();
+
+const audioEngine = {
+    ensureTrackStrip: mocks.ensureTrackStrip,
+    context: mocks.audioContext,
+    beginAudioPreviewIntent: () => {
+        const registry = mocks.previewIntents.current;
+        if (registry === null) {
+            throw new Error('The real preview intent fixture is unavailable.');
+        }
+        const intent = registry.beginOrdinary();
+        if (mocks.previewReady.current === undefined) {
+            return intent;
+        }
+        return { ...intent, ready: mocks.previewReady.current };
+    },
+};
 
 vi.mock('#/modules/Synth/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Synth/useCases')>();
@@ -171,6 +168,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
 
 describe('playAuditionNote', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         mocks.previewIntents.current?.dispose();
         mocks.previewIntents.current = createAudioPreviewIntents();
         mocks.previewReady.current = undefined;
@@ -386,6 +384,7 @@ describe('playAuditionNote device dispatch', () => {
     }
 
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         mocks.trackStoreValue = null;
         mocks.trackStrips.clear();
         mocks.ensureTrackStrip.mockClear();
@@ -873,6 +872,7 @@ describe('playAuditionNote resolves every declared drum kit selection (issue #37
     }
 
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         mocks.trackStoreValue = null;
         mocks.trackStrips.clear();
         mocks.ensureTrackStrip.mockClear();

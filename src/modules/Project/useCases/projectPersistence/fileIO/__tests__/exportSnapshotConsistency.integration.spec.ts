@@ -54,6 +54,7 @@ vi.mock('../../saveProject/captureExternalPluginStates', () => ({
     captureExternalPluginStates: vi.fn(() => Promise.resolve({ rejectedPlugins: [] })),
 }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
@@ -237,6 +238,7 @@ describe('project export snapshot consistency integration', () => {
         // bootstrap performs sequences on it.
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         Container.clear();
+        fillAudioEngineToken();
         localStorage.clear();
         installMultiDatabaseIndexedDb();
         configureAutomergeStoragePort(null);
@@ -272,7 +274,6 @@ describe('project export snapshot consistency integration', () => {
         Container.clear();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
-        projectOriginalMediaPort.configure(null);
         agentProjectRepairStateStore.set(null);
         vi.unstubAllGlobals();
     });

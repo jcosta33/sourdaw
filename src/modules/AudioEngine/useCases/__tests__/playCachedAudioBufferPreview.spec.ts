@@ -42,11 +42,14 @@ vi.mock('../scheduling/createBufferSource', () => ({
     createBufferSource: mocks.createBufferSource,
 }));
 
-vi.mock('../engineAccess/getAudioContext', () => ({
-    audioEngine: {
+vi.mock('../engineAccess/readAudioEngine', () => ({
+    readAudioEngine: () => ({
         beginAudioPreviewIntent: mocks.beginAudioPreviewIntent,
         auditionMainOutput: mocks.auditionMainOutput,
-    },
+    }),
+}));
+
+vi.mock('../engineAccess/getAudioContext', () => ({
     getAudioContext: vi.fn(() => ({
         destination: mocks.destination,
     })),

@@ -135,7 +135,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/semanticProjectQueries.spec.ts",
-                    "digest": "5d0095833147b8f3d3580699be56bf58009c23f8aa27ad77185b5c89727ab68f"
+                    "digest": "8c49cef137f367fc4b1f7ee00cfa424e6c19e64466ff45c8168409c6730c2ce1"
                 }
             ]
         },
@@ -183,7 +183,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentCommandCoverage.spec.ts",
-                    "digest": "1e06ddc2f541be76603248f77d9cdc7dc41999560a240d4fe6687a2ac4775594"
+                    "digest": "7aba054881784449938a21f42003e23100caabf1be36ad86638703734d16ae65"
                 }
             ]
         },
@@ -611,7 +611,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/agentGraphBoundary.spec.ts",
-                    "digest": "df4ebaa49a225de72b8589d4c46b8056895bb9486192e0385da8755e99caba5b"
+                    "digest": "d7391dc043a520765fb4363aedb7e2c3d697ee545cb1b53dbfcd8ca1c4e6250e"
                 },
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/singleAudioContextInvariant.spec.ts",
@@ -827,7 +827,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
-                    "digest": "61a1730a917acb8c9dbed987e5e7c9b41f75c5cf07506f22aa9c7a6ec451c412"
+                    "digest": "8082ab1018c6a446a5f66a815c23c9a688f7ea1823032d05b5c2c7c606ca9158"
                 }
             ]
         },

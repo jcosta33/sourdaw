@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 export function scheduleClick(time: number, accent: boolean, volume = 1): void {
-    audioEngine.scheduleClick(time, accent, volume);
+    readAudioEngine().scheduleClick(time, accent, volume);
 }

@@ -105,6 +105,7 @@ const projectClipActionByActionType: {
     setLoopEnabled: keepState,
     setMetronomeEnabled: keepState,
     restoreLoopRegion: keepState,
+    restoreTimeSignatureChanges: keepState,
     addClip: keepState,
     moveClip: keepState,
     restoreClipPlacement: keepState,

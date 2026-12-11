@@ -47,14 +47,18 @@ import {
     type AudioGraphDevice,
     type AudioGraphDeviceParameterTarget,
     type AudioGraphMidiChannelEvent,
+    type AudioGraphMidiChannelMessage,
     type AudioGraphMidiNoteEvent,
     type AudioGraphParameterWrite,
+    type AudioGraphLiveHold,
     type AudioGraphReleaseGrandBoulePreviewCommand,
+    type AudioGraphReleaseLiveHoldsCommand,
     type AudioGraphRouteTarget,
     type AudioGraphScheduleClipCommand,
     type AudioGraphScheduleMidiCommand,
     type AudioGraphScheduledMidiEvent,
     type AudioGraphSendMidiControlCommand,
+    type AudioGraphSendMidiChannelCommand,
     type AudioGraphSendMidiNoteCommand,
     type AudioGraphSendTap,
     type AudioGraphClearMidiCommand,
@@ -70,6 +74,8 @@ import {
     type AudioGraphWriteParameterCommand,
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
+
+import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
 
 /** `DevicePayload` in `graph.rs`: project truth minus the opaque state. */
 export type NativeGraphWireDevice = Readonly<{
@@ -225,6 +231,14 @@ export type NativeGraphWireCommand =
           channel: number;
           isNoteOn: boolean;
       }>
+    | Readonly<{
+          kind: 'send-midi-channel';
+          trackId: string;
+          deviceId: string;
+          channel: number;
+          message: AudioGraphMidiChannelMessage;
+      }>
+    | Readonly<{ kind: 'release-live-holds'; channel?: number; holds?: readonly AudioGraphLiveHold[] }>
     | Readonly<{
           kind: 'start-grand-boule-preview';
           trackId: string;
@@ -440,6 +454,8 @@ function serializeTimelineMaterial(command: AudioGraphTimelineMaterialCommand): 
 type AudioGraphLiveInputCommand =
     | Extract<AudioGraphCommand, { kind: 'set-track-input-monitoring' | 'release-track-input-carrier' }>
     | AudioGraphSendMidiNoteCommand
+    | AudioGraphSendMidiChannelCommand
+    | AudioGraphReleaseLiveHoldsCommand
     | AudioGraphSendMidiControlCommand
     | AudioGraphStartGrandBoulePreviewCommand
     | AudioGraphReleaseGrandBoulePreviewCommand;
@@ -448,6 +464,8 @@ const LIVE_INPUT_COMMAND_KINDS: ReadonlySet<AudioGraphCommand['kind']> = new Set
     'set-track-input-monitoring',
     'release-track-input-carrier',
     'send-midi-note',
+    'send-midi-channel',
+    'release-live-holds',
     'send-midi-control',
     'start-grand-boule-preview',
     'release-grand-boule-preview',
@@ -465,6 +483,9 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
     if (command.kind === 'release-track-input-carrier') {
         return { kind: command.kind, trackId: command.trackId };
     }
+    if (command.kind === 'release-live-holds') {
+        return serializeReleaseLiveHolds(command);
+    }
     const target = { trackId: command.target.trackId, deviceId: command.target.deviceId };
     switch (command.kind) {
         case 'send-midi-note':
@@ -476,6 +497,8 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
                 channel: command.channel,
                 isNoteOn: command.isNoteOn,
             };
+        case 'send-midi-channel':
+            return { kind: command.kind, ...target, channel: command.channel, message: command.message };
         case 'send-midi-control':
             return {
                 kind: command.kind,

@@ -222,6 +222,39 @@ describe('hydrateArrangementStoreFromProjectData', () => {
         expect(midiStore.value?.probabilitySeed).toBe(3_735_928_559);
     });
 
+    it('breaks parent cycles in saved arrangements, including the ones that are not active', () => {
+        const data = projectData();
+        const cyclic = (id: string, parentId: string): ProjectTrack => ({
+            ...projectTrack(id, `${id}-buffer`),
+            kind: 'folder',
+            parentId,
+        });
+        data.arrangements = [
+            {
+                id: 'active',
+                name: 'Active',
+                tracks: { tracks: [projectTrack('active-track', 'active-buffer')], selectedTrackId: null },
+            },
+            {
+                id: 'inactive',
+                name: 'Inactive',
+                tracks: {
+                    tracks: [cyclic('folder-b', 'folder-a'), cyclic('folder-a', 'folder-b')],
+                    selectedTrackId: null,
+                },
+            },
+        ];
+        data.activeArrangementId = 'active';
+
+        hydrateArrangementStoreFromProjectData({ data, preserveSavedArrangements: true });
+
+        const inactive = arrangementStore.value?.arrangements.find((snapshot) => snapshot.id === 'inactive');
+        expect(inactive?.tracks.tracks.map((track) => [track.id, track.parentId])).toEqual([
+            ['folder-b', 'folder-a'],
+            ['folder-a', null],
+        ]);
+    });
+
     it('uses empty MIDI and automation state for accepted sparse snapshots', () => {
         const completeData = projectData();
         const sparseData = { ...completeData, midi: undefined, automation: undefined };
