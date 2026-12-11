@@ -428,6 +428,33 @@ describe('compensated material across a loop seam', () => {
         ]);
     });
 
+    it('keeps a wrapped note alive for a frame when the loop’s own strike of its key lands one frame after it', () => {
+        const delayFrames = 10;
+        const loopEndFrame = frameOf(LOOP.endSeconds);
+        const loopStartFrame = frameOf(LOOP.startSeconds);
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {
+                'lead-clip': [
+                    { id: 'n0', pitch: 62, startBeat: (loopEndFrame - 1) / SAMPLE_RATE, duration: 0.5, velocity: 100 },
+                    { id: 'n1', pitch: 62, startBeat: loopStartFrame / SAMPLE_RATE, duration: 0.5, velocity: 100 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        const wrappedStrike = loopStartFrame + delayFrames - 1;
+        const loopStrike = wrappedStrike + 1;
+
+        expect(placementsOf(LOOP, delayFrames / SAMPLE_RATE)).toEqual([
+            `${wrappedStrike}:62:on:later-passes`,
+            `${loopStrike}:62:off:later-passes`,
+            `${loopStrike}:62:on:every-pass`,
+            `${loopStrike + frameOf(0.5)}:62:off:every-pass`,
+        ]);
+    });
+
     it('brings in a note written before the loop start only for the pass entered from before it', () => {
         writeNotes('lead', [3.7, 3.9]);
 

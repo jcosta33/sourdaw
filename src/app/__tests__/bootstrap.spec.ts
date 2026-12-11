@@ -1188,6 +1188,9 @@ describe('bootstrap', () => {
                 projectChasedRegisteredParameters: offlineMidiProjections.projectChasedRegisteredParameters,
             })
         );
+        expect(configureOfflineMidiProjectionMock.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
+            registerProductionCommandHandlersMock.mock.invocationCallOrder[0] ?? Infinity
+        );
     });
 
     it('registers every module handler map exactly once, in bootstrap wiring order', () => {

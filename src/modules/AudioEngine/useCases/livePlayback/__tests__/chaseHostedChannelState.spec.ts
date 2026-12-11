@@ -363,8 +363,31 @@ describe('chaseHostedChannelState — a stored Reset All Controllers folds into 
         ]);
     });
 
+    // The exempt bands are 70 to 79 and 91 to 95: each edge and the neighbour just outside it.
+    it.each([
+        { controller: 69, exempt: false },
+        { controller: 70, exempt: true },
+        { controller: 79, exempt: true },
+        { controller: 80, exempt: false },
+        { controller: 90, exempt: false },
+        { controller: 91, exempt: true },
+        { controller: 95, exempt: true },
+    ])('takes controller $controller to its reset value only where it is not exempt: exempt is $exempt', (row) => {
+        const chased = chase([cc(1, row.controller, 50), cc(2, RESET, 0)], 3);
+
+        expect(chased).toEqual([cc(3, row.controller, row.exempt ? 50 : 0), ...nullSelect(3)]);
+    });
+
     it('adds no entry for a controller the stream never wrote before the reset', () => {
         expect(chase([cc(2, RESET, 0)], 3)).toEqual(nullSelect(3));
+    });
+
+    it('sends one lift for a pedal pressed before two resets in a row', () => {
+        const chased = chase([cc(1, 64, 127), cc(2, RESET, 0), cc(2.5, RESET, 0)], 3);
+
+        expect(chased.filter(({ message }) => message.kind === 'control-change' && message.controller === 64)).toEqual([
+            cc(3, 64, 0),
+        ]);
     });
 
     it('sends no lift for a pedal the fold already held up', () => {

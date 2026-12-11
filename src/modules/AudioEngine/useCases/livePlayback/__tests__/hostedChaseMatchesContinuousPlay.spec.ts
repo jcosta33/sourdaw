@@ -789,6 +789,24 @@ afterEach(() => {
 });
 
 /**
+ * How far into a frame a transport position falls: the start, the lower half, the
+ * middle and the upper half. The engine takes a position to the nearest frame.
+ */
+const POSITION_FRACTIONS = [0, 0.3, 0.5, 0.7] as const;
+
+type PlacedPosition = Readonly<{ seconds: number; frame: number }>;
+
+/**
+ * The position that lands on `frame` at `fraction` of the way into a frame: the
+ * upper half is the frame before, `fraction` in. The engine frame it takes is
+ * worked out here, with `Math.round`, never through production code.
+ */
+function placedAt(frame: number, fraction: number, sampleRate: number): PlacedPosition {
+    const seconds = (fraction >= 0.5 ? frame - 1 + fraction : frame + fraction) / sampleRate;
+    return { seconds, frame: Math.round(seconds * sampleRate) };
+}
+
+/**
  * A far locate's re-arm lands after the first rendered frame, so the engine
  * drops that frame's stored messages as late and the chase is their only
  * carrier. These rows hold an absolute message on the first rendered frame (a
@@ -804,23 +822,25 @@ const FAR_LOCATE_ROWS = [
 ] as const;
 
 const FAR_LOCATE_POINTS = casesOf().flatMap((testCase) =>
-    FAR_LOCATE_ROWS.flatMap((farRow) => {
-        const row = storedRows(testCase.sampleRate, testCase.delayFrames, testCase.loopEndFrame).find(
-            ({ id }) => id === farRow.id
-        );
-        if (!row) {
-            throw new Error(`the stored rows lost ${farRow.id}`);
-        }
-        const rowFrame = frameAt(secondsAtBeat(row.beat), testCase.sampleRate);
-        if (testCase.mode === 'looped' && rowFrame < testCase.loopStartFrame) {
-            return [];
-        }
-        const frame = landingFrame(testCase, rowFrame);
-        const name =
-            `${testCase.sampleRate} Hz, delay ${testCase.delayName}, ${testCase.mode}: ` +
-            `a chase alone at frame ${frame} carries ${farRow.id}`;
-        return [[name, testCase, frame, farRow.comparesParameters] as const];
-    })
+    FAR_LOCATE_ROWS.flatMap((farRow) =>
+        POSITION_FRACTIONS.flatMap((fraction) => {
+            const row = storedRows(testCase.sampleRate, testCase.delayFrames, testCase.loopEndFrame).find(
+                ({ id }) => id === farRow.id
+            );
+            if (!row) {
+                throw new Error(`the stored rows lost ${farRow.id}`);
+            }
+            const rowFrame = frameAt(secondsAtBeat(row.beat), testCase.sampleRate);
+            if (testCase.mode === 'looped' && rowFrame < testCase.loopStartFrame) {
+                return [];
+            }
+            const frame = landingFrame(testCase, rowFrame);
+            const name =
+                `${testCase.sampleRate} Hz, delay ${testCase.delayName}, ${testCase.mode}: ` +
+                `a chase alone at frame ${frame}, ${fraction} into it, carries ${farRow.id}`;
+            return [[name, testCase, frame, farRow.comparesParameters, fraction] as const];
+        })
+    )
 );
 
 /**
@@ -832,13 +852,15 @@ const FAR_LOCATE_POINTS = casesOf().flatMap((testCase) =>
  */
 const LANDED_PAST_ARM_POINTS = casesOf()
     .filter((testCase) => testCase.mode === 'looped' && testCase.delayFrames > 5)
-    .map((testCase) => {
-        const landedFrame = testCase.loopStartFrame + 2;
-        const name =
-            `${testCase.sampleRate} Hz, delay ${testCase.delayName}: armed before the loop start, ` +
-            `landed at frame ${landedFrame}`;
-        return [name, testCase, landedFrame] as const;
-    });
+    .flatMap((testCase) =>
+        POSITION_FRACTIONS.map((fraction) => {
+            const landedFrame = testCase.loopStartFrame + 2;
+            const name =
+                `${testCase.sampleRate} Hz, delay ${testCase.delayName}: armed before the loop start, ` +
+                `landed at frame ${landedFrame}, ${fraction} into it`;
+            return [name, testCase, landedFrame, fraction] as const;
+        })
+    );
 
 /* ── The entry-class grid ───────────────────────────────────────────────── */
 
@@ -970,11 +992,11 @@ function differingParts(held: ReturnType<typeof stateOf>, owed: ReturnType<typeo
         .map((part) => `${part} held ${JSON.stringify(held[part])} owed ${JSON.stringify(owed[part])}`);
 }
 
-async function checkEntryGrid(testCase: Case, tally: EntryGridTally): Promise<void> {
+async function checkEntryGrid(testCase: Case, tally: EntryGridTally, fraction: number): Promise<void> {
     const rows = entryGridRows(testCase);
     const store = installSession(testCase, rows);
     const { sampleRate, delayFrames } = testCase;
-    const seconds = (frame: number): number => (frame + 0.3) / sampleRate;
+    const place = (frame: number): PlacedPosition => placedAt(frame, fraction, sampleRate);
     const frames = boundaryFrames(testCase);
     const owedByWrittenFrame = new Map<number, ReturnType<typeof stateOf>>();
 
@@ -1006,7 +1028,8 @@ async function checkEntryGrid(testCase: Case, tally: EntryGridTally): Promise<vo
         if (tally.first.length < 6) {
             tally.first.push(
                 `${testCase.sampleRate} Hz, delay ${testCase.delayName}, ${testCase.mode}: ${className}, ` +
-                    `landed at frame ${landedFrame}, ${when}, differs in ${differingParts(held, owed).join(', ')}`
+                    `landed at frame ${landedFrame} (position ${fraction} into a frame), ${when}, ` +
+                    `differs in ${differingParts(held, owed).join(', ')}`
             );
         }
     }
@@ -1038,23 +1061,29 @@ async function checkEntryGrid(testCase: Case, tally: EntryGridTally): Promise<vo
 
     const locateChases = new Map<number, { originLabel: string; chase: AudioGraphMidiChannelEvent[] }[]>();
     for (const [originLabel, originFrame] of entryOrigins(testCase)) {
-        await armAt(testCase, seconds(originFrame));
+        const origin = place(originFrame);
+        await armAt(testCase, origin.seconds);
         for (const frame of frames) {
             const chases = locateChases.get(frame) ?? [];
-            chases.push({ originLabel, chase: chaseEvents(seconds(frame), seconds(frame)) });
+            const target = place(frame);
+            chases.push({ originLabel, chase: chaseEvents(target.seconds, target.seconds) });
             locateChases.set(frame, chases);
         }
         // A pass that wraps at the loop end never lands the roll past it.
-        const wraps = testCase.mode === 'looped' && originFrame < testCase.loopEndFrame;
-        const landings = frames.filter((frame) => frame >= originFrame && (!wraps || frame < testCase.loopEndFrame));
-        for (const landed of new Set([originFrame, ...landings])) {
-            judgeEntry(`roll armed ${originLabel}`, landed, chaseEvents(seconds(landed), seconds(originFrame)));
+        const wraps = testCase.mode === 'looped' && origin.frame < testCase.loopEndFrame;
+        const landings = frames
+            .map(place)
+            .filter((landed) => landed.frame >= origin.frame && (!wraps || landed.frame < testCase.loopEndFrame));
+        const landedByFrame = new Map([origin, ...landings].map((landed) => [landed.frame, landed] as const));
+        for (const landed of landedByFrame.values()) {
+            judgeEntry(`roll armed ${originLabel}`, landed.frame, chaseEvents(landed.seconds, origin.seconds));
         }
     }
     for (const [frame, chases] of locateChases) {
-        await armAt(testCase, seconds(frame));
+        const target = place(frame);
+        await armAt(testCase, target.seconds);
         for (const { originLabel, chase } of chases) {
-            judgeEntry(`locate from a pass armed ${originLabel}`, frame, chase);
+            judgeEntry(`locate from a pass armed ${originLabel}`, target.frame, chase);
         }
     }
 }
@@ -1070,7 +1099,9 @@ describe('a hosted instrument entered at a frame holds the state continuous play
             const tally: EntryGridTally = { points: 0, failed: 0, byClass: {}, first: [] };
             for (const testCase of casesOf(ENTRY_GRID_DELAYS)) {
                 if (testCase.sampleRate === sampleRate && testCase.mode === mode) {
-                    await checkEntryGrid(testCase, tally);
+                    for (const fraction of POSITION_FRACTIONS) {
+                        await checkEntryGrid(testCase, tally, fraction);
+                    }
                 }
             }
 
@@ -1082,15 +1113,15 @@ describe('a hosted instrument entered at a frame holds the state continuous play
         300_000
     );
 
-    it.each(LANDED_PAST_ARM_POINTS)('%s', async (_name, testCase, landedFrame) => {
+    it.each(LANDED_PAST_ARM_POINTS)('%s', async (_name, testCase, landedFrame, fraction) => {
         const store = installSession(testCase);
-        const armedSeconds = (testCase.loopStartFrame - 10 + 0.3) / testCase.sampleRate;
-        await armAt(testCase, armedSeconds);
-        const landedSeconds = (landedFrame + 0.3) / testCase.sampleRate;
+        const armed = placedAt(testCase.loopStartFrame - 10, fraction, testCase.sampleRate);
+        await armAt(testCase, armed.seconds);
+        const landed = placedAt(landedFrame, fraction, testCase.sampleRate);
         const instrument = freshInstrument();
-        hear(instrument, chaseEvents(landedSeconds, armedSeconds));
+        hear(instrument, chaseEvents(landed.seconds, armed.seconds));
         const lastRenderedFrame = testCase.loopStartFrame + testCase.delayFrames - 1;
-        hear(instrument, store.render(landedFrame, lastRenderedFrame + 1));
+        hear(instrument, store.render(landed.frame, lastRenderedFrame + 1));
 
         expect(stateOf(instrument)).toEqual(
             stateOf(stateWrittenThrough(testCase, lastRenderedFrame - testCase.delayFrames))
@@ -1104,29 +1135,29 @@ describe('a hosted instrument entered at a frame holds the state continuous play
      * loop start, so the chase folds everything written before it, steps
      * included.
      */
-    it.each(LANDED_PAST_ARM_POINTS)('%s, then located there', async (_name, testCase, landedFrame) => {
+    it.each(LANDED_PAST_ARM_POINTS)('%s, then located there', async (_name, testCase, landedFrame, fraction) => {
         const store = installSession(testCase);
-        await armAt(testCase, (testCase.loopStartFrame - 10 + 0.3) / testCase.sampleRate);
-        const landedSeconds = (landedFrame + 0.3) / testCase.sampleRate;
-        const chase = chaseEvents(landedSeconds, landedSeconds);
-        await armAt(testCase, landedSeconds);
+        await armAt(testCase, placedAt(testCase.loopStartFrame - 10, fraction, testCase.sampleRate).seconds);
+        const landed = placedAt(landedFrame, fraction, testCase.sampleRate);
+        const chase = chaseEvents(landed.seconds, landed.seconds);
+        await armAt(testCase, landed.seconds);
         const instrument = freshInstrument();
         hear(instrument, chase);
         const lastRenderedFrame = testCase.loopStartFrame + testCase.delayFrames - 1;
-        hear(instrument, store.render(landedFrame, lastRenderedFrame + 1));
+        hear(instrument, store.render(landed.frame, lastRenderedFrame + 1));
 
         expect(stateOf(instrument)).toEqual(stateOf(stateWrittenThrough(testCase, testCase.loopStartFrame - 1)));
     });
 
-    it.each(FAR_LOCATE_POINTS)('%s', async (_name, testCase, frame, comparesParameters) => {
+    it.each(FAR_LOCATE_POINTS)('%s', async (_name, testCase, frame, comparesParameters, fraction) => {
         installSession(testCase);
-        const positionSeconds = (frame + 0.3) / testCase.sampleRate;
-        await armAt(testCase, positionSeconds);
+        const position = placedAt(frame, fraction, testCase.sampleRate);
+        await armAt(testCase, position.seconds);
         const instrument = freshInstrument();
-        hear(instrument, chaseEvents(positionSeconds));
+        hear(instrument, chaseEvents(position.seconds));
 
         const held = stateOf(instrument);
-        const owed = stateOf(linearStateAt(testCase, frame));
+        const owed = stateOf(linearStateAt(testCase, position.frame));
         expect(comparesParameters ? held : { ...held, parameters: [] }).toEqual(
             comparesParameters ? owed : { ...owed, parameters: [] }
         );

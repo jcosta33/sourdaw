@@ -158,17 +158,19 @@ function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], sample
         }
         const struck = wrappedStrikeFrames.get(noteKey(event));
         wrappedStrikeFrames.delete(noteKey(event));
+        if (struck === undefined) {
+            return entry;
+        }
         const nextLoopStrike = loopStrikes.find(
             (strike) =>
-                noteKey(strike) === noteKey(event) &&
-                struck !== undefined &&
-                frameOf(strike) > struck &&
-                frameOf(strike) < frameOf(event)
+                noteKey(strike) === noteKey(event) && frameOf(strike) > struck && frameOf(strike) < frameOf(event)
         );
         if (!nextLoopStrike) {
             return entry;
         }
-        return { ...entry, event: { ...event, time: (frameOf(nextLoopStrike) - 1) / sampleRate } };
+        // A note lasts at least one frame, as `resolveSameKeyOverlaps` keeps it.
+        const releaseFrame = Math.max(frameOf(nextLoopStrike) - 1, struck + 1);
+        return { ...entry, event: { ...event, time: releaseFrame / sampleRate } };
     });
 }
 

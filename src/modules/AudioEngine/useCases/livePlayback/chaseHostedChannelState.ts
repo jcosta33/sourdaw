@@ -38,7 +38,8 @@
  *
  * Channel mode messages (120 to 127: All Sound Off, Reset All Controllers, All
  * Notes Off and the rest) are events, not state: replaying one would sound off
- * or reset every controller chased ahead of it. They are never chased, and the native decode of `chase-midi-channel` refuses them by name.
+ * or reset every controller chased ahead of it. They are never chased, and the
+ * native decode of `chase-midi-channel` refuses them by name.
  *
  * A stored Reset All Controllers (121) is folded into the values RP-015 defines
  * for it, because those values are the exact state continuous play leaves, not
