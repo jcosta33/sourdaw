@@ -890,11 +890,11 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [448, 0],
     ]);
     expectAutomationPoints('Levain Strings', 'pan', [
-        [0, 0.45],
-        [128, 0.7],
-        [176, 0.3],
-        [352, 0.6],
-        [448, 0.45],
+        [0, -0.2],
+        [128, 0.65],
+        [176, -0.35],
+        [352, 0.55],
+        [448, -0.2],
     ]);
     expectAutomationPoints('Grand Boule Piano', 'masterGain', [
         [0, 0],
@@ -962,4 +962,39 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         parameterId: 'width-amount',
     });
     expect(masterWidthWrite.writes[0]).toEqual({ shape: 'step', value: 1, time: 0 });
+
+    const levainPanLane = automationStore.value?.lanes.find(
+        (lane) => lane.trackId === levainStrings.id && lane.parameterId === 'pan'
+    );
+    assert.isDefined(levainPanLane);
+    expect(levainPanLane.minValue).toBe(-1);
+    expect(levainPanLane.maxValue).toBe(1);
+    const projectedLevainPan = projectStripAutomationWrites({
+        track: levainStrings,
+        admittedSendBusIds: [],
+        lanes: [levainPanLane],
+        regionStartSeconds: 0,
+        durationSeconds: secondsPerBeat,
+        changes: [{ beat: 0, tempo: 132 }],
+        projectBeatToSeconds: (beat) => beat * secondsPerBeat,
+        sampleRate: 48_000,
+        compensationDelaySec: 0,
+        vcaMultiplier: 1,
+        slewTickSeconds: 0,
+        resolveLaneCeiling: getAutomationLaneCeiling,
+        deviceEntries: [],
+        deviceParameterLaw: {
+            acceptsAutomation: () => false,
+            clampValue: clampDeviceParameterValue,
+            quantiseValue: quantiseDeviceParameterValue,
+        },
+    });
+    expect(projectedLevainPan.outcome).toBe('converted');
+    if (projectedLevainPan.outcome !== 'converted') {
+        throw new Error('Levain pan automation was not converted');
+    }
+    const levainPanWrite = projectedLevainPan.entries.find((entry) => entry.target.kind === 'track-pan');
+    assert.isDefined(levainPanWrite);
+    expect(levainPanWrite.target).toEqual({ kind: 'track-pan', trackId: levainStrings.id });
+    expect(levainPanWrite.writes[0]).toEqual({ shape: 'step', value: -10, time: 0 });
 });
