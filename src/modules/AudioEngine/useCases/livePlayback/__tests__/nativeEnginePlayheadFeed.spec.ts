@@ -104,12 +104,18 @@ function admitReturnForPoll(layoutWitness = '57') {
     const sibling = { ...returnRoute, busId: 'return-b', portId: 81 };
     restoreClapAuxReturnFromProject([returnRoute, sibling]);
     const witness = { instanceId: 'loaded', layoutWitness, name: 'Return' };
-    const admission = { engineIncarnation: RETURN_INCARNATION, batchesApplied: 8 };
+    const admission = { engineIncarnation: RETURN_INCARNATION, batchesApplied: 8, connectedBatch: 6 };
     rememberClapAuxReturnWitness(returnRoute, witness);
     rememberClapAuxReturnWitness(sibling, witness);
     nativeClapAuxReturnStatusStore.set({
         return: { route: returnRoute, active: true, reason: null, witness, admission },
-        'return-b': { route: sibling, active: true, reason: null, witness, admission },
+        'return-b': {
+            route: sibling,
+            active: true,
+            reason: null,
+            witness,
+            admission: { ...admission, connectedBatch: 7 },
+        },
     });
 }
 

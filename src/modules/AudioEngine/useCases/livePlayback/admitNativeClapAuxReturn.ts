@@ -9,11 +9,13 @@ import {
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../models/AudioGraphBackend';
 import { type ClapAuxReturnReadiness } from '../../models/EngineTransportPosition';
 import {
+    captureNativeClapAuxReturnRecordingRelease,
     invalidatedClapAuxReturnReason,
     nativeClapAuxReturnStatusStore,
     setNativeClapAuxReturnStatus,
 } from '../../stores/nativeClapAuxReturnStatusStore';
 
+import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 
 function refusalForReadiness(readiness: ClapAuxReturnReadiness | undefined): string {
@@ -86,13 +88,17 @@ async function admitReturn(backend: AudioGraphBackend, topology: AudioGraphApply
     }
     const settled = await waitForNativeMonitorFence(result, ownsSelection, (position) => !position.playing);
     const readiness = settled?.clapAuxReturnReadiness?.[busId];
-    if (settled?.engineIncarnation && readiness === 'ready' && ownsSelection()) {
+    if (settled?.engineIncarnation && result.admittedBatch !== undefined && readiness === 'ready' && ownsSelection()) {
         setNativeClapAuxReturnStatus(busId, {
             route,
             active: true,
             reason: null,
             witness,
-            admission: { engineIncarnation: settled.engineIncarnation, batchesApplied: settled.batchesApplied },
+            admission: {
+                engineIncarnation: settled.engineIncarnation,
+                batchesApplied: settled.batchesApplied,
+                connectedBatch: result.admittedBatch,
+            },
         });
         return;
     }
@@ -104,10 +110,27 @@ async function admitReturn(backend: AudioGraphBackend, topology: AudioGraphApply
     refuse(refusalForReadiness(readiness));
 }
 
+async function waitForStoppedReplacement(result: AudioGraphApplyResult, release: () => void): Promise<void> {
+    const epoch = nativeLiveGraphSession.rearmEpoch;
+    if (
+        await waitForNativeMonitorFence(
+            result,
+            () => nativeLiveGraphSession.rearmEpoch === epoch,
+            (position) => !position.playing
+        )
+    ) {
+        release();
+    }
+}
+
 export async function admitNativeClapAuxReturn(
     backend: AudioGraphBackend,
     topology: AudioGraphApplyResult
 ): Promise<void> {
+    const releaseRecording = captureNativeClapAuxReturnRecordingRelease();
+    if (releaseRecording) {
+        await waitForStoppedReplacement(topology, releaseRecording);
+    }
     nativeClapAuxReturnStatusStore.set({});
     for (const route of getClapAuxReturns()) {
         await admitReturn(backend, topology, route);

@@ -161,7 +161,16 @@ export type NativeGraphWireCommand =
           honorMuted: boolean;
           contributesAudio: boolean;
       }>
-    | Extract<AudioGraphCommand, { kind: 'connect-clap-aux-return' | 'disconnect-clap-aux-return' }>
+    | Extract<
+          AudioGraphCommand,
+          { kind: 'connect-clap-aux-return' | 'disconnect-clap-aux-return'; connectedBatch?: never }
+      >
+    | Readonly<{
+          kind: 'disconnect-live-clap-aux-return';
+          busId: string;
+          engineIncarnation: string;
+          connectedBatch: number;
+      }>
     | Readonly<{ kind: 'set-track-output'; trackId: string; target: AudioGraphRouteTarget }>
     | Readonly<{
           kind: 'connect-clap-detector';
@@ -649,7 +658,9 @@ function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeGraph
             };
         }
         case 'disconnect-clap-aux-return':
-            // Native distinguishes a partial scope from a legacy disconnect.
+            if (command.connectedBatch !== undefined) {
+                return { ...command, kind: 'disconnect-live-clap-aux-return' };
+            }
             return command;
         case 'set-track-output':
             return { kind: 'set-track-output', trackId: command.trackId, target: { ...command.target } };

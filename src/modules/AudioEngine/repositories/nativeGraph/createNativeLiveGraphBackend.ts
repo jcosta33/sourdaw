@@ -26,9 +26,9 @@
  * A transport failure becomes `rejected` with the error's message, the same law
  * the offline backend's `apply` keeps: the contract has one failure vocabulary,
  * and a caller that must decide whether to engage the native engine reads a
- * reason either way. A *malformed* answer is not a failure the batch asked for,
- * so it throws — a caller cannot degrade sensibly against a seam it can no
- * longer read.
+ * reason either way. A live CLAP return removal preserves an exception after
+ * submission because the callback might have received it. A malformed answer
+ * also throws because the caller cannot act on an unreadable result.
  *
  * ── Material before the batch ────────────────────────────────────────────
  *
@@ -94,6 +94,40 @@ function rejected(
     attachedCrumbs: readonly AudioGraphAttachedCrumbsInstance[] = []
 ): AudioGraphApplyResult {
     return { acceptance: 'rejected', application: 'not-applied', reason, attachedCrumbs };
+}
+
+class UnconfirmedLiveDisconnect extends Error {
+    constructor(error: unknown) {
+        super(reasonOf(error), { cause: error });
+    }
+}
+
+async function submitGraphCommands(
+    transport: NativeGraphTransport,
+    batch: ReturnType<typeof serializeAudioGraphCommandBatch>
+): Promise<unknown> {
+    try {
+        return await transport.applyGraphCommands({ batch });
+    } catch (error) {
+        if (batch.commands.some((command) => command.kind === 'disconnect-live-clap-aux-return')) {
+            // The callback could have detached the return before the IPC response failed.
+            throw new UnconfirmedLiveDisconnect(error);
+        }
+        throw error;
+    }
+}
+
+function canRejectAfterMaterialClosed(batch: AudioGraphCommandBatch): boolean {
+    return !batch.commands.some(
+        (command) => command.kind === 'disconnect-clap-aux-return' && command.connectedBatch !== undefined
+    );
+}
+
+function rejectUnsent(error: unknown): AudioGraphApplyResult {
+    if (error instanceof UnconfirmedLiveDisconnect) {
+        throw error;
+    }
+    return rejected(reasonOf(error));
 }
 
 function reasonOf(error: unknown): string {
@@ -403,11 +437,10 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                             admittedBatch = createNativeRollBatch(finalize());
                         }
                         material.assertCurrent(claim);
-                        raw = await transport.applyGraphCommands({
-                            batch: serializeAudioGraphCommandBatch(admittedBatch, claim),
-                        });
+                        const wire = serializeAudioGraphCommandBatch(admittedBatch, claim);
+                        raw = await submitGraphCommands(transport, wire);
                     } catch (error) {
-                        return rejected(reasonOf(error));
+                        return rejectUnsent(error);
                     }
                     const result = readAppliedResult(raw, admittedBatch);
                     // A native fence is an admission fact even if this handle
@@ -424,8 +457,8 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                 }
             })
             .catch((error: unknown) => {
-                if (material.isClosed()) {
-                    return rejected(reasonOf(error));
+                if (material.isClosed() && canRejectAfterMaterialClosed(batch)) {
+                    return rejectUnsent(error);
                 }
                 throw error;
             });

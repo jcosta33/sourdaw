@@ -214,7 +214,7 @@ pub struct EngineTransportPosition {
     pub batches_applied: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_monitor_ready: Option<bool>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default)]
     pub clap_aux_return_readiness: BTreeMap<String, ClapAuxReturnReadinessPayload>,
     /// String: witnessed handle; null: modern no-handle; absent: unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1311,7 +1311,7 @@ mod tests {
             json,
             concat!(
                 r#"{"running":true,"playing":true,"positionSeconds":1.5,"#,
-                r#""playheadFrame":72000.0,"loopWraps":2.0,"batchesApplied":11.0,"#,
+                r#""playheadFrame":72000.0,"loopWraps":2.0,"batchesApplied":11.0,"clapAuxReturnReadiness":{},"#,
                 r#""tempo":128.0,"timeSigNum":5,"timeSigDenom":4,"masterPeak":0.5,"#,
                 r#""stripPeaks":{"strip-a":0.25,"strip-b":0.5},"#,
                 r#""tunerTelemetry":{"d-tuner":{"active":true,"frequency":440.5,"#,
@@ -1356,6 +1356,7 @@ mod tests {
                 "playheadFrame": 0.0,
                 "loopWraps": 0.0,
                 "batchesApplied": 0.0,
+                "clapAuxReturnReadiness": {},
                 "tempo": 0.0,
                 "timeSigNum": 0,
                 "timeSigDenom": 0,

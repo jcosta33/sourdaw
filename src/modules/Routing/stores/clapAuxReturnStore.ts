@@ -211,6 +211,110 @@ function resolveSlotConflicts(values: readonly unknown[]): ClapAuxReturnState {
     return { routesByBusId: Object.fromEntries(rows) };
 }
 
+type RouteDocument = Doc<Record<string, unknown>>;
+type RouteBackend = ReturnType<typeof getBackend>;
+type RouteHeads = ReturnType<typeof getHeads>;
+type StoredValue = ReturnType<RouteBackend['getAll']>[number];
+type RouteStorage = { backend: RouteBackend; heads: RouteHeads };
+
+function legacyRowMatchesBus(storage: RouteStorage, row: StoredValue, busId: string): boolean {
+    if (row[0] !== 'map') {
+        return false;
+    }
+    const { backend, heads } = storage;
+    const bus = backend.getWithType(row[1], 'busId', heads);
+    if (bus?.[0] === 'str') {
+        return bus[1] === busId;
+    }
+    return bus?.[0] === 'text' && backend.text(bus[1], heads) === busId;
+}
+
+function readOwnedRoute(
+    storage: RouteStorage,
+    owner: StoredValue,
+    raw: unknown,
+    expected: ClapAuxReturn
+): string | null {
+    if (owner[0] !== 'map' || clapAuxReturnKey(readStoredRoute(raw)) !== clapAuxReturnKey(expected)) {
+        return null;
+    }
+    const id = owner[1];
+    const { backend, heads } = storage;
+    return STABLE_ROUTE_FIELDS.every(([field]) => backend.getAll(id, field, heads).length === 1) ? id : null;
+}
+
+function readSlotBusOwners(
+    storage: RouteStorage,
+    slot: Record<string, unknown>,
+    slotId: string,
+    expected: ClapAuxReturn
+): string[] | null {
+    const { backend, heads } = storage;
+    const maps = backend.getAll(slotId, 'routesByBusId', heads);
+    const keyed = maps.flatMap(([kind, map]) => (kind === 'map' ? backend.getAll(map, expected.busId, heads) : []));
+    const legacy = backend.getAll(slotId, 'route', heads);
+    const matchingLegacy = legacy.filter((row) => legacyRowMatchesBus(storage, row, expected.busId));
+    // Removing a key would erase its losing alternatives as well.
+    if (
+        (keyed.length > 0 && maps.length !== 1) ||
+        keyed.length > 1 ||
+        (matchingLegacy.length > 0 && legacy.length !== 1)
+    ) {
+        return null;
+    }
+    const rows = isRecord(slot.routesByBusId) ? slot.routesByBusId : undefined;
+    const candidates = [
+        { raw: rows?.[expected.busId], owner: keyed[0] },
+        { raw: slot.route, owner: matchingLegacy[0] },
+    ];
+    const owners: string[] = [];
+    for (const { raw, owner } of candidates) {
+        if (!owner) {
+            continue;
+        }
+        const id = readOwnedRoute(storage, owner, raw, expected);
+        if (!id) {
+            return null;
+        }
+        owners.push(id);
+    }
+    return owners;
+}
+
+export function readClapAuxReturnBusOwnership(document: RouteDocument, expected: ClapAuxReturn): string[] | null {
+    const conflicts = getConflicts(document, 'clapAuxReturn');
+    const slots = conflicts ? Object.entries(conflicts) : [[null, document.clapAuxReturn] as const];
+    const storage = { backend: getBackend(document), heads: getHeads(document) };
+    const owners: string[] = [];
+    for (const [slotId, slot] of slots) {
+        if (!isRecord(slot)) {
+            continue;
+        }
+        const id = slotId ?? getObjectId(slot);
+        const found = id && readSlotBusOwners(storage, slot, id, expected);
+        if (!found) {
+            return null;
+        }
+        owners.push(...found);
+    }
+    return owners.length > 0 ? owners.sort() : null;
+}
+
+export function readCommittedClapAuxReturnRoutes(document: Doc<Record<string, unknown>>): RoutesByBusId {
+    const conflicts = getConflicts(document, 'clapAuxReturn');
+    return (conflicts ? resolveSlotConflicts(Object.values(conflicts)) : sanitize(document.clapAuxReturn))
+        .routesByBusId;
+}
+
+export function hasClapAuxReturnDraftRow(document: Readonly<Record<string, unknown>>, busId: string): boolean {
+    const slot = document.clapAuxReturn;
+    return (
+        isRecord(slot) &&
+        ((isRecord(slot.routesByBusId) && Object.hasOwn(slot.routesByBusId, busId)) ||
+            readStoredRoute(slot.route)?.busId === busId)
+    );
+}
+
 function convertLegacySlot(current: ClapAuxReturnState, value: ClapAuxReturnState): ClapAuxReturnState {
     const copied = current.route;
     if (copied && valuesEqual(copied, value.routesByBusId[copied.busId])) {

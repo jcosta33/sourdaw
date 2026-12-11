@@ -10,6 +10,10 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    excludeRecordingForNativeClapAuxReturnRemoval,
+    readNativeClapAuxReturnRecordingRefusal,
+} from '../../../stores/nativeClapAuxReturnStatusStore';
 import { defaultNativeEngineRearmState, nativeEngineRearmStore } from '../../../stores/nativeEngineRearmStore';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { retireOrphanedNativeEngine } from '../retireOrphanedNativeEngine';
@@ -97,6 +101,25 @@ describe('retireOrphanedNativeEngine', () => {
         expect(nativeLiveGraphSession.orphanedBackend).toBeNull();
         expect(mocks.forgetRetiredPluginInstances).toHaveBeenCalledWith(['inst-1', 'inst-2']);
         expect(offers()).toBe(1);
+    });
+
+    it('clears the recording exclusion on retirement proof, after keeping it when the engine resumes', async () => {
+        const orphan = fakeBackend();
+        nativeLiveGraphSession.orphanedBackend = orphan;
+        const hold = excludeRecordingForNativeClapAuxReturnRemoval();
+        hold.markUnconfirmed();
+        try {
+            mocks.retireNativeEngine.mockResolvedValueOnce({ outcome: 'rendering' });
+            await retireOrphanedNativeEngine();
+            expect(readNativeClapAuxReturnRecordingRefusal()).toContain('Stop playback');
+            expect(nativeLiveGraphSession.orphanedBackend).toBe(orphan);
+
+            mocks.retireNativeEngine.mockResolvedValueOnce({ outcome: 'no-engine' });
+            await retireOrphanedNativeEngine();
+            expect(readNativeClapAuxReturnRecordingRefusal()).toBeNull();
+        } finally {
+            hold.release();
+        }
     });
 
     it('forgets the instances before it publishes the offer', async () => {

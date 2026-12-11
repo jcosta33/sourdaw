@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
+import { readNativeClapAuxReturnRecordingRefusal } from '#/modules/AudioEngine/stores';
 
 import { secondsBetweenBeats, type TempoChange } from '../../../models/TempoMap';
 import { type TimeSignatureChange } from '../../../models/TimeSignatureMap';
@@ -9,6 +10,7 @@ import { getTransportState } from '../../../repositories/transport/getTransportS
 import { updateTransportState } from '../../../repositories/transport/updateTransportState';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
+import { recordingStartStore } from '../../../stores/recordingStartStore';
 import { executePlayheadSeek } from '../executePlayheadSeek';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { resolveRollStartBeat } from '../resolveRollStartBeat';
@@ -175,6 +177,10 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     startRecording: mocks.startRecording,
     discardRecording: mocks.discardRecording,
 }));
+vi.mock('#/modules/AudioEngine/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/stores')>()),
+    readNativeClapAuxReturnRecordingRefusal: vi.fn(),
+}));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     ensureCachedAudioBuffersDurable: vi.fn(),
     createNativeRecordingCaptureClock: () => ({ last: null, read: () => ({ carrier: 'browser' as const }) }),
@@ -232,6 +238,7 @@ describe('toggleRecording', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(readNativeClapAuxReturnRecordingRefusal).mockReturnValue(null);
         previewIntents.reset();
         vi.useFakeTimers();
         mocks.panicYeastRuntime.mockResolvedValue(undefined);
@@ -289,6 +296,47 @@ describe('toggleRecording', () => {
 
         expect(update).not.toHaveBeenCalled();
     });
+
+    it('keeps recording admission held until the active take publishes', async () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: armedAudioTrack() });
+        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState, isPlaying: true });
+        const transitions: string[] = [];
+        const observe = recordingStartStore.subscribe((pending) => {
+            if (pending === false) {
+                transitions.push('pending released');
+            }
+        });
+        vi.mocked(updateTransportState).mockImplementationOnce(() => {
+            transitions.push('recording published');
+        });
+        try {
+            toggleRecording();
+            await vi.waitFor(() => expect(updateTransportState).toHaveBeenCalledWith({ isRecording: true }));
+            expect(transitions).toEqual(['recording published', 'pending released']);
+        } finally {
+            observe();
+        }
+    });
+
+    it.each(['pending', 'engaged'] as const)(
+        'lets Record cancel a %s start despite a native disconnect hold',
+        (phase) => {
+            vi.mocked(readNativeClapAuxReturnRecordingRefusal).mockReturnValue('CLAP return disconnect is in progress');
+            vi.mocked(getTransportState).mockReturnValue({
+                ...defaultTransportState,
+                isRecording: phase === 'engaged',
+            });
+            if (phase === 'pending') {
+                recordingLifecycle.beginPendingRecordingStart();
+            }
+
+            toggleRecording();
+
+            expect(mocks.stopActiveRecording).toHaveBeenCalledOnce();
+            expect(readNativeClapAuxReturnRecordingRefusal).not.toHaveBeenCalled();
+            expect(mocks.startAudioRecording).not.toHaveBeenCalled();
+        }
+    );
 
     it('retires an exclusive preview before a pending recording admission', () => {
         const events: string[] = [];

@@ -19,7 +19,10 @@
 
 import { logger } from '#/infra/logger/appLogger';
 
+import { captureNativeClapAuxReturnRecordingRelease } from '../../stores/nativeClapAuxReturnStatusStore';
+
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 
 import type { AudioGraphBackend } from '../../models/AudioGraphBackend';
 
@@ -45,6 +48,7 @@ export function parkOrphanedNativeEngine(): Promise<void> {
         if (orphan === null) {
             return;
         }
+        const releaseClapRecording = captureNativeClapAuxReturnRecordingRelease();
         try {
             const result = await orphan.apply({
                 schemaVersion: 1,
@@ -63,9 +67,21 @@ export function parkOrphanedNativeEngine(): Promise<void> {
                     })),
                 ],
             });
-            if (result.application === 'applied') {
-                retireOrphan(orphan);
+            if (result.application !== 'applied') {
+                return;
             }
+            if (
+                releaseClapRecording &&
+                !(await waitForNativeMonitorFence(
+                    result,
+                    () => nativeLiveGraphSession.orphanedBackend === orphan,
+                    (position) => !position.playing
+                ))
+            ) {
+                return;
+            }
+            releaseClapRecording?.();
+            retireOrphan(orphan);
             // Any other application — the engine stalled again between the
             // reading and this batch — leaves the orphan in place. The next
             // `running: true` reading retries.

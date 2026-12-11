@@ -1,5 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
+import { readNativeClapAuxReturnRecordingRefusal } from '#/modules/AudioEngine/stores';
 import { audioEngine, nativeLiveGraphSessionOffered, resumeEngine } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -60,18 +61,27 @@ function awaitsClosingTake(state: TransportState, startBeat: number): boolean {
     return recordingLifecycle.isClosingRecording() && opensPunchIn(state, startBeat);
 }
 
-async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
+function readPlaybackStartState(): TransportState | null {
     const state = getTransportState();
-    if (!state) {
-        return;
+    // A duplicate Play would re-snap the running scheduler's audio clock.
+    if (!state || state.isPlaying) {
+        return null;
     }
+    if (!state.punchInEnabled || state.punchOutBeat <= state.punchInBeat) {
+        return state;
+    }
+    // Punch can open a take from Play without an ordinary Record gesture.
+    const reason = readNativeClapAuxReturnRecordingRefusal();
+    if (reason) {
+        notifyUser(reason, 'warning');
+        return null;
+    }
+    return state;
+}
 
-    // Guard against re-entry while already playing. A second spacebar (or any
-    // duplicate trigger) would otherwise re-run `startPlayheadScheduler`, which
-    // re-snaps `lastTickTime` to the current audio-clock time. The next worker
-    // tick then sees `deltaSec ≈ 0`, advances the playhead by ~0 beats, and the
-    // transport loses one grain of forward motion. No-op if already running.
-    if (state.isPlaying) {
+async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
+    const state = readPlaybackStartState();
+    if (!state) {
         return;
     }
 

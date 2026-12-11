@@ -401,6 +401,30 @@ describe('createNativeLiveGraphBackend', () => {
         });
     });
 
+    it('keeps lost IPC distinct from the native refusal of an exact live return removal', async () => {
+        const command = {
+            kind: 'disconnect-clap-aux-return',
+            busId: 'return',
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+            connectedBatch: 6,
+        } as const;
+        const applyGraphCommands = vi.fn().mockRejectedValueOnce(new Error('IPC closed')).mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'native queue is busy',
+        });
+        const backend = createNativeLiveGraphBackend({ transport: stubTransport(applyGraphCommands) });
+        await expect(backend.apply({ schemaVersion: 1, commands: [command] })).rejects.toThrow('IPC closed');
+        await expect(backend.apply({ schemaVersion: 1, commands: [command] })).resolves.toMatchObject({
+            application: 'not-applied',
+            reason: 'native queue is busy',
+        });
+        expect(applyGraphCommands).toHaveBeenCalledWith({
+            batch: expect.objectContaining({ commands: [{ ...command, kind: 'disconnect-live-clap-aux-return' }] }),
+        });
+        backend.dispose();
+    });
+
     it('turns a transport failure into a refusal, so a caller reads one failure vocabulary', async () => {
         const transport = stubTransport(() => Promise.reject(new Error('bridge command not exposed')));
 

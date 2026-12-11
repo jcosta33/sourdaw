@@ -12,7 +12,7 @@ import {
     resetClapAuxReturnWitnesses,
     restoreClapAuxReturnFromProject,
 } from '#/modules/Routing/useCases';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { IOSection } from '../IOSection';
 
@@ -270,6 +270,44 @@ describe('IOSection', () => {
             type: 'setClapAuxReturn',
             payload: { route: null, expectedRoute: route },
         });
+    });
+
+    it('offers the admitted disconnect in ordinary playback and hides it for recording and punch', async () => {
+        const { bus } = seedAuxReturnTracks();
+        const route = {
+            busId: bus.id,
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            pluginId: 'clap-harness',
+            direction: 'output',
+            portId: 12,
+        } as const;
+        const witness = { instanceId: 'loaded', layoutWitness: '57', name: 'Return A' };
+        restoreClapAuxReturnFromProject(route);
+        rememberClapAuxReturnWitness(route, witness);
+        nativeClapAuxReturnStatusStore.set({
+            [bus.id]: {
+                route,
+                witness,
+                active: true,
+                reason: null,
+                admission: {
+                    engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+                    batchesApplied: 7,
+                    connectedBatch: 6,
+                },
+            },
+        });
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+        expect(await screen.findByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeVisible();
+        expect(listClapAuxOutputs).not.toHaveBeenCalled();
+        act(() => recordingStartStore.set(true));
+        expect(screen.queryByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeNull();
+        act(() => recordingStartStore.set(false));
+        act(() => transportStore.set({ ...defaultTransportState, isPlaying: true, punchInEnabled: true }));
+        expect(screen.queryByRole('menuitem', { name: 'Disconnect CLAP return' })).toBeNull();
     });
 
     it('shows the stopped-only reason without querying instruments when opening the menu during playback', () => {

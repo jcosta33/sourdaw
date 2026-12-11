@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { readNativeClapAuxReturnRecordingRefusal } from '#/modules/AudioEngine/stores';
 import {
     nativeLiveGraphSessionOffered,
     resumeEngine,
@@ -74,6 +75,10 @@ vi.mock('../../../repositories/transport/updateTransportState', () => ({
     updateTransportState: vi.fn(),
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({ captureProjectRootIdentity: () => 'playback-fixture-root' }));
+vi.mock('#/modules/AudioEngine/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/stores')>()),
+    readNativeClapAuxReturnRecordingRefusal: vi.fn(),
+}));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     audioEngine: {
         beginAudioPreviewIntent: previewIntents.beginOrdinary,
@@ -161,6 +166,7 @@ describe('startPlayback', () => {
         // nothing about the native engine take the unheld path they always had.
         vi.mocked(nativeLiveGraphSessionOffered).mockReturnValue(false);
         vi.mocked(notifyUser).mockClear();
+        vi.mocked(readNativeClapAuxReturnRecordingRefusal).mockReset().mockReturnValue(null);
         vi.mocked(startPlayheadScheduler).mockReset();
         vi.mocked(startPlayheadScheduler).mockImplementation((prepared) =>
             prepared ? Promise.resolve(true) : undefined
@@ -204,6 +210,27 @@ describe('startPlayback', () => {
         expect(update).toHaveBeenCalledWith({ isPlaying: true, playheadPosition: 8 });
         expect(playheadPositionRef.current).toBe(8);
         expect(startPlayheadScheduler).toHaveBeenCalled();
+    });
+
+    it('refuses Play that could start a punch before the pending disconnect is fenced', async () => {
+        const reason = 'The CLAP return disconnect is still in progress.';
+        vi.mocked(readNativeClapAuxReturnRecordingRefusal).mockReturnValue(reason);
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            punchInEnabled: true,
+            punchInBeat: 4,
+            punchOutBeat: 8,
+        });
+
+        await startPlayback();
+        expect(notifyUser).toHaveBeenCalledWith(reason, 'warning');
+        expect(updateTransportState).not.toHaveBeenCalled();
+        expect(startPlayheadScheduler).not.toHaveBeenCalled();
+
+        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState, punchInEnabled: false });
+        await startPlayback();
+        expect(updateTransportState).toHaveBeenCalledWith(expect.objectContaining({ isPlaying: true }));
+        expect(startPlayheadScheduler).toHaveBeenCalledOnce();
     });
 
     it('retires an exclusive preview before requesting engine resume', async () => {

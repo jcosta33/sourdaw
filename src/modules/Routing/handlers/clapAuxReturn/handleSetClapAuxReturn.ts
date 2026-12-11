@@ -1,8 +1,13 @@
+import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
 import { clearParkedNativeClapAuxReturn } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { readRecordingEngaged, transportStore } from '#/modules/Transport/stores';
 import { createHandler } from '#/utils/createHandler';
-import { type HandlerCommitValidation, type HandlerValidationContext } from '#/utils/handlerContract';
+import {
+    type HandlerCommitValidation,
+    type HandlerExecutionResult,
+    type HandlerValidationContext,
+} from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClapAuxReturn, type RoutingAppAction } from '../../events/routingAppActions';
@@ -11,12 +16,17 @@ import {
     clapAuxReturnStore,
     describeClapAuxReturnPairRefusal,
     getClapAuxReturns,
+    hasClapAuxReturnDraftRow,
     isClapAuxReturn,
     readClapAuxReturn,
     readClapAuxReturnRowIds,
 } from '../../stores/clapAuxReturnStore';
 import { readClapAuxReturnWitness } from '../../stores/clapAuxReturnWitnessStore';
 import { describeClapAuxReturnEndpointRefusal } from '../../useCases/clapAuxReturn/describeClapAuxReturnEndpointRefusal';
+import {
+    liveClapAuxReturnRemovalAttempts,
+    type LiveRemoval,
+} from '../../useCases/clapAuxReturn/liveClapAuxReturnRemovalAttempts';
 
 type ReturnAction = Extract<RoutingAppAction, { type: 'setClapAuxReturn' }>;
 type ReturnPayload = ReturnAction['payload'];
@@ -176,13 +186,91 @@ function routesBeforeAction(context?: HandlerValidationContext): RoutesByBusId {
     return routes;
 }
 
+async function removeLiveReturn(
+    action: ReturnAction,
+    route: ClapAuxReturn,
+    attempt: LiveRemoval
+): Promise<HandlerExecutionResult> {
+    const scope = captureAutomergeStorageTransactionScope();
+    const refused = (reason: string): HandlerExecutionResult => {
+        attempt.refusal = reason;
+        return { status: 'conflict', reason, blocked: true };
+    };
+    const beforeRemoval = attempt.projectRefusal();
+    if (beforeRemoval) {
+        return refused(beforeRemoval);
+    }
+    const disconnected = await attempt.remove(attempt.currentRoot, attempt.projectRefusal);
+    if (disconnected.outcome === 'refused') {
+        return refused(disconnected.reason);
+    }
+    const { receipt } = disconnected;
+    attempt.receipt = receipt;
+    const currentRefusal = () =>
+        attempt.projectRefusal() ??
+        (receipt.isCurrent() ? null : 'The live Bus input changed before it could be saved.');
+    const edit = projectEdit(routesBeforeAction(), action);
+    const reason = currentRefusal() ?? edit.reason;
+    if (reason || !edit.routes) {
+        receipt.unsaved();
+        return refused(reason ?? 'The Bus input could not be saved.');
+    }
+    const routes = edit.routes;
+    scope(() => clapAuxReturnStore.set({ routesByBusId: routes }));
+    return {
+        status: 'written',
+        commitValidation: {
+            documentId: 'root',
+            beforeCommit: currentRefusal,
+            beforeMutation: attempt.projectRefusal,
+            validateDocument: (document) =>
+                hasClapAuxReturnDraftRow(document, route.busId)
+                    ? 'The CLAP return was not removed from the project.'
+                    : null,
+            release: () => {},
+            afterPublication: receipt.saved,
+        },
+    };
+}
+
+function admitRollingRemoval(
+    action: ReturnAction,
+    attempt: LiveRemoval,
+    context: HandlerValidationContext | undefined
+): HandlerExecutionResult | Promise<HandlerExecutionResult> {
+    const { route, expectedRoute } = action.payload;
+    if (
+        route ||
+        !expectedRoute ||
+        context?.actions.length !== 1 ||
+        context.executionMode ||
+        context.replaysRecordedHistory ||
+        !transportStore.value?.isPlaying ||
+        readRecordingEngaged()
+    ) {
+        const reason = 'Stop playback to change a CLAP auxiliary return.';
+        attempt.refusal = reason;
+        return { status: 'conflict', reason, blocked: true };
+    }
+    return removeLiveReturn(action, expectedRoute, attempt);
+}
+
 export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
     canReapplyAfterDivergence: () => true,
     validate: (action, context) =>
         hasStableRoutes(action.payload) &&
         projectEdit(routesBeforeAction(context), action, context).routes !== undefined,
+    prepareAbort: (action) => {
+        const attempt = liveClapAuxReturnRemovalAttempts.get(action);
+        return () => attempt?.receipt?.unsaved();
+    },
     execute: (action, context) => {
         const { payload } = action;
+        const rollingAttempt = liveClapAuxReturnRemovalAttempts.get(action);
+        if (rollingAttempt) {
+            liveClapAuxReturnRemovalAttempts.delete(action);
+            return admitRollingRemoval(action, rollingAttempt, context);
+        }
         if (transportStore.value?.isPlaying || readRecordingEngaged()) {
             return { status: 'conflict', reason: 'Stop playback to change a CLAP auxiliary return.', blocked: true };
         }

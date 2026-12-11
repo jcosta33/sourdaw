@@ -16,6 +16,7 @@ import { type nativeTimelineMaterialLeases } from '../../repositories/nativeGrap
 import { getSelectedInputId } from '../audioDeviceSelection/getSelectedInputId';
 import { effectiveMasterGain } from '../engineAccess/masterGainState';
 
+import { readLiveClapAuxReturnRemovalAdmission } from './liveClapAuxReturnRemovalAdmissions';
 import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
@@ -144,6 +145,13 @@ function createSessionBackend(
 }
 
 function captureNativeAdmission(batch: AudioGraphCommandBatch): (() => void) | undefined {
+    if (
+        batch.commands.some(
+            (command) => command.kind === 'disconnect-clap-aux-return' && command.connectedBatch !== undefined
+        )
+    ) {
+        return readLiveClapAuxReturnRemovalAdmission(batch);
+    }
     const carriesModel =
         batch.replaceTopology &&
         batch.commands.some(

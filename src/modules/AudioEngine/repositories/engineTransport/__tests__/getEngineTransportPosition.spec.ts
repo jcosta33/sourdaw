@@ -48,6 +48,15 @@ describe('getEngineTransportPosition', () => {
     });
 
     it.each([
+        [{}, true],
+        [{ a: 'ready', b: 'invalid' }, undefined],
+        [undefined, undefined],
+    ] as const)('only marks complete readiness evidence for a native table %j', async (readiness, complete) => {
+        vi.mocked(desktopInvoke).mockResolvedValue({ ...NATIVE_PAYLOAD, clapAuxReturnReadiness: readiness });
+        expect((await getEngineTransportPosition()).clapAuxReturnReadinessComplete).toBe(complete);
+    });
+
+    it.each([
         { wire: 'ready', expected: 'ready' },
         { wire: 'needs-latency-alignment', expected: 'needs-latency-alignment' },
         { wire: 'activation-invalidated', expected: 'activation-invalidated' },

@@ -221,6 +221,7 @@ pub(crate) enum GraphRefusal {
     ClapAuxDuplicatePort,
     ClapAuxDisconnectScope,
     ClapAuxRequiresStopped,
+    ClapAuxRequiresPlaying,
     ClapAuxStandalone,
     ClapAuxOffline,
 
@@ -685,6 +686,7 @@ impl fmt::Display for GraphRefusal {
             Self::ClapAuxDisconnectScope => f.write_str("Disconnect a CLAP auxiliary return by Bus and current engine incarnation"),
             Self::ClapAuxUnavailable => f.write_str("The selected CLAP auxiliary output is stale or unavailable. Select a current mono or stereo output"),
             Self::ClapAuxRequiresStopped => f.write_str("CLAP auxiliary returns require a settled stopped transport"),
+            Self::ClapAuxRequiresPlaying => f.write_str("The native playback graph is still settling. Try disconnecting the CLAP return again."),
             Self::ClapAuxStandalone => f.write_str("A CLAP auxiliary return must be changed after the native topology has settled"),
             Self::ClapAuxOffline => f.write_str("Offline rendering does not support CLAP auxiliary returns"),
             Self::DetectorEndpoint => f.write_str("Hosted detector source, strip or live effect is absent"),

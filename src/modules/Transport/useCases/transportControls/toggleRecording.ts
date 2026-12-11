@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { getTrackStoreState, startRecording, discardRecording, commitRecording } from '#/modules/Arrangement/useCases';
+import { readNativeClapAuxReturnRecordingRefusal } from '#/modules/AudioEngine/stores';
 import {
     readAudioEngine,
     resumeEngine,
@@ -16,7 +17,6 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { getTempoAtBeat, samplesToBeat, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
 import { getTimeSignatureAtBeat } from '../../models/TimeSignatureMap';
 import { getTransportState } from '../../repositories/transport/getTransportState';
-import { updateTransportState } from '../../repositories/transport/updateTransportState';
 import { playheadClockRef } from '../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../stores/playheadPositionRef';
 import { playheadSeekRequestRef } from '../../stores/playheadSeekRequestRef';
@@ -28,10 +28,10 @@ import { nativeRecordingEntry } from '../playheadScheduler/nativeRecordingEntry'
 
 import { commitRecoveredAudioRecording } from './commitRecoveredAudioRecording';
 import { createRecordingCaptureClocks } from './createRecordingCaptureClocks';
+import { finishManualRecordingStart } from './finishManualRecordingStart';
 import { readTakeTargetAudioTracks } from './readTakeTargetAudioTracks';
 import { recordingLifecycle } from './recordingLifecycle';
 import { refusesWithoutTakeTarget } from './refusesWithoutTakeTarget';
-import { releaseStartWithoutTakeTarget } from './releaseStartWithoutTakeTarget';
 import { resolveRollStartBeat } from './resolveRollStartBeat';
 import { runAfterPreviewOutputRestored } from './runAfterPreviewOutputRestored';
 import { scheduleCountInClicks, type CountIn } from './scheduleCountInClicks';
@@ -473,27 +473,6 @@ function commitManualTake(
     });
 }
 
-function readManualRecordingAdmission() {
-    const transport = getTransportState();
-    return {
-        tempo: transport?.tempo ?? DEFAULT_TEMPO_BPM,
-        changes: structuredClone(tempoMapStore.value?.changes ?? []),
-        rolling: transport?.isPlaying === true,
-    };
-}
-
-function bindManualRecordingOwners(
-    clips: ReturnType<typeof startRecording>,
-    owners: { track: { id: string }; captureClock: CaptureClock }[]
-): void {
-    for (const { track, captureClock } of owners) {
-        const clip = clips.find((candidate) => candidate.trackId === track.id);
-        if (clip) {
-            captureClock.bind(clip.id);
-        }
-    }
-}
-
 async function beginActualRecording(
     startToken: number,
     anchorBeat: number | undefined,
@@ -511,7 +490,6 @@ async function beginActualRecording(
     let clips: ReturnType<typeof startRecording> = [];
 
     const captureClocks = createManualCaptureClocks(ctx, transportHold);
-    const detachReaders = captureClocks.dispose;
     // Every producer may publish while another input still awaits permission.
     // Retain the rolling correlation and observe seams before starting any of them.
     if (getTransportState()?.isPlaying) {
@@ -561,48 +539,47 @@ async function beginActualRecording(
             }
         }
         if (!recordingLifecycle.ownsPendingRecordingStart(startToken)) {
-            detachReaders();
+            captureClocks.dispose();
             return false;
         }
-        if (starts.some((start) => start.status === 'rejected' || !start.value)) {
-            detachReaders();
+        const failedInput = starts.some((start) => start.status === 'rejected' || !start.value);
+        // Hardware admission can resolve after a fork installed a successor.
+        if (failedInput || !stillOwnsCaptureRoot()) {
+            captureClocks.dispose();
             recordingLifecycle.completePendingRecordingStart(startToken);
             await stopAudioRecording();
-            notifyUser('Unable to start recording. Check the selected audio input.', 'error');
-            return false;
-        }
-        // Hardware admission may resolve after a fork installed a successor.
-        // Refuse before staging a provisional clip on that different root.
-        if (!stillOwnsCaptureRoot()) {
-            detachReaders();
-            recordingLifecycle.completePendingRecordingStart(startToken);
-            await stopAudioRecording();
-            notifyUser('Recording was not started — the project moved to another branch. Try again.', 'error');
+            const reason = failedInput
+                ? 'Unable to start recording. Check the selected audio input.'
+                : 'Recording was not started — the project moved to another branch. Try again.';
+            notifyUser(reason, 'error');
             return false;
         }
     }
 
-    if (!recordingLifecycle.completePendingRecordingStart(startToken)) {
-        detachReaders();
+    if (!recordingLifecycle.ownsPendingRecordingStart(startToken)) {
+        captureClocks.dispose();
         await stopAudioRecording();
         return false;
     }
-    // Record engaged while the transport is already rolling: anchor the clips at
-    // the live playhead. The transport store is written on discrete events only,
-    // so during playback its `playheadPosition` still holds the beat playback
-    // started at — `startRecording`'s default would open the clip back there.
-    // Otherwise an armed count-in hands in the boundary beat it counted to;
-    // `undefined` keeps the stationary default.
-    const admitted = readManualRecordingAdmission();
-    admissionTempo = admitted.tempo;
-    admissionChanges = admitted.changes;
-    clips = openManualRecordingClips(admitted.rolling, anchorBeat, transportHold, admissionChanges, admissionTempo);
-    if (await releaseStartWithoutTakeTarget(detachReaders)) {
-        return false;
-    }
-    bindManualRecordingOwners(clips, captureOwners);
-    updateTransportState({ isRecording: true });
-    return true;
+    // A take joining playback starts at the audible playhead. A stopped take
+    // keeps the requested count-in boundary or the stationary default.
+    return finishManualRecordingStart({
+        startToken,
+        detachReaders: captureClocks.dispose,
+        owners: captureOwners,
+        openClips: (admitted) => {
+            admissionTempo = admitted.tempo;
+            admissionChanges = admitted.changes;
+            clips = openManualRecordingClips(
+                admitted.rolling,
+                anchorBeat,
+                transportHold,
+                admissionChanges,
+                admissionTempo
+            );
+            return clips;
+        },
+    });
 }
 
 function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
@@ -719,6 +696,15 @@ function armCountInRecordingStart(countInEndTimeSec: number, countInDurationSec:
     recordingLifecycle.setCountInTimerId(wakeTimerId);
 }
 
+function refusesWhileDisconnectingClapReturn(): boolean {
+    const reason = readNativeClapAuxReturnRecordingRefusal();
+    if (!reason) {
+        return false;
+    }
+    notifyUser(reason, 'warning');
+    return true;
+}
+
 export function toggleRecording(): void {
     const preview = readAudioEngine().beginAudioPreviewIntent();
     preview.release();
@@ -728,13 +714,12 @@ export function toggleRecording(): void {
         return;
     }
 
-    if (recordingLifecycle.hasPendingRecordingStart()) {
+    if (recordingLifecycle.hasPendingRecordingStart() || state.isRecording) {
         void stopActiveRecording();
         return;
     }
 
-    if (state.isRecording) {
-        void stopActiveRecording();
+    if (refusesWhileDisconnectingClapReturn()) {
         return;
     }
 

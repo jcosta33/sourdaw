@@ -5,6 +5,7 @@ export { removeSend } from './busControls/removeSend';
 export { captureClapAuxReturnProject } from './clapAuxReturn/captureClapAuxReturnProject';
 export { describeClapAuxReturnEndpointRefusal } from './clapAuxReturn/describeClapAuxReturnEndpointRefusal';
 export { getClapAuxReturn } from './clapAuxReturn/getClapAuxReturn';
+export { prepareLiveClapAuxReturnRemoval } from './clapAuxReturn/prepareLiveClapAuxReturnRemoval';
 export { rememberClapAuxReturnWitness } from './clapAuxReturn/rememberClapAuxReturnWitness';
 export { resetClapAuxReturnWitnesses } from './clapAuxReturn/resetClapAuxReturnWitnesses';
 export { restoreClapAuxReturnFromProject } from './clapAuxReturn/restoreClapAuxReturnFromProject';

@@ -71,6 +71,7 @@ import {
 } from '#/modules/PluginHost/useCases';
 
 import { retireNativeEngine } from '../../repositories/engineLifecycle/retireNativeEngine';
+import { captureNativeClapAuxReturnRecordingRelease } from '../../stores/nativeClapAuxReturnStatusStore';
 import { defaultNativeEngineRearmState, nativeEngineRearmStore } from '../../stores/nativeEngineRearmStore';
 
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
@@ -106,6 +107,7 @@ export function retireOrphanedNativeEngine(): Promise<void> {
         if (orphan === null) {
             return;
         }
+        const releaseClapRecording = captureNativeClapAuxReturnRecordingRelease();
         const liveStates = await readExternalPluginStatesBeforeEngineRetire();
         try {
             const result = await retireNativeEngine();
@@ -116,6 +118,7 @@ export function retireOrphanedNativeEngine(): Promise<void> {
                 return;
             }
             releaseOrphan(orphan);
+            releaseClapRecording?.();
             if (result.outcome === 'no-engine') {
                 return;
             }

@@ -17,4 +17,8 @@ export type { NativeEngineRearmState } from './nativeEngineRearmStore';
 export { defaultNativeEngineRearmState, nativeEngineRearmStore } from './nativeEngineRearmStore';
 
 // elasticAudio + audioWarp stores moved to ElasticAudio (ADR 0011 W4).
-export { nativeClapAuxReturnStatusStore, readNativeClapAuxReturnStatus } from './nativeClapAuxReturnStatusStore';
+export {
+    nativeClapAuxReturnStatusStore,
+    readNativeClapAuxReturnStatus,
+    readNativeClapAuxReturnRecordingRefusal,
+} from './nativeClapAuxReturnStatusStore';

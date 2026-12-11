@@ -186,9 +186,9 @@ use daw_engine::scheduler::{
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry,
-    ClapAuxReturnRoute, ClapAuxReturnRoutes, ClipFade, ClipPassScope, ClipPlacement, ClipPlayback,
-    ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, DeviceParam,
-    DeviceParamTarget, RampShape, RouteTarget, TimelineBus, TimelineClip,
+    ClapAuxReturnReadiness, ClapAuxReturnRoute, ClipFade, ClipPassScope, ClipPlacement,
+    ClipPlayback, ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind,
+    DeviceParam, DeviceParamTarget, RampShape, RouteTarget, TimelineBus, TimelineClip,
     TimelineRtDiagnosticsSnapshot, TimelineTrack, AUTOMATION_QUEUE_CAPACITY,
     DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
     MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
@@ -478,6 +478,14 @@ pub enum GraphCommandPayload {
     DisconnectClapAuxReturn {
         bus_id: Option<String>,
         engine_incarnation: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DisconnectLiveClapAuxReturn {
+        bus_id: String,
+        engine_incarnation: String,
+        connected_batch: u64,
+        #[serde(flatten)]
+        extra: serde_json::Map<String, Value>,
     },
     #[serde(rename_all = "camelCase")]
     ConnectClapDetector {
@@ -1990,6 +1998,14 @@ fn prepare_native_grinders(
     Ok(receipts)
 }
 
+#[derive(Clone, Copy, Debug)]
+struct AdmittedClapAuxReturn {
+    route: ClapAuxReturnRoute,
+    connected_batch: u64,
+}
+
+type AdmittedClapAuxReturns = [Option<AdmittedClapAuxReturn>; 2];
+
 #[derive(Clone, Debug)]
 pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,
@@ -1997,7 +2013,7 @@ pub struct GraphRegistry {
     input_monitor_tracks: HashSet<usize>,
     devices: HashMap<String, DeviceEntry>,
     detector_route: Option<AdmittedDetectorRoute>,
-    clap_aux_returns: ClapAuxReturnRoutes,
+    clap_aux_returns: AdmittedClapAuxReturns,
     track_count: usize,
     bus_count: usize,
     next_node_id: usize,
@@ -2227,6 +2243,7 @@ impl GraphRegistry {
                 .clap_aux_returns
                 .iter()
                 .flatten()
+                .map(|edge| edge.route)
                 .filter(|route| route.source_track_id == next_native)
             {
                 stack.push(StripOutput::Bus(route.bus_id));
@@ -2293,7 +2310,7 @@ impl GraphRegistry {
 
     pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
         for route in &mut self.clap_aux_returns {
-            if route.is_some_and(|route| route.source_effect_id == effect_id) {
+            if route.is_some_and(|edge| edge.route.source_effect_id == effect_id) {
                 *route = None;
             }
         }
@@ -4844,6 +4861,7 @@ fn is_clap_aux_return_edit(command: &GraphCommandPayload) -> bool {
         command,
         GraphCommandPayload::ConnectClapAuxReturn { .. }
             | GraphCommandPayload::DisconnectClapAuxReturn { .. }
+            | GraphCommandPayload::DisconnectLiveClapAuxReturn { .. }
     )
 }
 
@@ -5019,7 +5037,7 @@ fn connect_clap_aux_return(
     source: &ClapAuxSourcePayload,
     registry: &GraphRegistry,
     hosted: &HostedInstances,
-) -> Result<ClapAuxReturnRoutes, GraphRefusal> {
+) -> Result<AdmittedClapAuxReturns, GraphRefusal> {
     let track = registry
         .strips
         .get(source_track_id)
@@ -5069,18 +5087,19 @@ fn connect_clap_aux_return(
     let mut routes = registry.clap_aux_returns;
     let destination = routes
         .iter()
-        .position(|route| route.is_some_and(|route| route.bus_id == candidate.bus_id))
+        .position(|route| route.is_some_and(|edge| edge.route.bus_id == candidate.bus_id))
         .or_else(|| routes.iter().position(Option::is_none))
         .ok_or(GraphRefusal::ClapAuxCapacity)?;
     for route in routes
         .iter()
         .flatten()
+        .map(|edge| edge.route)
         .filter(|route| route.bus_id != candidate.bus_id)
     {
-        if !candidate.shares_instrument_with(*route) {
+        if !candidate.shares_instrument_with(route) {
             return Err(GraphRefusal::ClapAuxCommonInstrument);
         }
-        if !candidate.has_distinct_destination_and_port(*route) {
+        if !candidate.has_distinct_destination_and_port(route) {
             return Err(GraphRefusal::ClapAuxDuplicatePort);
         }
     }
@@ -5090,8 +5109,46 @@ fn connect_clap_aux_return(
             strip_id: source_track_id.to_owned(),
         });
     }
-    routes[destination] = Some(candidate);
+    routes[destination] = Some(AdmittedClapAuxReturn {
+        route: candidate,
+        connected_batch: registry.batches_sent + 1,
+    });
     Ok(routes)
+}
+
+fn set_clap_aux_returns(
+    registry: &mut GraphRegistry,
+    ops: &mut Vec<GraphCommand>,
+    routes: AdmittedClapAuxReturns,
+) {
+    registry.clap_aux_returns = routes;
+    ops.push(GraphCommand::SetClapAuxReturns(
+        routes.map(|slot| slot.map(|edge| edge.route)),
+    ));
+}
+
+fn resolve_live_clap_return(
+    registry: &GraphRegistry,
+    bus_id: &str,
+    engine_incarnation: &str,
+    connected_batch: u64,
+) -> Result<(usize, usize), GraphRefusal> {
+    if registry.engine_incarnation().as_deref() != Some(engine_incarnation) {
+        return Err(GraphRefusal::ClapAuxUnavailable);
+    }
+    let bus = registry
+        .bus_native_id(bus_id)
+        .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+    let slot = registry
+        .clap_aux_returns
+        .iter()
+        .position(|slot| {
+            slot.is_some_and(|edge| {
+                edge.route.bus_id == bus && edge.connected_batch == connected_batch
+            })
+        })
+        .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+    Ok((slot, bus))
 }
 
 fn connect_detector(
@@ -5424,8 +5481,7 @@ fn map_command(
             }
             let routes =
                 connect_clap_aux_return(source_track_id, bus_id, source, registry, hosted)?;
-            registry.clap_aux_returns = routes;
-            ops.push(GraphCommand::SetClapAuxReturns(routes));
+            set_clap_aux_returns(registry, ops, routes);
             Ok(())
         }
 
@@ -5446,7 +5502,7 @@ fn map_command(
                         return Ok(());
                     };
                     for route in &mut routes {
-                        if route.is_some_and(|route| route.bus_id == native_id) {
+                        if route.is_some_and(|edge| edge.route.bus_id == native_id) {
                             *route = None;
                         }
                     }
@@ -5454,8 +5510,27 @@ fn map_command(
                 (None, None) if routes.iter().flatten().count() <= 1 => routes = [None; 2],
                 _ => return Err(GraphRefusal::ClapAuxDisconnectScope),
             }
-            registry.clap_aux_returns = routes;
-            ops.push(GraphCommand::SetClapAuxReturns(routes));
+            set_clap_aux_returns(registry, ops, routes);
+            Ok(())
+        }
+
+        GraphCommandPayload::DisconnectLiveClapAuxReturn {
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+            extra,
+        } => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::ClapAuxOffline);
+            }
+            if !extra.is_empty() {
+                return Err(GraphRefusal::ClapAuxDisconnectScope);
+            }
+            let (slot, _) =
+                resolve_live_clap_return(registry, bus_id, engine_incarnation, *connected_batch)?;
+            let mut routes = registry.clap_aux_returns;
+            routes[slot] = None;
+            set_clap_aux_returns(registry, ops, routes);
             Ok(())
         }
 
@@ -7083,6 +7158,23 @@ pub(super) async fn apply_live_batch(
         ));
     }
 
+    let rolling_aux = match batch.commands.first() {
+        Some(GraphCommandPayload::DisconnectLiveClapAuxReturn {
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+            extra,
+        }) => {
+            if !extra.is_empty() {
+                return result_json(&GraphApplyResultPayload::rejected(
+                    GraphRefusal::ClapAuxDisconnectScope.to_string(),
+                ));
+            }
+            Some((bus_id, engine_incarnation, *connected_batch))
+        }
+        _ => None,
+    };
+
     let vst3_setup = batch.commands.iter().find_map(|command| match command {
         GraphCommandPayload::ConnectVst3Detector { target, .. } => Some(target),
         _ => None,
@@ -7199,7 +7291,7 @@ pub(super) async fn apply_live_batch(
         }
     }
 
-    if preview_count == 0 {
+    if preview_count == 0 && rolling_aux.is_none() {
         if let Err(failure) = start_into_empty_slot(&state.engine, daw_engine::EngineHandle::new) {
             return match failure {
                 SlotStartFailure::Lock(cause) => Err(GraphRefusal::LockPoisoned {
@@ -7245,6 +7337,10 @@ pub(super) async fn apply_live_batch(
             return result_json(&GraphApplyResultPayload::rejected(
                 "engine-not-running: Grand Boule preview needs its live engine".into(),
             ));
+        } else if rolling_aux.is_some() {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxUnavailable.to_string(),
+            ));
         }
         // `None` here falls through to the later `engine_guard` below, whose
         // "engine was released while this batch was admitted" refusal
@@ -7264,7 +7360,9 @@ pub(super) async fn apply_live_batch(
     // ahead of `working`'s clone below, so the batch fence that follows
     // inherits the count in the order the two fences take on the ring — the
     // registration first, then the batch it precedes.
-    let attached_crumbs_this_batch =
+    let attached_crumbs_this_batch = if rolling_aux.is_some() {
+        Vec::new()
+    } else {
         match crumbs::attach_dormant_crumbs(crumbs, &mut registry_guard, &state.engine) {
             Ok(report) => {
                 for (instance_id, reason) in report.refusals {
@@ -7278,15 +7376,20 @@ pub(super) async fn apply_live_batch(
                 eprintln!("[Crumbs] dormant instances could not be attached: {error}");
                 Vec::new()
             }
-        };
+        }
+    };
 
     // Read outside the engine lock, in the load path's order, and spent as both
     // the batch's reservation and the attach's limit.
-    let dormant_plugin_count = state
-        .plugins
-        .lock()
-        .map_err(|error| GraphRefusal::lock_poisoned("plugins", &error))?
-        .len();
+    let dormant_plugin_count = if rolling_aux.is_some() {
+        0
+    } else {
+        state
+            .plugins
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("plugins", &error))?
+            .len()
+    };
 
     // The instances a device may bind to, read here because this is the last
     // point before the batch is mapped. `attach_dormant_plugins` runs after the
@@ -7369,7 +7472,33 @@ pub(super) async fn apply_live_batch(
             ));
         }
     }
-    if has_aux_edit {
+    if let Some((bus_id, engine_incarnation, connected_batch)) = rolling_aux {
+        let position = engine.transport_position_snapshot();
+        if !position.playing || position.batches_applied != baseline_fence {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxRequiresPlaying.to_string(),
+            ));
+        }
+        let bus = match resolve_live_clap_return(
+            &registry_guard,
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+        ) {
+            Ok((_, bus)) => bus,
+            Err(reason) => {
+                return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+            }
+        };
+        if !position
+            .clap_aux_return_readiness
+            .contains(&Some((bus, ClapAuxReturnReadiness::Ready)))
+        {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxUnavailable.to_string(),
+            ));
+        }
+    } else if has_aux_edit {
         let position = engine.transport_position_snapshot();
         if position.playing || position.batches_applied != baseline_fence {
             return result_json(&GraphApplyResultPayload::rejected(
@@ -7678,14 +7807,17 @@ pub(super) async fn apply_live_batch(
     // — the same number the ledger stamped every write in it with.
     let admitted_batch = working.batches_sent;
     drop(engine_guard);
-    let attached_plugins =
+    let attached_plugins = if rolling_aux.is_some() {
+        Vec::new()
+    } else {
         match crate::commands::plugins::attach_dormant_plugins(state, dormant_plugin_count) {
             Ok(attached) => attached,
             Err(error) => {
                 eprintln!("[Plugin] dormant instances could not be attached: {error}");
                 Vec::new()
             }
-        };
+        }
+    };
     let attached_plugins: Vec<AttachedPluginPayload> = attached_plugins
         .into_iter()
         .map(|attached| AttachedPluginPayload {
