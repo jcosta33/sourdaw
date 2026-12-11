@@ -436,6 +436,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateNativeLiveGraphSessionTransportMaps: vi.fn(),
         waitForDevices: vi.fn(),
         sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -466,6 +468,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         listClapAuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
+        isSupportedPluginFormat: actual.isSupportedPluginFormat,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,

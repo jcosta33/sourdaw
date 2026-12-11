@@ -86,6 +86,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
         takesCarriedNativeNotes: () => false,

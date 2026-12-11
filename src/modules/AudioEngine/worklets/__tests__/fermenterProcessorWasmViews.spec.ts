@@ -25,6 +25,8 @@ import {
 const SLOT_FLOATS = 160;
 const PEAK_L_IDX = 0;
 const SCOPE_BASE = 32;
+// Mirrors fermenterProcessor.ts TELEMETRY_PERIOD_FRAMES.
+const TELEMETRY_PERIOD_FRAMES = 2048;
 
 type FermenterProcessorLike = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
@@ -141,6 +143,8 @@ describe('FermenterProcessor WASM-view lifecycle (audit RT-1 / RT-7)', () => {
 
         growOnNextProcess = true;
         const { inputs, outputs } = makeBlock();
+        // Land the grown block on the next telemetry period so it publishes its peak.
+        vi.stubGlobal('currentFrame', TELEMETRY_PERIOD_FRAMES);
         proc.process(inputs, outputs);
 
         expect(proc.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));

@@ -7,6 +7,13 @@
  * Effect processor: reads from inputs[0], writes to outputs[0].
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { applyBacteriaParam } from '../models/BacteriaRuntimeControl';
 import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
@@ -97,6 +104,7 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     _instance: BacteriaInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
     _meterCounter = 0;
     _sabView: Float32Array | null = null;
@@ -251,7 +259,8 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         if (!immediate && (!scheduled || targetFrame > deadlineFrame)) {
             return true;
         }
-        if (scheduled && currentFrame < targetFrame) {
+        const nextFrame = nextWorkletFrame(this._clock, currentFrame);
+        if (scheduled && nextFrame < targetFrame) {
             if (
                 !this._enqueueScheduledFallbackControl({
                     parameterId: message.target.parameterId,
@@ -267,7 +276,7 @@ class BacteriaProcessor extends AudioWorkletProcessor {
             return true;
         }
         this._lastFallbackControlSequence = message.correlation.controlSequence;
-        if (scheduled && currentFrame > deadlineFrame) {
+        if (scheduled && nextFrame > deadlineFrame) {
             return true;
         }
         this._applyFallbackControl(message.target.parameterId, message.value, true);
@@ -334,11 +343,11 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     _applyDueFallbackControls(): void {
         while (this._pendingFallbackControlCount > 0) {
             const pending = this._pendingFallbackControls[0];
-            if (!pending || currentFrame < pending.targetFrame) {
+            if (!pending || this._clock.frame < pending.targetFrame) {
                 return;
             }
             this._shiftPendingFallbackControl();
-            if (currentFrame <= pending.deadlineFrame) {
+            if (this._clock.frame <= pending.deadlineFrame) {
                 this._applyFallbackControl(pending.parameterId, pending.value, false);
             }
         }
@@ -386,6 +395,7 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (!this._ready || this._faulted) {
             return true;
         }

@@ -27,11 +27,16 @@
 //! would have set (`owed_bend`). A queue a bypass or a removal discards
 //! unread is answered the same way: the lifts and the latest bend it
 //! swallowed are owed, and so is a queued bend a full buffer shed before the
-//! instrument read it. Nothing lifts a live pedal or recentres a live wheel
-//! when input stops reaching a device: the claim stands until a lift, a
-//! recentre or Reset All Controllers reaches the instrument. A controller that is neither a pedal
+//! instrument read it. Input that stops reaching a device lifts nothing on its
+//! own: the claim stands until a lift, a recentre or Reset All Controllers
+//! reaches the instrument, or a release lets it go ([`StoredPedals::release_pedal`],
+//! [`StoredPedals::release_wheel`]): the pedal the player claims or has down on
+//! the instrument is lifted as their own lift would be, unless stored playback
+//! holds it too (then only the claim ends), and a wheel the player left off
+//! centre (`wheel_claim`) is recentred. A controller that is neither a pedal
 //! nor the wheel keeps the value it last applied, on both carriers, and one
-//! the device refused stays stale until the player moves it again.
+//! the device refused is owed as its latest value
+//! ([`crate::midi::live_controllers::LiveControllers`]).
 
 use crate::midi::channel_message_shedding::is_held_event;
 use crate::midi_fx::MidiEventBuffer;
@@ -158,6 +163,66 @@ pub struct StoredPedals {
     /// again: that press is the next pass's, so it stays engaged. It settles
     /// no debt.
     pressed_after_edge: [u16; 3],
+    /// Channels whose wheel is the player's: a live bend off centre reached
+    /// the instrument and no centred bend, Reset All Controllers or stored bend
+    /// has reached it since. A release lets it go
+    /// ([`Self::release_wheel`]).
+    wheel_claim: u16,
+    /// Channels a stored bend or Reset All Controllers was queued on after the
+    /// latest live bend of the queue: when one arrives the player's position
+    /// is no longer the wheel's, whatever the live bend was.
+    stored_wheel_queued: u16,
+}
+
+/// The live holds a release lets go: the pedals the player's foot holds, and
+/// the wheel the player's hand holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LiveHolds {
+    pub sustain: bool,
+    pub sostenuto: bool,
+    pub soft: bool,
+    pub wheel: bool,
+}
+
+impl LiveHolds {
+    /// Every hold.
+    pub const ALL: Self = Self {
+        sustain: true,
+        sostenuto: true,
+        soft: true,
+        wheel: true,
+    };
+
+    /// Whether the hold of pedal `pedal` (sustain, sostenuto, soft, in that
+    /// order) is among them.
+    pub(crate) fn pedal(self, pedal: usize) -> bool {
+        match pedal {
+            0 => self.sustain,
+            1 => self.sostenuto,
+            _ => self.soft,
+        }
+    }
+}
+
+/// What a release does about the player's wheel on one channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WheelRelease {
+    /// The player holds the wheel nowhere the instrument is or will be.
+    Nothing,
+    /// A bend is owed: the centred one replaced it, nothing is sent.
+    Replaced,
+    /// Send the centred bend ([`centred_bend`]).
+    Recentre,
+}
+
+/// The centred bend a release sends on `channel`.
+pub(crate) fn centred_bend(channel: i16) -> MidiNoteEvent {
+    MidiNoteEvent::channel_message(
+        channel,
+        MidiChannelMessage::PitchBend {
+            value: PITCH_BEND_CENTRE,
+        },
+    )
 }
 
 /// What one pedal message does: which pedal, on which channel, and whether
@@ -185,6 +250,11 @@ impl StoredPedals {
         } = event.message
         {
             self.lift_stored_channel(event.channel);
+            self.queue_stored_wheel_move(event.channel);
+            return;
+        }
+        if let MidiChannelMessage::PitchBend { .. } = event.message {
+            self.queue_stored_wheel_move(event.channel);
             return;
         }
         let Some(PedalReading {
@@ -207,6 +277,15 @@ impl StoredPedals {
         if behind_live_press && !is_held_event(event) {
             let behind = &mut self.stored_presses_behind_live[pedal][channel];
             *behind = behind.saturating_add(1);
+        }
+    }
+
+    /// A stored bend or Reset All Controllers queued on `channel` moves the
+    /// wheel after any live bend queued before it: once it arrives the wheel
+    /// is no longer the player's.
+    fn queue_stored_wheel_move(&mut self, channel: i16) {
+        if let Some(bit) = channel_bit(channel) {
+            self.stored_wheel_queued |= bit;
         }
     }
 
@@ -314,6 +393,7 @@ impl StoredPedals {
         self.queued_bend[index] = value;
         self.queued_bends |= bit;
         self.reset_is_latest_bend &= !bit;
+        self.stored_wheel_queued &= !bit;
     }
 
     /// Note one live message the device refused at the door. A refused press
@@ -355,6 +435,83 @@ impl StoredPedals {
             self.end_live_claim_owing_lift(pedal, bit);
         }
         self.owe_bend(channel, PITCH_BEND_CENTRE);
+    }
+
+    /// Whether a release has `pedal` on the channel of `bit` to let go: a claim
+    /// no queued lift or Reset All Controllers has let go, a live press still
+    /// queued, or a pedal the instrument has down. A queued All Notes Off does
+    /// not count against the claim: it leaves the pedal down, and a discard of
+    /// the queue would leave the claim standing, so a release decided on it
+    /// would strand the pedal. A delivered All Notes Off ends the claim and
+    /// leaves the pedal down, so the instrument's own record carries it: with
+    /// no stored press holding the pedal (`engaged`), it can only be down from
+    /// the player's press, because a stored press stops being engaged only
+    /// through a delivered lift, which also lets the pedal go, or through an
+    /// edge spared under the player's foot.
+    fn player_holds_pedal(&self, pedal: usize, bit: u16) -> bool {
+        let standing = self.live[pedal] & !self.queued_live_lift[pedal];
+        (standing | self.queued_live_pressed[pedal] | self.instrument_down[pedal]) & bit != 0
+    }
+
+    /// Let the player's hold on `pedal` and `channel` go, as if they had sent
+    /// its lift, and answer the lift to send, if any.
+    ///
+    /// Nothing is sent where the player neither claims the pedal nor put it
+    /// down on the instrument: a stored press the player does not hold is the
+    /// store's, and a stop lifts it. A pedal stored playback also
+    /// holds stays down on the instrument for it: only the claim ends, so the
+    /// next edge or the written lift raises it, and a lift sent now would
+    /// raise a pedal the arrangement has down. Otherwise the lift is the
+    /// player's own, and the caller sends it as such
+    /// ([`Self::queue_live`], [`Self::refuse_live`]).
+    pub fn release_pedal(&mut self, channel: i16, pedal: usize) -> Option<MidiNoteEvent> {
+        let (_, bit) = channel_slot(channel)?;
+        if !self.player_holds_pedal(pedal, bit) {
+            return None;
+        }
+        let held_by_store = self.engaged[pedal] & !self.lifted_in_queue[pedal];
+        if held_by_store & bit != 0 {
+            self.live[pedal] &= !bit;
+            self.queued_live_down[pedal] &= !bit;
+            self.queued_live_held_press[pedal] &= !bit;
+            return None;
+        }
+        let controller = *PEDALS.get(pedal)?;
+        Some(MidiNoteEvent::channel_message(
+            channel,
+            MidiChannelMessage::ControlChange {
+                controller,
+                value: 0,
+            },
+        ))
+    }
+
+    /// Let the player's hold on the wheel of `channel` go: recentre it if the
+    /// wheel is, or will be, off centre where the player left it.
+    ///
+    /// The latest position known decides: the latest queued bend, else the
+    /// bend owed, else the claim. A bend owed is replaced by the centred one,
+    /// which also leaves any payment already queued settling nothing; any
+    /// other recentring is sent, as the player's own bend would be.
+    pub fn release_wheel(&mut self, channel: i16) -> WheelRelease {
+        let Some((index, bit)) = channel_slot(channel) else {
+            return WheelRelease::Nothing;
+        };
+        let off_centre = if self.queued_bends & bit != 0 {
+            self.queued_bend[index] != PITCH_BEND_CENTRE
+        } else if self.owed_bends & bit != 0 {
+            self.owed_bend[index] != PITCH_BEND_CENTRE
+        } else {
+            self.wheel_claim & bit != 0
+        };
+        if !off_centre {
+            return WheelRelease::Nothing;
+        }
+        if self.owed_bends & bit != 0 {
+            self.owe_bend(channel, PITCH_BEND_CENTRE);
+            return WheelRelease::Replaced;
+        }
+        WheelRelease::Recentre
     }
 
     /// Owe `value` as the channel's wheel position, replacing any bend the
@@ -479,14 +636,53 @@ impl StoredPedals {
             self.settle_edge_lifts(pedal, delivered_up[pedal]);
             self.engaged[pedal] &= !(self.lifted_in_queue[pedal] & delivered_up[pedal]);
         }
+        self.follow_wheel_claim(delivered);
         self.owed_bends &= !(self.paying_bends & delivered_bends);
         self.owe_queued_bends(self.queued_bends & !delivered_bends);
         self.clear_queued_live();
     }
 
+    /// Move the player's wheel claim through what the instrument was handed,
+    /// in the order it was handed it: a bend off centre claims the wheel, a
+    /// centred bend or a Reset All Controllers lets it go. The device queues
+    /// the player's bends and the payments of the bends they were owed ahead of
+    /// the stored events the render pushes, so a stored bend or Reset All
+    /// Controllers that arrives on a channel (`stored_wheel_queued`) is the
+    /// last move there, and the wheel is no longer the player's whatever the
+    /// live bend before it was. A live bend the buffer shed is never handed to
+    /// the instrument, so it claims nothing until its payment arrives.
+    fn follow_wheel_claim(&mut self, delivered: &[MidiNoteEvent]) {
+        let mut moved = 0u16;
+        for event in delivered {
+            let Some(bit) = channel_bit(event.channel) else {
+                continue;
+            };
+            match event.message {
+                MidiChannelMessage::PitchBend { value } => {
+                    moved |= bit;
+                    if value == PITCH_BEND_CENTRE {
+                        self.wheel_claim &= !bit;
+                    } else {
+                        self.wheel_claim |= bit;
+                    }
+                }
+                MidiChannelMessage::ControlChange {
+                    controller: CC_RESET_ALL_CONTROLLERS,
+                    ..
+                } => {
+                    moved |= bit;
+                    self.wheel_claim &= !bit;
+                }
+                _ => {}
+            }
+        }
+        self.wheel_claim &= !(self.stored_wheel_queued & moved);
+    }
+
     /// Whether no live message, payment or edge decision waits on the queue.
     fn queue_carries_nothing(&self) -> bool {
-        self.queued_live == [0; 3]
+        self.stored_wheel_queued == 0
+            && self.queued_live == [0; 3]
             && self.lifted_in_queue == [0; 3]
             && self.queued_bends == 0
             && self.paying_live == [0; 3]
@@ -668,6 +864,7 @@ impl StoredPedals {
         self.stored_presses_behind_live = [[0; 16]; 3];
         self.queued_bends = 0;
         self.reset_is_latest_bend = 0;
+        self.stored_wheel_queued = 0;
         self.paying_live = [0; 3];
         self.paying_bends = 0;
         self.edge_answered = [0; 3];
@@ -890,6 +1087,9 @@ fn channel_bit(channel: i16) -> Option<u16> {
 
 #[cfg(test)]
 mod reference_model_tests;
+
+#[cfg(test)]
+mod release_tests;
 
 #[cfg(test)]
 mod tests {

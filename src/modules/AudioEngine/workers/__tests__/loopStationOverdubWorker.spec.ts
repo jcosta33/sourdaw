@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RECORDING_RING_CONTROL_BYTES } from '#/infra/audioWorklet/recordingRingLayout';
+
 import {
     createOverdubPages,
     openOverdubPages,
     overdubControl,
     overdubPosition,
 } from '../../models/LoopStationOverdubPages';
-import { RECORDING_RING_CONTROL_BYTES } from '../../models/RecordingRingProtocol';
 
 import type { OverdubPreviewInit, OverdubPreviewReply } from '../../models/LoopStationOverdubPages';
 

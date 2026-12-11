@@ -16,14 +16,11 @@
  * the first call to startAudioRecording.
  */
 
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
-import {
-    isRecordingSampleCount,
-    readRecordingPublication,
-    RECORDING_RING_CONTROL_INTS,
-} from '../../models/RecordingRingProtocol';
+import { isRecordingSampleCount, readRecordingPublication } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 import { AudioEngineToken } from '../../stores/audioEngineToken';
 import { audioRecordingStore } from '../../stores/audioRecordingStore';
@@ -194,6 +191,12 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                         return;
                     }
                     session.producerStopFrameCount = publishedSampleCount;
+                    const publication = readRecordingPublication(control);
+                    if (publication.status === 'stable' && publication.correctedQuanta > 0) {
+                        logger.info(
+                            `Recording on track ${trackId} dated ${publication.correctedQuanta} render quanta past a stale worklet currentFrame`
+                        );
+                    }
                     readyRecordingWorker.postMessage({ type: 'stop', expectedFinalSampleCount: publishedSampleCount });
                     cleanupNodesForRecordingSession(session);
                 };

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 mod live_hold_sequences;
 mod overflow;
+mod release_live_holds;
 
 /// What one channel event reached the instrument as: its timeline frame, its
 /// channel, and the message.

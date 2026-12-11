@@ -141,6 +141,9 @@ describe('shipping Transient Shaper processor with the actual compiled WASM', ()
         vi.stubGlobal('currentFrame', 48128);
         expect(render(instance, 1, undefined, new Float32Array([0.5])).output[0][0]).toBe(0.25);
         Atomics.add(control.sequence, 0, 1);
+        // Once the write settles, the next quantum reads the host's next write.
+        writeTransientShaperImmediateGain(control, 'attackGain', 0, 48256);
+        vi.stubGlobal('currentFrame', 48256);
         expect(render(instance, 1, undefined, new Float32Array([0.5])).output[0][0]).toBe(0);
         vi.stubGlobal('currentFrame', 0);
     });

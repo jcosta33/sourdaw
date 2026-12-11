@@ -867,6 +867,30 @@ export type AudioGraphSendMidiChannelCommand = Readonly<{
     message: AudioGraphMidiChannelMessage;
 }>;
 
+/** A hold the player can have on a hosted instrument: a pedal, or the pitch wheel. */
+export type AudioGraphLiveHold = 'sustain' | 'sostenuto' | 'soft' | 'wheel';
+
+/**
+ * Let go the pedals and the wheel the player holds live, when input stops
+ * reaching the hosted instrument that took it (#7685).
+ *
+ * The engine answers from its own record of what the player holds: it lifts a
+ * pedal the player holds or put down (unless stored playback holds it too, when
+ * only the player's claim ends) and recentres a wheel the player left bent. A
+ * live message sent after it supersedes it, in order. It is idempotent: sent
+ * twice, or where nothing is held, it does nothing.
+ *
+ * It names no track or device, because live input reaches exactly one target at
+ * a time. `channel` absent means all sixteen; `holds` absent means all four, and
+ * an empty list is refused.
+ */
+export type AudioGraphReleaseLiveHoldsCommand = Readonly<{
+    kind: 'release-live-holds';
+    /** `0` through `15`. */
+    channel?: number;
+    holds?: readonly AudioGraphLiveHold[];
+}>;
+
 /** One realized native Grand Boule body. Its generation is supplied by the live engine. */
 export type AudioGraphGrandBoulePreviewTarget = Readonly<{
     deviceId: string;
@@ -1038,6 +1062,7 @@ export type AudioGraphCommand =
     | AudioGraphScheduleMidiCommand
     | AudioGraphSendMidiNoteCommand
     | AudioGraphSendMidiChannelCommand
+    | AudioGraphReleaseLiveHoldsCommand
     | AudioGraphStartGrandBoulePreviewCommand
     | AudioGraphReleaseGrandBoulePreviewCommand
     | AudioGraphSendMidiControlCommand

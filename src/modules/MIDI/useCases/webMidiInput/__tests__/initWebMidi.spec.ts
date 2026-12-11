@@ -59,6 +59,8 @@ const releaseCapturedYeastVoicesMock = vi.hoisted(() => vi.fn<ReleaseCapturedYea
 const actualCoarseModule = vi.hoisted(() => ({
     releaseCapturedYeastVoices: null as ReleaseCapturedYeastVoices | null,
 }));
+const subscribeToHostedSinkMoveMock = vi.hoisted(() => vi.fn());
+const subscribeToInputResetMock = vi.hoisted(() => vi.fn());
 const trackStoreSubscribeMock = vi.hoisted(() => vi.fn());
 const eventBusOnMock = vi.hoisted(() => vi.fn());
 const eventBusEmitMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -139,6 +141,14 @@ vi.mock('../getMidiInputTrackOwnerId', () => ({
     getMidiInputTrackOwnerId: getMidiInputTrackOwnerIdMock,
 }));
 
+vi.mock('../subscribeToHostedSinkMove', () => ({
+    subscribeToHostedSinkMove: subscribeToHostedSinkMoveMock,
+}));
+
+vi.mock('../subscribeToInputReset', () => ({
+    subscribeToInputReset: subscribeToInputResetMock,
+}));
+
 import { pendingYeastRelease } from '../../../repositories/webMidi/pendingYeastRelease';
 import { WebMidiEventBus } from '../../../repositories/webMidi/webMidiEventBus';
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
@@ -160,6 +170,8 @@ describe('initWebMidi', () => {
         releaseCapturedMock.mockClear();
         releaseCapturedMock.mockImplementation((_trackId, noteOffs) => [...noteOffs]);
         releaseHeldYeastVoicesMock.mockClear();
+        subscribeToHostedSinkMoveMock.mockClear();
+        subscribeToInputResetMock.mockClear();
         releaseCapturedYeastVoicesMock.mockReset();
         trackStoreSubscribeMock.mockReset();
         eventBusOnMock.mockReset();
@@ -212,6 +224,16 @@ describe('initWebMidi', () => {
             ['track-a', 0, 60],
             ['track-a', 2, 64],
         ]);
+    });
+
+    it('starts the hosted-sink-move watch and the input-reset release on every init', async () => {
+        eventBusOnMock.mockImplementation(() => () => {});
+
+        await subject.initWebMidi();
+        await subject.initWebMidi();
+
+        expect(subscribeToHostedSinkMoveMock).toHaveBeenCalledTimes(2);
+        expect(subscribeToInputResetMock).toHaveBeenCalledTimes(2);
     });
 
     it('routes a fully captured lifecycle batch without touching the current-node route (#4873)', async () => {

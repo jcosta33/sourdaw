@@ -1,11 +1,9 @@
 /// <reference lib="webworker" />
 
+import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
+
 import { acquireRingChunk } from '../models/RecordingRingChunk';
-import {
-    isRecordingSampleCount,
-    RECORDING_RING_CONTROL_BYTES,
-    RECORDING_RING_CONTROL_INTS,
-} from '../models/RecordingRingProtocol';
+import { isRecordingSampleCount } from '../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../models/RecordingWavLimits';
 /**
  * Recording OPFS Worker — drains the SAB ring buffer to an OPFS temp file
