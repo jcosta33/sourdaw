@@ -1,7 +1,8 @@
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { logger } from '#/infra/logger/appLogger';
 import { runAllEffects } from '#/utils/runEffects';
 
-import { readRecordingPublication, RECORDING_RING_CONTROL_INTS } from '../../models/RecordingRingProtocol';
+import { readRecordingPublication } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';

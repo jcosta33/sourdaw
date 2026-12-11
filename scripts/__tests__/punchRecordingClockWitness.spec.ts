@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { RECORDING_RING_CONTROL_INTS } from '../../src/modules/AudioEngine/models/RecordingRingProtocol';
+import { RECORDING_RING_CONTROL_INTS } from '../../src/infra/audioWorklet/recordingRingLayout';
 import {
     captureFrameDrift,
     installPunchRecordingClockWitness,

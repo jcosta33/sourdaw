@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import {
-    readRecordingPublication,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
     RECORDING_RING_COUNT_LOW_INDEX,
@@ -9,6 +8,10 @@ import {
     RECORDING_RING_SAMPLE_ZERO_FRAME_LOW_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX,
     RECORDING_RING_SEQUENCE_INDEX,
+} from '#/infra/audioWorklet/recordingRingLayout';
+
+import {
+    readRecordingPublication,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../../models/RecordingRingProtocol';

@@ -1,4 +1,4 @@
-import { RECORDING_RING_CONTROL_INTS } from '../../src/modules/AudioEngine/models/RecordingRingProtocol';
+import { RECORDING_RING_CONTROL_INTS } from '../../src/infra/audioWorklet/recordingRingLayout';
 
 import type { Page } from '@playwright/test';
 
