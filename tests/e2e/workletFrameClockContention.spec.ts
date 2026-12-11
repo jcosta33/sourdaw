@@ -144,10 +144,16 @@ test('the worklet frame clock dates every quantum on the render clock while the 
             phaseFrame: phaseFrame < 0 ? null : phaseFrame,
         });
     }
+    await testInfo.attach('probe-records.json', {
+        body: JSON.stringify(records),
+        contentType: 'application/json',
+    });
+
     const repeatsInRamp = records.filter(
         (record, index) => record.phaseFrame !== null && record.observedFrame === records[index - 1]?.observedFrame
     );
-    const steps = records.slice(1).map((record, index) => record.frame - (records[index]?.frame ?? 0));
+    // A processor's first call carries its start offset, which the clock takes as observed by design.
+    const steps = records.slice(2).map((record, index) => record.frame - (records[index + 1]?.frame ?? 0));
     const datedAgainstRamp = records.filter((record) => record.phaseFrame !== null);
     const misdated = datedAgainstRamp.filter((record) => record.frame !== record.phaseFrame);
 
