@@ -7,8 +7,11 @@ import {
     CC_NRPN_MSB,
     CC_RPN_LSB,
     CC_RPN_MSB,
+    combineHighResolution,
     createMidiChannelControllerState,
     getSelectedParameterNumber,
+    RPN_PITCH_BEND_SENSITIVITY,
+    STANDARD_BEND_RANGE_SEMITONES,
     type MidiChannelControllerState,
     type SelectedParameterKind,
 } from '../../models/MidiControllerState';
@@ -23,7 +26,10 @@ type DataMessage = Readonly<{ controller: number; value: number }>;
  * parameter and the data bytes (Data Entry, Increment, Decrement) the machine
  * took after it, up to the next select on the channel. The decoder zeroes its
  * data bytes on every select, so a restore replays each segment behind a select
- * of its own and keeps the bytes as they were sent.
+ * of its own and keeps the bytes as they were sent. A parameter no Data Entry
+ * MSB opened a segment of has steps that move from a value the restore cannot
+ * know, so `restoreParameter` anchors the bend range and drops the steps of any
+ * other parameter.
  */
 type ParameterRecord = {
     kind: SelectedParameterKind;
@@ -130,11 +136,50 @@ function foldChannel(messages: readonly ChannelControllerMessage[]): ChannelFold
     return fold;
 }
 
+function isBendRange(record: ParameterRecord): boolean {
+    return record.kind === 'rpn' && combineHighResolution(record.msb, record.lsb) === RPN_PITCH_BEND_SENSITIVITY;
+}
+
+function opensWithDataEntryMsb(segments: readonly DataMessage[][]): boolean {
+    return segments[0]?.[0]?.controller === CC_DATA_ENTRY_MSB;
+}
+
+function isStep(message: DataMessage): boolean {
+    return message.controller === CC_DATA_INCREMENT || message.controller === CC_DATA_DECREMENT;
+}
+
+/** Steps taken before the parameter's first Data Entry MSB step from a coarse value the restore cannot know. */
+function dropStepsBeforeFirstDataEntryMsb(segments: readonly DataMessage[][]): DataMessage[][] {
+    let hasCoarseValue = false;
+    return segments.map((segment) =>
+        segment.filter((message) => {
+            hasCoarseValue ||= message.controller === CC_DATA_ENTRY_MSB;
+            return hasCoarseValue || !isStep(message);
+        })
+    );
+}
+
+/**
+ * The bend range's own anchor: the power-on range, which is what the range is
+ * at the history's first select when no Data Entry ever wrote it. A segment of
+ * its own, because a select zeroes the data byte an LSB after it joins.
+ */
+function bendRangeAnchor(channel: number, select: readonly ChannelControllerMessage[]): ChannelControllerMessage[] {
+    return [
+        ...select,
+        { channel, controller: CC_DATA_ENTRY_MSB, value: STANDARD_BEND_RANGE_SEMITONES },
+        { channel, controller: CC_DATA_ENTRY_LSB, value: 0 },
+    ];
+}
+
 /**
  * One parameter's restore: each kept segment behind a full select of the
- * parameter. The parameter the channel ends on also ends on a select no data
- * followed, when that is how the history ended, so its data bytes are zero as
- * they were.
+ * parameter. With no segment a Data Entry MSB opened, the steps of the kept
+ * segments would step from whatever the instrument holds, so the bend range is
+ * anchored at its power-on range first, and any other parameter drops the steps
+ * before its first MSB and invents none. The parameter the channel ends on also
+ * ends on a select no data followed, when that is how the restore's data ended,
+ * so its data bytes are zero as they were.
  */
 function restoreParameter(
     channel: number,
@@ -143,9 +188,15 @@ function restoreParameter(
 ): ChannelControllerMessage[] {
     const { kind, msb, lsb } = record;
     const select = selectMessages(channel, kind, msb, lsb);
-    const segments = record.current.length > 0 ? [...record.kept, record.current] : record.kept;
-    const body = segments.flatMap((segment) => [...select, ...segment.map((message) => ({ channel, ...message }))]);
-    return endsOnBareSelect && record.current.length === 0 ? [...body, ...select] : body;
+    const written = record.current.length > 0 ? [...record.kept, record.current] : record.kept;
+    const hasNoCoarseOpening = written.length > 0 && !opensWithDataEntryMsb(written);
+    const segments = hasNoCoarseOpening && !isBendRange(record) ? dropStepsBeforeFirstDataEntryMsb(written) : written;
+    const anchor = hasNoCoarseOpening && isBendRange(record) ? bendRangeAnchor(channel, select) : [];
+    const body = segments
+        .filter((segment) => segment.length > 0)
+        .flatMap((segment) => [...select, ...segment.map((message) => ({ channel, ...message }))]);
+    const endsOnData = record.current.length > 0 && (segments.at(-1)?.length ?? 0) > 0;
+    return endsOnBareSelect && !endsOnData ? [...anchor, ...body, ...select] : [...anchor, ...body];
 }
 
 function chaseChannel(channel: number, messages: readonly ChannelControllerMessage[]): ChannelControllerMessage[] {
@@ -182,9 +233,16 @@ function chaseChannel(channel: number, messages: readonly ChannelControllerMessa
  * is compressed across a select, because a byte written after a select combines
  * with a zeroed one, not with what an earlier select left. A restore therefore
  * starts at the parameter's last segment a Data Entry MSB opened, which resets
- * everything before it, or at its first segment when none was. That assumes a
- * receiver treats a Data Entry MSB after a select as a reset of the
- * parameter's value.
+ * everything before it. That assumes a receiver treats a Data Entry MSB after a
+ * select as a reset of the parameter's value.
+ *
+ * With no such segment the steps would move from whatever the instrument holds,
+ * so the restore does not depend on it. RPN 0:0 (the bend range) is sent behind
+ * an anchor segment of its own at the power-on range 2.00, which is what the
+ * range is at the history's first select, then every segment raw. Any other
+ * parameter sends every segment raw but drops the steps before its first Data
+ * Entry MSB, and never invents an MSB. The channel's final selection ends on a
+ * bare select when its last segment carried no data the restore sends.
  */
 export function projectChasedRegisteredParameters(
     messages: readonly ChannelControllerMessage[]

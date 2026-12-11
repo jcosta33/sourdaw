@@ -158,8 +158,12 @@ describe('projectChasedRegisteredParameters', () => {
         ]);
     });
 
-    it('sends steps no Data Entry preceded as sent, on the bend range and on any other parameter', () => {
+    it('sends steps no Data Entry preceded as sent on the bend range behind an anchor at its power-on range, and drops them on any other parameter', () => {
         expect(projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(96, 0), cc(96, 0), cc(97, 0)])).toEqual([
+            cc(101, 0),
+            cc(100, 0),
+            cc(6, 2),
+            cc(38, 0),
             cc(101, 0),
             cc(100, 0),
             cc(96, 0),
@@ -169,34 +173,30 @@ describe('projectChasedRegisteredParameters', () => {
         expect(projectChasedRegisteredParameters([cc(99, 0), cc(98, 5), cc(96, 0), cc(96, 0)])).toEqual([
             cc(99, 0),
             cc(98, 5),
-            cc(96, 0),
-            cc(96, 0),
         ]);
     });
 
-    it('invents no Data Entry MSB for a parameter whose steps a Data Entry LSB follows', () => {
+    it('invents no Data Entry MSB for a parameter whose steps a Data Entry LSB follows, and drops the steps', () => {
         expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(96, 0), cc(38, 62)])).toEqual([
             cc(99, 5),
             cc(98, 2),
-            cc(96, 0),
             cc(38, 62),
         ]);
     });
 
-    it('keeps an earlier Data Entry LSB and the step behind it raw ahead of a later LSB with no MSB', () => {
+    it('keeps an earlier Data Entry LSB raw and drops the step behind it ahead of a later LSB with no MSB', () => {
         expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(38, 10), cc(96, 0), cc(38, 62)])).toEqual([
             cc(99, 5),
             cc(98, 2),
             cc(38, 10),
-            cc(96, 0),
             cc(38, 62),
         ]);
     });
 
-    it('anchors a step after a reselect on the Data Entry LSB written before it, which a step with no Data Entry would lose', () => {
+    it('keeps the Data Entry LSB written before a reselect, drops the step after it, and ends on the bare select', () => {
         expect(
             projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(38, 10), cc(99, 5), cc(98, 2), cc(96, 0)])
-        ).toEqual([cc(99, 5), cc(98, 2), cc(38, 10), cc(99, 5), cc(98, 2), cc(96, 0)]);
+        ).toEqual([cc(99, 5), cc(98, 2), cc(38, 10), cc(99, 5), cc(98, 2)]);
     });
 
     it('leaves a fresh channel on the range steps no Data Entry preceded reach, which a chase over the stream would step again', () => {

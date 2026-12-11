@@ -7,6 +7,12 @@
  * every history of five and six steps over full selects of two parameters and
  * the four data controllers, which reaches the repeated selects the shorter
  * histories cannot.
+ *
+ * The restore also lands the same from any state the instrument held before it:
+ * what the history determines is compared after a fresh channel, after the
+ * history itself, after a writer of every parameter that leaves the bend range
+ * at its clamp, and after every history of three messages, and a restore sent
+ * twice after the history leaves the same state.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -90,23 +96,78 @@ const REDUCED_ALPHABET = [
 ] as const;
 const REDUCED_LENGTHS = [5, 6] as const;
 
-function reducedHistories(): Message[][] {
-    return REDUCED_LENGTHS.flatMap((length) => sequencesOf(REDUCED_ALPHABET, length)).map((steps) =>
-        steps.flatMap((step, index) => {
-            if (step === SELECT_RPN_0) {
-                return [cc(RPN_MSB, 0), cc(RPN_LSB, 0)];
-            }
-            if (step === SELECT_NRPN) {
-                return [cc(NRPN_MSB, 3), cc(NRPN_LSB, 4)];
-            }
-            return [messageAt(step, index, {})];
-        })
-    );
+function messagesOfSteps(steps: readonly number[]): Message[] {
+    return steps.flatMap((step, index) => {
+        if (step === SELECT_RPN_0) {
+            return [cc(RPN_MSB, 0), cc(RPN_LSB, 0)];
+        }
+        if (step === SELECT_NRPN) {
+            return [cc(NRPN_MSB, 3), cc(NRPN_LSB, 4)];
+        }
+        return [messageAt(step, index, {})];
+    });
 }
+
+function reducedHistories(): Message[][] {
+    return REDUCED_LENGTHS.flatMap((length) => sequencesOf(REDUCED_ALPHABET, length)).map(messagesOfSteps);
+}
+
+/* ── The states a restore may land on ──────────────────────────────────── */
+
+const WRITER_DATA_ENTRY_MSB = 100;
+const WRITER_DATA_ENTRY_LSB = 77;
+const MAX_BEND_RANGE = 127;
+const WRITER_SELECT_HALVES = { msb: [0, 5, 3], lsb: [0, 9, 4] } as const;
+
+function selectOf(kind: 'rpn' | 'nrpn', msb: number, lsb: number): Message[] {
+    return kind === 'rpn' ? [cc(RPN_MSB, msb), cc(RPN_LSB, lsb)] : [cc(NRPN_MSB, msb), cc(NRPN_LSB, lsb)];
+}
+
+/**
+ * Selects and writes every parameter the enumerations reach, values none of
+ * them writes, then leaves the bend range at its clamp and a selection no
+ * history ends on.
+ */
+const ALL_PARAMETER_WRITER: readonly Message[] = [
+    ...(['rpn', 'nrpn'] as const).flatMap((kind) =>
+        WRITER_SELECT_HALVES.msb.flatMap((msb) =>
+            WRITER_SELECT_HALVES.lsb.flatMap((lsb) => [
+                ...selectOf(kind, msb, lsb),
+                cc(DATA_ENTRY_MSB, WRITER_DATA_ENTRY_MSB),
+                cc(DATA_ENTRY_LSB, WRITER_DATA_ENTRY_LSB),
+                cc(DATA_INCREMENT, 0),
+                cc(DATA_INCREMENT, 0),
+                cc(DATA_DECREMENT, 0),
+            ])
+        )
+    ),
+    ...selectOf('rpn', 0, 0),
+    cc(DATA_ENTRY_MSB, MAX_BEND_RANGE),
+    cc(DATA_INCREMENT, 0),
+    ...selectOf('nrpn', 9, 9),
+];
+
+/** What a scenario plays after a history: each sequence is one prior state followed by the restore. */
+type Scenario = (history: readonly Message[], restore: readonly Message[]) => (readonly Message[])[];
+
+const SCENARIOS: readonly (readonly [string, Scenario])[] = [
+    ['a fresh channel', (_history, restore) => [restore]],
+    ['the history itself', (history, restore) => [[...history, ...restore]]],
+    [
+        'a writer of every parameter that leaves the bend range at its clamp',
+        (_history, restore) => [[...ALL_PARAMETER_WRITER, ...restore]],
+    ],
+    ['the restore sent twice after the history', (history, restore) => [[...history, ...restore, ...restore]]],
+];
+
+const PRIOR_HISTORY_LENGTH = 3;
+/** Every history of three messages over the reduced alphabet, each a prior state the restore must land from. */
+const PRIOR_HISTORIES = sequencesOf(REDUCED_ALPHABET, PRIOR_HISTORY_LENGTH).map(messagesOfSteps);
+const afterEveryShortHistory: Scenario = (_history, restore) => PRIOR_HISTORIES.map((prior) => [...prior, ...restore]);
 
 /* ── A receiver that keeps a value per parameter ───────────────────────── */
 
-type ParameterValue = { msb: number | undefined; lsb: number | undefined; steps: number; unknown: boolean };
+type ParameterValue = { msb: number | undefined; lsb: number | undefined; steps: number };
 type Receiver = {
     kind: 'rpn' | 'nrpn' | null;
     msb: number;
@@ -152,10 +213,9 @@ function receive(receiver: Receiver, { controller, value }: Message): void {
         msb: isBendRange ? DEFAULT_BEND_RANGE_SEMITONES : undefined,
         lsb: isBendRange ? 0 : undefined,
         steps: 0,
-        unknown: false,
     };
     if (controller === DATA_ENTRY_MSB) {
-        receiver.values.set(key, { msb: value, lsb: 0, steps: 0, unknown: false });
+        receiver.values.set(key, { msb: value, lsb: 0, steps: 0 });
         return;
     }
     if (controller === DATA_ENTRY_LSB) {
@@ -167,11 +227,10 @@ function receive(receiver: Receiver, { controller, value }: Message): void {
         receiver.values.set(key, { ...current, msb: Math.min(127, Math.max(0, (current.msb ?? 0) + step)) });
         return;
     }
-    receiver.values.set(key, {
-        ...current,
-        steps: current.steps + step,
-        unknown: current.unknown || current.msb === undefined,
-    });
+    if (current.msb === undefined) {
+        return;
+    }
+    receiver.values.set(key, { ...current, steps: current.steps + step });
 }
 
 function receiverAfter(messages: readonly Message[]): Receiver {
@@ -182,61 +241,109 @@ function receiverAfter(messages: readonly Message[]): Receiver {
     return receiver;
 }
 
-/** What the restored receiver gets wrong against the history's: its selection, a byte never written, a known value lost or changed. */
-function receiverProblems(history: Receiver, restored: Receiver): string[] {
+/**
+ * What the history determines, and so what a restore owes from any prior state:
+ * its selection; per parameter it wrote data to, the fine half, and the coarse
+ * half with the steps applied after it. A parameter whose coarse half the
+ * history never wrote (no Data Entry MSB) has none to owe, and steps before its
+ * first MSB are lost to it, so both are skipped there; RPN 0:0 is never
+ * unknown, its default is 2/0.
+ */
+function receiverProblems(owed: Receiver, held: Receiver): string[] {
+    if (owed.kind === null) {
+        return [];
+    }
     const problems: string[] = [];
-    if (history.kind !== restored.kind || history.msb !== restored.msb || history.lsb !== restored.lsb) {
+    if (owed.kind !== held.kind || owed.msb !== held.msb || owed.lsb !== held.lsb) {
         problems.push(
-            `selection held ${String(restored.kind)}:${restored.msb}:${restored.lsb} owed ${String(history.kind)}:${history.msb}:${history.lsb}`
+            `selection held ${String(held.kind)}:${held.msb}:${held.lsb} owed ${String(owed.kind)}:${owed.msb}:${owed.lsb}`
         );
     }
-    for (const [key, held] of restored.values) {
-        const owed = history.values.get(key);
-        for (const byte of ['msb', 'lsb'] as const) {
-            if (held[byte] !== undefined && owed?.[byte] === undefined) {
-                problems.push(`${key} ${byte} written ${held[byte]}, never by the history`);
-            }
-        }
-    }
-    for (const [key, owed] of history.values) {
-        const held = restored.values.get(key);
-        if (owed.unknown) {
-            continue;
-        }
-        if (!held || held.unknown || held.msb !== owed.msb || held.lsb !== owed.lsb || held.steps !== owed.steps) {
-            problems.push(`${key} held ${JSON.stringify(held)} owed ${JSON.stringify(owed)}`);
+    for (const [key, owedValue] of owed.values) {
+        const heldValue = held.values.get(key);
+        const coarseDiffers =
+            owedValue.msb !== undefined &&
+            (heldValue === undefined || heldValue.msb !== owedValue.msb || heldValue.steps !== owedValue.steps);
+        const fineDiffers = owedValue.lsb !== undefined && heldValue?.lsb !== owedValue.lsb;
+        if (coarseDiffers || fineDiffers) {
+            problems.push(`${key} held ${JSON.stringify(heldValue)} owed ${JSON.stringify(owedValue)}`);
         }
     }
     return problems;
 }
 
-function restoredProblems(history: readonly Message[]): string[] {
-    const restore = projectChasedRegisteredParameters(history);
-    return receiverProblems(receiverAfter(history), receiverAfter(restore));
+/** From a fresh channel only: a byte the history never wrote must not appear either. */
+function inventedBytes(owed: Receiver, held: Receiver): string[] {
+    const problems: string[] = [];
+    for (const [key, heldValue] of held.values) {
+        for (const byte of ['msb', 'lsb'] as const) {
+            if (heldValue[byte] !== undefined && owed.values.get(key)?.[byte] === undefined) {
+                problems.push(`${key} ${byte} written ${heldValue[byte]}, never by the history`);
+            }
+        }
+    }
+    return problems;
 }
 
-function decoderProblems(history: readonly Message[]): string[] {
-    const restore = projectChasedRegisteredParameters(history);
+/** What `played`, a prior state then the restore, leaves a per-parameter receiver wrong against the history. */
+function receiverOracle(history: readonly Message[], played: readonly Message[]): string[] {
+    return receiverProblems(receiverAfter(history), receiverAfter(played));
+}
+
+function freshReceiverOracle(history: readonly Message[], played: readonly Message[]): string[] {
+    return [...receiverOracle(history, played), ...inventedBytes(receiverAfter(history), receiverAfter(played))];
+}
+
+/**
+ * The decoder compares the selection and its data bytes once the history
+ * selected anything, and the bend range only when the history wrote RPN 0:0
+ * data, because no restore owes a range it never wrote.
+ */
+function decoderOracle(history: readonly Message[], played: readonly Message[]): string[] {
     const owed = decodeRegisteredParameterState(history);
-    const held = decodeRegisteredParameterState(restore);
-    if (JSON.stringify(held) === JSON.stringify(owed)) {
+    if (owed.kind === null) {
+        return [];
+    }
+    const held = decodeRegisteredParameterState(played);
+    const wroteBendRange = receiverAfter(history).values.has('rpn:0:0');
+    const { bendRangeSemitones: owedRange, ...owedSelection } = owed;
+    const { bendRangeSemitones: heldRange, ...heldSelection } = held;
+    const selectionDiffers = JSON.stringify(heldSelection) !== JSON.stringify(owedSelection);
+    const rangeDiffers = wroteBendRange && heldRange !== owedRange;
+    if (!selectionDiffers && !rangeDiffers) {
         return [];
     }
     return [`decoder held ${JSON.stringify(held)} owed ${JSON.stringify(owed)}`];
 }
 
+type Oracle = (history: readonly Message[], played: readonly Message[]) => string[];
+
 function failuresOf(
     histories: readonly (readonly Message[])[],
-    problemsOf: (history: readonly Message[]) => string[]
+    oracle: Oracle,
+    scenario: Scenario = SCENARIOS[0][1],
+    stride = 1
 ): { count: number; first: string[] } {
     const failures: string[] = [];
-    for (const history of histories) {
-        const problems = problemsOf(history);
-        if (problems.length > 0) {
-            failures.push(`${history.map(({ controller }) => controller).join(' ')}: ${problems.join('; ')}`);
+    histories.forEach((history, index) => {
+        if (index % stride !== 0) {
+            return;
         }
-    }
+        const restore = projectChasedRegisteredParameters(history);
+        const problems = scenario(history, restore).flatMap((played) => oracle(history, played));
+        if (problems.length > 0) {
+            failures.push(`${history.map(({ controller }) => controller).join(' ')}: ${problems[0]}`);
+        }
+    });
     return { count: failures.length, first: failures.slice(0, 3) };
+}
+
+function restoredProblems(history: readonly Message[]): string[] {
+    return freshReceiverOracle(history, projectChasedRegisteredParameters(history));
+}
+
+function decoderProblems(history: readonly Message[]): string[] {
+    return decoderOracle(history, projectChasedRegisteredParameters(history));
 }
 
 function fullAlphabetHistories(selects: SelectValues): Message[][] {
@@ -254,17 +361,116 @@ describe('restore(history) holds the state the history left', () => {
         expect(reducedHistories()).toHaveLength(54432);
     });
 
+    /** Every Nth history is run against every three-message prior; all 54432 reduced histories against all 216 would take about a minute. */
     describe.each([
-        ['selects reaching RPN 0:0', fullAlphabetHistories(SELECTS_REACHING_THE_BEND_RANGE)],
-        ['selects reaching one other parameter', fullAlphabetHistories(SELECTS_REACHING_ONE_OTHER_PARAMETER)],
-        ['five and six steps over full selects of RPN 0:0 and an NRPN', reducedHistories()],
-    ])('%s', (_name, histories) => {
+        ['selects reaching RPN 0:0', fullAlphabetHistories(SELECTS_REACHING_THE_BEND_RANGE), 1],
+        ['selects reaching one other parameter', fullAlphabetHistories(SELECTS_REACHING_ONE_OTHER_PARAMETER), 1],
+        ['five and six steps over full selects of RPN 0:0 and an NRPN', reducedHistories(), 13],
+    ])('%s', (_name, histories, priorStride) => {
         it('decodes to the selection, data bytes and bend range the history decodes to', () => {
-            expect(failuresOf(histories, decoderProblems)).toEqual({ count: 0, first: [] });
+            expect(failuresOf(histories, decoderOracle)).toEqual({ count: 0, first: [] });
         });
 
         it('writes no byte the history never wrote and holds every parameter value the history knew', () => {
-            expect(failuresOf(histories, restoredProblems)).toEqual({ count: 0, first: [] });
+            expect(failuresOf(histories, freshReceiverOracle)).toEqual({ count: 0, first: [] });
+        });
+
+        describe.each(SCENARIOS)('played after %s', (_prior, scenario) => {
+            it('leaves the selection, data bytes and bend range the history determines', () => {
+                expect(failuresOf(histories, decoderOracle, scenario)).toEqual({ count: 0, first: [] });
+            });
+
+            it('leaves every parameter value the history determines', () => {
+                expect(failuresOf(histories, receiverOracle, scenario)).toEqual({ count: 0, first: [] });
+            });
+        });
+
+        describe('played after every history of three messages', () => {
+            it('leaves the selection, data bytes and bend range the history determines', () => {
+                expect(failuresOf(histories, decoderOracle, afterEveryShortHistory, priorStride)).toEqual({
+                    count: 0,
+                    first: [],
+                });
+            });
+
+            it('leaves every parameter value the history determines', () => {
+                expect(failuresOf(histories, receiverOracle, afterEveryShortHistory, priorStride)).toEqual({
+                    count: 0,
+                    first: [],
+                });
+            });
+        });
+    });
+
+    describe('a bend range no Data Entry MSB wrote', () => {
+        const selectBendRange = [cc(RPN_MSB, 0), cc(RPN_LSB, 0)];
+        const anchor = [...selectBendRange, cc(DATA_ENTRY_MSB, 2), cc(DATA_ENTRY_LSB, 0)];
+
+        it('restores two increments behind an anchor at the power-on range, so the range is 4, not 6', () => {
+            const history = [...selectBendRange, cc(DATA_INCREMENT, 0), cc(DATA_INCREMENT, 0)];
+            const restore = projectChasedRegisteredParameters(history);
+
+            expect(restore).toEqual([...anchor, ...selectBendRange, cc(DATA_INCREMENT, 0), cc(DATA_INCREMENT, 0)]);
+            expect(decodeRegisteredParameterState(history).bendRangeSemitones).toBe(4);
+            expect(decodeRegisteredParameterState(restore).bendRangeSemitones).toBe(4);
+            expect(decodeRegisteredParameterState([...history, ...restore]).bendRangeSemitones).toBe(4);
+            expect(decodeRegisteredParameterState([...history, ...restore, ...restore]).bendRangeSemitones).toBe(4);
+            expect(decoderOracle(history, [...history, ...restore])).toEqual([]);
+            expect(receiverOracle(history, [...history, ...restore])).toEqual([]);
+        });
+
+        it('keeps the anchor a segment of its own, so a Data Entry LSB after the select gives 0.43, not 2.43', () => {
+            const history = [...selectBendRange, cc(DATA_ENTRY_LSB, 43)];
+            const restore = projectChasedRegisteredParameters(history);
+
+            expect(restore).toEqual([...anchor, ...selectBendRange, cc(DATA_ENTRY_LSB, 43)]);
+            expect(decodeRegisteredParameterState(history).bendRangeSemitones).toBeCloseTo(0.43);
+            expect(decodeRegisteredParameterState(restore).bendRangeSemitones).toBeCloseTo(0.43);
+            expect(
+                decodeRegisteredParameterState([...ALL_PARAMETER_WRITER, ...restore]).bendRangeSemitones
+            ).toBeCloseTo(0.43);
+            expect(decoderOracle(history, [...ALL_PARAMETER_WRITER, ...restore])).toEqual([]);
+            expect(receiverOracle(history, [...ALL_PARAMETER_WRITER, ...restore])).toEqual([]);
+        });
+    });
+
+    describe('another parameter whose steps no Data Entry MSB preceded', () => {
+        const selectNrpn = [cc(NRPN_MSB, 3), cc(NRPN_LSB, 4)];
+
+        it('drops the step before its first Data Entry MSB and keeps the LSB, the MSB and what follows raw', () => {
+            const history = [
+                ...selectNrpn,
+                cc(DATA_INCREMENT, 0),
+                cc(DATA_ENTRY_LSB, 5),
+                cc(DATA_ENTRY_MSB, 3),
+                cc(DATA_INCREMENT, 0),
+            ];
+            const restore = projectChasedRegisteredParameters(history);
+
+            expect(restore).toEqual([
+                ...selectNrpn,
+                cc(DATA_ENTRY_LSB, 5),
+                cc(DATA_ENTRY_MSB, 3),
+                cc(DATA_INCREMENT, 0),
+            ]);
+            expect(decoderOracle(history, [...ALL_PARAMETER_WRITER, ...restore])).toEqual([]);
+            expect(receiverOracle(history, [...ALL_PARAMETER_WRITER, ...restore])).toEqual([]);
+        });
+
+        it('ends on its bare select when the steps were all it held, so the data bytes are zero as they were', () => {
+            const selectBendRange = [cc(RPN_MSB, 0), cc(RPN_LSB, 0)];
+            const history = [
+                ...selectBendRange,
+                cc(DATA_ENTRY_MSB, 5),
+                ...selectNrpn,
+                cc(DATA_INCREMENT, 0),
+                cc(DATA_DECREMENT, 0),
+            ];
+            const restore = projectChasedRegisteredParameters(history);
+
+            expect(restore).toEqual([...selectBendRange, cc(DATA_ENTRY_MSB, 5), ...selectNrpn]);
+            expect(decoderOracle(history, [...ALL_PARAMETER_WRITER, ...restore])).toEqual([]);
+            expect(receiverOracle(history, [...ALL_PARAMETER_WRITER, ...restore])).toEqual([]);
         });
     });
 

@@ -315,13 +315,17 @@ describe('chaseHostedChannelState — the registered family is folded up to the 
         ]);
     });
 
-    it('sends a step before the frame raw and leaves the on-frame step to the pass', () => {
+    it('sends a step before the frame raw behind the bend range anchor and leaves the on-frame step to the pass', () => {
         const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1.5, 96, 0), cc(2, 96, 0)];
 
-        expect(chase(stream, 2).map(({ message }) => message)).toEqual([
-            { kind: 'control-change', controller: 101, value: 0 },
-            { kind: 'control-change', controller: 100, value: 0 },
-            { kind: 'control-change', controller: 96, value: 0 },
+        expect(messages(chase(stream, 2))).toEqual([
+            control(101, 0),
+            control(100, 0),
+            control(6, 2),
+            control(38, 0),
+            control(101, 0),
+            control(100, 0),
+            control(96, 0),
         ]);
     });
 
