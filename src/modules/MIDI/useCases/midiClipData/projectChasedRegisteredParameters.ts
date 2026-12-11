@@ -250,7 +250,9 @@ function parameterBlocks(channel: number, fold: ChannelFold, exceptKey: string |
 /**
  * The final selection: its select, the data it held before it was last selected
  * and, after that data, its select again, because the decoder's data bytes hold
- * only the writes since the last select. Then those writes alone.
+ * only the writes since the last select. Then those writes alone. A Data Entry
+ * MSB among them supersedes everything held before, so the earlier data and the
+ * second select are then not sent.
  */
 function finalSelectionMessages(
     channel: number,
@@ -260,9 +262,10 @@ function finalSelectionMessages(
     const { state, writes } = fold;
     const select = selectMessages(channel, selected.kind, state.selectedParameterMsb, state.selectedParameterLsb);
     const earlier = writes.before ? anchorSteps(writes.before, state) : null;
-    const earlierMessages = earlier ? dataMessages(channel, earlier) : [];
     const recent = writes.since.get(selected.key);
     const recentData = recent ? anchorSteps(recent, state) : null;
+    const superseded = recentData?.dataMsb !== undefined;
+    const earlierMessages = earlier && !superseded ? dataMessages(channel, earlier) : [];
     return [
         ...select,
         ...earlierMessages,

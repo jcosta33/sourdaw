@@ -195,11 +195,8 @@ describe('projectChasedRegisteredParameters', () => {
             );
         });
 
-        it('re-sends the select, then the MSB written since, behind the data held before it', () => {
+        it('drops the data held before when an MSB written since supersedes all of it', () => {
             expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(6, 76), cc(99, 5), cc(6, 41)])).toEqual([
-                cc(99, 5),
-                cc(98, 2),
-                cc(6, 76),
                 cc(99, 5),
                 cc(98, 2),
                 cc(6, 41),
