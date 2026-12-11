@@ -3,12 +3,12 @@ import { assert, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
-import { markerStore, trackStore } from '#/modules/Arrangement/stores';
+import { markerStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
 import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
-import { chordTrackStore, midiStore } from '#/modules/MIDI/stores';
+import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
 import { transportStore } from '#/modules/Transport/stores';
@@ -36,7 +36,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     await executeAppAction({ type: 'createProjectFromTemplate', payload: { templateId: 'demo-concrete-pulse' } });
 
     expect(projectStore.value).toMatchObject({ name: 'Concrete Pulse (Demo)', keyRoot: 5, scaleName: 'minor' });
-    expect(transportStore.value).toMatchObject({ tempo: 132, loopEnd: 320, isLooping: true });
+    expect(transportStore.value).toMatchObject({ tempo: 132, loopEnd: 448, isLooping: true });
 
     const tracks = trackStore.value?.tracks ?? [];
     expect(tracks.map((track) => track.name)).toEqual([
@@ -44,6 +44,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Concrete Hall',
         'Dotted Delay',
         'Drum Pressure',
+        'Proof Chamber',
         'Drums',
         'Kick',
         'Clap',
@@ -51,14 +52,39 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Open Hat',
         'Cowbell',
         'Rim & Shaker',
+        'Toaster Kit',
+        'Toaster Kick',
+        'Toaster Snare',
+        'Toaster Closed HH',
+        'Toaster Open HH',
+        'Toaster Clap',
+        'Toaster Rim',
+        'Toaster Low Tom',
+        'Toaster Mid Tom',
+        'Toaster Hi Tom',
+        'Toaster Crash',
+        'Toaster Ride',
+        'Toaster Cowbell',
+        'Toaster Clave',
+        'Toaster Shaker',
+        'Toaster Perc 1',
+        'Toaster Perc 2',
         'Rolling Bass',
         'Sequences & Chords',
         'Hypnotic Sequence',
         'Dub Chords',
+        'Showcase Instruments',
+        'Sub Harmonics',
+        'Glass Bells',
+        'Naan Sitar',
+        'Pullman Organ',
+        'Levain Strings',
+        'Crumbs Granular',
         'Atmosphere & Metal',
         'Warehouse Atmosphere',
         'Metal Dialogue',
     ]);
+    expect(new Set(tracks.map((track) => track.id)).size).toBe(43);
 
     const trackNameById = new Map(tracks.map((track) => [track.id, track.name]));
     expect(
@@ -72,11 +98,39 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         ['Open Hat', 'Concrete Hall', 0.12],
         ['Cowbell', 'Drum Pressure', 0.2],
         ['Rim & Shaker', 'Drum Pressure', 0.2],
+        ...[
+            'Toaster Kick',
+            'Toaster Snare',
+            'Toaster Closed HH',
+            'Toaster Open HH',
+            'Toaster Clap',
+            'Toaster Rim',
+            'Toaster Low Tom',
+            'Toaster Mid Tom',
+            'Toaster Hi Tom',
+            'Toaster Crash',
+            'Toaster Ride',
+            'Toaster Cowbell',
+            'Toaster Clave',
+            'Toaster Shaker',
+            'Toaster Perc 1',
+            'Toaster Perc 2',
+        ].map((trackName) => [trackName, 'Proof Chamber', 0.08]),
         ['Hypnotic Sequence', 'Dotted Delay', 0.34],
         ['Hypnotic Sequence', 'Concrete Hall', 0.14],
+        ['Hypnotic Sequence', 'Proof Chamber', 0.12],
         ['Dub Chords', 'Dotted Delay', 0.28],
         ['Dub Chords', 'Concrete Hall', 0.38],
+        ['Glass Bells', 'Proof Chamber', 0.42],
+        ['Glass Bells', 'Dotted Delay', 0.24],
+        ['Naan Sitar', 'Proof Chamber', 0.24],
+        ['Naan Sitar', 'Dotted Delay', 0.2],
+        ['Pullman Organ', 'Proof Chamber', 0.2],
+        ['Levain Strings', 'Proof Chamber', 0.34],
+        ['Crumbs Granular', 'Proof Chamber', 0.3],
+        ['Crumbs Granular', 'Dotted Delay', 0.18],
         ['Warehouse Atmosphere', 'Concrete Hall', 0.45],
+        ['Warehouse Atmosphere', 'Proof Chamber', 0.2],
         ['Metal Dialogue', 'Dotted Delay', 0.3],
         ['Metal Dialogue', 'Concrete Hall', 0.24],
     ]);
@@ -86,11 +140,15 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     const sequence = tracks.find((track) => track.name === 'Hypnotic Sequence');
     const dubChords = tracks.find((track) => track.name === 'Dub Chords');
     const metal = tracks.find((track) => track.name === 'Metal Dialogue');
+    const subHarmonics = tracks.find((track) => track.name === 'Sub Harmonics');
+    const levainStrings = tracks.find((track) => track.name === 'Levain Strings');
     assert.isDefined(kick);
     assert.isDefined(bass);
     assert.isDefined(sequence);
     assert.isDefined(dubChords);
     assert.isDefined(metal);
+    assert.isDefined(subHarmonics);
+    assert.isDefined(levainStrings);
 
     const absoluteNotes = (track: NonNullable<typeof kick>) =>
         track.clips.flatMap((clip) => {
@@ -103,67 +161,67 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         {
             trackName: 'Kick',
             clipNames: ['Four on the Floor', 'Four on the Floor'],
-            noteCount: 280,
+            noteCount: 408,
             firstNote: { absoluteStart: 0, pitch: 36 },
         },
         {
             trackName: 'Clap',
             clipNames: ['Backbeat', 'Backbeat'],
-            noteCount: 116,
+            noteCount: 180,
             firstNote: { absoluteStart: 33, pitch: 40 },
         },
         {
             trackName: 'Closed Hat',
             clipNames: ['Closed Motion', 'Closed Motion'],
-            noteCount: 576,
+            noteCount: 832,
             firstNote: { absoluteStart: 0, pitch: 42 },
         },
         {
             trackName: 'Open Hat',
             clipNames: ['Offbeat Air', 'Offbeat Air'],
-            noteCount: 232,
+            noteCount: 360,
             firstNote: { absoluteStart: 32.5, pitch: 46 },
         },
         {
             trackName: 'Cowbell',
             clipNames: ['Cowbell Lift', 'Cowbell Lift'],
-            noteCount: 256,
+            noteCount: 416,
             firstNote: { absoluteStart: 96, pitch: 56 },
         },
         {
             trackName: 'Rim & Shaker',
             clipNames: ['Syncopated Machinery', 'Syncopated Machinery'],
-            noteCount: 212,
+            noteCount: 348,
             firstNote: { absoluteStart: 64.75, pitch: 37 },
         },
         {
             trackName: 'Rolling Bass',
             clipNames: ['Rolling Offbeats', 'Rolling Offbeats'],
-            noteCount: 464,
+            noteCount: 720,
             firstNote: { absoluteStart: 32.5, pitch: 41 },
         },
         {
             trackName: 'Hypnotic Sequence',
             clipNames: ['Hypnotic Cells', 'Hypnotic Cells', 'Weightless Sequence'],
-            noteCount: 1078,
+            noteCount: 1574,
             firstNote: { absoluteStart: 0, pitch: 65 },
         },
         {
             trackName: 'Dub Chords',
             clipNames: ['Dub Stabs', 'Dub Stabs', 'Breakdown Chords'],
-            noteCount: 504,
+            noteCount: 760,
             firstNote: { absoluteStart: 33.5, pitch: 56 },
         },
         {
             trackName: 'Warehouse Atmosphere',
             clipNames: ['Warehouse Tone'],
-            noteCount: 20,
+            noteCount: 28,
             firstNote: { absoluteStart: 0, pitch: 41 },
         },
         {
             trackName: 'Metal Dialogue',
             clipNames: ['Metal Answers', 'Metal Answers', 'Breakdown Signals'],
-            noteCount: 162,
+            noteCount: 258,
             firstNote: { absoluteStart: 64.75, pitch: 77 },
         },
     ];
@@ -178,6 +236,84 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         expect(notes, expectedPart.trackName).toHaveLength(expectedPart.noteCount);
         expect(notes[0], expectedPart.trackName).toMatchObject(expectedPart.firstNote);
     }
+
+    const playableTracks = tracks.filter((track) => track.kind === 'midi');
+    expect(playableTracks).toHaveLength(33);
+    for (const track of playableTracks) {
+        expect(absoluteNotes(track), `${track.name}: playable MIDI content`).not.toHaveLength(0);
+    }
+
+    const toasterKit = tracks.find((track) => track.name === 'Toaster Kit');
+    assert.isDefined(toasterKit);
+    expect(toasterKit.devices.map((device) => device.type)).toEqual(['toaster']);
+    const toasterPads = tracks.filter((track) => track.parentId === toasterKit.id);
+    expect(toasterPads).toHaveLength(16);
+    for (const [padIndex, pad] of toasterPads.entries()) {
+        expect(pad.parentId).toBe(toasterKit.id);
+        expect(pad.outputId).toBe(toasterKit.id);
+        expect(pad.devices).toEqual([]);
+        expect(absoluteNotes(pad).every((note) => note.pitch === 36 + padIndex)).toBe(true);
+    }
+
+    const expectedShowcaseDevices = {
+        'Sub Harmonics': 'fermenter',
+        'Glass Bells': 'fermenter',
+        'Naan Sitar': 'fermenter',
+        'Pullman Organ': 'fermenter',
+        'Levain Strings': 'levain',
+        'Crumbs Granular': 'builtin-crumbs',
+    } as const;
+    for (const [trackName, deviceType] of Object.entries(expectedShowcaseDevices)) {
+        const track = tracks.find((candidate) => candidate.name === trackName);
+        assert.isDefined(track, trackName);
+        expect(track.devices[0]?.type).toBe(deviceType);
+    }
+    expect(tracks.find((track) => track.name === 'Levain Strings')?.followChordTrack).toBe(true);
+    expect(tracks.find((track) => track.name === 'Proof Chamber')?.devices[0]?.type).toBe('dutch-oven');
+    expect(grooveTemplateStore.value?.assignments).toContainEqual({
+        consumerType: 'sequencer',
+        consumerId: 'project',
+        templateId: 'concrete-pulse-push',
+        amount: 0.32,
+    });
+    expect(vcaGroupStore.value?.groups.map((group) => group.name)).toEqual([
+        'Drums VCA',
+        'Bass VCA',
+        'Music VCA',
+        'Texture VCA',
+    ]);
+    const vcaMembership = vcaGroupStore.value?.groups.flatMap((group) => group.trackIds) ?? [];
+    expect(new Set(vcaMembership).size).toBe(33);
+    expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
+
+    const glassBells = tracks.find((track) => track.name === 'Glass Bells');
+    const naanSitar = tracks.find((track) => track.name === 'Naan Sitar');
+    assert.isDefined(glassBells);
+    assert.isDefined(naanSitar);
+    const bellsClipId = glassBells.clips[0]?.id ?? '';
+    const sitarClipId = naanSitar.clips[0]?.id ?? '';
+    expect(
+        midiStore.value?.ccByClipId[bellsClipId]?.map((event) => [event.controller, event.value, event.beat])
+    ).toEqual([
+        [74, 28, 0],
+        [74, 64, 96],
+        [74, 96, 128],
+        [74, 52, 176],
+        [74, 88, 272],
+        [74, 24, 440],
+    ]);
+    expect(midiStore.value?.pitchBendByClipId[sitarClipId]?.map((event) => [event.value, event.beat])).toEqual([
+        [0, 0],
+        [1200, 128.5],
+        [0, 129.5],
+        [-900, 240.5],
+        [0, 241.5],
+        [1500, 384.5],
+        [0, 385.5],
+        [0, 440],
+    ]);
+    expect(absoluteNotes(naanSitar).some((note) => note.pressure > 0)).toBe(true);
+    expect(absoluteNotes(levainStrings).some((note) => note.pressure > 0)).toBe(true);
 
     for (const trackName of ['Kick', 'Clap', 'Closed Hat', 'Open Hat', 'Cowbell', 'Rim & Shaker']) {
         const track = tracks.find((candidate) => candidate.name === trackName);
@@ -199,7 +335,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     expect(kickNotes.slice(0, 8).map((note) => note.absoluteStart)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(kickNotes.filter((note) => note.absoluteStart >= 128 && note.absoluteStart < 160)).toEqual([]);
     expect(kickNotes.some((note) => note.absoluteStart === 176)).toBe(true);
-    expect(kickNotes.some((note) => note.absoluteStart === 312)).toBe(false);
+    expect(kickNotes.some((note) => note.absoluteStart === 440)).toBe(false);
 
     const bassNotes = absoluteNotes(bass);
     expect(bassNotes.slice(0, 8).map((note) => note.absoluteStart)).toEqual([
@@ -256,8 +392,12 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
 
     const bassSidechain = bass.devices.find((device) => device.type === 'builtin-sidechain-compressor');
     const chordSidechain = dubChords.devices.find((device) => device.type === 'builtin-sidechain-compressor');
+    const subSidechain = subHarmonics.devices.find((device) => device.type === 'builtin-sidechain-compressor');
+    const stringsSidechain = levainStrings.devices.find((device) => device.type === 'builtin-sidechain-compressor');
     assert.isDefined(bassSidechain);
     assert.isDefined(chordSidechain);
+    assert.isDefined(subSidechain);
+    assert.isDefined(stringsSidechain);
     expect(
         sidechainStore.value?.routes.map((route) => ({
             sourceTrackId: route.sourceTrackId,
@@ -276,6 +416,18 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             sourceTrackId: kick.id,
             targetTrackId: dubChords.id,
             targetDeviceId: chordSidechain.id,
+            targetParameterId: 'sc-comp-threshold',
+        },
+        {
+            sourceTrackId: kick.id,
+            targetTrackId: subHarmonics.id,
+            targetDeviceId: subSidechain.id,
+            targetParameterId: 'sc-comp-threshold',
+        },
+        {
+            sourceTrackId: kick.id,
+            targetTrackId: levainStrings.id,
+            targetDeviceId: stringsSidechain.id,
             targetParameterId: 'sc-comp-threshold',
         },
     ]);
@@ -305,8 +457,9 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         ['Beatless', 128],
         ['Ignition', 160],
         ['Full Circuit', 176],
-        ['Decay', 272],
-        ['Last Bar', 316],
+        ['Redline', 272],
+        ['Decay', 352],
+        ['Last Bar', 444],
     ]);
     expect(markerStore.value?.sections.map((section) => [section.name, section.startBeat, section.endBeat])).toEqual([
         ['Signal', 0, 32],
@@ -315,7 +468,8 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         ['Weightless', 128, 160],
         ['Ignition', 160, 176],
         ['Full Circuit', 176, 272],
-        ['Decay', 272, 320],
+        ['Redline', 272, 352],
+        ['Decay', 352, 448],
     ]);
 
     expect(automationStore.value?.lanes.map((lane) => [trackNameById.get(lane.trackId), lane.parameterId])).toEqual([
@@ -326,6 +480,34 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         ['Warehouse Atmosphere', 'filterCutoff'],
         ['Metal Dialogue', 'gain'],
         ['Dotted Delay', 'feedback'],
+        ...[
+            'Toaster Kick',
+            'Toaster Snare',
+            'Toaster Closed HH',
+            'Toaster Open HH',
+            'Toaster Clap',
+            'Toaster Rim',
+            'Toaster Low Tom',
+            'Toaster Mid Tom',
+            'Toaster Hi Tom',
+            'Toaster Crash',
+            'Toaster Ride',
+            'Toaster Cowbell',
+            'Toaster Clave',
+            'Toaster Shaker',
+            'Toaster Perc 1',
+            'Toaster Perc 2',
+        ].map((trackName) => [trackName, 'gain']),
+        ['Sub Harmonics', 'gain'],
+        ['Sub Harmonics', 'filterCutoff'],
+        ['Glass Bells', 'gain'],
+        ['Naan Sitar', 'gain'],
+        ['Pullman Organ', 'gain'],
+        ['Levain Strings', 'gain'],
+        ['Levain Strings', 'pan'],
+        ['Crumbs Granular', 'masterGain'],
+        ['Proof Chamber', 'decay'],
+        ['Master', 'width-amount'],
     ]);
     const expectAutomationPoints = (
         trackName: string,
@@ -351,17 +533,17 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [172, 7800],
         [176, 3600],
         [240, 6200],
-        [272, 2400],
-        [312, 680],
-        [320, 480],
+        [352, 2400],
+        [440, 680],
+        [448, 480],
     ]);
     expectAutomationPoints('Hypnotic Sequence', 'gain', [
         [0, 0.36],
         [96, 0.46],
         [128, 0.28],
         [176, 0.5],
-        [304, 0.4],
-        [320, 0.24],
+        [352, 0.4],
+        [448, 0.24],
     ]);
     expectAutomationPoints('Rolling Bass', 'gain', [
         [0, 0],
@@ -371,9 +553,9 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [128, 0],
         [172, 0],
         [176, 0.82],
-        [304, 0.72],
-        [312, 0],
-        [320, 0],
+        [352, 0.72],
+        [440, 0],
+        [448, 0],
     ]);
     expectAutomationPoints('Dub Chords', 'gain', [
         [0, 0],
@@ -381,8 +563,8 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [96, 0.5],
         [128, 0.46],
         [176, 0.56],
-        [304, 0.4],
-        [320, 0.2],
+        [352, 0.4],
+        [448, 0.2],
     ]);
     expectAutomationPoints('Warehouse Atmosphere', 'filterCutoff', [
         [0, 700],
@@ -390,16 +572,16 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [128, 2400],
         [160, 4200],
         [176, 1100],
-        [272, 1600],
-        [320, 600],
+        [352, 1600],
+        [448, 600],
     ]);
     expectAutomationPoints('Metal Dialogue', 'gain', [
         [0, 0],
         [64, 0.34],
         [128, 0.26],
         [176, 0.42],
-        [304, 0.3],
-        [320, 0.12],
+        [352, 0.3],
+        [448, 0.12],
     ]);
     expectAutomationPoints('Dotted Delay', 'feedback', [
         [0, 0.36],
@@ -407,6 +589,6 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [128, 0.64],
         [172, 0.72],
         [176, 0.4],
-        [320, 0.32],
+        [448, 0.32],
     ]);
 });

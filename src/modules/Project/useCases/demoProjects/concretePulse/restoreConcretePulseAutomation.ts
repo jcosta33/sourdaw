@@ -1,6 +1,7 @@
 import { createAutomationLane, restoreAutomationSnapshot } from '#/modules/Automation/useCases';
 
 import { FINAL_TWO_BARS_START, PERCUSSION_ENTRANCE, SECTION, TOTAL_BEATS } from './concretePulseConstants';
+import { createConcretePulseShowcaseAutomation } from './createConcretePulseShowcaseAutomation';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { ConcretePulseTracks } from './createConcretePulseTracks';
@@ -62,7 +63,7 @@ function sequenceAutomation(track: Track): AutomationLane[] {
                 { beat: SECTION.lift, value: 0.46, curve: 'smooth', tension: 0.25 },
                 { beat: SECTION.breakdown, value: 0.28, curve: 'linear', tension: 0 },
                 { beat: SECTION.final, value: 0.5, curve: 'linear', tension: 0 },
-                { beat: 304, value: 0.4, curve: 'smooth', tension: 0.25 },
+                { beat: SECTION.outro, value: 0.4, curve: 'smooth', tension: 0.25 },
                 { beat: TOTAL_BEATS, value: 0.24, curve: 'linear', tension: 0 },
             ],
         }),
@@ -85,7 +86,7 @@ function instrumentAutomation(tracks: ConcretePulseTracks): AutomationLane[] {
                 { beat: SECTION.breakdown, value: 0, curve: 'step', tension: 0 },
                 { beat: 172, value: 0, curve: 'linear', tension: 0 },
                 { beat: SECTION.final, value: 0.82, curve: 'linear', tension: 0 },
-                { beat: 304, value: 0.72, curve: 'linear', tension: 0 },
+                { beat: SECTION.outro, value: 0.72, curve: 'linear', tension: 0 },
                 { beat: FINAL_TWO_BARS_START, value: 0, curve: 'linear', tension: 0 },
                 { beat: TOTAL_BEATS, value: 0, curve: 'linear', tension: 0 },
             ],
@@ -102,7 +103,7 @@ function instrumentAutomation(tracks: ConcretePulseTracks): AutomationLane[] {
                 { beat: SECTION.lift, value: 0.5, curve: 'smooth', tension: 0.25 },
                 { beat: SECTION.breakdown, value: 0.46, curve: 'linear', tension: 0 },
                 { beat: SECTION.final, value: 0.56, curve: 'linear', tension: 0 },
-                { beat: 304, value: 0.4, curve: 'smooth', tension: 0.25 },
+                { beat: SECTION.outro, value: 0.4, curve: 'smooth', tension: 0.25 },
                 { beat: TOTAL_BEATS, value: 0.2, curve: 'linear', tension: 0 },
             ],
         }),
@@ -133,7 +134,7 @@ function instrumentAutomation(tracks: ConcretePulseTracks): AutomationLane[] {
                 { beat: PERCUSSION_ENTRANCE, value: 0.34, curve: 'linear', tension: 0 },
                 { beat: SECTION.breakdown, value: 0.26, curve: 'linear', tension: 0 },
                 { beat: SECTION.final, value: 0.42, curve: 'linear', tension: 0 },
-                { beat: 304, value: 0.3, curve: 'smooth', tension: 0.25 },
+                { beat: SECTION.outro, value: 0.3, curve: 'smooth', tension: 0.25 },
                 { beat: TOTAL_BEATS, value: 0.12, curve: 'linear', tension: 0 },
             ],
         }),
@@ -164,6 +165,21 @@ export function restoreConcretePulseAutomation(tracks: ConcretePulseTracks): voi
             ...sequenceAutomation(tracks.sequence),
             ...instrumentAutomation(tracks),
             delayAutomation(tracks.delayBus),
+            ...createConcretePulseShowcaseAutomation(tracks),
+            automation({
+                track: tracks.masterTrack,
+                parameterId: 'width-amount',
+                parameterName: 'Master Width',
+                minValue: 0,
+                maxValue: 2,
+                points: [
+                    { beat: SECTION.intro, value: 1, curve: 'linear', tension: 0 },
+                    { beat: SECTION.breakdown, value: 1.25, curve: 'smooth', tension: 0.3 },
+                    { beat: SECTION.final, value: 1.1, curve: 'step', tension: 0 },
+                    { beat: SECTION.redline, value: 1.35, curve: 'smooth', tension: 0.3 },
+                    { beat: TOTAL_BEATS, value: 0.9, curve: 'linear', tension: 0 },
+                ],
+            }),
         ],
     });
 }

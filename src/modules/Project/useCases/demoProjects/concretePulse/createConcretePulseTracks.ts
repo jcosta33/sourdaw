@@ -7,10 +7,12 @@ import { initProject } from '../../projectTemplates/templateHelpers/initProject'
 import { applyPreset } from '../demoUtils/applyPreset';
 
 import { BPM, TOTAL_BEATS } from './concretePulseConstants';
+import { createConcretePulseShowcase } from './createConcretePulseShowcase';
 
 import type { Track } from '#/modules/Arrangement/stores';
+import type { ConcretePulseShowcaseTracks } from './createConcretePulseShowcase';
 
-export type ConcretePulseTracks = {
+type ConcretePulseCoreTracks = {
     masterTrack: Track;
     reverbBus: Track;
     delayBus: Track;
@@ -32,6 +34,8 @@ export type ConcretePulseTracks = {
     atmosphere: Track;
     metal: Track;
 };
+
+export type ConcretePulseTracks = ConcretePulseCoreTracks & ConcretePulseShowcaseTracks;
 
 type BusTracks = Pick<ConcretePulseTracks, 'reverbBus' | 'delayBus' | 'parallelDrumBus'>;
 type DrumTracks = Pick<
@@ -337,6 +341,11 @@ function addTrackSends(tracks: ConcretePulseTracks): void {
     addSend({ from: tracks.atmosphere, to: tracks.reverbBus, level: 0.45 });
     addSend({ from: tracks.metal, to: tracks.delayBus, level: 0.3 });
     addSend({ from: tracks.metal, to: tracks.reverbBus, level: 0.24 });
+    addSend({ from: tracks.sequence, to: tracks.proofBus, level: 0.12 });
+    addSend({ from: tracks.atmosphere, to: tracks.proofBus, level: 0.2 });
+    addSend({ from: tracks.glassBells, to: tracks.delayBus, level: 0.24 });
+    addSend({ from: tracks.naanSitar, to: tracks.delayBus, level: 0.2 });
+    addSend({ from: tracks.crumbsGranular, to: tracks.delayBus, level: 0.18 });
 }
 
 export function createConcretePulseTracks(): ConcretePulseTracks {
@@ -355,6 +364,7 @@ export function createConcretePulseTracks(): ConcretePulseTracks {
         ...createBassTrack(),
         ...createMelodicTracks(),
         ...createTextureTracks(),
+        ...createConcretePulseShowcase(),
     };
     addTrackSends(tracks);
     return tracks;
