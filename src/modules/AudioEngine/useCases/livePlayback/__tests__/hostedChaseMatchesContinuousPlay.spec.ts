@@ -1627,9 +1627,10 @@ async function entryFrameFailures(
         if (differences.length > 0) {
             failures.instrument.push(`${sequence.join(' ')}: ${differences.join('; ')}`);
         }
-        const heard = [...chase, ...frame.filter((event) => !isMidiNoteEvent(event))].flatMap((event) =>
-            decoderMessages(event.channel, event.message)
-        );
+        const heard = [
+            ...chase,
+            ...frame.filter((event): event is AudioGraphMidiChannelEvent => !isMidiNoteEvent(event)),
+        ].flatMap((event) => decoderMessages(event.channel, event.message));
         const decoderOff = decoderDifferences(heard, continuousDecoderMessages(testCase, writtenFrame, rows));
         if (decoderOff.length > 0) {
             failures.decoder.push(`${sequence.join(' ')}: ${decoderOff.join('; ')}`);
