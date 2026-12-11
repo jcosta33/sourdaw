@@ -147,7 +147,7 @@ function anchorSteps(data: ParameterData, state: MidiChannelControllerState): Pa
     if (data.anchored || data.trail.length === 0) {
         return data;
     }
-    if (!isPitchBendSensitivity(data) || state.bendRangeSemitones === null) {
+    if (!isPitchBendSensitivity(data) || state.bendRangeSemitones === undefined) {
         return null;
     }
     const semitones = Math.trunc(state.bendRangeSemitones);

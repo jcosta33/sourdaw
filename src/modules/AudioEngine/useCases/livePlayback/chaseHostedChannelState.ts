@@ -137,13 +137,13 @@ function stampedOnPosition(input: ChaseInput): number {
 
 function lastWritesAtOrBefore(input: ChaseInput): Map<string, LastWrite> {
     const lastWrites = new Map<string, LastWrite>();
-    input.stream.forEach((event, index) => {
+    for (const [index, event] of input.stream.entries()) {
         const isFoldedElsewhere = isControllerEvent(event.message) || isRegisteredParameterMessage(event.message);
         if (isFoldedElsewhere || !isFolded(input, event)) {
-            return;
+            continue;
         }
         lastWrites.set(keyOf(event), { index, event });
-    });
+    }
     return lastWrites;
 }
 
@@ -164,11 +164,15 @@ function registeredParameterEvents(input: ChaseInput): AudioGraphMidiChannelEven
     if (!projectRegisteredParameters) {
         return [];
     }
-    const messages = input.stream.flatMap((event) =>
-        event.message.kind === 'control-change' && isRegisteredParameterMessage(event.message) && isFolded(input, event)
-            ? [{ channel: event.channel, controller: event.message.controller, value: event.message.value }]
-            : []
-    );
+    const messages: { channel: number; controller: number; value: number }[] = [];
+    for (const event of input.stream) {
+        if (event.message.kind !== 'control-change' || !isRegisteredParameterMessage(event.message)) {
+            continue;
+        }
+        if (isFolded(input, event)) {
+            messages.push({ channel: event.channel, controller: event.message.controller, value: event.message.value });
+        }
+    }
     return projectRegisteredParameters(messages).map(({ channel, controller, value }): AudioGraphMidiChannelEvent => ({
         time: stampedOnPosition(input),
         channel,
@@ -183,9 +187,11 @@ export function chaseHostedChannelState(input: ChaseInput): AudioGraphMidiChanne
         channel,
         message: { kind: 'pitch-bend', value: PITCH_BEND_CENTER },
     }));
-    const written = [...lastWrites.values()]
-        .filter(({ event }) => !isReleasedPedal(event.message))
-        .sort((left, right) => left.index - right.index)
-        .map(({ event }): AudioGraphMidiChannelEvent => ({ ...event, time: stampedOnPosition(input) }));
+    const unreleased = Array.from(lastWrites.values()).filter(({ event }) => !isReleasedPedal(event.message));
+    const inStreamOrder = unreleased.sort((left, right) => left.index - right.index);
+    const written = inStreamOrder.map(({ event }): AudioGraphMidiChannelEvent => ({
+        ...event,
+        time: stampedOnPosition(input),
+    }));
     return [...centred, ...written, ...registeredParameterEvents(input)];
 }

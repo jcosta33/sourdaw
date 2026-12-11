@@ -20,9 +20,12 @@ import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
  * does not have whole, which would decline the locate itself.
  */
 export function entryChaseCommands(landedSeconds: number): AudioGraphCommand[] {
-    return (nativeLiveMidiWriter.pass?.targets ?? []).flatMap((slot) =>
-        slot.chaseAt && isDeviceHeldByNativeSession(slot.target.trackId, slot.target.deviceId)
-            ? chaseCommandsOf(slot.target, slot.chaseAt(landedSeconds))
-            : []
-    );
+    const commands: AudioGraphCommand[] = [];
+    for (const slot of nativeLiveMidiWriter.pass?.targets ?? []) {
+        if (!slot.chaseAt || !isDeviceHeldByNativeSession(slot.target.trackId, slot.target.deviceId)) {
+            continue;
+        }
+        commands.push(...chaseCommandsOf(slot.target, slot.chaseAt(landedSeconds)));
+    }
+    return commands;
 }

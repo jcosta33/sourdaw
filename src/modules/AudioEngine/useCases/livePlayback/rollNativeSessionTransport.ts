@@ -10,8 +10,8 @@ import { getAudioContext } from '../engineAccess/getAudioContext';
 
 import { armNativeLiveAutomationWriter } from './armNativeLiveAutomationWriter';
 import { armNativeLiveMidiWriter } from './armNativeLiveMidiWriter';
-import { entryChaseCommands } from './entryChaseCommands';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
+import { entryChaseCommands } from './entryChaseCommands';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
 import { projectRollPosition } from './projectRollPosition';

@@ -141,7 +141,9 @@ function loopStrikesOf(placed: readonly PlacedEvent[]): AudioGraphMidiNoteEvent[
  * moved on whole frames.
  */
 function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], sampleRate: number): PlacedEvent[] {
-    const frameOf = (event: LiveMidiEvent): number => secondsToFrames(event.time, sampleRate);
+    function frameOf(event: LiveMidiEvent): number {
+        return secondsToFrames(event.time, sampleRate);
+    }
     const loopStrikes = loopStrikesOf(placed);
     const wrappedStrikeFrames = new Map<number, number>();
     return placed.map((entry) => {
@@ -185,7 +187,9 @@ function placeTargetEvents(
     sampleRate: number,
     loop?: LoopPassRegion | null
 ): Readonly<{ events: LiveMidiEvent[]; passScopes: LoopPassScope[] }> {
-    const frameOf = (event: LiveMidiEvent): number => secondsToFrames(event.time, sampleRate);
+    function frameOf(event: LiveMidiEvent): number {
+        return secondsToFrames(event.time, sampleRate);
+    }
     const strikes = new Map<number, StrikePlacement>();
     const placed = events.map((event): PlacedEvent => {
         if (!isMidiNoteEvent(event)) {

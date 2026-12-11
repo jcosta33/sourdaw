@@ -37,7 +37,6 @@
  */
 
 import {
-    type AudioGraphChaseMidiChannelCommand,
     type AudioGraphClipFade,
     type AudioGraphClipPassScope,
     type AudioGraphClipPlayback,
@@ -59,7 +58,6 @@ import {
     type AudioGraphScheduleMidiCommand,
     type AudioGraphScheduledMidiEvent,
     type AudioGraphSendMidiControlCommand,
-    type AudioGraphSendMidiChannelCommand,
     type AudioGraphSendMidiNoteCommand,
     type AudioGraphSendTap,
     type AudioGraphClearMidiCommand,
@@ -455,8 +453,7 @@ function serializeTimelineMaterial(command: AudioGraphTimelineMaterialCommand): 
 type AudioGraphLiveInputCommand =
     | Extract<AudioGraphCommand, { kind: 'set-track-input-monitoring' | 'release-track-input-carrier' }>
     | AudioGraphSendMidiNoteCommand
-    | AudioGraphSendMidiChannelCommand
-    | AudioGraphChaseMidiChannelCommand
+    | Extract<AudioGraphCommand, { kind: 'send-midi-channel' | 'chase-midi-channel' }>
     | AudioGraphReleaseLiveHoldsCommand
     | AudioGraphSendMidiControlCommand
     | AudioGraphStartGrandBoulePreviewCommand

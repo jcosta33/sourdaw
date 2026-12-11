@@ -464,6 +464,8 @@ describe('compensated material across a loop seam', () => {
  * its events, the wrap chase is an ordinary stored message at the loop start
  * and so moves with the strip's compensation like every other one.
  */
+type ControllerWrite = { channel: number; controller: number; value: number };
+
 describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
     const REGION = { ...LOOP, enabled: true };
 
@@ -637,19 +639,32 @@ describe('readLiveMidiProgramme chasing a hosted instrument’s state', () => {
             span: { startSeconds: 0, endSeconds: LOOP.endSeconds },
             loopRegion: REGION,
         }).targets[0];
-        const delivered = (scopes: readonly string[]) =>
-            (target?.events ?? []).flatMap((event, index) =>
-                scopes.includes(target?.passScopes[index] ?? 'unscoped') &&
-                !isMidiNoteEvent(event) &&
-                event.message.kind === 'control-change'
-                    ? [{ channel: event.channel, controller: event.message.controller, value: event.message.value }]
-                    : []
-            );
-        const entry = (target?.chaseAt?.(0) ?? []).flatMap((event) =>
-            event.message.kind === 'control-change'
-                ? [{ channel: event.channel, controller: event.message.controller, value: event.message.value }]
-                : []
-        );
+        const delivered = (scopes: readonly string[]) => {
+            const messages: ControllerWrite[] = [];
+            for (const [index, event] of (target?.events ?? []).entries()) {
+                if (!scopes.includes(target?.passScopes[index] ?? 'unscoped') || isMidiNoteEvent(event)) {
+                    continue;
+                }
+                if (event.message.kind === 'control-change') {
+                    messages.push({
+                        channel: event.channel,
+                        controller: event.message.controller,
+                        value: event.message.value,
+                    });
+                }
+            }
+            return messages;
+        };
+        const entry: ControllerWrite[] = [];
+        for (const event of target?.chaseAt?.(0) ?? []) {
+            if (event.message.kind === 'control-change') {
+                entry.push({
+                    channel: event.channel,
+                    controller: event.message.controller,
+                    value: event.message.value,
+                });
+            }
+        }
         const first = [...entry, ...delivered(['entry-pass', 'every-pass'])];
         const second = [...first, ...delivered(['every-pass', 'later-passes'])];
         const third = [...second, ...delivered(['every-pass', 'later-passes'])];

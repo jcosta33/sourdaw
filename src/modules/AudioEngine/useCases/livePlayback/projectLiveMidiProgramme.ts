@@ -234,7 +234,9 @@ function clampVelocity(velocity: number): number {
  * frame before the next strike's.
  */
 function resolveSameKeyOverlaps(notes: readonly ProjectedNote[], sampleRate: number): ProjectedNote[] {
-    const frameOf = (seconds: number): number => secondsToFrames(seconds, sampleRate);
+    function frameOf(seconds: number): number {
+        return secondsToFrames(seconds, sampleRate);
+    }
     const ordered = [...notes].sort((left, right) => frameOf(left.onSeconds) - frameOf(right.onSeconds));
     const kept: ProjectedNote[] = [];
     for (const note of ordered) {
@@ -613,18 +615,22 @@ function scheduledTarget(
     // An entry chase leaves out the relative steps on the position's own frame,
     // which the store plays itself; a wrap's chase is stored after that frame's
     // messages and includes them.
-    const chaseAtFrame = (atFrame: number, includesPositionFrameSteps: boolean): AudioGraphMidiChannelEvent[] =>
-        chaseHostedChannelState({
+    function chaseAtFrame(atFrame: number, includesPositionFrameSteps: boolean): AudioGraphMidiChannelEvent[] {
+        return chaseHostedChannelState({
             stream,
             atFrame,
             sampleRate: input.sampleRate,
             includesPositionFrameSteps,
             projectRegisteredParameters: input.hostedChannelMessages.projectChasedRegisteredParameters,
         });
-    const wrapChase =
-        positions.loopStartSeconds === null
-            ? []
-            : chaseAtFrame(secondsToFrames(positions.loopStartSeconds, input.sampleRate), true);
+    }
+    function chaseAtLoopStart(): AudioGraphMidiChannelEvent[] {
+        if (positions.loopStartSeconds === null) {
+            return [];
+        }
+        return chaseAtFrame(secondsToFrames(positions.loopStartSeconds, input.sampleRate), true);
+    }
+    const wrapChase = chaseAtLoopStart();
     const delayFrames = positions.compensationDelayFrames;
     return {
         events: mergeChannelMessages(

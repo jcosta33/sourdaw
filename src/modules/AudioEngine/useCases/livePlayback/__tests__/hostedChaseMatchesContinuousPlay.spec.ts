@@ -300,21 +300,27 @@ function storedRows(sampleRate: number, delayFrames: number, loopEndFrame: numbe
 }
 
 function writeStoredRows(rows: readonly StoredRow[]): void {
+    const controllerRows: { id: string; controller: number; value: number; beat: number; channel: number }[] = [];
+    const bendRows: { id: string; value: number; beat: number; channel: number }[] = [];
+    for (const row of rows) {
+        if (row.controller !== undefined) {
+            controllerRows.push({
+                id: row.id,
+                controller: row.controller,
+                value: row.value,
+                beat: row.beat,
+                channel: 0,
+            });
+        }
+        if (row.bend) {
+            bendRows.push({ id: row.id, value: row.value, beat: row.beat, channel: 0 });
+        }
+    }
     midiStore.set({
         probabilitySeed: 3,
         notesByClipId: {},
-        ccByClipId: {
-            [`${STRIP_ID}-clip`]: rows.flatMap((row) =>
-                row.controller === undefined
-                    ? []
-                    : [{ id: row.id, controller: row.controller, value: row.value, beat: row.beat, channel: 0 }]
-            ),
-        },
-        pitchBendByClipId: {
-            [`${STRIP_ID}-clip`]: rows.flatMap((row) =>
-                row.bend ? [{ id: row.id, value: row.value, beat: row.beat, channel: 0 }] : []
-            ),
-        },
+        ccByClipId: { [`${STRIP_ID}-clip`]: controllerRows },
+        pitchBendByClipId: { [`${STRIP_ID}-clip`]: bendRows },
     });
 }
 
@@ -386,25 +392,27 @@ function installEngineStore(sampleRate: number): EngineStore {
 }
 
 function chaseEvents(positionSeconds: number): AudioGraphMidiChannelEvent[] {
-    return entryChaseCommands(positionSeconds).flatMap((command) =>
-        command.kind === 'chase-midi-channel'
-            ? [{ time: positionSeconds, channel: command.channel, message: command.message }]
-            : []
-    );
+    const events: AudioGraphMidiChannelEvent[] = [];
+    for (const command of entryChaseCommands(positionSeconds)) {
+        if (command.kind === 'chase-midi-channel') {
+            events.push({ time: positionSeconds, channel: command.channel, message: command.message });
+        }
+    }
+    return events;
+}
+
+function loopRegionFor(testCase: Case): typeof nativeLiveGraphSession.loopRegion {
+    if (testCase.mode !== 'looped') {
+        return null;
+    }
+    return { enabled: true, startSeconds: secondsAtBeat(LOOP_START_BEAT), endSeconds: secondsAtBeat(LOOP_END_BEAT) };
 }
 
 function installSession(testCase: Case): EngineStore {
     const store = installEngineStore(testCase.sampleRate);
     nativeLiveGraphSession.compensationDelaysByStripId = new Map([[STRIP_ID, testCase.delaySeconds]]);
     nativeLiveGraphSession.loopEnabled = testCase.mode === 'looped';
-    nativeLiveGraphSession.loopRegion =
-        testCase.mode === 'looped'
-            ? {
-                  enabled: true,
-                  startSeconds: secondsAtBeat(LOOP_START_BEAT),
-                  endSeconds: secondsAtBeat(LOOP_END_BEAT),
-              }
-            : null;
+    nativeLiveGraphSession.loopRegion = loopRegionFor(testCase);
     writeStoredRows(storedRows(testCase.sampleRate, testCase.delayFrames, testCase.loopEndFrame));
     return store;
 }

@@ -32,9 +32,9 @@ import {
 } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflinePpqEndpointProjector } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { type ResolvedClip } from '../../offlineRender/resolveTrackClipsWithComping';
+import { channelMessagesInSpan } from '../channelMessagesInSpan';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { mergeChannelMessages } from '../mergeChannelMessages';
-import { channelMessagesInSpan } from '../channelMessagesInSpan';
 import { projectHostedChannelStream, type ProjectHostedChannelStreamInput } from '../projectHostedChannelStream';
 import { projectLiveMidiProgramme } from '../projectLiveMidiProgramme';
 
