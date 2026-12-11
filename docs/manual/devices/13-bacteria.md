@@ -79,9 +79,10 @@ Heading **Morph field**, badge **A/B/C/D**. Drag the pad crosshair. Corners are 
 | **Y**   | 0 to 1 | 0.5     | Same value as the pad, bottom to top |
 
 > [!WARNING]
-> **Not yet active.** The pad and **X** / **Y** remember their place, but they do not morph the
-> patch. **Snap A**–**D** are labels, not capture buttons, and a new device stores empty corners.
-> [#2388](https://github.com/jcosta33/sourdaw/issues/2388)
+> **Capture all four corners.** A new device stores empty corners. Click **Capture** on each **Snap
+> A**–**D** card to store the current numeric settings for global controls and every active band.
+> The pad and **X** / **Y** interpolate settings held by all four corners and send them to the audio
+> engine; a setting missing from any corner does not move.
 
 ### Current broth
 

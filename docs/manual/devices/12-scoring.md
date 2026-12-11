@@ -9,7 +9,7 @@ The panel is labelled **Tuning deck**. It opens on **Needle**. The left rail hea
 
 ## At a glance
 
-- **Needle**, **Strobe**, and **Poly** displays for the same pitch read.
+- **Needle** and **Strobe** displays for the main pitch read, plus **Poly** for six guitar strings.
 - **Concert A** sets the reference, 400 to 490 Hz.
 - Cents, detected pitch, and tracker confidence while a note is held.
 
@@ -23,9 +23,9 @@ The panel is labelled **Tuning deck**. It opens on **Needle**. The left rail hea
 
 ## Display
 
-The three rows in **Display** change how **Main read** draws the same pitch. They do not bypass the
-tuner. The device opens on **Needle**. The choice is this session only — it is not stored in the
-project.
+The three rows in **Display** change the tuner readout. **Needle** and **Strobe** draw the main
+pitch; **Poly** shows per-string cents. They do not bypass the tuner. The device opens on **Needle**.
+The choice is this session only — it is not stored in the project.
 
 | Row        | Detail              | What you get                                      |
 | ---------- | ------------------- | ------------------------------------------------- |
@@ -36,9 +36,10 @@ project.
 The selected row shows **Live**.
 
 > [!WARNING]
-> **Not yet active.** **Poly** lists **E2**, **A2**, **D3**, **G3**, **B3**, and **E4**, and reads
-> **Strum all open strings**, but every string stays a dash. Needle and Strobe still follow the
-> note. [#2383](https://github.com/jcosta33/sourdaw/issues/2383)
+> **Native limitation.** With the browser audio engine, **Poly** lists **E2**, **A2**, **D3**, **G3**,
+> **B3**, and **E4**, and shows each sounding string's cents offset; a silent string stays a dash.
+> The native audio engine publishes no per-string telemetry, so all six rows remain dashes there.
+> **Needle** and **Strobe** still follow the note.
 
 ## Concert A
 
