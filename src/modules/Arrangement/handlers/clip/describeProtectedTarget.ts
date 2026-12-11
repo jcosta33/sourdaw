@@ -2,7 +2,10 @@ import { type Clip, type Track } from '../../models/Track';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 
 type ProtectedClip = Pick<Clip, 'id' | 'name'>;
-type ProtectedTrack = Pick<Track, 'id' | 'name' | 'clips' | 'activeAlternativeId' | 'alternatives'>;
+type ProtectedTrack = Pick<
+    Track,
+    'id' | 'name' | 'clips' | 'activeAlternativeId' | 'alternatives' | 'showVariationLanes'
+>;
 type NamedTarget = Pick<Clip, 'id' | 'name'>;
 
 function hasRepeatedName(target: NamedTarget, candidates: readonly NamedTarget[]): boolean {
@@ -14,7 +17,8 @@ function formatName(target: NamedTarget, ambiguous: boolean): string {
 }
 
 function formatClipName(clip: ProtectedClip, owner: ProtectedTrack): string {
-    return formatName(clip, hasRepeatedName(clip, getHeldClips(owner)));
+    const visibleClips = owner.showVariationLanes === true ? getHeldClips(owner) : owner.clips;
+    return formatName(clip, hasRepeatedName(clip, visibleClips));
 }
 
 function formatTrackName(track: ProtectedTrack, tracks: readonly ProtectedTrack[]): string {

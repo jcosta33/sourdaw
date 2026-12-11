@@ -37,14 +37,14 @@ function seedProject(): void {
     });
 }
 
-function seedDisplayedAlternativeNameCollision(): void {
+function seedAlternativeNameCollision(showVariationLanes: boolean): void {
     trackStore.set({
         tracks: [
             TrackDummy.create({
                 id: 'open',
                 name: 'Open Track',
                 activeAlternativeId: 'active',
-                showVariationLanes: true,
+                showVariationLanes,
                 clips: [
                     ClipDummy.create({
                         id: 'held',
@@ -180,7 +180,7 @@ describe('findWriteProtectionRefusal', () => {
     });
 
     it('disambiguates a direct refusal against a same-named displayed inactive-alternative clip', () => {
-        seedDisplayedAlternativeNameCollision();
+        seedAlternativeNameCollision(true);
 
         expect(findWriteProtectionRefusal({ clipIds: ['held'] })).toBe(
             'Clip "Repeated Clip" (held) on track "Open Track" is locked'
@@ -188,10 +188,26 @@ describe('findWriteProtectionRefusal', () => {
     });
 
     it('disambiguates a time-operation refusal against a same-named displayed inactive-alternative clip', () => {
-        seedDisplayedAlternativeNameCollision();
+        seedAlternativeNameCollision(true);
 
         expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toBe(
             'Clip "Repeated Clip" (held) on track "Open Track" is locked and this edit would move it; unlock the clip first'
+        );
+    });
+
+    it('does not qualify a direct refusal for a same-named hidden inactive-alternative clip', () => {
+        seedAlternativeNameCollision(false);
+
+        expect(findWriteProtectionRefusal({ clipIds: ['held'] })).toBe(
+            'Clip "Repeated Clip" on track "Open Track" is locked'
+        );
+    });
+
+    it('does not qualify a time-operation refusal for a same-named hidden inactive-alternative clip', () => {
+        seedAlternativeNameCollision(false);
+
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toBe(
+            'Clip "Repeated Clip" on track "Open Track" is locked and this edit would move it; unlock the clip first'
         );
     });
 
