@@ -186,6 +186,68 @@ fn a_pedal_stored_playback_holds_is_not_lifted_after_a_delivered_all_notes_off()
     });
 }
 
+/// A stored lift the instrument receives lets the pedal go on the instrument
+/// but not the player's claim, which only their own lift ends. The release
+/// still ends the claim, so a stored press the next edge finds is lifted
+/// rather than spared for a foot that is gone.
+#[test]
+fn a_claim_a_stored_lift_left_standing_is_ended_by_the_release() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(channel, pedal_controller(pedal), 127));
+        pedals.confirm_queued_live(&[control(channel, pedal_controller(pedal), 0)]);
+        let released = pedals.release_pedal(channel, pedal);
+        assert_eq!(
+            released.as_ref().map(seen),
+            Some(lift(channel, pedal)),
+            "pedal {pedal}, channel {channel}"
+        );
+        deliver_release(&mut pedals, released);
+        pedals.track(&control(channel, pedal_controller(pedal), 127));
+        pedals.owe_lifts();
+        assert_eq!(
+            edge_lifts(&mut pedals),
+            vec![lift(channel, pedal)],
+            "the claim ended, so the edge lifts the stored press (pedal {pedal}, channel {channel})"
+        );
+    });
+}
+
+/// The player's own lift already queued ends the claim when it arrives, so a
+/// release behind it has nothing more to send, whether or not the instrument
+/// still has the pedal down.
+#[test]
+fn a_claim_the_players_queued_lift_will_end_is_not_released_again() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(channel, pedal_controller(pedal), 127));
+        pedals.confirm_queued_live(&[control(channel, pedal_controller(pedal), 0)]);
+        pedals.queue_live(&control(channel, pedal_controller(pedal), 0));
+        assert!(
+            pedals.release_pedal(channel, pedal).is_none(),
+            "pedal {pedal}, channel {channel}"
+        );
+    });
+}
+
+/// Stored playback holding the pedal on another channel keeps nothing on this
+/// one: the release lifts the player's pedal here and leaves the other alone.
+#[test]
+fn a_stored_press_on_another_channel_does_not_hold_the_pedal_for_the_store() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let other = (channel + 1) % 16;
+        let press = control(channel, pedal_controller(pedal), 127);
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, press);
+        pedals.track(&control(other, pedal_controller(pedal), 127));
+        assert_eq!(
+            pedals.release_pedal(channel, pedal).as_ref().map(seen),
+            Some(lift(channel, pedal)),
+            "pedal {pedal}, channel {channel}"
+        );
+    });
+}
+
 /// A lift queued ahead of the release lifts the store's press too, so the
 /// store no longer holds the pedal and the player's later press is lifted.
 #[test]
@@ -246,6 +308,50 @@ fn a_queued_press_the_store_also_holds_claims_nothing_once_it_arrives() {
             "pedal {pedal}, channel {channel}"
         );
     });
+}
+
+/// The queued press a release let go of is not a press the instrument takes as
+/// the player's even when both it and the stored press behind it arrive.
+#[test]
+fn a_queued_press_a_release_let_go_claims_nothing_when_both_presses_arrive() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let press = control(channel, pedal_controller(pedal), 127);
+        let mut pedals = StoredPedals::default();
+        pedals.queue_live(&press);
+        pedals.track(&press);
+        assert!(pedals.release_pedal(channel, pedal).is_none());
+        pedals.confirm_queued_live(&[press, press]);
+        pedals.owe_lifts();
+        assert_eq!(
+            edge_lifts(&mut pedals),
+            vec![lift(channel, pedal)],
+            "pedal {pedal}, channel {channel}"
+        );
+    });
+}
+
+/// A held press (a sustain half-press) a release let go of is never shed, but
+/// it is gone: a later sheddable press queued on the channel must not inherit
+/// that guarantee and claim the pedal when it was the stored press that arrived.
+#[test]
+fn a_held_press_a_release_let_go_does_not_spare_the_next_press_from_shedding() {
+    for channel in 0..16i16 {
+        let mut pedals = StoredPedals::default();
+        let half = control(channel, 64, 30);
+        pedals.queue_live(&half);
+        pedals.track(&half);
+        assert!(pedals.release_pedal(channel, SUSTAIN).is_none());
+        let full = control(channel, 64, 127);
+        pedals.queue_live(&full);
+        pedals.track(&full);
+        pedals.confirm_queued_live(&[full]);
+        pedals.owe_lifts();
+        assert_eq!(
+            edge_lifts(&mut pedals),
+            vec![lift(channel, SUSTAIN)],
+            "channel {channel}"
+        );
+    }
 }
 
 #[test]
