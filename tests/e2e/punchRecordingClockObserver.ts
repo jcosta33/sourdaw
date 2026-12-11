@@ -2,8 +2,6 @@ import { RECORDING_RING_CONTROL_INTS } from '../../src/modules/AudioEngine/model
 
 import type { Page } from '@playwright/test';
 
-export { RECORDING_RING_CONTROL_INTS };
-
 export const RECORDING_RENDER_QUANTUM_FRAMES = 128;
 
 type RecordingFrame = {

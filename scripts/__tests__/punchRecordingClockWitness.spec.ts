@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RECORDING_RING_CONTROL_INTS } from '../../src/modules/AudioEngine/models/RecordingRingProtocol';
 import {
     captureFrameDrift,
     installPunchRecordingClockWitness,
     RECORDING_RENDER_QUANTUM_FRAMES,
-    RECORDING_RING_CONTROL_INTS,
     stopClockEvent,
-} from '../../../../../../tests/e2e/punchRecordingClockObserver';
+} from '../../tests/e2e/punchRecordingClockObserver';
 
 import type { Page } from '@playwright/test';
 
