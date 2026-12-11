@@ -428,6 +428,53 @@ fn a_newer_value_follows_the_owed_one() {
     );
 }
 
+/// What the instrument already received is no debt: a controller delivered in
+/// one block is not handed again when a later queue is discarded.
+#[test]
+fn a_controller_the_instrument_received_is_not_owed_by_a_later_discard() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(1, 40));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([live_control(2, 50), GraphCommand::SetBypass(7, true)]);
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![(0, control(1, 40)), (0, control(2, 50))]
+    );
+}
+
+/// The debts are paid at the head of the first block in one order: the lifts,
+/// then the bends, then the controllers.
+#[test]
+fn owed_lifts_then_bends_then_controllers_are_paid_in_that_order() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, true));
+    harness.send(live_on(0, bend(12_000)));
+    harness.send(live_control(1, 90));
+    harness.send(live_control(64, 0));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, false));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received).split_off(1),
+        vec![
+            (0, control(64, 0)),
+            (0, bend(12_000)),
+            (0, control(1, 90)),
+        ]
+    );
+}
+
 /// The release, the refusals it and the controllers owe, and their payments
 /// run on the drain and the render without allocating.
 #[test]
