@@ -47,6 +47,44 @@ fn a_chased_press_is_lifted_by_the_next_stop_like_a_stored_one() {
     );
 }
 
+/// The entry chase folds the first rendered frame's absolute messages too, so a
+/// press written on that frame reaches the instrument twice, as the chase and as
+/// the store. It is one stored claim: the stored lift still lifts the pedal, and
+/// a stop after it owes no second lift.
+#[test]
+fn a_press_chased_and_stored_on_the_first_rendered_frame_is_lifted_once_by_the_stored_lift() {
+    let (mut harness, received) = playing_harness();
+    harness.send(schedule(
+        7,
+        vec![
+            timed_message(LOCATE_FRAME, 0, control(64, 127)),
+            timed_message(LOCATE_FRAME + 10, 0, control(64, 0)),
+        ],
+    ));
+    harness.send(GraphCommand::SeekFrames(LOCATE_FRAME));
+    harness.send(chase(64, 127));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0)
+        ],
+        "the chase and the store press, the stored lift leaves the pedal up"
+    );
+
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received).len(),
+        3,
+        "the stop owes no lift: one stored claim was lifted, not two"
+    );
+}
+
 #[test]
 fn a_chase_banked_before_a_locate_in_the_same_drain_is_dropped() {
     let (mut harness, received) = playing_harness();

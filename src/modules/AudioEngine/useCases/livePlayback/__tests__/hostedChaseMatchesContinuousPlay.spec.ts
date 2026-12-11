@@ -271,7 +271,8 @@ type StoredRow = Readonly<{ id: string; beat: number; controller?: number; value
 function storedRows(sampleRate: number, delayFrames: number, loopEndFrame: number): StoredRow[] {
     return [
         ...leadInRows(sampleRate, delayFrames),
-        ...stepBeforeLoopStartRows(sampleRate, delayFrames),
+        ...stepBeforeLoopStartRows(sampleRate),
+        ...loopStartFrameRows(sampleRate),
         ...loopedRows(sampleRate, delayFrames, loopEndFrame),
     ];
 }
@@ -279,14 +280,11 @@ function storedRows(sampleRate: number, delayFrames: number, loopEndFrame: numbe
 /**
  * A Data Increment written on the frame before the loop start. An entry whose
  * written frame lies before the loop start folds the lead-in through that frame
- * and plays none of it, so the step must be in the fold; with a delay of one
- * frame or less it lands before the loop start's own frame and the entry's
- * written frame is never inside the lead-in window.
+ * and plays none of it, so the step must be in the fold; with no delay the
+ * entry at the loop start renders none of this frame and the step is folded
+ * as any message before the first rendered frame.
  */
-function stepBeforeLoopStartRows(sampleRate: number, delayFrames: number): StoredRow[] {
-    if (delayFrames <= 1) {
-        return [];
-    }
+function stepBeforeLoopStartRows(sampleRate: number): StoredRow[] {
     const loopStartFrame = frameAt(secondsAtBeat(LOOP_START_BEAT), sampleRate);
     return [
         {
@@ -295,6 +293,26 @@ function stepBeforeLoopStartRows(sampleRate: number, delayFrames: number): Store
             controller: 96,
             value: 0,
         },
+    ];
+}
+
+/**
+ * An absolute controller on the loop start's own frame and another on the frame
+ * before it, beside the Data Increment on each. With no delay the first rendered
+ * frame of an entry at the loop start is the loop start itself, where the plain
+ * entry rule and the lead-in clamp meet: the absolute write is folded, the step
+ * on that frame is left to the store, and the frame before is folded whole.
+ */
+function loopStartFrameRows(sampleRate: number): StoredRow[] {
+    const loopStartFrame = frameAt(secondsAtBeat(LOOP_START_BEAT), sampleRate);
+    return [
+        {
+            id: 'cc-before-loop-start',
+            beat: beatAtFrame(loopStartFrame - 1, sampleRate),
+            controller: 5,
+            value: 45,
+        },
+        { id: 'cc-on-loop-start', beat: beatAtFrame(loopStartFrame, sampleRate), controller: 4, value: 55 },
     ];
 }
 
@@ -708,7 +726,56 @@ afterEach(() => {
     offlineMidiEventProjectorState.projectChasedRegisteredParameters = null;
 });
 
+/**
+ * A far locate's re-arm lands after the first rendered frame, so the engine
+ * drops that frame's stored messages as late and the chase is their only
+ * carrier. These rows hold an absolute message on the first rendered frame (a
+ * Data Entry behind a select written earlier; a controller on the loop start,
+ * where the entry rule and the lead-in clamp meet), hand the instrument the
+ * chase alone, and compare it to the linear timeline. A step on the loop
+ * start's frame is lost with the rest of the frame, so that row compares
+ * everything but the registered parameters.
+ */
+const FAR_LOCATE_ROWS = [
+    { id: 'data-entry', comparesParameters: true },
+    { id: 'cc-on-loop-start', comparesParameters: false },
+] as const;
+
+const FAR_LOCATE_POINTS = casesOf().flatMap((testCase) =>
+    FAR_LOCATE_ROWS.flatMap((farRow) => {
+        const row = storedRows(testCase.sampleRate, testCase.delayFrames, testCase.loopEndFrame).find(
+            ({ id }) => id === farRow.id
+        );
+        if (!row) {
+            throw new Error(`the stored rows lost ${farRow.id}`);
+        }
+        const rowFrame = frameAt(secondsAtBeat(row.beat), testCase.sampleRate);
+        if (testCase.mode === 'looped' && rowFrame < testCase.loopStartFrame) {
+            return [];
+        }
+        const frame = landingFrame(testCase, rowFrame);
+        const name =
+            `${testCase.sampleRate} Hz, delay ${testCase.delayName}, ${testCase.mode}: ` +
+            `a chase alone at frame ${frame} carries ${farRow.id}`;
+        return [[name, testCase, frame, farRow.comparesParameters] as const];
+    })
+);
+
 describe('a hosted instrument entered at a frame holds the state continuous play leaves there (#7685)', () => {
+    it.each(FAR_LOCATE_POINTS)('%s', async (_name, testCase, frame, comparesParameters) => {
+        installSession(testCase);
+        const positionSeconds = (frame + 0.3) / testCase.sampleRate;
+        await armAt(testCase, positionSeconds);
+        const instrument = freshInstrument();
+        hear(instrument, chaseEvents(positionSeconds));
+
+        const held = stateOf(instrument);
+        const owed = stateOf(linearStateAt(testCase, frame));
+        expect(comparesParameters ? held : { ...held, parameters: [] }).toEqual(
+            comparesParameters ? owed : { ...owed, parameters: [] }
+        );
+    });
+
     it('places every near-loop-end press on the frame its row names', () => {
         for (const testCase of casesOf()) {
             const rows = storedRows(testCase.sampleRate, testCase.delayFrames, testCase.loopEndFrame);

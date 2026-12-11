@@ -10,26 +10,21 @@
  * writer would index to one frame are one frame here too, and the merge that
  * orders the chase among that frame's stored messages compares the same frame.
  *
- * Every absolute message on the position's own frame is in the fold: a
- * controller, a pedal, a bend, channel pressure, a registered-parameter select
- * and a Data Entry. At a play start the writer's schedule plays that frame's
- * stored messages as well, but a locate outside the window the old store still
- * holds does not: the re-arm's schedule for that frame lands after the playhead
- * has passed it and the engine drops it as late. The chase is the only thing
- * that can carry the message there, and a duplicate of an absolute message is
- * idempotent.
- *
- * A relative step (Data Increment, Data Decrement: 96 and 97) on that frame is
- * the exception when the chase is an entry's (`includesPositionFrameSteps` is
- * false: a play start and a locate), because a second application of a step is
- * wrong and the frame's own store plays it. A locate beyond the old store's
- * window therefore loses an on-frame step as it loses any message in the
- * re-arm's gap. The steps the fold keeps (before the frame) anchor on a machine
- * state that leaves the on-frame steps out. A loop wrap stores the chase at the
- * loop start, ordered after that frame's stored messages, and includes the
- * steps too: its restore is absolute (a Data Entry resets a value before any
- * step behind it, an unanchored step is a Data Entry of the value held), so it
- * lands the same state whatever the frame's stored messages did first.
+ * The entry chase (play start, locate) folds every stored event written before
+ * the first frame the pass renders, plus the absolute messages on that frame
+ * (a controller, a pedal, a bend, channel pressure, a registered-parameter
+ * select, a Data Entry). Relative steps (Data Increment and Decrement, 96 and
+ * 97) on that frame stay out (`includesPositionFrameSteps` false), because the
+ * pass renders them and a step applied twice is wrong; the steps the fold keeps
+ * anchor on a machine state that leaves the on-frame steps out. An absolute
+ * message is folded too because a far locate's re-arm can land after that
+ * frame, the engine then drops the frame's stored messages as late, and the
+ * chase is the only carrier left; a doubled absolute message changes nothing.
+ * A loop wrap stores the chase at the loop start, ordered after that frame's
+ * stored messages, and includes the steps too: its restore is absolute (a Data
+ * Entry resets a value before any step behind it, an unanchored step is a Data
+ * Entry of the value held), so it lands the same state whatever the frame's
+ * stored messages did first.
  *
  * What is told to the instrument:
  * - a controller: its last value, only if one was written (no guessed default);
@@ -63,16 +58,15 @@
  * engine tracks it like any stored lift and never lets it reach a pedal the
  * player holds.
  *
- * The entry's position is linear-timeline state (R8-A): the entry chase (play
- * start, locate) folds the stream at written frame P - D, P the engine frame
- * and D the strip's compensation delay in whole frames. The loop lead-in rule
- * (`admissionSpan`) governs what plays after the entry, not what the chase
- * folds: an entry inside a loop whose written frame lies before the loop start
- * plays none of the messages the delay carried in from before it, so they are
- * folded, through the frame before the loop start. A wrap's chase is the state
- * at the written loop start, placed a delay late with every other stamp.
- * Every position here is one whole frame, taken once at the seconds-to-frames
- * point with the stored stamps' own rounding; no comparison is made in seconds.
+ * The first rendered frame is the written frame P - D, P the engine frame and D
+ * the strip's compensation delay in whole frames. Under the loop lead-in rule
+ * (`admissionSpan`) an entry inside a loop whose written frame lies before the
+ * loop start renders nothing from before it, so the first rendered frame is the
+ * loop start and everything before it, steps included, is folded. A wrap's
+ * chase is the state at the written loop start, placed a delay late with every
+ * other stamp. Every position here is one whole frame, taken once at the
+ * seconds-to-frames point with the stored stamps' own rounding; no comparison
+ * is made in seconds.
  *
  * Out of scope, each a later slice: an instrument inserted mid-play gets no
  * chase (A); the per-device chase bank of the engine truncates beyond 128

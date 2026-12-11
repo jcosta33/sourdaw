@@ -269,6 +269,20 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         ]);
     });
 
+    it('chases a data entry on the position’s own frame behind the select written earlier, so both copies set the bend range', () => {
+        const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12)];
+        const entry = chase(stream, 2, false);
+        const selectBeforeData = [
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+        ];
+
+        expect(messages(entry)).toEqual(selectBeforeData);
+        expect(entry.every((event) => event.time === 2)).toBe(true);
+        expect(messages(chase(stream, 1.5, false))).toEqual(selectBeforeData.slice(0, 2));
+    });
+
     it('leaves a relative step on the position’s own frame out of an entry chase, and keeps it in a wrap’s', () => {
         const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 2), cc(2, 96, 0)];
         const steps = (events: AudioGraphMidiChannelEvent[]) =>

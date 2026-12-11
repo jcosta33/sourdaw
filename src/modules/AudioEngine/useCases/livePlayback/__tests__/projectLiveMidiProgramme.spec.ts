@@ -1921,6 +1921,26 @@ describe('the hosted chase entry table (#7685)', () => {
         }
     );
 
+    it('chases the last of two writes to one controller on the target frame and the schedule replays both in order', () => {
+        const row: Row = {
+            name: 'two controller writes on the target',
+            stored: [
+                [0, 1, 10],
+                [0, 1, 100],
+            ],
+            entryChase: [[1, 100]],
+            wrapDelivered: [],
+        };
+        const target = programmeOf(row, { loopStartSeconds: null }).targets[0];
+        expect(target).toBeDefined();
+
+        expect(controlsOf(target?.chaseAt?.(seconds(TARGET_BEAT)) ?? [])).toEqual([[1, 100]]);
+        expect(controlsOf((target?.events ?? []).filter((event) => !isMidiNoteEvent(event)))).toEqual([
+            [1, 10],
+            [1, 100],
+        ]);
+    });
+
     /** A beat whose stored messages the projector puts a sub-frame before the target: the same frame. */
     const SUB_FRAME_BEFORE = -0.00001;
 
