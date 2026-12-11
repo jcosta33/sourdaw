@@ -75,6 +75,8 @@ import {
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
 
+import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
+
 /** `DevicePayload` in `graph.rs`: project truth minus the opaque state. */
 export type NativeGraphWireDevice = Readonly<{
     id: string;
@@ -482,11 +484,7 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
         return { kind: command.kind, trackId: command.trackId };
     }
     if (command.kind === 'release-live-holds') {
-        return {
-            kind: command.kind,
-            ...(command.channel === undefined ? {} : { channel: command.channel }),
-            ...(command.holds === undefined ? {} : { holds: command.holds }),
-        };
+        return serializeReleaseLiveHolds(command);
     }
     const target = { trackId: command.target.trackId, deviceId: command.target.deviceId };
     switch (command.kind) {

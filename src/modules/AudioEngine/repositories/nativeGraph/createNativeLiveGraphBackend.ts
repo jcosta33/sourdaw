@@ -345,6 +345,17 @@ function createNativeRollBatch(transport: NativeRollTransport): AudioGraphComman
     return { schemaVersion: 1, commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll] };
 }
 
+function announceApplied(
+    onBatchApplied: (() => void) | undefined,
+    batch: AudioGraphCommandBatch,
+    result: AudioGraphApplyResult
+): AudioGraphApplyResult {
+    if (result.application === 'applied' && !batch.replaceTopology) {
+        onBatchApplied?.();
+    }
+    return result;
+}
+
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
     const { transport, acquireNativeSampleBank } = deps;
     let disposed = false;
@@ -437,20 +448,13 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
             });
     }
 
-    function announceApplied(batch: AudioGraphCommandBatch, result: AudioGraphApplyResult): AudioGraphApplyResult {
-        if (result.application === 'applied' && !batch.replaceTopology) {
-            deps.onBatchApplied?.();
-        }
-        return result;
-    }
-
     return {
         backendId: NATIVE_LIVE_BACKEND_ID,
         get disposed(): boolean {
             return disposed;
         },
         async apply(batch: AudioGraphCommandBatch): Promise<AudioGraphApplyResult> {
-            return announceApplied(batch, await apply(batch));
+            return announceApplied(deps.onBatchApplied, batch, await apply(batch));
         },
         /** A single roll's final position and carrier handoff, after material preparation. */
         async rollAtFinalAdmission(
@@ -458,7 +462,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
             finalize: () => NativeRollTransport
         ): Promise<AudioGraphApplyResult> {
             const batch = createNativeRollBatch({ positionSeconds });
-            return announceApplied(batch, await apply(batch, finalize));
+            return announceApplied(deps.onBatchApplied, batch, await apply(batch, finalize));
         },
 
         dispose(): void {
