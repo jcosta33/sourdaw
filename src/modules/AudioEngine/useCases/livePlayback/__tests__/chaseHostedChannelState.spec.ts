@@ -309,6 +309,84 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
     });
 });
 
+describe('chaseHostedChannelState — the entry frame’s data and steps address the selection in force before it', () => {
+    const control = (controller: number, value: number): AudioGraphMidiChannelMessage => ({
+        kind: 'control-change',
+        controller,
+        value,
+    });
+    const selectRpnZero = [control(101, 0), control(100, 0)];
+    const selectNrpn = [control(99, 5), control(98, 7)];
+    const rpnZeroWithData = [cc(1, 101, 0), cc(1, 100, 0), cc(1, 6, 10)];
+
+    it('ends on the selection before the frame when a Data Entry comes before the frame’s first select', () => {
+        const stream = [...rpnZeroWithData.slice(0, 2), cc(2, 6, 12), cc(2, 99, 5), cc(2, 98, 7)];
+
+        expect(messages(chase(stream, 2, false))).toEqual([
+            ...selectRpnZero,
+            control(6, 12),
+            ...selectNrpn,
+            ...selectRpnZero,
+        ]);
+    });
+
+    it('ends on the selection before the frame when a step comes before the frame’s first NRPN select', () => {
+        const stream = [...rpnZeroWithData, cc(2, 96, 0), cc(2, 99, 5), cc(2, 98, 7)];
+
+        expect(messages(chase(stream, 2, false))).toEqual([
+            ...selectRpnZero,
+            control(6, 10),
+            ...selectNrpn,
+            ...selectRpnZero,
+        ]);
+    });
+
+    it('ends on the selection before the frame when a step comes before the frame’s Reset All Controllers', () => {
+        const stream = [...rpnZeroWithData, cc(2, 96, 0), cc(2, 121, 0)];
+
+        expect(messages(chase(stream, 2, false))).toEqual([
+            ...selectRpnZero,
+            control(6, 10),
+            control(101, 127),
+            control(100, 127),
+            ...selectRpnZero,
+        ]);
+    });
+
+    it('ends on the null selection before the frame, the null included', () => {
+        const stream = [
+            ...rpnZeroWithData,
+            cc(1.5, 101, 127),
+            cc(1.5, 100, 127),
+            cc(2, 6, 12),
+            cc(2, 99, 5),
+            cc(2, 98, 7),
+        ];
+
+        expect(messages(chase(stream, 2, false)).slice(-2)).toEqual([control(101, 127), control(100, 127)]);
+    });
+
+    it('ends on the Null NRPN when nothing was selected before the frame', () => {
+        const stream = [cc(2, 6, 12), cc(2, 99, 5), cc(2, 98, 7)];
+
+        expect(messages(chase(stream, 2, false))).toEqual([...selectNrpn, control(99, 127), control(98, 127)]);
+    });
+
+    it('leaves a frame that starts with a selection change, and a frame with none, as the fold gives them', () => {
+        const startsWithSelect = [...rpnZeroWithData, cc(2, 99, 5), cc(2, 98, 7), cc(2, 6, 3)];
+        const noSelect = [...rpnZeroWithData, cc(2, 6, 3)];
+
+        expect(messages(chase(startsWithSelect, 2, false)).slice(-3)).toEqual([...selectNrpn, control(6, 3)]);
+        expect(messages(chase(noSelect, 2, false))).toEqual([...selectRpnZero, control(6, 3)]);
+    });
+
+    it('leaves a wrap’s chase on the selection the frame leaves', () => {
+        const stream = [...rpnZeroWithData, cc(2, 6, 12), cc(2, 99, 5), cc(2, 98, 7)];
+
+        expect(messages(chase(stream, 2, true)).slice(-2)).toEqual(selectNrpn);
+    });
+});
+
 describe('chaseHostedChannelState — a stored Reset All Controllers folds into its RP-015 values', () => {
     const RESET = 121;
     const nullSelect = (time: number, channel = 0): AudioGraphMidiChannelEvent[] => [

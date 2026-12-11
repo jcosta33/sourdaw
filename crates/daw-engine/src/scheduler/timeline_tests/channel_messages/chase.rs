@@ -296,6 +296,35 @@ fn a_release_of_an_off_centre_wheel_leaves_the_chased_bend_standing() {
     );
 }
 
+/// A chased bend that reached the instrument is stored material after the
+/// player's bend: it ends the player's wheel claim, so a later release has no
+/// position of the player's to centre and the instrument stays on the chase.
+#[test]
+fn a_chased_bend_ends_the_players_wheel_claim() {
+    let (mut harness, received) = playing_harness();
+    harness.send(live_bend(12_000));
+    harness.render(BLOCK);
+    harness.send(chased(MidiChannelMessage::PitchBend { value: 9_000 }));
+    harness.render(BLOCK);
+    harness.send(GraphCommand::ReleaseLiveHolds {
+        channels: u16::MAX,
+        holds: LiveHolds {
+            wheel: true,
+            ..LiveHolds::default()
+        },
+    });
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![
+            MidiChannelMessage::PitchBend { value: 12_000 },
+            MidiChannelMessage::PitchBend { value: 9_000 }
+        ],
+        "the release sends no centred bend: the instrument stays on the chased bend"
+    );
+}
+
 #[test]
 fn a_chased_lift_never_reaches_a_pedal_the_player_holds() {
     let (mut harness, received) = playing_harness();

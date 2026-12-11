@@ -307,7 +307,15 @@ function stateOf(instrument: Instrument) {
 
 /* ── The stored stream ──────────────────────────────────────────────────── */
 
-type StoredRow = Readonly<{ id: string; beat: number; controller?: number; value: number; bend?: true }>;
+type StoredRow = Readonly<{
+    id: string;
+    beat: number;
+    controller?: number;
+    value: number;
+    bend?: true;
+    /** The row's MIDI channel; absent is channel 0. */
+    channel?: number;
+}>;
 
 /**
  * The hosted track's stored rows, all on channel 0. Before the loop: a sustain
@@ -427,11 +435,11 @@ function writeStoredRows(rows: readonly StoredRow[]): void {
                 controller: row.controller,
                 value: row.value,
                 beat: row.beat,
-                channel: 0,
+                channel: row.channel ?? 0,
             });
         }
         if (row.bend) {
-            bendRows.push({ id: row.id, value: row.value, beat: row.beat, channel: 0 });
+            bendRows.push({ id: row.id, value: row.value, beat: row.beat, channel: row.channel ?? 0 });
         }
     }
     midiStore.set({
@@ -728,11 +736,12 @@ function stateWrittenThrough(
     }));
     const rows = framed.filter(({ frame }) => frame <= lastFrame).sort((left, right) => left.frame - right.frame);
     for (const { row } of rows) {
+        const channel = row.channel ?? 0;
         if (row.controller !== undefined) {
-            receive(instrument, 0, { kind: 'control-change', controller: row.controller, value: row.value });
+            receive(instrument, channel, { kind: 'control-change', controller: row.controller, value: row.value });
         }
         if (row.bend) {
-            receive(instrument, 0, { kind: 'pitch-bend', value: PITCH_BEND_CENTRE + row.value });
+            receive(instrument, channel, { kind: 'pitch-bend', value: PITCH_BEND_CENTRE + row.value });
         }
     }
     return instrument;
@@ -1088,6 +1097,93 @@ async function checkEntryGrid(testCase: Case, tally: EntryGridTally, fraction: n
     }
 }
 
+/* ── The entry frame's registered-parameter messages ────────────────────── */
+
+type FrameMessage = 'select' | 'data' | 'step' | 'reset';
+const FRAME_MESSAGES: readonly FrameMessage[] = ['select', 'data', 'step', 'reset'];
+
+/** Every ordered sequence of one to three messages, repetition allowed: 4 + 16 + 64. */
+function sequencesUpTo(length: number): FrameMessage[][] {
+    let level: FrameMessage[][] = [[]];
+    const all: FrameMessage[][] = [];
+    for (let size = 1; size <= length; size += 1) {
+        level = level.flatMap((prefix) => FRAME_MESSAGES.map((message) => [...prefix, message]));
+        all.push(...level);
+    }
+    return all;
+}
+
+const ENTRY_FRAME_SEQUENCES = sequencesUpTo(3);
+
+/** A parameter, selected and given data, that none of the frame's selects names. */
+function frameHistoryRows(testCase: Case): StoredRow[] {
+    const beatOfFrame = (frame: number): number => beatAtFrame(frame, testCase.sampleRate);
+    return [
+        {
+            id: 'history-nrpn-msb',
+            beat: beatOfFrame(frameAt(secondsAtBeat(0.5), testCase.sampleRate)),
+            controller: 99,
+            value: 1,
+        },
+        {
+            id: 'history-nrpn-lsb',
+            beat: beatOfFrame(frameAt(secondsAtBeat(0.5), testCase.sampleRate)),
+            controller: 98,
+            value: 2,
+        },
+        {
+            id: 'history-data',
+            beat: beatOfFrame(frameAt(secondsAtBeat(0.75), testCase.sampleRate)),
+            controller: 6,
+            value: 10,
+        },
+    ];
+}
+
+/** The sequence written on one frame, in order; each select names another parameter and each data entry another value. */
+function sequenceRows(sequence: readonly FrameMessage[], frame: number, testCase: Case): StoredRow[] {
+    const beat = beatAtFrame(frame, testCase.sampleRate);
+    return sequence.flatMap((message, index): StoredRow[] => {
+        const id = `frame-${index}-${message}`;
+        if (message === 'select') {
+            return [
+                { id: `${id}-msb`, beat, controller: 99, value: 5 },
+                { id: `${id}-lsb`, beat, controller: 98, value: 3 + index },
+            ];
+        }
+        if (message === 'data') {
+            return [{ id, beat, controller: 6, value: 40 + index }];
+        }
+        if (message === 'step') {
+            return [{ id, beat, controller: 96, value: 0 }];
+        }
+        return [{ id, beat, controller: RESET_ALL_CONTROLLERS, value: 0 }];
+    });
+}
+
+function entryFramePoint(
+    sampleRate: number,
+    delayName: string,
+    mode: Mode,
+    frameOf: (testCase: Case) => number
+): readonly [string, Case, number] {
+    const testCase = casesOf().find(
+        (candidate) =>
+            candidate.sampleRate === sampleRate && candidate.delayName === delayName && candidate.mode === mode
+    );
+    if (!testCase) {
+        throw new Error(`the grid has no ${sampleRate} Hz, ${delayName}, ${mode} case`);
+    }
+    const frame = frameOf(testCase);
+    return [`${sampleRate} Hz, delay ${delayName}, ${mode}, written frame ${frame}`, testCase, frame];
+}
+
+const ENTRY_FRAME_SEQUENCE_POINTS = [
+    entryFramePoint(48_000, '0 frames', 'straight', (testCase) => frameAt(secondsAtBeat(3), testCase.sampleRate)),
+    entryFramePoint(48_000, '0 frames', 'looped', (testCase) => testCase.loopStartFrame),
+    entryFramePoint(48_000, '13.5 frames', 'straight', (testCase) => frameAt(secondsAtBeat(3), testCase.sampleRate)),
+] as const;
+
 const ENTRY_GRID_GROUPS = SAMPLE_RATES.flatMap((sampleRate) =>
     (['straight', 'looped'] as const).map((mode) => [`${sampleRate} Hz, ${mode}`, sampleRate, mode] as const)
 );
@@ -1162,6 +1258,75 @@ describe('a hosted instrument entered at a frame holds the state continuous play
             comparesParameters ? owed : { ...owed, parameters: [] }
         );
     });
+
+    it('chases each message on the channel it was stored on', async () => {
+        const testCase = casesOf().find(
+            ({ sampleRate, delayName, mode }) =>
+                sampleRate === 48_000 && delayName === '0 frames' && mode === 'straight'
+        );
+        if (!testCase) {
+            throw new Error('the grid lost its straight 0-frame case');
+        }
+        const rows: StoredRow[] = [
+            { id: 'ch3-cc1', beat: 0.25, controller: 1, value: 31, channel: 3 },
+            { id: 'ch9-cc1', beat: 0.25, controller: 1, value: 92, channel: 9 },
+            { id: 'ch3-bend', beat: 0.5, value: 1500, bend: true, channel: 3 },
+            { id: 'ch9-bend', beat: 0.5, value: -700, bend: true, channel: 9 },
+            { id: 'ch3-sustain', beat: 0.75, controller: SUSTAIN, value: 127, channel: 3 },
+            { id: 'ch3-rpn-msb', beat: 1, controller: 101, value: 0, channel: 3 },
+            { id: 'ch3-rpn-lsb', beat: 1, controller: 100, value: 0, channel: 3 },
+            { id: 'ch3-data-entry', beat: 1.25, controller: 6, value: 5, channel: 3 },
+            { id: 'ch9-nrpn-msb', beat: 1, controller: 99, value: 5, channel: 9 },
+            { id: 'ch9-nrpn-lsb', beat: 1, controller: 98, value: 7, channel: 9 },
+            { id: 'ch9-data-entry', beat: 1.25, controller: 6, value: 20, channel: 9 },
+        ];
+        installSession(testCase, rows);
+        const positionSeconds = secondsAtBeat(2);
+        await armAt(testCase, positionSeconds);
+
+        const chase = chaseEvents(positionSeconds);
+        const instrument = freshInstrument();
+        hear(instrument, chase);
+
+        const channelsChased = [...new Set(chase.map(({ channel }) => channel))].sort((left, right) => left - right);
+        expect(channelsChased).toEqual([3, 9]);
+        const owed = stateOf(stateWrittenThrough(testCase, frameAt(positionSeconds, testCase.sampleRate), rows));
+        expect(owed.controllers).toEqual([
+            ['3:1', 31],
+            ['9:1', 92],
+        ]);
+        expect(stateOf(instrument)).toEqual(owed);
+    });
+
+    it.each(ENTRY_FRAME_SEQUENCE_POINTS)(
+        '%s: every ordered sequence of one to three data, step, select and reset messages on the entry frame ends where continuous play does',
+        async (_name, testCase, writtenFrame) => {
+            const failures: string[] = [];
+            for (const sequence of ENTRY_FRAME_SEQUENCES) {
+                const rows = [...frameHistoryRows(testCase), ...sequenceRows(sequence, writtenFrame, testCase)];
+                const store = installSession(testCase, rows);
+                const position = placedAt(writtenFrame + testCase.delayFrames, 0, testCase.sampleRate);
+                await armAt(testCase, position.seconds);
+                const instrument = freshInstrument();
+                hear(instrument, chaseEvents(position.seconds));
+                hear(instrument, store.render(position.frame, position.frame + 1));
+                disarmNativeLiveMidiWriter();
+
+                const held = stateOf(instrument);
+                const owed = stateOf(stateWrittenThrough(testCase, writtenFrame, rows));
+                if (JSON.stringify(held) !== JSON.stringify(owed)) {
+                    failures.push(
+                        `${sequence.join(' ')}: held ${JSON.stringify(held.parameters)} owed ${JSON.stringify(owed.parameters)}`
+                    );
+                }
+            }
+
+            expect(ENTRY_FRAME_SEQUENCES).toHaveLength(84);
+            expect(failures.length, `${failures.length} of 84 differ, first: ${failures.slice(0, 3).join(' | ')}`).toBe(
+                0
+            );
+        }
+    );
 
     it('places every near-loop-end press on the frame its row names', () => {
         for (const testCase of casesOf()) {

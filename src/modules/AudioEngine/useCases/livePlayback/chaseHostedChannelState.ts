@@ -20,6 +20,16 @@
  * message is folded too because a far locate's re-arm can land after that
  * frame, the engine then drops the frame's stored messages as late, and the
  * chase is the only carrier left; a doubled absolute message changes nothing.
+ * The one exception is the registered-parameter selection, because replaying a
+ * selection is not neutral: a Data Entry or a step addresses the selection in
+ * force when it plays. A channel whose entry frame plays a Data Entry (6, 38) or
+ * a step (96, 97) before the frame's first selection change (101, 100, 99, 98
+ * or Reset All Controllers, which nulls the selection) therefore ends its
+ * chased registered block on the selection in force before the frame, taken
+ * from the MIDI fold of what lies before the frame, so the pass replays that
+ * data and those steps to the parameter continuous play applied them to. The
+ * parameter values are still folded through the whole frame. A frame that
+ * starts with a selection change, or holds none, folds as above.
  * A loop wrap stores the chase at the loop start, ordered after that frame's
  * stored messages, and includes the steps too: its restore is absolute (a Data
  * Entry resets a value before any step behind it, an unanchored step is a Data
@@ -100,6 +110,12 @@
  */
 
 import {
+    CC_DATA_DECREMENT,
+    CC_DATA_ENTRY_LSB,
+    CC_DATA_ENTRY_MSB,
+    CC_DATA_INCREMENT,
+    CC_NRPN_LSB,
+    CC_NRPN_MSB,
     CC_RESET_ALL_CONTROLLERS,
     CC_RPN_LSB,
     CC_RPN_MSB,
@@ -116,6 +132,8 @@ import { type HostedChannelMessageSource } from './projectHostedChannelStream';
 import { secondsToFrames } from './secondsToFrames';
 
 type RegisteredParameterChase = HostedChannelMessageSource['registeredParameterChase'];
+
+type RegisteredMessage = { channel: number; controller: number; value: number };
 
 type ChaseInput = Readonly<{
     /** The target's whole stored stream, unfiltered, in posting order. */
@@ -135,6 +153,20 @@ type LastWrite = Readonly<{ index: number; event: AudioGraphMidiChannelEvent; li
 const CC_EXPRESSION = 11;
 const EXPRESSION_AFTER_RESET = 127;
 const NULL_REGISTERED_PARAMETER_VALUE = 127;
+/** The controllers that change the registered-parameter selection: a Reset All Controllers nulls it (RP-015). */
+const SELECTION_CONTROLLERS: readonly number[] = [
+    CC_RPN_MSB,
+    CC_RPN_LSB,
+    CC_NRPN_MSB,
+    CC_NRPN_LSB,
+    CC_RESET_ALL_CONTROLLERS,
+];
+const DATA_CONTROLLERS: readonly number[] = [
+    CC_DATA_ENTRY_MSB,
+    CC_DATA_ENTRY_LSB,
+    CC_DATA_INCREMENT,
+    CC_DATA_DECREMENT,
+];
 
 /** RP-015 leaves these controllers as they were: bank select, volume, pan, sound controllers and effect depths. */
 function isExemptFromReset(controller: number): boolean {
@@ -259,14 +291,99 @@ function centredBendChannels(input: ChaseInput, lastWrites: ReadonlyMap<string, 
     return channels;
 }
 
+function isSelectionChange(controller: number): boolean {
+    return SELECTION_CONTROLLERS.includes(controller);
+}
+
+function isDataOrStep(controller: number): boolean {
+    return DATA_CONTROLLERS.includes(controller);
+}
+
+function isOnEntryFrame(input: ChaseInput, event: AudioGraphMidiChannelEvent): boolean {
+    return !input.includesPositionFrameSteps && secondsToFrames(event.time, input.sampleRate) === input.atFrame;
+}
+
+/**
+ * The channels whose entry frame plays a Data Entry or a step before its first
+ * selection change and changes the selection afterwards: the fold ends such a
+ * channel on the selection the frame leaves, but the pass replays that data and
+ * those steps first, to the selection in force before the frame.
+ */
+function channelsAddressingTheSelectionBeforeTheFrame(input: ChaseInput): number[] {
+    const startsWithData = new Map<number, boolean>();
+    const changesSelection = new Set<number>();
+    for (const event of input.stream) {
+        const { message } = event;
+        if (message.kind !== 'control-change' || !isOnEntryFrame(input, event)) {
+            continue;
+        }
+        if (isSelectionChange(message.controller)) {
+            changesSelection.add(event.channel);
+            startsWithData.set(event.channel, startsWithData.get(event.channel) ?? false);
+        } else if (isDataOrStep(message.controller)) {
+            startsWithData.set(event.channel, startsWithData.get(event.channel) ?? true);
+        }
+    }
+    const channels: number[] = [];
+    for (const [channel, startsWith] of startsWithData) {
+        if (startsWith && changesSelection.has(channel)) {
+            channels.push(channel);
+        }
+    }
+    return channels;
+}
+
+/** The select the fold's output leaves a channel on: its last select pair, or the Null NRPN where it selected nothing. */
+function trailingSelection(chased: readonly RegisteredMessage[], channel: number): RegisteredMessage[] {
+    const own = chased.filter((message) => message.channel === channel);
+    const lastSelect = own.findLastIndex(({ controller }) => controller === CC_RPN_MSB || controller === CC_NRPN_MSB);
+    if (lastSelect === -1) {
+        return [
+            { channel, controller: CC_NRPN_MSB, value: NULL_REGISTERED_PARAMETER_VALUE },
+            { channel, controller: CC_NRPN_LSB, value: NULL_REGISTERED_PARAMETER_VALUE },
+        ];
+    }
+    return own.slice(lastSelect, lastSelect + 2);
+}
+
+/** The selection each affected channel held before the entry frame, as the MIDI fold of what came before it leaves it. */
+function selectionsBeforeTheFrame(
+    input: ChaseInput,
+    registeredParameterChase: Exclude<RegisteredParameterChase, 'none'>
+): RegisteredMessage[] {
+    const channels = channelsAddressingTheSelectionBeforeTheFrame(input);
+    if (channels.length === 0) {
+        return [];
+    }
+    const before = registeredParameterChase(
+        registeredMessagesWhere(input, (event) => secondsToFrames(event.time, input.sampleRate) < input.atFrame)
+    );
+    return channels.flatMap((channel) => trailingSelection(before, channel));
+}
+
 function registeredParameterEvents(input: ChaseInput): AudioGraphMidiChannelEvent[] {
     const { registeredParameterChase } = input;
     if (registeredParameterChase === 'none') {
         return [];
     }
-    const messages: { channel: number; controller: number; value: number }[] = [];
+    const chased = [
+        ...registeredParameterChase(registeredMessagesWhere(input, (event) => isFolded(input, event))),
+        ...selectionsBeforeTheFrame(input, registeredParameterChase),
+    ];
+    return chased.map(({ channel, controller, value }): AudioGraphMidiChannelEvent => ({
+        time: stampedOnPosition(input),
+        channel,
+        message: { kind: 'control-change', controller, value },
+    }));
+}
+
+function registeredMessagesWhere(
+    input: ChaseInput,
+    includes: (event: AudioGraphMidiChannelEvent) => boolean
+): RegisteredMessage[] {
+    const messages: RegisteredMessage[] = [];
     for (const event of input.stream) {
-        if (!isFolded(input, event)) {
+        if (!includes(event)) {
             continue;
         }
         if (isResetAllControllers(event.message)) {
@@ -281,11 +398,7 @@ function registeredParameterEvents(input: ChaseInput): AudioGraphMidiChannelEven
             messages.push({ channel: event.channel, controller: event.message.controller, value: event.message.value });
         }
     }
-    return registeredParameterChase(messages).map(({ channel, controller, value }): AudioGraphMidiChannelEvent => ({
-        time: stampedOnPosition(input),
-        channel,
-        message: { kind: 'control-change', controller, value },
-    }));
+    return messages;
 }
 
 export function chaseHostedChannelState(input: ChaseInput): AudioGraphMidiChannelEvent[] {
