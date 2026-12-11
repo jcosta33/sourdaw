@@ -193,6 +193,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/removeLane.ts',
     'scripts/repairReviewFinding.ts',
     'scripts/resolveThread.ts',
+    'scripts/sharedGitConfig.ts',
     'scripts/resourceGuard.ts',
     'scripts/resourceGuardDarwinFileProof.ts',
     'scripts/resourceGuardDisk.ts',
