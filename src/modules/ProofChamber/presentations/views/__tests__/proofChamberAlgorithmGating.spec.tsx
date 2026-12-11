@@ -1,4 +1,4 @@
-import { render, fireEvent, screen, cleanup } from '@testing-library/react';
+import { render, fireEvent, screen, cleanup, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -85,7 +85,8 @@ vi.mock('../../../useCases/proofChamber/hydrateChamberStateFromProject', () => (
  * panel: it has to gate the write itself, so a child that forgot to check
  * cannot put a value the engine drops into project truth.
  */
-vi.mock('../../components/DecayEqOverlay', () => ({
+vi.mock('../../components/DecayEqOverlay', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../components/DecayEqOverlay')>()),
     DecayEqOverlay: ({
         multipliers,
         onChange,
@@ -136,38 +137,39 @@ let MOCKED_CHAMBER_STORE_STATE = { activeInstanceId: DEVICE_ID, instances: {} };
 type PanelControl = {
     readonly role: 'slider' | 'button';
     readonly name: string;
+    readonly section?: string;
 };
 
 const PANEL_CONTROLS: Readonly<Record<string, PanelControl>> = {
     mix: { role: 'slider', name: 'Mix' },
     decay: { role: 'slider', name: 'Decay' },
-    damping: { role: 'slider', name: 'Damp' },
+    damping: { role: 'slider', name: 'Damp', section: 'Tone' },
     predelay: { role: 'slider', name: 'Pre' },
     size: { role: 'slider', name: 'Size' },
-    mod_rate: { role: 'slider', name: 'Rate' },
-    mod_depth: { role: 'slider', name: 'Depth' },
-    diffusion: { role: 'slider', name: 'Diffuse' },
-    high_cut: { role: 'slider', name: 'Hi Cut' },
-    low_cut: { role: 'slider', name: 'Lo Cut' },
+    mod_rate: { role: 'slider', name: 'Rate', section: 'Motion' },
+    mod_depth: { role: 'slider', name: 'Depth', section: 'Motion' },
+    diffusion: { role: 'slider', name: 'Diffuse', section: 'Tone' },
+    high_cut: { role: 'slider', name: 'Hi Cut', section: 'Tone' },
+    low_cut: { role: 'slider', name: 'Lo Cut', section: 'Tone' },
     width: { role: 'slider', name: 'Width' },
-    freeze: { role: 'button', name: 'Freeze' },
-    shimmer: { role: 'button', name: 'Shimmer' },
-    shimmer_amount: { role: 'slider', name: 'Amount' },
-    shimmer_pitch: { role: 'slider', name: 'Pitch' },
-    gravity: { role: 'slider', name: 'Gravity' },
-    saturation: { role: 'button', name: 'Saturation' },
-    saturation_type: { role: 'button', name: 'Cheby' },
-    early_late: { role: 'slider', name: 'E/L' },
-    density: { role: 'slider', name: 'Density' },
+    freeze: { role: 'button', name: 'Freeze', section: 'Decay EQ' },
+    shimmer: { role: 'button', name: 'Shimmer', section: 'Shimmer' },
+    shimmer_amount: { role: 'slider', name: 'Amount', section: 'Shimmer' },
+    shimmer_pitch: { role: 'slider', name: 'Pitch', section: 'Shimmer' },
+    gravity: { role: 'slider', name: 'Gravity', section: 'Advanced' },
+    saturation: { role: 'button', name: 'Saturation', section: 'Advanced' },
+    saturation_type: { role: 'button', name: 'Cheby', section: 'Advanced' },
+    early_late: { role: 'slider', name: 'E/L', section: 'Routing' },
+    density: { role: 'slider', name: 'Density', section: 'Advanced' },
     // The six Decay EQ bands, drawn by the overlay rather than by a knob — see
     // the stub above for how they become addressable here.
-    decay_eq_0: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[0]! },
-    decay_eq_1: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[1]! },
-    decay_eq_2: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[2]! },
-    decay_eq_3: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[3]! },
-    decay_eq_4: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[4]! },
-    decay_eq_5: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[5]! },
-    vintage: { role: 'slider', name: 'Vintage' },
+    decay_eq_0: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[0]!, section: 'Decay EQ' },
+    decay_eq_1: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[1]!, section: 'Decay EQ' },
+    decay_eq_2: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[2]!, section: 'Decay EQ' },
+    decay_eq_3: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[3]!, section: 'Decay EQ' },
+    decay_eq_4: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[4]!, section: 'Decay EQ' },
+    decay_eq_5: { role: 'button', name: DECAY_EQ_CONTROL_NAMES[5]!, section: 'Decay EQ' },
+    vintage: { role: 'slider', name: 'Vintage', section: 'Advanced' },
 };
 
 const ALGORITHMS: readonly ProofChamberAlgorithm[] = ['plate', 'fdn-8', 'fdn-16', 'spring', 'reverse'];
@@ -188,19 +190,19 @@ function renderPanel(algorithm: ProofChamberAlgorithm, overrides: Partial<ProofC
     };
     MOCKED_CHAMBER_STORE_STATE = {
         activeInstanceId: DEVICE_ID,
-        instances: { [DEVICE_ID]: { id: DEVICE_ID, isBypassed: false, uiLevel: 5, engineState } },
+        instances: { [DEVICE_ID]: { id: DEVICE_ID, isBypassed: false, engineState } },
     };
     render(<ProofChamberPanel deviceId={DEVICE_ID} />);
-    // The Decay EQ overlay is behind a view toggle that starts closed, and its
-    // six bands are part of the population below. The chip is a view control,
-    // not a parameter write, so opening it here changes nothing the assertions
-    // measure.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Decay EQ' })[0]!);
 }
 
-/** Every node carrying this control, because the switches are rendered on both the rail and the deck. */
-function controlsNamed({ role, name }: PanelControl): HTMLElement[] {
-    return screen.getAllByRole(role, { name });
+function controlsNamed({ role, name, section }: PanelControl): HTMLElement[] {
+    if (section) {
+        const nav = within(screen.getByRole('navigation', { name: 'Dutch Oven sections' }));
+        fireEvent.click(nav.getByRole('button', { name: section }));
+        const regionName = role === 'button' && name.startsWith('Decay EQ ') ? 'Tail view' : `${section} controls`;
+        return within(screen.getByRole('region', { name: regionName })).getAllByRole(role, { name });
+    }
+    return within(screen.getByRole('region', { name: 'Core' })).getAllByRole(role, { name });
 }
 
 /** Drive the control the way a user would, and report whether a parameter write left the panel. */
@@ -251,7 +253,7 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
 
         expect(screen.queryAllByRole('slider', { name: 'Parameter control' })).toEqual([]);
         expect(screen.getAllByRole('slider', { name: 'Width' }).length).toBeGreaterThan(0);
-        expect(screen.getAllByRole('slider', { name: 'E/L' }).length).toBeGreaterThan(0);
+        expect(controlsNamed(PANEL_CONTROLS.early_late!).length).toBeGreaterThan(0);
     });
 
     it('has a control mapped for every parameter the panel can write', () => {
@@ -292,7 +294,7 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
         expect(decay).toHaveAttribute('aria-valuenow', '0.95');
         expect(damping).toHaveAttribute('aria-valuemax', '0.99');
         expect(damping).toHaveAttribute('aria-valuenow', '0.99');
-        expect(screen.getAllByText('0.950')).toHaveLength(2);
+        expect(screen.getByText('0.950')).toBeVisible();
         expect(screen.getAllByText('99%')).toHaveLength(2);
     });
 
@@ -325,11 +327,6 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
 
         for (const [paramId, control] of Object.entries(PANEL_CONTROLS)) {
             it(`refuses writes from the ${algorithm} engine's dead ${paramId} control and accepts it when live`, () => {
-                // One panel per control keeps the write oracle independent: a
-                // chip toggles, and a second copy left mounted would make
-                // `getAllByRole` return the previous render's nodes too.
-                cleanup();
-                vi.mocked(executeUserAppAction).mockClear();
                 renderPanel(algorithm);
 
                 const writes = writesReachingEngine(paramId, control);
@@ -443,8 +440,8 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
         renderPanel('plate');
         vi.mocked(executeUserAppAction).mockClear();
 
-        const [reverseChip] = screen.getAllByRole('button', { name: 'Reverse' });
-        fireEvent.click(reverseChip!);
+        const algorithms = within(screen.getByRole('group', { name: 'Reverb algorithm' }));
+        fireEvent.click(algorithms.getByRole('button', { name: 'Reverse' }));
 
         const written = vi
             .mocked(executeUserAppAction)

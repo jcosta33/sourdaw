@@ -17,7 +17,7 @@ use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::meter::PeakHold;
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
 use crate::playback_windows::{PlaybackWindowReader, PlaybackWindowSource};
-use crate::plugin_slot::{ClapAuxOutput, DetectorBinding, DetectorInput};
+use crate::plugin_slot::{ClapAuxOutput, ClapAuxOutputs, DetectorBinding, DetectorInput};
 use crate::scheduler::StripPeak;
 use triple_buffer::{Input, Output};
 
@@ -1730,6 +1730,11 @@ pub struct TimelineBus {
 }
 
 impl TimelineBus {
+    #[cfg(feature = "command-capture-fixture")]
+    pub(crate) fn fixture_input(&self, frames: usize) -> (&[f32], &[f32]) {
+        (&self.input_left[..frames], &self.input_right[..frames])
+    }
+
     /// Build a bus on the control thread, for the reason given on
     /// [`TimelineTrack::new`].
     pub fn new(id: usize) -> Box<Self> {
@@ -1800,13 +1805,97 @@ impl TimelineBus {
 }
 
 /// One auxiliary edge, pre-resolved against the exact activated source layout.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClapAuxReturnRoute {
     pub source_track_id: usize,
     pub source_effect_id: usize,
     pub bus_id: usize,
+    pub port_id: u32,
     pub layout: u64,
-    pub channel: usize,
+    pub channels: [usize; 2],
+}
+
+impl ClapAuxReturnRoute {
+    pub const fn shares_instrument_with(self, other: Self) -> bool {
+        self.source_track_id == other.source_track_id
+            && self.source_effect_id == other.source_effect_id
+            && self.layout == other.layout
+    }
+
+    pub const fn has_distinct_destination_and_port(self, other: Self) -> bool {
+        self.bus_id != other.bus_id && self.port_id != other.port_id
+    }
+}
+
+pub type ClapAuxReturnRoutes = [Option<ClapAuxReturnRoute>; 2];
+
+#[derive(Clone, Copy)]
+struct ActiveClapAuxReturn {
+    route: ClapAuxReturnRoute,
+    latency_supported: bool,
+    activation_invalidated: bool,
+}
+
+/// One reserved hold for a CLAP return that needs to meet a later Bus input.
+struct ClapAuxCompensation {
+    route: Option<ClapAuxReturnRoute>,
+    delay: CompensationDelay,
+}
+
+impl ClapAuxCompensation {
+    fn new() -> Self {
+        Self {
+            route: None,
+            delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.route = None;
+        // Forget the valid history. The next nonzero aim clears its read span.
+        self.delay.set_delay(0);
+        self.delay.restart_from_silence();
+    }
+
+    fn aim(&mut self, delayed: Option<(ClapAuxReturnRoute, usize)>) {
+        let Some((route, depth)) = delayed else {
+            if self.route.is_some() {
+                self.reset();
+            }
+            return;
+        };
+        if self.route != Some(route) {
+            self.reset();
+            self.route = Some(route);
+        }
+        self.delay.set_delay(depth);
+    }
+
+    fn sum_into_bus(
+        &mut self,
+        route: ClapAuxReturnRoute,
+        returns: &[Option<ActiveClapAuxReturn>; 2],
+        buses: &mut [Box<TimelineBus>],
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
+        // The wrapper can invalidate the activation in this span. Drop its
+        // buffered samples too, before any of them reach the Bus.
+        if !returns
+            .iter()
+            .flatten()
+            .any(|state| state.route == route && !state.activation_invalidated)
+        {
+            self.reset();
+            return;
+        }
+        let frames = left.len();
+        self.delay.run(left, right, frames);
+        if let Some(bus) = buses.iter_mut().find(|bus| bus.id == route.bus_id) {
+            sum_into(&mut bus.input_left[..frames], left);
+            sum_into(&mut bus.input_right[..frames], right);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1814,6 +1903,22 @@ pub enum ClapAuxReturnReadiness {
     Ready,
     NeedsLatencyAlignment,
     ActivationInvalidated,
+}
+
+const fn clap_aux_readiness(
+    state: Option<ActiveClapAuxReturn>,
+) -> Option<(usize, ClapAuxReturnReadiness)> {
+    let Some(state) = state else {
+        return None;
+    };
+    let readiness = if state.activation_invalidated {
+        ClapAuxReturnReadiness::ActivationInvalidated
+    } else if state.latency_supported {
+        ClapAuxReturnReadiness::Ready
+    } else {
+        ClapAuxReturnReadiness::NeedsLatencyAlignment
+    };
+    Some((state.route.bus_id, readiness))
 }
 
 pub(crate) struct GeneratorMix<'a> {
@@ -1855,7 +1960,7 @@ pub(crate) trait DeviceChain {
         effect_id: usize,
         mix: GeneratorMix<'_>,
         frames: usize,
-        auxiliary: Option<ClapAuxOutput<'_>>,
+        auxiliary: ClapAuxOutputs<'_>,
     );
 }
 
@@ -2105,9 +2210,8 @@ pub struct TimelineGraph {
     /// Kahn ready-queue scratch for a mix-order rebuild.
     mix_ready: Vec<usize>,
     detector_route: Option<DetectorRoute>,
-    clap_aux_return: Option<ClapAuxReturnRoute>,
-    clap_aux_return_latency_supported: bool,
-    clap_aux_return_activation_invalidated: bool,
+    clap_aux_returns: [Option<ActiveClapAuxReturn>; 2],
+    clap_aux_compensation: Option<ClapAuxCompensation>,
     detector_scratch: Vec<f32>,
     master_gain: RampedParam,
     master_fader: MasterFader,
@@ -2160,9 +2264,8 @@ impl TimelineGraph {
             mix_in_degree: Vec::with_capacity(MIX_NODE_CAPACITY),
             mix_ready: Vec::with_capacity(MIX_NODE_CAPACITY),
             detector_route: None,
-            clap_aux_return: None,
-            clap_aux_return_latency_supported: false,
-            clap_aux_return_activation_invalidated: false,
+            clap_aux_returns: [None; 2],
+            clap_aux_compensation: Some(ClapAuxCompensation::new()),
             detector_scratch: vec![0.0; MAX_CALLBACK_FRAMES],
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
@@ -2198,9 +2301,8 @@ impl TimelineGraph {
             mix_in_degree: Vec::new(),
             mix_ready: Vec::new(),
             detector_route: None,
-            clap_aux_return: None,
-            clap_aux_return_latency_supported: false,
-            clap_aux_return_activation_invalidated: false,
+            clap_aux_returns: [None; 2],
+            clap_aux_compensation: None,
             detector_scratch: Vec::new(),
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
@@ -2330,12 +2432,7 @@ impl TimelineGraph {
         }) {
             self.detector_route = None;
         }
-        if self
-            .clap_aux_return
-            .is_some_and(|route| route.source_track_id == id)
-        {
-            self.clap_aux_return = None;
-        }
+        self.forget_clap_aux_returns(|route| route.source_track_id == id);
         let _ = self.rebuild_mix_order();
         Some(track)
     }
@@ -2368,24 +2465,59 @@ impl TimelineGraph {
         }) {
             self.detector_route = None;
         }
-        if self.clap_aux_return.is_some_and(|route| route.bus_id == id) {
-            self.clap_aux_return = None;
-        }
+        self.forget_clap_aux_returns(|route| route.bus_id == id);
         let _ = self.rebuild_mix_order();
         Some(bus)
     }
 
-    pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
-        if self
-            .clap_aux_return
-            .is_some_and(|route| route.source_effect_id == effect_id)
-        {
-            self.set_clap_aux_return(None);
+    fn forget_clap_aux_returns(
+        &mut self,
+        mut removed: impl FnMut(ClapAuxReturnRoute) -> bool,
+    ) -> bool {
+        let mut changed = false;
+        for state in &mut self.clap_aux_returns {
+            if state.is_some_and(|active| removed(active.route)) {
+                *state = None;
+                changed = true;
+            }
+        }
+        if changed {
+            self.reset_detached_clap_aux_compensation();
+        }
+        changed
+    }
+
+    fn reset_detached_clap_aux_compensation(&mut self) {
+        let Some(compensation) = &mut self.clap_aux_compensation else {
+            return;
+        };
+        if compensation.route.is_some_and(|route| {
+            !self
+                .clap_aux_returns
+                .iter()
+                .flatten()
+                .any(|state| state.route == route)
+        }) {
+            compensation.reset();
         }
     }
 
-    pub(crate) fn set_clap_aux_return(&mut self, route: Option<ClapAuxReturnRoute>) {
-        if let Some(route) = route {
+    pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
+        if self.forget_clap_aux_returns(|route| route.source_effect_id == effect_id) {
+            let _ = self.rebuild_mix_order();
+        }
+    }
+
+    pub(crate) fn set_clap_aux_returns(&mut self, routes: ClapAuxReturnRoutes) {
+        if let [Some(first), Some(second)] = routes {
+            if !first.shares_instrument_with(second)
+                || !first.has_distinct_destination_and_port(second)
+            {
+                self.diagnostics.record_id_collision();
+                return;
+            }
+        }
+        for route in routes.into_iter().flatten() {
             let source = self.strip_chain(RouteTarget::Track(route.source_track_id));
             let bus = self.strip_chain(RouteTarget::Bus(route.bus_id));
             if bus.is_none()
@@ -2400,14 +2532,27 @@ impl TimelineGraph {
                 return;
             }
         }
-        let previous = std::mem::replace(&mut self.clap_aux_return, route);
+
+        let previous = self.clap_aux_returns;
+        self.clap_aux_returns = routes.map(|route| {
+            route.map(|route| {
+                previous
+                    .into_iter()
+                    .flatten()
+                    .find(|active| active.route == route)
+                    .unwrap_or(ActiveClapAuxReturn {
+                        route,
+                        latency_supported: false,
+                        activation_invalidated: false,
+                    })
+            })
+        });
         if !self.rebuild_mix_order() {
-            self.clap_aux_return = previous;
+            self.clap_aux_returns = previous;
             self.diagnostics.record_routing_cycle_refused();
             let _ = self.rebuild_mix_order();
-            return;
         }
-        self.clap_aux_return_activation_invalidated = false;
+        self.reset_detached_clap_aux_compensation();
     }
 
     pub(crate) fn clear_detector_for_effect(&mut self, effect_id: usize) {
@@ -3062,8 +3207,11 @@ impl TimelineGraph {
                 &mut visit,
             );
         }
-        if let Some(route) = self
-            .clap_aux_return
+        for route in self
+            .clap_aux_returns
+            .iter()
+            .flatten()
+            .map(|state| state.route)
             .filter(|route| strip == RouteTarget::Track(route.source_track_id))
         {
             visit_route_target(
@@ -3124,8 +3272,8 @@ impl TimelineGraph {
             tracks,
             buses,
             mix_order,
-            clap_aux_return,
-            clap_aux_return_latency_supported,
+            clap_aux_returns,
+            clap_aux_compensation,
             track_arrival,
             bus_arrival,
             bus_summing_depth,
@@ -3254,31 +3402,53 @@ impl TimelineGraph {
             clamped += usize::from(buses[index].output_delay.set_delay(hold));
         }
 
-        *clap_aux_return_latency_supported = clap_aux_return.is_some_and(|route| {
+        let current_delayed_route = clap_aux_compensation.as_ref().and_then(|hold| hold.route);
+        let mut delayed = None;
+        for state in clap_aux_returns.iter_mut().flatten() {
+            let route = state.route;
+            state.latency_supported = false;
             let Some(track_index) = tracks
                 .iter()
                 .position(|track| track.id == route.source_track_id)
             else {
-                return false;
+                continue;
             };
             let Some(bus_index) = buses.iter().position(|bus| bus.id == route.bus_id) else {
-                return false;
+                continue;
             };
             let chain = &tracks[track_index].chain;
             let Some(generator_index) = chain
                 .iter()
                 .position(|entry| entry.effect_id == route.source_effect_id)
             else {
-                return false;
+                continue;
             };
             // Only arrivals up to and including the tap matter. Latency on
             // an insert downstream of the tap is handled by the usual mix.
-            track_summing_depth[track_index] == 0
-                && bus_summing_depth[bus_index] == 0
+            let source_at_zero = track_summing_depth[track_index] == 0
                 && chain[..=generator_index]
                     .iter()
-                    .all(|entry| devices.device_latency(entry.effect_id) == 0)
-        });
+                    .all(|entry| devices.device_latency(entry.effect_id) == 0);
+            if !source_at_zero || state.activation_invalidated {
+                continue;
+            }
+            let depth = bus_summing_depth[bus_index];
+            if depth == 0 {
+                state.latency_supported = true;
+            } else if depth <= MAX_COMPENSATION_FRAMES
+                && (delayed.is_none() || current_delayed_route == Some(route))
+            {
+                // Keep the already compensated return if another Bus needs
+                // the sole hold too. Either zero-depth return still runs direct.
+                delayed = Some((route, depth));
+            }
+        }
+        if let Some(compensation) = clap_aux_compensation {
+            compensation.aim(delayed);
+            for state in clap_aux_returns.iter_mut().flatten() {
+                state.latency_supported |= compensation.route == Some(state.route);
+            }
+        }
 
         *master_summing_depth = master_depth;
         diagnostics.state_pdc_clamped_routes(clamped);
@@ -3291,17 +3461,11 @@ impl TimelineGraph {
         );
     }
 
-    pub(crate) const fn clap_aux_return_readiness(&self) -> Option<ClapAuxReturnReadiness> {
-        if self.clap_aux_return.is_none() {
-            return None;
-        }
-        if self.clap_aux_return_activation_invalidated {
-            return Some(ClapAuxReturnReadiness::ActivationInvalidated);
-        }
-        if self.clap_aux_return_latency_supported {
-            return Some(ClapAuxReturnReadiness::Ready);
-        }
-        Some(ClapAuxReturnReadiness::NeedsLatencyAlignment)
+    pub(crate) const fn clap_aux_return_readiness(
+        &self,
+    ) -> [Option<(usize, ClapAuxReturnReadiness)>; 2] {
+        let [first, second] = self.clap_aux_returns;
+        [clap_aux_readiness(first), clap_aux_readiness(second)]
     }
 
     /// Fence outstanding source requests at a scheduler discontinuity.
@@ -3361,9 +3525,8 @@ impl TimelineGraph {
             buses,
             mix_order,
             detector_route,
-            clap_aux_return,
-            clap_aux_return_latency_supported,
-            clap_aux_return_activation_invalidated,
+            clap_aux_returns,
+            clap_aux_compensation,
             detector_scratch,
             scratch_left,
             scratch_right,
@@ -3422,27 +3585,27 @@ impl TimelineGraph {
                         }
                     }
 
-                    let target = RouteTarget::Track(tracks[index].id);
-                    let auxiliary = clap_aux_return
-                        .filter(|route| {
-                            !*clap_aux_return_activation_invalidated
-                                && route.source_track_id == tracks[index].id
-                        })
-                        .and_then(|route| {
-                            let bus = buses.iter_mut().find(|bus| bus.id == route.bus_id)?;
-                            Some((
-                                route.source_effect_id,
-                                ClapAuxOutput {
-                                    layout: route.layout,
-                                    channel: route.channel,
-                                    mix_enabled: *clap_aux_return_latency_supported,
-                                    activation_invalidated:
-                                        &mut *clap_aux_return_activation_invalidated,
-                                    left: &mut bus.input_left[..frames],
-                                    right: &mut bus.input_right[..frames],
-                                },
-                            ))
-                        });
+                    let track_id = tracks[index].id;
+                    let target = RouteTarget::Track(track_id);
+                    let delayed = clap_aux_compensation.as_mut().and_then(|hold| {
+                        hold.route
+                            .filter(|route| route.source_track_id == track_id)
+                            .map(|route| (hold, route))
+                    });
+                    // The track's send taps use this pair only after the device chain.
+                    let scratch = delayed.as_ref().map(|(_, route)| {
+                        let left = &mut send_left[..frames];
+                        let right = &mut send_right[..frames];
+                        left.fill(0.0);
+                        right.fill(0.0);
+                        ClapAuxScratch {
+                            bus_id: route.bus_id,
+                            left,
+                            right,
+                        }
+                    });
+                    let auxiliary =
+                        clap_aux_destinations(clap_aux_returns, buses, track_id, frames, scratch);
                     run_device_chain(
                         &tracks[index].chain,
                         devices,
@@ -3458,6 +3621,15 @@ impl TimelineGraph {
                             .map(|route| (route, &*detector_scratch)),
                         auxiliary,
                     );
+                    if let Some((hold, route)) = delayed {
+                        hold.sum_into_bus(
+                            route,
+                            clap_aux_returns,
+                            buses,
+                            &mut send_left[..frames],
+                            &mut send_right[..frames],
+                        );
+                    }
 
                     {
                         let track = &mut tracks[index];
@@ -3827,6 +3999,55 @@ fn render_track_source(
     sum_into(right, source_right);
 }
 
+struct ClapAuxScratch<'a> {
+    bus_id: usize,
+    left: &'a mut [f32],
+    right: &'a mut [f32],
+}
+
+fn clap_aux_destinations<'a>(
+    returns: &'a mut [Option<ActiveClapAuxReturn>; 2],
+    buses: &'a mut [Box<TimelineBus>],
+    track_id: usize,
+    frames: usize,
+    mut scratch: Option<ClapAuxScratch<'a>>,
+) -> Option<(usize, ClapAuxOutputs<'a>)> {
+    let mut pending = returns.each_mut().map(|state| {
+        state.as_mut().filter(|state| {
+            state.route.source_track_id == track_id && !state.activation_invalidated
+        })
+    });
+    let effect_id = pending.iter().flatten().next()?.route.source_effect_id;
+    let mut outputs = [None, None];
+    // Each Bus appears once in this traversal, so the output slices cannot alias.
+    for bus in buses {
+        if let Some(index) = pending.iter().position(|state| {
+            state
+                .as_ref()
+                .is_some_and(|state| state.route.bus_id == bus.id)
+        }) {
+            if let Some(state) = pending[index].take() {
+                let (left, right) = match scratch.take_if(|scratch| scratch.bus_id == bus.id) {
+                    Some(scratch) => (scratch.left, scratch.right),
+                    None => (
+                        &mut bus.input_left[..frames],
+                        &mut bus.input_right[..frames],
+                    ),
+                };
+                outputs[index] = Some(ClapAuxOutput {
+                    layout: state.route.layout,
+                    channels: state.route.channels,
+                    mix_enabled: state.latency_supported,
+                    activation_invalidated: &mut state.activation_invalidated,
+                    left,
+                    right,
+                });
+            }
+        }
+    }
+    Some((effect_id, outputs))
+}
+
 /// Run one strip's device chain over the signal in `left` / `right`.
 ///
 /// An effect transforms the signal in place. A generator has no audio input, so
@@ -3853,7 +4074,7 @@ fn run_device_chain(
         right,
     }: GeneratorMix<'_>,
     detector: Option<(DetectorRoute, &[f32])>,
-    mut auxiliary: Option<(usize, ClapAuxOutput<'_>)>,
+    mut auxiliary: Option<(usize, ClapAuxOutputs<'_>)>,
 ) {
     for entry in chain {
         match entry.kind {
@@ -3873,9 +4094,12 @@ fn run_device_chain(
                     .as_ref()
                     .is_some_and(|(effect_id, _)| *effect_id == entry.effect_id)
                 {
-                    auxiliary.take().map(|(_, output)| output)
+                    auxiliary
+                        .take()
+                        .map(|(_, output)| output)
+                        .unwrap_or_default()
                 } else {
-                    None
+                    [None, None]
                 };
                 devices.run_generator(
                     entry.effect_id,
@@ -4229,7 +4453,7 @@ mod tests {
             _effect_id: usize,
             _mix: GeneratorMix<'_>,
             _frames: usize,
-            _auxiliary: Option<ClapAuxOutput<'_>>,
+            _auxiliary: ClapAuxOutputs<'_>,
         ) {
         }
     }
@@ -4280,7 +4504,7 @@ mod tests {
                 ..
             }: GeneratorMix<'_>,
             frames: usize,
-            _auxiliary: Option<ClapAuxOutput<'_>>,
+            _auxiliary: ClapAuxOutputs<'_>,
         ) {
             if effect_id != self.generator_id {
                 return;

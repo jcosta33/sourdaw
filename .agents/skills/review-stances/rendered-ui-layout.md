@@ -55,6 +55,11 @@ src/modules/WorkspaceShell/presentations/views/__tests__/StatusBar.spec.tsx`. Fo
    bounding rect is what layout allocated, and flex can shrink a panel below its request. Make a sibling push the
    panel below its request: a case asserting only `style.height` or the flex basis stays green and must go red,
    and a case asserting only the rect must go red when the request itself changes.
+   For the Mixer resize escape from #5965, start at 1600 × 560 and 125% UI scale with a saved height larger
+   than the allocated dock. Read the dock rectangle in app CSS pixels and require the separator's current and
+   maximum values to match the allocation and available space. Require Arrow Down and pointer reversal to
+   shrink immediately after saturation. Starting relative resize from the saved height before fitting it to
+   the window must fail the short scaled window case in `tests/e2e/mixerDockResize.spec.ts`.
 6. **Foreground contrast is measured against every declared background stop (#4627).** When a component selects
    foreground color through a token class and declares its own background gradient, render it in each active
    variant, read the class actually applied to its text, resolve it through the current design tokens, parse

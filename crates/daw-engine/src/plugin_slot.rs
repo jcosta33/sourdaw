@@ -194,17 +194,19 @@ pub struct DetectorInput<'a> {
 /// has silenced mixing into the Bus.
 pub struct ClapAuxOutput<'a> {
     pub layout: u64,
-    pub channel: usize,
+    pub channels: [usize; 2],
     pub mix_enabled: bool,
     pub activation_invalidated: &'a mut bool,
     pub left: &'a mut [f32],
     pub right: &'a mut [f32],
 }
 
+pub type ClapAuxOutputs<'a> = [Option<ClapAuxOutput<'a>>; 2];
+
 #[derive(Default)]
 pub struct PluginAudioPorts<'a> {
     pub detector: Option<DetectorInput<'a>>,
-    pub auxiliary: Option<ClapAuxOutput<'a>>,
+    pub auxiliary: ClapAuxOutputs<'a>,
 }
 
 /// Trait for a plugin that can process audio on the real-time thread.

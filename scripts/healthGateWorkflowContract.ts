@@ -231,7 +231,12 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         gate: ['Require selected checks to succeed'],
     },
     'validation.yml': {
-        decide: ['Filter changed paths', 'Retry changed-paths filter after a transient API failure', 'Resolve scope'],
+        decide: [
+            'Filter changed paths',
+            'Wait before retrying the changed-paths filter',
+            'Retry changed-paths filter after a transient API failure',
+            'Resolve scope',
+        ],
         static: [...SETUP_NODE, ...VALIDATION_STATIC_SUITE_STEPS],
         lint: [...SETUP_NODE, 'Lint'],
         boundaries: [...SETUP_NODE, 'Validate the dependency graph'],
@@ -268,7 +273,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Cache the cargo registry index',
             'Lint the Windows audio crates',
             'Test the audio crates',
-            'Test scanning canonical Windows paths',
+            'Test the plugin host crate',
         ],
         'native-linux': [
             ...NATIVE_LINUX_STEPS,
@@ -440,6 +445,12 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
     pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', ALWAYS_EXPRESSION),
     ...['Install pinned generation toolchain', 'Build and qualify complete artifact', 'Upload qualified artifact'].map(
         (step) => pin('wasm-artifacts.yml', 'build-artifacts', step, WASM_SELECT)
+    ),
+    pin(
+        'validation.yml',
+        'decide',
+        'Wait before retrying the changed-paths filter',
+        "steps.filter.outcome == 'failure'"
     ),
     pin(
         'validation.yml',

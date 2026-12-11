@@ -160,6 +160,15 @@ boundaries.
    before the creator, records an inverse or redo that conflicts with no divergence. Probe: plan and execute one
    batch that creates a track from a source with non-default display state (hidden, height, muted) and a project-wide
    edit before the creator, compare the planned and executed track field by field, and replay the group.
+8. **Capture that treats one device type differently reads an exhaustive table (ADR 0063, #7393).** Failure: a
+   removal, restoration or reorder capture compares a raw device `type` to one id inline, so no compiler or census sees
+   the decision and a new built-in id, or a second device needing the same owner tracking, silently takes the other
+   branch of Undo and Redo. #7393 shipped six `'grinder'` comparisons in `handleRemoveDevice` and
+   `captureDeviceHistoryCommitValidation`; #7922 moved them onto `DevicePatchOwnerTrackingByDeviceType`. Probe: every
+   string literal compared to a device `type` or `deviceType` in history, inverse or commit-validation code reads a
+   `Record<BuiltinDeviceType, …>` owned by the behaviour's module, and the raw document value is typed `unknown` so a
+   non-string answers false rather than throwing. Swapping the device's table entry must fail the removal Undo/Redo and
+   reorder cases of `handleSetGrinderFactoryPreset.integration.spec.ts`.
 
 ## Retired lessons
 

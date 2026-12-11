@@ -34,7 +34,7 @@ export async function listClapAuxReturnChoices(tracks: readonly Track[], busId: 
             if (reason) {
                 return [{ key: device.id, label: sourceLabel, reason, selection: null }];
             }
-            return outputs.map(({ portId, name, layoutWitness }) => {
+            return outputs.map(({ portId, name, layoutWitness, channelCount }) => {
                 const route: ClapAuxReturn = {
                     busId,
                     sourceTrackId: track.id,
@@ -45,7 +45,7 @@ export async function listClapAuxReturnChoices(tracks: readonly Track[], busId: 
                 };
                 return {
                     key: `${device.id}/${portId}`,
-                    label: `${sourceLabel} / ${name}`,
+                    label: `${sourceLabel} / ${name} (${channelCount} ${channelCount === 1 ? 'channel' : 'channels'})`,
                     reason: describeClapAuxReturnEndpointRefusal(route),
                     selection: { route, instanceId, layoutWitness, name, isCurrentProject },
                 };

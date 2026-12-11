@@ -16,6 +16,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { cvGateStore } from '#/modules/CvGate/stores';
 import { midiStore } from '#/modules/MIDI/stores';
+import { clapAuxReturnStore } from '#/modules/Routing/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -24,6 +25,7 @@ import { NAMED_PROJECT_KEY_PREFIX, type ProjectData } from '../../../../models/P
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
 import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
+import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { saveProject } from '../../saveProject/saveProject';
 import { buildProjectData } from '../buildProjectData';
 import { cvGateProjection } from '../cvGateProjection';
@@ -109,7 +111,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
@@ -151,6 +154,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxBypass: vi.fn(),
         updateMidiFxParam: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -288,6 +294,37 @@ describe('exportProjectFile round-trip shape', () => {
         arrangementStore.set(structuredClone(defaultArrangementStoreState));
         projectStore.set(structuredClone(defaultProjectStoreState));
         vi.unstubAllGlobals();
+    });
+
+    it('exports singleton and paired CLAP intents in the lowest readable file version', async () => {
+        const first = {
+            busId: 'return-a',
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            pluginId: 'clap-harness',
+            direction: 'output',
+            portId: 42,
+        } as const;
+        const second = { ...first, busId: 'return-b', portId: 81 };
+        const previous = clapAuxReturnStore.value;
+        try {
+            clapAuxReturnStore.set({ routesByBusId: { [first.busId]: first } });
+            await exportProjectFile();
+            const single = written();
+            expect(single.version).toBe(2);
+            expect(single.clapAuxReturn).toEqual(first);
+            expect(isHydratableProjectData(single)).toBe(true);
+
+            vi.mocked(downloadProjectFile).mockClear();
+            clapAuxReturnStore.set({ routesByBusId: { [first.busId]: first, [second.busId]: second } });
+            await exportProjectFile();
+            const paired = written();
+            expect(paired.version).toBe(3);
+            expect(paired.clapAuxReturn).toEqual([first, second]);
+            expect(isHydratableProjectData(paired)).toBe(true);
+        } finally {
+            clapAuxReturnStore.set(previous);
+        }
     });
 
     it('writes the serialized bufferId/sampleStartBeat — not the runtime audioBufferId', async () => {

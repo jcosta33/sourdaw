@@ -74,7 +74,7 @@ const SLOT_STATE_LABEL: Record<LoopSlotState, string> = {
 };
 
 const PENDING_RECORD_STATES = new Set<LoopSlotState>(['queuedRecord', 'queuedFinish', 'finishing']);
-const FINISH_RECORD_STATES = new Set<LoopSlotState>(['recording', 'queuedFinish']);
+const FINISH_RECORD_STATES = new Set<LoopSlotState>(['recording', 'queuedFinish', 'overdubbing']);
 
 function describeRecordButton(slot: LoopSlot, canStartCapture: boolean, row: number) {
     const { state, layers } = slot;
@@ -86,7 +86,7 @@ function describeRecordButton(slot: LoopSlot, canStartCapture: boolean, row: num
     return {
         pending,
         label: `${canFinish ? 'Finish' : 'Record or overdub'} slot ${row + 1}`,
-        filled: canFinish || state === 'overdubbing',
+        filled: canFinish,
     };
 }
 
@@ -121,8 +121,39 @@ function getSlot(slots: LoopSlot[], trackId: string, row: number): LoopSlot | un
     return slots.find((slot) => slot.trackId === trackId && slot.row === row);
 }
 
+function OverdubFeedbackControl({
+    feedback,
+    label,
+    onChange,
+}: {
+    feedback: number;
+    label: string;
+    onChange: (feedback: number) => void;
+}): ReactElement {
+    return (
+        <label className="ml-auto flex items-center gap-0.5 text-[9px] text-muted-foreground">
+            <span>Feedback</span>
+            <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={feedback}
+                aria-label={label}
+                aria-valuetext={`${feedback}%`}
+                className="w-8 accent-[var(--color-accent-mint)]"
+                onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
+            />
+            <span aria-hidden="true" className="w-6 text-right tabular-nums">
+                {feedback}%
+            </span>
+        </label>
+    );
+}
+
 type LoopStationSlotCellProps = {
     trackId: string;
+    trackName: string;
     canStartCapture: boolean;
     row: number;
     slot: LoopSlot | undefined;
@@ -132,12 +163,14 @@ type LoopStationSlotCellProps = {
 
 const LoopStationSlotCell = ({
     trackId,
+    trackName,
     canStartCapture,
     row,
     slot,
     numerator,
     discretePlayheadPosition,
 }: LoopStationSlotCellProps): ReactElement => {
+    const [draft, setDraft] = useState<{ slotId: string; feedback: number }>();
     if (!slot) {
         return (
             <Row
@@ -161,6 +194,7 @@ const LoopStationSlotCell = ({
     const stateLabel = SLOT_STATE_LABEL[slot.state];
     const hasContent = slot.layers.length > 0 || slot.state !== 'empty';
     const recordButton = describeRecordButton(slot, canStartCapture, row);
+    const feedback = draft?.slotId === slot.id ? draft.feedback : 100;
 
     return (
         <div
@@ -174,6 +208,13 @@ const LoopStationSlotCell = ({
                 <span role="status" className="text-[9px] font-semibold uppercase tracking-wider text-text-secondary">
                     {stateLabel}
                 </span>
+                {slot.layers.length > 0 ? (
+                    <OverdubFeedbackControl
+                        feedback={feedback}
+                        label={`Overdub feedback for ${trackName}, slot ${row + 1}`}
+                        onChange={(value) => setDraft({ slotId: slot.id, feedback: value })}
+                    />
+                ) : null}
                 <span className="ml-auto font-mono text-[9px] text-muted-foreground tabular-nums">
                     {slot.layers.length}L
                 </span>
@@ -187,9 +228,10 @@ const LoopStationSlotCell = ({
                         aria-label={recordButton.label}
                         disabled={recordButton.pending}
                         onClick={() => {
-                            void executeUserAppAction({ type: 'toggleLoopRecord', payload: { slotId: slot.id } }).catch(
-                                (error: unknown) =>
-                                    logger.error(new Error('Loop Station Record action failed', { cause: error }))
+                            const payload =
+                                slot.state === 'playing' ? { slotId: slot.id, feedback } : { slotId: slot.id };
+                            void executeUserAppAction({ type: 'toggleLoopRecord', payload }).catch((error: unknown) =>
+                                logger.error(new Error('Loop Station Record action failed', { cause: error }))
                             );
                         }}
                     >
@@ -234,7 +276,7 @@ const LoopStationSlotCell = ({
                     size="icon-xs"
                     className="size-5"
                     aria-label={`Undo last layer on slot ${row + 1}`}
-                    disabled={slot.layers.length === 0}
+                    disabled={slot.layers.length === 0 || slot.layers.at(-1)?.mixedOverdub}
                     onClick={() => undoLastLayer(slot.id)}
                 >
                     <Undo2 className="size-2.5" />
@@ -427,6 +469,7 @@ export const LoopStationPanel = (): ReactElement => {
                                     <LoopStationSlotCell
                                         key={row}
                                         trackId={track.id}
+                                        trackName={track.name}
                                         canStartCapture={track.canStartCapture}
                                         row={row}
                                         slot={getSlot(loopState.slots, track.id, row)}

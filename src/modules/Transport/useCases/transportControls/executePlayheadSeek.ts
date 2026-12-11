@@ -1,6 +1,11 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { audioEngine, repositionNativeLiveGraphSession, stopAllScheduled } from '#/modules/AudioEngine/useCases';
+import {
+    AudioEngineToken,
+    type readAudioEngine,
+    repositionNativeLiveGraphSession,
+    stopAllScheduled,
+} from '#/modules/AudioEngine/useCases';
 import { resetMidiState } from '#/modules/MIDI/useCases';
 
 import { getTempoAtBeat } from '../../models/TempoMap';
@@ -73,7 +78,7 @@ type PendingSeek = {
     targetBeat: number;
 };
 
-type SeekEngine = Pick<typeof audioEngine, 'setTransportInfo'>;
+type SeekEngine = Pick<ReturnType<typeof readAudioEngine>, 'setTransportInfo'>;
 
 function claimSeekOwner(): SeekOwner {
     if (seekOwner?.generation !== schedulerSession.generation) {
@@ -166,7 +171,7 @@ function startRecordingTeardown(): Promise<void> {
     }
 }
 
-export const executePlayheadSeek = inject({ audioEngine })(
+export const executePlayheadSeek = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function executePlayheadSeek(beat: number): Promise<boolean> {
             audioEngine.beginAudioPreviewIntent().release();

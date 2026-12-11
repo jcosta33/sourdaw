@@ -63,9 +63,9 @@ use crate::scanner::{category_from_clap_features, owned_feature_list, ScanError}
 use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
     AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortLayoutUnavailable,
-    AudioPortRole, AudioPortUnavailable, ClapAuxOutput, ClapAuxOutputBinding, ClapDetectorBinding,
-    EditorClosed, EditorVisibility, EditorWindowAsks, EditorWindowResizer, HostMidiEvent,
-    HostParameterUpdate, HostTransport, HostedPluginRuntime, PluginError,
+    AudioPortRole, AudioPortUnavailable, ClapAuxOutput, ClapAuxOutputBinding, ClapAuxOutputs,
+    ClapDetectorBinding, EditorClosed, EditorVisibility, EditorWindowAsks, EditorWindowResizer,
+    HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime, PluginError,
     PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
     SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
 };
@@ -357,7 +357,7 @@ type PortBuffers = (Box<[f32]>, Vec<*mut f32>, Vec<clap_audio_buffer>);
 #[derive(Default)]
 struct ClapProcessPorts<'a> {
     detector: Option<(ClapDetectorBinding, &'a [f32])>,
-    auxiliary: Option<ClapAuxOutput<'a>>,
+    auxiliary: ClapAuxOutputs<'a>,
 }
 
 /// The plugin's declared audio port layout and the preallocated buffers that
@@ -1364,12 +1364,18 @@ const CLAP_PARAMETER_TEXT_CAPACITY: usize = 256;
 
 /// The step count the seam reports for a CLAP parameter: 0 when continuous,
 /// else the span of its range, at least 1 so a stepped parameter is never
-/// read as continuous.
+/// read as continuous. A range with a non-finite end has no span to count, so
+/// it is continuous too: a toggle over it would edit to a bound that is not a
+/// number.
 fn clap_step_count(info: &clap_param_info) -> u32 {
     if info.flags & CLAP_PARAM_IS_STEPPED == 0 {
         return 0;
     }
-    ((info.max_value - info.min_value).round() as u32).max(1)
+    let span = info.max_value - info.min_value;
+    if !span.is_finite() {
+        return 0;
+    }
+    (span.round() as u32).max(1)
 }
 
 impl ClapWrapper {
@@ -2969,33 +2975,36 @@ impl ClapWrapper {
         })
     }
 
-    /// Resolve a declared stereo output while holding the instance's control claim.
+    /// Resolve a declared mono or stereo output while holding the instance's control claim.
     pub(crate) fn resolve_aux_output(&self, port_id: u32) -> Option<ClapAuxOutputBinding> {
         if !self.activated || !self.audio.aux_return_allowed || self.has_pending_latency_change() {
             return None;
         }
         let identity = AudioPortIdentity::Clap(port_id);
-        let mut outputs = self
+        let (row, port) = self
             .audio
             .ports
             .iter()
-            .filter(|port| port.direction == AudioPortDirection::Output);
-        let row = outputs.position(|port| {
-            port.availability.as_ref() == Ok(&identity)
-                && port.role == Some(AudioPortRole::Auxiliary)
-                && port.connection == AudioPortConnection::Disconnected
-                && port.channels == Some(2)
-        })?;
-        if self.audio.output_buffers.get(row)?.channel_count != 2 {
+            .filter(|port| port.direction == AudioPortDirection::Output)
+            .enumerate()
+            .find(|(_, port)| {
+                port.availability.as_ref() == Ok(&identity)
+                    && port.role == Some(AudioPortRole::Auxiliary)
+                    && port.connection == AudioPortConnection::Disconnected
+                    && matches!(port.channels, Some(1 | 2))
+            })?;
+        let declared = port.channels?;
+        let width = self.audio.output_buffers.get(row)?.channel_count as usize;
+        if width != declared {
             return None;
         }
-        let channel = self.audio.output_buffers[..row]
+        let channel: usize = self.audio.output_buffers[..row]
             .iter()
             .map(|output| output.channel_count as usize)
             .sum();
         Some(ClapAuxOutputBinding {
             layout: self.audio.generation,
-            channel,
+            channels: [channel, channel + usize::from(width == 2)],
         })
     }
 
@@ -3054,28 +3063,35 @@ impl ClapWrapper {
             parameter_updates,
             ClapProcessPorts {
                 detector,
-                auxiliary: None,
+                auxiliary: [None, None],
             },
         );
     }
 
-    pub(crate) fn process_with_aux_output(
+    pub(crate) fn process_with_aux_outputs(
         &mut self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         num_samples: usize,
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
-        auxiliary: ClapAuxOutput<'_>,
+        auxiliary: ClapAuxOutputs<'_>,
     ) {
-        let binding = auxiliary.binding;
-        let current = self.audio.aux_return_allowed
-            && binding.layout == self.audio.generation
-            && binding.channel < self.audio.output_channel_ptrs.len().saturating_sub(1);
-        if !current {
-            *auxiliary.activation_invalidated = true;
-        }
-        let auxiliary = (current && auxiliary.mix_enabled).then_some(auxiliary);
+        let auxiliary = auxiliary.map(|destination| {
+            destination.and_then(|output| {
+                let current = self.audio.aux_return_allowed
+                    && output.binding.layout == self.audio.generation
+                    && output
+                        .binding
+                        .channels
+                        .iter()
+                        .all(|channel| *channel < self.audio.output_channel_ptrs.len());
+                if !current {
+                    *output.activation_invalidated = true;
+                }
+                (current && output.mix_enabled).then_some(output)
+            })
+        });
         self.process_with_ports(
             inputs,
             outputs,
@@ -3539,11 +3555,10 @@ impl ClapWrapper {
 
         self.observe_tail_status(status);
 
-        if let Some(auxiliary) = ports
-            .auxiliary
-            .filter(|_| !self.has_pending_latency_change())
-        {
-            sum_aux_output(&self.audio, auxiliary, n_samp);
+        if ports.auxiliary.iter().any(Option::is_some) && !self.has_pending_latency_change() {
+            for auxiliary in ports.auxiliary.into_iter().flatten() {
+                sum_aux_output(&self.audio, auxiliary, n_samp);
+            }
         }
 
         if self.audio.output_buffers.is_empty() {
@@ -3724,7 +3739,7 @@ fn fill_detector_scratch(
 fn sum_aux_output(audio: &AudioBusLayout, auxiliary: ClapAuxOutput<'_>, frames: usize) {
     let binding = auxiliary.binding;
     for (channel, target) in [auxiliary.left, auxiliary.right].into_iter().enumerate() {
-        let offset = (binding.channel + channel) * MAX_BUFFER;
+        let offset = binding.channels[channel] * MAX_BUFFER;
         for (dst, src) in target
             .iter_mut()
             .zip(&audio.output_scratch[offset..][..frames])
@@ -4328,7 +4343,15 @@ impl AudioPlugin for ClapWrapper {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
             observe_vendor_call(fixture);
-            return fixture.parameters.clone();
+            return fixture
+                .parameters
+                .iter()
+                .cloned()
+                .map(|parameter| PluginParameter {
+                    display_text: None,
+                    ..parameter
+                })
+                .collect();
         }
 
         if self.params_ext.is_null() || self.plugin.is_null() {
@@ -4396,7 +4419,10 @@ impl AudioPlugin for ClapWrapper {
                 max_value: info.max_value,
                 unit: None, // CLAP does not expose units in clap_param_info
                 is_automatable: is_automatable && !is_readonly,
-                display_text: self.parameter_value_text(info.id, current_value),
+                // Text is a plugin callback per parameter; the caller asks for it
+                // through `parameter_value_text`, outside whatever gate holds
+                // this enumeration.
+                display_text: None,
                 step_count: clap_step_count(&info),
                 is_list: info.flags & CLAP_PARAM_IS_ENUM != 0,
                 is_read_only: is_readonly,
@@ -8941,6 +8967,32 @@ mod tests {
         id == 21
     }
 
+    /// Calls `COUNTED_TEXT_PARAMETERS` has answered `value_to_text` for. Only
+    /// the test that enumerates through that table touches it.
+    static TEXT_PARAMETER_TEXT_CALLS: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+
+    unsafe extern "C" fn counted_text_parameter_value_to_text(
+        plugin: *const clap_plugin,
+        id: u32,
+        value: f64,
+        out_buffer: *mut std::os::raw::c_char,
+        out_buffer_capacity: u32,
+    ) -> bool {
+        TEXT_PARAMETER_TEXT_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // SAFETY: forwards the host's own arguments unchanged.
+        unsafe { text_parameter_value_to_text(plugin, id, value, out_buffer, out_buffer_capacity) }
+    }
+
+    static COUNTED_TEXT_PARAMETERS: clap_plugin_params = clap_plugin_params {
+        count: Some(text_parameter_count),
+        get_info: Some(text_parameter_info),
+        get_value: Some(text_parameter_value),
+        value_to_text: Some(counted_text_parameter_value_to_text),
+        text_to_value: None,
+        flush: None,
+    };
+
     static TEXT_PARAMETERS: clap_plugin_params = clap_plugin_params {
         count: Some(text_parameter_count),
         get_info: Some(text_parameter_info),
@@ -8951,14 +9003,23 @@ mod tests {
     };
 
     #[test]
-    fn the_parameter_list_carries_display_text_step_count_and_flags() {
+    fn the_parameter_list_carries_step_count_and_flags_but_asks_for_no_text() {
         let mut wrapper = stub_wrapper(stub_plugin_ptr());
-        wrapper.params_ext = &raw const TEXT_PARAMETERS;
+        wrapper.params_ext = &raw const COUNTED_TEXT_PARAMETERS;
+        TEXT_PARAMETER_TEXT_CALLS.store(0, std::sync::atomic::Ordering::SeqCst);
 
         let parameters = AudioPlugin::get_parameters(&wrapper);
 
+        assert_eq!(
+            TEXT_PARAMETER_TEXT_CALLS.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "enumeration runs under the control gate, so it makes no text callback"
+        );
+        assert!(parameters
+            .iter()
+            .all(|parameter| parameter.display_text.is_none()));
+
         let shape = &parameters[0];
-        assert_eq!(shape.display_text.as_deref(), Some("Saw 2"));
         assert_eq!(shape.step_count, 4);
         assert!(shape.is_list);
         assert!(shape.is_read_only);
@@ -8968,14 +9029,47 @@ mod tests {
         );
 
         let level = &parameters[1];
-        assert_eq!(
-            level.display_text, None,
-            "a plugin whose value_to_text returns false has no text"
-        );
         assert_eq!(level.step_count, 0);
         assert!(!level.is_list);
         assert!(!level.is_read_only);
         assert!(level.is_automatable);
+    }
+
+    fn stepped_info(min_value: f64, max_value: f64) -> clap_param_info {
+        // SAFETY: `clap_param_info` is integers, floats, char arrays and a raw
+        // pointer, for all of which all-zero bytes are valid.
+        let mut info: clap_param_info = unsafe { mem::zeroed() };
+        info.flags = CLAP_PARAM_IS_STEPPED;
+        info.min_value = min_value;
+        info.max_value = max_value;
+        info
+    }
+
+    #[test]
+    fn a_stepped_parameter_counts_the_span_of_a_finite_range() {
+        assert_eq!(clap_step_count(&stepped_info(-2.0, 2.0)), 4);
+        assert_eq!(clap_step_count(&stepped_info(0.0, 1.0)), 1);
+        assert_eq!(clap_step_count(&stepped_info(0.0, 12.0)), 12);
+        assert_eq!(clap_step_count(&stepped_info(0.0, 0.0)), 1);
+    }
+
+    #[test]
+    fn a_stepped_parameter_with_a_non_finite_range_is_continuous() {
+        for (min_value, max_value) in [
+            (f64::NAN, 1.0),
+            (0.0, f64::NAN),
+            (f64::NEG_INFINITY, 1.0),
+            (0.0, f64::INFINITY),
+            (f64::NEG_INFINITY, f64::INFINITY),
+            (f64::INFINITY, f64::INFINITY),
+            (-f64::MAX, f64::MAX),
+        ] {
+            assert_eq!(
+                clap_step_count(&stepped_info(min_value, max_value)),
+                0,
+                "range {min_value}..{max_value} has no span to count"
+            );
+        }
     }
 
     #[test]

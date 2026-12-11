@@ -78,6 +78,7 @@ import {
 } from '../trustedGithubWriteBootstrap.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 
 import type {
     DeliveryAuthentication,
@@ -502,6 +503,15 @@ const PR_CONTRACT_TRUSTED_ENV_STUB = [
     .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};\n`)
     .join('');
 
+/**
+ * The bound on one package-route spawn. Vitest cannot interrupt a synchronous spawn, so the
+ * spawn's own bound turns a hang into a named failure, and it must kill the whole process tree:
+ * a hung grandchild holding an inherited pipe would outlive a plain `execFileSync` timeout. A
+ * spawn takes about half a second idle; a row runs up to four, so a hang can hold its row past
+ * the row's 30 s budget, but never indefinitely (#7708).
+ */
+const PACKAGE_ROUTE_SPAWN_TIMEOUT_MS = 30_000;
+
 function runPackageRoute(repository: string, args: string[]): string {
     const pnpmCli = process.env.npm_execpath;
     if (!pnpmCli) {
@@ -510,12 +520,18 @@ function runPackageRoute(repository: string, args: string[]): string {
     const javascriptCli = /\.(?:c|m)?js$/u.test(pnpmCli);
     const executable = javascriptCli ? process.execPath : pnpmCli;
     const cliArgs = javascriptCli ? [pnpmCli, ...args] : args;
-    return execFileSync(executable, cliArgs, {
-        cwd: repository,
-        env: process.env,
-        encoding: 'utf8',
-        timeout: 5_000,
-    });
+    const result = spawnBoundedSync(
+        executable,
+        cliArgs,
+        { cwd: repository, env: process.env, encoding: 'utf8' },
+        PACKAGE_ROUTE_SPAWN_TIMEOUT_MS
+    );
+    if (result.status !== 0) {
+        throw new Error(
+            `pnpm ${args.join(' ')} exited with ${String(result.status ?? result.signal)}\n${result.stdout}${result.stderr}`
+        );
+    }
+    return result.stdout;
 }
 
 function trustedPublishFixture(root: string, policy: string): void {
@@ -1174,6 +1190,7 @@ describe('package scripts and gitignore', () => {
             'cleanupLanesCli.ts',
             'installCleanupLanes.ts',
             'laneActivity.ts',
+            'laneOperationProbe.ts',
             'resolveThread.ts',
             'recoverDeliveryLock.ts',
             'deliveryLockLegacyIncidents.ts',
@@ -1222,6 +1239,7 @@ describe('package scripts and gitignore', () => {
             'scripts/guardRecoveryProof.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/laneActivity.ts',
+            'scripts/laneOperationProbe.ts',
             'scripts/laneRemovalFetch.ts',
             'scripts/lintLedgerCrossing.ts',
             'scripts/pnpmModulesPreflight.ts',
@@ -1236,7 +1254,9 @@ describe('package scripts and gitignore', () => {
             'scripts/resourceGuardDarwinFileProof.ts',
             'scripts/resourceGuardDisk.ts',
             'scripts/resourceGuardE2eStop.ts',
+            'scripts/resourceGuardLsofCensus.ts',
             'scripts/resourceGuardLsofDiagnostics.ts',
+            'scripts/resourceGuardLsofRefusals.ts',
             'scripts/resourceGuardProcessTree.ts',
             'scripts/resourceGuardProofReasons.ts',
             'scripts/resourceGuardStorage.ts',
@@ -1394,6 +1414,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/guardRecoveryProof.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/laneActivity.ts',
+                    'scripts/laneOperationProbe.ts',
                     'scripts/laneRemovalFetch.ts',
                     'scripts/lintLedgerCrossing.ts',
                     'scripts/pnpmModulesPreflight.ts',
@@ -1408,7 +1429,9 @@ describe('package scripts and gitignore', () => {
                     'scripts/resourceGuardDarwinFileProof.ts',
                     'scripts/resourceGuardDisk.ts',
                     'scripts/resourceGuardE2eStop.ts',
+                    'scripts/resourceGuardLsofCensus.ts',
                     'scripts/resourceGuardLsofDiagnostics.ts',
+                    'scripts/resourceGuardLsofRefusals.ts',
                     'scripts/resourceGuardProcessTree.ts',
                     'scripts/resourceGuardProofReasons.ts',
                     'scripts/resourceGuardStorage.ts',
@@ -1634,6 +1657,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
                     'scripts/publishLane.ts',
+                    'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
@@ -2609,6 +2633,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',
             'scripts/tokenBearingChildPlacement.ts',

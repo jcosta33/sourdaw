@@ -38,7 +38,11 @@ function noticeText(contract: ElectronRuntimeContract): string {
     ].join(' ');
 }
 
-function upstreamFetch(contract: ElectronRuntimeContract, checksumResponse?: () => Response): typeof fetch {
+function upstreamFetch(
+    contract: ElectronRuntimeContract,
+    checksumResponse?: () => Response,
+    deps?: { electron?: string; chromium?: string }
+): typeof fetch {
     return async (input) => {
         let url: string;
         if (typeof input === 'string') {
@@ -58,7 +62,10 @@ function upstreamFetch(contract: ElectronRuntimeContract, checksumResponse?: () 
             );
         }
         if (url.includes('raw.githubusercontent.com/electron/electron')) {
-            return new Response(`${contract.chromium.version} ${contract.node.version}`);
+            return new Response(
+                deps?.electron ??
+                    `vars = {\n  'chromium_version':\n    '${contract.chromium.version}',\n  'node_version':\n    '${contract.node.version}',\n  'squirrel.mac_version': 'unrelated',\n  'android_sdk_build-tools_version': 'unrelated',\n}\n`
+            );
         }
         if (url.includes('/electron/electron/git/ref/tags/')) {
             return Response.json({
@@ -85,7 +92,11 @@ function upstreamFetch(contract: ElectronRuntimeContract, checksumResponse?: () 
             return Response.json({ object: { sha: contract.node.revision } });
         }
         if (url.includes('/chromium/src/+/') && url.endsWith('/DEPS?format=TEXT')) {
-            return new Response(Buffer.from(`'ffmpeg_revision': '${contract.ffmpeg.revision}'`).toString('base64'));
+            return new Response(
+                Buffer.from(
+                    deps?.chromium ?? `vars = {\n  'ffmpeg_revision': '${contract.ffmpeg.revision}',\n}\n`
+                ).toString('base64')
+            );
         }
         if (url.includes('/chromium/third_party/ffmpeg/+/')) {
             return new Response(`)]}'\n${JSON.stringify({ commit: contract.ffmpeg.revision })}`);
@@ -291,6 +302,59 @@ describe('Electron runtime provenance', () => {
         const { root, contract } = fixture();
 
         await expect(validateElectronSourcesOnline(root, contract, upstreamFetch(contract))).resolves.toEqual([]);
+    });
+
+    it.each(['chromium_version', 'node_version'])(
+        'rejects unbound or ambiguous Electron %s declarations',
+        async (key) => {
+            const { root, contract } = fixture();
+            const entries = {
+                chromium_version: contract.chromium.version,
+                node_version: contract.node.version,
+            };
+            const other = key === 'chromium_version' ? 'node_version' : 'chromium_version';
+            const value = entries[key as keyof typeof entries];
+            const validOther = `  '${other}': '${entries[other]}',`;
+            const correct = `  '${key}': '${value}',`;
+            const invalid = [
+                `vars = {\n${validOther}\n}\n# ${value}`,
+                `vars = {\n${validOther}\n  '${key}': 'wrong',\n}\n# ${value}`,
+                `vars = {\n${validOther}\n${correct}\n${correct}\n}`,
+                `vars = {\n${validOther}\n${correct}\n  '${key}': Var('other'),\n}`,
+                `vars = {\n${validOther}\n${correct}\n  "${key}": 'wrong',\n}`,
+                `vars = {\n${validOther}\n${correct}\n  **{'${key}': 'wrong'},\n}`,
+                `vars = {\n${validOther}\n${correct}\n  '${key}' 'suffix': 'wrong',\n}`,
+                `vars = {\n${validOther}\n${correct}\n} | {'${key}': 'wrong'}`,
+                `message = """\nvars = {\n${correct}\n}\n"""\nvars = {\n${validOther}\n}`,
+
+                `vars = {\n${validOther}\n  'nested': {\n    '${key}': '${value}',\n  },\n}`,
+                `other = {\n${correct}\n}\nvars = {\n${validOther}\n}`,
+            ];
+            for (const electron of invalid) {
+                await expect(
+                    validateElectronSourcesOnline(root, contract, upstreamFetch(contract, undefined, { electron }))
+                ).resolves.toContain('Electron bundled runtime versions drifted');
+            }
+        }
+    );
+
+    it('rejects unbound or ambiguous Chromium FFmpeg declarations', async () => {
+        const { root, contract } = fixture();
+        const value = contract.ffmpeg.revision;
+        const correct = `  'ffmpeg_revision': '${value}',`;
+        const invalid = [
+            `vars = {\n}\n# 'ffmpeg_revision': '${value}'`,
+            `vars = {\n  'ffmpeg_revision': 'wrong',\n}\n# 'ffmpeg_revision': '${value}'`,
+            `vars = {\n${correct}\n${correct}\n}`,
+            `vars = {\n${correct}\n  'ffmpeg_revision': Var('other'),\n}`,
+            `vars = {\n  'nested': {\n    'ffmpeg_revision': '${value}',\n  },\n}`,
+            `other = {\n${correct}\n}\nvars = {\n}`,
+        ];
+        for (const chromium of invalid) {
+            await expect(
+                validateElectronSourcesOnline(root, contract, upstreamFetch(contract, undefined, { chromium }))
+            ).resolves.toContain('Chromium FFmpeg revision drifted');
+        }
     });
 
     it.each(['\n', '\r\n'])('accepts complete binary checksum records with %j separators', async (separator) => {

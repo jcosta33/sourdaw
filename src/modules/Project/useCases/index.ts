@@ -71,6 +71,7 @@ export { applyImportedProjectData } from './projectPersistence/fileIO/applyImpor
 export { runProjectLoadTransaction } from './projectPersistence/helpers/runProjectLoadTransaction'; // interchange contract (ADR 0011)
 
 export { verifyAudioBufferReferences } from './projectPersistence/helpers/verifyAudioBufferReferences';
+export { reportMissingMediaAfterReplay } from './reportMissingMediaAfterReplay';
 
 export { getRecentProjects, recentProjectChanges } from './recentProjects/helpers';
 export { isOpenProjectKey } from './recentProjects/isOpenProjectKey';

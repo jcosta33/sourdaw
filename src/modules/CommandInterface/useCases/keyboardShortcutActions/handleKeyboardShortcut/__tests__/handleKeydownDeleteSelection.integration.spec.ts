@@ -127,13 +127,13 @@ function deleteKeyDescriptor(): KeyDescriptor {
 /**
  * Issue #3627 end to end: the Delete key travels the whole chain a user's
  * keypress does — the real shortcut store's shipped `editing.deleteSelection`
- * binding resolves the key, `deleteSelectionShortcut` dispatches one
- * registered `removeClip` per selected clip under one fresh undo group, the
+ * binding resolves the key, `deleteSelectionShortcut` dispatches one batch
+ * of registered `removeClip` actions under one fresh undo group, the
  * real arrangement handlers retire the clips with their MIDI data and
  * satellites, and a single real `undo()` replays the grouped inverses so both
  * clips return with their notes, pitch bend, gain envelope, warp marker, and
- * ripple geometry. Nothing here is mocked: the grouped-dispatch seam the unit
- * specs pin with a mocked `executeUserAppAction` is the real kernel here.
+ * ripple geometry. Nothing here is mocked: the `deleteClips` seam the unit
+ * specs pin with a mock is the real use case and kernel here.
  *
  * Lives in CommandInterface because `handleKeydown` is internal to this module
  * (no barrel exports it), and test files may not deep-import foreign module
@@ -213,8 +213,8 @@ describe('handleKeydown deleteSelection integration (issue #3627)', () => {
         const prevent = handleKeydown(deleteKeyDescriptor());
         expect(prevent).toBe(true);
 
-        // `handleKeydown` returns while the shortcut settles its per-clip
-        // actions in sequence, so the real kernel's completion is observed through
+        // `handleKeydown` returns while the shortcut settles its batch, so the
+        // real kernel's completion is observed through
         // the state it owns: both clips gone and both history entries landed.
         await vi.waitFor(() => {
             expect(trackClips()).toEqual([]);
@@ -222,11 +222,11 @@ describe('handleKeydown deleteSelection integration (issue #3627)', () => {
         });
 
         // One keypress, one undo group: both history entries share the
-        // keyboard gesture's fresh `keyboard-delete-*` group id. The barrel's
+        // gesture's fresh `delete-clips-*` group id. The barrel's
         // `undoStore` read model freezes entries down to their label, so the
         // id is read through the history-capture use case instead.
         const capturedPast = captureUndoHistory().past;
-        expect(capturedPast[0]?.groupId).toMatch(/^keyboard-delete-/u);
+        expect(capturedPast[0]?.groupId).toMatch(/^delete-clips-/u);
         expect(capturedPast[1]?.groupId).toBe(capturedPast[0]?.groupId);
         expect(clipSelectionStore.value?.selectedClipIds).toEqual([]);
         expect(clipSelectionStore.value?.selectedClipId).toBeNull();

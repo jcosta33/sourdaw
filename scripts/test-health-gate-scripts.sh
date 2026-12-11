@@ -478,11 +478,11 @@ expect(scopePlan?.id === 'plan' && scopePlan?.run === 'node scripts/prValidation
     scopePlan?.env?.BASE_SHA === '${{ github.event.pull_request.base.sha }}' &&
     scopePlan?.env?.HEAD_SHA === '${{ github.event.pull_request.head.sha }}',
     'required scope must plan against immutable base and head SHAs');
-for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql']) {
+for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql', 'lint']) {
     expect(scope?.outputs?.[name] === `\${{ steps.plan.outputs.${name} }}`,
         `required scope must export ${name} from its plan`);
 }
-expect(Object.keys(scope?.outputs ?? {}).length === 5, 'required scope must export exactly selected-check outputs');
+expect(Object.keys(scope?.outputs ?? {}).length === 6, 'required scope must export exactly selected-check outputs');
 const sharedBuild = workflow.jobs?.['e2e-build'];
 expect(sharedBuild?.needs === 'scope' && sharedBuild?.if === '${{ github.event.pull_request.draft == false && needs.scope.result == \'success\' && fromJSON(needs.scope.outputs.matrix || \'{"include":[]}\').include[0] != null }}',
     'shared E2E build must start after a non-draft scope and independently of validation');
@@ -605,6 +605,12 @@ expect(workflow.jobs?.validation?.uses === './.github/workflows/validation.yml',
 expect(workflow.jobs?.validation?.needs === 'scope', 'validation must wait for selected scope');
 expect(workflow.jobs?.validation?.with?.browser === "${{ needs.scope.outputs.browser == 'true' }}", 'validation smoke must use selected browser scope');
 expect(workflow.jobs?.validation?.with?.profile === '${{ needs.scope.outputs.profile }}', 'validation must use selected profile');
+expect(workflow.jobs?.validation?.with?.lint === '${{ needs.scope.outputs.lint }}' &&
+    validationEvents?.workflow_call?.inputs?.lint?.type === 'string' &&
+    validationEvents?.workflow_call?.inputs?.lint?.required === false &&
+    stepNamed(lint, 'Lint')?.env?.PR_LINT_PLAN === '${{ inputs.lint }}' &&
+    stepNamed(lint, 'Lint')?.run === 'node scripts/prLintScope.ts',
+    'required lint must consume the checkout-bound affected plan');
 expect(workflow.jobs?.validation?.with?.mode === undefined, 'required validation must not select a mode that can skip jobs');
 expect(workflow.jobs?.affected?.uses === './.github/workflows/heavy-gates.yml', 'the PR workflow must call selected browser checks');
 expect(JSON.stringify(workflow.jobs?.affected?.needs) === JSON.stringify(['scope', 'validation', 'e2e-build']),
@@ -1210,6 +1216,8 @@ const continueOnErrorStepPins = new Set([
     'nightly.ymldesktop-measureUpload the Grand Boule buffer comparison record',
     'nightly.ymldesktop-measureObserve Crumbs Sampler in the packaged app',
     'nightly.ymldesktop-measureUpload the Crumbs Sampler record',
+    'nightly.ymldesktop-measureDiagnose the Grand Boule reference across Core Audio',
+    'nightly.ymldesktop-measureUpload the Grand Boule reference witness record',
 ]);
 const isSetupNodeCacheStep = (step) =>
     typeof step?.uses === 'string' &&

@@ -12,10 +12,10 @@ import { useStore } from '#/infra/store/useStore';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, getPluginById, setDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
     getAudioContext,
     initEngineDeviceCollaborators,
     isDeviceCarriedByNativeSession,
+    readAudioEngine,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -133,7 +133,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 }));
 
 function installEngineDevice(device: Device, trackId = 'track-1'): void {
-    const strip = audioEngine.ensureTrackStrip(trackId);
+    const strip = readAudioEngine().ensureTrackStrip(trackId);
     const node = new AudioContext().createGain();
     strip.deviceNodes.push({
         deviceId: device.id,
@@ -314,9 +314,9 @@ describe('Inspector continuous parameter gestures through real history', () => {
         afterEngineWrite = null;
         vi.clearAllMocks();
         vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(false);
-        Object.assign(audioEngine.context, createMockAudioContext());
-        vi.spyOn(audioEngine, 'updateDeviceParam');
-        audioEngine.ensureTrackStrip('track-1').deviceNodes.length = 0;
+        Object.assign(readAudioEngine().context, createMockAudioContext());
+        vi.spyOn(readAudioEngine(), 'updateDeviceParam');
+        readAudioEngine().ensureTrackStrip('track-1').deviceNodes.length = 0;
         installEngineDevice(synth);
         installEngineDevice(compressor);
         configureAutomergeStoragePort(null);
@@ -732,7 +732,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
             const view = render(<Control />);
             beginKnob();
             moveKnob(85);
-            vi.mocked(audioEngine.updateDeviceParam).mockImplementationOnce(() => {
+            vi.mocked(readAudioEngine().updateDeviceParam).mockImplementationOnce(() => {
                 if (refusal === 'throwing-controller') {
                     throw new Error('controller refused write');
                 }

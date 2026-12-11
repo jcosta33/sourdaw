@@ -24,7 +24,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -223,9 +223,9 @@ describe('overdubbed controller rows and undo', () => {
     it('keeps a punch bound when overdub creates no clip and excludes late controller rows', async () => {
         const clipId = await recordFirstTake();
         const original = readRows(clipId);
-        const descriptor = Object.getOwnPropertyDescriptor(audioEngine.context, 'currentTime');
+        const descriptor = Object.getOwnPropertyDescriptor(readAudioEngine().context, 'currentTime');
         let now = 10;
-        Object.defineProperty(audioEngine.context, 'currentTime', { configurable: true, get: () => now });
+        Object.defineProperty(readAudioEngine().context, 'currentTime', { configurable: true, get: () => now });
         try {
             transportStore.set({ ...transportStore.value!, overdubEnabled: true });
             const provider = () => ({
@@ -254,9 +254,9 @@ describe('overdubbed controller rows and undo', () => {
             expect(readRows(clipId)).toEqual(recorded);
         } finally {
             if (descriptor) {
-                Object.defineProperty(audioEngine.context, 'currentTime', descriptor);
+                Object.defineProperty(readAudioEngine().context, 'currentTime', descriptor);
             } else {
-                Reflect.deleteProperty(audioEngine.context, 'currentTime');
+                Reflect.deleteProperty(readAudioEngine().context, 'currentTime');
             }
         }
     });
@@ -266,8 +266,8 @@ describe('overdubbed controller rows and undo', () => {
         async (route) => {
             const clipId = await recordFirstTake();
             setArrangementEventBus(createEventBus());
-            const descriptor = Object.getOwnPropertyDescriptor(audioEngine.context, 'currentTime');
-            Object.defineProperty(audioEngine.context, 'currentTime', { configurable: true, get: () => 10.25 });
+            const descriptor = Object.getOwnPropertyDescriptor(readAudioEngine().context, 'currentTime');
+            Object.defineProperty(readAudioEngine().context, 'currentTime', { configurable: true, get: () => 10.25 });
             try {
                 const originalTarget = route === 'original-second' || route === 'original-nearest';
                 const targetTrackId = route === 'fresh-arm' ? 'unrelated-new-midi' : TRACK_ID;
@@ -353,9 +353,9 @@ describe('overdubbed controller rows and undo', () => {
                 }
             } finally {
                 if (descriptor) {
-                    Object.defineProperty(audioEngine.context, 'currentTime', descriptor);
+                    Object.defineProperty(readAudioEngine().context, 'currentTime', descriptor);
                 } else {
-                    Reflect.deleteProperty(audioEngine.context, 'currentTime');
+                    Reflect.deleteProperty(readAudioEngine().context, 'currentTime');
                 }
             }
         }

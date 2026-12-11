@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { type Store } from '#/infra/store/types';
 import { type Track, type Clip } from '#/modules/Arrangement/stores';
@@ -11,7 +12,7 @@ import {
     type startRecording,
     type stopRecording,
 } from '#/modules/Arrangement/useCases';
-import { type startAudioRecording } from '#/modules/AudioEngine/useCases';
+import { configureAudioDeviceRuntimeSink, type startAudioRecording } from '#/modules/AudioEngine/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 const nativeWire = vi.hoisted(() => ({
@@ -388,13 +389,20 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getTrackStrip: vi.fn(),
         getCompensationDelay: (...args: unknown[]) =>
             (audioEngineMocks.getCompensationDelay as (...a: unknown[]) => unknown)(...args),
-        audioEngine: {
+        AudioEngineToken: {
             get context() {
                 return audioEngineMocks.getAudioContext();
             },
             setTransportInfo: (...args: unknown[]) =>
                 (audioEngineMocks.audioEngine.setTransportInfo as (...a: unknown[]) => unknown)(...args),
         },
+        readAudioEngine: () => ({
+            get context() {
+                return audioEngineMocks.getAudioContext();
+            },
+            setTransportInfo: (...args: unknown[]) =>
+                (audioEngineMocks.audioEngine.setTransportInfo as (...a: unknown[]) => unknown)(...args),
+        }),
         stopAllScheduled: (...args: unknown[]) =>
             (audioEngineMocks.stopAllScheduled as (...a: unknown[]) => unknown)(...args),
         startAudioRecording: (...args: unknown[]) =>
@@ -616,6 +624,7 @@ async function runSchedulerTick(worker: SchedulerWorkerHarness): Promise<void> {
 
 describe('startPlayheadScheduler', () => {
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         fillActionDispatchRegisteredPorts();
         // Clear the relative-path mocks (resolved to shared spies) and reset
         // every holder spy individually — vi.clearAllMocks() does not reach the
@@ -778,7 +787,7 @@ describe('startPlayheadScheduler', () => {
         transportStoreState.value = playingState({ playheadPosition: 0, isLooping: true, loopStart: 0, loopEnd: 4 });
         let audition: ReturnType<typeof audio.playExclusiveAudioBufferPreview> | undefined;
         const restoration = Promise.withResolvers<ReturnType<typeof applied>>();
-        const retained = installRetainedSource(audio.audioEngine.context);
+        const retained = installRetainedSource(audio.readAudioEngine().context);
         try {
             const session = await audio.startNativeLiveGraphSession({
                 positionSeconds: 0,
@@ -1186,6 +1195,7 @@ describe('startPlayheadScheduler', () => {
         if (!audio) {
             throw new Error('The public audio fixture did not initialize.');
         }
+        const engineContext = audio.readAudioEngine().context;
         const buffer = retainedAudioBuffer();
         audio.cacheAudioBuffer({ bufferId: 'fenced-programme-buffer', buffer });
         trackStoreState.value = {
@@ -1216,8 +1226,8 @@ describe('startPlayheadScheduler', () => {
                     throw new Error('The fixture requires one source pair per admitted pass.');
                 }
                 _scheduled.add('fenced-programme');
-                const compensated = scheduledSource(audio.audioEngine.context, buffer, anchorTime, 0.25);
-                const plain = scheduledSource(audio.audioEngine.context, buffer, anchorTime, 0);
+                const compensated = scheduledSource(engineContext, buffer, anchorTime, 0.25);
+                const plain = scheduledSource(engineContext, buffer, anchorTime, 0);
                 compensated.start(anchorTime + 0.25);
                 plain.start(anchorTime);
                 sources.set(anchorTime, { compensated, plain });

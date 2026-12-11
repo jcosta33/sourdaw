@@ -1,4 +1,4 @@
-import { isValidSerializedAudioBuffer, type SerializedAudioBuffer } from './SerializedAudioBuffer';
+import { isValidBlobAudioPcm, isValidSerializedAudioBuffer, type StoredAudioPcm } from './SerializedAudioBuffer';
 
 export const CHECKPOINT_RETENTION_STORE_NAME = 'checkpointRetentions';
 export const CHECKPOINT_AUDIO_VERSION_STORE_NAME = 'checkpointAudioVersions';
@@ -152,8 +152,11 @@ export function readCheckpointAudioVersionMetadata(
 export function readCheckpointAudioVersion(
     value: unknown,
     metadata: CheckpointAudioVersionMetadata
-): SerializedAudioBuffer | null {
-    if (!isValidSerializedAudioBuffer(value) || value.sizeInBytes !== metadata.sizeInBytes) {
+): StoredAudioPcm | null {
+    if (
+        !(isValidSerializedAudioBuffer(value) || isValidBlobAudioPcm(value)) ||
+        value.sizeInBytes !== metadata.sizeInBytes
+    ) {
         return null;
     }
     return value;
