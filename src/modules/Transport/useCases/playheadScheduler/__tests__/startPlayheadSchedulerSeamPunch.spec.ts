@@ -233,7 +233,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         relocateNoteExpression: vi.fn(),
         registerScheduledSource: vi.fn(),
         scheduleFaustNote: vi.fn(),
-        audioEngine: {
+        AudioEngineToken: {
             get context() {
                 return audioContextStub;
             },

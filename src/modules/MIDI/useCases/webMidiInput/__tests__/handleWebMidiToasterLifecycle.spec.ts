@@ -42,7 +42,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         applyNoteExpression: vi.fn(),
         startFaustNote: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,

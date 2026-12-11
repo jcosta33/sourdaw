@@ -255,7 +255,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         addMidiFxToStrip: vi.fn(),
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
-        audioEngine: vi.fn(),
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         garbageCollectCachedAudioBuffersByAge: vi.fn(),
         garbageCollectCachedAudioBuffersBySize: vi.fn(),

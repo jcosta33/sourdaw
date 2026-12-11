@@ -355,7 +355,7 @@ vi.mock('#/modules/Automation/stores', () => ({
 
 // Export assertions spy through the `mocks.*` bindings below; every other
 // AudioEngine key in this factory is an unread graph-coverage stub (`vi.fn()`
-// and `audioEngine: {}`).
+// and `AudioEngineToken: {}`).
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
@@ -430,7 +430,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),

@@ -11,9 +11,9 @@ import {
 import { defaultTrackState, sanitizeTrackSnapshot, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
     configureAudioDeviceRuntimeSink,
     initEngineDeviceCollaborators,
+    readAudioEngine,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
@@ -225,13 +225,13 @@ describe('Grinder disclosure in project truth', () => {
             expect(await transition.prepare()).toBe(true);
             expect(transition.activate()).toBe(true);
             writes.mockClear();
-            const wire = vi.spyOn(audioEngine, 'setUseCaseDeviceCollaborators');
+            const wire = vi.spyOn(readAudioEngine(), 'setUseCaseDeviceCollaborators');
             initEngineDeviceCollaborators();
             const collaborators = wire.mock.calls[0]?.[0];
             if (!collaborators) {
                 throw new Error('Missing AudioEngine parameter receipt wiring');
             }
-            vi.spyOn(audioEngine, 'updateDeviceParam').mockImplementation((trackId, deviceId, paramId, value) => {
+            vi.spyOn(readAudioEngine(), 'updateDeviceParam').mockImplementation((trackId, deviceId, paramId, value) => {
                 const complete = collaborators.captureParameterWriteReceipt(trackId, deviceId, paramId).begin();
                 writes(trackId, deviceId, paramId, value);
                 complete();
@@ -242,7 +242,7 @@ describe('Grinder disclosure in project truth', () => {
             cleanup();
             clearUndoHistory();
             resetActionReplayAuthority();
-            audioEngine.setUseCaseDeviceCollaborators(null);
+            readAudioEngine().setUseCaseDeviceCollaborators(null);
             vi.restoreAllMocks();
         });
 

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { audioDeviceStore } from '../helpers';
 import { setInputDevice } from '../setInputDevice';
 import { setOutputDevice } from '../setOutputDevice';
@@ -45,13 +46,11 @@ vi.mock('#/infra/logger/appLogger', () => ({
     logger: mocks.logger,
 }));
 
-vi.mock('#/modules/AudioEngine/repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        context: mocks.context,
-        beginCueOutputSwitch: mocks.beginCueOutputSwitch,
-        endCueOutputSwitch: mocks.endCueOutputSwitch,
-    },
-}));
+const audioEngine = {
+    context: mocks.context,
+    beginCueOutputSwitch: mocks.beginCueOutputSwitch,
+    endCueOutputSwitch: mocks.endCueOutputSwitch,
+};
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: mocks.notifyUser,
@@ -83,7 +82,7 @@ vi.mock('../../livePlayback/nativeLiveGraphSessionState', () => ({
 
 describe('setOutputDevice', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as AudioEngine);
         vi.clearAllMocks();
         mocks.programmeCarrier = false;
         mocks.auditionOwner = null;
@@ -210,7 +209,7 @@ describe('setOutputDevice', () => {
 /// naming the output actually still in force.
 describe('setOutputDevice while the native carrier is audible (#3643)', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as AudioEngine);
         vi.clearAllMocks();
         mocks.programmeCarrier = false;
         mocks.auditionOwner = null;

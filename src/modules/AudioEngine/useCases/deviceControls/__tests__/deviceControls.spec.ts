@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { addMidiFxToStrip } from '../addMidiFxToStrip';
 import { removeMidiFxFromStrip } from '../removeMidiFxFromStrip';
 import { scheduleDeviceKeyOff } from '../scheduleDeviceKeyOff';
@@ -13,14 +13,17 @@ import { updateDevicePatch } from '../updateDevicePatch';
 import { updateMidiFxBypass } from '../updateMidiFxBypass';
 import { updateMidiFxParam } from '../updateMidiFxParam';
 
-// Each use case below is a one-line delegator onto the `audioEngine`
-// repository singleton (covered end-to-end elsewhere). A wiring bug — wrong
+// Each use case below is a one-line delegator onto the registered
+// engine (covered end-to-end elsewhere). A wiring bug — wrong
 // method, dropped/reordered arg — would ship silently since TypeScript can't
 // catch a call to the wrong method with a compatible signature, so each test
 // asserts the exact method + argument list reaching the engine.
 describe('deviceControls delegators', () => {
+    let audioEngine: ReturnType<typeof readAudioEngine>;
+
     beforeEach(() => {
         fillAudioEngineToken();
+        audioEngine = readAudioEngine();
     });
 
     afterEach(() => {
