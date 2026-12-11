@@ -181,6 +181,22 @@ describe('forwardLiveChannelMessageToHostedSink', () => {
             expect(release.mock.calls).toEqual([[{ channel: 2, holds: ['wheel'] }]]);
         });
 
+        it('asks for the release once and never forwards again, so the release cannot loop', async () => {
+            const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
+            const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => false);
+
+            forwardLiveChannelMessageToHostedSink(make_dependencies(send, { releaseNativeLiveHolds: release }), {
+                channel: 4,
+                message: { kind: 'control-change', controller: 64, value: 0 },
+            });
+            await settle_sends(send);
+            await Promise.all(release.mock.results.map((result) => result.value as Promise<void>));
+
+            expect(release.mock.calls).toEqual([[{ channel: 4, holds: ['sustain'] }]]);
+            expect(send).toHaveBeenCalledTimes(1);
+            expect(logger_warn).toHaveBeenCalledTimes(1);
+        });
+
         it('asks for no release of a refused pedal press', async () => {
             const release = vi.fn<ForwardDependencies['releaseNativeLiveHolds']>(async () => undefined);
             const send = vi.fn<ForwardDependencies['sendNativeLiveMidiChannel']>(async () => false);

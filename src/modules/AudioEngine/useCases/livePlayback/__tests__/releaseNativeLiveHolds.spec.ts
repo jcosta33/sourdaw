@@ -218,6 +218,25 @@ describe('releaseNativeLiveHolds', () => {
         expect(owed()[0]).toBe(8);
     });
 
+    it('pays a refused release once with the next accepted batch and owes nothing after', async () => {
+        const apply = armedSession();
+        apply.mockResolvedValueOnce(REFUSED);
+
+        await releaseNativeLiveHolds({ channel: 4, holds: ['sustain'] });
+        await sendNativeLiveMidiChannel({
+            ...PEDAL_DOWN,
+            channel: 4,
+            message: { kind: 'control-change', controller: 1, value: 40 },
+        });
+
+        const appliedReleases = apply.mock.calls
+            .slice(1)
+            .flatMap(([batch]) => batch.commands)
+            .filter((command) => command.kind === 'release-live-holds');
+        expect(appliedReleases).toEqual([{ kind: 'release-live-holds', channel: 4, holds: ['sustain'] }]);
+        expect(owed()).toEqual(NOTHING_OWED);
+    });
+
     it('sends a press queued before a release ahead of it', async () => {
         const apply = armedSession();
         const gate = Promise.withResolvers<void>();
