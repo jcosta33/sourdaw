@@ -259,6 +259,8 @@ describe('exclusive retained buffer listening lifetime', () => {
             onEnded: vi.fn(),
         });
         expect(driven.context.resume).toHaveBeenCalledTimes(1);
+        // Drain the resolved programme gate and every continuation while resume remains pending.
+        await new Promise((resolve) => setTimeout(resolve, 0));
         expect(driven.sources).toHaveLength(0);
         resume.resolve();
         await playback.ready;
