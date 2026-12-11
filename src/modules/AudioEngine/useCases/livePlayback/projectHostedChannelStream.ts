@@ -121,7 +121,6 @@ export function projectHostedChannelStream(input: ProjectHostedChannelStreamInpu
     // Controllers follows must come after it. The sort is stable: on one frame
     // the controllers stay ahead of the bends.
     return messages.sort(
-        (left, right) =>
-            secondsToFrames(left.time, input.sampleRate) - secondsToFrames(right.time, input.sampleRate)
+        (left, right) => secondsToFrames(left.time, input.sampleRate) - secondsToFrames(right.time, input.sampleRate)
     );
 }

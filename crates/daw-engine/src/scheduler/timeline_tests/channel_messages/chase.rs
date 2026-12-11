@@ -3,6 +3,7 @@
 //! superseded by later live input and dropped by a later edge.
 
 use super::*;
+use crate::midi::stored_pedals::LiveHolds;
 
 const BLOCK: usize = 64;
 const LOCATE_FRAME: u64 = 1_000;
@@ -149,6 +150,53 @@ fn a_live_controller_queued_later_supersedes_the_chase_of_the_same_controller() 
     );
 }
 
+fn chased(message: MidiChannelMessage) -> GraphCommand {
+    GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(0, message))
+}
+
+#[test]
+fn a_live_bend_queued_later_supersedes_the_chased_bend_and_keeps_a_chased_controller() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chased(MidiChannelMessage::PitchBend { value: 9_000 }),
+        chase(1, 100),
+        live_bend(12_000),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![
+            MidiChannelMessage::PitchBend { value: 12_000 },
+            control(1, 100)
+        ],
+        "the chased bend is dropped, the chased controller survives the bend"
+    );
+}
+
+#[test]
+fn a_live_pressure_queued_later_supersedes_the_chased_pressure() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chased(MidiChannelMessage::ChannelPressure { value: 40 }),
+        chase(1, 100),
+        GraphCommand::SendMidiNote(
+            7,
+            MidiNoteEvent::channel_message(0, MidiChannelMessage::ChannelPressure { value: 90 }),
+        ),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![
+            MidiChannelMessage::ChannelPressure { value: 90 },
+            control(1, 100)
+        ],
+        "the chased pressure is dropped, the chased controller survives"
+    );
+}
+
 #[test]
 fn a_live_reset_all_controllers_drops_every_chase_on_its_channel() {
     let (mut harness, received) = playing_harness();
@@ -183,6 +231,68 @@ fn a_live_registered_parameter_message_drops_the_whole_chased_block() {
         delivered(&received),
         vec![Delivered::Control(101, 0), Delivered::Control(1, 100)],
         "a fragment of the block behind the player's select would write under it"
+    );
+}
+
+fn handed(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<MidiChannelMessage> {
+    messages(received)
+        .into_iter()
+        .map(|(_, _, message)| message)
+        .collect()
+}
+
+/// A release is sent in the player's name, but it is not a newer word than a
+/// chase banked before it: the chase restores the stored state at the edge.
+#[test]
+fn a_release_of_a_held_sustain_leaves_the_chased_press_standing() {
+    let (mut harness, received) = playing_harness();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([
+        chase(64, 127),
+        GraphCommand::ReleaseLiveHolds {
+            channels: u16::MAX,
+            holds: LiveHolds::ALL,
+        },
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(64, 127),
+            Delivered::Control(64, 0),
+            Delivered::Control(64, 127)
+        ],
+        "the release lifts the player's foot, then the chased press lands: the instrument ends pressed"
+    );
+}
+
+#[test]
+fn a_release_of_an_off_centre_wheel_leaves_the_chased_bend_standing() {
+    let (mut harness, received) = playing_harness();
+    harness.send(live_bend(12_000));
+    harness.render(BLOCK);
+    harness.send_in_one_drain([
+        GraphCommand::ChaseMidi(
+            7,
+            MidiNoteEvent::channel_message(0, MidiChannelMessage::PitchBend { value: 9_000 }),
+        ),
+        GraphCommand::ReleaseLiveHolds {
+            channels: u16::MAX,
+            holds: LiveHolds::ALL,
+        },
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![
+            MidiChannelMessage::PitchBend { value: 12_000 },
+            MidiChannelMessage::PitchBend { value: 8_192 },
+            MidiChannelMessage::PitchBend { value: 9_000 }
+        ],
+        "the centring is followed by the chased bend: the instrument ends on it"
     );
 }
 

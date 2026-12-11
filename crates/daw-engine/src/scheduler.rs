@@ -6242,10 +6242,22 @@ impl ActiveEffect {
         event: MidiNoteEvent,
         diagnostics: &mut ActiveMidiRtDiagnostics,
     ) -> bool {
-        let paid = self.pay_owed_live_releases(diagnostics);
         // The player's word is newer than a chase this drain banked earlier,
         // whether the device took it or owes it.
         self.supersede_banked_chases(&event);
+        self.send_live_message_keeping_chases(event, diagnostics)
+    }
+
+    /// [`Self::send_live_message`] without outdating the banked chases. A
+    /// release speaks for the player but states no new position, so the chase
+    /// it follows in the drain still restores the stored state behind it.
+    #[inline]
+    fn send_live_message_keeping_chases(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        let paid = self.pay_owed_live_releases(diagnostics);
         if self.enqueue_midi(event, diagnostics) {
             self.stored_pedals.queue_live(&event);
             self.live_controllers.queue_live(&event);
@@ -6321,8 +6333,9 @@ impl ActiveEffect {
     /// for channel `n`), at their place in the command drain: each is sent as
     /// the player's own lift or centred bend
     /// ([`StoredPedals::release_pedal`], [`StoredPedals::release_wheel`]), so
-    /// a live message sent after supersedes it. Answers whether anything was
-    /// queued.
+    /// a live message sent after supersedes it. A release outdates no banked
+    /// chase: it states no position, and the chase restores the stored state
+    /// behind it. Answers whether anything was queued.
     fn release_live_holds(
         &mut self,
         channels: u16,
@@ -6339,14 +6352,14 @@ impl ActiveEffect {
                     continue;
                 }
                 if let Some(lift) = self.stored_pedals.release_pedal(channel, pedal) {
-                    queued |= self.send_live_message(lift, diagnostics);
+                    queued |= self.send_live_message_keeping_chases(lift, diagnostics);
                 }
             }
             if !holds.wheel {
                 continue;
             }
             if self.stored_pedals.release_wheel(channel) == WheelRelease::Recentre {
-                queued |= self.send_live_message(centred_bend(channel), diagnostics);
+                queued |= self.send_live_message_keeping_chases(centred_bend(channel), diagnostics);
             }
         }
         queued

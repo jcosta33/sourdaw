@@ -1022,11 +1022,7 @@ async function checkEntryGrid(testCase: Case, tally: EntryGridTally): Promise<vo
      * rendered event plays (what the chase alone carried there) and at the check
      * frame after it.
      */
-    function judgeEntry(
-        className: string,
-        landedFrame: number,
-        chase: readonly AudioGraphMidiChannelEvent[]
-    ): void {
+    function judgeEntry(className: string, landedFrame: number, chase: readonly AudioGraphMidiChannelEvent[]): void {
         const checkFrame = checkFrameOf(testCase, landedFrame);
         const first = firstRenderedFrame(landedFrame);
         if (first !== null && first > landedFrame && first <= checkFrame) {
@@ -1044,10 +1040,9 @@ async function checkEntryGrid(testCase: Case, tally: EntryGridTally): Promise<vo
     for (const [originLabel, originFrame] of entryOrigins(testCase)) {
         await armAt(testCase, seconds(originFrame));
         for (const frame of frames) {
-            locateChases.set(frame, [
-                ...(locateChases.get(frame) ?? []),
-                { originLabel, chase: chaseEvents(seconds(frame), seconds(frame)) },
-            ]);
+            const chases = locateChases.get(frame) ?? [];
+            chases.push({ originLabel, chase: chaseEvents(seconds(frame), seconds(frame)) });
+            locateChases.set(frame, chases);
         }
         // A pass that wraps at the loop end never lands the roll past it.
         const wraps = testCase.mode === 'looped' && originFrame < testCase.loopEndFrame;

@@ -1687,12 +1687,11 @@ describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
 });
 
 /**
- * The hosted chase entry table (#7685), renderer half. Its engine half is
- * `hosted_chase_entry_table` in `crates/daw-engine` `channel_messages.rs`; the
- * rows carry the same names, the same stored messages (a beat is 64 frames
- * there) and the same chase, so a row that changes on one side must change on
- * the other. The batch each chase rides in is pinned in
- * `nativeLiveGraphSession.spec.ts`, which sends these same chases.
+ * The hosted chase entry table (#7685). The engine has no mirror of this table:
+ * it pins what a `chase-midi-channel` command does once banked, in
+ * `crates/daw-engine` `timeline_tests/channel_messages/chase.rs`. The batch each
+ * chase rides in is pinned in `nativeLiveGraphSession.spec.ts`, and the chase's
+ * agreement with continuous play in `hostedChaseMatchesContinuousPlay.spec.ts`.
  *
  * A play start and a locate fold every absolute message through the target
  * frame (a locate beyond the old store's window has no other carrier, and a

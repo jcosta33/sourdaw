@@ -21,6 +21,10 @@ describe('channelMessagesInSpan', () => {
         expect(channelMessagesInSpan([step(SPAN.startSeconds - 2 / SAMPLE_RATE)], SPAN, SAMPLE_RATE)).toEqual([]);
     });
 
+    it('leaves out a message exactly one frame before the span start', () => {
+        expect(channelMessagesInSpan([step(SPAN.startSeconds - 1 / SAMPLE_RATE)], SPAN, SAMPLE_RATE)).toEqual([]);
+    });
+
     it('leaves out a message a sub-frame before the span end, which the writer indexes to the end frame', () => {
         expect(channelMessagesInSpan([step(SPAN.endSeconds - 0.4 / SAMPLE_RATE)], SPAN, SAMPLE_RATE)).toEqual([]);
     });

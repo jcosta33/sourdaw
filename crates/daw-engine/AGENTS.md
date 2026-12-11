@@ -171,7 +171,10 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   live message queued later in the drain supersedes the banked chases it outdates: the same
   channel and controller, bend or pressure; Reset All Controllers drops the channel's whole
   bank; a registered-parameter or Data Entry message (6, 38, 96 to 101) drops the channel's
-  whole banked registered-parameter block. A chase presses pedals only, except the lift a stored
+  whole banked registered-parameter block. A release of the player's live holds
+  speaks for the player but states no position, so its lift or centred bend
+  outdates no banked chase: the chase lands behind it and the instrument ends on
+  the stored state. A chase presses pedals only, except the lift a stored
   Reset All Controllers folds to, which never reaches a pedal the player holds, as an edge's
   lift does not.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
