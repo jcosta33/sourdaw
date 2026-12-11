@@ -11,6 +11,7 @@ const PROTOCOL_DEADLINE_MS = 4_000;
 const TRACE_BUFFER_KIB = 8192;
 const MAX_RECEIVER_PROCESSES = 32;
 
+type ProtocolTiming = NonNullable<AuditionReceiverIntegrity['protocolTiming']>;
 type Status = AuditionReceiverIntegrity['status'];
 type Failure = NonNullable<AuditionReceiverIntegrity['reason']>;
 type TraceFailure = { status: Exclude<Status, 'complete'>; reason: Failure };
@@ -69,8 +70,16 @@ function receiverCounter(event: Record<string, unknown>): ReceiverCounter | null
 
 const PREMATURE_COMPLETION = Symbol('premature-trace-completion');
 
-async function finishTrace(session: CDPSession, completion: Promise<unknown>): Promise<TraceFailure | null> {
-    const ended = await bounded(() => session.send('Tracing.end'));
+async function finishTrace(
+    session: CDPSession,
+    completion: Promise<unknown>,
+    timing: ProtocolTiming
+): Promise<TraceFailure | null> {
+    const ended = await bounded(async () => {
+        timing.endRequestedNodeMs = performance.now();
+        await session.send('Tracing.end');
+        timing.endAcknowledgedNodeMs = performance.now();
+    });
     if (ended.status !== 'ok') {
         return { status: 'incomplete', reason: `end-${ended.status}` };
     }
@@ -168,6 +177,32 @@ function collectReceiverTraceData(integrity: AuditionReceiverIntegrity, markerNa
     };
 }
 
+function recordProtocolTiming(session: CDPSession) {
+    const timing: ProtocolTiming = {
+        endRequestedNodeMs: null,
+        endAcknowledgedNodeMs: null,
+        lastDataBatchNodeMs: null,
+        tracingCompleteNodeMs: null,
+        detachRequestedNodeMs: null,
+        detachAcknowledgedNodeMs: null,
+    };
+    const noteDataBatch = () => {
+        timing.lastDataBatchNodeMs = performance.now();
+    };
+    const noteCompletion = () => {
+        timing.tracingCompleteNodeMs = performance.now();
+    };
+    session.on('Tracing.dataCollected', noteDataBatch);
+    session.once('Tracing.tracingComplete', noteCompletion);
+    return {
+        timing,
+        stopTimingListeners() {
+            session.off('Tracing.dataCollected', noteDataBatch);
+            session.off('Tracing.tracingComplete', noteCompletion);
+        },
+    };
+}
+
 async function collectReceiverIntegrity(
     session: CDPSession,
     page: Page,
@@ -182,6 +217,7 @@ async function collectReceiverIntegrity(
     const completion = Promise.withResolvers<unknown>();
     const progress: { expired: boolean; ending?: Promise<TraceFailure | null> } = { expired: false };
     let failure: TraceFailure | null = null;
+    const { timing, stopTimingListeners } = recordProtocolTiming(session);
     const onComplete = (payload: unknown) => completion.resolve(progress.ending ? payload : PREMATURE_COMPLETION);
     session.on('Tracing.dataCollected', onData);
     session.on('Tracing.bufferUsage', onUsage);
@@ -190,7 +226,13 @@ async function collectReceiverIntegrity(
         session.off('Tracing.dataCollected', onData);
         session.off('Tracing.bufferUsage', onUsage);
         session.off('Tracing.tracingComplete', onComplete);
-        const detached = await bounded(() => session.detach());
+        // Keep only the timestamp listeners until detach settles or reaches its deadline.
+        const detached = await bounded(async () => {
+            timing.detachRequestedNodeMs = performance.now();
+            await session.detach();
+            timing.detachAcknowledgedNodeMs = performance.now();
+        });
+        stopTimingListeners();
         if (detached.status !== 'ok') {
             failure ??= { status: 'incomplete', reason: `detach-${detached.status}` };
         }
@@ -203,7 +245,7 @@ async function collectReceiverIntegrity(
     };
     const finishExpiredTrace = async () => {
         try {
-            return await finishTrace(session, completion.promise);
+            return await finishTrace(session, completion.promise, timing);
         } finally {
             await detachOnce();
         }
@@ -249,13 +291,17 @@ async function collectReceiverIntegrity(
             await observe();
         } finally {
             clearTimeout(deadline);
-            progress.ending ??= finishTrace(session, completion.promise);
+            progress.ending ??= finishTrace(session, completion.promise, timing);
             const finished = await progress.ending;
             failure = progress.expired ? { status: 'incomplete', reason: 'duration-expired' } : (finished ?? failure);
         }
     } finally {
         await detachOnce();
         traceData.finish(failure, markedRendererMs);
+        if (integrity.status !== 'complete') {
+            // A timed-out CDP request can still settle after the receipt is reported.
+            integrity.protocolTiming = structuredClone(timing);
+        }
         report(integrity);
     }
 }
