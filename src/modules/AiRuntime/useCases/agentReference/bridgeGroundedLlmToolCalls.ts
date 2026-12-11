@@ -4164,8 +4164,9 @@ function getRangeStatementText(
 
 /**
  * The one range the request states for an action's range call. A timeline edit reads only the range in its own
- * command clause and the leading clauses the whole-request time-phrase guard attributes to it, since that guard
- * alone decides whether the clause's other words may stand; every other range call reads up to the next clause of
+ * command clause and the leading clauses the whole-request time-phrase guard attributes to it, from the text that
+ * guard reads (object names and quoted labels blanked), since that guard alone decides whether the clause's other
+ * words may stand; every other range call reads up to the next clause of
  * its own (`getRangeStatementText`) through the closed action-clause reading (`readStatedRangeBeats`).
  */
 function readStatedRangeForAction({

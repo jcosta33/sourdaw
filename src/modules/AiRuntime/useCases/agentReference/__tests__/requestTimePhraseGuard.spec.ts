@@ -89,11 +89,22 @@ const context: ProjectContext = {
     playheadPosition: 0,
 };
 
-function ground(calls: readonly Call[], prompt: string) {
+/** The project with a track whose name holds a section's name and a clip whose name holds a bar. */
+const namedTimeContext: ProjectContext = {
+    ...context,
+    tracks: [
+        ...context.tracks,
+        track('track-chorus-lead', 'Chorus Lead', 'audio', [
+            { ...clip('clip-break', 'Break at bar 9', 'audio'), endBeat: 96 },
+        ]),
+    ],
+};
+
+function ground(calls: readonly Call[], prompt: string, project: ProjectContext = context) {
     return bridgeGroundedLlmToolCalls({
         calls: [...calls],
         prompt,
-        context,
+        context: project,
         markerSignatures: [],
         sectionSignatures: [],
     });
@@ -109,7 +120,9 @@ const REMOVED_AT_BAR_NINE = { type: 'removeTimeSignatureChange', payload: { beat
 const SINGLE_POINT_FORMS = 'range takes only a bar position or a section or marker';
 const FIGURE = 'a figure or number word';
 const WORDS = 'a time phrase in words';
-const SECOND_CHORUS_REFUSAL = 'Provider value range does not match the user request';
+const RANGE_MISMATCH = 'Provider value range does not match the user request';
+const METER_CHANGE = 'addTimeSignatureChange';
+const METER_AT_BAR_NINE = { range: BAR_NINE, numerator: 3, denominator: 4 };
 
 function cannotHonour(phrase: string, label: string, takes?: string): string {
     const refusal = `The request states "${phrase}", ${label}, which this command cannot honour`;
@@ -345,7 +358,7 @@ describe('a section or marker read with the ordinal before it', () => {
         );
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason: SECOND_CHORUS_REFUSAL }]);
+        expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason: RANGE_MISMATCH }]);
     });
 });
 
@@ -404,6 +417,29 @@ describe('time phrases a command consumes, and object names holding a time word'
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([action]);
+    });
+
+    it.each([
+        ['remove the time signature change under the Break at bar 9 clip', REMOVAL, REMOVAL_AT_BAR_NINE],
+        ['Remove the time signature change near the clip Break at bar 9', REMOVAL, REMOVAL_AT_BAR_NINE],
+        ['remove the time signature change by Break at bar 9', REMOVAL, REMOVAL_AT_BAR_NINE],
+        ['add a time signature change to 3/4 under the Break at bar 9 clip', METER_CHANGE, METER_AT_BAR_NINE],
+    ])('reads no range from the clip name in "%s"', (prompt, name, args) => {
+        const result = ground([{ name, arguments: args }], prompt, namedTimeContext);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name, reason: RANGE_MISMATCH }]);
+    });
+
+    it('reads no section from a track name that holds one', () => {
+        const result = ground(
+            [{ name: METER_CHANGE, arguments: METER_AT_BAR_NINE }],
+            'add a time signature change to 3/4 at bar 9 in the Chorus Lead track',
+            namedTimeContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: METER_CHANGE, payload: { beat: 32, numerator: 3, denominator: 4 } }]);
     });
 
     it('leaves the range another command in the request consumes with that command', () => {

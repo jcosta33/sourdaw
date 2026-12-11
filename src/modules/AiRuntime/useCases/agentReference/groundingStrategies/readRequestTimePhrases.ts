@@ -24,6 +24,11 @@ const BAR_COUNT_END = /\b(?:bars?|measures?)$/iu;
  */
 export type RequestTimePhraseReading = {
     masked: string;
+    /**
+     * The request as the phrases were read from it, aligned with it: every object name and quoted label blanked
+     * and every section and marker the guard reads as a place left to read.
+     */
+    objectMasked: string;
     phrases: readonly RequestTimePhrase[];
     figures: readonly RequestTimePhrase[];
 };
@@ -100,6 +105,24 @@ function joinBarsBeforeSections(text: string, phrases: readonly TimePhraseSpan[]
     return joined;
 }
 
+/**
+ * The request, aligned with itself, as its phrases are read: the object names and quoted labels the referenced
+ * masking blanked, each place written back as the request writes it ("Verse 2" beside a clip named "Verse"), and
+ * every other object name blanked.
+ */
+function maskObjectsBesidePlaces(
+    referenced: string,
+    quoted: string,
+    places: readonly Span[],
+    objectNames: readonly Span[]
+): string {
+    const withPlaces = places.reduce(
+        (text, { start, end }) => `${text.slice(0, start)}${quoted.slice(start, end)}${text.slice(end)}`,
+        referenced
+    );
+    return blankRanges(withPlaces, objectNames);
+}
+
 /** A span read in the compatibility form, placed and quoted as the request wrote it. */
 function quoteRequest(prompt: string, compatibility: CompatibilityForm, read: TimePhraseSpan): RequestTimePhrase {
     const span = compatibility.toRequestSpan(read);
@@ -117,11 +140,18 @@ function quoteRequest(prompt: string, compatibility: CompatibilityForm, read: Ti
 export function readRequestTimePhrases(prompt: string, context: ProjectContext): RequestTimePhraseReading {
     const masked = maskQuotedLabels(maskObjectNames(prompt, context, []));
     const compatibility = readCompatibilityForm(prompt);
-    const referenced = compatibility.write(maskQuotedLabels(maskObjectNames(prompt, withoutPlaces(context), [])));
+    const referencedRequest = maskQuotedLabels(maskObjectNames(prompt, withoutPlaces(context), []));
+    const referenced = compatibility.write(referencedRequest);
     const quoted = compatibility.write(maskQuotedLabels(prompt));
     const objectNames = findObjectNames(quoted, readUnmaskedObjectNames(context));
     const places = readPlaceTimePhrases(referenced, quoted, readPlaceNames(context)).filter(
         (place) => !isInsideLongerName(place, objectNames)
+    );
+    const objectMasked = maskObjectsBesidePlaces(
+        referencedRequest,
+        maskQuotedLabels(prompt),
+        places.map((place) => compatibility.toRequestSpan(place)),
+        objectNames.filter((name) => !overlapsAny(places, name)).map((name) => compatibility.toRequestSpan(name))
     );
     const placeless = blankRanges(blankRanges(referenced, places), objectNames);
     const spans = [...places, ...readFigureTimePhrases(placeless), ...readWordedTimePhrases(placeless)].toSorted(
@@ -131,5 +161,5 @@ export function readRequestTimePhrases(prompt: string, context: ProjectContext):
     const figures = readUnreadFigures(blankRanges(placeless, spans)).map((span) =>
         quoteRequest(prompt, compatibility, span)
     );
-    return { masked, phrases, figures };
+    return { masked, objectMasked, phrases, figures };
 }
