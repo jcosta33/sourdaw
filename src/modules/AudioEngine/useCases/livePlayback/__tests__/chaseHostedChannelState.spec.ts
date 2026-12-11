@@ -383,6 +383,12 @@ describe('chaseHostedChannelState — the entry frame’s data and steps address
         expect(messages(chase(stream, 2, false))).toEqual([...selectNrpn, control(99, 127), control(98, 127)]);
     });
 
+    it('ends on the NRPN selected before the frame when the frame’s Data Entry comes before its first select', () => {
+        const stream = [cc(1, 99, 9), cc(1, 98, 4), cc(1, 6, 10), cc(2, 6, 12), cc(2, 101, 0), cc(2, 100, 0)];
+
+        expect(messages(chase(stream, 2, false)).slice(-2)).toEqual([control(99, 9), control(98, 4)]);
+    });
+
     it('leaves a frame that starts with a selection change, and a frame with none, as the fold gives them', () => {
         const startsWithSelect = [...rpnZeroWithData, cc(2, 99, 5), cc(2, 98, 7), cc(2, 6, 3)];
         const noSelect = [...rpnZeroWithData, cc(2, 6, 3)];
