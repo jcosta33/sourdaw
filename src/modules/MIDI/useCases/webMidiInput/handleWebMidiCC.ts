@@ -1,9 +1,10 @@
 import { inject } from '#/infra/di/inject';
-import { applyNoteExpression, audioEngine, resolveStoredControllerHosting } from '#/modules/AudioEngine/useCases';
+import { applyNoteExpression, readAudioEngine, resolveStoredControllerHosting } from '#/modules/AudioEngine/useCases';
 
 import {
     CC_ALL_NOTES_OFF,
     CC_ALL_SOUND_OFF,
+    isControllerCc,
     isDataEntryCc,
     MPE_FIRST_MEMBER_CHANNEL,
 } from '../../models/MidiControllerState';
@@ -18,7 +19,9 @@ import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 import { isRegisteredParameterController } from '../../services/registeredParameterState';
 import { readLiveRegisteredStateRows } from '../recordedControllerTake/readLiveRegisteredStateRows';
 
-import { isCapturedByMidiLearn } from './isCapturedByMidiLearn';
+import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
+import { isCapturedByMidiLearn, type MidiLearnSnapshot } from './isCapturedByMidiLearn';
+import { isOwnedByMidiMapping } from './isOwnedByMidiMapping';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordChannelEvent } from './recordChannelEvent';
 import { admitsRecordedControlChange } from './recordedControlChangeAdmission';
@@ -32,6 +35,32 @@ import { routePedalToBodies } from './routePedalToBodies';
 const CC_CHANNEL_VOLUME = 7;
 const CC_PAN = 10;
 const PAN_RANGE = 50;
+
+/**
+ * Whether the raw controller also goes through to the hosted instrument (MIDI
+ * thru). The decoder's verdict comes first: an RPN select and a data entry are
+ * consumed there, and the instrument reads them as the keyboard sent them. A
+ * controller something here acts on instead stays here, by the resolved number
+ * an LSB reports: Channel Volume and Pan drive the track's fader and pan, and a
+ * controller a MIDI Learn mapping owns drives its mapped parameter. Sending
+ * either on as well would apply the move twice. A pedal the instrument already
+ * holds stays down when its controller stops going through, until a lift or
+ * Reset All Controllers reaches it.
+ */
+function passesThroughToHostedSink(
+    learnState: MidiLearnSnapshot,
+    channel: number,
+    cc: number,
+    controlChange: Readonly<{ consumed: boolean; cc: number }>
+): boolean {
+    if (controlChange.consumed || !isControllerCc(cc)) {
+        return true;
+    }
+    if (controlChange.cc === CC_CHANNEL_VOLUME || controlChange.cc === CC_PAN) {
+        return false;
+    }
+    return !isOwnedByMidiMapping(learnState, channel, controlChange.cc);
+}
 
 export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
     (deps) =>
@@ -77,6 +106,13 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 registeredStateBefore = readLiveRegisteredStateRows();
             }
             const controlChange = ingestChannelControlChange({ channel, cc, value });
+
+            if (passesThroughToHostedSink(learnState, channel, cc, controlChange)) {
+                forwardLiveChannelMessageToHostedSink(deps, {
+                    channel,
+                    message: { kind: 'control-change', controller: cc, value },
+                });
+            }
             if (controlChange.consumed && earlierBendRange !== undefined) {
                 const bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
                 if (bendRangeSemitones !== earlierBendRange) {
@@ -182,9 +218,9 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
             }
 
             if (controlChange.cc === CC_CHANNEL_VOLUME) {
-                audioEngine.setTrackGain(targetTrackId, controlChange.normalized);
+                readAudioEngine().setTrackGain(targetTrackId, controlChange.normalized);
             } else if (controlChange.cc === CC_PAN) {
-                audioEngine.setTrackPan(targetTrackId, (controlChange.normalized * 2 - 1) * PAN_RANGE);
+                readAudioEngine().setTrackPan(targetTrackId, (controlChange.normalized * 2 - 1) * PAN_RANGE);
             }
 
             // The frame the notes around this controller are voiced at, so a pedal
@@ -219,7 +255,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 (device) => resolveStoredControllerHosting(device.type)?.moves === 'raw-controllers'
             );
             if (levainDevice) {
-                const strip = audioEngine.getTrackStrip(targetTrackId);
+                const strip = readAudioEngine().getTrackStrip(targetTrackId);
                 const deviceNode = resolveDeviceNode(strip, { deviceId: levainDevice.id, type: levainDevice.type });
                 if (deviceNode?.levainControls?.ready) {
                     // The raw wire bytes, deliberately: `handleCc` is the

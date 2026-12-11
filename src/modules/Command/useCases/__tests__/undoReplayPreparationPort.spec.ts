@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
 type PortModule = typeof import('../undoReplayPreparationPort');
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 describe('undoReplayPreparationPort', () => {
     let port: PortModule['undoReplayPreparationPort'];
@@ -30,7 +34,7 @@ describe('undoReplayPreparationPort', () => {
         const order: string[] = [];
         port.setProvider(() => {
             order.push('prepare');
-            return Promise.resolve(() => order.push('release'));
+            return Promise.resolve({ status: 'ready', release: () => order.push('release') });
         });
 
         const result = await runPreparedUndoReplay({}, () => {
@@ -54,9 +58,28 @@ describe('undoReplayPreparationPort', () => {
         expect(result).toBe('done');
     });
 
+    it('runs no replay when the provider refuses, tells the user why and rejects as blocked', async () => {
+        const { AppActionBlockedError } = await import('../../errors/AppActionExecutionError');
+        vi.mocked(notifyUser).mockClear();
+        port.setProvider(() =>
+            Promise.resolve({ status: 'refused', reason: 'the audio it restores is no longer stored' })
+        );
+        const replay = vi.fn(() => Promise.resolve('done'));
+
+        const outcome = runPreparedUndoReplay({}, replay);
+
+        await expect(outcome).rejects.toBeInstanceOf(AppActionBlockedError);
+        await expect(outcome).rejects.toMatchObject({ reason: 'the audio it restores is no longer stored' });
+        expect(replay).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Cannot replay this edit: the audio it restores is no longer stored',
+            'warning'
+        );
+    });
+
     it('releases when the replay fails and rethrows its error', async () => {
         const release = vi.fn();
-        port.setProvider(() => Promise.resolve(release));
+        port.setProvider(() => Promise.resolve({ status: 'ready', release }));
 
         await expect(runPreparedUndoReplay({}, () => Promise.reject(new Error('replay failed')))).rejects.toThrow(
             'replay failed'
@@ -65,8 +88,8 @@ describe('undoReplayPreparationPort', () => {
     });
 
     it('a second fill replaces the first', async () => {
-        const first = vi.fn(() => Promise.resolve(() => undefined));
-        const second = vi.fn(() => Promise.resolve(() => undefined));
+        const first = vi.fn(() => Promise.resolve({ status: 'ready' as const, release: () => undefined }));
+        const second = vi.fn(() => Promise.resolve({ status: 'ready' as const, release: () => undefined }));
         port.setProvider(first);
         port.setProvider(second);
 

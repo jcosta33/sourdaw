@@ -18,6 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
@@ -55,6 +56,7 @@ import { audioDeviceStore } from '../../audioDeviceSelection/helpers';
 import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';
 import { startInputMonitoring } from '../../audioRecorder/startInputMonitoring';
 import { stopTrackInputMonitoring } from '../../audioRecorder/stopTrackInputMonitoring';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { updateDeviceBypass } from '../../deviceControls/updateDeviceBypass';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
 import { masterGainState } from '../../engineAccess/masterGainState';
@@ -63,11 +65,14 @@ import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationW
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { isDeviceCarriedByNativeSession } from '../isDeviceCarriedByNativeSession';
 import { isDeviceHeldByNativeSession } from '../isDeviceHeldByNativeSession';
+import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
 import { nativeEnginePlayheadFeed } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
 import { parkOrphanedNativeEngine } from '../parkOrphanedNativeEngine';
 import { type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
+import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
 import { retireNativeInputMonitoring } from '../retireNativeInputMonitoring';
 import {
@@ -702,6 +707,7 @@ function attachReportedInstancesInStore(): void {
 }
 
 beforeEach(async () => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     disarmNativeLiveAutomationWriter();
     mocks.availability = { available: true, transport };
     mocks.onProbe.mockReset();
@@ -4855,5 +4861,108 @@ describe('native NAM initial ownership requires actual model drain', () => {
         ).resolves.toMatchObject({ outcome: 'declined', reason: expect.stringContaining('engine') });
         expect(nativeLiveGraphSession.backend).toBeNull();
         expect(mocks.carriedClaims.flatMap((claim) => claim.ids)).not.toContain('audio-1');
+    });
+});
+
+describe('a hosted note sink removed during playback (#7685)', () => {
+    const REMOVED_DEVICE = 'device-i-midi';
+
+    /** Every wire command of every batch the engine was handed, in order, batch by batch. */
+    function wireBatches(): NativeGraphWireBatch['commands'][] {
+        return mocks.applyGraphCommands.mock.calls.map(([input]) => (input.batch as NativeGraphWireBatch).commands);
+    }
+
+    function namesRemovedDevice(commands: NativeGraphWireBatch['commands']): boolean {
+        return commands.some((command) => 'deviceId' in command && command.deviceId === REMOVED_DEVICE);
+    }
+
+    function scheduledNoteTimesOn(trackId: string, commands: NativeGraphWireBatch['commands']): number[] {
+        return commands.flatMap((command) => {
+            if (command.kind !== 'schedule-midi' || command.trackId !== trackId) {
+                return [];
+            }
+            return command.notes.map((note) => note.time);
+        });
+    }
+
+    it('accepts a locate and keeps every other strip’s MIDI flowing after a note-sink instrument with no lanes is removed', async () => {
+        // One note past the opening window, which only a pump before the locate
+        // can deliver, and one past the locate.
+        mocks.midiNoteSeconds = [6, 13];
+        const instrumentTrack = createTrack({
+            id: 'midi-1',
+            kind: 'midi',
+            devices: [externalPluginDevice('i-midi')],
+            clips: [midiClip('clip-1', 'midi-1')],
+        });
+        const otherTrack = createTrack({
+            id: 'midi-2',
+            kind: 'midi',
+            devices: [{ id: 'ferm-2', name: 'ferm-2', type: 'fermenter', bypassed: false, parameterValues: {} }],
+            clips: [midiClip('clip-2', 'midi-2')],
+        });
+        attachReportedInstancesInStore();
+        offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
+        offlinePpqEndpointProjectorState.resolveTempoAtBeat = () => 120;
+        trackStore.set({ tracks: [instrumentTrack, otherTrack], selectedTrackId: null, ghostClips: [] });
+        const reportedChains = [
+            { kind: 'track', id: 'midi-1', deviceIds: [REMOVED_DEVICE] },
+            { kind: 'track', id: 'midi-2', deviceIds: ['ferm-2'] },
+        ];
+        mocks.applyGraphCommands.mockResolvedValue({ ...APPLIED, reports: reportedChains });
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            ...APPLIED,
+            attachedPlugins: [{ instanceId: 'i-midi' }],
+            reports: reportedChains,
+        });
+        await startNativeLiveGraphSession({
+            transport: { kind: 'held', webAudioRollingSince: () => null },
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            positionSeconds: 0,
+        });
+        nativeEnginePlayheadFeed.reading = rollingReading(1);
+        // The graph refuses whole any batch that names the removed instrument.
+        let refusals = 0;
+        mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
+            const commands = (batch as NativeGraphWireBatch).commands;
+            const removal = commands.some((command) => command.kind === 'remove-device');
+            if (!removal && namesRemovedDevice(commands)) {
+                refusals += 1;
+                return { acceptance: 'rejected', application: 'not-applied', reason: 'unknown device' };
+            }
+            if (!removal) {
+                return { ...APPLIED, reports: [] };
+            }
+            return {
+                ...APPLIED,
+                reports: [
+                    { kind: 'track', id: 'midi-1', deviceIds: [] },
+                    { kind: 'track', id: 'midi-2', deviceIds: ['ferm-2'] },
+                ],
+            };
+        });
+        const withoutInstrument = { ...instrumentTrack, devices: [] };
+        trackStore.set({ tracks: [withoutInstrument, otherTrack], selectedTrackId: null, ghostClips: [] });
+
+        await mirrorDeviceChainDelta({ before: instrumentTrack, after: withoutInstrument });
+        mocks.applyGraphCommands.mockClear();
+        nativeEnginePlayheadFeed.reading = rollingReading(3);
+        await pumpNativeLiveMidiWriter({ positionSeconds: 3, loopWraps: 0, writerEpoch: nativeLiveMidiWriter.epoch });
+
+        expect(refusals).toBe(0);
+        expect(scheduledNoteTimesOn('midi-2', wireBatches().flat())).toEqual([6]);
+
+        mocks.applyGraphCommands.mockClear();
+        await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: 12.6,
+            loopWraps: 0,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+
+        expect(refusals).toBe(0);
+        // The note past the locate, once, and not the one the playhead passed.
+        expect(scheduledNoteTimesOn('midi-2', wireBatches().flat())).toEqual([13]);
     });
 });

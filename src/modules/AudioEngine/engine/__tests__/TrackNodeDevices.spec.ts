@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
 import { type BuiltinDeviceNode, type SendNode } from '../../models/AudioEngineState';
 import {
     deviceParameterRuntimeWriteOwners,
     deviceParameterRuntimeWriteSequences,
 } from '../../stores/deviceParameterRuntimeWriteOwners';
+import { configureAudioDeviceRuntimeSink } from '../../useCases/configureAudioDeviceRuntimeSink';
 import { captureDeviceParameterRuntimeWriteAuthority } from '../../useCases/deviceControls/captureDeviceParameterRuntimeWriteAuthority';
 import { withDeviceParameterRuntimeWriteOwner } from '../../useCases/deviceControls/withDeviceParameterRuntimeWriteOwner';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
@@ -279,6 +281,7 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         workletInstances.length = 0;
         mocks.hasSharedArrayBuffer.mockReturnValue(true);
         mocks.findReleasedWasmDescriptor.mockReturnValue(undefined);

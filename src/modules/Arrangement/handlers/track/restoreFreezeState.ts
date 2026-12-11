@@ -1,6 +1,8 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type FreezeStateSnapshot } from '../../events/arrangementTrackSnapshots';
 import { freezeStateSnapshotMatches } from '../../useCases/freezeBounce/freezeStateSnapshotMatches';
 import {
     FREEZE_REFUSED_WHILE_RECORDING_MESSAGE,
@@ -8,6 +10,9 @@ import {
 } from '../../useCases/freezeBounce/isFreezeRefusedWhileRecording';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { updateTrack } from '../../useCases/updateTrack';
+import { getPlannedTrackState } from '../getPlannedTrackState';
+
+import { describeMissingTrack } from './readPlannedDisplayTrack';
 
 /**
  * Inverse and redo of `freezeTrack` and `unfreezeTrack`, guarded on the take the forward
@@ -17,7 +22,33 @@ import { updateTrack } from '../../useCases/updateTrack';
  * settles its diagnostic through this action independently of its aborted render
  * transaction. Neither a replay nor a failed render creates another undo entry.
  */
+function findMissingTrackRefusal(
+    action: Extract<AppAction, { type: 'restoreFreezeState' }>,
+    context?: HandlerValidationContext
+): string | null {
+    if (context && getPlannedTrackState(context, action.payload.trackId) === null) {
+        return describeMissingTrack(action.payload.trackId);
+    }
+    return null;
+}
+
+function copyRenderSettings(
+    snapshot: FreezeStateSnapshot['freezeState']
+): Pick<FreezeStateSnapshot['freezeState'], 'renderSettings'> {
+    if (snapshot.renderSettings === undefined) {
+        return {};
+    }
+    return { renderSettings: { ...snapshot.renderSettings } };
+}
+
 export const handleRestoreFreezeState = createHandler<'restoreFreezeState'>({
+    // Every restore names the state it expects and reports a conflict instead of overwriting a newer edit,
+    // so an atomic batch may compensate with it and a replay may reapply it after divergence.
+    canReapplyAfterDivergence: () => true,
+    // A restore of a track the batch no longer holds is refused; whether the take still matches is a
+    // conflict `execute` reports against the live track, which the batch cannot know ahead of time.
+    validate: (action, context) => getPlannedTrackState(context, action.payload.trackId) !== null,
+    validationRefusalReason: findMissingTrackRefusal,
     execute: (action) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
         if (!track || !freezeStateSnapshotMatches(track, action.payload.expected)) {
@@ -41,9 +72,7 @@ export const handleRestoreFreezeState = createHandler<'restoreFreezeState'>({
             frozenBufferId: replacement.frozenBufferId,
             freezeState: {
                 ...replacement.freezeState,
-                ...(replacement.freezeState.renderSettings === undefined
-                    ? {}
-                    : { renderSettings: { ...replacement.freezeState.renderSettings } }),
+                ...copyRenderSettings(replacement.freezeState),
             },
         }));
         return { status: 'written' };

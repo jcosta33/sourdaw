@@ -85,6 +85,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
         audioEngine: {},
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         cancelPendingAudioBufferImport: mocks.cancelPendingAudioBufferImport,
         clearReportedLatency: vi.fn(),
@@ -124,6 +125,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxBypass: vi.fn(),
         updateMidiFxParam: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -145,8 +147,8 @@ vi.mock('#/modules/Routing/useCases', () => ({
 }));
 vi.mock('#/modules/Transport/useCases', () => ({ ensureTrackStrips: mocks.ensureTrackStrips }));
 vi.mock('../../../demoProjects/demoUtils/syncArrangement', () => ({ syncArrangement: mocks.syncArrangement }));
-vi.mock('../../../projectPersistence/projectIdentityTransitionDependencies', () => ({
-    projectIdentityTransitionDependencies: { leaveCollaborationSession: mocks.leaveCollaborationSession },
+vi.mock('../../../projectPersistence/readProjectIdentityTransitionDependencies', () => ({
+    readProjectIdentityTransitionDependencies: () => ({ leaveCollaborationSession: mocks.leaveCollaborationSession }),
 }));
 vi.mock('../../../projectPersistence/whenProjectIdentityTransitionDependenciesConfigured', () => ({
     whenProjectIdentityTransitionDependenciesConfigured: mocks.whenProjectIdentityTransitionDependenciesConfigured,

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -101,6 +102,7 @@ async function freezeWhile(duringRender: () => Promise<void>): Promise<void> {
 }
 
 beforeEach(async () => {
+    fillAudioEngineToken();
     fillActionDispatchRegisteredPorts();
     vi.mocked(renderTrackOffline).mockReset();
     vi.mocked(notifyUser).mockReset();

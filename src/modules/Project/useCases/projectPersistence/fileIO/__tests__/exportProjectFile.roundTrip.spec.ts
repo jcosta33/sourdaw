@@ -112,6 +112,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
         audioEngine: {},
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
@@ -153,6 +154,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxBypass: vi.fn(),
         updateMidiFxParam: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };

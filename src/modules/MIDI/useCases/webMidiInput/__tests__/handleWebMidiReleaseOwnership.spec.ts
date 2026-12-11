@@ -48,6 +48,11 @@ vi.mock('../recordingMidiAdmissionPort', () => ({
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = {
+        context: clock,
+        ensureTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
+        getTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
+    };
     return {
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
@@ -61,15 +66,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: vi.fn() },
         writeNativeBuiltinParameters: vi.fn(),
-        audioEngine: {
-            context: clock,
-            ensureTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
-            getTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
-        },
+        audioEngine: engine_double,
+        readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
         takesCarriedNativeNotes: () => false,

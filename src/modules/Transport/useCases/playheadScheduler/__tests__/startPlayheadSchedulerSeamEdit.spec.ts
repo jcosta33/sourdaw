@@ -230,6 +230,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
             },
             setTransportInfo: vi.fn(),
         },
+        readAudioEngine: () => ({
+            get context() {
+                return audioContextStub;
+            },
+            setTransportInfo: vi.fn(),
+        }),
         stopAllScheduled: vi.fn(),
         // A continuously published recorder clock below this scheduler component seam.
         // PCM retention itself is observed by recordingCapturePlacement.integration.
@@ -261,6 +267,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // scheduler's own integration.
         readNativeEnginePlayheadSeconds: (): number | null => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };

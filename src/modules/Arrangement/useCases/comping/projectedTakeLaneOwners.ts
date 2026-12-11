@@ -194,6 +194,7 @@ const projectTakeLaneOwnersByActionType: {
     setLoopEnabled: keepOwners,
     setMetronomeEnabled: keepOwners,
     restoreLoopRegion: keepOwners,
+    restoreTimeSignatureChanges: keepOwners,
     addClip: keepOwners,
     moveClip: keepOwners,
     restoreClipPlacement: keepOwners,

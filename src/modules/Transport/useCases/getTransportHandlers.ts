@@ -6,11 +6,12 @@ import { handleRemoveTimeSignatureChange } from '../handlers/transport/handleRem
 import { handleRestoreLoopRegion } from '../handlers/transport/handleRestoreLoopRegion';
 import { handleRestoreMasterGain } from '../handlers/transport/handleRestoreMasterGain';
 import { handleRestorePunchRegion } from '../handlers/transport/handleRestorePunchRegion';
-import { handleRestoreTempoEdit } from '../handlers/transport/handleRestoreTempoEdit';
+import { createRestoreTempoEditHandler, handleRestoreTempoEdit } from '../handlers/transport/handleRestoreTempoEdit';
 import {
     createRestoreTempoMapEditHandler,
     handleRestoreTempoMapEdit,
 } from '../handlers/transport/handleRestoreTempoMapEdit';
+import { handleRestoreTimeSignatureChanges } from '../handlers/transport/handleRestoreTimeSignatureChanges';
 import { handleSeekPlayhead } from '../handlers/transport/handleSeekPlayhead';
 import { handleSetCountInBars } from '../handlers/transport/handleSetCountInBars';
 import { handleSetLoopEnabled } from '../handlers/transport/handleSetLoopEnabled';
@@ -39,6 +40,7 @@ export type TransportHandlersMap = {
     removeTimeSignatureChange: typeof handleRemoveTimeSignatureChange;
     restorePunchRegion: typeof handleRestorePunchRegion;
     restoreLoopRegion: typeof handleRestoreLoopRegion;
+    restoreTimeSignatureChanges: typeof handleRestoreTimeSignatureChanges;
     restoreMasterGain: typeof handleRestoreMasterGain;
     navigateSection: typeof handleNavigateSection;
     rehearseSection: typeof handleRehearseSection;
@@ -79,7 +81,7 @@ export function getTransportHandlers(isCaptureActive?: () => boolean): Transport
     }
     return {
         setTempo: isCaptureActive ? createSetTempoHandler(isCaptureActive) : handleSetTempo,
-        restoreTempoEdit: handleRestoreTempoEdit,
+        restoreTempoEdit: isCaptureActive ? createRestoreTempoEditHandler(isCaptureActive) : handleRestoreTempoEdit,
         editTempoMap: isCaptureActive ? createEditTempoMapHandler(isCaptureActive) : handleEditTempoMap,
         restoreTempoMapEdit,
         togglePlayback: handleTogglePlayback,
@@ -90,6 +92,7 @@ export function getTransportHandlers(isCaptureActive?: () => boolean): Transport
         setLoopEnabled: handleSetLoopEnabled,
         setMetronomeEnabled: handleSetMetronomeEnabled,
         restoreLoopRegion: handleRestoreLoopRegion,
+        restoreTimeSignatureChanges: handleRestoreTimeSignatureChanges,
         restoreMasterGain: handleRestoreMasterGain,
         setMasterGain: handleSetMasterGain,
         setMetronomeVolume: handleSetMetronomeVolume,

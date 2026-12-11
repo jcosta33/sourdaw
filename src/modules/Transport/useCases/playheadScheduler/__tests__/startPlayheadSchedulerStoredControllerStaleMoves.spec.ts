@@ -342,6 +342,14 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
             }),
             setTransportInfo: vi.fn(),
         },
+        readAudioEngine: () => ({
+            beginAudioPreviewIntent: () => ({
+                signal: new AbortController().signal,
+                isCurrent: () => true,
+                release: vi.fn(),
+            }),
+            setTransportInfo: vi.fn(),
+        }),
         stopAllScheduled: vi.fn(),
         startAudioRecording: vi.fn(),
         stopAudioRecording: vi.fn(),
@@ -355,6 +363,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getFactoryDrumKitByIndex: vi.fn(),
         readNativeEnginePlayheadSeconds: (): number | null => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };

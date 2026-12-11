@@ -266,6 +266,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         registerScheduledSource: vi.fn(),
         scheduleFaustNote: vi.fn(),
         audioEngine: { setTransportInfo: vi.fn() },
+        readAudioEngine: () => ({ setTransportInfo: vi.fn() }),
         stopAllScheduled: vi.fn(),
         startAudioRecording: vi.fn(),
         stopAudioRecording: vi.fn(),
@@ -299,6 +300,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // scheduler's own integration.
         readNativeEnginePlayheadSeconds: (): number | null => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };

@@ -55,6 +55,7 @@ export const productionBriefRefusalByActionType: { readonly [Type in AppActionTy
     setLoopEnabled: 'none',
     setMetronomeEnabled: 'none',
     restoreLoopRegion: 'none',
+    restoreTimeSignatureChanges: 'none',
     addClip: 'none',
     moveClip: 'none',
     restoreClipPlacement: 'none',

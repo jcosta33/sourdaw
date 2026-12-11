@@ -114,7 +114,6 @@ export { writeNativeBuiltinParameters } from './deviceControls/writeNativeBuilti
 export { holdWebFallbackDeviceParam } from './deviceControls/holdWebFallbackDeviceParam';
 export { applyRuntimeGrinderPreset } from './deviceControls/applyRuntimeGrinderPreset';
 export { updateDevicePatch } from './deviceControls/updateDevicePatch';
-export { scheduleDeviceParam } from './deviceControls/scheduleDeviceParam';
 export { scheduleDeviceKeyOn } from './deviceControls/scheduleDeviceKeyOn';
 export { scheduleDeviceKeyOff } from './deviceControls/scheduleDeviceKeyOff';
 export { updateDeviceBypass } from './deviceControls/updateDeviceBypass';
@@ -125,6 +124,8 @@ export { updateMidiFxParam } from './deviceControls/updateMidiFxParam';
 export { importScoringTuning } from './deviceControls/importScoringTuning';
 
 export { getAudioContext, audioEngine } from './engineAccess/getAudioContext';
+export { AudioEngineToken, registerAudioEngine } from './engineAccess/audioEngineToken';
+export { readAudioEngine } from './engineAccess/readAudioEngine';
 export { getEngineState } from './engineAccess/getEngineState';
 export { getEngineDiagnostics } from './engineAccess/getEngineDiagnostics';
 export { getEngineHealth } from './engineAccess/getEngineHealth';
@@ -134,8 +135,6 @@ export { isEngineAudioAvailable } from './engineAccess/isEngineAudioAvailable';
 export { refreshEngineRtDiagnostics } from './engineAccess/refreshEngineRtDiagnostics';
 export { readNativeOutputLatency } from './engineAccess/readNativeOutputLatency';
 export { readNativeEngineStatus } from './engineAccess/readNativeEngineStatus';
-export { getDeviceReadinessDiagnostics } from './engineAccess/getDeviceReadinessDiagnostics';
-export { resetEnginePlaybackLatencyStats } from './engineAccess/resetEnginePlaybackLatencyStats';
 export { resumeEngine } from './engineAccess/resumeEngine';
 export { waitForDevices } from './engineAccess/waitForDevices';
 export { resetAudioGraph } from './engineAccess/resetAudioGraph';
@@ -201,6 +200,7 @@ export { readNativeEnginePlayheadSeconds } from './livePlayback/readNativeEngine
 export { createNativeRecordingCaptureClock } from './livePlayback/nativeRecordingCaptureClock';
 export { repositionNativeLiveGraphSession } from './livePlayback/repositionNativeLiveGraphSession';
 export { sendNativeLiveMidiControl } from './livePlayback/sendNativeLiveMidiControl';
+export { sendNativeLiveMidiChannel } from './livePlayback/sendNativeLiveMidiChannel';
 export { sendNativeLiveMidiNote } from './livePlayback/sendNativeLiveMidiNote';
 export { startNativeLiveGraphSession } from './livePlayback/startNativeLiveGraphSession';
 export { stopNativeLiveGraphSession } from './livePlayback/stopNativeLiveGraphSession';

@@ -136,6 +136,12 @@ jobs:
               - '!playwright.config.ts'
               - '!tsconfig*.json'
 
+      # A retry fired at once lands inside the same upstream outage as the
+      # first attempt and fails with it (#8045), so it waits first.
+      - name: Wait before retrying the changed-paths filter
+        if: steps.filter.outcome == 'failure'
+        run: sleep 60
+
       # On a pull request the filter lists the changed files
       # through the GitHub REST API, which intermittently answers 500; that one
       # transient answer used to fail the whole job and block Gate (#3592). The
@@ -998,10 +1004,13 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package daw-core --package daw-dsp --package daw-engine --all-features
 
-      - name: Test scanning canonical Windows paths
+      # The whole plugin host suite, unfiltered: the scanner's walk, link and
+      # bound rows open folders through Windows handles that refuse every
+      # spelling but the canonical one, and only a run here observes that.
+      - name: Test the plugin host crate
         env:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact
+        run: cargo test --locked --package daw-plugin-host --all-features
 
   native-linux:
     name: Native crate (Linux)

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { readNativeEngineMasterPeak } from '../../livePlayback/readNativeEngineMasterPeak';
 import { getMasterPeakLevel } from '../getMasterPeakLevel';
 
@@ -17,6 +19,7 @@ vi.mock('../../livePlayback/readNativeEngineMasterPeak', () => ({
 
 describe('getMasterPeakLevel', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         webPeak.value = 0.25;
         vi.mocked(readNativeEngineMasterPeak).mockReturnValue(null);
     });

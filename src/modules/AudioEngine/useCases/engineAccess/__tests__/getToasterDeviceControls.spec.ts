@@ -6,10 +6,13 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({
     audioEngine: { findToasterControls },
 }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { getToasterDeviceControls } from '../getToasterDeviceControls';
 
 describe('getToasterDeviceControls', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         vi.clearAllMocks();
     });
 

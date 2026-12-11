@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createMockAudioContext, createMockAudioNode, MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 
 import { playLoopStationBuffer } from '../playLoopStationBuffer';
@@ -32,6 +33,7 @@ const input = { trackId: TRACK_ID, buffer, volume: VOLUME };
 describe('playLoopStationBuffer', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         context = createMockAudioContext();
         context.currentTime = 1_000.25 / SAMPLE_RATE;
         source = createMockAudioNode('buffer-source');
