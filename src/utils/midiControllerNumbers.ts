@@ -22,6 +22,9 @@ export const CC_RPN_MSB = 101;
  */
 export const FIRST_CHANNEL_MODE_CONTROLLER = 120;
 
+/** Channel-mode Reset All Controllers: returns controllers to their RP-015 values. */
+export const CC_RESET_ALL_CONTROLLERS = 121;
+
 /** The relative steps: applying one twice moves the value twice. */
 export const RELATIVE_STEP_CONTROLLERS: readonly number[] = [CC_DATA_INCREMENT, CC_DATA_DECREMENT];
 

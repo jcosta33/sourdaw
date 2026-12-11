@@ -96,6 +96,7 @@
  */
 
 import {
+    CC_RESET_ALL_CONTROLLERS,
     CC_RPN_LSB,
     CC_RPN_MSB,
     FIRST_CHANNEL_MODE_CONTROLLER,
@@ -127,7 +128,6 @@ type ChaseInput = Readonly<{
 /** `liftsForReset` marks a pedal a stored reset lifted while the fold held it engaged: the one lift a chase sends. */
 type LastWrite = Readonly<{ index: number; event: AudioGraphMidiChannelEvent; liftsForReset: boolean }>;
 
-const CC_RESET_ALL_CONTROLLERS = 121;
 const CC_EXPRESSION = 11;
 const EXPRESSION_AFTER_RESET = 127;
 const NULL_REGISTERED_PARAMETER_VALUE = 127;
@@ -204,7 +204,7 @@ function isRegisteredParameterMessage(message: AudioGraphMidiChannelMessage): bo
     return message.kind === 'control-change' && REGISTERED_PARAMETER_CONTROLLERS.includes(message.controller);
 }
 
-function isControllerEvent(message: AudioGraphMidiChannelMessage): boolean {
+function isChannelModeMessage(message: AudioGraphMidiChannelMessage): boolean {
     if (message.kind !== 'control-change') {
         return false;
     }
@@ -234,7 +234,7 @@ function lastWritesAtOrBefore(input: ChaseInput): Map<string, LastWrite> {
             applyResetAllControllers(lastWrites, event.channel);
             continue;
         }
-        const isFoldedElsewhere = isControllerEvent(event.message) || isRegisteredParameterMessage(event.message);
+        const isFoldedElsewhere = isChannelModeMessage(event.message) || isRegisteredParameterMessage(event.message);
         if (isFoldedElsewhere || !isFolded(input, event)) {
             continue;
         }

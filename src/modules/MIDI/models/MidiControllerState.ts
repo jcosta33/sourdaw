@@ -27,6 +27,7 @@ import {
     CC_DATA_INCREMENT,
     CC_NRPN_LSB,
     CC_NRPN_MSB,
+    CC_RESET_ALL_CONTROLLERS,
     CC_RPN_LSB,
     CC_RPN_MSB,
     FIRST_CHANNEL_MODE_CONTROLLER,
@@ -48,6 +49,7 @@ export {
     CC_DATA_INCREMENT,
     CC_NRPN_LSB,
     CC_NRPN_MSB,
+    CC_RESET_ALL_CONTROLLERS,
     CC_RPN_LSB,
     CC_RPN_MSB,
 };
@@ -57,7 +59,6 @@ export {
  * status byte but are not controllers: they address the channel itself.
  */
 export const CC_ALL_SOUND_OFF = FIRST_CHANNEL_MODE_CONTROLLER;
-export const CC_RESET_ALL_CONTROLLERS = 121;
 export const CC_ALL_NOTES_OFF = 123;
 
 export { HELD_PEDAL_CONTROLLERS };

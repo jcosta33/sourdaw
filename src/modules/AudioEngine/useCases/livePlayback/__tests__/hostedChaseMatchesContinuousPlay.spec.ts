@@ -269,7 +269,33 @@ type StoredRow = Readonly<{ id: string; beat: number; controller?: number; value
  * the delay carries over the seam to the next pass's loop start.
  */
 function storedRows(sampleRate: number, delayFrames: number, loopEndFrame: number): StoredRow[] {
-    return [...leadInRows(sampleRate, delayFrames), ...loopedRows(sampleRate, delayFrames, loopEndFrame)];
+    return [
+        ...leadInRows(sampleRate, delayFrames),
+        ...stepBeforeLoopStartRows(sampleRate, delayFrames),
+        ...loopedRows(sampleRate, delayFrames, loopEndFrame),
+    ];
+}
+
+/**
+ * A Data Increment written on the frame before the loop start. An entry whose
+ * written frame lies before the loop start folds the lead-in through that frame
+ * and plays none of it, so the step must be in the fold; with a delay of one
+ * frame or less it lands before the loop start's own frame and the entry's
+ * written frame is never inside the lead-in window.
+ */
+function stepBeforeLoopStartRows(sampleRate: number, delayFrames: number): StoredRow[] {
+    if (delayFrames <= 1) {
+        return [];
+    }
+    const loopStartFrame = frameAt(secondsAtBeat(LOOP_START_BEAT), sampleRate);
+    return [
+        {
+            id: 'increment-before-loop-start',
+            beat: beatAtFrame(loopStartFrame - 1, sampleRate),
+            controller: 96,
+            value: 0,
+        },
+    ];
 }
 
 /**
