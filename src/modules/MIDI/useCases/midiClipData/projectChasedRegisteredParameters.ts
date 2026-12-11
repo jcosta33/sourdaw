@@ -241,10 +241,14 @@ function foldChannel(messages: readonly ChannelControllerMessage[]): ChannelFold
 }
 
 function parameterBlocks(channel: number, fold: ChannelFold, exceptKey: string | null): ChannelControllerMessage[] {
-    return [...fold.dataByParameter]
-        .filter(([key]) => key !== exceptKey)
-        .flatMap(([, data]) => anchorSteps(data, fold.state) ?? [])
-        .flatMap((data) => [...selectMessages(channel, data.kind, data.msb, data.lsb), ...dataMessages(channel, data)]);
+    const messages: ChannelControllerMessage[] = [];
+    for (const [key, held] of fold.dataByParameter) {
+        const data = key === exceptKey ? null : anchorSteps(held, fold.state);
+        if (data) {
+            messages.push(...selectMessages(channel, data.kind, data.msb, data.lsb), ...dataMessages(channel, data));
+        }
+    }
+    return messages;
 }
 
 /**
@@ -266,12 +270,14 @@ function finalSelectionMessages(
     const recentData = recent ? anchorSteps(recent, state) : null;
     const superseded = recentData?.dataMsb !== undefined;
     const earlierMessages = earlier && !superseded ? dataMessages(channel, earlier) : [];
-    return [
-        ...select,
-        ...earlierMessages,
-        ...(earlierMessages.length > 0 ? select : []),
-        ...(recentData ? dataMessages(channel, recentData) : []),
-    ];
+    const messages = [...select];
+    if (earlierMessages.length > 0) {
+        messages.push(...earlierMessages, ...select);
+    }
+    if (recentData) {
+        messages.push(...dataMessages(channel, recentData));
+    }
+    return messages;
 }
 
 function chaseChannel(channel: number, messages: readonly ChannelControllerMessage[]): ChannelControllerMessage[] {

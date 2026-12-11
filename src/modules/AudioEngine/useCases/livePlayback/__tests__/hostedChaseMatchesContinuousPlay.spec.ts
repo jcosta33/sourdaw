@@ -1467,13 +1467,16 @@ function preFrameRows(testCase: Case, variant: EntryFrameVariant): StoredRow[] {
             reached.filter((key, index) => reached.indexOf(key) === index && !historyKeys.includes(key))
         );
     };
-    const channelZero = variant.freshChannelZero
-        ? []
-        : [
-              ...anchors(0, CHANNEL_ZERO_HISTORY, []),
-              ...frameHistoryRows(testCase, 0, CHANNEL_ZERO_HISTORY, variant.anchored || variant.reselectChannelZero),
-              ...(variant.reselectChannelZero ? reselectRows(testCase, CHANNEL_ZERO_HISTORY) : []),
-          ];
+    const channelZero: StoredRow[] = [];
+    if (!variant.freshChannelZero) {
+        channelZero.push(
+            ...anchors(0, CHANNEL_ZERO_HISTORY, []),
+            ...frameHistoryRows(testCase, 0, CHANNEL_ZERO_HISTORY, variant.anchored || variant.reselectChannelZero)
+        );
+    }
+    if (variant.reselectChannelZero) {
+        channelZero.push(...reselectRows(testCase, CHANNEL_ZERO_HISTORY));
+    }
     return [
         ...channelZero,
         ...anchors(1, CHANNEL_ONE_HISTORY, ['nrpn:6:7']),
@@ -1530,19 +1533,16 @@ function continuousDecoderMessages(
     writtenFrame: number,
     rows: readonly StoredRow[]
 ): ChannelController[] {
-    return rows
-        .map((row) => ({ row, frame: frameAt(secondsAtBeat(row.beat), testCase.sampleRate) }))
-        .filter(({ frame }) => frame <= writtenFrame)
-        .sort((left, right) => left.frame - right.frame)
-        .flatMap(({ row }) =>
-            row.controller === undefined
-                ? []
-                : decoderMessages(row.channel ?? 0, {
-                      kind: 'control-change',
-                      controller: row.controller,
-                      value: row.value,
-                  })
-        );
+    const placed = rows.map((row) => ({ row, frame: frameAt(secondsAtBeat(row.beat), testCase.sampleRate) }));
+    const written = placed.filter(({ frame }) => frame <= writtenFrame).sort((left, right) => left.frame - right.frame);
+    return written.flatMap(({ row }) => decoderMessagesOfRow(row));
+}
+
+function decoderMessagesOfRow(row: StoredRow): ChannelController[] {
+    if (row.controller === undefined) {
+        return [];
+    }
+    return decoderMessages(row.channel ?? 0, { kind: 'control-change', controller: row.controller, value: row.value });
 }
 
 type EntryFrameFailures = Readonly<{ instrument: string[]; decoder: string[] }>;
