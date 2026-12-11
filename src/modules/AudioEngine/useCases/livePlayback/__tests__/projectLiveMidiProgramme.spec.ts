@@ -132,7 +132,7 @@ const NO_HOSTED_CHANNEL_MESSAGES: LiveMidiProgrammeInput['hostedChannelMessages'
     pitchBendByClipId: {},
     projectClipControllers: null,
     projectChannelBend: null,
-    projectChasedRegisteredParameters: null,
+    registeredParameterChase: 'none',
 };
 
 function seconds(beat: number): number {
@@ -566,7 +566,7 @@ describe('projectLiveMidiProgramme', () => {
                 pitchBendByClipId: {},
                 projectClipControllers: () => [{ beat: 2, channel: 0, controller: 64, value: 127, closesClip: false }],
                 projectChannelBend: null,
-                projectChasedRegisteredParameters: null,
+                registeredParameterChase: 'none',
             },
             chaseForStrip: () => ({
                 loopStartSeconds: null,
@@ -1867,7 +1867,7 @@ describe('the hosted chase entry table (#7685)', () => {
                         closesClip: false,
                     })),
                 projectChannelBend: null,
-                projectChasedRegisteredParameters,
+                registeredParameterChase: projectChasedRegisteredParameters,
             },
             chaseForStrip: () => ({
                 loopStartSeconds: positions.loopStartSeconds,

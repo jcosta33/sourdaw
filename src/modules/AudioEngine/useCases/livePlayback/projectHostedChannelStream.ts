@@ -25,8 +25,8 @@ export type HostedChannelMessageSource = Readonly<{
     projectClipControllers: OfflineClipControllerProjector | null;
     /** `null` when the composition root configured none: no bend is then sent. */
     projectChannelBend: OfflineChannelBendProjector | null;
-    /** `null` when the composition root configured none, or for a render that chases nothing: no RPN or NRPN state is then chased. */
-    projectChasedRegisteredParameters: OfflineRegisteredParameterChaseProjector | null;
+    /** The fold the chase restores RPN and NRPN state with, or `'none'` for a render that runs no entry chase. */
+    registeredParameterChase: OfflineRegisteredParameterChaseProjector | 'none';
 }>;
 
 export type ProjectHostedChannelStreamInput = Readonly<{

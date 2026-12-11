@@ -21,6 +21,7 @@ import { offlineMidiEventProjectorState } from '../../repositories/offlineSchedu
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { audioBufferCache } from '../../stores/audioBufferCache';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
+import { registeredParameterChase } from '../registeredParameterChase';
 
 import { bakedStripIds } from './bakedStripIds';
 import { carriedEngineHostedStripIds } from './carriedEngineHostedStripIds';
@@ -256,7 +257,6 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
         resolveArticulationId,
         projectClipControllers,
         projectChannelBend,
-        projectChasedRegisteredParameters,
     } = offlineMidiEventProjectorState;
     if (!midi || !project || !createProjector || !selectProbability) {
         return { ...EMPTY_PROGRAMME, probabilitySeed };
@@ -295,7 +295,7 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
             pitchBendByClipId: midi.pitchBendByClipId,
             projectClipControllers,
             projectChannelBend,
-            projectChasedRegisteredParameters,
+            registeredParameterChase: registeredParameterChase.read('readLiveMidiProgramme'),
         },
         span: input.span,
         spanForStrip: (stripId) =>

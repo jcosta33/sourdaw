@@ -87,7 +87,8 @@
  * written after it, and the channel ends on the selection the stream left in
  * force, the null included. 96 and 97 are therefore not chased as controllers
  * but restored as part of that state. The fold is the MIDI module's, injected
- * (`projectRegisteredParameters`); without it none of that state is chased.
+ * (`registeredParameterChase`, read through the AudioEngine port); a caller that
+ * runs no entry chase says `'none'`, and none of that state is chased.
  *
  * Messages come out ordered by where each key was last written in the stream.
  * Centred bends, which no write precedes, go first, and the registered-parameter
@@ -110,7 +111,7 @@ import { type AudioGraphMidiChannelEvent, type AudioGraphMidiChannelMessage } fr
 import { type HostedChannelMessageSource } from './projectHostedChannelStream';
 import { secondsToFrames } from './secondsToFrames';
 
-type RegisteredParameterProjector = NonNullable<HostedChannelMessageSource['projectChasedRegisteredParameters']>;
+type RegisteredParameterChase = HostedChannelMessageSource['registeredParameterChase'];
 
 type ChaseInput = Readonly<{
     /** The target's whole stored stream, unfiltered, in posting order. */
@@ -120,8 +121,8 @@ type ChaseInput = Readonly<{
     sampleRate: number;
     /** Whether a relative step on the position's own frame is in the fold: a wrap's chase, not an entry's. */
     includesPositionFrameSteps: boolean;
-    /** `null` where the composition root configured none: no RPN or NRPN state is then chased. */
-    projectRegisteredParameters: RegisteredParameterProjector | null;
+    /** The fold of RPN and NRPN state, or `'none'` where the caller chases none. */
+    registeredParameterChase: RegisteredParameterChase;
 }>;
 
 /** `liftsForReset` marks a pedal a stored reset lifted while the fold held it engaged: the one lift a chase sends. */
@@ -255,8 +256,8 @@ function centredBendChannels(input: ChaseInput, lastWrites: ReadonlyMap<string, 
 }
 
 function registeredParameterEvents(input: ChaseInput): AudioGraphMidiChannelEvent[] {
-    const { projectRegisteredParameters } = input;
-    if (!projectRegisteredParameters) {
+    const { registeredParameterChase } = input;
+    if (registeredParameterChase === 'none') {
         return [];
     }
     const messages: { channel: number; controller: number; value: number }[] = [];
@@ -276,7 +277,7 @@ function registeredParameterEvents(input: ChaseInput): AudioGraphMidiChannelEven
             messages.push({ channel: event.channel, controller: event.message.controller, value: event.message.value });
         }
     }
-    return projectRegisteredParameters(messages).map(({ channel, controller, value }): AudioGraphMidiChannelEvent => ({
+    return registeredParameterChase(messages).map(({ channel, controller, value }): AudioGraphMidiChannelEvent => ({
         time: stampedOnPosition(input),
         channel,
         message: { kind: 'control-change', controller, value },

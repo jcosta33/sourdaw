@@ -138,7 +138,8 @@ export type OfflineChannelControllerMessage = Readonly<{ channel: number; contro
  * data entry) the given controller messages leave, in the order the receiving
  * state machine reads them: each parameter that holds data behind its own
  * select, then the selection the messages left in force, the null included.
- * The messages are in stream order, every channel's mixed.
+ * The messages are in stream order, every channel's mixed. The live chase reads
+ * it through the `registeredParameterChase` port, not this state.
  */
 export type OfflineRegisteredParameterChaseProjector = (
     messages: readonly OfflineChannelControllerMessage[]
@@ -152,7 +153,6 @@ export const offlineMidiEventProjectorState: {
     resolveArticulationId: OfflineMidiArticulationResolver | null;
     projectClipControllers: OfflineClipControllerProjector | null;
     projectChannelBend: OfflineChannelBendProjector | null;
-    projectChasedRegisteredParameters: OfflineRegisteredParameterChaseProjector | null;
 } = {
     createProjector: null,
     selectProbability: null,
@@ -161,5 +161,4 @@ export const offlineMidiEventProjectorState: {
     resolveArticulationId: null,
     projectClipControllers: null,
     projectChannelBend: null,
-    projectChasedRegisteredParameters: null,
 };

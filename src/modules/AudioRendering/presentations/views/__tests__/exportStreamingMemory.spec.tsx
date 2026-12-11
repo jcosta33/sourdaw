@@ -861,6 +861,7 @@ describe('connected stem export output ownership', () => {
             resolveTempoAtBeat: ({ defaultTempo }) => defaultTempo,
         });
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector:
                 () =>
                 ({ events }) =>

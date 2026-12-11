@@ -180,6 +180,7 @@ describe('a stored sustain pedal in the Grand Boule export (#7685)', () => {
             },
         });
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,

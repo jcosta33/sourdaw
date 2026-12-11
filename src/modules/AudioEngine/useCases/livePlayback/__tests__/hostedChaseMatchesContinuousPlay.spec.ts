@@ -46,6 +46,7 @@ import {
     type OfflineClipControllerProjector,
 } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { registeredParameterChase } from '../../registeredParameterChase';
 import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { entryChaseCommands } from '../entryChaseCommands';
@@ -240,7 +241,7 @@ function sortedEntries<V>(map: ReadonlyMap<string | number, V>): (readonly [stri
     return [...map].sort(([left], [right]) => String(left).localeCompare(String(right)));
 }
 
-/** The instrument's state as one comparable value: absent and default read alike. */
+/** The instrument's state as one comparable value: an absent pedal reads as up and an absent bend as centre. */
 function stateOf(instrument: Instrument) {
     return {
         controllers: sortedEntries(instrument.controllers),
@@ -710,7 +711,7 @@ beforeEach(() => {
     offlineMidiEventProjectorState.selectProbability = () => true;
     offlineMidiEventProjectorState.projectClipControllers = projectClipControllers;
     offlineMidiEventProjectorState.projectChannelBend = projectChannelBend;
-    offlineMidiEventProjectorState.projectChasedRegisteredParameters = projectChasedRegisteredParameters;
+    registeredParameterChase.fill(projectChasedRegisteredParameters);
     nativeLiveGraphSession.rolling = true;
     nativeLiveGraphSession.pending = Promise.resolve();
     nativeLiveGraphSession.nativeChainByStripId = new Map([[STRIP_ID, [DEVICE_ID]]]);
@@ -728,7 +729,6 @@ afterEach(() => {
     offlineMidiEventProjectorState.selectProbability = null;
     offlineMidiEventProjectorState.projectClipControllers = null;
     offlineMidiEventProjectorState.projectChannelBend = null;
-    offlineMidiEventProjectorState.projectChasedRegisteredParameters = null;
 });
 
 /**

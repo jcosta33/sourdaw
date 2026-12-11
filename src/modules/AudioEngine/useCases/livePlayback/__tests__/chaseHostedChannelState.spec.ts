@@ -54,7 +54,7 @@ function chase(
         atFrame: frameOf(atSeconds),
         includesPositionFrameSteps,
         sampleRate: SAMPLE_RATE,
-        projectRegisteredParameters: projectChasedRegisteredParameters,
+        registeredParameterChase: projectChasedRegisteredParameters,
     });
 }
 
@@ -84,10 +84,11 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         },
         {
             name: 'a half sustain still holds, and sostenuto reads engaged from 64',
-            stream: [cc(1, 64, 20), cc(1, 66, 63), cc(1, 67, 64)],
+            stream: [cc(1, 64, 20), cc(1, 66, 63), cc(1, 66, 64, 1), cc(1, 67, 64)],
             at: 2,
             expected: [
                 { kind: 'control-change', controller: 64, value: 20 },
+                { kind: 'control-change', controller: 66, value: 64 },
                 { kind: 'control-change', controller: 67, value: 64 },
             ],
         },
@@ -232,7 +233,7 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         ]);
     });
 
-    it('chases no registered-parameter state where none is injected', () => {
+    it('chases no registered-parameter state for a caller that runs no entry chase', () => {
         const stream = [cc(1, 101, 0), cc(1, 100, 0), cc(2, 6, 12), cc(3, 1, 9)];
 
         expect(
@@ -241,7 +242,7 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
                 atFrame: frameOf(4),
                 includesPositionFrameSteps: true,
                 sampleRate: SAMPLE_RATE,
-                projectRegisteredParameters: null,
+                registeredParameterChase: 'none',
             })
         ).toEqual([cc(4, 1, 9)]);
     });
@@ -439,11 +440,14 @@ describe('chaseHostedChannelState — across a clip boundary the real producer p
     const BOUNDARY = START + 4 / 3;
     const OFFSET = 1 / 3;
 
-    function streamOf(secondClipRows: readonly { id: string; controller: number; value: number; beat: number }[]) {
+    function streamOf(
+        secondClipRows: readonly { id: string; controller: number; value: number; beat: number }[],
+        clipOrder: 'first clip first' | 'second clip first' = 'first clip first'
+    ) {
         const first = clip({ id: 'clip-a', startBeat: START, endBeat: BOUNDARY, midiOffsetBeats: OFFSET });
         const second = clip({ id: 'clip-b', startBeat: BOUNDARY, endBeat: BOUNDARY + 2 });
         return projectHostedChannelStream({
-            clips: [first, second],
+            clips: clipOrder === 'first clip first' ? [first, second] : [second, first],
             source: {
                 ccByClipId: {
                     'clip-a': [
@@ -455,20 +459,23 @@ describe('chaseHostedChannelState — across a clip boundary the real producer p
                 pitchBendByClipId: {},
                 projectClipControllers: projectClipControllerEvents,
                 projectChannelBend,
-                projectChasedRegisteredParameters: null,
+                registeredParameterChase: 'none',
             },
             projectBeatToSeconds: beatToSeconds,
             sampleRate: SAMPLE_RATE,
         });
     }
 
-    it('holds the pedal the next clip presses on its head, whatever order the lift and the press tie in', () => {
-        const stream = streamOf([{ id: 'head', controller: 64, value: 127, beat: 0 }]);
+    it.each(['first clip first', 'second clip first'] as const)(
+        'holds the pedal the next clip presses on its head, with the clips listed %s',
+        (clipOrder) => {
+            const stream = streamOf([{ id: 'head', controller: 64, value: 127, beat: 0 }], clipOrder);
 
-        expect(messages(chase(stream, beatToSeconds(BOUNDARY)))).toEqual([
-            { kind: 'control-change', controller: 64, value: 127 },
-        ]);
-    });
+            expect(messages(chase(stream, beatToSeconds(BOUNDARY)))).toEqual([
+                { kind: 'control-change', controller: 64, value: 127 },
+            ]);
+        }
+    );
 
     it('chases no sustain at all where the next clip holds none', () => {
         const stream = streamOf([{ id: 'mod', controller: 1, value: 50, beat: 0 }]);

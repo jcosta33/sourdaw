@@ -217,6 +217,7 @@ function makeNativeHarness(fixtureDirectory: string, workDirectory: string) {
 function configureRenderPorts(): void {
     setNotificationEventBus(createEventBus<NotificationEvents>());
     configureOfflineMidiEventProjection({
+        projectChasedRegisteredParameters: () => [],
         createProjector: createGrooveMidiEventProjector,
         selectProbability: shouldPlayMidiEvent,
         createChordPitchProjector,

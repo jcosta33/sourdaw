@@ -33,6 +33,7 @@ import {
 } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { registeredParameterChase } from '../../registeredParameterChase';
 import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { isMidiNoteEvent } from '../isMidiNoteEvent';
@@ -155,7 +156,7 @@ beforeEach(() => {
     offlineMidiEventProjectorState.createProjector = () => projectMidiEvents;
     offlineMidiEventProjectorState.selectProbability = () => true;
     offlineMidiEventProjectorState.projectClipControllers = projectClipControllers;
-    offlineMidiEventProjectorState.projectChasedRegisteredParameters = projectChasedRegisteredParameters;
+    registeredParameterChase.fill(projectChasedRegisteredParameters);
 });
 
 afterEach(() => {
@@ -163,7 +164,6 @@ afterEach(() => {
     offlineMidiEventProjectorState.createProjector = null;
     offlineMidiEventProjectorState.selectProbability = null;
     offlineMidiEventProjectorState.projectClipControllers = null;
-    offlineMidiEventProjectorState.projectChasedRegisteredParameters = null;
 });
 
 describe('readLiveMidiProgramme over a looping pass', () => {

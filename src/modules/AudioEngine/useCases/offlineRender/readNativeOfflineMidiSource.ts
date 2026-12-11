@@ -115,7 +115,7 @@ export function readNativeOfflineMidiSource(
             projectClipControllers,
             projectChannelBend,
             // An offline render starts at timeline 0 and chases nothing.
-            projectChasedRegisteredParameters: null,
+            registeredParameterChase: 'none',
         },
     };
 }

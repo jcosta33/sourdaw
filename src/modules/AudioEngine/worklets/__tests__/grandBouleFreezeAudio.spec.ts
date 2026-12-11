@@ -221,6 +221,7 @@ describe('freezing a Grand Boule track', () => {
             },
         });
         configureOfflineMidiEventProjection({
+            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,

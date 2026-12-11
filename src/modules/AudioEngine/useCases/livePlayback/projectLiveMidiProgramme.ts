@@ -637,7 +637,7 @@ function scheduledTarget(
             atFrame,
             sampleRate: input.sampleRate,
             includesPositionFrameSteps,
-            projectRegisteredParameters: input.hostedChannelMessages.projectChasedRegisteredParameters,
+            registeredParameterChase: input.hostedChannelMessages.registeredParameterChase,
         });
     }
     const loopStartFrame =

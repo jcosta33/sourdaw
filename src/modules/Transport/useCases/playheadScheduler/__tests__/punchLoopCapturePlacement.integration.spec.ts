@@ -2546,6 +2546,7 @@ describe('punch audio capture loop placement', () => {
             );
             configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
             configureOfflineMidiEventProjection({
+                projectChasedRegisteredParameters: () => [],
                 createProjector: () => () => [],
                 selectProbability: () => true,
                 createChordPitchProjector:
