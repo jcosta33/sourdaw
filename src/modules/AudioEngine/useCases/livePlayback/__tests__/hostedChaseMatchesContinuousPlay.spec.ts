@@ -654,7 +654,7 @@ async function continuousPlayOf(testCase: Case): Promise<ContinuousPlay> {
  * loop start, because the pass admits none of them to play.
  */
 function linearStateAt(testCase: Case, positionFrame: number): Instrument {
-    const { sampleRate, delayFrames, loopStartFrame } = testCase;
+    const { delayFrames, loopStartFrame } = testCase;
     const writtenFrame = positionFrame - delayFrames;
     const leadInCarried =
         testCase.mode === 'looped' && writtenFrame < loopStartFrame && loopStartFrame <= positionFrame;
