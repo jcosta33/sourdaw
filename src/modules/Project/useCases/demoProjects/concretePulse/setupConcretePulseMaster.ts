@@ -8,7 +8,7 @@ export function setupConcretePulseMaster(masterTrack: Track): string {
     const widener = buildDevice({
         type: 'builtin-stereo-widener',
         name: 'Master Width',
-        params: { 'width-amount': 1 },
+        params: { 'width-amount': 1, 'width-mono-bass-steep': 1 },
     });
     masterTrack.devices = [...masterTrack.devices, widener];
     return widener.id;

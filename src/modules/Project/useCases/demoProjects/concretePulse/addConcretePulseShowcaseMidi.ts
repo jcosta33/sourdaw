@@ -1,7 +1,7 @@
 import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 
-import { BEATS_PER_BAR, PITCH, SECTION, TOTAL_BEATS } from './concretePulseConstants';
+import { BEATS_PER_BAR, FINAL_TWO_BARS_START, PITCH, SECTION, TOTAL_BEATS } from './concretePulseConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { MidiStoreState } from '#/modules/MIDI/stores';
@@ -134,7 +134,7 @@ const PAD_PATTERNS: readonly ((context: PadContext) => PadHit[])[] = [
     ({ mainGroove }) => (mainGroove ? backbeatHits(0.14, 88, 94) : []),
     closedHatHits,
     ({ mainGroove }) => (mainGroove ? hitsAt([0.5, 1.5, 2.5, 3.5], 0.2, 72) : []),
-    ({ barStart }) => (barStart >= SECTION.lift && barStart < 440 ? backbeatHits(0.16, 72, 80) : []),
+    ({ barStart }) => (barStart >= SECTION.lift && barStart < FINAL_TWO_BARS_START ? backbeatHits(0.16, 72, 80) : []),
     rimHits,
     transitionTomHits,
     transitionTomHits,
@@ -155,8 +155,10 @@ function padHits(padIndex: number, barIndex: number): PadHit[] {
         padIndex,
         barIndex,
         barStart,
-        mainGroove: (barStart >= 32 && barStart < SECTION.breakdown) || (barStart >= SECTION.final && barStart < 440),
-        fullGroove: barStart >= SECTION.final && barStart < 440,
+        mainGroove:
+            (barStart >= SECTION.groove && barStart < SECTION.breakdown) ||
+            (barStart >= SECTION.final && barStart < FINAL_TWO_BARS_START),
+        fullGroove: barStart >= SECTION.final && barStart < FINAL_TWO_BARS_START,
         lateGroove: barStart >= 64 && barStart < TOTAL_BEATS,
     };
     return PAD_PATTERNS[padIndex]?.(context) ?? [];
@@ -186,7 +188,7 @@ function addPerformanceClip(track: Track, name: string, notes: MidiNote[], notes
 function subHarmonicsNotes(): MidiNote[] {
     const roots = [PITCH.F1, PITCH.F1, PITCH.Db2 - 12, PITCH.F1] as const;
     const notes: MidiNote[] = [];
-    for (let beat = 64; beat < 440; beat += 4) {
+    for (let beat = 64; beat < FINAL_TWO_BARS_START; beat += 4) {
         if (beat >= SECTION.breakdown && beat < SECTION.ignition) {
             continue;
         }
@@ -243,7 +245,7 @@ function stringsNotes(): MidiNote[] {
         [PITCH.Eb3, PITCH.Bb3, PITCH.G3],
     ] as const;
     const notes: MidiNote[] = [];
-    for (let beat = 32, index = 0; beat < 432; beat += 16, index += 1) {
+    for (let beat = SECTION.groove, index = 0; beat < 432; beat += 16, index += 1) {
         for (const [pitchIndex, pitch] of checkedIndex(chords, index % chords.length).entries()) {
             notes.push({
                 ...note(pitch, beat + pitchIndex * 0.12, 11.5, 48 + pitchIndex * 4),
@@ -257,7 +259,7 @@ function stringsNotes(): MidiNote[] {
 function grandBouleNotes(): MidiNote[] {
     const pitches = [PITCH.F4, PITCH.C5, PITCH.Eb4, PITCH.Ab4, PITCH.Db5, PITCH.C4] as const;
     const notes: MidiNote[] = [];
-    for (let beat = 96, index = 0; beat < 440; beat += 2, index += 1) {
+    for (let beat = 96, index = 0; beat < FINAL_TWO_BARS_START; beat += 2, index += 1) {
         if (beat >= SECTION.breakdown && beat < SECTION.ignition && index % 4 !== 0) {
             continue;
         }
@@ -297,7 +299,7 @@ export function addConcretePulseShowcaseMidi(tracks: ConcretePulseShowcaseTracks
                 cc(11, 52, 192),
                 cc(1, 76, 272),
                 cc(11, 88, 288),
-                cc(1, 12, 440),
+                cc(1, 12, FINAL_TWO_BARS_START),
                 cc(11, 24, 444),
             ],
         },
@@ -310,7 +312,7 @@ export function addConcretePulseShowcaseMidi(tracks: ConcretePulseShowcaseTracks
                 pitchBend(0, 241.5),
                 pitchBend(1500, 384.5),
                 pitchBend(0, 385.5),
-                pitchBend(0, 440),
+                pitchBend(0, FINAL_TWO_BARS_START),
             ],
         },
     };

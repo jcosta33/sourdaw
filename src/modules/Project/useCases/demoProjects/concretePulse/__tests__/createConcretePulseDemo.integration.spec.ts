@@ -524,6 +524,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     const masterWidener = master.devices.find((device) => device.type === 'builtin-stereo-widener');
     assert.isDefined(masterWidener);
     expect(masterWidener.parameterValues['width-amount']).toBe(1);
+    expect(masterWidener.parameterValues['width-mono-bass-steep']).toBe(1);
     const masterWidthParameterId = `${masterWidener.id}:width-amount`;
 
     expect(automationStore.value?.lanes.map((lane) => [trackNameById.get(lane.trackId), lane.parameterId])).toEqual([

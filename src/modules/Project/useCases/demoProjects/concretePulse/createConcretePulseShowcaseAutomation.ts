@@ -1,6 +1,6 @@
 import { createAutomationLane } from '#/modules/Automation/useCases';
 
-import { SECTION, TOTAL_BEATS } from './concretePulseConstants';
+import { FINAL_TWO_BARS_START, SECTION, TOTAL_BEATS } from './concretePulseConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { ConcretePulseShowcaseTracks } from './createConcretePulseShowcase';
@@ -65,7 +65,7 @@ function subHarmonicsAutomation(tracks: ConcretePulseShowcaseTracks): Automation
                 point(SECTION.final, 0.68, 'smooth'),
                 point(SECTION.redline, 0.76),
                 point(SECTION.outro, 0.48),
-                point(440, 0),
+                point(FINAL_TWO_BARS_START, 0),
                 point(TOTAL_BEATS, 0),
             ],
         }),
