@@ -162,6 +162,21 @@ describe('projectRollPosition', () => {
         ).toBeCloseTo(3.08, 9);
     });
 
+    it('plays straight through from a position that rounds to the loop end frame though its seconds fall short of the end', () => {
+        // A transport position is taken to the nearest frame: this one, a
+        // sub-frame under the end in seconds, already stands on the end frame.
+        expect(
+            projectRollPosition({
+                positionSeconds: 3 + 0.1 / SAMPLE_RATE,
+                anchoredAtContextSeconds: 10,
+                nowContextSeconds: 10.08,
+                loopRegion: { enabled: true, startSeconds: 2, endSeconds: 3 + 0.3 / SAMPLE_RATE },
+                loopEnabled: true,
+                sampleRate: SAMPLE_RATE,
+            })
+        ).toBeCloseTo(3.08, 4);
+    });
+
     it('never wraps at a region the engine answered it will not honour', () => {
         // The requested region is not the engine's answer about it, and a
         // region held without being honoured wraps nothing.
