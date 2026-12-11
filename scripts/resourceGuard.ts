@@ -43,12 +43,13 @@ import {
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
 import {
     darwinExternalBorrowers,
-    inspectedProcessLeft,
     missedProcessHeirs,
     processFileSnapshot,
     readDarwinProcessBirths,
 } from './resourceGuardDarwinFileProof.ts';
 import { isVerifiedE2eServerStop } from './resourceGuardE2eStop.ts';
+import { parseLsofCensus } from './resourceGuardLsofCensus.ts';
+import { classifyLsofRefusals, type LsofRefusal } from './resourceGuardLsofRefusals.ts';
 import {
     boundedProcessTreeObservation,
     createProcessTreeState,
@@ -75,7 +76,6 @@ import {
     diskStorageFailure,
     resolveGuardStorageRoot,
     sameUserProcessIds,
-    parseLsofCensus,
     readStorageOwner,
     referencesStoragePath,
     DEFAULT_DISK_RESERVE_BYTES,
@@ -1262,30 +1262,29 @@ function scopedDarwinFileState(
         return { kind: 'unavailable', reason: 'lsof-scoped-command-unavailable' };
     }
     let parseReason = 'unclassified';
-    let parseDetail: string | undefined;
-    let parsePid: number | undefined;
+    const refusals: LsofRefusal[] = [];
     const census =
         result.stdout === ''
             ? { pids: new Set<number>(), files: [] }
             : parseLsofCensus(result.stdout, (reason, detail, pid) => {
+                  if (reason === 'file-inspection-diagnostic' && detail !== undefined && pid !== undefined) {
+                      refusals.push({ pid, detail });
+                      return;
+                  }
                   parseReason = reason;
-                  parseDetail = detail;
-                  parsePid = pid;
               });
     if (census === undefined) {
-        if (
-            parseReason === 'file-inspection-diagnostic' &&
-            parsePid !== undefined &&
-            inspectedProcessLeft(parsePid, uid, deadline)
-        ) {
-            return { kind: 'uncovered', pids };
-        }
-        if (parseReason === 'file-inspection-diagnostic') {
+        const { liveOrUnknown, departed } =
+            parseReason === 'unclassified' ? classifyLsofRefusals(refusals, uid, deadline) : {};
+        if (liveOrUnknown !== undefined) {
             return {
                 kind: 'uncovered',
                 pids,
-                reason: `lsof-scoped-fields-unusable:${parseReason}${parseDetail === undefined ? '' : `:${parseDetail}`}`,
+                reason: `lsof-scoped-fields-unusable:file-inspection-diagnostic:${liveOrUnknown.detail}`,
             };
+        }
+        if (departed !== undefined) {
+            return { kind: 'uncovered', pids };
         }
         return parseReason === 'descriptor-type-missing'
             ? { kind: 'uncovered', pids }
@@ -1733,27 +1732,25 @@ export function storageFileState(
                     return unproved('lsof-command-unavailable');
                 }
                 let parseReason = 'unclassified';
-                let parseDetail: string | undefined;
-                let parsePid: number | undefined;
+                const refusals: LsofRefusal[] = [];
                 const census = parseLsofCensus(result.stdout, (reason, detail, pid) => {
+                    if (reason === 'file-inspection-diagnostic' && detail !== undefined && pid !== undefined) {
+                        refusals.push({ pid, detail });
+                        return;
+                    }
                     parseReason = reason;
-                    parseDetail = detail;
-                    parsePid = pid;
                 });
                 if (census === undefined) {
                     // A descriptor can close or become uninspectable between lsof's field reads. Discard
                     // that catalog; only a wholly valid fresh observation can prove safety.
-                    if (
-                        parseReason === 'file-inspection-diagnostic' &&
-                        parseDetail !== undefined &&
-                        parsePid !== undefined &&
-                        inspectedProcessLeft(parsePid, uid, deadline)
-                    ) {
-                        uncovered = `lsof-inspected-pid-left:${parseDetail}`;
+                    const { liveOrUnknown, departed } =
+                        parseReason === 'unclassified' ? classifyLsofRefusals(refusals, uid, deadline) : {};
+                    if (liveOrUnknown !== undefined) {
+                        inspectionDiagnostic ??= `lsof-fields-unusable:file-inspection-diagnostic:${liveOrUnknown.detail}`;
                         continue;
                     }
-                    if (parseReason === 'file-inspection-diagnostic') {
-                        inspectionDiagnostic ??= `lsof-fields-unusable:${parseReason}${parseDetail === undefined ? '' : `:${parseDetail}`}`;
+                    if (departed !== undefined) {
+                        uncovered = `lsof-inspected-pid-left:${departed.detail}`;
                         continue;
                     }
                     if (parseReason === 'descriptor-type-missing') {

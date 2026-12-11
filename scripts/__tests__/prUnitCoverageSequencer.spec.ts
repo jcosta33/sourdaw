@@ -6,6 +6,11 @@ import { appendUnitShardExclusions } from '../vitestUnitShardExclusions';
 
 const agentSpec = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
 const decoy = 'scripts/__tests__/agentSystemAcceptance.spec.ts';
+const balancedSpecs = [
+    'scripts/__tests__/laneAdoption.spec.ts',
+    'scripts/__tests__/lintQualityIntegration.spec.ts',
+    'src/modules/AiRuntime/useCases/__tests__/refinementValueBinding.spec.ts',
+];
 const coverageArgs = appendUnitShardExclusions([
     '--shard=1/6',
     '--coverage',
@@ -19,6 +24,7 @@ type Probe = {
     repository: Partitions;
     decoy: Partitions;
     alreadyLast: Partitions;
+    projects: Partitions;
     workerMarker: string;
     missing: string | null;
     duplicate: string | null;
@@ -64,6 +70,7 @@ function probeConfiguredShard(): Probe {
                 const peer = (index) => fixture('scripts/__tests__/fixture' + index + '.spec.ts');
                 const withDecoy = [agent, fixture(decoyPath), peer(0), peer(1), peer(2), peer(3)];
                 const alreadyLast = [agent, peer(0), peer(5), peer(6), peer(7), peer(8)];
+                const projects = [agent, fixture('scripts/__tests__/laneAdoption.spec.ts'), fixture('scripts/__tests__/laneAdoption.spec.ts'), peer(1), peer(2), peer(3)];
                 const errorFor = async (candidates, topology) => {
                     context.config.shard = topology;
                     try {
@@ -78,6 +85,7 @@ function probeConfiguredShard(): Probe {
                     repository: await compare(files),
                     decoy: await compare(withDecoy),
                     alreadyLast: await compare(alreadyLast),
+                    projects: await compare(projects),
                     workerMarker: context.config.env?.SOURDAW_PR_UNIT_COVERAGE_SHARD,
                     missing: await errorFor(withDecoy.slice(1), { index: 1, count: 6 }),
                     duplicate: await errorFor([...withDecoy, agent], { index: 1, count: 6 }),
@@ -118,13 +126,16 @@ describe('PR unit coverage sequencer', () => {
         result = probeConfiguredShard();
     }, 25_000);
 
-    it('collects the full default union once and preserves every other assignment and its order', () => {
+    it('collects the full default union once and moves only the pinned specs', () => {
         const { native, configured } = result.repository;
         expect(configured.flat().sort()).toEqual(native.flat().sort());
-        expect(configured.map((files) => files.filter((path) => path !== agentSpec))).toEqual(
-            native.map((files) => files.filter((path) => path !== agentSpec))
-        );
+        expect(
+            configured.map((files) => files.filter((path) => path !== agentSpec && !balancedSpecs.includes(path)))
+        ).toEqual(native.map((files) => files.filter((path) => path !== agentSpec && !balancedSpecs.includes(path))));
         expect(configured.map((files) => files.includes(agentSpec))).toEqual([false, false, false, false, false, true]);
+        for (const spec of balancedSpecs) {
+            expect(configured.map((files) => files.includes(spec))).toEqual([true, false, false, false, false, false]);
+        }
     });
 
     it('relocates only the exact repository file even when another spec has the same basename', () => {
@@ -139,6 +150,13 @@ describe('PR unit coverage sequencer', () => {
         const { native, configured } = result.alreadyLast;
         expect(native[5]).toEqual([agentSpec]);
         expect(configured).toEqual(native);
+    });
+
+    it('keeps each project occurrence of the measured spec exactly once on shard one', () => {
+        const { native, configured } = result.projects;
+        expect(configured.flat().sort()).toEqual(native.flat().sort());
+        expect(configured[0]?.filter((path) => path === balancedSpecs[0])).toHaveLength(2);
+        expect(configured.slice(1).flat()).not.toContain(balancedSpecs[0]);
     });
 
     it('keeps the activation marker out of worker subprocesses', () => {

@@ -1,5 +1,5 @@
 import { inject } from '#/infra/di/inject';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken } from '#/modules/AudioEngine/useCases';
 
 import { destroyWebMidi as teardownWebMidi } from '../../repositories/webMidi/lifecycle/destroyWebMidi';
 
@@ -11,7 +11,7 @@ import { releaseNativeLiveNote } from './releaseNativeLiveNote';
  * quit path calls this so release events route while the audio and Yeast
  * runtimes are still alive.
  */
-export const destroyWebMidi = inject({ audioEngine })(
+export const destroyWebMidi = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function destroyWebMidi(): void {
             teardownWebMidi({

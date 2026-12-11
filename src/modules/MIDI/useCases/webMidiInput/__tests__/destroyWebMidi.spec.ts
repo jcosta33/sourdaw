@@ -15,10 +15,10 @@ vi.mock('../../../repositories/webMidi/lifecycle/destroyWebMidi', () => ({
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     sendNativeLiveMidiControl: vi.fn(async () => true),
     sendNativeLiveMidiNote: vi.fn(async () => true),
-    audioEngine: {},
+    AudioEngineToken: {},
 }));
 
-type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
+type AudioEngine = ReturnType<(typeof import('#/modules/AudioEngine/useCases'))['readAudioEngine']>;
 type TeardownEngine = Pick<AudioEngine, 'getTrackStrip'>;
 
 const getTrackStrip = vi.fn();

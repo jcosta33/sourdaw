@@ -454,6 +454,35 @@ describe('serializeAudioGraphCommandBatch', () => {
     });
 
     /**
+     * A live channel message reaches `graph.rs` under its own kind, which
+     * routes it to the engine's live path at the block head, with the message
+     * nested exactly as `graph.rs` reads it.
+     */
+    it('flattens a send-midi-channel batch onto the graph.rs spelling, keeping the kind and the whole message', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'send-midi-channel',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    channel: 5,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+            ],
+        });
+
+        const sent = wire.commands[0];
+        expect(sent).toEqual({
+            kind: 'send-midi-channel',
+            trackId: 'track-1',
+            deviceId: 'dev-plugin',
+            channel: 5,
+            message: { kind: 'control-change', controller: 64, value: 127 },
+        });
+        expect(Object.keys(sent ?? {})).toEqual(['kind', 'trackId', 'deviceId', 'channel', 'message']);
+    });
+
+    /**
      * The same flattening for a live controller, and the field the wire cannot
      * get wrong: the position travels as the raw 7-bit byte, because the
      * engine's Grand Boule body divides a damper position by full scale

@@ -702,6 +702,27 @@ pub enum GraphCommandPayload {
         channel: i16,
         is_note_on: bool,
     },
+    /// One raw channel voice message the player sent, to a hosted instrument.
+    ///
+    /// MIDI thru: it reaches the plugin at the head of the first block the
+    /// engine renders after this batch is applied, playing or stopped, and
+    /// merges with stored playback rather than taking over from it. It is the
+    /// player's hands: no stop, locate or loop wrap lifts a pedal it pressed.
+    /// Reset All Controllers on a channel, and the player's own lift, hand its
+    /// pedals back (All Notes Off ends the player's claim for the transport's
+    /// edges but leaves the pedal down on the instrument). Nothing sends either
+    /// when input stops reaching the device, so the pedal stays down until one
+    /// reaches it. No edge moves a bend, pressure or controller it set either.
+    /// Refused for any device that is not an engine-hosted plugin.
+    #[serde(rename_all = "camelCase")]
+    SendMidiChannel {
+        track_id: String,
+        device_id: String,
+        // Wide enough that a channel outside 0..=15 decodes and is refused by
+        // name, as `send-midi-control` refuses one.
+        channel: i16,
+        message: MidiChannelMessagePayload,
+    },
     /// Apply one live controller message now at a device that sinks notes.
     ///
     /// The pedal wire. A MIDI clip carries no controller lanes, so a controller
@@ -2964,17 +2985,31 @@ fn map_midi_channel_message(
     payload: &MidiChannelEventPayload,
     sample_rate: f32,
 ) -> Result<TimedMidiNote, GraphRefusal> {
-    let channel = i16::from(payload.channel);
-    check_channel_address(channel, "schedule-midi")?;
-    let message = match payload.message {
+    let event = build_channel_event(i16::from(payload.channel), payload.message, "schedule-midi")?;
+    Ok(TimedMidiNote {
+        at_frame: seconds_to_frames(payload.time, sample_rate, "schedule-midi time")?,
+        event,
+    })
+}
+
+/// The event one wire channel message is, with no frame of its own: stamped at
+/// the head of the block that renders it.
+fn build_channel_event(
+    channel: i16,
+    message: MidiChannelMessagePayload,
+    command: &'static str,
+) -> Result<MidiNoteEvent, GraphRefusal> {
+    check_channel_address(channel, command)?;
+    let message = match message {
         MidiChannelMessagePayload::ControlChange { controller, value } => {
-            check_seven_bit("controller", controller)?;
-            check_seven_bit("controller value", value)?;
+            check_seven_bit(command, "controller", controller)?;
+            check_seven_bit(command, "controller value", value)?;
             MidiChannelMessage::ControlChange { controller, value }
         }
         MidiChannelMessagePayload::PitchBend { value } => {
             if value > PITCH_BEND_MAX {
                 return Err(GraphRefusal::ChannelMessageOutOfRange {
+                    command,
                     what: "pitch bend",
                     value,
                     max: PITCH_BEND_MAX,
@@ -2983,19 +3018,44 @@ fn map_midi_channel_message(
             MidiChannelMessage::PitchBend { value }
         }
         MidiChannelMessagePayload::ChannelPressure { value } => {
-            check_seven_bit("channel pressure", value)?;
+            check_seven_bit(command, "channel pressure", value)?;
             MidiChannelMessage::ChannelPressure { value }
         }
     };
-    Ok(TimedMidiNote {
-        at_frame: seconds_to_frames(payload.time, sample_rate, "schedule-midi time")?,
-        event: MidiNoteEvent::channel_message(channel, message),
-    })
+    Ok(MidiNoteEvent::channel_message(channel, message))
 }
 
-fn check_seven_bit(what: &'static str, value: u8) -> Result<(), GraphRefusal> {
+/// The engine plugin id of a device the engine hosts as a plugin, refused by
+/// name for a built-in body or a sampler: raw channel messages are for the
+/// instruments that read them.
+fn hosted_device_plugin_id(
+    registry: &GraphRegistry,
+    track_id: &str,
+    device_id: &str,
+    command: &'static str,
+) -> Result<usize, GraphRefusal> {
+    let plugin_id = midi_device_plugin_id(registry, track_id, device_id, command)?;
+    let hosted = registry
+        .devices
+        .get(device_id)
+        .is_some_and(|device| device.origin == DeviceOrigin::Hosted);
+    if !hosted {
+        return Err(GraphRefusal::NotHostedDevice {
+            command,
+            device_id: device_id.to_string(),
+        });
+    }
+    Ok(plugin_id)
+}
+
+fn check_seven_bit(
+    command: &'static str,
+    what: &'static str,
+    value: u8,
+) -> Result<(), GraphRefusal> {
     if value > MAX_MIDI_CONTROLLER_VALUE {
         return Err(GraphRefusal::ChannelMessageOutOfRange {
+            command,
             what,
             value: u16::from(value),
             max: u16::from(MAX_MIDI_CONTROLLER_VALUE),
@@ -6234,6 +6294,20 @@ fn map_command(
                     message: MidiChannelMessage::Note,
                 },
             ));
+            Ok(())
+        }
+
+        GraphCommandPayload::SendMidiChannel {
+            track_id,
+            device_id,
+            channel,
+            message,
+        } => {
+            let plugin_id =
+                hosted_device_plugin_id(registry, track_id, device_id, "send-midi-channel")?;
+            let event = build_channel_event(*channel, *message, "send-midi-channel")?;
+            // No budget charge, for the reason `send-midi-note` states.
+            ops.push(GraphCommand::SendMidiNote(plugin_id, event));
             Ok(())
         }
 

@@ -1148,30 +1148,65 @@ describe('bound Grand Boule audition record', () => {
         }
     );
 
-    it('retains a bounded trial failure on an admitted failed report', async () => {
-        const { options, env } = fixture();
-        const operationFailure = {
+    const stalledPlayheadRead = {
+        rawText: 'Bars1.1.000',
+        textTruncated: false,
+        parsedBeat: 0,
+        sentNodeMs: 103,
+        receivedNodeMs: 105,
+        rendererMs: 128,
+        documentTimelineMs: 127,
+    };
+    it.each([
+        {
             operation: 'check-scheduled-a3',
             trial: 'held',
             error: 'assertion',
             signal: { measured: 0, threshold: 0.00001 },
-        } as const;
-        const record = await runGrandBouleAuditionProof(options, env, {
-            hostSupported: true,
-            async drive(_binary, observations) {
-                observations.operationFailure = operationFailure;
-                observations.appQuit = true;
-                throw new Error('private driver detail');
+        },
+        {
+            operation: 'advance-playhead',
+            trial: 'held',
+            error: 'assertion',
+            signal: null,
+            restartClock: 'advancing',
+            playheadWait: {
+                reads: 2,
+                changeCount: 0,
+                first: stalledPlayheadRead,
+                last: {
+                    ...stalledPlayheadRead,
+                    sentNodeMs: 155,
+                    receivedNodeMs: 157,
+                    rendererMs: 180,
+                    documentTimelineMs: 177,
+                },
+                changes: [],
             },
-        });
-        expect(record).toMatchObject({
-            verdict: 'failed',
-            failureCode: 'driver-failed',
-            scope: 'packaged-grand-boule-output-audition',
-            observations: { operationFailure, unavailable: null, appQuit: true },
-        });
-        expect(JSON.stringify(record)).not.toContain('private driver detail');
-    });
+        },
+    ] satisfies NonNullable<AuditionObservations['operationFailure']>[])(
+        'retains $operation on an admitted failed report with the exact build binding',
+        async (operationFailure) => {
+            const { options, env, receipt } = fixture();
+            const record = await runGrandBouleAuditionProof(options, env, {
+                hostSupported: true,
+                async drive(_binary, observations) {
+                    observations.operationFailure = operationFailure;
+                    observations.appQuit = true;
+                    throw new Error('private driver detail');
+                },
+            });
+            const json = JSON.stringify(record);
+            expect(JSON.parse(json)).toMatchObject({
+                verdict: 'failed',
+                failureCode: 'driver-failed',
+                scope: 'packaged-grand-boule-output-audition',
+                observations: { operationFailure, unavailable: null, appQuit: true },
+            });
+            expect(record.build).toEqual(receipt);
+            expect(json).not.toContain('private driver detail');
+        }
+    );
     it('keeps a typed thrown capture rejection as unavailable after teardown', async () => {
         const { options, env } = fixture();
         const record = await runGrandBouleAuditionProof(options, env, {

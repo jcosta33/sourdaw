@@ -6,6 +6,7 @@ import {
     acceptGhostClip,
     cancelActiveTimelineGesture,
     clearClipSelection,
+    deleteClips,
     deleteTimeRange,
     dismissGhostClip,
     executeUndoableDuplicateTimeRange,
@@ -117,6 +118,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     removeClip: vi.fn(),
     addClip: vi.fn(),
     clearClipSelection: vi.fn(),
+    deleteClips: vi.fn(() => Promise.resolve(true)),
+    duplicateSelectedClipsForward: vi.fn(() => Promise.resolve(true)),
     selectAllClips: vi.fn(),
     selectClipWithFocus: vi.fn(),
     prepareDuplicateClipTargetId: vi.fn(() => 'copy-1'),
@@ -1051,19 +1054,16 @@ describe('handleKeydown', () => {
             trackStoreMock.value.tracks = [{ id: 't1', clips: [{ id: 'clip-1', startBeat: 0, endBeat: 2 }] }];
             const clipPrevent = handleKeydown(descriptor({ key: 'F1' }));
             expect(clipPrevent).toBe(true);
-            expect(executeUserAppAction).toHaveBeenCalledWith(
-                { type: 'removeClip', payload: { clipId: 'clip-1' } },
-                { groupId: expect.any(String), groupLabel: 'Delete 1 clip' }
-            );
+            expect(deleteClips).toHaveBeenCalledExactlyOnceWith(['clip-1']);
             expect(clearClipSelection).toHaveBeenCalled();
             expect(removeClip).not.toHaveBeenCalled();
             expect(pushUndoEntry).not.toHaveBeenCalled();
 
             clipSelectionStoreMock.value.selectedClipIds = [];
-            vi.mocked(executeUserAppAction).mockClear();
+            vi.mocked(deleteClips).mockClear();
             const nonePrevent = handleKeydown(descriptor({ key: 'F1' }));
             expect(nonePrevent).toBe(false);
-            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(deleteClips).not.toHaveBeenCalled();
         });
 
         it('resolves a simultaneous marquee and clip selection to the marquee delete only', () => {
@@ -1085,7 +1085,7 @@ describe('handleKeydown', () => {
             expect(prevent).toBe(true);
             expect(deleteTimeRange).toHaveBeenCalledWith(2, 7, ['t1']);
             expect(setMarqueeSelection).toHaveBeenCalledWith(null);
-            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(deleteClips).not.toHaveBeenCalled();
             expect(clearClipSelection).not.toHaveBeenCalled();
             expect(removeClip).not.toHaveBeenCalled();
         });
@@ -1101,83 +1101,30 @@ describe('handleKeydown', () => {
             const prevent = handleKeydown(descriptor({ key: 'F1' }));
 
             expect(prevent).toBe(true);
-            expect(executeUserAppAction).toHaveBeenCalledTimes(1);
-            expect(executeUserAppAction).toHaveBeenCalledWith(
-                { type: 'removeClip', payload: { clipId: 'clip-9' } },
-                { groupId: expect.any(String), groupLabel: 'Delete 1 clip' }
-            );
+            expect(deleteClips).toHaveBeenCalledExactlyOnceWith(['clip-9']);
             expect(clearClipSelection).toHaveBeenCalled();
             expect(removeClip).not.toHaveBeenCalled();
             expect(pushUndoEntry).not.toHaveBeenCalled();
         });
 
-        it('dispatches one registered removeClip per selected clip, in selection order, and no raw mutation', async () => {
+        it('deletes every selected clip through the shared use case, in selection order, and no raw mutation', () => {
             shortcutStoreMock.value.definitions = [
                 callbackDefinition({ id: 'editing.deleteSelection', key: 'F1', callbackId: 'deleteSelection' }),
             ];
-            clipSelectionStoreMock.value.selectedClipIds = ['clip-2', 'clip-1'];
+            clipSelectionStoreMock.value.selectedClipIds = ['clip-2', 'missing-clip', 'clip-1'];
             trackStoreMock.value.tracks = [
                 { id: 't1', clips: [{ id: 'clip-1', startBeat: 0, endBeat: 2 }] },
                 { id: 't2', clips: [{ id: 'clip-2', startBeat: 4, endBeat: 6 }] },
             ];
-            let finishFirst: (() => void) | undefined;
-            vi.mocked(executeUserAppAction).mockImplementationOnce(
-                () =>
-                    new Promise<void>((resolve) => {
-                        finishFirst = resolve;
-                    })
-            );
 
             const prevent = handleKeydown(descriptor({ key: 'F1' }));
 
             expect(prevent).toBe(true);
-            expect(executeUserAppAction).toHaveBeenCalledTimes(1);
-            expect(finishFirst).toBeDefined();
-            finishFirst?.();
-            await vi.waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(2));
-            expect(executeUserAppAction).toHaveBeenNthCalledWith(
-                1,
-                { type: 'removeClip', payload: { clipId: 'clip-2' } },
-                { groupId: expect.any(String), groupLabel: 'Delete 2 clips' }
-            );
-            expect(executeUserAppAction).toHaveBeenNthCalledWith(
-                2,
-                { type: 'removeClip', payload: { clipId: 'clip-1' } },
-                { groupId: expect.any(String), groupLabel: 'Delete 2 clips' }
-            );
-            // One keypress is one undo group: both per-clip dispatches share it.
-            const [firstOptions, secondOptions] = vi.mocked(executeUserAppAction).mock.calls.map((call) => call[1]);
-            expect(secondOptions?.groupId).toBe(firstOptions?.groupId);
+            expect(deleteClips).toHaveBeenCalledExactlyOnceWith(['clip-2', 'clip-1']);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
             expect(removeClip).not.toHaveBeenCalled();
             expect(pushUndoEntry).not.toHaveBeenCalled();
             expect(clearClipSelection).toHaveBeenCalled();
-        });
-
-        it('mints a fresh undo group id per delete keypress', async () => {
-            shortcutStoreMock.value.definitions = [
-                callbackDefinition({ id: 'editing.deleteSelection', key: 'F1', callbackId: 'deleteSelection' }),
-            ];
-            trackStoreMock.value.tracks = [
-                { id: 't1', clips: [{ id: 'clip-1', startBeat: 0, endBeat: 2 }] },
-                { id: 't2', clips: [{ id: 'clip-2', startBeat: 4, endBeat: 6 }] },
-            ];
-            clipSelectionStoreMock.value.selectedClipIds = ['clip-1', 'clip-2'];
-
-            handleKeydown(descriptor({ key: 'F1' }));
-            await vi.waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(2));
-            // The selection the first keypress asked to clear is still set on
-            // the mock store, so the second keypress is the same gesture shape.
-            clipSelectionStoreMock.value.selectedClipIds = ['clip-1', 'clip-2'];
-            handleKeydown(descriptor({ key: 'F1' }));
-            await vi.waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(4));
-
-            const groupIds = vi.mocked(executeUserAppAction).mock.calls.map((call) => call[1]?.groupId);
-            expect(groupIds).toHaveLength(4);
-            // Within one keypress the id is shared; across two it is fresh, so
-            // each keypress is its own undo step.
-            expect(groupIds[0]).toBe(groupIds[1]);
-            expect(groupIds[2]).toBe(groupIds[3]);
-            expect(groupIds[0]).not.toBe(groupIds[2]);
         });
 
         it('does nothing when the selected clip ids no longer resolve to real clips', () => {
@@ -1191,7 +1138,7 @@ describe('handleKeydown', () => {
 
             expect(prevent).toBe(false);
             expect(pushUndoEntry).not.toHaveBeenCalled();
-            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(deleteClips).not.toHaveBeenCalled();
             expect(removeClip).not.toHaveBeenCalled();
         });
 

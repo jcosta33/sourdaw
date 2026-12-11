@@ -1,7 +1,12 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
-import { audioEngine, stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
+import {
+    AudioEngineToken,
+    type readAudioEngine,
+    stopAllScheduled,
+    stopNativeLiveGraphSession,
+} from '#/modules/AudioEngine/useCases';
 import { resetMidiState } from '#/modules/MIDI/useCases';
 
 import { getTempoAtBeat } from '../../models/TempoMap';
@@ -27,7 +32,7 @@ function captureTeardown(teardown: () => void | Promise<void>): Promise<void> {
 }
 
 function haltTransport(
-    engine: Pick<typeof audioEngine, 'setTransportInfo'>,
+    engine: Pick<ReturnType<typeof readAudioEngine>, 'setTransportInfo'>,
     recordingEnd: ManualRecordingGesture
 ): Promise<void> {
     // Runtime recording can still be flushing after transport state turns false,
@@ -98,7 +103,7 @@ function haltTransport(
  * close and reopen its monitor edge. Notifications are held to the end of the
  * synchronous teardown and each store notifies once with its final value.
  */
-export const stopPlayback = inject({ audioEngine })(
+export const stopPlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function stopPlayback(): Promise<void> {
             const recordingEnd = getTransportState()?.isRecording ? captureManualRecordingEnd() : undefined;

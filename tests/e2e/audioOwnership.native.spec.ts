@@ -120,7 +120,6 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
                 import('/src/app/registerCommandPorts.ts'),
             ]);
 
-            await audio.restoreCachedAudioBuffersFromIdb({ audioContext: audio.audioEngine.context });
             arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
             command.clearHandlerRegistry();
             command.registerHandlerMap(arrangement.getArrangementHandlers());
@@ -132,6 +131,7 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
             registerSupportingServicePorts();
             registerKernelPorts();
             registerCommandPorts();
+            await audio.restoreCachedAudioBuffersFromIdb({ audioContext: audio.getAudioContext() });
             collaboration.configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
             project.setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
             crdt.resetCrdtProjectAuthority('Native audio ownership');
@@ -147,7 +147,7 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
                 dirty: true,
             });
 
-            const sampleRate = audio.audioEngine.context.sampleRate;
+            const sampleRate = audio.getAudioContext().sampleRate;
             const bytesPerSample = Int16Array.BYTES_PER_ELEMENT;
             const bytes = new ArrayBuffer(44 + pcmWords.length * bytesPerSample);
             const view = new DataView(bytes);

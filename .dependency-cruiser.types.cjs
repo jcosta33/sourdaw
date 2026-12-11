@@ -52,6 +52,7 @@ const TYPE_ONLY_RULE_NAMES = new Set([
     'helpers-no-module-imports',
     'utils-no-module-imports',
     'infra-no-module-imports',
+    'production-code-no-composition-root',
 ]);
 
 const typeOnlyRules = mainConfig.forbidden

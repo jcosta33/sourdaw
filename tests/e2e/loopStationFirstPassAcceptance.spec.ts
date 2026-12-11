@@ -77,8 +77,13 @@ async function attachAudioWitness(
         async ({ id, inputLatency, useSharedTap }) => {
             const { getAudioContext, getCompensationDelay }: typeof import('../../src/modules/AudioEngine/useCases') =
                 await import('/src/modules/AudioEngine/useCases/index.ts');
-            const { audioEngineInternals }: { audioEngineInternals: { monitorDimNode: GainNode } } =
+            const { Container }: typeof import('../../src/infra/di/Container') =
+                await import('/src/infra/di/Container.ts');
+            const {
+                AudioEngineInternalsToken,
+            }: typeof import('../../src/modules/AudioEngine/repositories/createWebAudioEngine') =
                 await import('/src/modules/AudioEngine/repositories/createWebAudioEngine.ts');
+            const audioEngineInternals = Container.get(AudioEngineInternalsToken);
             const clock: typeof import('../../src/modules/AudioEngine/models/RecordingRingProtocol') =
                 await import('/src/modules/AudioEngine/models/RecordingRingProtocol.ts');
             const context = getAudioContext();
@@ -739,7 +744,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                 throw error;
             }
             const { frame, stamp, channel, from, until, message } = error;
-            const taps = snapshot(frame);
+            const { primary, mirror, nativeFrameClock } = snapshot(frame);
             const actual = capture.readFrames();
             const { tempFile: _, ...finalized } = witness.finalized;
             const path = { 0: 'monitor', 2: 'recorder-inlet', 4: 'stimulus-reference' };
@@ -757,7 +762,9 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                     finalized,
                     launch,
                     offset: witness.offsetFrames,
-                    ...taps,
+                    primary,
+                    mirror,
+                    nativeFrameClock,
                 },
             };
         }

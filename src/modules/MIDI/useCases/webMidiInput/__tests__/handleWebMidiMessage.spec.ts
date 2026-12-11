@@ -64,12 +64,14 @@ vi.mock('../handleWebMidiPitchBend', () => ({
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     applyNoteExpression: vi.fn(),
-    audioEngine: { context: audio_clock },
+    AudioEngineToken: { context: audio_clock },
     readAudioEngine: () => ({ context: audio_clock }),
     getCompensationDelay: () => 0,
     getDefaultBendRangeSemitones: () => 48,
     getFactoryDrumKitByIndex: () => null,
     isDeviceCarriedByNativeSession: () => false,
+    findMidiTransformDevice: () => undefined,
+    sendNativeLiveMidiChannel: async () => true,
     sendNativeLiveMidiControl: async () => true,
     sendNativeLiveMidiNote: async () => true,
     takesCarriedNativeNotes: () => false,

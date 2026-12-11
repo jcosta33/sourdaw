@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -59,6 +60,7 @@ import {
     toggleRecording,
 } from '#/modules/Transport/useCases';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { stoppedEngineTransportPosition } from '../../../models/EngineTransportPosition';
 import {
     readRecordingPublication,
@@ -77,6 +79,7 @@ import { stopAudioRecording } from '../stopAudioRecording';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillAudioEngineToken(audioEngine);
 });
 
 registerDeviceEnginePorts();
@@ -154,24 +157,21 @@ const context = {
         return buffer;
     },
 };
-vi.mock('../../createWebAudioEngine', () => ({
-    audioEngine: {
-        get context() {
-            return context;
-        },
-        beginAudioPreviewIntent: () => ({
-            signal: new AbortController().signal,
-            isCurrent: () => true,
-            release: vi.fn(),
-        }),
-        setTransportInfo: vi.fn(),
+const audioEngine = {
+    get context() {
+        return context;
     },
-}));
+    beginAudioPreviewIntent: () => ({
+        signal: new AbortController().signal,
+        isCurrent: () => true,
+        release: vi.fn(),
+    }),
+    setTransportInfo: vi.fn(),
+} as unknown as AudioEngine;
 vi.mock('#/modules/AudioEngine/useCases', async (original) => {
     const real = await original<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         ...real,
-        getAudioContext: () => context,
         getCurrentTime: () => hardware.now,
         ensureTrackStrip: () => ({ gainNode: {} }),
         createBufferSource: () => ({
