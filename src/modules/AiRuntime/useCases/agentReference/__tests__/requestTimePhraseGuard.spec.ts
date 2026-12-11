@@ -142,6 +142,10 @@ function unconsumed(phrase: string, label: string): string {
     return `The request states "${phrase}", ${label}, which no command in it consumes`;
 }
 
+function uncalled(phrase: string, label: string): string {
+    return `The request states "${phrase}", ${label}, for a command no call in this batch carries`;
+}
+
 // Issue #7980 rows 26-30: a time phrase in a clause before the command is the request's, never dropped.
 describe('the whole-request time-phrase guard', () => {
     // Rows 26 to 28 name a delete, a duplicate and an insert, which stay off the agent until the ids they create
@@ -204,6 +208,17 @@ describe('the whole-request time-phrase guard', () => {
                 reason: 'The request states "3/4" and "5/4" for numerator and denominator, which state exactly one meter',
             },
         ]);
+    });
+
+    it.each([
+        [`${REMOVE} and add one at bar 13`, uncalled('bar 13', 'a bar position')],
+        [`${REMOVE}, then add one at bar 13`, uncalled('bar 13', 'a bar position')],
+        [`${REMOVE} and set the tempo to 120 bpm`, uncalled('120', FIGURE)],
+    ])('refuses "%s", whose later command has no call in the batch, quoting its time', (prompt, reason) => {
+        const result = ground([{ name: REMOVAL, arguments: REMOVAL_AT_BAR_NINE }], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: REMOVAL, reason }]);
     });
 
     it('refuses a count in a clause that runs on to another object with no verb of its own', () => {
@@ -397,6 +412,7 @@ describe('time phrases a command consumes, and object names holding a time word'
         [`The Reverb 2 device is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [`The Big Finish Verb device is too loud, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [`The Cutoff 4 lane is too busy, ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
+        [`${REMOVE} and mute Bounce 3`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [`Import the MP3 file, then ${REMOVE}`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [`${REMOVE}, it has a 4x4 feel`, REMOVAL, REMOVAL_AT_BAR_NINE, REMOVED_AT_BAR_NINE],
         [

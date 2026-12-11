@@ -18,13 +18,16 @@ type TimePhraseGuardInput = {
     actionName: string;
     catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>;
     context: ProjectContext;
+    /** The action of every call in the batch, this one's included. */
+    plannedActionNames: readonly string[];
     prompt: string;
 };
 
-/** The action a guard call answers for, and the actions the request's clauses command. */
-type FigureScope = {
+/** The action a guard call answers for, the actions the request's clauses command, and those the batch calls. */
+type ClaimScope = {
     actionName: string;
     commandedActions: ReadonlySet<string>;
+    plannedActionNames: readonly string[];
 };
 
 /** How a request writes each form of figure an action can declare, in compatibility form: a meter as "3/4". */
@@ -55,6 +58,10 @@ function describeUnclaimed(phrase: RequestTimePhrase): string {
     return `The request states ${describePhrase(phrase)}, which no command in it consumes`;
 }
 
+function describeUncalled(phrase: RequestTimePhrase): string {
+    return `The request states ${describePhrase(phrase)}, for a command no call in this batch carries`;
+}
+
 function findBinding(phrase: RequestTimePhrase, bindings: readonly TimePhraseBinding[]): TimePhraseBinding | null {
     return bindings.find((binding) => binding.kinds.some((kind) => kind === phrase.kind)) ?? null;
 }
@@ -82,8 +89,27 @@ function refuseClausePhrases(
  * action, to a command clause that resolves no action ("make it 8 bars long"), which no call grounded from its own
  * clause consumes.
  */
-function isUnclaimed(claim: TimePhraseClaim, { actionName, commandedActions }: FigureScope): boolean {
+function isUnclaimed(claim: TimePhraseClaim, { actionName, commandedActions }: ClaimScope): boolean {
     return claim.owner === null || (commandedActions.has(actionName) && claim.owner.actionType === null);
+}
+
+/**
+ * Whether a claim belongs to a command clause whose action no call in the batch carries ("and add one at bar 13"
+ * beside a removal alone), so the time it states would vanish with that command.
+ */
+function isUncalled(claim: TimePhraseClaim, { plannedActionNames }: ClaimScope): boolean {
+    const action = claim.owner?.actionType;
+    return action !== undefined && action !== null && !plannedActionNames.includes(action);
+}
+
+/** The refusal of a claim no call answers for: one no command owns, or one whose command no call carries. */
+function refuseUnanswered(claims: readonly TimePhraseClaim[], scope: ClaimScope): string | null {
+    const unclaimed = claims.find((claim) => isUnclaimed(claim, scope));
+    if (unclaimed !== undefined) {
+        return describeUnclaimed(unclaimed.phrase);
+    }
+    const uncalled = claims.find((claim) => isUncalled(claim, scope));
+    return uncalled === undefined ? null : describeUncalled(uncalled.phrase);
 }
 
 /**
@@ -92,8 +118,7 @@ function isUnclaimed(claim: TimePhraseClaim, { actionName, commandedActions }: F
  */
 function readOwnClaims(
     claims: readonly TimePhraseClaim[],
-    commandedActions: ReadonlySet<string>,
-    actionName: string
+    { actionName, commandedActions }: ClaimScope
 ): TimePhraseClaim[] {
     if (!commandedActions.has(actionName)) {
         return [...claims];
@@ -101,18 +126,19 @@ function readOwnClaims(
     return claims.filter((claim) => claim.owner?.actionType === actionName);
 }
 
-/** The refusal of the request's time phrases: one no command owns, or one this command's clauses cannot bind. */
+/**
+ * The refusal of the request's time phrases: one no call answers for, or one this command's clauses cannot bind.
+ */
 function refuseTimePhrases(
     claims: readonly TimePhraseClaim[],
-    commandedActions: ReadonlySet<string>,
-    actionName: string,
+    scope: ClaimScope,
     bindings: readonly TimePhraseBinding[]
 ): string | null {
-    const unclaimed = claims.find((claim) => isUnclaimed(claim, { actionName, commandedActions }));
-    if (unclaimed !== undefined) {
-        return describeUnclaimed(unclaimed.phrase);
+    const unanswered = refuseUnanswered(claims, scope);
+    if (unanswered !== null) {
+        return unanswered;
     }
-    const own = readOwnClaims(claims, commandedActions, actionName);
+    const own = readOwnClaims(claims, scope);
     const clauses = [...new Set(own.map((claim) => claim.owner?.clause))];
     for (const clause of clauses) {
         const refusal = refuseClausePhrases(
@@ -131,7 +157,7 @@ function refuseTimePhrases(
  * resolves to it, one in a clause that resolves no single action. A figure in another action's clause is that
  * action's.
  */
-function isOwnFigure(claim: TimePhraseClaim, { actionName, commandedActions }: FigureScope): boolean {
+function isOwnFigure(claim: TimePhraseClaim, { actionName, commandedActions }: ClaimScope): boolean {
     const owner = claim.owner?.actionType;
     return commandedActions.has(actionName) ? owner === actionName : owner === null;
 }
@@ -164,19 +190,19 @@ function refuseRepeatedFigures(own: readonly TimePhraseClaim[], declared: readon
 }
 
 /**
- * The refusal of the figures no time phrase reads: one no command owns, one in this call's clauses that no
+ * The refusal of the figures no time phrase reads: one no call answers for, one in this call's clauses that no
  * figure it declares consumes, or a second of a form it declares once. The guard fails closed, so a figure it
  * cannot place is never dropped.
  */
 function refuseUnreadFigures(
     claims: readonly TimePhraseClaim[],
-    scope: FigureScope,
+    scope: ClaimScope,
     bindings: readonly TimePhraseBinding[],
     declared: readonly FigureBinding[]
 ): string | null {
-    const unclaimed = claims.find((claim) => isUnclaimed(claim, scope));
-    if (unclaimed !== undefined) {
-        return describeUnclaimed(unclaimed.phrase);
+    const unanswered = refuseUnanswered(claims, scope);
+    if (unanswered !== null) {
+        return unanswered;
     }
     const own = claims.filter((claim) => isOwnFigure(claim, scope));
     const unconsumed = own.find((claim) => !isDeclaredFigure(claim.phrase, declared));
@@ -190,16 +216,18 @@ function refuseUnreadFigures(
  * The whole-request time-phrase guard, for an action that declares the time phrases it consumes; null for any
  * other action and for a request this call may run on. It reads every time phrase the request states, gives
  * each to the command clause it belongs to, and refuses when a phrase belongs to no command (or, while a clause
- * commands this action, to a command clause that resolves no action), when a phrase of this action's clauses is
- * one it cannot bind, or when two bind to one argument. It then fails closed on every figure or number word no
- * time phrase reads: one no command owns, one in this action's clauses that no figure the action declares
- * consumes, and a second of a declared form in one command clause's figures, is refused. A phrase or figure
- * another command's clause holds is that command's, so it never refuses this call.
+ * commands this action, to a command clause that resolves no action), when it belongs to a command whose action
+ * no call in the batch carries, when a phrase of this action's clauses is one it cannot bind, or when two bind to
+ * one argument. It then fails closed on every figure or number word no time phrase reads: one no command owns,
+ * one whose command no call carries, one in this action's clauses that no figure the action declares consumes,
+ * and a second of a declared form in one command clause's figures, is refused. A phrase or figure the clause of
+ * another command the batch calls holds is that command's, so it never refuses this call.
  */
 export function refuseUnconsumedTimePhrases({
     actionName,
     catalog,
     context,
+    plannedActionNames,
     prompt,
 }: TimePhraseGuardInput): string | null {
     const rules = getExecutableAppActionGroundingRules(actionName);
@@ -212,10 +240,11 @@ export function refuseUnconsumedTimePhrases({
         return null;
     }
     const { claims, commandedActions } = attributeTimePhrases(prompt, masked, [...phrases, ...figures], catalog);
+    const scope = { actionName, commandedActions, plannedActionNames };
     const phraseClaims = claims.filter((claim) => claim.phrase.kind !== 'unread-figure');
     const figureClaims = claims.filter((claim) => claim.phrase.kind === 'unread-figure');
     return (
-        refuseTimePhrases(phraseClaims, commandedActions, actionName, bindings) ??
-        refuseUnreadFigures(figureClaims, { actionName, commandedActions }, bindings, rules?.figures ?? [])
+        refuseTimePhrases(phraseClaims, scope, bindings) ??
+        refuseUnreadFigures(figureClaims, scope, bindings, rules?.figures ?? [])
     );
 }
