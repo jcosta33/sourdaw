@@ -1029,9 +1029,9 @@ unrecognized lint plans take the full lint route. Nightly always runs full lint.
 
 ### Required PR unit coverage
 
-The isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
+The four isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
 instruments production sources selectively so test helpers, dependencies and compiler tooling
-run without coverage instrumentation. The coverage job checks all isolated PR unit shard reports belong to the
+run without coverage instrumentation. The coverage job checks all four reports belong to the
 current run attempt and tested revision, merges them into one production report and contributes
 its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
 covered/total counts, the uncovered changed file and line list in `gate.json`, and shard
@@ -1040,7 +1040,7 @@ wall-clock durations.
 The isolated PR coverage child computes all file assignments using Vitest's default sharder, then
 assigns `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` to shard four to spread the
 work of the Agent acceptance corpus. It requires exactly one collected copy of that file and the
-configured shard matrix. Every other file keeps its default assignment, and Vitest still orders the selected
+four-shard matrix. Every other file keeps its default assignment, and Vitest still orders the selected
 files for dispatch. Nightly and local runs use Vitest's default sequencer.
 
 Coverage applies to production TypeScript and TSX under `src/`. It excludes declarations, test
