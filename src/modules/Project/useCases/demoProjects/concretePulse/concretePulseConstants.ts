@@ -1,6 +1,7 @@
 export const BPM = 132;
 export const TOTAL_BEATS = 320;
 export const BEATS_PER_BAR = 4;
+export const FINAL_TWO_BARS_START = TOTAL_BEATS - 2 * BEATS_PER_BAR;
 
 export const SECTION = {
     intro: 0,
@@ -36,6 +37,25 @@ export const PITCH = {
     Eb5: 75,
     F5: 77,
 } as const;
+
+export const SEQUENCE_PATTERN = [
+    PITCH.F4,
+    PITCH.C4,
+    PITCH.Eb4,
+    PITCH.F4,
+    PITCH.Ab4,
+    PITCH.C5,
+    PITCH.F4,
+    PITCH.Eb4,
+    PITCH.C4,
+    PITCH.Ab4,
+    PITCH.F4,
+    PITCH.Db4,
+    PITCH.Eb4,
+    PITCH.C4,
+    PITCH.Eb4,
+    PITCH.Ab4,
+] as const;
 
 export const DRUM = {
     kick: 36,

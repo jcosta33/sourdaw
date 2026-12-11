@@ -73,6 +73,8 @@ describe('previewLoops', () => {
         expect(preview?.events.filter((event) => event.voice === 'kick').map((event) => event.beat)).toEqual([
             0, 1, 2, 3, 4, 5, 6, 7,
         ]);
-        expect(preview?.events.some((event) => event.voice === 'lead' && event.pitch === 68)).toBe(true);
+        expect(preview?.events.filter((event) => event.voice === 'lead').map((event) => event.pitch)).toEqual([
+            65, 60, 63, 65, 68, 72, 65, 63, 60, 68, 65, 61, 63, 60, 63, 68,
+        ]);
     });
 });

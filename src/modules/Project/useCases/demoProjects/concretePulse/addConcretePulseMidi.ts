@@ -3,7 +3,15 @@ import { setMidiStoreState } from '#/modules/MIDI/useCases';
 import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 
-import { BEATS_PER_BAR, DRUM, PITCH, SECTION, TOTAL_BEATS } from './concretePulseConstants';
+import {
+    BEATS_PER_BAR,
+    DRUM,
+    FINAL_TWO_BARS_START,
+    PITCH,
+    SECTION,
+    SEQUENCE_PATTERN,
+    TOTAL_BEATS,
+} from './concretePulseConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { MidiNote } from '../../../models/DemoProjectTypes';
@@ -94,7 +102,7 @@ function addKickMidi(input: TrackMidiInput): void {
         name: 'Four on the Floor',
         ranges: [
             [SECTION.intro, SECTION.breakdown],
-            [SECTION.ignition, 312],
+            [SECTION.ignition, FINAL_TWO_BARS_START],
         ],
         writeBar: ({ relativeStart }) =>
             Array.from({ length: BEATS_PER_BAR }, (_, beat) =>
@@ -109,7 +117,7 @@ function addClapMidi(input: TrackMidiInput): void {
         name: 'Backbeat',
         ranges: [
             [SECTION.groove, SECTION.breakdown],
-            [SECTION.final, 312],
+            [SECTION.final, FINAL_TWO_BARS_START],
         ],
         writeBar: ({ relativeStart }) => [
             note(DRUM.clap, relativeStart + 1, 0.18, 102),
@@ -143,7 +151,7 @@ function addOpenHatMidi(input: TrackMidiInput): void {
         name: 'Offbeat Air',
         ranges: [
             [SECTION.groove, SECTION.breakdown],
-            [SECTION.final, 312],
+            [SECTION.final, FINAL_TWO_BARS_START],
         ],
         writeBar: ({ relativeStart }) => [
             note(DRUM.openHat, relativeStart + 0.5, 0.24, 82),
@@ -178,7 +186,7 @@ function addPercussionMidi(input: TrackMidiInput): void {
         name: 'Syncopated Machinery',
         ranges: [
             [64, SECTION.breakdown],
-            [SECTION.final, 312],
+            [SECTION.final, FINAL_TWO_BARS_START],
         ],
         writeBar: ({ relativeStart, barIndex }) => {
             const notes = [
@@ -211,7 +219,7 @@ function addBassMidi(input: TrackMidiInput): void {
         name: 'Rolling Offbeats',
         ranges: [
             [SECTION.groove, SECTION.breakdown],
-            [SECTION.final, 312],
+            [SECTION.final, FINAL_TWO_BARS_START],
         ],
         writeBar: ({ relativeStart, barIndex }) => {
             const turnaround = barIndex % 4 === 3;
@@ -230,24 +238,6 @@ function addBassMidi(input: TrackMidiInput): void {
 }
 
 function addSequenceMidi(input: TrackMidiInput): void {
-    const sequencePattern = [
-        PITCH.F4,
-        PITCH.C4,
-        PITCH.Eb4,
-        PITCH.F4,
-        PITCH.Ab4,
-        PITCH.C5,
-        PITCH.F4,
-        PITCH.Eb4,
-        PITCH.C4,
-        PITCH.Ab4,
-        PITCH.F4,
-        PITCH.Db4,
-        PITCH.Eb4,
-        PITCH.C4,
-        PITCH.Eb4,
-        PITCH.Ab4,
-    ] as const;
     addGrooveClips({
         ...input,
         name: 'Hypnotic Cells',
@@ -264,7 +254,7 @@ function addSequenceMidi(input: TrackMidiInput): void {
                 const octaveLift = barIndex % 8 === 7 && step >= 12 ? 12 : 0;
                 notes.push(
                     note(
-                        checkedIndex(sequencePattern, step) + octaveLift,
+                        checkedIndex(SEQUENCE_PATTERN, step) + octaveLift,
                         relativeStart + step * 0.25,
                         step % 4 === 0 ? 0.22 : 0.16,
                         step % 4 === 0 ? 96 : 68 + ((barIndex + step) % 5) * 4
@@ -280,9 +270,14 @@ function addSequenceMidi(input: TrackMidiInput): void {
         startBeat: SECTION.breakdown,
         endBeat: SECTION.final,
         writeBar: ({ relativeStart, barIndex }) => [
-            note(checkedIndex(sequencePattern, (barIndex * 3) % sequencePattern.length), relativeStart + 0.5, 0.6, 56),
             note(
-                checkedIndex(sequencePattern, (barIndex * 3 + 5) % sequencePattern.length),
+                checkedIndex(SEQUENCE_PATTERN, (barIndex * 3) % SEQUENCE_PATTERN.length),
+                relativeStart + 0.5,
+                0.6,
+                56
+            ),
+            note(
+                checkedIndex(SEQUENCE_PATTERN, (barIndex * 3 + 5) % SEQUENCE_PATTERN.length),
                 relativeStart + 2.75,
                 0.45,
                 62

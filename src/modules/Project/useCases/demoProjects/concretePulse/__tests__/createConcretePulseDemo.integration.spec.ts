@@ -97,6 +97,86 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             return notes.map((note) => ({ ...note, absoluteStart: clip.startBeat + note.startBeat }));
         });
 
+    const expectedMidiParts = [
+        {
+            trackName: 'Kick',
+            clipNames: ['Four on the Floor', 'Four on the Floor'],
+            noteCount: 280,
+            firstNote: { absoluteStart: 0, pitch: 36 },
+        },
+        {
+            trackName: 'Clap',
+            clipNames: ['Backbeat', 'Backbeat'],
+            noteCount: 116,
+            firstNote: { absoluteStart: 33, pitch: 39 },
+        },
+        {
+            trackName: 'Closed Hat',
+            clipNames: ['Closed Motion', 'Closed Motion'],
+            noteCount: 576,
+            firstNote: { absoluteStart: 0, pitch: 42 },
+        },
+        {
+            trackName: 'Open Hat',
+            clipNames: ['Offbeat Air', 'Offbeat Air'],
+            noteCount: 232,
+            firstNote: { absoluteStart: 32.5, pitch: 46 },
+        },
+        {
+            trackName: 'Ride',
+            clipNames: ['Ride Lift', 'Ride Lift'],
+            noteCount: 256,
+            firstNote: { absoluteStart: 96, pitch: 51 },
+        },
+        {
+            trackName: 'Rim & Shaker',
+            clipNames: ['Syncopated Machinery', 'Syncopated Machinery'],
+            noteCount: 212,
+            firstNote: { absoluteStart: 64.75, pitch: 75 },
+        },
+        {
+            trackName: 'Rolling Bass',
+            clipNames: ['Rolling Offbeats', 'Rolling Offbeats'],
+            noteCount: 464,
+            firstNote: { absoluteStart: 32.5, pitch: 41 },
+        },
+        {
+            trackName: 'Hypnotic Sequence',
+            clipNames: ['Hypnotic Cells', 'Hypnotic Cells', 'Weightless Sequence'],
+            noteCount: 1078,
+            firstNote: { absoluteStart: 0, pitch: 65 },
+        },
+        {
+            trackName: 'Dub Chords',
+            clipNames: ['Dub Stabs', 'Dub Stabs', 'Breakdown Chords'],
+            noteCount: 504,
+            firstNote: { absoluteStart: 33.5, pitch: 56 },
+        },
+        {
+            trackName: 'Warehouse Atmosphere',
+            clipNames: ['Warehouse Tone'],
+            noteCount: 20,
+            firstNote: { absoluteStart: 0, pitch: 41 },
+        },
+        {
+            trackName: 'Metal Dialogue',
+            clipNames: ['Metal Answers', 'Metal Answers', 'Breakdown Signals'],
+            noteCount: 162,
+            firstNote: { absoluteStart: 64.75, pitch: 77 },
+        },
+    ];
+    for (const expectedPart of expectedMidiParts) {
+        const track = tracks.find((candidate) => candidate.name === expectedPart.trackName);
+        assert.isDefined(track, expectedPart.trackName);
+        expect(
+            track.clips.map((clip) => clip.name),
+            expectedPart.trackName
+        ).toEqual(expectedPart.clipNames);
+        const notes = absoluteNotes(track);
+        expect(notes, expectedPart.trackName).toHaveLength(expectedPart.noteCount);
+        expect(notes[0], expectedPart.trackName).toMatchObject(expectedPart.firstNote);
+    }
+
     const kickNotes = absoluteNotes(kick);
     expect(kickNotes.slice(0, 8).map((note) => note.absoluteStart)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(kickNotes.filter((note) => note.absoluteStart >= 128 && note.absoluteStart < 160)).toEqual([]);
