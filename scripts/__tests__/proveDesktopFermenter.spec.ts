@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { type Page } from 'playwright';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { runGrandBouleBufferComparison } from '../compareDesktopGrandBouleBuffer.ts';
 import { type EditorFamilyDrive } from '../desktopEditorFamilyEvidence.ts';
@@ -44,6 +44,7 @@ import {
     measureSignalWindow,
     type AuditionObservations,
 } from '../desktopGrandBouleAuditionEvidence.ts';
+import { type captureReferencePair } from '../desktopGrandBouleReferenceTap.ts';
 import { readPayloadIdentity } from '../desktopLatencyRecord.ts';
 import { runGrandBouleReferenceWitness } from '../diagnoseDesktopGrandBouleReference.ts';
 import {
@@ -1182,6 +1183,9 @@ describe('bound Grand Boule reference tap startup', () => {
         [19, 'child-failure'],
     ])('retains pre-ready exit %i and its startup stage in the bound receipt', async (code, startupFailure) => {
         const { report, receipt, canonicalBytes, observe, written } = await startWitness(`process.exit(${code});`);
+        expectTypeOf(report.witness).toEqualTypeOf<Awaited<ReturnType<typeof captureReferencePair>> | null>();
+        expectTypeOf(report.canonicalSha256).toEqualTypeOf<string | null>();
+        expectTypeOf(report.unavailable).toEqualTypeOf<string | null>();
         expect(JSON.parse(written)).toMatchObject({
             scope: 'packaged-grand-boule-reference-witness',
             build: receipt,

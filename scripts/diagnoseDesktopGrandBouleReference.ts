@@ -13,6 +13,7 @@ import {
     readStableRegularFile,
     runBoundObservation,
     writeFinalJson,
+    type BoundRecord,
     type BuildReceipt,
     type Options,
 } from './proveDesktopFermenter.ts';
@@ -40,6 +41,16 @@ export function canonicalReferenceFailureDigest(bytes: Buffer, build: BuildRecei
     return createHash('sha256').update(bytes).digest('hex');
 }
 
+type ReferencePairCapture = Awaited<ReturnType<typeof captureReferencePair>>;
+
+type ReferenceWitnessRecord = Omit<BoundRecord, 'verdict'> & {
+    scope: 'packaged-grand-boule-reference-witness';
+    canonicalSha256: string | null;
+    unavailable: string | null;
+    witness: ReferencePairCapture | null;
+    observations: ReturnType<typeof freshAuditionObservations>;
+};
+
 export async function runGrandBouleReferenceWitness(
     options: Options,
     canonical: string,
@@ -49,9 +60,9 @@ export async function runGrandBouleReferenceWitness(
         compile: typeof compileReferenceTap;
         drive: typeof driveDesktopGrandBouleAudition;
     }
-) {
+): Promise<ReferenceWitnessRecord> {
     const observations = freshAuditionObservations();
-    let witness: Awaited<ReturnType<typeof captureReferencePair>> | null = null;
+    let witness: ReferencePairCapture | null = null;
     let unavailable: string | null = null;
     let canonicalSha256: string | null = null;
     const bound = await runBoundObservation(options, env, ports.hostSupported, async (binary, build) => {
