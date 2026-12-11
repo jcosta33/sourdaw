@@ -2,6 +2,8 @@ import { loopOriginEntry, resolveLoopedOffsetBeats } from '#/utils/clipLoopOrigi
 
 import { type Clip } from '../../models/Track';
 
+import { normalizeTrimRestoration } from './normalizeTrimRestoration';
+
 /**
  * A looped clip reads its notes at `note.startBeat - midiOffsetBeats` wrapped by
  * the loop length, so scheduling only sees the offset's phase inside
@@ -24,11 +26,6 @@ export type StartTrimPlan = {
     /** The beats the MIDI rows shift by, or null when the clip carries none. */
     rowShiftBeats: number | null;
 };
-
-/** Non-finite captures fall back to absent; null remains an exact key-deletion capture. */
-export function normalizeTrimRestoration(value: number | null | undefined): number | null | undefined {
-    return value !== null && !Number.isFinite(value) ? undefined : value;
-}
 
 /** The clip with its head at `startBeat`, carrying the anchor the trim leaves it. */
 function withTrimmedHead(

@@ -6,7 +6,8 @@ import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateClip } from '../../repositories/track/updateClip';
 import { findClipById } from '../../services/findClipById';
 
-import { normalizeTrimRestoration, planStartTrim } from './planStartTrim';
+import { normalizeTrimRestoration } from './normalizeTrimRestoration';
+import { planStartTrim } from './planStartTrim';
 import { prepareAudioClipStartTrim } from './prepareAudioClipStartTrim';
 
 function requiresAudioSourceTrim(clip: Clip, restoredAnchor: number | null | undefined): boolean {
