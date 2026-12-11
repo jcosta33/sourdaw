@@ -1,18 +1,105 @@
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { relative, sep } from 'node:path';
 
+import { prUnitTestDurationsMs } from './prUnitTestDurations.ts';
 import { unitCoverageShardCount } from './unitCoveragePaths.ts';
 
 import type { BaseSequencer, TestSpecification, Vitest } from 'vitest/node';
 
 export const PR_UNIT_COVERAGE_SHARD_ENV = 'SOURDAW_PR_UNIT_COVERAGE_SHARD';
 
-const agentAcceptanceSpec = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
-// Hosted coverage runs 48671694695 and 48666329631 place these costs on shard four.
-const balancedSpecs = [
-    'scripts/__tests__/laneAdoption.spec.ts',
-    'scripts/__tests__/lintQualityIntegration.spec.ts',
-    'src/modules/AiRuntime/useCases/__tests__/refinementValueBinding.spec.ts',
-];
+const agentAcceptancePath = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+// Typical non-test work per file, expressed in the same units as the reported test durations.
+const baseCostMs = 1_800;
+
+type Shard = {
+    specs: TestSpecification[];
+    costMs: number;
+    unmeasuredCount: number;
+};
+
+function compareKeys(left: string, right: string): number {
+    if (left < right) {
+        return -1;
+    }
+    return left > right ? 1 : 0;
+}
+
+function lightestShard(shards: Shard[]): Shard {
+    return shards.reduce((lightest, shard) => (shard.costMs < lightest.costMs ? shard : lightest));
+}
+
+function placeUnmeasuredSpecs(shards: Shard[], specs: TestSpecification[]): void {
+    for (let index = 0; index < specs.length; index += 1) {
+        const shard = lightestShard(shards);
+        shard.costMs += baseCostMs;
+        shard.unmeasuredCount += 1;
+    }
+
+    // Start with equal path-hash ranges and move only the overflow from ranges over budget.
+    const rangeSize = Math.floor(specs.length / shards.length);
+    const remainder = specs.length % shards.length;
+    let start = 0;
+    const overflow = shards.flatMap((shard, index) => {
+        const end = start + rangeSize + (index < remainder ? 1 : 0);
+        const range = specs.slice(start, end);
+        start = end;
+        const keptCount = Math.min(range.length, shard.unmeasuredCount);
+        shard.specs.push(...range.slice(0, keptCount));
+        shard.unmeasuredCount -= keptCount;
+        return range.slice(keptCount);
+    });
+
+    let offset = 0;
+    for (const shard of shards) {
+        const end = offset + shard.unmeasuredCount;
+        shard.specs.push(...overflow.slice(offset, end));
+        offset = end;
+    }
+}
+
+function partitionSpecs(root: string, files: TestSpecification[]): Shard[] {
+    const candidates = files.map((spec) => {
+        const path = relative(root, spec.moduleId).replaceAll(sep, '/');
+        const key = [path, spec.project.name, spec.pool, spec.taskId].join('\0');
+        return { spec, path, key, durationMs: prUnitTestDurationsMs.get(path) ?? 0 };
+    });
+
+    const matches = candidates.filter(({ path }) => path === agentAcceptancePath);
+    const [agent] = matches;
+    if (agent === undefined || matches.length !== 1) {
+        throw new Error(`PR unit coverage requires exactly one Agent acceptance spec, found ${matches.length}`);
+    }
+
+    const shards = Array.from({ length: unitCoverageShardCount - 1 }, (): Shard => ({
+        specs: [],
+        costMs: 0,
+        unmeasuredCount: 0,
+    }));
+    shards.push({ specs: [agent.spec], costMs: baseCostMs + agent.durationMs, unmeasuredCount: 0 });
+    const rest = candidates.filter((candidate) => candidate !== agent);
+    const measured = rest
+        .filter(({ durationMs }) => durationMs > 0)
+        .sort((left, right) => right.durationMs - left.durationMs || compareKeys(left.key, right.key));
+    for (const { spec, durationMs } of measured) {
+        const shard = lightestShard(shards);
+        shard.specs.push(spec);
+        shard.costMs += baseCostMs + durationMs;
+    }
+
+    const unmeasured = rest
+        .filter(({ durationMs }) => durationMs === 0)
+        .map((candidate) => ({
+            ...candidate,
+            hash: createHash('sha1')
+                .update('/' + candidate.path)
+                .digest('hex'),
+        }))
+        .sort((left, right) => compareKeys(left.hash, right.hash) || compareKeys(left.key, right.key))
+        .map(({ spec }) => spec);
+    placeUnmeasuredSpecs(shards, unmeasured);
+    return shards;
+}
 
 export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSequencer): typeof BaseSequencer {
     return class PrUnitCoverageSequencer extends DefaultSequencer {
@@ -33,29 +120,13 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
             this.shardIndex = shard.index;
         }
 
-        override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
-            const defaultFiles = await super.shard(files);
-            const agentPath = resolve(this.ctx.config.root, agentAcceptanceSpec);
-            const matches = files.filter(({ moduleId }) => moduleId === agentPath);
-            const [agent] = matches;
-            if (agent === undefined || matches.length !== 1) {
-                throw new Error(`PR unit coverage requires exactly one Agent acceptance spec, found ${matches.length}`);
+        override shard(files: TestSpecification[]): Promise<TestSpecification[]> {
+            const shards = partitionSpecs(this.ctx.config.root, files);
+            const shard = shards[this.shardIndex - 1];
+            if (shard === undefined) {
+                throw new Error('PR unit coverage requires one of six shards');
             }
-
-            const balancedPaths = new Set(balancedSpecs.map((path) => resolve(this.ctx.config.root, path)));
-            const pinned = files.filter(({ moduleId }) => balancedPaths.has(moduleId));
-            const retained = defaultFiles.filter(
-                (spec) =>
-                    (spec !== agent || this.shardIndex === unitCoverageShardCount) &&
-                    (!balancedPaths.has(spec.moduleId) || this.shardIndex === 1)
-            );
-            if (this.shardIndex === 1) {
-                retained.push(...pinned.filter((spec) => !defaultFiles.includes(spec)));
-            }
-            if (this.shardIndex === unitCoverageShardCount && !defaultFiles.includes(agent)) {
-                retained.push(agent);
-            }
-            return retained;
+            return Promise.resolve(shard.specs);
         }
     };
 }
