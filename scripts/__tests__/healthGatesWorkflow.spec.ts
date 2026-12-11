@@ -435,6 +435,8 @@ const PATHS_FILTER_ACTION = 'dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec37
 const PATHS_FILTER_FIRST_ATTEMPT_STEP = 'Filter changed paths';
 const PATHS_FILTER_RETRY_STEP = 'Retry changed-paths filter after a transient API failure';
 const PATHS_FILTER_RETRY_CONDITION = "steps.filter.outcome == 'failure'";
+const PATHS_FILTER_BACKOFF_STEP = 'Wait before retrying the changed-paths filter';
+const PATHS_FILTER_BACKOFF_RUN = 'sleep 60';
 // The split's two gate scripts must stay claimed by the decide scopes. The
 // rust filter's claim of the server script dates from the combined gate; the
 // split added the rust script beside it. A gate script no scope claims is
@@ -590,12 +592,12 @@ function assertWorkflowPermissions(candidate: UnknownRecord): void {
 function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const scope = jobAt(candidate, 'scope');
     const outputs = recordAt(scope, 'outputs');
-    for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql']) {
+    for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql', 'lint']) {
         if (outputs[name] !== `\${{ steps.plan.outputs.${name} }}`) {
             throw new Error(`required scope must export ${name} from its plan`);
         }
     }
-    if (Object.keys(outputs).length !== 5) {
+    if (Object.keys(outputs).length !== 6) {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
@@ -736,8 +738,8 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
 
 function assertScopeContract(candidate: UnknownRecord): string {
     const callerInputs = recordAt(recordAt(recordAt(candidate, 'on'), 'workflow_call'), 'inputs');
-    if (JSON.stringify(Object.keys(callerInputs).sort()) !== JSON.stringify(['browser', 'profile'])) {
-        throw new Error('shared validation must expose browser and affected profile inputs');
+    if (JSON.stringify(Object.keys(callerInputs).sort()) !== JSON.stringify(['browser', 'lint', 'profile'])) {
+        throw new Error('shared validation must expose browser, lint, and affected profile inputs');
     }
     const decide = jobAt(candidate, 'decide');
     if (decide.if !== undefined) {
@@ -803,11 +805,19 @@ function assertRepositoryIndependentScope(
     const steps = arrayAt(decide, 'steps').map((step) => asRecord(step, 'scope step'));
     if (
         JSON.stringify(steps.map((step) => step.name)) !==
-        JSON.stringify([PATHS_FILTER_FIRST_ATTEMPT_STEP, PATHS_FILTER_RETRY_STEP, 'Resolve scope'])
+        JSON.stringify([
+            PATHS_FILTER_FIRST_ATTEMPT_STEP,
+            PATHS_FILTER_BACKOFF_STEP,
+            PATHS_FILTER_RETRY_STEP,
+            'Resolve scope',
+        ])
     ) {
         throw new Error('API-only scope must not acquire a repository checkout or extra step');
     }
-    for (const step of steps.slice(0, 2)) {
+    for (const step of [
+        stepNamed(decide, PATHS_FILTER_FIRST_ATTEMPT_STEP),
+        stepNamed(decide, PATHS_FILTER_RETRY_STEP),
+    ]) {
         const options = recordAt(step, 'with');
         if (
             step.uses !== PATHS_FILTER_ACTION ||
@@ -888,7 +898,18 @@ function assertDecideFilterRetryContract(candidate: UnknownRecord): void {
     if (firstAttempt.uses !== PATHS_FILTER_ACTION) {
         throw new Error('the first paths-filter attempt must stay on its pinned action revision');
     }
+    const backoff = stepNamed(decide, PATHS_FILTER_BACKOFF_STEP);
+    if (backoff.if !== PATHS_FILTER_RETRY_CONDITION) {
+        throw new Error('the retry backoff must wait exactly when the first paths-filter attempt failed');
+    }
+    if (backoff.uses !== undefined || backoff.run !== PATHS_FILTER_BACKOFF_RUN) {
+        throw new Error('the retry backoff must only wait long enough to outlast a short API outage');
+    }
     const retry = stepNamed(decide, PATHS_FILTER_RETRY_STEP);
+    const steps = arrayAt(decide, 'steps');
+    if (steps.indexOf(retry) !== steps.indexOf(backoff) + 1) {
+        throw new Error('the retry must run directly after its backoff');
+    }
     if (retry.id !== 'filter-retry') {
         throw new Error(
             'the retry paths-filter attempt must retain the filter-retry step id the scope coalescing reads'
@@ -1472,29 +1493,61 @@ function runAddonPresenceGuard(script: string, artifactPresent: boolean): number
 }
 
 /**
- * Discovered once per run. The parity test reaches this through `assertNativeParityJob` several
- * times, and re-reading every spec file under `src` on each call put the test past Vitest's default
- * timeout on a loaded shared volume while the tree it reads cannot change during a run.
+ * Discovered once per run: the parity test reaches this through `assertNativeParityJob` several
+ * times, and the tree it reads cannot change during a run.
  */
 const addonLoadingSpecCache = new Map<string, readonly string[]>();
 
+/**
+ * Ceiling for the addon discovery. It reads every spec under `src` (about 60 MB), which took 6.5 s
+ * on a cold cache at load 12, so the per-process SPAWN_CEILING_MS would fail a slow read rather
+ * than a hang.
+ */
+const ADDON_DISCOVERY_CEILING_MS = 30_000;
+
+/**
+ * Every spec under `directory`, tracked or not (ignored files excepted), that names the addon.
+ * `git grep` reads the files in parallel: 0.16 s warm against 1.1 s for a single-threaded walk,
+ * which took 17.9 s cold on a loaded machine (#7695).
+ */
 function addonLoadingSpecs(directory: string): string[] {
     const cached = addonLoadingSpecCache.get(directory);
     if (cached !== undefined) {
         return [...cached];
     }
-    const discovered = readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-        const path = join(directory, entry.name);
-        if (entry.isDirectory()) {
-            return addonLoadingSpecs(path);
-        }
-        if (!/\.spec\.tsx?$/u.test(entry.name) || !readFileSync(path, 'utf8').includes(NATIVE_ADDON_IMPORT)) {
-            return [];
-        }
-        return [relative(repositoryRoot, path).split(sep).join('/')];
-    });
+    const scope = relative(repositoryRoot, directory).split(sep).join('/');
+    const result = spawnBoundedSync(
+        'git',
+        [
+            '-C',
+            repositoryRoot,
+            'grep',
+            '--untracked',
+            '--files-with-matches',
+            '--fixed-strings',
+            NATIVE_ADDON_IMPORT,
+            '--',
+            `${scope}/*.spec.ts`,
+            `${scope}/*.spec.tsx`,
+        ],
+        { encoding: 'utf8', env: environmentWithoutGitOverrides() },
+        ADDON_DISCOVERY_CEILING_MS
+    );
+    // git grep exits 1 when nothing matches; the caller refuses an empty discovery.
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+        throw new Error(`addon spec discovery failed: ${result.error?.message ?? result.stderr}`);
+    }
+    const discovered = result.stdout.split('\n').filter((line) => line !== '');
     addonLoadingSpecCache.set(directory, discovered);
     return [...discovered];
+}
+
+/**
+ * The process environment without the `GIT_*` variables a hook sets (`GIT_DIR`, `GIT_INDEX_FILE`),
+ * which would point a nested git command at the hook's repository instead of `-C`.
+ */
+function environmentWithoutGitOverrides(): NodeJS.ProcessEnv {
+    return Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
 }
 
 function assertNativeParityJob(candidate: UnknownRecord): void {
@@ -1850,11 +1903,9 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
         'cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features'
     );
     expect(recordAt(windowsLint, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
-    const windowsScanner = stepNamed(windowsConsumer, 'Test scanning canonical Windows paths');
-    expect(windowsScanner.run).toBe(
-        'cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact'
-    );
-    expect(recordAt(windowsScanner, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
+    const windowsPluginHost = stepNamed(windowsConsumer, 'Test the plugin host crate');
+    expect(windowsPluginHost.run).toBe('cargo test --locked --package daw-plugin-host --all-features');
+    expect(recordAt(windowsPluginHost, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
     const windowsNames = arrayAt(windowsConsumer, 'steps').map((step) => asRecord(step, 'step').name);
     expect(windowsNames.indexOf('Lint the Windows audio crates')).toBeLessThan(
         windowsNames.indexOf('Test the audio crates')
@@ -2297,6 +2348,9 @@ function assertJobGraph(set: WorkflowSet): void {
         recordAt(jobAt(health, 'validation'), 'with').mode !== undefined
     ) {
         throw new Error('required browser smoke must consume the affected scope');
+    }
+    if (recordAt(jobAt(health, 'validation'), 'with').lint !== '${{ needs.scope.outputs.lint }}') {
+        throw new Error('required lint must consume the affected scope');
     }
     const e2eBuild = jobAt(health, 'e2e-build');
     if (
@@ -4564,6 +4618,34 @@ describe('health gates workflow contract', () => {
             'the retry must run exactly when the first paths-filter attempt failed'
         );
 
+        // Mutation-kill: a retry fired at once lands inside the same upstream
+        // outage as the first attempt and fails with it (#8045).
+        const removedBackoff = asRecord(structuredClone(validationWorkflow), 'removed retry backoff');
+        const removedBackoffSteps = arrayAt(jobAt(removedBackoff, 'decide'), 'steps');
+        const removedStep = stepNamed(jobAt(removedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP);
+        removedBackoffSteps.splice(removedBackoffSteps.indexOf(removedStep), 1);
+        expect(() => assertDecideFilterRetryContract(removedBackoff)).toThrow(
+            `missing workflow step: ${PATHS_FILTER_BACKOFF_STEP}`
+        );
+        const instantBackoff = asRecord(structuredClone(validationWorkflow), 'instant retry backoff');
+        stepNamed(jobAt(instantBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP).run = 'sleep 0';
+        expect(() => assertDecideFilterRetryContract(instantBackoff)).toThrow(
+            'the retry backoff must only wait long enough to outlast a short API outage'
+        );
+        const ungatedBackoff = asRecord(structuredClone(validationWorkflow), 'ungated retry backoff');
+        stepNamed(jobAt(ungatedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP).if = '${{ !cancelled() }}';
+        expect(() => assertDecideFilterRetryContract(ungatedBackoff)).toThrow(
+            'the retry backoff must wait exactly when the first paths-filter attempt failed'
+        );
+        const reorderedBackoff = asRecord(structuredClone(validationWorkflow), 'reordered retry backoff');
+        const reorderedSteps = arrayAt(jobAt(reorderedBackoff, 'decide'), 'steps');
+        const movedStep = stepNamed(jobAt(reorderedBackoff, 'decide'), PATHS_FILTER_BACKOFF_STEP);
+        reorderedSteps.splice(reorderedSteps.indexOf(movedStep), 1);
+        reorderedSteps.push(movedStep);
+        expect(() => assertDecideFilterRetryContract(reorderedBackoff)).toThrow(
+            'the retry must run directly after its backoff'
+        );
+
         // Mutation-kill: a retry from a different action revision is an
         // unpinned action in the required lane.
         const driftingRetry = asRecord(structuredClone(validationWorkflow), 'drifting retry action');
@@ -5219,7 +5301,7 @@ describe('health gates workflow contract', () => {
         }
         expect(jobMinutes - reservedStepMinutes).toBeGreaterThanOrEqual(5);
         expect(stepNamed(lint, 'Lint')['timeout-minutes']).toBe(20);
-        expect(stepNamed(lint, 'Lint').run).toBe('pnpm lint:full');
+        expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
     });
 
     it('reserves bounded setup, full lint, and cleanup time in the lint job', () => {
@@ -5240,11 +5322,62 @@ describe('health gates workflow contract', () => {
         expect(() => assertLintTimeBudgets(overlong)).toThrow('five minutes for cleanup');
         const lint = jobAt(validationWorkflow, 'lint');
         expect(lint.if).toBe("needs.decide.outputs.code == 'true'");
-        expect(stepNamed(lint, 'Lint').run).toBe('pnpm lint:full');
+        expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
         expect(recordAt(stepNamed(lint, 'Lint'), 'env')).toEqual({
             SOURDAW_LINT_CONCURRENCY: 'auto',
             SOURDAW_LINT_THREADS: '0',
+            PR_LINT_PLAN: '${{ inputs.lint }}',
         });
+    });
+
+    it('runs focused lint only for a plan bound to the checkout and keeps lint failures visible', () => {
+        const git = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
+        expect(git.status, git.stderr).toBe(0);
+        const checkout = git.stdout.trim();
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-lint-plan-'));
+        const lint = stepNamed(jobAt(validationWorkflow, 'lint'), 'Lint');
+        try {
+            writeFileSync(join(directory, 'pnpm'), '#!/bin/sh\nprintf "%s\\n" "$@"\nexit "${LINT_EXIT:-0}"\n', {
+                mode: 0o755,
+            });
+            const run = (plan: unknown, exitCode = '0') =>
+                spawnSync('bash', ['-c', stringAt(lint, 'run')], {
+                    env: {
+                        ...process.env,
+                        PATH: `${directory}${delimiter}${process.env.PATH}`,
+                        GITHUB_SHA: checkout,
+                        PR_LINT_PLAN: typeof plan === 'string' ? plan : JSON.stringify(plan),
+                        LINT_EXIT: exitCode,
+                    },
+                    encoding: 'utf8',
+                });
+            const file = 'src/modules/Tuner/models/__tests__/A4Reference.spec.ts';
+            const focused = run({ mode: 'files', checkout, files: [file] }, '7');
+            expect(focused.stdout).toBe(`lint\n--\n${file}\n`);
+            expect(focused.status).toBe(7);
+
+            const native = run({ mode: 'rust-only', checkout });
+            expect(native.status).toBe(0);
+            expect(native.stdout).toContain('verified merge changes only Rust source');
+            expect(native.stdout).not.toContain('lint:full');
+
+            for (const plan of [
+                '',
+                'malformed',
+                { mode: 'files', checkout, files: [] },
+                { mode: 'files', checkout, files: ['--fix'] },
+                { mode: 'files', checkout, files: ['src/__tests__/missing.spec.ts'] },
+                { mode: 'rust-only', checkout: 'a'.repeat(40) },
+                { mode: 'rust-only', checkout, files: [file] },
+                { mode: 'surprise', checkout },
+            ]) {
+                const fallback = run(plan, '7');
+                expect(fallback.stdout, JSON.stringify(plan)).toBe('lint:full\n');
+                expect(fallback.status).toBe(7);
+            }
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
     });
 
     it('lets a refused or stalled setup-node cache restore fall through to an uncached install', () => {
@@ -5795,11 +5928,9 @@ describe('health gates workflow contract', () => {
         expect(recordAt(run, 'env').VITEST_MAX_WORKERS).toBe(2);
     });
 
-    // Measured budget, not the 5 s default: discovering addon-loading specs
-    // reads every spec under src once per process — 7.2 s on a cold external-SSD
-    // file cache under load (#5106), 19 s on a loaded lane — and no narrower
-    // scan exists, because any spec under src may import the addon.
-    it('builds the native addon and runs every spec that loads it, unsoftened', { timeout: 60_000 }, () => {
+    // Timeout: ADDON_DISCOVERY_CEILING_MS plus 6 spawns x SPAWN_CEILING_MS (two
+    // presence-guard runs for each of the three workflows that reach them).
+    it('builds the native addon and runs every spec that loads it, unsoftened', { timeout: 90_000 }, () => {
         expect(() => assertNativeParityJob(validationWorkflow)).not.toThrow();
         expect(addonLoadingSpecs(join(repositoryRoot, 'src'))).toContain(
             'src/modules/AudioEngine/useCases/livePlayback/__tests__/projectLiveGraphProgrammeParity.spec.ts'
@@ -5833,9 +5964,9 @@ describe('health gates workflow contract', () => {
         expect(() => assertNativeParityJob(droppedSpec)).toThrow(`native parity must run ${dropped}`);
     });
 
-    // Same measured budget: both assertions reach the addon discovery through
-    // assertNativeParityJob, whose scan is cold whenever this row runs alone.
-    it('refuses an addon presence guard that cannot fail', { timeout: 60_000 }, () => {
+    // Timeout: 3 spawns x SPAWN_CEILING_MS (both refusals come from the presence
+    // guard, before the addon discovery).
+    it('refuses an addon presence guard that cannot fail', { timeout: 30_000 }, () => {
         // Executed, not read: each of these bodies names the artifact exactly as
         // the real step does, and each would let the parity specs skip on every
         // hosted run while a substring pin reported the leg intact.

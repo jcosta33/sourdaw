@@ -173,6 +173,7 @@ use daw_dsp::proof::parameter_registry::{
     self as proof_parameters, NativeAdmission, ParameterKind, ParameterRoute,
 };
 use daw_engine::midi::note_store::{MidiNoteStore, TimedMidiNote, MIDI_NOTE_STORE_CAPACITY};
+use daw_engine::midi::stored_pedals::LiveHolds;
 use daw_engine::midi_fx::{probability_percent_to_cutoff, PROBABILITY_CUTOFF_RANGE};
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::plugin_slot::{
@@ -186,11 +187,12 @@ use daw_engine::scheduler::{
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry,
-    ClapAuxReturnRoute, ClipFade, ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow,
-    DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, DeviceParam, DeviceParamTarget,
-    RampShape, RouteTarget, TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot,
-    TimelineTrack, AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES,
-    MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    ClapAuxReturnRoute, ClapAuxReturnRoutes, ClipFade, ClipPassScope, ClipPlacement, ClipPlayback,
+    ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, DeviceParam,
+    DeviceParamTarget, RampShape, RouteTarget, TimelineBus, TimelineClip,
+    TimelineRtDiagnosticsSnapshot, TimelineTrack, AUTOMATION_QUEUE_CAPACITY,
+    DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
+    MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
 use daw_plugin_host::traits::Vst3LiveAudioPortId;
@@ -473,7 +475,11 @@ pub enum GraphCommandPayload {
         bus_id: String,
         source: ClapAuxSourcePayload,
     },
-    DisconnectClapAuxReturn,
+    #[serde(rename_all = "camelCase")]
+    DisconnectClapAuxReturn {
+        bus_id: Option<String>,
+        engine_incarnation: Option<String>,
+    },
     #[serde(rename_all = "camelCase")]
     ConnectClapDetector {
         source_strip_id: String,
@@ -481,9 +487,7 @@ pub enum GraphCommandPayload {
         target: ClapDetectorTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
-    DisconnectClapDetector {
-        target: ClapDetectorTargetPayload,
-    },
+    DisconnectClapDetector { target: ClapDetectorTargetPayload },
     #[serde(rename_all = "camelCase")]
     ConnectVst3Detector {
         source_strip_id: String,
@@ -491,18 +495,11 @@ pub enum GraphCommandPayload {
         target: Vst3DetectorTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
-    DisconnectVst3Detector {
-        target: Vst3DetectorTargetPayload,
-    },
+    DisconnectVst3Detector { target: Vst3DetectorTargetPayload },
     #[serde(rename_all = "camelCase")]
-    SetTrackInputMonitoring {
-        track_id: String,
-        enabled: bool,
-    },
+    SetTrackInputMonitoring { track_id: String, enabled: bool },
     #[serde(rename_all = "camelCase")]
-    ReleaseTrackInputCarrier {
-        track_id: String,
-    },
+    ReleaseTrackInputCarrier { track_id: String },
     #[serde(rename_all = "camelCase")]
     AddSend {
         track_id: String,
@@ -511,10 +508,7 @@ pub enum GraphCommandPayload {
         level: f64,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveSend {
-        track_id: String,
-        bus_id: String,
-    },
+    RemoveSend { track_id: String, bus_id: String },
     #[serde(rename_all = "camelCase")]
     InsertDevice {
         track_id: String,
@@ -522,15 +516,9 @@ pub enum GraphCommandPayload {
         index: u32,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveDevice {
-        track_id: String,
-        device_id: String,
-    },
+    RemoveDevice { track_id: String, device_id: String },
     #[serde(rename_all = "camelCase")]
-    SetStripVcaMultiplier {
-        track_id: String,
-        multiplier: f64,
-    },
+    SetStripVcaMultiplier { track_id: String, multiplier: f64 },
     #[serde(rename_all = "camelCase")]
     WriteParameter {
         target: StripParameterTargetPayload,
@@ -715,6 +703,56 @@ pub enum GraphCommandPayload {
         channel: i16,
         is_note_on: bool,
     },
+    /// One raw channel voice message the player sent, to a hosted instrument.
+    ///
+    /// MIDI thru: it reaches the plugin at the head of the first block the
+    /// engine renders after this batch is applied, playing or stopped, and
+    /// merges with stored playback rather than taking over from it. It is the
+    /// player's hands: no stop, locate or loop wrap lifts a pedal it pressed.
+    /// Reset All Controllers on a channel, and the player's own lift, hand its
+    /// pedals back (All Notes Off ends the player's claim for the transport's
+    /// edges but leaves the pedal down on the instrument). When input stops
+    /// reaching the device nothing sends either on its own: the producer sends
+    /// [`GraphCommandPayload::ReleaseLiveHolds`], which lets go the pedals and
+    /// the wheel the player holds. No edge moves a bend, pressure or controller
+    /// it set. A controller or pressure the device refuses, or a discard or a
+    /// full buffer takes before the instrument reads it, is owed: the latest
+    /// value is paid at the device's next block, except the pedals (which have
+    /// their lift ledger), the channel mode messages and the parameter family
+    /// (6, 38, 96 to 101), which are messages to a state machine and are never
+    /// replayed as a latest value.
+    /// Refused for any device that is not an engine-hosted plugin.
+    #[serde(rename_all = "camelCase")]
+    SendMidiChannel {
+        track_id: String,
+        device_id: String,
+        // Wide enough that a channel outside 0..=15 decodes and is refused by
+        // name, as `send-midi-control` refuses one.
+        channel: i16,
+        message: MidiChannelMessagePayload,
+    },
+    /// Let go the pedals and the wheel the player holds live, when input stops
+    /// reaching the hosted instrument that took it.
+    ///
+    /// `channel` (0 to 15) names one MIDI channel, and absent means all sixteen;
+    /// one outside 0 to 15 is refused by name, as `send-midi-channel` refuses
+    /// it. `holds` names the holds to let go, any of `sustain`, `sostenuto`,
+    /// `soft` and `wheel`, and absent means all four; an empty list is refused
+    /// by name, and an unknown name fails to decode. A field this payload does
+    /// not name fails to decode.
+    ///
+    /// The engine answers from its own record of what the player holds: a pedal
+    /// the player claims, or has down on the instrument, is lifted as the
+    /// player's own lift would be, unless stored playback holds it too, in which
+    /// case only the claim ends; the wheel is recentred where the player left it
+    /// off centre.
+    ///
+    /// It addresses no track or device. Live input reaches exactly one target at
+    /// a time, and the only payload that sets a live claim is `send-midi-channel`,
+    /// which has one producer in the app, that single input target. So every
+    /// device's live claims are that input's, and a device address could only be
+    /// stale after a sink move or a teardown.
+    ReleaseLiveHolds(ReleaseLiveHoldsPayload),
     /// Apply one live controller message now at a device that sinks notes.
     ///
     /// The pedal wire. A MIDI clip carries no controller lanes, so a controller
@@ -767,17 +805,13 @@ pub enum GraphCommandPayload {
         to_time: Option<f64>,
     },
     #[serde(rename_all = "camelCase")]
-    ScheduleClip {
-        playback: ClipPlaybackPayload,
-    },
+    ScheduleClip { playback: ClipPlaybackPayload },
     /// Take every clip this registry scheduled off a track strip, so a
     /// producer can re-place a strip's programme in the same batch — the
     /// loop region moving under a running play re-cuts every compensated clip
     /// at its seam.
     #[serde(rename_all = "camelCase")]
-    ClearClips {
-        track_id: String,
-    },
+    ClearClips { track_id: String },
     #[serde(rename_all = "camelCase")]
     SetTransport {
         playing: bool,
@@ -804,9 +838,7 @@ pub enum GraphCommandPayload {
     /// batch — and because the cutover has to be expressible on a session
     /// that is already rolling.
     #[serde(rename_all = "camelCase")]
-    SetMonitorShadow {
-        shadowed: bool,
-    },
+    SetMonitorShadow { shadowed: bool },
     /// The master fader, as a linear amplitude on the same scale a strip's
     /// `gain` uses (`1.0` is unity, and the ceiling is the fader's headroom
     /// rather than unity). Session-level like the monitor gate: it addresses
@@ -815,9 +847,7 @@ pub enum GraphCommandPayload {
     /// engine takes it as a target to approach rather than as a change stamped
     /// at a frame.
     #[serde(rename_all = "camelCase")]
-    SetMasterGain {
-        gain: f64,
-    },
+    SetMasterGain { gain: f64 },
 }
 
 #[derive(Debug, Deserialize)]
@@ -1025,6 +1055,65 @@ impl From<&Vst3DetectorTargetPayload> for DetectorTarget {
             port: DetectorEndpointPort::Vst3(target.port_identity),
         }
     }
+}
+
+/// The fields of [`GraphCommandPayload::ReleaseLiveHolds`], a type of its own so
+/// that a field it does not name fails to decode.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseLiveHoldsPayload {
+    // Wide enough that a channel outside 0..=15 decodes and is refused by name.
+    channel: Option<i16>,
+    holds: Option<Vec<LiveHoldPayload>>,
+}
+
+/// One live hold a release can let go.
+#[derive(Debug, Deserialize, Clone, Copy)]
+#[serde(rename_all = "kebab-case")]
+pub enum LiveHoldPayload {
+    Sustain,
+    Sostenuto,
+    Soft,
+    Wheel,
+}
+
+/// The channel mask and holds a release names, refused by name where it names
+/// nothing or a channel the wire has no room for.
+fn map_release_live_holds(
+    payload: &ReleaseLiveHoldsPayload,
+) -> Result<(u16, LiveHolds), GraphRefusal> {
+    let channels = match payload.channel {
+        None => u16::MAX,
+        Some(channel) => {
+            check_channel_address(channel, "release-live-holds")?;
+            1u16 << channel
+        }
+    };
+    let holds = match &payload.holds {
+        None => LiveHolds::ALL,
+        Some(named) if named.is_empty() => return Err(GraphRefusal::NoLiveHoldNamed),
+        Some(named) => named
+            .iter()
+            .fold(LiveHolds::default(), |holds, hold| match hold {
+                LiveHoldPayload::Sustain => LiveHolds {
+                    sustain: true,
+                    ..holds
+                },
+                LiveHoldPayload::Sostenuto => LiveHolds {
+                    sostenuto: true,
+                    ..holds
+                },
+                LiveHoldPayload::Soft => LiveHolds {
+                    soft: true,
+                    ..holds
+                },
+                LiveHoldPayload::Wheel => LiveHolds {
+                    wheel: true,
+                    ..holds
+                },
+            }),
+    };
+    Ok((channels, holds))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1997,7 +2086,7 @@ pub struct GraphRegistry {
     input_monitor_tracks: HashSet<usize>,
     devices: HashMap<String, DeviceEntry>,
     detector_route: Option<AdmittedDetectorRoute>,
-    clap_aux_return: Option<ClapAuxReturnRoute>,
+    clap_aux_returns: ClapAuxReturnRoutes,
     track_count: usize,
     bus_count: usize,
     next_node_id: usize,
@@ -2031,7 +2120,7 @@ impl Default for GraphRegistry {
             input_monitor_tracks: HashSet::new(),
             devices: HashMap::new(),
             detector_route: None,
-            clap_aux_return: None,
+            clap_aux_returns: [None; 2],
             track_count: 0,
             bus_count: 0,
             next_node_id: 1,
@@ -2055,11 +2144,16 @@ pub(crate) struct EngineReleaseResult {
 }
 
 impl GraphRegistry {
-    #[cfg(test)]
     pub(crate) fn bus_native_id(&self, id: &str) -> Option<usize> {
         self.strips
             .get(id)
             .and_then(|strip| (strip.kind == StripKind::Bus).then_some(strip.native_id))
+    }
+
+    pub(crate) fn bus_id_for_native_id(&self, native_id: usize) -> Option<&str> {
+        self.strips.iter().find_map(|(id, strip)| {
+            (strip.kind == StripKind::Bus && strip.native_id == native_id).then_some(id.as_str())
+        })
     }
 
     /// Control-side only. Clones and topology replacements keep this namespace;
@@ -2218,8 +2312,10 @@ impl GraphRegistry {
                     }
                 }
             }
-            if let Some(route) = self
-                .clap_aux_return
+            for route in self
+                .clap_aux_returns
+                .iter()
+                .flatten()
                 .filter(|route| route.source_track_id == next_native)
             {
                 stack.push(StripOutput::Bus(route.bus_id));
@@ -2285,11 +2381,10 @@ impl GraphRegistry {
     }
 
     pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
-        if self
-            .clap_aux_return
-            .is_some_and(|route| route.source_effect_id == effect_id)
-        {
-            self.clap_aux_return = None;
+        for route in &mut self.clap_aux_returns {
+            if route.is_some_and(|route| route.source_effect_id == effect_id) {
+                *route = None;
+            }
         }
     }
 
@@ -2352,7 +2447,7 @@ impl GraphRegistry {
         self.input_monitor_tracks.clear();
         self.devices.clear();
         self.detector_route = None;
-        self.clap_aux_return = None;
+        self.clap_aux_returns = [None; 2];
         self.track_count = 0;
         self.bus_count = 0;
         self.automation_pending.clear();
@@ -2979,17 +3074,31 @@ fn map_midi_channel_message(
     payload: &MidiChannelEventPayload,
     sample_rate: f32,
 ) -> Result<TimedMidiNote, GraphRefusal> {
-    let channel = i16::from(payload.channel);
-    check_channel_address(channel, "schedule-midi")?;
-    let message = match payload.message {
+    let event = build_channel_event(i16::from(payload.channel), payload.message, "schedule-midi")?;
+    Ok(TimedMidiNote {
+        at_frame: seconds_to_frames(payload.time, sample_rate, "schedule-midi time")?,
+        event,
+    })
+}
+
+/// The event one wire channel message is, with no frame of its own: stamped at
+/// the head of the block that renders it.
+fn build_channel_event(
+    channel: i16,
+    message: MidiChannelMessagePayload,
+    command: &'static str,
+) -> Result<MidiNoteEvent, GraphRefusal> {
+    check_channel_address(channel, command)?;
+    let message = match message {
         MidiChannelMessagePayload::ControlChange { controller, value } => {
-            check_seven_bit("controller", controller)?;
-            check_seven_bit("controller value", value)?;
+            check_seven_bit(command, "controller", controller)?;
+            check_seven_bit(command, "controller value", value)?;
             MidiChannelMessage::ControlChange { controller, value }
         }
         MidiChannelMessagePayload::PitchBend { value } => {
             if value > PITCH_BEND_MAX {
                 return Err(GraphRefusal::ChannelMessageOutOfRange {
+                    command,
                     what: "pitch bend",
                     value,
                     max: PITCH_BEND_MAX,
@@ -2998,19 +3107,44 @@ fn map_midi_channel_message(
             MidiChannelMessage::PitchBend { value }
         }
         MidiChannelMessagePayload::ChannelPressure { value } => {
-            check_seven_bit("channel pressure", value)?;
+            check_seven_bit(command, "channel pressure", value)?;
             MidiChannelMessage::ChannelPressure { value }
         }
     };
-    Ok(TimedMidiNote {
-        at_frame: seconds_to_frames(payload.time, sample_rate, "schedule-midi time")?,
-        event: MidiNoteEvent::channel_message(channel, message),
-    })
+    Ok(MidiNoteEvent::channel_message(channel, message))
 }
 
-fn check_seven_bit(what: &'static str, value: u8) -> Result<(), GraphRefusal> {
+/// The engine plugin id of a device the engine hosts as a plugin, refused by
+/// name for a built-in body or a sampler: raw channel messages are for the
+/// instruments that read them.
+fn hosted_device_plugin_id(
+    registry: &GraphRegistry,
+    track_id: &str,
+    device_id: &str,
+    command: &'static str,
+) -> Result<usize, GraphRefusal> {
+    let plugin_id = midi_device_plugin_id(registry, track_id, device_id, command)?;
+    let hosted = registry
+        .devices
+        .get(device_id)
+        .is_some_and(|device| device.origin == DeviceOrigin::Hosted);
+    if !hosted {
+        return Err(GraphRefusal::NotHostedDevice {
+            command,
+            device_id: device_id.to_string(),
+        });
+    }
+    Ok(plugin_id)
+}
+
+fn check_seven_bit(
+    command: &'static str,
+    what: &'static str,
+    value: u8,
+) -> Result<(), GraphRefusal> {
     if value > MAX_MIDI_CONTROLLER_VALUE {
         return Err(GraphRefusal::ChannelMessageOutOfRange {
+            command,
             what,
             value: u16::from(value),
             max: u16::from(MAX_MIDI_CONTROLLER_VALUE),
@@ -4798,7 +4932,7 @@ fn is_clap_aux_return_edit(command: &GraphCommandPayload) -> bool {
     matches!(
         command,
         GraphCommandPayload::ConnectClapAuxReturn { .. }
-            | GraphCommandPayload::DisconnectClapAuxReturn
+            | GraphCommandPayload::DisconnectClapAuxReturn { .. }
     )
 }
 
@@ -4972,9 +5106,9 @@ fn connect_clap_aux_return(
     source_track_id: &str,
     bus_id: &str,
     source: &ClapAuxSourcePayload,
-    registry: &mut GraphRegistry,
+    registry: &GraphRegistry,
     hosted: &HostedInstances,
-) -> Result<ClapAuxReturnRoute, GraphRefusal> {
+) -> Result<ClapAuxReturnRoutes, GraphRefusal> {
     let track = registry
         .strips
         .get(source_track_id)
@@ -5013,24 +5147,40 @@ fn connect_clap_aux_return(
         })
         .map_err(|_| GraphRefusal::ClapAuxUnavailable)?;
 
-    // The next edge replaces this one. Exclude the old edge from the cycle
-    // walk, and preserve it if the candidate route fails admission.
-    let old = registry.clap_aux_return.take();
-    let closes_cycle = registry.would_cycle(track, bus.route_target());
-    registry.clap_aux_return = old;
-    if closes_cycle {
+    let candidate = ClapAuxReturnRoute {
+        source_track_id: track.native_id,
+        source_effect_id: device.native_effect_id,
+        bus_id: bus.native_id,
+        port_id: source.port_id,
+        layout: binding.layout,
+        channels: binding.channels,
+    };
+    let mut routes = registry.clap_aux_returns;
+    let destination = routes
+        .iter()
+        .position(|route| route.is_some_and(|route| route.bus_id == candidate.bus_id))
+        .or_else(|| routes.iter().position(Option::is_none))
+        .ok_or(GraphRefusal::ClapAuxCapacity)?;
+    for route in routes
+        .iter()
+        .flatten()
+        .filter(|route| route.bus_id != candidate.bus_id)
+    {
+        if !candidate.shares_instrument_with(*route) {
+            return Err(GraphRefusal::ClapAuxCommonInstrument);
+        }
+        if !candidate.has_distinct_destination_and_port(*route) {
+            return Err(GraphRefusal::ClapAuxDuplicatePort);
+        }
+    }
+    if registry.would_cycle(track, bus.route_target()) {
         return Err(GraphRefusal::ClosesCycle {
             command: "connect-clap-aux-return",
             strip_id: source_track_id.to_owned(),
         });
     }
-    Ok(ClapAuxReturnRoute {
-        source_track_id: track.native_id,
-        source_effect_id: device.native_effect_id,
-        bus_id: bus.native_id,
-        layout: binding.layout,
-        channels: binding.channels,
-    })
+    routes[destination] = Some(candidate);
+    Ok(routes)
 }
 
 fn connect_detector(
@@ -5361,18 +5511,40 @@ fn map_command(
             if hosted.law == HostedBindingLaw::Offline {
                 return Err(GraphRefusal::ClapAuxOffline);
             }
-            let route = connect_clap_aux_return(source_track_id, bus_id, source, registry, hosted)?;
-            registry.clap_aux_return = Some(route);
-            ops.push(GraphCommand::SetClapAuxReturn(Some(route)));
+            let routes =
+                connect_clap_aux_return(source_track_id, bus_id, source, registry, hosted)?;
+            registry.clap_aux_returns = routes;
+            ops.push(GraphCommand::SetClapAuxReturns(routes));
             Ok(())
         }
 
-        GraphCommandPayload::DisconnectClapAuxReturn => {
+        GraphCommandPayload::DisconnectClapAuxReturn {
+            bus_id,
+            engine_incarnation,
+        } => {
             if hosted.law == HostedBindingLaw::Offline {
                 return Err(GraphRefusal::ClapAuxOffline);
             }
-            registry.clap_aux_return = None;
-            ops.push(GraphCommand::SetClapAuxReturn(None));
+            let mut routes = registry.clap_aux_returns;
+            match (bus_id, engine_incarnation) {
+                (Some(bus_id), Some(expected)) => {
+                    if registry.engine_incarnation().as_ref() != Some(expected) {
+                        return Err(GraphRefusal::ClapAuxUnavailable);
+                    }
+                    let Some(native_id) = registry.bus_native_id(bus_id) else {
+                        return Ok(());
+                    };
+                    for route in &mut routes {
+                        if route.is_some_and(|route| route.bus_id == native_id) {
+                            *route = None;
+                        }
+                    }
+                }
+                (None, None) if routes.iter().flatten().count() <= 1 => routes = [None; 2],
+                _ => return Err(GraphRefusal::ClapAuxDisconnectScope),
+            }
+            registry.clap_aux_returns = routes;
+            ops.push(GraphCommand::SetClapAuxReturns(routes));
             Ok(())
         }
 
@@ -6211,6 +6383,31 @@ fn map_command(
                     message: MidiChannelMessage::Note,
                 },
             ));
+            Ok(())
+        }
+
+        GraphCommandPayload::SendMidiChannel {
+            track_id,
+            device_id,
+            channel,
+            message,
+        } => {
+            let plugin_id =
+                hosted_device_plugin_id(registry, track_id, device_id, "send-midi-channel")?;
+            let event = build_channel_event(*channel, *message, "send-midi-channel")?;
+            // No budget charge, for the reason `send-midi-note` states.
+            ops.push(GraphCommand::SendMidiNote(plugin_id, event));
+            Ok(())
+        }
+
+        GraphCommandPayload::ReleaseLiveHolds(payload) => {
+            let (channels, holds) = map_release_live_holds(payload)?;
+            // No budget charge, for the reason `send-midi-note` states. It
+            // names no strip or device either: live input reaches exactly one
+            // target at a time and `send-midi-channel`, the only payload that
+            // sets a live claim, has one producer, so every device's claims
+            // are that input's.
+            ops.push(GraphCommand::ReleaseLiveHolds { channels, holds });
             Ok(())
         }
 

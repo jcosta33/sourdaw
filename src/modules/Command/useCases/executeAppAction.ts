@@ -9,6 +9,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { setSemanticContext, clearSemanticContext } from '#/modules/CrdtDocument/stores';
 import {
+    type ActionHandler,
     type AppAction,
     type ExecuteOptions,
     type HandlerExecutionResult,
@@ -21,6 +22,7 @@ import {
     AppActionCommittedError,
     AppActionConflictError,
     AppActionNotDispatchedError,
+    AppActionProtectionRefusedError,
 } from '../errors/AppActionExecutionError';
 import { isActionEntry } from '../models/UndoEntry';
 import { undoEntryStoresCommandIdByActionType } from '../models/UndoEntryCommandIdPolicy';
@@ -49,6 +51,7 @@ import { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumen
 import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
+import { recordedHistoryExecutionContext } from './recordedHistoryExecutionContext';
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
 import { rollbackAbortedActions } from './rollbackAbortedActions';
 import { traceAppAction } from './traceAppAction';
@@ -70,6 +73,11 @@ export type ExecuteAppActionOptions = ExecuteOptions & {
      * handlers have no project transaction and do not consult this predicate.
      */
     shouldCommit?: () => boolean;
+    /**
+     * Set by undo, redo, revert and macro replay, which re-run an action already recorded. They keep the
+     * replay behaviour they always had and skip the forward-dispatch protection admission, which judges a new request.
+     */
+    replaysRecordedAction?: boolean;
 };
 
 type ExecuteAppAction = (action: AppAction, options?: ExecuteAppActionOptions) => Promise<void>;
@@ -168,6 +176,25 @@ function coalesceTargetsMatch(previous: AppAction, next: AppAction): boolean {
     return true;
 }
 
+/**
+ * Refuses a new request that would write a locked clip, a clip on a frozen track or another protected
+ * target its handler declares, before it is described or written. A request the handler reports as a
+ * no-op writes nothing and returns as silently as it always did; a replay of recorded history is exempt.
+ */
+function assertHandlerAdmitsForwardDispatch(
+    action: AppAction,
+    handler: ActionHandler,
+    options: ExecuteAppActionOptions | undefined
+): void {
+    if (options?.replaysRecordedAction === true || !handler.admitForwardDispatch || handler.isNoop?.(action)) {
+        return;
+    }
+    const refusal = handler.admitForwardDispatch(action);
+    if (refusal !== null) {
+        throw new AppActionProtectionRefusedError(action.type, refusal);
+    }
+}
+
 export const executeAppAction: ExecuteAppAction = inject({ logger })(
     ({ logger }) =>
         async function executeAppAction(action: AppAction, options?: ExecuteAppActionOptions): Promise<void> {
@@ -232,6 +259,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                     return;
                 }
 
+                assertHandlerAdmitsForwardDispatch(action, handler, options);
                 options?.observeMaterializedAction?.(structuredClone(action));
                 if (handler.isNoop?.(action)) {
                     return;
@@ -323,6 +351,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             // The commit re-asks the footprint captured at this preflight.
             const production_brief_admission = { allowsCurrent: admission.briefAllowsCurrent };
 
+            assertHandlerAdmitsForwardDispatch(action, handler, options);
             options?.observeMaterializedAction?.(structuredClone(action));
             if (handler.isNoop?.(action)) {
                 return;
@@ -367,8 +396,10 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 actions: [action],
                 actionIndex: 0,
             };
+            const replayContext = recordedHistoryExecutionContext(undoEntryId);
             const executionContext: HandlerValidationContext = {
                 ...runtimeAuthorityContext,
+                ...replayContext,
                 actions: [action],
                 actionIndex: 0,
                 undoEntryId: undoEntryId ?? command.envelope.commandId,

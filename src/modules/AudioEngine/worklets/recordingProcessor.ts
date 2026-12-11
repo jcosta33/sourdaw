@@ -16,13 +16,15 @@
  *   → { type: 'stopped', publishedSampleCount: number } total samples written
  */
 
+import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
+import { advanceWorkletFrameClock, createWorkletFrameClock } from '#/infra/audioWorklet/workletFrameClock';
+
 import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
     publishInvalidRecordingInput,
-    RECORDING_RING_CONTROL_BYTES,
-    RECORDING_RING_CONTROL_INTS,
+    storeRecordingCorrectedQuanta,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../models/RecordingRingProtocol';
@@ -91,11 +93,17 @@ export function writeRingRelease(
     return nextHead;
 }
 
+/** Web Audio's render quantum: the most frames one `process` call carries. */
+const RENDER_QUANTUM_FRAMES = 128;
+
 class RecordingWorkletProcessor extends AudioWorkletProcessor {
     _target: RingTarget | null = null;
     _range: InputRange = { from: 0, until: 0, firstFrame: 0 };
+    _silence = new Float32Array(RENDER_QUANTUM_FRAMES);
     _channelCount: 1 | 2 = 1;
     _publishedSampleCount = 0;
+    _correctedQuanta = 0;
+    _clock = createWorkletFrameClock();
     _nextContextFrame: number | null = null;
     _startFrame: number | undefined;
     _endFrame: number | undefined;
@@ -112,12 +120,14 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                     this._target = { control, ring: new Float32Array(sab, RECORDING_RING_CONTROL_BYTES) };
                     this._channelCount = data.channelCount ?? 1;
                     this._publishedSampleCount = 0;
+                    this._correctedQuanta = 0;
                     this._nextContextFrame = null;
                     this._startFrame = undefined;
                     this._endFrame = undefined;
                     Atomics.store(control, 0, 0);
                     storeRecordingSampleCount(control, 0);
                     clearRecordingSampleZeroContextFrame(control);
+                    storeRecordingCorrectedQuanta(control, 0);
                     break;
                 }
                 case 'start':
@@ -139,28 +149,45 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][]): boolean {
+        advanceWorkletFrameClock(this._clock, currentFrame, RENDER_QUANTUM_FRAMES);
         const target = this._target;
         if (!this._active || !target) {
             return true;
         }
         const inputBus = inputs[0];
         const input = inputBus?.[0];
-        if (!input || input.length === 0) {
-            return true;
+        if (!inputBus || !input || input.length === 0) {
+            return this.recordSilentQuantum(target);
         }
 
         const right = this._channelCount === 2 ? inputBus[1] : undefined;
         return this.recordRange(target, input, right);
     }
 
+    /**
+     * Web Audio hands a node no channels for a quantum in which nothing upstream is actively
+     * processing, which is silence. Once a take is placed on the frame clock, that quantum is
+     * recorded as silence on its own frames, so the take stays contiguous and a timed Finish
+     * inside it is still reached. An untimed take before its first frame skips it, keeping its
+     * sample zero on the first frame that carried input.
+     */
+    private recordSilentQuantum(target: RingTarget): boolean {
+        if (this._nextContextFrame === null && this._startFrame === undefined) {
+            return true;
+        }
+        const silence = this._silence;
+        return this.recordRange(target, silence, this._channelCount === 2 ? silence : undefined);
+    }
+
     private recordRange(target: RingTarget, left: Float32Array, right: Float32Array | undefined): boolean {
-        const blockEnd = currentFrame + left.length;
+        const blockStart = this._clock.frame;
+        const blockEnd = blockStart + left.length;
         const start = this._startFrame;
         if (start !== undefined && blockEnd <= start) {
             return true;
         }
 
-        const firstFrame = Math.max(currentFrame, start ?? currentFrame);
+        const firstFrame = Math.max(blockStart, start ?? blockStart);
         const lastFrameExclusive = Math.min(blockEnd, this._endFrame ?? blockEnd);
         if (lastFrameExclusive <= firstFrame || !this.hasCompleteInput(target, left, right, firstFrame)) {
             this._active = false;
@@ -169,9 +196,13 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         }
 
         const range = this._range;
-        range.from = firstFrame - currentFrame;
-        range.until = lastFrameExclusive - currentFrame;
+        range.from = firstFrame - blockStart;
+        range.until = lastFrameExclusive - blockStart;
         range.firstFrame = firstFrame;
+        if (this._clock.corrected) {
+            this._correctedQuanta++;
+            storeRecordingCorrectedQuanta(target.control, this._correctedQuanta);
+        }
         this._publishedSampleCount = writeRingRelease(
             target.ring,
             target.control,

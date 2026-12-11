@@ -55,6 +55,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     setLoopEnabled: 'content',
     setMetronomeEnabled: 'content',
     restoreLoopRegion: 'content',
+    restoreTimeSignatureChanges: 'content',
     addClip: 'content',
     moveClip: 'content',
     restoreClipPlacement: 'content',

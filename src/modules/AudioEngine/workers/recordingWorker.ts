@@ -1,11 +1,9 @@
 /// <reference lib="webworker" />
 
-import {
-    isRecordingSampleCount,
-    readRecordingPublication,
-    RECORDING_RING_CONTROL_BYTES,
-    RECORDING_RING_CONTROL_INTS,
-} from '../models/RecordingRingProtocol';
+import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
+
+import { acquireRingChunk } from '../models/RecordingRingChunk';
+import { isRecordingSampleCount } from '../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../models/RecordingWavLimits';
 /**
  * Recording OPFS Worker — drains the SAB ring buffer to an OPFS temp file
@@ -88,113 +86,6 @@ export function buildWavHeader(
     view.setUint32(40, dataBytes, true);
 
     return header;
-}
-
-/**
- * The result of an acquire-read of the recording ring.
- *
- * `overrun` means the producer lapped this reader before it drained: the
- * requested interval's start was overwritten, so no intact chunk exists.
- * `currentWrite` is the head observed under the acquire fence, for diagnostics.
- */
-export type AcquiredRingChunk =
-    | {
-          status: 'ok';
-          chunk: Uint8Array<ArrayBuffer>;
-          nextReadHead: number;
-          sampleZeroContextFrame: number | null;
-      }
-    | { status: 'overrun'; currentWrite: number }
-    | { status: 'retry' }
-    | { status: 'protocol-error' };
-
-/**
- * Acquire-read of the SPSC ring's currently-published samples.
- *
- * A stable even publication sequence brackets the snapshot. The consumer reads
- * the full cumulative count before and after copying, accepting PCM only when
- * neither the sequence nor count changed. This prevents a producer from
- * overwriting part of an in-flight copy while preserving nonblocking polling.
- *
- * The drained samples are copied into a fresh, `ArrayBuffer`-backed `Uint8Array`
- * (not a view over the `SharedArrayBuffer` ring): `FileSystemWritableFileStream`
- * only accepts non-shared `BufferSource`, and decoupling from the ring lets the
- * producer keep writing while this chunk is in flight to OPFS.
- *
- * If the producer lapped the reader — `writeHead - readFrom` exceeds the ring
- * capacity, i.e. the requested start predates the oldest surviving sample — the
- * interval no longer exists in the ring. Reading it modulo capacity would
- * silently return newer samples in place of the lost history, so the read
- * fails with `overrun` instead of returning duplicated PCM. A read starting
- * exactly at `writeHead - capacity` (the oldest surviving sample) succeeds.
- *
- * Exported so the acquire ordering, wrap-around copy, and overrun detection are
- * testable without OPFS.
- */
-export function acquireRingChunk(ring: Float32Array, control: Int32Array, readFrom: number): AcquiredRingChunk {
-    if (!isRecordingSampleCount(readFrom) || ring.length === 0) {
-        return { status: 'protocol-error' };
-    }
-
-    const before = readRecordingPublication(control);
-    if (before.status !== 'stable') {
-        return before;
-    }
-    const available = before.sampleCount - readFrom;
-    if (available < 0) {
-        return { status: 'protocol-error' };
-    }
-    if (available === 0) {
-        return {
-            status: 'ok',
-            chunk: new Uint8Array(0),
-            nextReadHead: readFrom,
-            sampleZeroContextFrame: before.sampleZeroContextFrame,
-        };
-    }
-    // Lapped reader: sample `readFrom` was overwritten before it could be
-    // drained, so the requested interval is gone. Never read it modulo
-    // capacity — that would present newer samples as the original take.
-    if (available > ring.length) {
-        return { status: 'overrun', currentWrite: before.sampleCount };
-    }
-
-    // Copy out of the ring into an owned, non-shared ArrayBuffer (handles
-    // wrap-around). The backing buffer is allocated explicitly as `ArrayBuffer`
-    // so its static type never widens to `ArrayBufferLike` — that lets the byte
-    // view below satisfy `FileSystemWritableFileStream.write`'s non-shared
-    // `BufferSource` requirement with no `as`-cast.
-    const backing = new ArrayBuffer(available * Float32Array.BYTES_PER_ELEMENT);
-    const samples = new Float32Array(backing);
-    const ringSize = ring.length;
-    for (let index = 0; index < available; index++) {
-        samples[index] = ring[(readFrom + index) % ringSize] ?? 0;
-    }
-
-    const after = readRecordingPublication(control);
-    if (after.status !== 'stable') {
-        return after;
-    }
-    const afterAvailable = after.sampleCount - readFrom;
-    if (afterAvailable < 0) {
-        return { status: 'protocol-error' };
-    }
-    if (afterAvailable > ring.length) {
-        return { status: 'overrun', currentWrite: after.sampleCount };
-    }
-    if (
-        after.sequence !== before.sequence ||
-        after.sampleCount !== before.sampleCount ||
-        after.sampleZeroContextFrame !== before.sampleZeroContextFrame
-    ) {
-        return { status: 'retry' };
-    }
-    return {
-        status: 'ok',
-        chunk: new Uint8Array(backing),
-        nextReadHead: before.sampleCount,
-        sampleZeroContextFrame: before.sampleZeroContextFrame,
-    };
 }
 
 let ring: Float32Array | null = null;

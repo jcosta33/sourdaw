@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, type MockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 
@@ -115,6 +116,7 @@ describe('createWebAudioEngine content-readiness timeout cohort', () => {
         loads = [];
         loadObservers = [Promise.withResolvers<ContentLoad>(), Promise.withResolvers<ContentLoad>()];
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareCrumbsDevice: ({ signal }) => {
                 if (!signal) {
                     throw new Error('Expected TrackNode to own the Crumbs content signal');
@@ -133,7 +135,7 @@ describe('createWebAudioEngine content-readiness timeout cohort', () => {
     });
 
     afterEach(async () => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         await engine.dispose();
         vi.unstubAllGlobals();
         vi.useRealTimers();

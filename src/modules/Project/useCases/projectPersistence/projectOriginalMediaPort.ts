@@ -35,7 +35,9 @@ let port: ProjectOriginalMediaPort | null = null;
 
 function requirePort(): ProjectOriginalMediaPort {
     if (port === null) {
-        throw new Error('Project original media is unavailable');
+        throw new Error(
+            'projectOriginalMediaPort: no original media provider is registered; call projectOriginalMediaPort.configure() from configureProjectOriginalMediaPort() in src/app/configureProjectOriginalMediaPort.ts'
+        );
     }
     return port;
 }
@@ -51,7 +53,7 @@ export const projectOriginalMediaPort = {
         return requirePort().activate(projectId, hashes, shouldContinue);
     },
     /** The composition root registers Collaboration's contract surface here. */
-    configure(next: ProjectOriginalMediaPort | null): void {
+    configure(next: ProjectOriginalMediaPort): void {
         port = next;
     },
 };

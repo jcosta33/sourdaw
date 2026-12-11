@@ -330,7 +330,7 @@
     "src/modules/Fermenter/presentations/components/PresetBrowser.tsx": 600,
     "src/modules/Fermenter/presentations/components/SignalFlowView.tsx": 600,
     "src/modules/Fermenter/presentations/components/XYPad.tsx": 600,
-    "src/modules/Fermenter/presentations/views/FermenterPanel.tsx": 1049,
+    "src/modules/Fermenter/presentations/views/FermenterPanel.tsx": 938,
     "src/modules/Fermenter/presentations/views/TransformPad.tsx": 600,
     "src/modules/Fermenter/repositories/fermenterPresets.ts": 2555,
     "src/modules/Gluten/presentations/components/GlutenCurve.tsx": 600,

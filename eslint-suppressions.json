@@ -445,7 +445,7 @@
   },
   "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
     "no-void": {
-      "count": 3
+      "count": 2
     }
   },
   "src/modules/Levain/presentations/components/MicBlendSlider.tsx": {

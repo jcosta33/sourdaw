@@ -28,6 +28,7 @@ import {
     laneBranchName,
     type LaneChangeType,
 } from './prContract.ts';
+import { enableSharedWorktreeConfig, runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import { assertStackAcyclic, readLaneStack, writeLaneStack, type LaneStack } from './stackedLanes.ts';
 import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 
@@ -75,12 +76,26 @@ export function authorIdentityWorktreeArgs(): string[][] {
     ];
 }
 
+/**
+ * Reads the shared extension raw from the repository's own config, empty when unset. Git honours
+ * `extensions.*` only there, so a value an include or `-c` supplies does not count as enabled.
+ */
+export function authorIdentityExtensionReadArgs(): string[] {
+    return ['config', '--local', '--default=', '--get', 'extensions.worktreeConfig'];
+}
+
 /** Applies the whole stamp to one lane through the caller's runner. */
 export function runAuthorIdentityStamp(
     lanePath: string,
-    run: (command: string, args: string[], options: { cwd: string }) => void
+    run: (command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }) => void,
+    capture: (command: string, args: string[], options: { cwd: string }) => string,
+    wait?: (milliseconds: number) => void
 ): void {
-    run('git', authorIdentityExtensionArgs(), { cwd: lanePath });
+    enableSharedWorktreeConfig(
+        () => capture('git', authorIdentityExtensionReadArgs(), { cwd: lanePath }),
+        () => run('git', authorIdentityExtensionArgs(), { cwd: lanePath, env: sharedConfigWriteEnv() }),
+        wait
+    );
     for (const args of authorIdentityWorktreeArgs()) {
         run('git', args, { cwd: lanePath });
     }
@@ -471,14 +486,23 @@ export function shellPort(
             if (reservedBranch) {
                 run('git', ['worktree', 'add', path, branch], { cwd: primaryRoot });
             } else {
-                run('git', ['worktree', 'add', '-b', branch, path, 'origin/main'], { cwd: primaryRoot });
+                // Tracking origin/main would write the branch's remote and merge into the shared
+                // config under the lock other lanes contend for (#7606); lane tooling pushes explicit refs.
+                run('git', ['worktree', 'add', '--no-track', '-b', branch, path, 'origin/main'], {
+                    cwd: primaryRoot,
+                });
             }
         },
         stampAuthorIdentity: (path) => {
-            runAuthorIdentityStamp(path, run);
+            runAuthorIdentityStamp(path, run, capture);
         },
         saveAuthorModel: (branch, model) => {
-            run('git', ['config', `branch.${branch}.sourdaw-author-model`, model], { cwd: primaryRoot });
+            runSharedConfigWrite(() =>
+                run('git', ['config', `branch.${branch}.sourdaw-author-model`, model], {
+                    cwd: primaryRoot,
+                    env: sharedConfigWriteEnv(),
+                })
+            );
         },
         reserveStackBranch: (branch, head) => {
             run('git', ['branch', branch, head], { cwd: primaryRoot });
@@ -486,9 +510,12 @@ export function shellPort(
         stackParent: (path, childBranch) => inspectStackParent(path, childBranch, primaryRoot, capture),
         saveStack: (descriptor) => {
             writeLaneStack(primaryRoot, descriptor);
-            run('git', ['config', `branch.${descriptor.childBranch}.sourdaw-stack-fork`, descriptor.forkHead], {
-                cwd: primaryRoot,
-            });
+            runSharedConfigWrite(() =>
+                run('git', ['config', `branch.${descriptor.childBranch}.sourdaw-stack-fork`, descriptor.forkHead], {
+                    cwd: primaryRoot,
+                    env: sharedConfigWriteEnv(),
+                })
+            );
         },
         nodeModulesLinkTarget: (path) => resolveNodeModulesLinkTarget(path),
         lock: (path) => {

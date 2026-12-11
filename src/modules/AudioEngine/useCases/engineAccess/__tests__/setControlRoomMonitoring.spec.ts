@@ -1,13 +1,16 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { setControlRoomMonitoring } from '../setControlRoomMonitoring';
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { setControlRoomMonitoring: vi.fn() },
-}));
+const audioEngine = vi.hoisted(() => ({ setControlRoomMonitoring: vi.fn() }));
 
 describe('setControlRoomMonitoring', () => {
+    beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
+    });
+
     it('hands the monitoring to the app engine’s listening path unchanged', () => {
         setControlRoomMonitoring({ monoActive: true, dimGain: 0.25 });
 

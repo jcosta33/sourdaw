@@ -3361,7 +3361,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
         "eslint/complexity": {
-            "count": 34
+            "count": 33
         },
         "eslint/max-depth": {
             "count": 9
@@ -3370,7 +3370,7 @@
             "count": 13
         },
         "eslint/max-params": {
-            "count": 15
+            "count": 14
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 29
@@ -3388,7 +3388,7 @@
             "count": 3
         },
         "typescript/no-non-null-assertion": {
-            "count": 28
+            "count": 26
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeSharedVocalFxBusesPlan.ts": {
@@ -4416,14 +4416,6 @@
     },
     "src/modules/AiRuntime/useCases/exactActionDescriptions/describeExactDeviceParameter.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/executeBriefCompile.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -5687,12 +5679,6 @@
         }
     },
     "src/modules/Arrangement/handlers/track/restoreFreezeState.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
@@ -8925,7 +8911,7 @@
             "count": 2
         },
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 5
+            "count": 4
         },
         "typescript/no-non-null-assertion": {
             "count": 21
@@ -9141,7 +9127,7 @@
             "count": 1
         },
         "eslint/max-depth": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-lines-per-function": {
             "count": 2
@@ -9170,11 +9156,6 @@
         }
     },
     "src/modules/AudioEngine/useCases/deviceControls/scheduleDeviceKeyOn.ts": {
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/AudioEngine/useCases/deviceControls/scheduleDeviceParam.ts": {
         "eslint/max-params": {
             "count": 1
         }
@@ -9766,7 +9747,7 @@
     },
     "src/modules/AudioEngine/workers/recordingWorker.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/AudioEngine/worklets/__tests__/bacteriaProcessor.spec.ts": {
@@ -10714,7 +10695,7 @@
             "count": 2
         },
         "typescript/no-non-null-assertion": {
-            "count": 6
+            "count": 3
         }
     },
     "src/modules/Bacteria/presentations/views/__tests__/BacteriaPanel.routing.spec.tsx": {
@@ -12193,11 +12174,6 @@
             "count": 9
         }
     },
-    "src/modules/CommandInterface/useCases/keyboardShortcutActions/clipShortcuts/duplicateSelectedClipsForward.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/CommandInterface/useCases/keyboardShortcutActions/clipShortcuts/enqueueClipDuplicate.ts": {
         "eslint/complexity": {
             "count": 1
@@ -13416,7 +13392,7 @@
     },
     "src/modules/Fermenter/presentations/views/FermenterPanel.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 2
@@ -13730,7 +13706,7 @@
     },
     "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-lines-per-function": {
             "count": 5
@@ -13740,11 +13716,6 @@
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 4
-        }
-    },
-    "src/modules/Grinder/presentations/views/__tests__/GrinderDisclosure.integration.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 2
         }
     },
     "src/modules/Grinder/repositories/neuralLibraryPersistence/classifyGrinderNeuralPersistenceError.ts": {
@@ -14012,14 +13983,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/MIDI/handlers/chordTrack/handleRestoreChordTrackState.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 3
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -18270,9 +18233,6 @@
     "src/modules/WorkspaceShell/presentations/hooks/useActiveDevicePanel.ts": {
         "eslint/max-lines-per-function": {
             "count": 2
-        },
-        "typescript/no-unnecessary-type-parameters": {
-            "count": 1
         }
     },
     "src/modules/WorkspaceShell/presentations/hooks/useAppInitialization.ts": {
