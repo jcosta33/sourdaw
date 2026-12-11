@@ -241,6 +241,8 @@ function seedTracks(tracks: TrackSeed[]): void {
     mocks.trackStoreValue.value = {
         selectedTrackId: null,
         tracks: tracks.map((track) => ({
+            activeAlternativeId: 'alt-1',
+            alternatives: [],
             clips: (track.clips ?? []).map((clip) => ({
                 audioBufferId: clip.audioBufferId,
                 id: clip.id,
