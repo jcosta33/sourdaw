@@ -20,6 +20,25 @@ describe('workletFrameClock', () => {
         expect(clock.correctedQuanta).toBe(0);
     });
 
+    it('takes a first call at frame zero as observed, not as a stale repeat', () => {
+        const clock = createWorkletFrameClock();
+        const first = advanceWorkletFrameClock(clock, 0, QUANTUM);
+
+        expect(first).toBe(0);
+        expect(clock.corrected).toBe(false);
+        expect(clock.correctedQuanta).toBe(0);
+
+        expect(advanceWorkletFrameClock(clock, 128, QUANTUM)).toBe(128);
+        expect(clock.correctedQuanta).toBe(0);
+    });
+
+    it('counts a stale repeat after a first call at frame zero once', () => {
+        const { clock, frames } = advanceThrough([0, 128, 128, 384]);
+
+        expect(frames).toEqual([0, 128, 256, 384]);
+        expect(clock.correctedQuanta).toBe(1);
+    });
+
     it('advances one quantum past a currentFrame that repeats the previous call', () => {
         const { clock, frames } = advanceThrough([384, 384, 640]);
 
