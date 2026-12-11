@@ -15,6 +15,12 @@
  */
 
 import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
+import {
     GRAND_BOULE_CONTROL_HEADER_BYTES,
     GRAND_BOULE_CONTROL_INT_COUNT,
     GRAND_BOULE_FLUSH_GENERATION_IDX,
@@ -36,7 +42,7 @@ import { publishGrandBouleConsumerClock } from './grandBouleConsumerClock';
  * The engine worker schedules notes against the frames it produces, but every
  * `sampleFrame` in the app is a context frame; this is the only thing that
  * relates the two, and only this side can measure it. It is not a constant: a
- * ring underrun advances `currentFrame` while `readHead` stands still, so the
+ * ring underrun advances the context frame while `readHead` stands still, so the
  * two clocks separate permanently at every dropout.
  */
 /**
@@ -143,6 +149,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
      * before that is the startup pre-roll, not a dropout, and is not counted.
      */
     _hasDelivered = false;
+    _clock = createWorkletFrameClock();
     /**
      * Count starvation from the very first quantum instead of waiting for the
      * ring to deliver once.
@@ -214,7 +221,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
         }
         Atomics.add(counters, DROPOUT_BLOCKS_IDX, 1);
         Atomics.add(counters, DROPOUT_SILENT_FRAMES_IDX, frames);
-        Atomics.store(counters, DROPOUT_LAST_FRAME_IDX, currentFrame | 0);
+        Atomics.store(counters, DROPOUT_LAST_FRAME_IDX, this._clock.frame | 0);
     }
 
     /**
@@ -228,7 +235,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
      * — bounded `Atomics` operations on an already-mapped view, no allocation
      * and no blocking lock.
      */
-    _publishConsumerClock(readHead: number, audibleContextFrame = currentFrame): void {
+    _publishConsumerClock(readHead: number, audibleContextFrame = this._clock.frame): void {
         const sync = this._syncInts;
         if (!sync) {
             return;
@@ -261,6 +268,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (this._disposed) {
             silenceOutput(outputs);
             return false;
@@ -287,7 +295,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
             const flushHead = Atomics.load(this._controlInts, GRAND_BOULE_FLUSH_HEAD_IDX);
             // This quantum is forced to silence. The first preserved or newly
             // rendered frame at `flushHead` can be audible only next quantum.
-            this._publishConsumerClock(flushHead, currentFrame + frames);
+            this._publishConsumerClock(flushHead, blockStart + frames);
             Atomics.store(this._controlInts, GRAND_BOULE_READ_HEAD_IDX, flushHead);
             out0.fill(0);
             out1?.fill(0);
@@ -312,7 +320,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
         if (!consumed) {
             // This quantum is forced to silence. The unchanged read head can
             // first become audible in the following context quantum.
-            this._publishConsumerClock(readHead, currentFrame + frames);
+            this._publishConsumerClock(readHead, blockStart + frames);
             out0.fill(0);
             out1?.fill(0);
             // Underrun — output silence. The engine worker will catch up. This

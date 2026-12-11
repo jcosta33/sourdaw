@@ -1,3 +1,6 @@
+/** Web Audio's render quantum: the frames one `process()` call renders. */
+export const WORKLET_RENDER_QUANTUM_FRAMES = 128;
+
 /**
  * The frame clock every AudioWorklet processor reads instead of the global `currentFrame`.
  *
