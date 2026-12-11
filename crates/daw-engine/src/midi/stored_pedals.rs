@@ -432,12 +432,14 @@ impl StoredPedals {
         self.owe_bend(channel, PITCH_BEND_CENTRE);
     }
 
-    /// Whether the player holds `pedal` on the channel of `bit`: a claim
-    /// nothing queued has ended, or a live press still queued.
+    /// Whether the player holds `pedal` on the channel of `bit`: a claim no
+    /// queued lift or Reset All Controllers has let go, or a live press still
+    /// queued. A queued All Notes Off does not count against the claim: it
+    /// leaves the pedal down, and a discard of the queue would leave the claim
+    /// standing, so a release decided on it would strand the pedal.
     fn player_holds_pedal(&self, pedal: usize, bit: u16) -> bool {
-        let standing = self.live[pedal] & !self.queued_claim_ended[pedal];
-        let queued_press = self.queued_live[pedal] & self.queued_live_down[pedal];
-        (standing | queued_press) & bit != 0
+        let standing = self.live[pedal] & !self.queued_live_lift[pedal];
+        (standing | self.queued_live_pressed[pedal]) & bit != 0
     }
 
     /// Let the player's hold on `pedal` and `channel` go, as if they had sent
@@ -455,7 +457,8 @@ impl StoredPedals {
         if !self.player_holds_pedal(pedal, bit) {
             return None;
         }
-        if self.engaged[pedal] & bit != 0 {
+        let held_by_store = self.engaged[pedal] & !self.lifted_in_queue[pedal];
+        if held_by_store & bit != 0 {
             self.live[pedal] &= !bit;
             self.queued_live_down[pedal] &= !bit;
             self.queued_live_held_press[pedal] &= !bit;
@@ -569,7 +572,6 @@ impl StoredPedals {
         let mut delivered_presses = [[0u8; 16]; 3];
         let mut delivered_up = [0u16; 3];
         let mut delivered_bends = 0u16;
-        let mut delivered_resets = 0u16;
         for event in delivered {
             match event.message {
                 MidiChannelMessage::ControlChange {
@@ -577,7 +579,6 @@ impl StoredPedals {
                     ..
                 } => {
                     if let Some(bit) = channel_bit(event.channel) {
-                        delivered_resets |= bit;
                         for up in &mut delivered_up {
                             *up |= bit;
                         }
@@ -623,25 +624,47 @@ impl StoredPedals {
             self.settle_edge_lifts(pedal, delivered_up[pedal]);
             self.engaged[pedal] &= !(self.lifted_in_queue[pedal] & delivered_up[pedal]);
         }
-        self.follow_wheel_claim(delivered_bends, delivered_resets);
+        self.follow_wheel_claim(delivered);
         self.owed_bends &= !(self.paying_bends & delivered_bends);
         self.owe_queued_bends(self.queued_bends & !delivered_bends);
         self.clear_queued_live();
     }
 
     /// Move the player's wheel claim through what the instrument was handed,
-    /// oldest source first: an owed bend's payment (the position it carries),
-    /// a Reset All Controllers (centred), the latest live bend queued (its
-    /// position), and last a stored bend or Reset All Controllers queued after
-    /// it, which ends the claim. A live bend counts as received when any bend
-    /// on its channel was, as [`Self::confirm_queued_live`] reads it.
-    fn follow_wheel_claim(&mut self, delivered_bends: u16, delivered_resets: u16) {
-        let paid = self.owed_bends & self.paying_bends & delivered_bends;
-        self.wheel_claim = (self.wheel_claim & !paid) | (paid & off_centre(&self.owed_bend));
-        self.wheel_claim &= !delivered_resets;
-        let live = self.queued_bends & delivered_bends;
-        self.wheel_claim = (self.wheel_claim & !live) | (live & off_centre(&self.queued_bend));
-        self.wheel_claim &= !(self.stored_wheel_queued & (delivered_bends | delivered_resets));
+    /// in the order it was handed it: a bend off centre claims the wheel, a
+    /// centred bend or a Reset All Controllers lets it go. The device queues
+    /// the player's bends and the payments of the bends they were owed ahead of
+    /// the stored events the render pushes, so a stored bend or Reset All
+    /// Controllers that arrives on a channel (`stored_wheel_queued`) is the
+    /// last move there, and the wheel is no longer the player's whatever the
+    /// live bend before it was. A live bend the buffer shed is never handed to
+    /// the instrument, so it claims nothing until its payment arrives.
+    fn follow_wheel_claim(&mut self, delivered: &[MidiNoteEvent]) {
+        let mut moved = 0u16;
+        for event in delivered {
+            let Some(bit) = channel_bit(event.channel) else {
+                continue;
+            };
+            match event.message {
+                MidiChannelMessage::PitchBend { value } => {
+                    moved |= bit;
+                    if value == PITCH_BEND_CENTRE {
+                        self.wheel_claim &= !bit;
+                    } else {
+                        self.wheel_claim |= bit;
+                    }
+                }
+                MidiChannelMessage::ControlChange {
+                    controller: CC_RESET_ALL_CONTROLLERS,
+                    ..
+                } => {
+                    moved |= bit;
+                    self.wheel_claim &= !bit;
+                }
+                _ => {}
+            }
+        }
+        self.wheel_claim &= !(self.stored_wheel_queued & moved);
     }
 
     /// Whether no live message, payment or edge decision waits on the queue.
@@ -1035,17 +1058,6 @@ fn sheddable_presses(events: &[MidiNoteEvent], pedal: usize, channel: usize) -> 
         .filter(|reading| reading.engaged && reading.pedal == pedal && reading.channel == channel)
         .count();
     u8::try_from(count).unwrap_or(u8::MAX)
-}
-
-/// The channels whose position in `bends` is off centre.
-fn off_centre(bends: &[u16; 16]) -> u16 {
-    let mut off = 0u16;
-    for (channel, value) in bends.iter().enumerate() {
-        if *value != PITCH_BEND_CENTRE {
-            off |= 1u16 << channel;
-        }
-    }
-    off
 }
 
 /// The index and bit of a MIDI channel, or `None` off the sixteen channels.

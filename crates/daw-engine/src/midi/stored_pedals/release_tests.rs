@@ -119,6 +119,47 @@ fn nothing_is_released_where_the_player_holds_nothing() {
     });
 }
 
+/// All Notes Off leaves the pedal down: a release decided behind one still
+/// lifts the pedal, and a discard of the queue that takes the message leaves
+/// the claim standing for the release to have let go.
+#[test]
+fn a_queued_all_notes_off_does_not_end_the_claim_a_release_lets_go() {
+    for_each_pedal_and_channel(|pedal, channel| {
+        let mut pedals = StoredPedals::default();
+        deliver_live(&mut pedals, control(channel, pedal_controller(pedal), 127));
+        pedals.queue_live(&control(channel, CC_ALL_NOTES_OFF, 0));
+        assert_eq!(
+            pedals.release_pedal(channel, pedal).as_ref().map(seen),
+            Some(lift(channel, pedal)),
+            "pedal {pedal}, channel {channel}"
+        );
+    });
+}
+
+/// A press queued ahead of an All Notes Off is still down on the instrument
+/// once it arrives, so the release lifts it.
+#[test]
+fn a_press_queued_before_an_all_notes_off_is_released_with_a_lift() {
+    let mut pedals = StoredPedals::default();
+    pedals.queue_live(&control(0, 64, 127));
+    pedals.queue_live(&control(0, CC_ALL_NOTES_OFF, 0));
+    assert!(pedals.release_pedal(0, SUSTAIN).is_some());
+}
+
+/// A lift queued ahead of the release lifts the store's press too, so the
+/// store no longer holds the pedal and the player's later press is lifted.
+#[test]
+fn a_stored_press_a_queued_lift_will_lift_does_not_hold_the_pedal_for_the_store() {
+    let mut pedals = StoredPedals::default();
+    pedals.track(&control(0, 64, 100));
+    pedals.queue_live(&control(0, 64, 0));
+    pedals.queue_live(&control(0, 64, 127));
+    assert_eq!(
+        pedals.release_pedal(0, SUSTAIN).as_ref().map(seen),
+        Some(lift(0, SUSTAIN))
+    );
+}
+
 #[test]
 fn a_hold_is_released_on_its_own_pedal_and_channel_only() {
     let mut pedals = StoredPedals::default();
