@@ -14,6 +14,7 @@ type LoopSlotMock = {
     column: number;
     state: 'empty' | 'queuedRecord' | 'recording' | 'queuedFinish' | 'ready' | 'playing' | 'overdubbing' | 'stopped';
     lengthBeats: number;
+    overdubHistory?: 'undo' | 'redo' | 'pending';
     layers: Array<{ id: string; layerIndex: number; recordedAt: string; muted: boolean; volume: number }>;
     loopCount: number;
     volume: number;
@@ -192,6 +193,59 @@ describe('LoopStationPanel', () => {
         mocks.trackState.tracks = [{ id: 'master', name: 'Master', color: null, kind: 'master' }];
         renderPanel();
         expect(screen.getByText('No tracks to loop')).toBeInTheDocument();
+    });
+
+    function renderHistorySlot(direction: 'undo' | 'redo' | 'pending'): void {
+        mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
+        mocks.loopState.slots = [
+            {
+                id: 'slot-1',
+                trackId: 't1',
+                row: 0,
+                column: 0,
+                state: 'playing',
+                lengthBeats: 4,
+                layers: [{ id: 'base', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                loopCount: 0,
+                volume: 1,
+                quantize: true,
+                fadeBeats: 0,
+                overdubHistory: direction,
+            },
+        ];
+        renderPanel();
+    }
+
+    it.each(['undo', 'redo'] as const)('dispatches the available %s history action', (direction) => {
+        renderHistorySlot(direction);
+        const undo = screen.getByRole('button', { name: 'Undo last layer on slot 1' });
+        const redo = screen.getByRole('button', { name: 'Redo last layer on slot 1' });
+        expect(undo).toHaveProperty('disabled', direction !== 'undo');
+        expect(redo).toHaveProperty('disabled', direction !== 'redo');
+        fireEvent.click(direction === 'undo' ? undo : redo);
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'toggleLoopRecord', payload: { slotId: 'slot-1', direction } },
+            { skipMacroRecording: true }
+        );
+    });
+
+    it('disables both history actions while a take is pending', () => {
+        renderHistorySlot('pending');
+        expect(screen.getByRole('button', { name: 'Undo last layer on slot 1' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Redo last layer on slot 1' })).toBeDisabled();
+    });
+
+    it('excludes ordinary first-pass Undo from macro recording', () => {
+        renderRecordingSlot({
+            state: 'ready',
+            lengthBeats: 4,
+            layers: [{ id: 'base', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Undo last layer on slot 1' }));
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'toggleLoopRecord', payload: { slotId: 'slot-1', direction: 'undo' } },
+            { skipMacroRecording: true }
+        );
     });
 
     it('dispatches Record only for an armed audio track', () => {

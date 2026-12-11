@@ -5434,7 +5434,7 @@
     },
     "src/modules/Arrangement/handlers/device/handleSetSend.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/isGeneratedMidiStateCurrent.ts": {
@@ -16090,19 +16090,11 @@
             "count": 3
         }
     },
-    "src/modules/Proof/presentations/views/__tests__/ProofDisclosure.integration.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 4
-        }
-    },
     "src/modules/Proof/presentations/views/__tests__/ProofPanel.spec.tsx": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "vitest/no-conditional-expect": {
             "count": 1
         }
     },
@@ -18683,7 +18675,7 @@
     },
     "src/modules/Yeast/presentations/views/YeastPanel.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 3
@@ -19540,11 +19532,6 @@
             "count": 2
         }
     },
-    "tests/e2e/proofMissionCeilingTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
-        }
-    },
     "tests/e2e/punchCountInTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 2
@@ -19658,16 +19645,6 @@
     "tests/e2e/virtualKeyboardTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 3
-        }
-    },
-    "tests/e2e/yeastMidiFxDeepTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 10
-        }
-    },
-    "tests/e2e/yeastParamMatrix.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 1
         }
     }
 }
