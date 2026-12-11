@@ -72,7 +72,10 @@ function isStep(message: DataMessage): boolean {
  * MSB, steps and LSB raw, in the order they were sent, and one with no Data
  * Entry before them drops the steps and keeps only the LSB. A
  * fresh select does not end the run, because the select resets the machine's
- * data bytes but not the value it stepped.
+ * data bytes but not the value it stepped. The final selection is therefore
+ * restored in two parts (`finalSelectionMessages`): the data it held before its
+ * last select, then the select again, then only the writes since, because the
+ * decoder's data bytes hold nothing else after that select.
  */
 function recordDataEntry(
     dataByParameter: Map<string, ParameterData>,
@@ -172,35 +175,117 @@ function anchorSteps(data: ParameterData, state: MidiChannelControllerState): Pa
     };
 }
 
-function chaseChannel(channel: number, messages: readonly ChannelControllerMessage[]): ChannelControllerMessage[] {
+function isSelectController(controller: number): boolean {
+    return (
+        controller === CC_RPN_MSB ||
+        controller === CC_RPN_LSB ||
+        controller === CC_NRPN_MSB ||
+        controller === CC_NRPN_LSB
+    );
+}
+
+/**
+ * What the parameter selected now was written, split at the select that last
+ * arrived: its data as the fold held it then, and what was written to it since,
+ * in the form the fold keeps it. A select leaves the decoder's data bytes
+ * holding only the writes after it.
+ */
+type SelectedWrites = {
+    before: ParameterData | undefined;
+    since: Map<string, ParameterData>;
+};
+
+type ChannelFold = {
+    state: MidiChannelControllerState;
+    dataByParameter: Map<string, ParameterData>;
+    writes: SelectedWrites;
+};
+
+function beginSelectedWrites(
+    state: MidiChannelControllerState,
+    dataByParameter: Map<string, ParameterData>
+): SelectedWrites {
+    const since = new Map<string, ParameterData>();
+    const { selectedParameterKind: kind, selectedParameterMsb: msb, selectedParameterLsb: lsb } = state;
+    if (kind === null || getSelectedParameterNumber(state) === null) {
+        return { before: undefined, since };
+    }
+    const held = dataByParameter.get(parameterKey(kind, msb, lsb));
+    since.set(parameterKey(kind, msb, lsb), {
+        kind,
+        msb,
+        lsb,
+        dataMsb: undefined,
+        anchored: held?.anchored ?? false,
+        trail: [],
+    });
+    return { before: held && { ...held, trail: [...held.trail] }, since };
+}
+
+function foldChannel(messages: readonly ChannelControllerMessage[]): ChannelFold {
     const state = createMidiChannelControllerState();
     const dataByParameter = new Map<string, ParameterData>();
+    const fold: ChannelFold = { state, dataByParameter, writes: beginSelectedWrites(state, dataByParameter) };
     for (const message of messages) {
         const { controller, value } = message;
         const taken = applyRegisteredParameterChange(state, controller, value);
+        if (taken && isSelectController(controller)) {
+            fold.writes = beginSelectedWrites(state, dataByParameter);
+        }
         if (taken && isDataController(controller) && getSelectedParameterNumber(state) !== null) {
             recordDataEntry(dataByParameter, state, message);
+            recordDataEntry(fold.writes.since, state, message);
         }
     }
-    const anchored = [...dataByParameter.values()].flatMap((data) => anchorSteps(data, state) ?? []);
-    const restored = anchored.flatMap((data) => [
-        ...selectMessages(channel, data.kind, data.msb, data.lsb),
-        ...dataMessages(channel, data),
-    ]);
+    return fold;
+}
+
+function parameterBlocks(channel: number, fold: ChannelFold, exceptKey: string | null): ChannelControllerMessage[] {
+    return [...fold.dataByParameter]
+        .filter(([key]) => key !== exceptKey)
+        .flatMap(([, data]) => anchorSteps(data, fold.state) ?? [])
+        .flatMap((data) => [...selectMessages(channel, data.kind, data.msb, data.lsb), ...dataMessages(channel, data)]);
+}
+
+/**
+ * The final selection: its select, the data it held before it was last selected
+ * and, after that data, its select again, because the decoder's data bytes hold
+ * only the writes since the last select. Then those writes alone.
+ */
+function finalSelectionMessages(
+    channel: number,
+    fold: ChannelFold,
+    selected: Readonly<{ kind: SelectedParameterKind; key: string }>
+): ChannelControllerMessage[] {
+    const { state, writes } = fold;
+    const select = selectMessages(channel, selected.kind, state.selectedParameterMsb, state.selectedParameterLsb);
+    const earlier = writes.before ? anchorSteps(writes.before, state) : null;
+    const earlierMessages = earlier ? dataMessages(channel, earlier) : [];
+    const recent = writes.since.get(selected.key);
+    const recentData = recent ? anchorSteps(recent, state) : null;
+    return [
+        ...select,
+        ...earlierMessages,
+        ...(earlierMessages.length > 0 ? select : []),
+        ...(recentData ? dataMessages(channel, recentData) : []),
+    ];
+}
+
+function chaseChannel(channel: number, messages: readonly ChannelControllerMessage[]): ChannelControllerMessage[] {
+    const fold = foldChannel(messages);
+    const { state } = fold;
     const { selectedParameterKind: kind } = state;
     if (kind === null) {
-        return restored;
+        return [];
     }
-    const selection = { kind, msb: state.selectedParameterMsb, lsb: state.selectedParameterLsb };
-    const lastRestored = anchored.at(-1);
-    if (
-        lastRestored &&
-        parameterKey(lastRestored.kind, lastRestored.msb, lastRestored.lsb) ===
-            parameterKey(selection.kind, selection.msb, selection.lsb)
-    ) {
-        return restored;
+    if (getSelectedParameterNumber(state) === null) {
+        return [
+            ...parameterBlocks(channel, fold, null),
+            ...selectMessages(channel, kind, state.selectedParameterMsb, state.selectedParameterLsb),
+        ];
     }
-    return [...restored, ...selectMessages(channel, selection.kind, selection.msb, selection.lsb)];
+    const key = parameterKey(kind, state.selectedParameterMsb, state.selectedParameterLsb);
+    return [...parameterBlocks(channel, fold, key), ...finalSelectionMessages(channel, fold, { kind, key })];
 }
 
 /**

@@ -9,9 +9,32 @@ import { describe, expect, it } from 'vitest';
 
 import { createMidiChannelControllerState } from '../../../models/MidiControllerState';
 import { applyRegisteredParameterChange } from '../../../services/applyRegisteredParameterChange';
+import { decodeRegisteredParameterState } from '../decodeRegisteredParameterState';
 import { projectChasedRegisteredParameters } from '../projectChasedRegisteredParameters';
 
 const cc = (controller: number, value: number, channel = 0) => ({ channel, controller, value });
+
+/** What a receiver that keeps data per parameter holds after the messages: each parameter's data bytes and step count. */
+function valuesByParameter(messages: readonly ReturnType<typeof cc>[]): Record<string, unknown> {
+    const state = createMidiChannelControllerState();
+    const values: Record<string, { msb?: number; lsb?: number; steps: number }> = {};
+    for (const { controller, value } of messages) {
+        applyRegisteredParameterChange(state, controller, value);
+        const isData = controller === 6 || controller === 38 || controller === 96 || controller === 97;
+        if (isData && state.selectedParameterKind !== null) {
+            const key = `${state.selectedParameterKind}:${state.selectedParameterMsb}:${state.selectedParameterLsb}`;
+            const held = (values[key] ??= { steps: 0 });
+            if (controller === 6) {
+                held.msb = value;
+            } else if (controller === 38) {
+                held.lsb = value;
+            } else {
+                held.steps += controller === 96 ? 1 : -1;
+            }
+        }
+    }
+    return values;
+}
 
 describe('projectChasedRegisteredParameters', () => {
     it('restores nothing from no messages', () => {
@@ -162,7 +185,67 @@ describe('projectChasedRegisteredParameters', () => {
     it('keeps an increment across a reselect of its parameter, which the machine keeps the value for', () => {
         expect(
             projectChasedRegisteredParameters([cc(101, 0), cc(100, 0), cc(6, 2), cc(96, 0), cc(101, 0), cc(100, 0)])
-        ).toEqual([cc(101, 0), cc(100, 0), cc(6, 2), cc(96, 0)]);
+        ).toEqual([cc(101, 0), cc(100, 0), cc(6, 2), cc(96, 0), cc(101, 0), cc(100, 0)]);
+    });
+
+    describe('the final selection is selected again after the data it held before its last select', () => {
+        it('re-sends the select, then the LSB written since, behind the data held before it', () => {
+            expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(6, 76), cc(99, 5), cc(38, 61)])).toEqual(
+                [cc(99, 5), cc(98, 2), cc(6, 76), cc(99, 5), cc(98, 2), cc(38, 61)]
+            );
+        });
+
+        it('re-sends the select, then the MSB written since, behind the data held before it', () => {
+            expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(6, 76), cc(99, 5), cc(6, 41)])).toEqual([
+                cc(99, 5),
+                cc(98, 2),
+                cc(6, 76),
+                cc(99, 5),
+                cc(98, 2),
+                cc(6, 41),
+            ]);
+        });
+
+        it('ends on the select when nothing was written after the last select', () => {
+            expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(6, 76), cc(99, 5)])).toEqual([
+                cc(99, 5),
+                cc(98, 2),
+                cc(6, 76),
+                cc(99, 5),
+                cc(98, 2),
+            ]);
+        });
+
+        it('sends the select once when its data was all written after its only select', () => {
+            expect(projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(6, 76)])).toEqual([
+                cc(99, 5),
+                cc(98, 2),
+                cc(6, 76),
+            ]);
+        });
+
+        it('sends nothing more when the final selection is null', () => {
+            expect(
+                projectChasedRegisteredParameters([cc(99, 5), cc(98, 2), cc(6, 76), cc(101, 127), cc(100, 127)])
+            ).toEqual([cc(99, 5), cc(98, 2), cc(6, 76), cc(101, 127), cc(100, 127)]);
+        });
+
+        it.each([
+            {
+                name: 'a step written since',
+                stream: [cc(101, 0), cc(100, 0), cc(6, 2), cc(101, 0), cc(96, 0)],
+                chased: [cc(101, 0), cc(100, 0), cc(6, 2), cc(101, 0), cc(100, 0), cc(96, 0)],
+            },
+            {
+                name: 'only an LSB written since',
+                stream: [cc(101, 0), cc(100, 0), cc(6, 2), cc(101, 0), cc(38, 30)],
+                chased: [cc(101, 0), cc(100, 0), cc(6, 2), cc(101, 0), cc(100, 0), cc(38, 30)],
+            },
+        ])('keeps the bend range with $name as continuous play leaves it', ({ stream, chased }) => {
+            expect(projectChasedRegisteredParameters(stream)).toEqual(chased);
+            expect(decodeRegisteredParameterState(chased)).toEqual(decodeRegisteredParameterState(stream));
+            expect(valuesByParameter(chased)).toEqual(valuesByParameter(stream));
+        });
     });
 
     it('ignores an increment while no parameter is selected or the null one is', () => {
