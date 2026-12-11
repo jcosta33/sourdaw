@@ -17056,11 +17056,6 @@
             "count": 1
         }
     },
-    "src/modules/TimelineEditor/presentations/views/Inspector/layouts/__tests__/compressorCurveGestureUndo.integration.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 18
-        }
-    },
     "src/modules/TimelineEditor/presentations/views/Inspector/layouts/__tests__/distortionCurveGestureUndo.integration.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 12
