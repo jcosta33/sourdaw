@@ -6,6 +6,12 @@ const mpe_enabled = vi.hoisted(() => ({ value: true }));
 
 const apply_note_expression = vi.hoisted(() => vi.fn());
 
+const target_track_id = vi.hoisted(() => ({ value: null as string | null }));
+
+vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({
+    getTargetTrackId: () => target_track_id.value,
+}));
+
 vi.mock('../../../repositories/webMidi/getMpeEnabled', () => ({
     getMpeEnabled: () => mpe_enabled.value,
 }));
@@ -14,10 +20,18 @@ const engine_double = vi.hoisted(() => ({
     context: { currentTime: 2, sampleRate: 48000 },
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    AudioEngineToken: engine_double,
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    builtinSynthVoice: { read: vi.fn() },
     readAudioEngine: () => engine_double,
     applyNoteExpression: apply_note_expression,
+    getCompensationDelay: () => 0,
+    getFactoryDrumKitByIndex: () => null,
+    isDeviceCarriedByNativeSession: () => false,
+    sendNativeLiveMidiChannel: async () => true,
+    sendNativeLiveMidiControl: async () => true,
+    sendNativeLiveMidiNote: async () => true,
+    takesCarriedNativeNotes: () => false,
 }));
 
 const { handleWebMidiChannelPressure } = await import('../handleWebMidiChannelPressure');
@@ -114,5 +128,64 @@ describe('handleWebMidiChannelPressure', () => {
         handleWebMidiChannelPressure(3, 87);
 
         expect(activeNotes.get(key)?.pressure).toBeUndefined();
+    });
+});
+
+describe('handleWebMidiChannelPressure passing pressure through to a hosted instrument (#7685)', () => {
+    const send_native_live_midi_channel = vi.fn(async () => true);
+    type Dependencies = Parameters<typeof handleWebMidiChannelPressure._factory>[0];
+
+    function handler(device: { id: string; type: string; externalInstanceId?: string }, carriesNotes = false) {
+        const dependencies: Dependencies = {
+            getTrackStoreState: () => ({ tracks: [{ id: 'track-1', devices: [device] }], selectedTrackId: 'track-1' }),
+            isDeviceCarriedByNativeSession: () => true,
+            takesCarriedNativeNotes: () => carriesNotes,
+            sendNativeLiveMidiChannel: send_native_live_midi_channel,
+        };
+        return handleWebMidiChannelPressure._factory(dependencies);
+    }
+
+    beforeEach(() => {
+        activeNotes.clear();
+        channelToNote.clear();
+        target_track_id.value = 'track-1';
+        send_native_live_midi_channel.mockClear();
+    });
+
+    it.each([true, false])('sends the raw pressure on its channel, whatever MPE does with it (MPE %s)', (mpe) => {
+        mpe_enabled.value = mpe;
+
+        handler({ id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' })(0, 77);
+
+        expect(send_native_live_midi_channel).toHaveBeenCalledTimes(1);
+        expect(send_native_live_midi_channel).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            deviceId: 'plugin-1',
+            channel: 0,
+            message: { kind: 'channel-pressure', value: 77 },
+        });
+    });
+
+    it('sends the pressure on the channel the keyboard sent it on', () => {
+        mpe_enabled.value = false;
+
+        handler({ id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' })(9, 41);
+
+        expect(send_native_live_midi_channel.mock.calls).toEqual([
+            [
+                {
+                    trackId: 'track-1',
+                    deviceId: 'plugin-1',
+                    channel: 9,
+                    message: { kind: 'channel-pressure', value: 41 },
+                },
+            ],
+        ]);
+    });
+
+    it('sends nothing to a built-in instrument sink', () => {
+        handler({ id: 'fermenter-1', type: 'fermenter' }, true)(0, 77);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
 });

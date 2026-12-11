@@ -191,6 +191,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getFactoryDrumKitByIndex: vi.fn(),
         ensureCachedAudioBuffersDurable: mocks.ensureCachedAudioBuffersDurable,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
         // Reached transitively through the load/save graph but never invoked by

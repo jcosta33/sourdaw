@@ -189,6 +189,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         readAudioEngine: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(() => null),
         isDeviceCarriedByNativeSession: vi.fn(() => false),
+        sendNativeLiveMidiChannel: vi.fn(),
         sendNativeLiveMidiControl: vi.fn(),
         sendNativeLiveMidiNote: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
