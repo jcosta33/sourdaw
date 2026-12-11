@@ -874,6 +874,45 @@ describe('projectLiveMidiProgramme', () => {
         ]);
     });
 
+    it('leaves a note struck on the span end frame to the span that starts there', () => {
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+        const notesByClipId = {
+            'clip-1': [
+                note({ id: 'n1', pitch: 48, startBeat: 0, duration: 1 }),
+                note({ id: 'n2', pitch: 50, startBeat: 2, duration: 1 }),
+            ],
+        };
+        const programme = projectProgramme({
+            stripTracks: [voicedTrack([clip])],
+            notesByClipId,
+            span: { startSeconds: 0, endSeconds: seconds(2) },
+        });
+
+        expect(notesOf(programme.targets[0]?.events).map((event) => event.note)).toEqual([48, 48]);
+    });
+
+    it('leaves a note that ends on the frame the next same-key note begins untrimmed', () => {
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+        const programme = projectProgramme({
+            stripTracks: [voicedTrack([clip])],
+            notesByClipId: {
+                'clip-1': [
+                    note({ id: 'n1', pitch: 48, startBeat: 0, duration: 2 }),
+                    note({ id: 'n2', pitch: 48, startBeat: 2, duration: 2 }),
+                ],
+            },
+            span: { startSeconds: 0, endSeconds: 8 },
+        });
+
+        const events = notesOf(programme.targets[0]?.events);
+        expect(events.map((event) => [event.time, event.isNoteOn])).toEqual([
+            [seconds(0), true],
+            [seconds(2), false],
+            [seconds(2), true],
+            [seconds(4), false],
+        ]);
+    });
+
     // A note the earlier one is entirely inside has no sounding stretch left to
     // be trimmed to, and one ending at or before its own start is not a note.
     it('drops a note the following one at the same key covers entirely', () => {
