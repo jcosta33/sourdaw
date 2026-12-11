@@ -252,6 +252,14 @@ function formatDisplayValue(value: number, param: DeviceParameter): string {
     return value.toFixed(Math.min(3, Math.max(0, Math.ceil(-Math.log10(step)))));
 }
 
+function isDiscreteParameter(param: DeviceParameter): boolean {
+    return (
+        param.type === 'bool' ||
+        (param.type === 'choice' && !!param.choices?.length) ||
+        !!param.legalSet?.values?.length
+    );
+}
+
 export const DeviceParameterControl = ({ param, device, trackId }: DeviceParameterControlProps): ReactElement => {
     const autoState = useStore<DeviceAutomationState>(automationStore, { lanes: [] });
     const trackState = useStore(trackStore, { tracks: [], selectedTrackId: null });
@@ -380,7 +388,7 @@ export const DeviceParameterControl = ({ param, device, trackId }: DeviceParamet
     // identical signal.
     const legalValues = param.legalSet?.values;
     const isLegalSet = !!legalValues && legalValues.length > 0;
-    const isDiscrete = isChoice || isLegalSet || isBool;
+    const isDiscrete = isDiscreteParameter(param);
 
     const isSlider = param.unit === 'dB';
     // Sliders and selects need the card's full width, so the header sits above them.
