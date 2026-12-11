@@ -657,7 +657,12 @@ function linearStateAt(testCase: Case, positionFrame: number): Instrument {
     const writtenFrame = positionFrame - delayFrames;
     const leadInCarried =
         testCase.mode === 'looped' && writtenFrame < loopStartFrame && loopStartFrame <= positionFrame;
-    const lastFrame = leadInCarried ? loopStartFrame - 1 : writtenFrame;
+    return stateWrittenThrough(testCase, leadInCarried ? loopStartFrame - 1 : writtenFrame);
+}
+
+/** Every stored row written at or before `lastFrame`, applied in order to a fresh instrument. */
+function stateWrittenThrough(testCase: Case, lastFrame: number): Instrument {
+    const { sampleRate, delayFrames } = testCase;
     const instrument = freshInstrument();
     const framed = storedRows(sampleRate, delayFrames, testCase.loopEndFrame).map((row) => ({
         row,
@@ -761,7 +766,39 @@ const FAR_LOCATE_POINTS = casesOf().flatMap((testCase) =>
     })
 );
 
+/**
+ * The pass is armed at A before the loop start and the roll lands at P at or
+ * past it, with P - D still before the loop start. The pass enters from before
+ * the loop and renders what was written from P - D, placed at P, so the chase
+ * folds the plain state at P - D and a step written in [P - D, loopStart) is
+ * applied once, by the pass.
+ */
+const LANDED_PAST_ARM_POINTS = casesOf()
+    .filter((testCase) => testCase.mode === 'looped' && testCase.delayFrames > 5)
+    .map((testCase) => {
+        const landedFrame = testCase.loopStartFrame + 2;
+        const name =
+            `${testCase.sampleRate} Hz, delay ${testCase.delayName}: armed before the loop start, ` +
+            `landed at frame ${landedFrame}`;
+        return [name, testCase, landedFrame] as const;
+    });
+
 describe('a hosted instrument entered at a frame holds the state continuous play leaves there (#7685)', () => {
+    it.each(LANDED_PAST_ARM_POINTS)('%s', async (_name, testCase, landedFrame) => {
+        const store = installSession(testCase);
+        const armedSeconds = (testCase.loopStartFrame - 10 + 0.3) / testCase.sampleRate;
+        await armAt(testCase, armedSeconds);
+        const landedSeconds = (landedFrame + 0.3) / testCase.sampleRate;
+        const instrument = freshInstrument();
+        hear(instrument, chaseEvents(landedSeconds));
+        const lastRenderedFrame = testCase.loopStartFrame + testCase.delayFrames - 1;
+        hear(instrument, store.render(landedFrame, lastRenderedFrame + 1));
+
+        expect(stateOf(instrument)).toEqual(
+            stateOf(stateWrittenThrough(testCase, lastRenderedFrame - testCase.delayFrames))
+        );
+    });
+
     it.each(FAR_LOCATE_POINTS)('%s', async (_name, testCase, frame, comparesParameters) => {
         installSession(testCase);
         const positionSeconds = (frame + 0.3) / testCase.sampleRate;

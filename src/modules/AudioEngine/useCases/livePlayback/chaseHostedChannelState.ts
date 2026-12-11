@@ -60,9 +60,12 @@
  *
  * The first rendered frame is the written frame P - D, P the engine frame and D
  * the strip's compensation delay in whole frames. Under the loop lead-in rule
- * (`admissionSpan`) an entry inside a loop whose written frame lies before the
- * loop start renders nothing from before it, so the first rendered frame is the
- * loop start and everything before it, steps included, is folded. That frame is
+ * (`admissionSpan`) a pass that entered inside a loop, whose roll lands where
+ * the written frame lies before the loop start, renders nothing from before it,
+ * so the first rendered frame is the loop start and everything before it, steps
+ * included, is folded; the decision is the armed pass's own entry, never the
+ * landed frame, so a pass armed before the loop start folds the plain state at
+ * P - D. That frame is
  * placed at loop start + D, after the playhead, so the pass renders it on time
  * and the chase leaves its messages, absolute ones included, to the pass. A
  * wrap's chase is the state at the written loop start, placed a delay late with

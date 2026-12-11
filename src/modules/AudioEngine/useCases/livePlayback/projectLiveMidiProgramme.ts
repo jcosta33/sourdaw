@@ -644,12 +644,22 @@ function scheduledTarget(
         positions.loopStartSeconds === null ? null : secondsToFrames(positions.loopStartSeconds, input.sampleRate);
     const wrapChase = loopStartFrame === null ? [] : chaseAtFrame(loopStartFrame, true);
     const delayFrames = positions.compensationDelayFrames;
+    // The decision belongs to the entry the armed pass admits from, not to
+    // where the roll landed: a pass armed before the loop start plays the
+    // lead-in from the frame it renders first.
+    const passEntersFromBefore =
+        loopStartFrame !== null && secondsToFrames(input.span.startSeconds, input.sampleRate) < loopStartFrame;
     function chaseAtEntry(engineFrame: number): AudioGraphMidiChannelEvent[] {
         const writtenFrame = engineFrame - delayFrames;
-        // An entry inside the loop admits no message written before the loop
-        // start (`admissionSpan`), so what the delay carried in from there is
-        // folded rather than played.
-        if (loopStartFrame !== null && writtenFrame < loopStartFrame && loopStartFrame <= engineFrame) {
+        // A pass that entered inside the loop admits no message written before
+        // the loop start (`admissionSpan`), so what the delay carried in from
+        // there is folded rather than played.
+        if (
+            !passEntersFromBefore &&
+            loopStartFrame !== null &&
+            writtenFrame < loopStartFrame &&
+            loopStartFrame <= engineFrame
+        ) {
             return chaseAtFrame(loopStartFrame - 1, true);
         }
         return chaseAtFrame(writtenFrame, false);
