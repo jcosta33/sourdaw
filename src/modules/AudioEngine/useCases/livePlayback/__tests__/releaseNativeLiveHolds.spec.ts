@@ -19,6 +19,7 @@ import { createNativeLiveGraphBackend } from '../../../repositories/nativeGraph/
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
 import { clearPendingLiveHoldReleases } from '../clearPendingLiveHoldReleases';
 import { discardNativeLiveHoldReleases } from '../discardNativeLiveHoldReleases';
+import { flushPendingLiveHoldReleases } from '../flushPendingLiveHoldReleases';
 import { flushPendingLiveHoldReleasesAfterApply } from '../flushPendingLiveHoldReleasesAfterApply';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { pendingLiveHoldMasks } from '../pendingLiveHoldReleaseState';
@@ -364,6 +365,7 @@ describe('releaseNativeLiveHolds', () => {
 
     it('is discarded after the release attempt queued ahead of it, not before', async () => {
         const apply = armedSession();
+        apply.mockResolvedValueOnce(REFUSED);
 
         void releaseNativeLiveHolds({ channel: 9, holds: ['sustain'] });
         await discardNativeLiveHoldReleases();
@@ -373,5 +375,27 @@ describe('releaseNativeLiveHolds', () => {
             schemaVersion: 1,
             commands: [{ kind: 'release-live-holds', channel: 9, holds: ['sustain'] }],
         });
+        expect(owed()).toEqual(NOTHING_OWED);
+    });
+
+    it('queues nothing on the session chain after an applied batch while nothing is owed', async () => {
+        const apply = armedSession();
+        await sendNativeLiveMidiChannel(PEDAL_DOWN);
+        const chainBefore = nativeLiveGraphSession.pending;
+
+        flushPendingLiveHoldReleasesAfterApply();
+        await nativeLiveGraphSession.pending;
+
+        expect(nativeLiveGraphSession.pending).toBe(chainBefore);
+        expect(apply).toHaveBeenCalledTimes(1);
+        expect(commandKindsPerBatch(apply).flat()).not.toContain('release-live-holds');
+    });
+
+    it('sends no batch when a flush finds nothing owed on an armed session', async () => {
+        const apply = armedSession();
+
+        await flushPendingLiveHoldReleases();
+
+        expect(apply).not.toHaveBeenCalled();
     });
 });

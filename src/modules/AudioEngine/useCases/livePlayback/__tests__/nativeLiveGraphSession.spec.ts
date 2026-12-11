@@ -3039,6 +3039,7 @@ describe('startNativeLiveGraphSession', () => {
         expect(mocks.startLivenessWatch).toHaveBeenCalled();
         await parkOrphanedNativeEngine();
         expect(appliedBatches().at(-1)?.commands).toEqual([
+            { kind: 'release-live-holds' },
             { kind: 'set-transport', playing: false, positionSeconds: 0 },
             { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: false },
         ]);
@@ -4303,6 +4304,22 @@ describe('the live-hold releases the session owes the engine (#7685)', () => {
             { kind: 'release-live-holds', channel: 3, holds: ['sustain'] },
         ]);
         expect(Array.from(pendingLiveHoldMasks)).toEqual(Array.from({ length: 16 }, () => 0));
+    });
+
+    it("lets go the player's holds first when an orphaned engine is parked", async () => {
+        const apply = vi.fn<AudioGraphBackend['apply']>(async () => ({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 1,
+            reports: [],
+        }));
+        nativeLiveGraphSession.orphanedBackend = { backendId: 'stub-orphan', apply, dispose: vi.fn() };
+
+        await parkOrphanedNativeEngine();
+
+        expect(apply).toHaveBeenCalledTimes(1);
+        expect(apply.mock.calls[0]?.[0].commands[0]).toEqual({ kind: 'release-live-holds' });
+        expect(nativeLiveGraphSession.orphanedBackend).toBeNull();
     });
 
     it('never resends a release owed to the session a new start replaces', async () => {
