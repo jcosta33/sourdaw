@@ -4,6 +4,7 @@ import {
     captureFrameDrift,
     installPunchRecordingClockWitness,
     RECORDING_RENDER_QUANTUM_FRAMES,
+    RECORDING_RING_CONTROL_INTS,
     stopClockEvent,
 } from '../../../../../../tests/e2e/punchRecordingClockObserver';
 
@@ -82,9 +83,9 @@ function readFrame(): Parameters<typeof captureFrameDrift>[0] {
 }
 
 async function installFixture() {
-    const sab = new SharedArrayBuffer((6 + 2048) * Int32Array.BYTES_PER_ELEMENT);
-    const control = new Int32Array(sab, 0, 6);
-    const pcm = new Float32Array(sab, 6 * Int32Array.BYTES_PER_ELEMENT);
+    const sab = new SharedArrayBuffer((RECORDING_RING_CONTROL_INTS + 2048) * Int32Array.BYTES_PER_ELEMENT);
+    const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
+    const pcm = new Float32Array(sab, control.byteLength);
     let capturedFrames = 0;
     let contextFrame = SAMPLE_ZERO;
     let payloadRead = false;
@@ -128,11 +129,11 @@ async function installFixture() {
     vi.stubGlobal('AudioWorkletNode', TestRecordingNode);
     vi.stubGlobal('Worker', TestWorker);
     const page: Pick<Page, 'addInitScript'> = {
-        async addInitScript(script) {
+        async addInitScript(script, arg) {
             if (typeof script !== 'function') {
                 throw new TypeError('The fixture must execute the actual init callback');
             }
-            Reflect.apply(script, undefined, []);
+            Reflect.apply(script, undefined, [arg]);
             return {
                 async dispose(): Promise<void> {},
                 async [Symbol.asyncDispose](): Promise<void> {},
