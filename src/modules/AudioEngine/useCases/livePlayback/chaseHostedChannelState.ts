@@ -31,7 +31,12 @@
  * of 101, 100, 99, 98 and Reset All Controllers (which nulls the selection)
  * counted on its own, because a select is two messages and data can sit
  * between them: CC99, then data, then CC98 addresses a half-changed selection
- * that the frame's final selection is not. Where every data entry and step on
+ * that the frame's final selection is not. A channel that selected nothing
+ * before the frame ends on the null of the kind opposite to its frame's first
+ * select half, because a fresh channel's first select starts its other half at
+ * 0 but would keep the 127 of a null of its own kind. After the re-select, the
+ * parameter's data before the frame is re-sent (its Data Entry MSB, then its
+ * trail), because the decoder resets its data bytes on every select. Where every data entry and step on
  * the frame follows its last selection change, or the frame holds none, the
  * channel keeps the frame's final selection. The parameter values are still
  * folded through the whole frame.
@@ -338,17 +343,84 @@ function channelsAddressingTheSelectionBeforeTheFrame(input: ChaseInput): number
     return channels;
 }
 
-/** The select the fold's output leaves a channel on: its last select pair, or the Null NRPN where it selected nothing. */
-function trailingSelection(chased: readonly RegisteredMessage[], channel: number): RegisteredMessage[] {
-    const own = chased.filter((message) => message.channel === channel);
-    const lastSelect = own.findLastIndex(({ controller }) => controller === CC_RPN_MSB || controller === CC_NRPN_MSB);
-    if (lastSelect === -1) {
-        return [
-            { channel, controller: CC_NRPN_MSB, value: NULL_REGISTERED_PARAMETER_VALUE },
-            { channel, controller: CC_NRPN_LSB, value: NULL_REGISTERED_PARAMETER_VALUE },
-        ];
+function isSelectMsb(message: RegisteredMessage): boolean {
+    return message.controller === CC_RPN_MSB || message.controller === CC_NRPN_MSB;
+}
+
+function nullSelection(channel: number, kind: 'rpn' | 'nrpn'): RegisteredMessage[] {
+    const [msbController, lsbController] = kind === 'rpn' ? [CC_RPN_MSB, CC_RPN_LSB] : [CC_NRPN_MSB, CC_NRPN_LSB];
+    return [
+        { channel, controller: msbController, value: NULL_REGISTERED_PARAMETER_VALUE },
+        { channel, controller: lsbController, value: NULL_REGISTERED_PARAMETER_VALUE },
+    ];
+}
+
+/**
+ * The null a channel that selected nothing before the frame ends on: the null
+ * of the kind opposite to the first select half its entry frame sends. A fresh
+ * channel's first half-select starts its other half at 0, but over a null of
+ * its own kind it would keep the null's 127. Reset All Controllers nulls the
+ * Null RPN whatever came before, so the Null NRPN stands.
+ */
+function nullSelectionOppositeTheFrame(input: ChaseInput, channel: number): RegisteredMessage[] {
+    const first = input.stream.find(
+        (event) =>
+            event.channel === channel &&
+            event.message.kind === 'control-change' &&
+            isOnEntryFrame(input, event) &&
+            isSelectionChange(event.message.controller)
+    );
+    const isNrpnHalf =
+        first?.message.kind === 'control-change' &&
+        (first.message.controller === CC_NRPN_MSB || first.message.controller === CC_NRPN_LSB);
+    return nullSelection(channel, isNrpnHalf ? 'rpn' : 'nrpn');
+}
+
+/**
+ * The data the fold wrote to the parameter a select pair names, as it follows
+ * that parameter's own select: the decoder zeroes its data bytes on every
+ * select, so a select that returns to the parameter must be followed by them.
+ */
+function dataFollowingSelect(
+    own: readonly RegisteredMessage[],
+    select: readonly RegisteredMessage[]
+): RegisteredMessage[] {
+    const [msb, lsb] = select;
+    let data: RegisteredMessage[] = [];
+    for (const [index, message] of own.entries()) {
+        if (!isSelectMsb(message)) {
+            continue;
+        }
+        const next = own.slice(index + 2).findIndex(isSelectMsb);
+        const following = own.slice(index + 2, next === -1 ? undefined : index + 2 + next);
+        const sameSelect =
+            message.controller === msb?.controller &&
+            message.value === msb.value &&
+            own[index + 1]?.value === lsb?.value;
+        if (sameSelect && following.length > 0) {
+            data = following;
+        }
     }
-    return own.slice(lastSelect, lastSelect + 2);
+    return data;
+}
+
+/**
+ * The selection the fold's output leaves a channel on, with that parameter's
+ * data behind it. A channel that selected nothing takes the null opposite to
+ * its frame's first select half, and has no data.
+ */
+function trailingSelection(
+    input: ChaseInput,
+    chased: readonly RegisteredMessage[],
+    channel: number
+): RegisteredMessage[] {
+    const own = chased.filter((message) => message.channel === channel);
+    const lastSelect = own.findLastIndex(isSelectMsb);
+    if (lastSelect === -1) {
+        return nullSelectionOppositeTheFrame(input, channel);
+    }
+    const select = own.slice(lastSelect, lastSelect + 2);
+    return [...select, ...dataFollowingSelect(own, select)];
 }
 
 /** The selection each affected channel held before the entry frame, as the MIDI fold of what came before it leaves it. */
@@ -363,7 +435,7 @@ function selectionsBeforeTheFrame(
     const before = registeredParameterChase(
         registeredMessagesWhere(input, (event) => secondsToFrames(event.time, input.sampleRate) < input.atFrame)
     );
-    return channels.flatMap((channel) => trailingSelection(before, channel));
+    return channels.flatMap((channel) => trailingSelection(input, before, channel));
 }
 
 function registeredParameterEvents(input: ChaseInput): AudioGraphMidiChannelEvent[] {
