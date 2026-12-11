@@ -587,6 +587,50 @@ describe('projectLiveMidiProgramme', () => {
         );
     });
 
+    it('folds a pass that enters at the loop start behind a delay through the frame before the loop start, not through the written frame', () => {
+        const DELAY_FRAMES = 12_000;
+        const stored = [
+            { beat: 1, value: 40 },
+            { beat: 1.75, value: 70 },
+            { beat: 2, value: 90 },
+        ];
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+        const programme = projectProgramme({
+            stripTracks: [voicedTrack([clip])],
+            notesByClipId: { 'clip-1': [] },
+            hostedChannelMessages: {
+                ccByClipId: {
+                    'clip-1': stored.map(({ beat, value }, index) => ({
+                        id: `cc-${index}`,
+                        controller: 1,
+                        value,
+                        beat,
+                        channel: 0,
+                    })),
+                },
+                pitchBendByClipId: {},
+                projectClipControllers: () =>
+                    stored.map(({ beat, value }) => ({
+                        beat,
+                        channel: 0,
+                        controller: 1,
+                        value,
+                        closesClip: false,
+                    })),
+                projectChannelBend: null,
+                registeredParameterChase: 'none',
+            },
+            chaseForStrip: () => ({ loopStartSeconds: seconds(2), compensationDelayFrames: DELAY_FRAMES }),
+        });
+
+        const chase = programme.targets[0]?.chaseAt?.(seconds(2), {
+            admittedFromSeconds: seconds(2),
+            loopStartSeconds: seconds(2),
+        });
+
+        expect(chase?.map(({ message }) => message)).toEqual([{ kind: 'control-change', controller: 1, value: 70 }]);
+    });
+
     it('addresses a voiced strip’s notes to its attached instrument as on/off pairs', () => {
         const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
         const programme = projectProgramme({
