@@ -2564,6 +2564,7 @@ describe('a registered lane whose folder is gone', () => {
         repository: string;
         lane: string;
         head: string;
+        sibling: string;
         git: (args: string[], cwd?: string) => string;
         port: (input?: { pullRequests?: PullRequest[]; comments?: IssueComment[] }) => LaneStrandPort;
     };
@@ -2592,8 +2593,16 @@ describe('a registered lane whose folder is gone', () => {
         };
     }
 
-    function withMissingLane(fn: (context: MissingLane) => void, relativeLane = `.agents/worktrees/${LANE}`) {
+    function withMissingLane(
+        fn: (context: MissingLane) => void,
+        { relativeLane = `.agents/worktrees/${LANE}`, withSibling = false } = {}
+    ) {
         withGitFixture(({ repository, git }) => {
+            const sibling = join(repository, 'elsewhere', LANE);
+            if (withSibling) {
+                mkdirSync(join(sibling, '..'), { recursive: true });
+                git(['worktree', 'add', sibling, '-b', 'other/work']);
+            }
             const lane = join(repository, relativeLane);
             mkdirSync(join(lane, '..'), { recursive: true });
             git(['worktree', 'add', lane, '-b', BRANCH]);
@@ -2621,7 +2630,7 @@ describe('a registered lane whose folder is gone', () => {
                 }),
                 log: () => undefined,
             });
-            fn({ repository, lane, head, git, port });
+            fn({ repository, lane, head, sibling, git, port });
         });
     }
 
@@ -2728,12 +2737,70 @@ describe('a registered lane whose folder is gone', () => {
     });
 
     it.each(['remove', 'strand'])('%s refuses a registered missing lane outside the agent directory', (command) => {
-        withMissingLane(({ repository, lane, git, port }) => {
-            const target = resolveLaneTarget(lane, repository);
-            const run = () => runCommand(command, target, port);
+        withMissingLane(
+            ({ repository, lane, git, port }) => {
+                const target = resolveLaneTarget(lane, repository);
+                const run = () => runCommand(command, target, port);
 
-            expect(run).toThrow('is not an agent worktree');
-            expectStillRegisteredAndLocked(git, lane);
-        }, `elsewhere/${LANE}`);
+                expect(run).toThrow('is not an agent worktree');
+                expectStillRegisteredAndLocked(git, lane);
+            },
+            { relativeLane: `elsewhere/${LANE}` }
+        );
+    });
+
+    describe('beside another lane with the same basename', () => {
+        const options = { withSibling: true };
+
+        function administrationOf(repository: string, name: string): string {
+            return join(repository, '.git/worktrees', name);
+        }
+
+        function expectCollisionNames(repository: string, lane: string, sibling: string) {
+            const recordedGitdir = (name: string) =>
+                readFileSync(join(administrationOf(repository, name), 'gitdir'), 'utf8').trim();
+            expect(recordedGitdir(LANE)).toBe(join(realpathSync(sibling), '.git'));
+            expect(recordedGitdir(`${LANE}1`)).toBe(join(realpathSync(join(lane, '..')), LANE, '.git'));
+        }
+
+        type Outcome = (context: Pick<MissingLane, 'repository' | 'head' | 'git'>) => void;
+
+        const keepsBranch: Outcome = ({ head, git }) => {
+            expect(git(['rev-parse', `refs/heads/${BRANCH}`])).toBe(head);
+        };
+
+        const pinsTipAndReceipts: Outcome = ({ repository, head, git }) => {
+            expect(git(['rev-parse', `refs/sourdaw/strands/${LANE}`])).toBe(head);
+            expect(readFileSync(join(repository, '.agents/lane-strands', `${LANE}.json`), 'utf8')).toContain(head);
+        };
+
+        it.each<[string, Outcome]>([
+            ['remove', keepsBranch],
+            ['strand', pinsTipAndReceipts],
+        ])('%s ignores an operation recorded for the other lane', (command, expectOutcome) => {
+            withMissingLane(({ repository, lane, head, sibling, git, port }) => {
+                expectCollisionNames(repository, lane, sibling);
+                writeFileSync(join(administrationOf(repository, LANE), 'MERGE_HEAD'), `${head}\n`);
+
+                runCommand(command, resolveLaneTarget(lane, repository), port);
+
+                expect(registration(git, lane)).toBeUndefined();
+                expect(registration(git, sibling)).toBeDefined();
+                expectOutcome({ repository, head, git });
+            }, options);
+        });
+
+        it.each(['remove', 'strand'])('%s refuses an operation recorded for its own lane', (command) => {
+            withMissingLane(({ repository, lane, head, sibling, git, port }) => {
+                expectCollisionNames(repository, lane, sibling);
+                writeFileSync(join(administrationOf(repository, `${LANE}1`), 'MERGE_HEAD'), `${head}\n`);
+                const target = resolveLaneTarget(lane, repository);
+
+                expect(() => runCommand(command, target, port)).toThrow('worktree has an active merge');
+                expectStillRegisteredAndLocked(git, lane);
+                expect(registration(git, sibling)).toBeDefined();
+                expect(git(['for-each-ref', 'refs/sourdaw/strands'])).toBe('');
+            }, options);
+        });
     });
 });
