@@ -8,19 +8,10 @@
  * the root passes is the one the port answers, by calling what landed.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { offlineMidiEventProjectorState } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
-import { offlineRenderCapturePorts } from '../offlineRender/offlineRenderCapturePorts';
 import { registeredParameterChase } from '../registeredParameterChase';
-
-afterEach(() => {
-    offlineMidiEventProjectorState.projectClipControllers = null;
-    offlineMidiEventProjectorState.projectChannelBend = null;
-    offlineRenderCapturePorts.createMidiProjector = null;
-    offlineRenderCapturePorts.createChordProjector = null;
-});
 
 describe('configureOfflineMidiEventProjection', () => {
     it('hands the registered-parameter fold to the port the live producer reads', () => {

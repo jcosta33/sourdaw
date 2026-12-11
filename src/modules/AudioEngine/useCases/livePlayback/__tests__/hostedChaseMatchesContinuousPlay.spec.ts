@@ -107,7 +107,13 @@ type Case = Readonly<{
 
 /* ── The instrument ─────────────────────────────────────────────────────── */
 
-type ParameterValue = { msb: number; lsb: number; steps: number };
+/**
+ * A parameter's value as bytes the instrument was written. A byte never written is
+ * `undefined`, not 0; the bend range alone starts written, at the MIDI 1.0 default.
+ * A step applied while the MSB was never written leaves the value `unknown`, until
+ * a Data Entry MSB writes it.
+ */
+type ParameterValue = { msb: number | undefined; lsb: number | undefined; steps: number; unknown: boolean };
 type SelectedKind = 'rpn' | 'nrpn';
 type ChannelParameters = {
     selected: SelectedKind | null;
@@ -187,13 +193,14 @@ function applyRegisteredParameter(instrument: Instrument, channel: number, contr
     if (key === null) {
         return;
     }
-    const current = parameters.values.get(key) ?? {
-        msb: key === 'rpn:0:0' ? DEFAULT_BEND_RANGE_SEMITONES : 0,
-        lsb: 0,
+    const current: ParameterValue = parameters.values.get(key) ?? {
+        msb: key === 'rpn:0:0' ? DEFAULT_BEND_RANGE_SEMITONES : undefined,
+        lsb: key === 'rpn:0:0' ? 0 : undefined,
         steps: 0,
+        unknown: false,
     };
     if (controller === 6) {
-        parameters.values.set(key, { msb: value, lsb: 0, steps: 0 });
+        parameters.values.set(key, { msb: value, lsb: 0, steps: 0, unknown: false });
         return;
     }
     if (controller === 38) {
@@ -202,10 +209,14 @@ function applyRegisteredParameter(instrument: Instrument, channel: number, contr
     }
     const step = controller === 96 ? 1 : -1;
     if (key === 'rpn:0:0') {
-        parameters.values.set(key, { ...current, msb: Math.min(127, Math.max(0, current.msb + step)) });
+        parameters.values.set(key, { ...current, msb: Math.min(127, Math.max(0, (current.msb ?? 0) + step)) });
         return;
     }
-    parameters.values.set(key, { ...current, steps: current.steps + step });
+    parameters.values.set(key, {
+        ...current,
+        steps: current.steps + step,
+        unknown: current.unknown || current.msb === undefined,
+    });
 }
 
 /** Controllers MIDI RP-015 leaves alone on Reset All Controllers: banks, volume, pan, sound controllers, effects depths and channel mode. */
@@ -1109,11 +1120,21 @@ async function checkEntryGrid(testCase: Case, tally: EntryGridTally, fraction: n
 
 /* ── The entry frame's registered-parameter messages ────────────────────── */
 
-/** One message each: both halves of an NRPN and of an RPN select, a Data Entry, a Data Increment and a Reset All Controllers. */
-type FrameMessage = 'cc99' | 'cc98' | 'cc101' | 'cc100' | 'data' | 'step' | 'reset';
-const FRAME_MESSAGES: readonly FrameMessage[] = ['cc99', 'cc98', 'cc101', 'cc100', 'data', 'step', 'reset'];
+/** One message each: both halves of an NRPN and of an RPN select, a Data Entry MSB and LSB, a Data Increment and Decrement and a Reset All Controllers. */
+type FrameMessage = 'cc99' | 'cc98' | 'cc101' | 'cc100' | 'data' | 'dataLsb' | 'step' | 'decrement' | 'reset';
+const FRAME_MESSAGES: readonly FrameMessage[] = [
+    'cc99',
+    'cc98',
+    'cc101',
+    'cc100',
+    'data',
+    'dataLsb',
+    'step',
+    'decrement',
+    'reset',
+];
 
-/** Every ordered sequence of one to three messages, repetition allowed: 7 + 49 + 343. */
+/** Every ordered sequence of one to three messages, repetition allowed: 9 + 81 + 729. */
 function sequencesUpTo(length: number): FrameMessage[][] {
     let level: FrameMessage[][] = [[]];
     const all: FrameMessage[][] = [];
@@ -1144,17 +1165,90 @@ const CHANNEL_ONE_HISTORY: readonly SelectedParameter[] = [
     { msbController: 99, lsbController: 98, msb: 9, lsb: 4, data: 20 },
 ];
 
-/** Each parameter selected, then given data, a quarter beat apart before the entry frame, on `channel`. */
-function frameHistoryRows(testCase: Case, channel: number, history: readonly SelectedParameter[]): StoredRow[] {
-    const beatOnItsFrame = (beat: number): number =>
-        beatAtFrame(frameAt(secondsAtBeat(beat), testCase.sampleRate), testCase.sampleRate);
+function beatOnItsFrame(testCase: Case, beat: number): number {
+    return beatAtFrame(frameAt(secondsAtBeat(beat), testCase.sampleRate), testCase.sampleRate);
+}
+
+/** Each parameter selected, then given data when `withData`, a quarter beat apart before the entry frame, on `channel`. */
+function frameHistoryRows(
+    testCase: Case,
+    channel: number,
+    history: readonly SelectedParameter[],
+    withData: boolean
+): StoredRow[] {
     return history.flatMap(({ msbController, lsbController, msb, lsb, data }, index): StoredRow[] => {
-        const selectBeat = beatOnItsFrame(0.5 + index * 0.5);
-        const dataBeat = beatOnItsFrame(0.75 + index * 0.5);
-        return [
+        const selectBeat = beatOnItsFrame(testCase, 0.5 + index * 0.5);
+        const dataBeat = beatOnItsFrame(testCase, 0.75 + index * 0.5);
+        const select: StoredRow[] = [
             { id: `history-${channel}-${index}-msb`, beat: selectBeat, controller: msbController, value: msb, channel },
             { id: `history-${channel}-${index}-lsb`, beat: selectBeat, controller: lsbController, value: lsb, channel },
+        ];
+        if (!withData) {
+            return select;
+        }
+        return [
+            ...select,
             { id: `history-${channel}-${index}-data`, beat: dataBeat, controller: 6, value: data, channel },
+        ];
+    });
+}
+
+/**
+ * Every parameter a sequence's select halves name, from the selection a channel
+ * holds before the frame: each half of each select, each Reset All Controllers
+ * (which nulls the selection) and every intermediate selection between them.
+ */
+function reachableParameters(start: SelectedParameter): string[] {
+    const kind = start.msbController === 101 ? 'rpn' : 'nrpn';
+    const reached = new Set<string>();
+    for (const sequence of ENTRY_FRAME_SEQUENCES) {
+        const probe: ChannelParameters = { selected: kind, msb: start.msb, lsb: start.lsb, values: new Map() };
+        for (const [index, message] of sequence.entries()) {
+            const { controller, value } = FRAME_MESSAGE_CONTROLS[message](index);
+            if (controller === RESET_ALL_CONTROLLERS) {
+                probe.selected = 'rpn';
+                probe.msb = 127;
+                probe.lsb = 127;
+            } else if (controller === 101 || controller === 100) {
+                selectHalf(probe, 'rpn', controller === 101, value);
+            } else if (controller === 99 || controller === 98) {
+                selectHalf(probe, 'nrpn', controller === 99, value);
+            }
+            const parameter = selectedParameter(probe);
+            if (parameter !== null) {
+                reached.add(parameter);
+            }
+        }
+    }
+    return [...reached].sort();
+}
+
+/**
+ * A Data Entry MSB for each parameter in `keys`, written before the history, on
+ * `channel`, so that a step or a Data Entry LSB the frame addresses finds a value
+ * the channel had written. Each row has a beat of its own.
+ */
+function anchorRows(testCase: Case, channel: number, keys: readonly string[]): StoredRow[] {
+    return keys.flatMap((key, index): StoredRow[] => {
+        const [kind, msb, lsb] = key.split(':');
+        const [msbController, lsbController] = kind === 'rpn' ? [101, 100] : [99, 98];
+        const beatOf = (offset: number): number => beatOnItsFrame(testCase, 0.01 + (index * 3 + offset) * 0.001);
+        return [
+            {
+                id: `anchor-${channel}-${key}-msb`,
+                beat: beatOf(0),
+                controller: msbController,
+                value: Number(msb),
+                channel,
+            },
+            {
+                id: `anchor-${channel}-${key}-lsb`,
+                beat: beatOf(1),
+                controller: lsbController,
+                value: Number(lsb),
+                channel,
+            },
+            { id: `anchor-${channel}-${key}-data`, beat: beatOf(2), controller: 6, value: 70 + (index % 50), channel },
         ];
     });
 }
@@ -1166,7 +1260,9 @@ const FRAME_MESSAGE_CONTROLS: Record<FrameMessage, (index: number) => { controll
     cc101: () => ({ controller: 101, value: 3 }),
     cc100: (index) => ({ controller: 100, value: 4 + index }),
     data: (index) => ({ controller: 6, value: 40 + index }),
+    dataLsb: (index) => ({ controller: 38, value: 60 + index }),
     step: () => ({ controller: 96, value: 0 }),
+    decrement: () => ({ controller: 97, value: 0 }),
     reset: () => ({ controller: RESET_ALL_CONTROLLERS, value: 0 }),
 };
 
@@ -1215,6 +1311,147 @@ const ENTRY_FRAME_SEQUENCE_POINTS = [
     entryFramePoint(48_000, '0 frames', 'looped', (testCase) => testCase.loopStartFrame),
     entryFramePoint(48_000, '13.5 frames', 'straight', (testCase) => frameAt(secondsAtBeat(3), testCase.sampleRate)),
 ] as const;
+
+/**
+ * What the frame's sequences are compared under. Anchored: every parameter a
+ * select half can reach holds a Data Entry MSB before the frame, on both channels,
+ * and the instrument must end in the state continuous play leaves it in, whole.
+ * Unanchored: no parameter the frame can reach holds a Data Entry before it (the
+ * pre-frame selects stand), so a step the frame applies leaves a value unknown and
+ * a byte may be one continuous play never wrote. The chase must then write no byte
+ * continuous play never wrote, and every byte both wrote must agree.
+ */
+type EntryFrameVariant = Readonly<{
+    name: string;
+    anchored: boolean;
+    /** What differs between the instrument and the state continuous play owes, one entry each. */
+    differences: (held: Instrument, owed: Instrument) => string[];
+}>;
+
+function parameterWrites(held: Instrument, owed: Instrument): string[] {
+    const differences: string[] = [];
+    for (const [channel, heldParameters] of held.parameters) {
+        const owedValues = owed.parameters.get(channel)?.values;
+        for (const [key, heldValue] of heldParameters.values) {
+            const owedValue = owedValues?.get(key);
+            for (const byte of ['msb', 'lsb'] as const) {
+                if (heldValue[byte] !== undefined && owedValue?.[byte] === undefined) {
+                    differences.push(
+                        `channel ${channel} ${key} ${byte} written ${heldValue[byte]}, never by continuous play`
+                    );
+                } else if (
+                    owedValue &&
+                    heldValue[byte] !== owedValue[byte] &&
+                    !heldValue.unknown &&
+                    !owedValue.unknown
+                ) {
+                    differences.push(
+                        `channel ${channel} ${key} ${byte} held ${String(heldValue[byte])} owed ${String(owedValue[byte])}`
+                    );
+                }
+            }
+            if (owedValue && !heldValue.unknown && !owedValue.unknown && heldValue.steps !== owedValue.steps) {
+                differences.push(`channel ${channel} ${key} steps held ${heldValue.steps} owed ${owedValue.steps}`);
+            }
+        }
+    }
+    return differences;
+}
+
+/** Each parameter whose value the two instruments hold differently. */
+function valueDifferences(held: Instrument, owed: Instrument): string[] {
+    const differences: string[] = [];
+    for (const channel of new Set([...held.parameters.keys(), ...owed.parameters.keys()])) {
+        const heldValues = held.parameters.get(channel)?.values ?? new Map<string, ParameterValue>();
+        const owedValues = owed.parameters.get(channel)?.values ?? new Map<string, ParameterValue>();
+        for (const key of new Set([...heldValues.keys(), ...owedValues.keys()])) {
+            if (JSON.stringify(heldValues.get(key)) !== JSON.stringify(owedValues.get(key))) {
+                differences.push(
+                    `channel ${channel} ${key} held ${JSON.stringify(heldValues.get(key))} owed ${JSON.stringify(owedValues.get(key))}`
+                );
+            }
+        }
+    }
+    return differences;
+}
+
+function withoutParameterValues(instrument: Instrument): ReturnType<typeof stateOf> {
+    const state = stateOf(instrument);
+    return { ...state, parameters: state.parameters.map((parameters) => ({ ...parameters, values: [] })) };
+}
+
+function wholeStateDifferences(held: Instrument, owed: Instrument): string[] {
+    if (JSON.stringify(stateOf(held)) === JSON.stringify(stateOf(owed))) {
+        return [];
+    }
+    return ['the state differs', ...valueDifferences(held, owed)];
+}
+
+function writtenByteDifferences(held: Instrument, owed: Instrument): string[] {
+    const writes = parameterWrites(held, owed);
+    if (JSON.stringify(withoutParameterValues(held)) === JSON.stringify(withoutParameterValues(owed))) {
+        return writes;
+    }
+    return ['selection or another part of the state differs', ...writes];
+}
+
+const ENTRY_FRAME_VARIANTS: readonly EntryFrameVariant[] = [
+    { name: 'anchored', anchored: true, differences: wholeStateDifferences },
+    { name: 'unanchored', anchored: false, differences: writtenByteDifferences },
+];
+
+/** The pre-frame rows of both channels: the anchors when `anchored`, then each channel's history. */
+function preFrameRows(testCase: Case, variant: EntryFrameVariant): StoredRow[] {
+    const anchors = (channel: number, history: readonly SelectedParameter[], own: readonly string[]): StoredRow[] => {
+        if (!variant.anchored) {
+            return [];
+        }
+        const last = history.at(-1);
+        if (!last) {
+            throw new Error('a channel history holds no parameter');
+        }
+        const historyKeys = history.map(
+            ({ msbController, msb, lsb }) => `${msbController === 101 ? 'rpn' : 'nrpn'}:${msb}:${lsb}`
+        );
+        const reached = [...reachableParameters(last), ...own];
+        return anchorRows(
+            testCase,
+            channel,
+            reached.filter((key, index) => reached.indexOf(key) === index && !historyKeys.includes(key))
+        );
+    };
+    return [
+        ...anchors(0, CHANNEL_ZERO_HISTORY, []),
+        ...frameHistoryRows(testCase, 0, CHANNEL_ZERO_HISTORY, variant.anchored),
+        ...anchors(1, CHANNEL_ONE_HISTORY, ['nrpn:6:7']),
+        ...frameHistoryRows(testCase, 1, CHANNEL_ONE_HISTORY, variant.anchored),
+    ];
+}
+
+async function entryFrameFailures(testCase: Case, writtenFrame: number, variant: EntryFrameVariant): Promise<string[]> {
+    const failures: string[] = [];
+    const preFrame = preFrameRows(testCase, variant);
+    for (const sequence of ENTRY_FRAME_SEQUENCES) {
+        const rows = [
+            ...preFrame,
+            ...sequenceRows(sequence, writtenFrame, testCase),
+            ...channelOneFrameRows(writtenFrame, testCase),
+        ];
+        const store = installSession(testCase, rows);
+        const position = placedAt(writtenFrame + testCase.delayFrames, 0, testCase.sampleRate);
+        await armAt(testCase, position.seconds);
+        const instrument = freshInstrument();
+        hear(instrument, chaseEvents(position.seconds));
+        hear(instrument, store.render(position.frame, position.frame + 1));
+        disarmNativeLiveMidiWriter();
+
+        const differences = variant.differences(instrument, stateWrittenThrough(testCase, writtenFrame, rows));
+        if (differences.length > 0) {
+            failures.push(`${sequence.join(' ')}: ${differences.join('; ')}`);
+        }
+    }
+    return failures;
+}
 
 const ENTRY_GRID_GROUPS = SAMPLE_RATES.flatMap((sampleRate) =>
     (['straight', 'looped'] as const).map((mode) => [`${sampleRate} Hz, ${mode}`, sampleRate, mode] as const)
@@ -1330,38 +1567,25 @@ describe('a hosted instrument entered at a frame holds the state continuous play
         expect(stateOf(instrument)).toEqual(owed);
     });
 
-    it.each(ENTRY_FRAME_SEQUENCE_POINTS)(
-        '%s: every ordered sequence of one to three select halves, data, step and reset messages on one channel’s entry frame, beside a second channel’s, ends both where continuous play does',
-        async (_name, testCase, writtenFrame) => {
-            const failures: string[] = [];
-            for (const sequence of ENTRY_FRAME_SEQUENCES) {
-                const rows = [
-                    ...frameHistoryRows(testCase, 0, CHANNEL_ZERO_HISTORY),
-                    ...frameHistoryRows(testCase, 1, CHANNEL_ONE_HISTORY),
-                    ...sequenceRows(sequence, writtenFrame, testCase),
-                    ...channelOneFrameRows(writtenFrame, testCase),
-                ];
-                const store = installSession(testCase, rows);
-                const position = placedAt(writtenFrame + testCase.delayFrames, 0, testCase.sampleRate);
-                await armAt(testCase, position.seconds);
-                const instrument = freshInstrument();
-                hear(instrument, chaseEvents(position.seconds));
-                hear(instrument, store.render(position.frame, position.frame + 1));
-                disarmNativeLiveMidiWriter();
+    it.each(
+        ENTRY_FRAME_VARIANTS.flatMap((variant) =>
+            ENTRY_FRAME_SEQUENCE_POINTS.map(
+                ([name, testCase, writtenFrame]) =>
+                    [`${variant.name}, ${name}`, variant, testCase, writtenFrame] as const
+            )
+        )
+    )(
+        '%s: every ordered sequence of one to three select halves, data entry, step and reset messages on one channel’s entry frame, beside a second channel’s, ends both where continuous play does',
+        async (_name, variant, testCase, writtenFrame) => {
+            const failures = await entryFrameFailures(testCase, writtenFrame, variant);
 
-                const held = stateOf(instrument);
-                const owed = stateOf(stateWrittenThrough(testCase, writtenFrame, rows));
-                if (JSON.stringify(held) !== JSON.stringify(owed)) {
-                    failures.push(
-                        `${sequence.join(' ')}: held ${JSON.stringify(held.parameters)} owed ${JSON.stringify(owed.parameters)}`
-                    );
-                }
-            }
-
-            expect(ENTRY_FRAME_SEQUENCES).toHaveLength(399);
+            expect(ENTRY_FRAME_SEQUENCES).toHaveLength(819);
             expect(
                 failures.length,
-                `${failures.length} of 399 differ, first: ${failures.slice(0, 3).join(' | ')}`
+                `${failures.length} of 819 differ, first: ${failures
+                    .slice(0, 2)
+                    .map((failure) => failure.slice(0, 160))
+                    .join(' | ')}`
             ).toBe(0);
         }
     );

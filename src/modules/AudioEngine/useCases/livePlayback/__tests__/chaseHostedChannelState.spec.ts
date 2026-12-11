@@ -341,6 +341,18 @@ describe('chaseHostedChannelState — the entry frame’s data and steps address
         ]);
     });
 
+    it('ends on the selection before the frame when a Data Entry LSB comes before the frame’s first select', () => {
+        const stream = [...rpnZeroWithData.slice(0, 2), cc(1, 6, 12), cc(2, 38, 5), cc(2, 99, 5), cc(2, 98, 7)];
+
+        expect(messages(chase(stream, 2, false)).slice(-2)).toEqual(selectRpnZero);
+    });
+
+    it('ends on the selection before the frame when a Data Decrement comes before the frame’s first select', () => {
+        const stream = [...rpnZeroWithData.slice(0, 2), cc(1, 6, 12), cc(2, 97, 0), cc(2, 101, 0), cc(2, 100, 1)];
+
+        expect(messages(chase(stream, 2, false)).slice(-2)).toEqual(selectRpnZero);
+    });
+
     it('ends on the selection before the frame when a step comes before the frame’s first NRPN select', () => {
         const stream = [...rpnZeroWithData, cc(2, 96, 0), cc(2, 99, 5), cc(2, 98, 7)];
 
