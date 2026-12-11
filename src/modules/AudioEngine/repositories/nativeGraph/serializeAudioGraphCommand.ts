@@ -50,7 +50,9 @@ import {
     type AudioGraphMidiChannelMessage,
     type AudioGraphMidiNoteEvent,
     type AudioGraphParameterWrite,
+    type AudioGraphLiveHold,
     type AudioGraphReleaseGrandBoulePreviewCommand,
+    type AudioGraphReleaseLiveHoldsCommand,
     type AudioGraphRouteTarget,
     type AudioGraphScheduleClipCommand,
     type AudioGraphScheduleMidiCommand,
@@ -72,6 +74,8 @@ import {
     type AudioGraphWriteParameterCommand,
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
+
+import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
 
 /** `DevicePayload` in `graph.rs`: project truth minus the opaque state. */
 export type NativeGraphWireDevice = Readonly<{
@@ -234,6 +238,7 @@ export type NativeGraphWireCommand =
           channel: number;
           message: AudioGraphMidiChannelMessage;
       }>
+    | Readonly<{ kind: 'release-live-holds'; channel?: number; holds?: readonly AudioGraphLiveHold[] }>
     | Readonly<{
           kind: 'start-grand-boule-preview';
           trackId: string;
@@ -450,6 +455,7 @@ type AudioGraphLiveInputCommand =
     | Extract<AudioGraphCommand, { kind: 'set-track-input-monitoring' | 'release-track-input-carrier' }>
     | AudioGraphSendMidiNoteCommand
     | AudioGraphSendMidiChannelCommand
+    | AudioGraphReleaseLiveHoldsCommand
     | AudioGraphSendMidiControlCommand
     | AudioGraphStartGrandBoulePreviewCommand
     | AudioGraphReleaseGrandBoulePreviewCommand;
@@ -459,6 +465,7 @@ const LIVE_INPUT_COMMAND_KINDS: ReadonlySet<AudioGraphCommand['kind']> = new Set
     'release-track-input-carrier',
     'send-midi-note',
     'send-midi-channel',
+    'release-live-holds',
     'send-midi-control',
     'start-grand-boule-preview',
     'release-grand-boule-preview',
@@ -475,6 +482,9 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
     }
     if (command.kind === 'release-track-input-carrier') {
         return { kind: command.kind, trackId: command.trackId };
+    }
+    if (command.kind === 'release-live-holds') {
+        return serializeReleaseLiveHolds(command);
     }
     const target = { trackId: command.target.trackId, deviceId: command.target.deviceId };
     switch (command.kind) {

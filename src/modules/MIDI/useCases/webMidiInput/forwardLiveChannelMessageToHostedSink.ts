@@ -3,21 +3,32 @@ import { type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 
+import { readHoldsLetGoByMessage } from './readHoldsLetGoByMessage';
+import { releaseLiveHoldsReportingFailure, type LiveHoldReleaseDependencies } from './releaseLiveHoldsReportingFailure';
 import { resolveHostedLiveSink } from './resolveHostedLiveSink';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { type NativeNoteSinkDependencies } from './resolveNativeNoteSink';
+import { resolveStructuralHostedSink } from './resolveStructuralHostedSink';
 
-import type { TrackStoreState } from '#/modules/Arrangement/stores';
+import type { Track, TrackStoreState } from '#/modules/Arrangement/stores';
 
 type LiveChannelSend = typeof sendNativeLiveMidiChannel;
 type LiveChannelMessage = Parameters<LiveChannelSend>[0]['message'];
 
 export type LiveChannelForwardDependencies = NativeNoteSinkDependencies &
+    LiveHoldReleaseDependencies &
     Readonly<{
         getTrackStoreState: () => TrackStoreState | null;
         sendNativeLiveMidiChannel: LiveChannelSend;
     }>;
 
+/**
+ * A forward the engine did not take never delivered its lift, and the engine
+ * keeps the player's claim until a lift reaches it. The send itself owes that
+ * release inside its own turn on the session chain (`letsGo`), so a press
+ * forwarded while the lift was in flight can never land ahead of it; this only
+ * reports the refusal.
+ */
 async function sendReportingRefusal(
     deps: LiveChannelForwardDependencies,
     forwarded: Parameters<LiveChannelSend>[0]
@@ -32,6 +43,25 @@ async function sendReportingRefusal(
 }
 
 /**
+ * A parked session carries no hosted device, so a lift the instrument would
+ * take is dropped: ask the engine to let go what it holds on that channel
+ * instead, because the engine keeps the player's claim until a lift reaches it.
+ */
+function releaseWhatAParkedLiftLetsGo(
+    deps: LiveChannelForwardDependencies,
+    instrumentTrack: Track,
+    input: Readonly<{ channel: number; message: LiveChannelMessage }>
+): void {
+    if (!resolveStructuralHostedSink(instrumentTrack, deps)) {
+        return;
+    }
+    const letGo = readHoldsLetGoByMessage(input.message);
+    if (letGo) {
+        void releaseLiveHoldsReportingFailure(deps, { channel: input.channel, ...letGo });
+    }
+}
+
+/**
  * Pass a channel voice message the keyboard sent through to the hosted
  * instrument its live notes go to (#7685): MIDI thru, so a controller, a bend
  * or channel pressure played live reaches a CLAP or VST3 instrument as the raw
@@ -42,11 +72,22 @@ async function sendReportingRefusal(
  * routes for the pedals and controllers it reads. A track holding a MIDI
  * transform device sends its notes through that device and never to the sink,
  * so a message the notes do not accompany is not sent there either. A forward
- * the engine refuses or fails to take is reported through the `[MIDI]` log.
+ * the engine refuses or fails to take is reported through the `[MIDI]` log; when
+ * the message lets something go (a pedal lift, Reset All Controllers, a centred
+ * bend) the forward names what it lets go (`letsGo`), and the send owes the
+ * release of it on its channel inside its own turn on the session chain, since
+ * its lift never arrived: a press forwarded behind it then carries that release
+ * ahead of itself. A press or any other message is only logged.
  *
- * Nothing is remembered of what the message holds: a pedal pressed or a wheel
- * bent here is not released when input stops reaching the instrument, which
- * the engine-owned release slice of #7685 closes.
+ * Nothing is remembered of what the message holds: the engine owns what the
+ * player holds on the instrument and releases it from its own record. Input
+ * that stops reaching the instrument asks for that release elsewhere (a target
+ * or sink move, an input reset, a teardown, a controller withheld from the
+ * instrument). Here, while the session is parked (a Stop forgot its carried
+ * devices), a message that lets something go (a pedal lift, Reset All
+ * Controllers, a centred bend) asks for the release of what it names on its
+ * channel, because it would be dropped; a press or any other message while
+ * parked stays dropped, and a parked session plays no hosted instrument.
  */
 export function forwardLiveChannelMessageToHostedSink(
     deps: LiveChannelForwardDependencies,
@@ -58,14 +99,20 @@ export function forwardLiveChannelMessageToHostedSink(
     }
     // A pad child's notes sound on its parent, so the sink is the instrument track's.
     const instrumentTrack = resolveInstrumentTrack(deps.getTrackStoreState(), targetTrackId)?.instrumentTrack;
-    const hostedSink = resolveHostedLiveSink(instrumentTrack, deps);
-    if (!instrumentTrack || !hostedSink) {
+    if (!instrumentTrack) {
         return;
     }
-    void sendReportingRefusal(deps, {
+    const hostedSink = resolveHostedLiveSink(instrumentTrack, deps);
+    if (!hostedSink) {
+        releaseWhatAParkedLiftLetsGo(deps, instrumentTrack, input);
+        return;
+    }
+    const forwarded: Parameters<LiveChannelSend>[0] = {
         trackId: instrumentTrack.id,
         deviceId: hostedSink.id,
         channel: input.channel,
         message: input.message,
-    });
+    };
+    const letGo = readHoldsLetGoByMessage(input.message);
+    void sendReportingRefusal(deps, letGo ? { ...forwarded, letsGo: letGo } : forwarded);
 }

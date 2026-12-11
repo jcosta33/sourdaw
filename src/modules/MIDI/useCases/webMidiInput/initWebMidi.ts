@@ -15,6 +15,8 @@ import { handleWebMidiMessage } from './handleWebMidiMessage';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveYeastNoteOffReceiver } from './resolveYeastNoteOffReceiver';
 import { setMidiInputTrack } from './setMidiInputTrack';
+import { subscribeToHostedSinkMove } from './subscribeToHostedSinkMove';
+import { subscribeToInputReset } from './subscribeToInputReset';
 import { subscribeToRecordedControllerTake } from './subscribeToRecordedControllerTake';
 import { type TrackStripEngine } from './TrackStripEngine';
 import { webMidiSubscriptionState } from './webMidiSubscriptionState';
@@ -114,6 +116,8 @@ export const initWebMidi = inject({ audioEngine: AudioEngineToken })(
             subscribeToTrackSelection();
             subscribeToYeastNotesOff(audioEngine);
             subscribeToRecordedControllerTake();
+            subscribeToHostedSinkMove();
+            subscribeToInputReset();
             return initializeWebMidi({
                 onMidiMessage: (event) => {
                     void handleWebMidiMessage(event);

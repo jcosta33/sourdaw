@@ -169,6 +169,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateNativeLiveGraphSessionTransportMaps: vi.fn(),
         wireSidechainRoute: vi.fn(),
         sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };

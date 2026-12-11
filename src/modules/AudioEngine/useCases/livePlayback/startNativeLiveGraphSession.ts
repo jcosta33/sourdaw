@@ -100,6 +100,7 @@ import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeN
 import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
+import { clearPendingLiveHoldReleases } from './clearPendingLiveHoldReleases';
 import { clipProgrammeSource } from './clipProgrammeSource';
 import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWriter';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
@@ -113,6 +114,7 @@ import { prepareNativeSessionStart } from './prepareNativeSessionStart';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
 import { type LiveGraphMonitorMode } from './projectLiveGraphTopology';
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
+import { readBuiltTopologyChains } from './readBuiltTopologyChains';
 import { readSessionProgramme } from './readSessionProgramme';
 import { releaseStagedNativeInputs } from './releaseStagedNativeInputs';
 import { replaceNativeChains } from './replaceNativeChains';
@@ -233,7 +235,7 @@ function claimInitialNativeCarriers(prepared: PreparedSession): void {
     const audible = prepared.monitor === 'audible';
     claimCarriedStrips(audible ? carriedStripIds(prepared.firstCommands) : new Set(), prepared.firstCommands);
     if (audible) {
-        replaceNativeChains(projectedChainReports(prepared.firstCommands));
+        replaceNativeChains(readBuiltTopologyChains(prepared.firstCommands));
     }
 }
 
@@ -379,44 +381,6 @@ function builtDeviceAddresses(
         }
         return [];
     });
-}
-
-/**
- * The chains the batch as built will create, as strip reports shaped for the
- * chain record (#4785).
- *
- * `applyTopologyBatch` records the engine's reports only once the apply has
- * landed, and a stop cleared the record before it, so the whole start window
- * read as strips with no chains and `isDeviceCarriedByNativeSession` answered
- * false to the write doors — an edit made while the start was in flight was
- * sent nowhere, and the engine rolled on with what the pre-edit projection had
- * carried. Reading the chains off the same commands the claim is read from
- * closes that window: the session's own writes queue behind the start on the
- * session chain and reach the engine right after the batch that builds the
- * devices they address. The first applied batch's reports replace this record
- * with engine truth; a device the mapper degrades between the two costs at
- * worst one write the engine refuses, never one it misapplies.
- */
-function projectedChainReports(commands: readonly AudioGraphCommand[]): readonly AudioGraphStripReport[] {
-    const chains = new Map<string, { kind: 'track' | 'bus'; deviceIds: string[] }>();
-    for (const command of commands) {
-        if (command.kind === 'create-track-strip') {
-            chains.set(command.trackId, {
-                kind: 'track',
-                deviceIds: command.devices.map((device) => device.id),
-            });
-        } else if (command.kind === 'create-bus-strip') {
-            chains.set(command.busId, {
-                kind: 'bus',
-                deviceIds: command.devices.map((device) => device.id),
-            });
-        }
-    }
-    const reports: AudioGraphStripReport[] = [];
-    for (const [id, chain] of chains) {
-        reports.push({ id, kind: chain.kind, deviceIds: chain.deviceIds });
-    }
-    return reports;
 }
 
 /**
@@ -811,6 +775,9 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.orphanedBackend?.dispose();
     nativeLiveGraphSession.orphanedBackend = null;
     nativeLiveGraphSession.backend = backend;
+    // A release owed names the replaced session's claims; the topology batch
+    // that built this one replaced them.
+    clearPendingLiveHoldReleases();
     nativeLiveGraphSession.lastDeferredChainNotice = null;
     const shadowed = monitor === 'shadowed';
     nativeLiveGraphSession.monitorShadowed = shadowed;
