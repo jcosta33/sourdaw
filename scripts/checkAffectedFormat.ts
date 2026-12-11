@@ -21,14 +21,28 @@ function affectsFormatter(path: string): boolean {
 }
 
 function eligible(path: string): boolean {
-    return /^(?:src\/.+\.tsx?|(?:scripts|electron)\/.+\.ts)$/.test(path);
+    return /^(?:src\/.+\.tsx?|(?:scripts|electron)\/.+\.ts)(?![\s\S])/s.test(path);
 }
 
-function changedFiles(): string[] {
-    if (process.env.GITHUB_EVENT_NAME !== 'pull_request') throw new Error('Not a pull request');
-    const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH!, 'utf8'));
-    const base = event.pull_request?.base?.sha;
-    const head = event.pull_request?.head?.sha;
+function record(value: unknown): Record<string, unknown> {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new Error('Invalid pull request event');
+    }
+    return value as Record<string, unknown>;
+}
+
+function pullRequestRevisions(): { base: string; head: string } {
+    if (process.env.GITHUB_EVENT_NAME !== 'pull_request') {
+        throw new Error('Not a pull request');
+    }
+    const eventPath = process.env.GITHUB_EVENT_PATH;
+    if (!eventPath) {
+        throw new Error('Missing event path');
+    }
+    const event: unknown = JSON.parse(readFileSync(eventPath, 'utf8'));
+    const pullRequest = record(record(event).pull_request);
+    const base = record(pullRequest.base).sha;
+    const head = record(pullRequest.head).sha;
     if (
         typeof base !== 'string' ||
         typeof head !== 'string' ||
@@ -37,30 +51,46 @@ function changedFiles(): string[] {
     ) {
         throw new Error('Missing pull request revisions');
     }
+    return { base, head };
+}
+
+function changedFiles(): string[] {
+    const { base, head } = pullRequestRevisions();
     const git = (args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
     const checkout = git(['rev-parse', 'HEAD']).trim();
-    if (checkout !== process.env.GITHUB_SHA || checkout === head)
+    if (checkout !== process.env.GITHUB_SHA || checkout === head) {
         throw new Error('Checkout is not the tested integration merge');
-    if (git(['status', '--porcelain', '--untracked-files=all']) !== '') throw new Error('Checkout is dirty');
+    }
+    if (git(['status', '--porcelain', '--untracked-files=all']) !== '') {
+        throw new Error('Checkout is dirty');
+    }
     const records = parseChangedRecords(readCheckoutDiff(root, base, head).diff);
     if (records.some(({ path, status }) => affectsFormatter(path) || /^[UT]/.test(status))) {
         throw new Error('Formatting inputs or file types changed');
     }
     const files: string[] = [];
     for (const { path, status } of records) {
-        if (!eligible(path) || status === 'D') continue;
+        if (!eligible(path) || status === 'D') {
+            continue;
+        }
         const target = resolve(root, path);
         try {
-            if (!lstatSync(target).isFile()) throw new Error('Changed path is not a regular file');
+            if (!lstatSync(target).isFile()) {
+                throw new Error('Changed path is not a regular file');
+            }
         } catch (error) {
-            if (/^[RC]/.test(status) && error instanceof Error && 'code' in error && error.code === 'ENOENT') continue;
+            if (/^[RC]/.test(status) && error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+                continue;
+            }
             throw error;
         }
         // Git cannot track files below a symlink, but a dirty checkout must not redirect a path.
         let parent = root;
         for (const part of path.split('/').slice(0, -1)) {
             parent = join(parent, part);
-            if (!lstatSync(parent).isDirectory()) throw new Error('Changed path has a non-directory ancestor');
+            if (!lstatSync(parent).isDirectory()) {
+                throw new Error('Changed path has a non-directory ancestor');
+            }
         }
         files.push(target);
     }
@@ -82,7 +112,11 @@ if (targets.length === 0) {
         const result = spawnSync('pnpm', ['exec', 'prettier', '--check', ...targets.slice(offset, offset + 100)], {
             stdio: 'inherit',
         });
-        if (result.error) throw result.error;
-        if (result.status !== 0) process.exit(result.status ?? 1);
+        if (result.error) {
+            throw result.error;
+        }
+        if (result.status !== 0) {
+            process.exit(result.status ?? 1);
+        }
     }
 }

@@ -42,7 +42,9 @@ function fixture() {
         prepare?: (root: string) => void,
         advanceBase = false
     ) => {
-        for (const [path, content] of Object.entries(files)) write(path, content);
+        for (const [path, content] of Object.entries(files)) {
+            write(path, content);
+        }
         prepare?.(root);
         git('add', '.');
         git('commit', '-qm', 'feature');
@@ -69,19 +71,22 @@ function fixture() {
             encoding: 'utf8',
             env: {
                 ...process.env,
-                PATH: `${bin}:${process.env.PATH}`,
+                PATH: `${bin}:${process.env.PATH ?? ''}`,
                 GITHUB_EVENT_NAME: event,
                 GITHUB_EVENT_PATH: eventPath,
                 GITHUB_SHA: git('rev-parse', 'HEAD'),
             },
         });
-        return { result, args: () => JSON.parse(readFileSync(output, 'utf8')) as string[], root };
+        const args = (): unknown => JSON.parse(readFileSync(output, 'utf8'));
+        return { result, args, root };
     };
     return { run };
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+    for (const root of roots.splice(0)) {
+        rmSync(root, { recursive: true, force: true });
+    }
 });
 
 describe('affected formatting', () => {
@@ -107,6 +112,19 @@ describe('affected formatting', () => {
         );
         expect(actual.status, actual.stderr).toBe(1);
         expect(actual.stderr).toContain('[odd] name.tsx');
+    });
+    it('checks changed files whose names contain line breaks as the original glob does', () => {
+        const name = 'src/line\nbreak.ts';
+        const { result, args, root } = fixture().run({ [name]: 'const value=1\n' });
+        const actual = spawnSync(
+            process.execPath,
+            [resolve('node_modules/prettier/bin/prettier.cjs'), '--list-different', 'src/**/*.{ts,tsx}'],
+            { cwd: root, encoding: 'utf8' }
+        );
+        expect(actual.status, actual.stderr).toBe(1);
+        expect(actual.stdout).toContain(name);
+        expect(result.status, result.stderr).toBe(0);
+        expect(args()).toEqual(['exec', 'prettier', '--check', join(root, name)]);
     });
     it('does not invoke Prettier for documentation-only changes', () => {
         const { result, args } = fixture().run({ 'README.md': 'after\n' });
