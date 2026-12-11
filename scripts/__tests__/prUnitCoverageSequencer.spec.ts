@@ -156,8 +156,8 @@ describe('PR unit coverage sequencer', () => {
         const { native, configured } = result.weighted;
         expect(configured.flat().toSorted()).toEqual(native.flat().toSorted());
         expect(configured[0]).toEqual([largestMovableSpec]);
-        expect(configured[1]).toContain('first:' + secondLargestMovableSpec);
-        expect(configured[2]).toContain('second:' + secondLargestMovableSpec);
+        expect(configured[1]).toContain(`first:${secondLargestMovableSpec}`);
+        expect(configured[2]).toContain(`second:${secondLargestMovableSpec}`);
         expect(configured[5]).toEqual([agentSpec]);
         const [fourth = 0, fifth = 0] = configured
             .slice(3, 5)

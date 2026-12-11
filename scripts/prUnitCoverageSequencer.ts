@@ -91,9 +91,7 @@ function partitionSpecs(root: string, files: TestSpecification[]): Shard[] {
         .filter(({ durationMs }) => durationMs === 0)
         .map((candidate) => ({
             ...candidate,
-            hash: createHash('sha1')
-                .update('/' + candidate.path)
-                .digest('hex'),
+            hash: createHash('sha1').update(`/${candidate.path}`).digest('hex'),
         }))
         .sort((left, right) => compareKeys(left.hash, right.hash) || compareKeys(left.key, right.key))
         .map(({ spec }) => spec);
