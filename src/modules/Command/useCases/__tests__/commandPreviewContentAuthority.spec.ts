@@ -53,7 +53,13 @@ describe('preview same-content and compatible-divergence authority', () => {
         });
     }
 
-    function registerGainHandler(execute: IsolatedPreviewGainHandler['execute']): void {
+    function registerGainHandler(
+        execute: IsolatedPreviewGainHandler['execute'],
+        validation: {
+            validate?: IsolatedPreviewGainHandler['validate'];
+            validationRefusalReason?: IsolatedPreviewGainHandler['validationRefusalReason'];
+        } = {}
+    ): void {
         registerHandlerMap({
             setTrackGain: {
                 canReapplyAfterDivergence: () => true,
@@ -68,6 +74,7 @@ describe('preview same-content and compatible-divergence authority', () => {
                 previewExecution: 'isolated-project',
                 undoable: true,
                 validate: () => true,
+                ...validation,
             },
         });
     }
@@ -178,5 +185,74 @@ describe('preview same-content and compatible-divergence authority', () => {
             });
             result.resource.release();
         }
+    });
+
+    describe('preview refusal reasons', () => {
+        const GENERIC_CONFLICT = 'Action conflicts with current project state: setTrackGain';
+        const action: SetTrackGainAction = {
+            type: 'setTrackGain',
+            payload: { trackId: 'track-vocal', gain: 0.8, expectedGain: 1 },
+        };
+
+        it.each([
+            {
+                label: 'appends the handler-specific validation refusal',
+                refusal: 'The vocal gain is above its ceiling.',
+                expected: `${GENERIC_CONFLICT}: The vocal gain is above its ceiling.`,
+            },
+            {
+                label: 'retains the generic validation conflict without a refusal',
+                refusal: null,
+                expected: GENERIC_CONFLICT,
+            },
+        ])('$label', async ({ refusal, expected }) => {
+            const execute = vi.fn(() => ({ status: 'written' }) as const);
+            const validationRefusalReason = vi.fn(() => refusal);
+            registerGainHandler(execute, {
+                validate: () => false,
+                validationRefusalReason,
+            });
+
+            const result = await executeApprovedVersionedCommandBatchEnvelope(compileGainBatch('preview'));
+
+            expect(result).toEqual({ status: 'conflicted', reason: expected, actions: [] });
+            expect(validationRefusalReason).toHaveBeenCalledExactlyOnceWith(action, {
+                actions: [action],
+                actionIndex: 0,
+                executionMode: 'isolated-preview',
+            });
+            expect(execute).not.toHaveBeenCalled();
+            expect(projectDocument).toEqual({ trackGain: { value: 1 } });
+        });
+
+        it.each([
+            {
+                label: 'appends an execute conflict reason',
+                result: { status: 'conflict', reason: 'The vocal gain changed during preview.' } as const,
+                expected: `${GENERIC_CONFLICT}: The vocal gain changed during preview.`,
+            },
+            {
+                label: 'retains the generic execute conflict without a reason',
+                result: { status: 'conflict' } as const,
+                expected: GENERIC_CONFLICT,
+            },
+            {
+                label: 'appends a no-write reason',
+                result: { status: 'no-write', reason: 'The vocal gain edit could not be written.' } as const,
+                expected: `${GENERIC_CONFLICT}: The vocal gain edit could not be written.`,
+            },
+            {
+                label: 'retains the generic no-write conflict without a reason',
+                result: { status: 'no-write' } as const,
+                expected: GENERIC_CONFLICT,
+            },
+        ])('$label', async ({ result: executionResult, expected }) => {
+            registerGainHandler(() => executionResult);
+
+            const result = await executeApprovedVersionedCommandBatchEnvelope(compileGainBatch('preview'));
+
+            expect(result).toEqual({ status: 'conflicted', reason: expected, actions: [] });
+            expect(projectDocument).toEqual({ trackGain: { value: 1 } });
+        });
     });
 });

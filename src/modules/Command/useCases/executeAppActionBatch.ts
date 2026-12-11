@@ -44,6 +44,7 @@ import { compensateAbortedActions } from './compensateAbortedActions';
 import { createExecutionCommandEnvelope } from './createExecutionCommandEnvelope';
 import { createUndoEntry } from './createUndoEntry';
 import { createVersionedCommandReceipt } from './createVersionedCommandReceipt';
+import { describeCommandConflict } from './describeCommandConflict';
 import { findSingletonBatchAction } from './findSingletonBatchAction';
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
@@ -480,12 +481,6 @@ function rollbackAttemptedBatch(
         attemptedActions.map((prepared) => ({ actionType: prepared.action.type, rollback: prepared.afterAbort })),
         scope
     );
-}
-
-function describeValidationConflict(prepared: PreparedBatchAction, context: HandlerValidationContext): string {
-    const conflict = `Action conflicts with current project state: ${prepared.action.type}`;
-    const refusal = prepared.handler.validationRefusalReason?.(prepared.action, context);
-    return refusal ? `${conflict}: ${refusal}` : conflict;
 }
 
 function compensateAttemptedBatch(
@@ -988,7 +983,10 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                 if (prepared.handler.validate && !prepared.handler.validate(prepared.action, validationContext)) {
                     return {
                         status: 'conflicted',
-                        reason: describeValidationConflict(prepared, validationContext),
+                        reason: describeCommandConflict(
+                            prepared.action.type,
+                            prepared.handler.validationRefusalReason?.(prepared.action, validationContext)
+                        ),
                         actions: [],
                     };
                 }

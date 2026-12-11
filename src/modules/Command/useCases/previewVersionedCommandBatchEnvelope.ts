@@ -7,6 +7,7 @@ import { type CommandRecovery, classifyCommandRecovery } from './classifyCommand
 import { commandBatchPreviewPort } from './commandBatchPreviewPort';
 import { commandProjectDivergencePort } from './commandProjectDivergencePort';
 import { commandProjectRevisionPort } from './commandProjectRevisionPort';
+import { describeCommandConflict } from './describeCommandConflict';
 import { findSingletonBatchAction } from './findSingletonBatchAction';
 import { getCommandHandler } from './getCommandHandler';
 import { getVersionedCommandBatchDivergenceTargetIds } from './getVersionedCommandBatchDivergenceTargetIds';
@@ -143,16 +144,18 @@ export function previewVersionedCommandBatchEnvelope(envelope: VersionedCommandB
 
         const validationActions = preparedActions.map(({ action }) => action);
         for (const [actionIndex, prepared] of preparedActions.entries()) {
+            const validationContext = {
+                actions: validationActions,
+                actionIndex,
+                executionMode: 'isolated-preview' as const,
+            };
             const valid = workspace.scope(
-                () =>
-                    !prepared.handler.validate ||
-                    prepared.handler.validate(prepared.action, {
-                        actions: validationActions,
-                        actionIndex,
-                        executionMode: 'isolated-preview',
-                    })
+                () => !prepared.handler.validate || prepared.handler.validate(prepared.action, validationContext)
             );
             if (!valid) {
+                const refusal = workspace.scope(
+                    () => prepared.handler.validationRefusalReason?.(prepared.action, validationContext) ?? null
+                );
                 const incompatibleDivergence = divergence?.mayReapply
                     ? commandProjectDivergencePort.classify({
                           baseRevision: envelope.baseRevision,
@@ -163,7 +166,7 @@ export function previewVersionedCommandBatchEnvelope(envelope: VersionedCommandB
                 workspace.release();
                 return {
                     status: 'conflicted' as const,
-                    reason: `Action conflicts with current project state: ${prepared.action.type}`,
+                    reason: describeCommandConflict(prepared.action.type, refusal),
                     actions: [] as [],
                     ...(incompatibleDivergence ? { divergence: incompatibleDivergence } : {}),
                 };
@@ -187,7 +190,7 @@ export function previewVersionedCommandBatchEnvelope(envelope: VersionedCommandB
                 workspace.release();
                 return {
                     status: 'conflicted' as const,
-                    reason: `Action conflicts with current project state: ${prepared.action.type}`,
+                    reason: describeCommandConflict(prepared.action.type, result.reason),
                     actions: [] as [],
                 };
             }

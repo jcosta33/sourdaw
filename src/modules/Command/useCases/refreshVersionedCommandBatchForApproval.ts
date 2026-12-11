@@ -5,6 +5,7 @@ import { type CommandBatchAuthority } from '../models/VersionedCommandBatchEnvel
 import { commandProjectDivergencePort } from './commandProjectDivergencePort';
 import { commandProjectRevisionPort } from './commandProjectRevisionPort';
 import { compileVersionedCommandBatchEnvelope } from './compileVersionedCommandBatchEnvelope';
+import { describeCommandConflict } from './describeCommandConflict';
 import { getCommandHandler } from './getCommandHandler';
 import { getVersionedCommandBatchDivergenceTargetIds } from './getVersionedCommandBatchDivergenceTargetIds';
 import { hasCurrentCommandDeviceVersions } from './hasCurrentCommandDeviceVersions';
@@ -17,15 +18,6 @@ type RefreshVersionedCommandBatchForApprovalInput = {
     authority: CommandBatchAuthority;
     serialized: string;
 };
-
-/** The owner's own reason, when it gives one, so the musician reads why rather than the operation name. */
-function describeValidationConflict(actionType: string, refusal: string | null): string {
-    const conflict = `Action conflicts with current project state: ${actionType}`;
-    if (refusal === null) {
-        return conflict;
-    }
-    return `${conflict}: ${refusal}`;
-}
 
 function failureReason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -82,7 +74,7 @@ export function refreshVersionedCommandBatchForApproval(input: RefreshVersionedC
                 return {
                     status: 'conflicted' as const,
                     divergence: incompatible,
-                    reason: describeValidationConflict(action.type, refusal),
+                    reason: describeCommandConflict(action.type, refusal),
                     refusal,
                 };
             }
