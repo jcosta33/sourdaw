@@ -79,7 +79,7 @@ function orderedTracks(tracks: ConcretePulseTracks): Track[] {
         tracks.naanSitar,
         tracks.pullmanOrgan,
         tracks.levainStrings,
-        tracks.crumbsGranular,
+        tracks.grandBoulePiano,
         tracks.textureFolder,
         tracks.atmosphere,
         tracks.metal,
@@ -107,7 +107,7 @@ function vcaGroups(tracks: ConcretePulseTracks) {
         }),
         createVca({
             name: 'Texture VCA',
-            members: [tracks.atmosphere, tracks.metal, tracks.levainStrings, tracks.crumbsGranular],
+            members: [tracks.atmosphere, tracks.metal, tracks.levainStrings, tracks.grandBoulePiano],
         }),
     ];
 }

@@ -345,7 +345,7 @@ function addTrackSends(tracks: ConcretePulseTracks): void {
     addSend({ from: tracks.atmosphere, to: tracks.proofBus, level: 0.2 });
     addSend({ from: tracks.glassBells, to: tracks.delayBus, level: 0.24 });
     addSend({ from: tracks.naanSitar, to: tracks.delayBus, level: 0.2 });
-    addSend({ from: tracks.crumbsGranular, to: tracks.delayBus, level: 0.18 });
+    addSend({ from: tracks.grandBoulePiano, to: tracks.delayBus, level: 0.18 });
 }
 
 export function createConcretePulseTracks(): ConcretePulseTracks {

@@ -21,7 +21,7 @@ export type ConcretePulseShowcaseTracks = {
     pullmanOrgan: Track;
     levainStrings: Track;
     stringsSidechainId: string;
-    crumbsGranular: Track;
+    grandBoulePiano: Track;
 };
 
 function createProofBus(): Track {
@@ -238,26 +238,32 @@ function createLevainStrings(
     return { levainStrings, stringsSidechainId };
 }
 
-function createCrumbsGranular(parentId: string): Pick<ConcretePulseShowcaseTracks, 'crumbsGranular'> {
-    const crumbsGranular = createInstrumentTrack({
-        name: 'Crumbs Granular',
+function createGrandBoulePiano(parentId: string): Pick<ConcretePulseShowcaseTracks, 'grandBoulePiano'> {
+    const grandBoulePiano = createInstrumentTrack({
+        name: 'Grand Boule Piano',
         parentId,
-        deviceType: 'builtin-crumbs',
-        deviceName: 'Crumbs',
-        deviceParams: { masterGain: 0.55, attack: 0.004, decay: 0.22, sustain: 0.3, release: 0.35 },
+        deviceType: 'grand-boule',
+        deviceName: 'Grand Boule',
+        deviceParams: {
+            masterGain: 0.55,
+            soundboardSend: 0.4,
+            sympatheticSend: 0.32,
+            lidPosition: 0.6,
+            micPosition: 1,
+        },
         color: 'oklch(0.64 0.13 80)',
         gain: 0.5,
         pan: 18,
     });
-    crumbsGranular.devices = [
-        ...crumbsGranular.devices,
+    grandBoulePiano.devices = [
+        ...grandBoulePiano.devices,
         buildDevice({
             type: 'builtin-autopan',
-            name: 'Grain Orbit',
+            name: 'Piano Orbit',
             params: { 'autopan-rate': 0.18, 'autopan-depth': 0.7 },
         }),
     ];
-    return { crumbsGranular };
+    return { grandBoulePiano };
 }
 
 function createShowcaseInstruments(): Omit<ConcretePulseShowcaseTracks, 'proofBus' | 'toasterFolder' | 'toasterPads'> {
@@ -273,7 +279,7 @@ function createShowcaseInstruments(): Omit<ConcretePulseShowcaseTracks, 'proofBu
         ...createNaanSitar(showcaseFolder.id),
         ...createPullmanOrgan(showcaseFolder.id),
         ...createLevainStrings(showcaseFolder.id),
-        ...createCrumbsGranular(showcaseFolder.id),
+        ...createGrandBoulePiano(showcaseFolder.id),
     };
 }
 
@@ -290,6 +296,6 @@ export function createConcretePulseShowcase(): ConcretePulseShowcaseTracks {
     addSend({ from: tracks.naanSitar, to: tracks.proofBus, level: 0.24 });
     addSend({ from: tracks.pullmanOrgan, to: tracks.proofBus, level: 0.2 });
     addSend({ from: tracks.levainStrings, to: tracks.proofBus, level: 0.34 });
-    addSend({ from: tracks.crumbsGranular, to: tracks.proofBus, level: 0.3 });
+    addSend({ from: tracks.grandBoulePiano, to: tracks.proofBus, level: 0.3 });
     return tracks;
 }

@@ -171,9 +171,9 @@ function textureAutomation(tracks: ConcretePulseShowcaseTracks): AutomationLane[
             ],
         }),
         automation({
-            track: tracks.crumbsGranular,
+            track: tracks.grandBoulePiano,
             parameterId: 'masterGain',
-            parameterName: 'Granular Level',
+            parameterName: 'Grand Boule Level',
             minValue: 0,
             maxValue: 1,
             points: [

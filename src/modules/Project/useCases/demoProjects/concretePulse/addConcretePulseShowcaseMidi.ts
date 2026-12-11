@@ -234,7 +234,7 @@ function stringsNotes(): MidiNote[] {
     return notes;
 }
 
-function crumbsNotes(): MidiNote[] {
+function grandBouleNotes(): MidiNote[] {
     const pitches = [PITCH.F4, PITCH.C5, PITCH.Eb4, PITCH.Ab4, PITCH.Db5, PITCH.C4] as const;
     const notes: MidiNote[] = [];
     for (let beat = 96, index = 0; beat < 440; beat += 2, index += 1) {
@@ -262,7 +262,7 @@ export function addConcretePulseShowcaseMidi(tracks: ConcretePulseShowcaseTracks
     const sitarClipId = addPerformanceClip(tracks.naanSitar, 'Sitar Calls', sitarNotes(), notesByClipId);
     addPerformanceClip(tracks.pullmanOrgan, 'Pullman Chord Journey', organNotes(), notesByClipId);
     const stringsClipId = addPerformanceClip(tracks.levainStrings, 'Levain String Arc', stringsNotes(), notesByClipId);
-    addPerformanceClip(tracks.crumbsGranular, 'Granular Micro-stabs', crumbsNotes(), notesByClipId);
+    addPerformanceClip(tracks.grandBoulePiano, 'Grand Boule Echoes', grandBouleNotes(), notesByClipId);
 
     return {
         notesByClipId,

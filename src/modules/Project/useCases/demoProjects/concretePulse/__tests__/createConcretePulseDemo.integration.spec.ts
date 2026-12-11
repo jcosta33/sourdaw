@@ -91,7 +91,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Naan Sitar',
         'Pullman Organ',
         'Levain Strings',
-        'Crumbs Granular',
+        'Grand Boule Piano',
         'Atmosphere & Metal',
         'Warehouse Atmosphere',
         'Metal Dialogue',
@@ -139,8 +139,8 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         ['Naan Sitar', 'Dotted Delay', 0.2],
         ['Pullman Organ', 'Proof Chamber', 0.2],
         ['Levain Strings', 'Proof Chamber', 0.34],
-        ['Crumbs Granular', 'Proof Chamber', 0.3],
-        ['Crumbs Granular', 'Dotted Delay', 0.18],
+        ['Grand Boule Piano', 'Proof Chamber', 0.3],
+        ['Grand Boule Piano', 'Dotted Delay', 0.18],
         ['Warehouse Atmosphere', 'Concrete Hall', 0.45],
         ['Warehouse Atmosphere', 'Proof Chamber', 0.2],
         ['Metal Dialogue', 'Dotted Delay', 0.3],
@@ -273,7 +273,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Naan Sitar': 'fermenter',
         'Pullman Organ': 'fermenter',
         'Levain Strings': 'levain',
-        'Crumbs Granular': 'builtin-crumbs',
+        'Grand Boule Piano': 'grand-boule',
     } as const;
     for (const [trackName, deviceType] of Object.entries(expectedShowcaseDevices)) {
         const track = tracks.find((candidate) => candidate.name === trackName);
@@ -325,21 +325,21 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
                 clip,
                 fromBeat: 0,
                 toBeat: 448,
-            }).map((event) => [event.controller, event.value, event.beat])
+            }).map((event) => [track.name, clip.name, event.controller, event.value, event.beat])
         )
     );
     expect(projectedControllers).toEqual([
-        [11, 28, 0],
-        [1, 18, 64],
-        [11, 64, 96],
-        [1, 62, 128],
-        [11, 96, 144],
-        [1, 34, 176],
-        [11, 52, 192],
-        [1, 76, 272],
-        [11, 88, 288],
-        [1, 12, 440],
-        [11, 24, 444],
+        ['Levain Strings', 'Levain String Arc', 11, 28, 0],
+        ['Levain Strings', 'Levain String Arc', 1, 18, 64],
+        ['Levain Strings', 'Levain String Arc', 11, 64, 96],
+        ['Levain Strings', 'Levain String Arc', 1, 62, 128],
+        ['Levain Strings', 'Levain String Arc', 11, 96, 144],
+        ['Levain Strings', 'Levain String Arc', 1, 34, 176],
+        ['Levain Strings', 'Levain String Arc', 11, 52, 192],
+        ['Levain Strings', 'Levain String Arc', 1, 76, 272],
+        ['Levain Strings', 'Levain String Arc', 11, 88, 288],
+        ['Levain Strings', 'Levain String Arc', 1, 12, 440],
+        ['Levain Strings', 'Levain String Arc', 11, 24, 444],
     ]);
     const levainReceiver = levainStrings.devices.find((device) => device.type === 'levain');
     assert.isDefined(levainReceiver);
@@ -559,7 +559,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         ['Pullman Organ', 'gain'],
         ['Levain Strings', 'gain'],
         ['Levain Strings', 'pan'],
-        ['Crumbs Granular', 'masterGain'],
+        ['Grand Boule Piano', 'masterGain'],
         ['Proof Chamber', 'decay'],
         ['Master', masterWidthParameterId],
     ]);
