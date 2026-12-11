@@ -37,6 +37,47 @@ function seedProject(): void {
     });
 }
 
+function seedDisplayedAlternativeNameCollision(): void {
+    trackStore.set({
+        tracks: [
+            TrackDummy.create({
+                id: 'open',
+                name: 'Open Track',
+                activeAlternativeId: 'active',
+                showVariationLanes: true,
+                clips: [
+                    ClipDummy.create({
+                        id: 'held',
+                        trackId: 'open',
+                        name: 'Repeated Clip',
+                        startBeat: 4,
+                        endBeat: 8,
+                        locked: true,
+                    }),
+                ],
+                alternatives: [
+                    { id: 'active', name: 'Active', clips: [] },
+                    {
+                        id: 'inactive',
+                        name: 'Inactive',
+                        clips: [
+                            ClipDummy.create({
+                                id: 'other',
+                                trackId: 'open',
+                                name: 'Repeated Clip',
+                                startBeat: 0,
+                                endBeat: 4,
+                            }),
+                        ],
+                    },
+                ],
+            }),
+        ],
+        selectedTrackId: null,
+        ghostClips: [],
+    });
+}
+
 describe('findWriteProtectionRefusal', () => {
     beforeEach(seedProject);
 
@@ -135,6 +176,51 @@ describe('findWriteProtectionRefusal', () => {
         );
         expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toBe(
             'Clip "Repeated Clip" (held) on track "Open Track" is locked and this edit would move it; unlock the clip first'
+        );
+    });
+
+    it('disambiguates a direct refusal against a same-named displayed inactive-alternative clip', () => {
+        seedDisplayedAlternativeNameCollision();
+
+        expect(findWriteProtectionRefusal({ clipIds: ['held'] })).toBe(
+            'Clip "Repeated Clip" (held) on track "Open Track" is locked'
+        );
+    });
+
+    it('disambiguates a time-operation refusal against a same-named displayed inactive-alternative clip', () => {
+        seedDisplayedAlternativeNameCollision();
+
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toBe(
+            'Clip "Repeated Clip" (held) on track "Open Track" is locked and this edit would move it; unlock the clip first'
+        );
+    });
+
+    it('does not count the active alternative stale stored copy as a name collision', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'open',
+                    name: 'Open Track',
+                    activeAlternativeId: 'active',
+                    clips: [ClipDummy.create({ id: 'held', name: 'Held Clip', endBeat: 8, locked: true })],
+                    alternatives: [
+                        {
+                            id: 'active',
+                            name: 'Active',
+                            clips: [ClipDummy.create({ id: 'stale', name: 'Held Clip' })],
+                        },
+                    ],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        expect(findWriteProtectionRefusal({ clipIds: ['held'] })).toBe(
+            'Clip "Held Clip" on track "Open Track" is locked'
+        );
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toBe(
+            'Clip "Held Clip" on track "Open Track" is locked and this edit would move it; unlock the clip first'
         );
     });
 

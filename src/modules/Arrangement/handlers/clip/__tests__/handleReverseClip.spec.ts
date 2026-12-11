@@ -817,7 +817,16 @@ describe('handleReverseClip', () => {
 
         function seed(clip: Record<string, unknown> | null, track: Record<string, unknown> = {}): void {
             mocks.getTrackStoreState.mockReturnValue({
-                tracks: [{ id: 't1', name: 'Audio 1', clips: clip ? [{ ...baseClip, ...clip }] : [], ...track }],
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Audio 1',
+                        activeAlternativeId: 'active',
+                        alternatives: [{ id: 'active', name: 'Active', clips: [] }],
+                        clips: clip ? [{ ...baseClip, ...clip }] : [],
+                        ...track,
+                    },
+                ],
             });
         }
 
