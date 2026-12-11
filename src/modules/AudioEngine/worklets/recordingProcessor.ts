@@ -40,9 +40,6 @@ type InputRange = {
     from: number;
     until: number;
     firstFrame: number;
-    rawLeftLength?: number;
-    rawRightLength?: number;
-    substitutedSilence?: boolean;
 };
 
 /**
@@ -207,12 +204,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         if (rejection !== 0) {
             this._range.firstFrame = firstFrame;
             this._range.until = lastFrameExclusive;
-            if (this._diagnostic) {
-                this._range.rawLeftLength = inputBus?.[0]?.length;
-                this._range.rawRightLength = inputBus?.[1]?.length;
-                this._range.substitutedSilence = left === this._silence;
-            }
-            this.recordRejection(target, rejection);
+            this.recordRejection(target, rejection, inputBus, left);
             this._active = false;
             publishInvalidRecordingInput(target.control);
             return false;
@@ -241,16 +233,21 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         return true;
     }
 
-    // Word zero is published last. Each subsequent scalar occupies unsigned low/high
-    // words; -1/-1 denotes an absent optional value. No allocations on the audio thread.
-    private recordRejection(target: RingTarget, reason: number): void {
+    // Word zero is published last. Numeric operands use unsigned low/high words;
+    // -1/-1 denotes absence. No allocations on the audio thread.
+    private recordRejection(
+        target: RingTarget,
+        reason: number,
+        inputBus: Float32Array[] | undefined,
+        left: Float32Array
+    ): void {
         const diagnostic = this._diagnostic;
         if (!diagnostic || Atomics.load(diagnostic, RECORDING_DIAGNOSTIC.reason) !== 0) {
             return;
         }
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.currentFrame, currentFrame);
-        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.leftLength, this._range.rawLeftLength);
-        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.rightLength, this._range.rawRightLength);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.leftLength, inputBus?.[0]?.length);
+        this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.rightLength, inputBus?.[1]?.length);
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.firstFrame, this._range.firstFrame);
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.lastFrameExclusive, this._range.until);
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.startFrame, this._startFrame);
@@ -263,7 +260,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.channelCount, this._channelCount);
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.ringCapacity, target.ring.length);
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.publishedSampleCount, this._publishedSampleCount);
-        Atomics.store(diagnostic, RECORDING_DIAGNOSTIC.substitutedSilence, this._range.substitutedSilence ? 1 : 0);
+        Atomics.store(diagnostic, RECORDING_DIAGNOSTIC.substitutedSilence, left === this._silence ? 1 : 0);
         Atomics.store(diagnostic, RECORDING_DIAGNOSTIC.reason, reason);
     }
 
