@@ -102,13 +102,13 @@ export function parseIssueForm(yaml: string): IssueForm {
     return { name, titlePrefix, labels, fields };
 }
 
-export function composeIssueTitle(prefix: string, title: string, scopeToken?: string): string {
+export function composeIssueTitle(prefix: string, title: string, scopeToken?: string, callerScope?: string): string {
     const trimmed = title.trim();
     if (/^[a-z]+\((?:[^()]|\([^()]*\))+\): /.test(trimmed)) {
         return applyScopeToken(trimmed, scopeToken);
     }
     const typed = applyScopeToken(prefix, scopeToken);
-    const subject = stripMatchingScopeSubject(trimmed, scopeToken);
+    const subject = stripMatchingScopeSubject(trimmed, [callerScope, scopeToken]);
     return `${typed}${subject}`;
 }
 
@@ -119,11 +119,9 @@ function applyScopeToken(text: string, scopeToken: string | undefined): string {
     return text;
 }
 
-function stripMatchingScopeSubject(title: string, scopeToken: string | undefined): string {
-    if (scopeToken !== undefined && title.startsWith(`${scopeToken}: `)) {
-        return title.slice(scopeToken.length + 2);
-    }
-    return title;
+function stripMatchingScopeSubject(title: string, candidates: readonly (string | undefined)[]): string {
+    const matched = candidates.find((candidate) => candidate !== undefined && title.startsWith(`${candidate}: `));
+    return matched === undefined ? title : title.slice(matched.length + 2);
 }
 
 export function titleSubject(title: string): string {
@@ -167,7 +165,7 @@ export function renderIssueSubmission(
         sections.push(`### ${field.label}\n\n${value}`);
     }
     return {
-        title: composeIssueTitle(form.titlePrefix, stripMatchingScopeSubject(input.title.trim(), callerScope), scope),
+        title: composeIssueTitle(form.titlePrefix, input.title, scope, callerScope),
         labels,
         body: `${sections.join('\n\n')}\n`,
     };

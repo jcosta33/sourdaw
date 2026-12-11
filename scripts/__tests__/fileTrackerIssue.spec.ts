@@ -286,6 +286,23 @@ describe('renderIssueSubmission title scope', () => {
         expect(titles).toEqual(['fix(ai): stream abort', 'fix(ai): stream abort', 'fix(ai): stream abort']);
     });
 
+    it('keeps a typed-looking remainder behind a caller scope prefix as the subject', () => {
+        const form = parseIssueForm(load('bug_report.yml'));
+        expect(
+            renderIssueSubmission(form, {
+                title: 'ai: feat(parser): drops tokens',
+                fields: minimalFields(form, 'ai'),
+            }).title
+        ).toBe('fix(ai): feat(parser): drops tokens');
+    });
+
+    it('strips a repeated scope prefix from the subject only once', () => {
+        const form = parseIssueForm(load('bug_report.yml'));
+        expect(renderIssueSubmission(form, { title: 'ai: ai: x', fields: minimalFields(form, 'ai') }).title).toBe(
+            'fix(ai): ai: x'
+        );
+    });
+
     it('keeps an alias token as the caller chose it', () => {
         const form = parseIssueForm(load('bug_report.yml'));
         expect(renderIssueSubmission(form, { title: 'clip drift', fields: minimalFields(form, 'knead') }).title).toBe(
