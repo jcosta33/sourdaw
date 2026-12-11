@@ -10,7 +10,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Clip, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { relinkClipAudioSource, getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { createAutomationLane } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -249,7 +249,7 @@ describe('switchArrangement', () => {
         mocks.clearUndoHistory.mockImplementation(actualCommand.clearUndoHistory);
         mocks.markDirty.mockImplementation(actualDirty.markDirty);
         mocks.getAudioContext.mockReturnValue({ currentTime: 5, sampleRate: 48000 });
-        vi.spyOn(audioEngine, 'setTransportInfo').mockImplementation(() => {});
+        vi.spyOn(readAudioEngine(), 'setTransportInfo').mockImplementation(() => {});
         try {
             const outgoing = {
                 ...trackFixture([]),

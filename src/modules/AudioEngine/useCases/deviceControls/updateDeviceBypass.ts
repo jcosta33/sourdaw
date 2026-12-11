@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 import { isCrumbsChainDevice } from '../livePlayback/isCrumbsChainDevice';
 import { isDeviceCarriedByNativeSession } from '../livePlayback/isDeviceCarriedByNativeSession';
 import { sendNativeDeviceBypass } from '../livePlayback/sendNativeDeviceBypass';
@@ -41,7 +41,7 @@ function carriesNativeCrumbs(trackId: string, deviceId: string): boolean {
     );
 }
 
-export const updateDeviceBypass = inject({ audioEngine })(
+export const updateDeviceBypass = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function updateDeviceBypass(trackId: string, deviceId: string, bypassed: boolean): void {
             audioEngine.updateDeviceBypass(trackId, deviceId, bypassed);

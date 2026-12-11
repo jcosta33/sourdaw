@@ -500,7 +500,16 @@ describe('ProofChamberProcessor param automation', () => {
         proc.process([stereo(FRAMES, 0)], [makeChannels(2, FRAMES, () => 0)]);
         expect(paramByIdCalls).toEqual([{ id: 1, value: 0 }]);
 
-        // Second process at frame 0 again (static currentFrame): value 0 == lastValue ⇒ deduped.
+        // The stub repeats frame 0; the frame clock dates the next blocks 128 and 256.
+        paramByIdCalls.length = 0;
+        proc.process([stereo(FRAMES, 0)], [makeChannels(2, FRAMES, () => 0)]);
+        proc.process([stereo(FRAMES, 0)], [makeChannels(2, FRAMES, () => 0)]);
+        expect(paramByIdCalls).toEqual([
+            { id: 1, value: 5 },
+            { id: 1, value: 10 },
+        ]);
+
+        // Block 384 holds the segment's end value ⇒ deduped.
         paramByIdCalls.length = 0;
         proc.process([stereo(FRAMES, 0)], [makeChannels(2, FRAMES, () => 0)]);
         expect(paramByIdCalls).toEqual([]);

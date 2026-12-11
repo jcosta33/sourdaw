@@ -1,6 +1,7 @@
 import { type AudioEngineState } from '../../models/AudioEngineState';
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+
+import { readAudioEngine } from './readAudioEngine';
 
 export function getEngineState(): AudioEngineState {
-    return audioEngine.getState();
+    return readAudioEngine().getState();
 }

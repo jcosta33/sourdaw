@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { type AppAction } from '#/utils/handlerContract';
 
-import { createTrack } from '../../models/Track';
+import { createTrack, type MidiFxDevice } from '../../models/Track';
 import { defaultTrackState, trackStore } from '../../stores/trackStore';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
 import { getPlannedTrackState, plannedTrackByActionType } from '../getPlannedTrackState';
@@ -127,6 +127,36 @@ describe('getPlannedTrackState', () => {
         expect(planned?.devices[0]?.externalInstanceId).toBeDefined();
         expect(planned?.devices[0]?.externalInstanceId).not.toBe('inst-src');
         expect(planned?.devices[1]?.externalInstanceId).toBeUndefined();
+    });
+
+    it('plans a duplicate with its source MIDI FX chain under fresh ids, independent of the source', () => {
+        const base = createTrack({ id: 'source', name: 'Source', kind: 'midi', gain: 0.5 });
+        const midiFx: MidiFxDevice[] = [
+            {
+                id: 'fx-arp',
+                name: 'Arpeggiator',
+                type: 'arp',
+                bypassed: false,
+                parameterValues: { rate: 0.25 },
+            },
+            {
+                id: 'fx-vel',
+                name: 'Velocity',
+                type: 'velocity',
+                bypassed: true,
+                parameterValues: { scale: 0.5 },
+            },
+        ];
+        trackStore.set({ ...defaultTrackState, tracks: [{ ...base, midiFx }] });
+
+        const planned = plan(
+            [{ type: 'duplicateTrack', payload: { trackId: 'source', targetTrackId: 'copy' } }],
+            'copy'
+        );
+
+        expect(planned?.midiFx.map(({ id: _id, ...fx }) => fx)).toEqual(midiFx.map(({ id: _id, ...fx }) => fx));
+        expect(planned?.midiFx.map((fx) => fx.id)).toEqual(['planned-dup-midifx-copy-0', 'planned-dup-midifx-copy-1']);
+        expect(planned?.midiFx[0]?.parameterValues).not.toBe(midiFx[0]?.parameterValues);
     });
 
     it('plans no copy of a source that does not exist', () => {

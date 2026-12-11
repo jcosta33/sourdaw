@@ -10,6 +10,7 @@ import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isAddClipSessionEntry } from '../validateCreationSessionEntries';
 
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
+import { admitWriteTargets } from './writeProtection';
 
 type AddClipAction = { payload: { id?: string } };
 
@@ -35,6 +36,9 @@ function getAddClipState(action: AddClipAction): AddClipState {
 }
 
 export const handleAddClip = createHandler<'addClip'>({
+    admitForwardDispatch: admitWriteTargets((action: Extract<AppAction, { type: 'addClip' }>) => ({
+        trackIds: [action.payload.trackId],
+    })),
     validateSessionEntry: isAddClipSessionEntry,
     validate: (action, context) => {
         const track = getPlannedTrackState(context, action.payload.trackId);

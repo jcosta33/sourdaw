@@ -20,6 +20,13 @@
  * already-mapped view between two `Atomics` counter bumps.
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { FERMENTER_AUTOMATION_PARAM_IDS } from '../models/FermenterAutomationParams';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, FermenterInstance } from '../wasm/daw_dsp.js';
@@ -190,6 +197,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
     _instance: FermenterInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
     _disposed = false;
     _schedulingMode: FermenterSchedulingMode;
@@ -397,7 +405,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
                 if (!Number.isSafeInteger(frame) || frame < 0) {
                     return;
                 }
-                if (frame >= currentFrame) {
+                if (frame >= nextWorkletFrame(this._clock, currentFrame)) {
                     this._enqueue({ ...msg, sampleFrame: frame });
                     return;
                 }
@@ -558,7 +566,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
             return;
         }
         const lifecycleChanged = lifecycleState !== this._lastPublishedLifecycleState;
-        const periodicPublishDue = currentFrame % TELEMETRY_PERIOD_FRAMES < frames;
+        const periodicPublishDue = this._clock.frame % TELEMETRY_PERIOD_FRAMES < frames;
         if (!lifecycleChanged && (lifecycleState === PROCESS_LIFECYCLE_SLEEP || !periodicPublishDue)) {
             return;
         }
@@ -589,6 +597,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (this._isTerminated()) {
             silenceOutput(outputs);
             return false;
@@ -618,8 +627,8 @@ class FermenterProcessor extends AudioWorkletProcessor {
             // Drained after every render guard and inside the WASM fault
             // boundary. A declined block leaves its events queued, while a trap
             // from an offset-carrying push faults and reports like process().
-            this._drainQueue(currentFrame, currentFrame + frames);
-            this._applyParamAutomation(currentFrame);
+            this._drainQueue(blockStart, blockStart + frames);
+            this._applyParamAutomation(blockStart);
             const lifecycleState = inst.lifecycle_state();
             const out1 = output[1] ?? null;
             if (lifecycleState === PROCESS_LIFECYCLE_SLEEP) {

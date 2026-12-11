@@ -1,13 +1,15 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { audioEngine, getAudioContext } from '#/modules/AudioEngine/useCases';
+import { getAudioContext } from '#/modules/AudioEngine/useCases';
 
 import { usePreviewAudio } from '../usePreviewAudio';
 
+const audioEngine = vi.hoisted(() => ({ auditionMainOutput: {} }));
+
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getAudioContext: vi.fn(),
-    audioEngine: { auditionMainOutput: {} },
+    readAudioEngine: () => audioEngine,
 }));
 
 type FakeNode = {

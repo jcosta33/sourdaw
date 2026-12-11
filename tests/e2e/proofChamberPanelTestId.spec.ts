@@ -50,17 +50,19 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         await inspector.getByText('Dutch Oven', { exact: false }).first().click();
         const sizeKnob = page.getByRole('slider', { name: 'Size' }).first();
         await expect(sizeKnob).toBeVisible({ timeout: 10_000 });
-        const disclosure = page.getByRole('group', { name: 'Effect control detail' });
-        await expect(disclosure.getByRole('button', { name: 'play', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
-        await expect(page.getByRole('slider', { name: 'Width', exact: true })).toHaveCount(0);
-        await disclosure.getByRole('button', { name: 'build', exact: true }).click();
-        await expect(page.getByRole('slider', { name: 'Width', exact: true })).toBeVisible();
+        const panel = page.getByRole('region', { name: 'Dutch Oven controls' });
+        const width = panel.getByRole('slider', { name: 'Width' });
+        await expect(panel.getByRole('group', { name: 'Reverb algorithm' })).toBeVisible();
+        await expect(width).toBeVisible();
+        const sections = panel.getByRole('navigation', { name: 'Dutch Oven sections' });
+        const motion = sections.getByRole('button', { name: 'Motion' });
+        await motion.press('Space');
+        await expect(motion).toHaveAttribute('aria-pressed', 'true');
+        await expect(
+            panel.getByRole('region', { name: 'Motion controls' }).getByRole('slider', { name: 'Rate' })
+        ).toBeVisible();
+        await expect(width).toBeVisible();
         await expect(sizeKnob).toBeVisible();
-        await disclosure.getByRole('button', { name: 'play', exact: true }).click();
-        await expect(page.getByRole('slider', { name: 'Width', exact: true })).toHaveCount(0);
 
         // Focus the knob, press ArrowUp, and assert aria-valuenow increases —
         // the same state-change pattern as deviceKnobKeyboardTestId.spec.ts:31.

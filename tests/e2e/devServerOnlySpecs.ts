@@ -43,6 +43,7 @@ export const devServerOnlySpecs: readonly string[] = [
     'tests/e2e/punchLoopTakeAcceptance.spec.ts',
     'tests/e2e/projectWorkingView.spec.ts',
     'tests/e2e/recording-folder-reopen.spec.ts',
+    'tests/e2e/repitchReference.spec.ts',
     'tests/e2e/sidechainCompressorOfflineParity.spec.ts',
     'tests/e2e/smoke.spec.ts',
     'tests/e2e/spatialPannerArrangementTestId.spec.ts',
@@ -50,4 +51,5 @@ export const devServerOnlySpecs: readonly string[] = [
     'tests/e2e/tempoSourceTimeAcceptance.spec.ts',
     'tests/e2e/transientShaperEffect.spec.ts',
     'tests/e2e/voiceDraftBoundaryWorkflow.spec.ts',
+    'tests/e2e/workletFrameClockContention.spec.ts',
 ];

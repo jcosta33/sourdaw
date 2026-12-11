@@ -90,6 +90,7 @@ const stampByActionType: Stamp = {
     setLoopEnabled: leaveUnstamped,
     setMetronomeEnabled: leaveUnstamped,
     restoreLoopRegion: leaveUnstamped,
+    restoreTimeSignatureChanges: leaveUnstamped,
     addClip: leaveUnstamped,
     moveClip: leaveUnstamped,
     restoreClipPlacement: leaveUnstamped,

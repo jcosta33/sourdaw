@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { scheduleTrackGain } from '../scheduleTrackGain';
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { scheduleTrackGain: vi.fn() },
-}));
+const audioEngine = vi.hoisted(() => ({ scheduleTrackGain: vi.fn() }));
 
 describe('scheduleTrackGain', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
     });
 

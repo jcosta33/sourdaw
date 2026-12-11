@@ -333,6 +333,56 @@ describe('createNativeLiveGraphBackend', () => {
         expect(uncorrelated).not.toHaveProperty('correlation');
     });
 
+    describe('onBatchApplied', () => {
+        const APPLIED_ANSWER = { acceptance: 'accepted', application: 'applied', runtimeRevision: 1, reports: [] };
+        const CONTINUING_BATCH: AudioGraphCommandBatch = {
+            schemaVersion: 1,
+            commands: [{ kind: 'set-transport', playing: true, positionSeconds: 0 }],
+        };
+
+        it('is told once after each batch the engine applied', async () => {
+            const onBatchApplied = vi.fn();
+            const backend = createNativeLiveGraphBackend({
+                transport: stubTransport(() => Promise.resolve(APPLIED_ANSWER)),
+                onBatchApplied,
+            });
+
+            await backend.apply(CONTINUING_BATCH);
+            await backend.rollAtFinalAdmission(1, () => ({ positionSeconds: 1 }));
+
+            expect(onBatchApplied).toHaveBeenCalledTimes(2);
+            backend.dispose();
+        });
+
+        it('is not told of a refused batch', async () => {
+            const onBatchApplied = vi.fn();
+            const backend = createNativeLiveGraphBackend({
+                transport: stubTransport(() =>
+                    Promise.resolve({ acceptance: 'rejected', application: 'not-applied', reason: 'refused' })
+                ),
+                onBatchApplied,
+            });
+
+            await backend.apply(CONTINUING_BATCH);
+
+            expect(onBatchApplied).not.toHaveBeenCalled();
+            backend.dispose();
+        });
+
+        it('is not told of a whole-topology replacement, which starts a session', async () => {
+            const onBatchApplied = vi.fn();
+            const backend = createNativeLiveGraphBackend({
+                transport: stubTransport(() => Promise.resolve(APPLIED_ANSWER)),
+                onBatchApplied,
+            });
+
+            await backend.apply({ ...BATCH, replaceTopology: true });
+
+            expect(onBatchApplied).not.toHaveBeenCalled();
+            backend.dispose();
+        });
+    });
+
     it('carries a refusal through with the reason the native side gave', async () => {
         const transport = stubTransport(() =>
             Promise.resolve({

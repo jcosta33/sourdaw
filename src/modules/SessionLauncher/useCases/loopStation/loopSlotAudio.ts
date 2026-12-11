@@ -6,11 +6,18 @@ export type LoopSlotCapture = {
     finish: () => void;
 };
 
-type LoopSlotPlayback = {
+type LoopSlotOverdub = {
+    dispose: () => void;
+    finish: () => void;
+};
+
+export type LoopSlotPlayback = {
     kind: 'loop';
     bufferId: string;
     cacheHold: ReturnType<typeof openCachedAudioBufferHold>;
     playing: ReturnType<typeof playLoopStationBuffer> | null;
+    overdub?: LoopSlotOverdub;
+    preOverdub?: AudioBuffer;
 };
 
 export const loopSlotAudio = new Map<string, LoopSlotCapture | LoopSlotPlayback>();

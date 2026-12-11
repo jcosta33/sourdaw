@@ -768,6 +768,22 @@ module.exports = {
             },
         },
 
+        {
+            name: 'production-code-no-composition-root',
+            severity: 'error',
+            comment:
+                'The composition root depends on modules, never the reverse. A module, shared UI or cross-cutting ' +
+                'file that imports src/app closes a cycle through bootstrap and could fill its own ports outside ' +
+                'the composition root (ADR 0065). Test helpers may import the src/app fill helpers.',
+            from: {
+                path: '^src/(modules|components|infra|helpers|utils)/',
+                pathNot: ['/__tests__/', '/testing/'],
+            },
+            to: {
+                path: '^src/app/',
+            },
+        },
+
         // --------------------------------------------------------------------
         // General hygiene
         // --------------------------------------------------------------------

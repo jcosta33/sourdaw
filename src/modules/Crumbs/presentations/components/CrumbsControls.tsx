@@ -1,5 +1,5 @@
 /**
- * Crumbs parameter controls — mode switcher, envelope knobs, filter knobs.
+ * Crumbs mode selector and sampler parameter controls.
  */
 
 import { type ReactElement } from 'react';
@@ -13,7 +13,6 @@ import type { CrumbsPersistedParamId } from '../../models/CrumbsParameterMap';
 import type { EnvelopeParams, FilterType, CrumbsMode, VoiceStackParams } from '../../models/CrumbsTypes';
 
 type CrumbsControlsProps = {
-    mode: CrumbsMode;
     envelope: EnvelopeParams;
     filterCutoff: number;
     filterResonance: number;
@@ -22,7 +21,6 @@ type CrumbsControlsProps = {
     tune: number;
     pan: number;
     voiceStack?: VoiceStackParams;
-    onModeChange: (mode: CrumbsMode) => void;
     /**
      * One handler for the ten knobs that ride `Device.parameterValues`, addressed
      * by descriptor id.
@@ -44,7 +42,36 @@ type CrumbsControlsProps = {
     onStackChange?: (updates: Partial<VoiceStackParams>, isTransient?: boolean) => void;
 };
 
-const MODES: CrumbsMode[] = ['quick', 'drum', 'slice', 'warp', 'record'];
+const MODES = [
+    { id: 'quick', label: 'Quick' },
+    { id: 'drum', label: 'Drum' },
+    { id: 'slice', label: 'Slice' },
+    { id: 'warp', label: 'Warp' },
+    { id: 'record', label: 'Record' },
+] as const;
+
+export const CrumbsModeStrip = ({
+    mode,
+    onModeChange,
+}: {
+    mode: CrumbsMode;
+    onModeChange: (mode: CrumbsMode) => void;
+}): ReactElement => (
+    <Row role="group" aria-label="Sampler mode" wrap gap={1}>
+        {MODES.map(({ id, label }) => (
+            <DawPluginChip
+                key={id}
+                active={mode === id}
+                tone="lavender"
+                caps={false}
+                className="focus-visible:ring-2 focus-visible:ring-border-focus"
+                onClick={() => onModeChange(id)}
+            >
+                {label}
+            </DawPluginChip>
+        ))}
+    </Row>
+);
 
 const Knob = ({
     value,
@@ -85,7 +112,6 @@ const Knob = ({
 );
 
 export const CrumbsControls = ({
-    mode,
     envelope,
     filterCutoff,
     filterResonance,
@@ -93,7 +119,6 @@ export const CrumbsControls = ({
     tune,
     pan,
     voiceStack,
-    onModeChange,
     onParamChange,
     onStackChange,
 }: CrumbsControlsProps): ReactElement => {
@@ -106,20 +131,66 @@ export const CrumbsControls = ({
 
     return (
         <Stack gap={4}>
-            {/* Mode switcher */}
-            <Row wrap gap={1.5}>
-                {MODES.map((m) => (
-                    <DawPluginChip
-                        key={m}
-                        active={mode === m}
-                        tone="lavender"
-                        size="sm"
-                        onClick={() => onModeChange(m)}
-                    >
-                        {m.charAt(0).toUpperCase() + m.slice(1)}
-                    </DawPluginChip>
-                ))}
-            </Row>
+            {/* Filter + Master */}
+            <div>
+                <div className="mb-1 text-[8px] uppercase tracking-[0.22em] text-muted-foreground/50 @2xl:mb-2">
+                    Filter & Output
+                </div>
+                <Grid cols={5} gapX={2} gapY={3}>
+                    <Knob
+                        value={filterCutoff}
+                        onChange={(v, isTransient) => onParamChange('filterCutoff', v, isTransient)}
+                        label="Cutoff"
+                        min={MIN_AUDIBLE_FREQ_HZ}
+                        max={MAX_AUDIBLE_FREQ_HZ}
+                        step={10}
+                        defaultValue={MAX_AUDIBLE_FREQ_HZ}
+                        readout={
+                            filterCutoff >= 1000 ? `${(filterCutoff / 1000).toFixed(1)}k` : `${filterCutoff.toFixed(0)}`
+                        }
+                    />
+                    <Knob
+                        value={filterResonance}
+                        onChange={(v, isTransient) => onParamChange('filterResonance', v, isTransient)}
+                        label="Reso"
+                        min={0.5}
+                        max={20}
+                        step={0.1}
+                        defaultValue={1}
+                        readout={filterResonance.toFixed(1)}
+                    />
+                    <Knob
+                        value={masterGain}
+                        onChange={(v, isTransient) => onParamChange('masterGain', v, isTransient)}
+                        label="Gain"
+                        min={0}
+                        max={2}
+                        step={0.01}
+                        defaultValue={0.8}
+                        readout={`${Math.round(masterGain * 100)}%`}
+                    />
+                    <Knob
+                        value={tune}
+                        onChange={(v, isTransient) => onParamChange('tune', v, isTransient)}
+                        label="Tune"
+                        min={-24}
+                        max={24}
+                        step={0.1}
+                        defaultValue={0}
+                        readout={`${tune > 0 ? '+' : ''}${tune.toFixed(1)}st`}
+                    />
+                    <Knob
+                        value={pan}
+                        onChange={(v, isTransient) => onParamChange('pan', v, isTransient)}
+                        label="Pan"
+                        min={-1}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0}
+                        readout={panReadout}
+                    />
+                </Grid>
+            </div>
 
             {/* Envelope */}
             <div>
@@ -178,67 +249,6 @@ export const CrumbsControls = ({
                         step={0.001}
                         defaultValue={0.1}
                         readout={`${envelope.release.toFixed(2)}s`}
-                    />
-                </Grid>
-            </div>
-
-            {/* Filter + Master */}
-            <div>
-                <div className="mb-2 text-[8px] uppercase tracking-[0.22em] text-muted-foreground/50">
-                    Filter & Output
-                </div>
-                <Grid cols={5} gapX={2} gapY={3}>
-                    <Knob
-                        value={filterCutoff}
-                        onChange={(v, isTransient) => onParamChange('filterCutoff', v, isTransient)}
-                        label="Cutoff"
-                        min={MIN_AUDIBLE_FREQ_HZ}
-                        max={MAX_AUDIBLE_FREQ_HZ}
-                        step={10}
-                        defaultValue={MAX_AUDIBLE_FREQ_HZ}
-                        readout={
-                            filterCutoff >= 1000 ? `${(filterCutoff / 1000).toFixed(1)}k` : `${filterCutoff.toFixed(0)}`
-                        }
-                    />
-                    <Knob
-                        value={filterResonance}
-                        onChange={(v, isTransient) => onParamChange('filterResonance', v, isTransient)}
-                        label="Reso"
-                        min={0.5}
-                        max={20}
-                        step={0.1}
-                        defaultValue={1}
-                        readout={filterResonance.toFixed(1)}
-                    />
-                    <Knob
-                        value={masterGain}
-                        onChange={(v, isTransient) => onParamChange('masterGain', v, isTransient)}
-                        label="Gain"
-                        min={0}
-                        max={2}
-                        step={0.01}
-                        defaultValue={0.8}
-                        readout={`${Math.round(masterGain * 100)}%`}
-                    />
-                    <Knob
-                        value={tune}
-                        onChange={(v, isTransient) => onParamChange('tune', v, isTransient)}
-                        label="Tune"
-                        min={-24}
-                        max={24}
-                        step={0.1}
-                        defaultValue={0}
-                        readout={`${tune > 0 ? '+' : ''}${tune.toFixed(1)}st`}
-                    />
-                    <Knob
-                        value={pan}
-                        onChange={(v, isTransient) => onParamChange('pan', v, isTransient)}
-                        label="Pan"
-                        min={-1}
-                        max={1}
-                        step={0.01}
-                        defaultValue={0}
-                        readout={panReadout}
                     />
                 </Grid>
             </div>

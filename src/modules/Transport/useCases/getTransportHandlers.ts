@@ -1,13 +1,17 @@
 import { handleAddTimeSignatureChange } from '../handlers/transport/handleAddTimeSignatureChange';
-import { handleEditTempoMap } from '../handlers/transport/handleEditTempoMap';
+import { createEditTempoMapHandler, handleEditTempoMap } from '../handlers/transport/handleEditTempoMap';
 import { handleNavigateSection } from '../handlers/transport/handleNavigateSection';
 import { handleRehearseSection } from '../handlers/transport/handleRehearseSection';
 import { handleRemoveTimeSignatureChange } from '../handlers/transport/handleRemoveTimeSignatureChange';
 import { handleRestoreLoopRegion } from '../handlers/transport/handleRestoreLoopRegion';
 import { handleRestoreMasterGain } from '../handlers/transport/handleRestoreMasterGain';
 import { handleRestorePunchRegion } from '../handlers/transport/handleRestorePunchRegion';
-import { handleRestoreTempoEdit } from '../handlers/transport/handleRestoreTempoEdit';
-import { handleRestoreTempoMapEdit } from '../handlers/transport/handleRestoreTempoMapEdit';
+import { createRestoreTempoEditHandler, handleRestoreTempoEdit } from '../handlers/transport/handleRestoreTempoEdit';
+import {
+    createRestoreTempoMapEditHandler,
+    handleRestoreTempoMapEdit,
+} from '../handlers/transport/handleRestoreTempoMapEdit';
+import { handleRestoreTimeSignatureChanges } from '../handlers/transport/handleRestoreTimeSignatureChanges';
 import { handleSeekPlayhead } from '../handlers/transport/handleSeekPlayhead';
 import { handleSetCountInBars } from '../handlers/transport/handleSetCountInBars';
 import { handleSetLoopEnabled } from '../handlers/transport/handleSetLoopEnabled';
@@ -20,7 +24,7 @@ import { handleSetPreRollBars } from '../handlers/transport/handleSetPreRollBars
 import { handleSetPunchEnabled } from '../handlers/transport/handleSetPunchEnabled';
 import { handleSetPunchIn } from '../handlers/transport/handleSetPunchIn';
 import { handleSetPunchOut } from '../handlers/transport/handleSetPunchOut';
-import { handleSetTempo } from '../handlers/transport/handleSetTempo';
+import { createSetTempoHandler, handleSetTempo } from '../handlers/transport/handleSetTempo';
 import { handleSetTimeSignature } from '../handlers/transport/handleSetTimeSignature';
 import { handleStopPlayback } from '../handlers/transport/handleStopPlayback';
 import { handleToggleCountIn } from '../handlers/transport/handleToggleCountIn';
@@ -36,6 +40,7 @@ export type TransportHandlersMap = {
     removeTimeSignatureChange: typeof handleRemoveTimeSignatureChange;
     restorePunchRegion: typeof handleRestorePunchRegion;
     restoreLoopRegion: typeof handleRestoreLoopRegion;
+    restoreTimeSignatureChanges: typeof handleRestoreTimeSignatureChanges;
     restoreMasterGain: typeof handleRestoreMasterGain;
     navigateSection: typeof handleNavigateSection;
     rehearseSection: typeof handleRehearseSection;
@@ -69,12 +74,16 @@ export type TransportHandlersMap = {
 /**
  * Merges Transport `ActionHandler` maps for Command. Does **not** call `createHandler` here.
  */
-export function getTransportHandlers(): TransportHandlersMap {
+export function getTransportHandlers(isCaptureActive?: () => boolean): TransportHandlersMap {
+    let restoreTempoMapEdit = handleRestoreTempoMapEdit;
+    if (isCaptureActive) {
+        restoreTempoMapEdit = createRestoreTempoMapEditHandler(isCaptureActive);
+    }
     return {
-        setTempo: handleSetTempo,
-        restoreTempoEdit: handleRestoreTempoEdit,
-        editTempoMap: handleEditTempoMap,
-        restoreTempoMapEdit: handleRestoreTempoMapEdit,
+        setTempo: isCaptureActive ? createSetTempoHandler(isCaptureActive) : handleSetTempo,
+        restoreTempoEdit: isCaptureActive ? createRestoreTempoEditHandler(isCaptureActive) : handleRestoreTempoEdit,
+        editTempoMap: isCaptureActive ? createEditTempoMapHandler(isCaptureActive) : handleEditTempoMap,
+        restoreTempoMapEdit,
         togglePlayback: handleTogglePlayback,
         stopPlayback: handleStopPlayback,
         toggleRecording: handleToggleRecording,
@@ -83,6 +92,7 @@ export function getTransportHandlers(): TransportHandlersMap {
         setLoopEnabled: handleSetLoopEnabled,
         setMetronomeEnabled: handleSetMetronomeEnabled,
         restoreLoopRegion: handleRestoreLoopRegion,
+        restoreTimeSignatureChanges: handleRestoreTimeSignatureChanges,
         restoreMasterGain: handleRestoreMasterGain,
         setMasterGain: handleSetMasterGain,
         setMetronomeVolume: handleSetMetronomeVolume,
