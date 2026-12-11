@@ -618,7 +618,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         expect(
             lane.points.map((point) => [point.beat, point.value]),
             `${trackName}: ${parameterId}`
-        ).toEqual(expectedPoints);
+        ).toEqual(expectedPoints.map(([beat, value]) => [beat, expect.closeTo(value, 12)]));
     };
     expectAutomationPoints('Hypnotic Sequence', 'filterCutoff', [
         [0, 520],
@@ -687,6 +687,229 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         [172, 0.72],
         [176, 0.4],
         [448, 0.32],
+    ]);
+    const expectedPadAutomation = {
+        'Toaster Kick': [
+            [0, 0.42],
+            [32, 0.52],
+            [128, 0.2],
+            [176, 0.58],
+            [272, 0.66],
+            [352, 0.44],
+            [448, 0.24],
+        ],
+        'Toaster Snare': [
+            [0, 0.46],
+            [32, 0.56],
+            [128, 0.24],
+            [176, 0.63],
+            [272, 0.71],
+            [352, 0.48],
+            [448, 0.24],
+        ],
+        'Toaster Closed HH': [
+            [0, 0.5],
+            [32, 0.6],
+            [128, 0.28],
+            [176, 0.68],
+            [272, 0.76],
+            [352, 0.52],
+            [448, 0.24],
+        ],
+        'Toaster Open HH': [
+            [0, 0.54],
+            [32, 0.52],
+            [128, 0.2],
+            [176, 0.73],
+            [272, 0.81],
+            [352, 0.44],
+            [448, 0.24],
+        ],
+        'Toaster Clap': [
+            [0, 0.42],
+            [32, 0.56],
+            [128, 0.24],
+            [176, 0.58],
+            [272, 0.66],
+            [352, 0.48],
+            [448, 0.24],
+        ],
+        'Toaster Rim': [
+            [0, 0.46],
+            [32, 0.6],
+            [128, 0.28],
+            [176, 0.63],
+            [272, 0.71],
+            [352, 0.52],
+            [448, 0.24],
+        ],
+        'Toaster Low Tom': [
+            [0, 0.5],
+            [32, 0.52],
+            [128, 0.2],
+            [176, 0.68],
+            [272, 0.76],
+            [352, 0.44],
+            [448, 0.24],
+        ],
+        'Toaster Mid Tom': [
+            [0, 0.54],
+            [32, 0.56],
+            [128, 0.24],
+            [176, 0.73],
+            [272, 0.81],
+            [352, 0.48],
+            [448, 0.24],
+        ],
+        'Toaster Hi Tom': [
+            [0, 0.42],
+            [32, 0.6],
+            [128, 0.28],
+            [176, 0.58],
+            [272, 0.66],
+            [352, 0.52],
+            [448, 0.24],
+        ],
+        'Toaster Crash': [
+            [0, 0.46],
+            [32, 0.52],
+            [128, 0.2],
+            [176, 0.63],
+            [272, 0.71],
+            [352, 0.44],
+            [448, 0.24],
+        ],
+        'Toaster Ride': [
+            [0, 0.5],
+            [32, 0.56],
+            [128, 0.24],
+            [176, 0.68],
+            [272, 0.76],
+            [352, 0.48],
+            [448, 0.24],
+        ],
+        'Toaster Cowbell': [
+            [0, 0.54],
+            [32, 0.6],
+            [128, 0.28],
+            [176, 0.73],
+            [272, 0.81],
+            [352, 0.52],
+            [448, 0.24],
+        ],
+        'Toaster Clave': [
+            [0, 0.42],
+            [32, 0.52],
+            [128, 0.2],
+            [176, 0.58],
+            [272, 0.66],
+            [352, 0.44],
+            [448, 0.24],
+        ],
+        'Toaster Shaker': [
+            [0, 0.46],
+            [32, 0.56],
+            [128, 0.24],
+            [176, 0.63],
+            [272, 0.71],
+            [352, 0.48],
+            [448, 0.24],
+        ],
+        'Toaster Perc 1': [
+            [0, 0.5],
+            [32, 0.6],
+            [128, 0.28],
+            [176, 0.68],
+            [272, 0.76],
+            [352, 0.52],
+            [448, 0.24],
+        ],
+        'Toaster Perc 2': [
+            [0, 0.54],
+            [32, 0.52],
+            [128, 0.2],
+            [176, 0.73],
+            [272, 0.81],
+            [352, 0.44],
+            [448, 0.24],
+        ],
+    } as const;
+    for (const [trackName, expectedPoints] of Object.entries(expectedPadAutomation)) {
+        expectAutomationPoints(trackName, 'gain', expectedPoints);
+    }
+    expectAutomationPoints('Sub Harmonics', 'gain', [
+        [0, 0],
+        [64, 0.48],
+        [128, 0],
+        [176, 0.68],
+        [272, 0.76],
+        [352, 0.48],
+        [440, 0],
+        [448, 0],
+    ]);
+    expectAutomationPoints('Sub Harmonics', 'filterCutoff', [
+        [64, 500],
+        [128, 1600],
+        [176, 900],
+        [272, 2400],
+        [448, 400],
+    ]);
+    expectAutomationPoints('Glass Bells', 'gain', [
+        [0, 0.18],
+        [96, 0.38],
+        [128, 0.55],
+        [176, 0.32],
+        [272, 0.48],
+        [448, 0.16],
+    ]);
+    expectAutomationPoints('Naan Sitar', 'gain', [
+        [0, 0],
+        [124, 0],
+        [128, 0.52],
+        [160, 0.2],
+        [240, 0.55],
+        [272, 0.62],
+        [352, 0.28],
+        [448, 0],
+    ]);
+    expectAutomationPoints('Pullman Organ', 'gain', [
+        [0, 0],
+        [64, 0.28],
+        [128, 0.42],
+        [176, 0.32],
+        [272, 0.45],
+        [448, 0.12],
+    ]);
+    expectAutomationPoints('Levain Strings', 'gain', [
+        [0, 0],
+        [32, 0.18],
+        [128, 0.5],
+        [176, 0.32],
+        [272, 0.48],
+        [352, 0.35],
+        [448, 0],
+    ]);
+    expectAutomationPoints('Levain Strings', 'pan', [
+        [0, 0.45],
+        [128, 0.7],
+        [176, 0.3],
+        [352, 0.6],
+        [448, 0.45],
+    ]);
+    expectAutomationPoints('Grand Boule Piano', 'masterGain', [
+        [0, 0],
+        [96, 0.45],
+        [128, 0.15],
+        [176, 0.5],
+        [272, 0.65],
+        [448, 0],
+    ]);
+    expectAutomationPoints('Proof Chamber', 'decay', [
+        [0, 0.58],
+        [128, 0.9],
+        [176, 0.68],
+        [272, 0.76],
+        [448, 0.52],
     ]);
     expectAutomationPoints('Master', masterWidthParameterId, [
         [0, 1],
