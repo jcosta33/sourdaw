@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { type TrackStoreState } from '#/modules/Arrangement/stores';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { type GrooveTemplateState } from '#/modules/MIDI/stores';
 
 import { decodeArpPatternParams, defaultStep, withArpPatternParams } from '../../../models/ArpPattern';
@@ -23,6 +23,7 @@ const storeMock = vi.hoisted(
         setYeastState: vi.fn(),
     })
 );
+const PANEL_DEVICE_ID = vi.hoisted(() => 'yeast-panel-device');
 const grooveMocks = vi.hoisted(() => ({
     setYeastGrooveTemplate: vi.fn(),
     proposeYeastGrooveExtraction: vi.fn(),
@@ -70,6 +71,10 @@ vi.mock('../../../stores/yeastStore', () => ({
     // The panel pins its device on mount (issue #2422); these tests drive the
     // store mock directly, so the pin is an observed no-op.
     setActiveYeastDevice: vi.fn(),
+    // The panel's device; every rack gesture names it, and the mocked store is its rack.
+    getActiveYeastDeviceId: () => PANEL_DEVICE_ID,
+    nonActiveYeastDeviceId: () => null,
+    yeastDeviceIdsInProjectOrder: () => [PANEL_DEVICE_ID],
     // Groove-assignment reconcile reads the union of every rack; the mocked
     // active rack is the only one these tests carry.
     readAllYeastRacks: () => [storeMock.yeastState ?? { processors: [], uiLevel: 1 }],
@@ -375,6 +380,27 @@ describe('YeastPanel', () => {
                     'transpose-1',
                 ]);
             });
+        });
+
+        it('names the panel device in every reorder, bypass, remove and add it dispatches', async () => {
+            undoHistoryStore.set({ past: [], future: [] });
+            fireEvent.click(screen.getByRole('button', { name: 'Move Note Filter up' }));
+            await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+            fireEvent.click(screen.getByRole('button', { name: 'Note Filter enabled' }));
+            await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(2));
+            fireEvent.click(screen.getByRole('button', { name: 'Remove Note Filter' }));
+            await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(3));
+            fireEvent.click(screen.getByRole('button', { name: '+ Transposer' }));
+            await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(4));
+
+            const recorded = (undoHistoryStore.value?.past ?? []).map((entry) =>
+                entry.kind === 'action' ? { type: entry.action.type, payload: entry.action.payload } : null
+            );
+            expect(recorded).toEqual(
+                ['reorderYeastProcessor', 'setYeastProcessorBypass', 'removeYeastProcessor', 'addYeastProcessor'].map(
+                    (type) => ({ type, payload: expect.objectContaining({ deviceId: PANEL_DEVICE_ID }) })
+                )
+            );
         });
 
         it('disables Up on the first row and Down on the last row', () => {

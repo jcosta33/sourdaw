@@ -19,6 +19,7 @@ import {
     undo,
 } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { applyYeastRuntimeProjection, setYeastRuntimeProjection } from '../../engine/yeastRuntime';
 import { createDefaultPattern, defaultStep } from '../../models/ArpPattern';
@@ -117,11 +118,60 @@ async function seedRackBThenActivateA(): Promise<void> {
     setActiveYeastDevice(DEVICE_A);
 }
 
-function setParamOnB(paramId: string, value: number): AppAction {
+function setParamOn(deviceId: string, paramId: string, value: number): AppAction {
     return {
         type: 'setYeastProcessorParam',
-        payload: { processorId: PROCESSOR_ID, paramId, value, deviceId: DEVICE_B },
+        payload: { processorId: PROCESSOR_ID, paramId, value, deviceId },
     };
+}
+
+function setParamOnB(paramId: string, value: number): AppAction {
+    return setParamOn(DEVICE_B, paramId, value);
+}
+
+function removeArpeggiatorOnB(removed: YeastProcessor): AppAction {
+    return {
+        type: 'removeYeastProcessor',
+        payload: { processorId: PROCESSOR_ID, expectedProcessor: removed, expectedIndex: 0, deviceId: DEVICE_B },
+    };
+}
+
+/** History recorded before inverses named their device: the actions below carry no `deviceId`. */
+function legacyParamAction(value: number, expectedValue: number): AppAction {
+    return {
+        type: 'setYeastProcessorParam',
+        payload: { processorId: PROCESSOR_ID, paramId: 'rate_denom', value, expectedValue },
+    };
+}
+
+function legacyRestoreAction(removed: YeastProcessor): AppAction {
+    return {
+        type: 'addYeastProcessor',
+        payload: {
+            processorId: PROCESSOR_ID,
+            type: 'arpeggiator',
+            name: removed.name,
+            restore: { processor: removed, atIndex: 0, grooveAssignments: [] },
+        },
+    };
+}
+
+function legacyRemoveAction(removed: YeastProcessor): AppAction {
+    return {
+        type: 'removeYeastProcessor',
+        payload: { processorId: PROCESSOR_ID, expectedProcessor: removed, expectedIndex: 0 },
+    };
+}
+
+/** Leaves only the newest undo entry on the history, with its inverse and redo replaced; returns its id. */
+function replaceHistoryWithLegacyEntry(inverseAction: AppAction, redoAction: AppAction): string {
+    const history = undoHistoryStore.value;
+    const entry = history?.past.at(-1);
+    if (!history || entry?.kind !== 'action') {
+        throw new Error('Expected an action entry on top of the undo stack');
+    }
+    undoHistoryStore.set({ ...history, past: [{ ...entry, inverseAction, redoAction }], future: [] });
+    return entry.id;
 }
 
 function patternWithFirstVelocity(velocity: number): ReturnType<typeof createDefaultPattern> {
@@ -366,55 +416,92 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(undoHistoryStore.value?.past.length).toBe(pastBefore);
     });
 
-    it('replays a legacy inverse that names no device on the active rack', async () => {
+    it('refuses a legacy inverse naming no device when both racks hold its processor', async () => {
         setActiveYeastDevice(DEVICE_A);
         await addArpeggiator();
-        await executeAppAction({
-            type: 'setYeastProcessorParam',
-            payload: { processorId: PROCESSOR_ID, paramId: 'rate_denom', value: EDITED_RATE },
-        });
+        await executeAppAction(setParamOn(DEVICE_A, 'rate_denom', EDITED_RATE));
         setActiveYeastDevice(DEVICE_B);
         await addArpeggiator();
-        await executeAppAction({
-            type: 'setYeastProcessorParam',
-            payload: { processorId: PROCESSOR_ID, paramId: 'rate_denom', value: EDITED_RATE },
-        });
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
         flushAutomergeStorageWrites();
-        // History recorded before inverses carried a device: rack B's edit with an unstamped inverse.
-        const history = undoHistoryStore.value;
-        const entry = history?.past.at(-1);
-        if (!history || entry?.kind !== 'action') {
-            throw new Error('Expected the rack B edit on top of the undo stack');
-        }
-        const legacyEntry = {
-            ...entry,
-            inverseAction: {
-                type: 'setYeastProcessorParam' as const,
-                payload: {
-                    processorId: PROCESSOR_ID,
-                    paramId: 'rate_denom',
-                    value: INITIAL_RATE,
-                    expectedValue: EDITED_RATE,
-                },
-            },
-            redoAction: {
-                type: 'setYeastProcessorParam' as const,
-                payload: {
-                    processorId: PROCESSOR_ID,
-                    paramId: 'rate_denom',
-                    value: EDITED_RATE,
-                    expectedValue: INITIAL_RATE,
-                },
-            },
-        };
-        undoHistoryStore.set({ ...history, past: [...history.past.slice(0, -1), legacyEntry] });
-
+        // Racks duplicated before #7982 share processor ids, so rack A also satisfies the inverse's guard; rack B's
+        // edit was recorded before inverses named a device.
+        const legacyEntryId = replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
         setActiveYeastDevice(DEVICE_A);
-        await undo();
+        const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        vi.mocked(notifyUser).mockClear();
+
+        const result = await undo();
         flushAutomergeStorageWrites();
 
-        expect(rateOn(DEVICE_A)).toBe(INITIAL_RATE);
-        expect(rateOn(DEVICE_B)).toBe(EDITED_RATE);
+        expect(result.headConsumed).toBe(false);
+        expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacyEntryId]);
+        expect(undoHistoryStore.value?.future).toEqual([]);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Cannot undo'), 'warning');
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+    });
+
+    it('replays a legacy inverse naming no device on the one rack holding its processor', async () => {
+        await seedRackBThenActivateA();
+        const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+        await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));
+        flushAutomergeStorageWrites();
+        replaceHistoryWithLegacyEntry(
+            legacyParamAction(INITIAL_RATE, EDITED_RATE),
+            legacyParamAction(EDITED_RATE, INITIAL_RATE)
+        );
+
+        const result = await undo();
+        flushAutomergeStorageWrites();
+        expect(result.headConsumed).toBe(true);
+        expect(rateOnB()).toBe(INITIAL_RATE);
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rateOnB()).toBe(EDITED_RATE);
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+        expect(getActiveYeastDeviceId()).toBe(DEVICE_A);
+    });
+
+    it('refuses a legacy restore naming no device in a project with two Yeast devices', async () => {
+        await seedRackBThenActivateA();
+        const removed = processorOnB(PROCESSOR_ID);
+        await executeAppAction(removeArpeggiatorOnB(removed));
+        flushAutomergeStorageWrites();
+        const legacyEntryId = replaceHistoryWithLegacyEntry(legacyRestoreAction(removed), legacyRemoveAction(removed));
+        const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+
+        const result = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(result.headConsumed).toBe(false);
+        expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual([legacyEntryId]);
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+    });
+
+    it('replays a legacy restore naming no device in a project with one Yeast device', async () => {
+        trackStore.set({ tracks: [createYeastTrack(TRACK_B, DEVICE_B)], selectedTrackId: TRACK_B, ghostClips: [] });
+        setActiveYeastDevice(DEVICE_B);
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+        const removed = processorOnB(PROCESSOR_ID);
+        await executeAppAction(removeArpeggiatorOnB(removed));
+        flushAutomergeStorageWrites();
+        replaceHistoryWithLegacyEntry(legacyRestoreAction(removed), legacyRemoveAction(removed));
+
+        const result = await undo();
+        flushAutomergeStorageWrites();
+
+        expect(result.headConsumed).toBe(true);
+        expect(processorOnB(PROCESSOR_ID)).toEqual(removed);
     });
 
     it('drops a rack B write from every read once its transaction rolls back', async () => {

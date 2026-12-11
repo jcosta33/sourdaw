@@ -11,15 +11,19 @@ import { decodeArpPatternParams } from '../../../models/ArpPattern';
 import { type YeastState } from '../../../stores/yeastStore';
 import { YeastPanel } from '../YeastPanel';
 
+const PANEL_DEVICE_ID = 'yeast-panel-device';
+
 const storeMock = vi.hoisted(
     (): {
         yeastState: YeastState | null;
         grooveState: GrooveTemplateState | null;
         setYeastState: ReturnType<typeof vi.fn>;
+        activeDeviceId: string;
     } => ({
         yeastState: null,
         grooveState: null,
         setYeastState: vi.fn(),
+        activeDeviceId: 'yeast-panel-device',
     })
 );
 const runtimeMocks = vi.hoisted(() => ({
@@ -55,6 +59,10 @@ vi.mock('../../../stores/yeastStore', () => ({
         set: storeMock.setYeastState,
     },
     setActiveYeastDevice: vi.fn(),
+    // Whichever device is pinned, the mocked store is the rack every dispatch reads and writes.
+    getActiveYeastDeviceId: () => storeMock.activeDeviceId,
+    nonActiveYeastDeviceId: () => null,
+    yeastDeviceIdsInProjectOrder: () => [storeMock.activeDeviceId],
     readAllYeastRacks: () => [storeMock.yeastState ?? { processors: [], uiLevel: 1 }],
 }));
 
@@ -75,6 +83,7 @@ describe('YeastPanel arp stroke undo coalescing (#2111)', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
         undoHistoryStore.set({ past: [], future: [] });
+        storeMock.activeDeviceId = PANEL_DEVICE_ID;
         storeMock.yeastState = {
             processors: [{ id: 'arp-1', type: 'arpeggiator', name: 'Lead arp lane', bypassed: false, params: {} }],
             uiLevel: 3,
@@ -142,6 +151,28 @@ describe('YeastPanel arp stroke undo coalescing (#2111)', () => {
         const restored = decodeArpPatternParams(storeMock.yeastState?.processors[0]?.params);
         expect(restored[0]?.velocity).toBe(100);
         expect(restored[1]?.velocity).toBe(100);
+    });
+
+    it('names the device pinned when each cell is painted, even when its queued dispatch runs after the pin moves', async () => {
+        render(<YeastPanel />);
+
+        act(() => {
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Step 1' }), { pointerId: 1, clientY: 80 });
+            fireEvent.pointerEnter(screen.getByRole('button', { name: 'Step 2' }), { pointerId: 1, clientY: 80 });
+            fireEvent.pointerUp(screen.getByRole('button', { name: 'Step 2' }), { pointerId: 1 });
+            storeMock.activeDeviceId = 'another-yeast-device';
+        });
+
+        await waitFor(() => {
+            expect(undoHistoryStore.value?.past.length).toBe(2);
+        });
+        const payloads = (undoHistoryStore.value?.past ?? []).map((entry) =>
+            entry.kind === 'action' ? entry.action.payload : null
+        );
+        expect(payloads).toEqual([
+            expect.objectContaining({ deviceId: PANEL_DEVICE_ID }),
+            expect.objectContaining({ deviceId: PANEL_DEVICE_ID }),
+        ]);
     });
 
     it('keeps each discrete cell edit its own undo unit', async () => {

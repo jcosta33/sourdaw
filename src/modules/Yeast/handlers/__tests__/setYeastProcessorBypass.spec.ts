@@ -20,6 +20,7 @@ vi.mock('../../stores/yeastStore', () => ({
     // No Yeast device in the project: every action edits the store's rack, unbound.
     getActiveYeastDeviceId: () => null,
     nonActiveYeastDeviceId: () => null,
+    yeastDeviceIdsInProjectOrder: () => [],
 }));
 vi.mock('../../useCases/setYeastProcessorBypass', () => ({
     setYeastProcessorBypass: mocks.bypassUseCase,

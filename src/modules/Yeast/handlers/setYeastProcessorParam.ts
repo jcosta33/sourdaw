@@ -6,7 +6,7 @@ import { type YeastProcessorInfo } from '../stores/yeastStore';
 import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../useCases/setYeastProcessorParam';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { findLiveProcessor, rackDeviceIdOf, withRackDevice } from './rackState';
+import { findRackProcessor, resolveProcessorRack, withRackDevice } from './rackState';
 
 type ParamPayload = {
     processorId: string;
@@ -61,7 +61,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     // step-over (#2881) relies on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
+        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
         if (!processor) {
             return false;
         }
@@ -85,9 +85,9 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         return valueMatchesExpected(action.payload.expectedValue, plannedValue);
     },
     execute: async (action) => {
-        const deviceId = rackDeviceIdOf(action.payload);
-        const processor = findLiveProcessor(deviceId, action.payload.processorId);
-        if (!processor) {
+        const rack = resolveProcessorRack(action.payload);
+        const processor = findRackProcessor(rack, action.payload.processorId);
+        if (!rack || !processor) {
             return { status: 'conflict' };
         }
         if (isGrooveAmount(processor, action.payload.paramId)) {
@@ -102,7 +102,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
-        const grooveChanged = await setYeastProcessorParam(deviceId, action.payload.processorId, {
+        const grooveChanged = await setYeastProcessorParam(rack.deviceId, action.payload.processorId, {
             name: action.payload.paramId,
             value: action.payload.value,
         });
@@ -116,7 +116,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         };
     },
     isNoop: (action) => {
-        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
+        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
         if (!processor) {
             return false;
         }
@@ -127,8 +127,8 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     },
     canReapplyAfterDivergence: (action) => action.payload.expectedValue !== undefined,
     describe: (action, context) => {
-        const deviceId = rackDeviceIdOf(action.payload);
-        const processor = findLiveProcessor(deviceId, action.payload.processorId);
+        const rack = resolveProcessorRack(action.payload);
+        const processor = findRackProcessor(rack, action.payload.processorId);
         const liveValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
         const previousValue = context ? plannedParamValue(liveValue, context, action.payload) : liveValue;
         return {
@@ -148,7 +148,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
                                   value: previousValue,
                                   expectedValue: action.payload.value,
                               },
-                              deviceId
+                              rack
                           ),
                       },
             // Redo runs against the post-undo state, whose value is exactly the
@@ -165,7 +165,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
                                   value: action.payload.value,
                                   expectedValue: previousValue,
                               },
-                              deviceId
+                              rack
                           ),
                       },
         };

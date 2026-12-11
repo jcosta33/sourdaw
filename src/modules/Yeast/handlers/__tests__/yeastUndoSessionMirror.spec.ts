@@ -109,15 +109,15 @@ describe('Yeast undo session mirror (#2111)', () => {
     });
 
     it('persists a coalesced gesture, rehydrates it in a fresh graph, and re-executes its inverses', async () => {
-        // One gesture: a drag settle plus a follow-up tweak within the window.
+        // One gesture: a drag settle plus a follow-up tweak within the window, each naming the panel's device.
         await executeAppAction({
             type: 'setYeastProcessorParam',
-            payload: { processorId: 'arp-1', paramId: 'gate', value: 1.0, expectedValue: 0.8 },
+            payload: { processorId: 'arp-1', paramId: 'gate', value: 1.0, expectedValue: 0.8, deviceId: DEVICE_ID },
         });
         await executeAppAction(
             {
                 type: 'setYeastProcessorParam',
-                payload: { processorId: 'arp-1', paramId: 'gate', value: 1.2, expectedValue: 1.0 },
+                payload: { processorId: 'arp-1', paramId: 'gate', value: 1.2, expectedValue: 1.0, deviceId: DEVICE_ID },
             },
             { coalesceWithPrevious: true }
         );

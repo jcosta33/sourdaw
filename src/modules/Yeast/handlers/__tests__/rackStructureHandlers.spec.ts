@@ -31,6 +31,7 @@ vi.mock('../../stores/yeastStore', () => ({
     // No Yeast device in the project: every action edits the store's rack, unbound.
     getActiveYeastDeviceId: () => null,
     nonActiveYeastDeviceId: () => null,
+    yeastDeviceIdsInProjectOrder: () => [],
     // The real commitYeastProjection's groove reconcile reads the rack union.
     readAllYeastRacks: () => [mocks.storeValue.value ?? { processors: [], uiLevel: 1 }],
 }));
@@ -421,15 +422,31 @@ describe('handleRemoveYeastProcessor', () => {
         expect(mocks.restoreGrooveAssignments).toHaveBeenCalledWith([assignment]);
     });
 
-    it('is a noop when the processor is already gone', () => {
+    it('is a noop when the processor is already gone from the rack it names', () => {
         seedRack([]);
 
         expect(
             handleRemoveYeastProcessor.isNoop?.({
                 type: 'removeYeastProcessor',
-                payload: { processorId: 'filter-1', expectedProcessor: rack()[1]!, expectedIndex: 1 },
+                payload: {
+                    processorId: 'filter-1',
+                    expectedProcessor: rack()[1]!,
+                    expectedIndex: 1,
+                    deviceId: 'yeast-1',
+                },
             })
         ).toBe(true);
+    });
+
+    it('refuses rather than skips a remove naming no device whose processor no rack holds', () => {
+        seedRack([]);
+        const action = {
+            type: 'removeYeastProcessor' as const,
+            payload: { processorId: 'filter-1', expectedProcessor: rack()[1]!, expectedIndex: 1 },
+        };
+
+        expect(handleRemoveYeastProcessor.isNoop?.(action)).toBe(false);
+        expect(handleRemoveYeastProcessor.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
     });
 
     it('is undoable and declares conflict capability', () => {

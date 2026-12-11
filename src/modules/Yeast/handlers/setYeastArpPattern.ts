@@ -6,7 +6,7 @@ import { type ArpStep, decodeArpPatternParams } from '../models/ArpPattern';
 import { setYeastArpPattern } from '../useCases/setYeastArpPattern';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
-import { findLiveProcessor, isSameSnapshot, rackDeviceIdOf, withRackDevice } from './rackState';
+import { findRackProcessor, isSameSnapshot, resolveProcessorRack, withRackDevice } from './rackState';
 
 /** The pattern as the batch's preceding same-processor actions leave it. A
  *  paint stroke replays its inverses as one batch, so a guard must read the
@@ -34,7 +34,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     // on it.
     canReportConflict: true,
     validate: (action, context) => {
-        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
+        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
         if (processor?.type !== 'arpeggiator') {
             return false;
         }
@@ -51,9 +51,9 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         );
     },
     execute: async (action) => {
-        const deviceId = rackDeviceIdOf(action.payload);
-        const processor = findLiveProcessor(deviceId, action.payload.processorId);
-        if (processor?.type !== 'arpeggiator') {
+        const rack = resolveProcessorRack(action.payload);
+        const processor = findRackProcessor(rack, action.payload.processorId);
+        if (!rack || processor?.type !== 'arpeggiator') {
             return { status: 'conflict' };
         }
         const { expectedSteps } = action.payload;
@@ -63,7 +63,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
-        const grooveChanged = await setYeastArpPattern(deviceId, action.payload.processorId, action.payload.steps);
+        const grooveChanged = await setYeastArpPattern(rack.deviceId, action.payload.processorId, action.payload.steps);
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -74,7 +74,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         };
     },
     isNoop: (action) => {
-        const processor = findLiveProcessor(rackDeviceIdOf(action.payload), action.payload.processorId);
+        const processor = findRackProcessor(resolveProcessorRack(action.payload), action.payload.processorId);
         if (processor?.type !== 'arpeggiator') {
             return false;
         }
@@ -82,8 +82,8 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     },
     canReapplyAfterDivergence: (action) => action.payload.expectedSteps !== undefined,
     describe: (action, context) => {
-        const deviceId = rackDeviceIdOf(action.payload);
-        const processor = findLiveProcessor(deviceId, action.payload.processorId);
+        const rack = resolveProcessorRack(action.payload);
+        const processor = findRackProcessor(rack, action.payload.processorId);
         const liveSteps = processor ? decodeArpPatternParams(processor.params) : [];
         const previousSteps = context ? plannedSteps(liveSteps, context, action.payload.processorId) : liveSteps;
         return {
@@ -98,7 +98,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
                               steps: previousSteps,
                               expectedSteps: action.payload.steps,
                           },
-                          deviceId
+                          rack
                       ),
                   },
             // Redo runs against the post-undo state, whose pattern is exactly
@@ -111,7 +111,7 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
                         steps: action.payload.steps,
                         expectedSteps: previousSteps,
                     },
-                    deviceId
+                    rack
                 ),
             },
         };

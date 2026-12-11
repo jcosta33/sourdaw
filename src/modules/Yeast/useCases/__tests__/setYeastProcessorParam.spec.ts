@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { YeastRuntimeStatus } from '../../models/YeastProcessorProjection';
 import type { YeastPreviewRevision } from '../../stores/yeastPreviewRevision';
 
+const OTHER_DEVICE_ID = 'yeast-device-b';
+
 const store = vi.hoisted(() => ({
     value: {
         processors: [
@@ -42,8 +44,21 @@ const runtimeMocks = vi.hoisted(() => ({
     getYeastRuntimeError: vi.fn((): string | undefined => undefined),
 }));
 
-// Every edit addresses the active rack the mocked store holds.
-vi.mock('../../stores/yeastStore', () => ({ yeastStore: store, nonActiveYeastDeviceId: () => null }));
+const deviceMocks = vi.hoisted(() => ({
+    // By default every edit addresses the active rack the mocked store holds.
+    nonActiveYeastDeviceId: vi.fn((_deviceId: string | null): string | null => null),
+    writeYeastRackForDevice: vi.fn(),
+}));
+
+// Another device's rack, when a case names one, holds the same processors as the mocked store.
+vi.mock('../../stores/yeastStore', () => ({
+    yeastStore: store,
+    nonActiveYeastDeviceId: deviceMocks.nonActiveYeastDeviceId,
+    yeastDeviceIdsInProjectOrder: () => [OTHER_DEVICE_ID],
+    readYeastRack: () => store.value,
+    writeYeastRackForDevice: deviceMocks.writeYeastRackForDevice,
+}));
+vi.mock('../reconcileYeastGrooveAssignments', () => ({ reconcileYeastGrooveAssignments: () => false }));
 vi.mock('../../engine/yeastRuntime', () => ({
     applyYeastRuntimeProjection: runtimeMocks.applyYeastRuntimeProjection,
     getYeastRuntimeStatus: runtimeMocks.getYeastRuntimeStatus,
@@ -64,8 +79,47 @@ const { subscribeYeastPreviewRevision } = await import('../../stores/yeastPrevie
 describe('setYeastProcessorParam', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        deviceMocks.nonActiveYeastDeviceId.mockImplementation(() => null);
         runtimeMocks.getYeastRuntimeStatus.mockReturnValue('ready');
         runtimeMocks.getYeastRuntimeError.mockReturnValue(undefined);
+    });
+
+    describe('on a device that is not the active one', () => {
+        beforeEach(() => {
+            deviceMocks.nonActiveYeastDeviceId.mockImplementation((deviceId) => deviceId);
+        });
+
+        function expectNothingWritten(): void {
+            expect(deviceMocks.writeYeastRackForDevice).not.toHaveBeenCalled();
+            expect(commit).not.toHaveBeenCalled();
+            expect(grooveMocks.setYeastGrooveTemplate).not.toHaveBeenCalled();
+            expect(runtimeMocks.applyYeastRuntimeProjection).not.toHaveBeenCalled();
+        }
+
+        it('refuses a transient preview, which only the rack on screen plays', async () => {
+            expect(
+                await setYeastProcessorParam(OTHER_DEVICE_ID, 'cm-1', { name: 'transpose_mode', value: 0 }, true)
+            ).toBe(false);
+            expectNothingWritten();
+        });
+
+        it('refuses the groove amount, which the groove assignment owns', async () => {
+            expect(await setYeastProcessorParam(OTHER_DEVICE_ID, 'groove-1', { name: 'amount', value: 0.75 })).toBe(
+                false
+            );
+            expectNothingWritten();
+        });
+
+        it('commits a plain parameter to that device rack alone', async () => {
+            await setYeastProcessorParam(OTHER_DEVICE_ID, 'cm-1', { name: 'transpose_mode', value: 0 });
+
+            expect(deviceMocks.writeYeastRackForDevice).toHaveBeenCalledWith(OTHER_DEVICE_ID, [
+                expect.objectContaining({ id: 'cm-1', params: { transpose_mode: 0 } }),
+                expect.objectContaining({ id: 'groove-1' }),
+            ]);
+            expect(commit).not.toHaveBeenCalled();
+            expect(runtimeMocks.applyYeastRuntimeProjection).not.toHaveBeenCalled();
+        });
     });
 
     it.each(['learn', 'clear'])('does not persist the Chord Memory %s command as a parameter', async (name) => {
