@@ -242,6 +242,122 @@ fn a_release_leaves_the_channels_and_holds_it_does_not_name() {
     assert_eq!(handed(&received).split_off(before), vec![]);
 }
 
+const PEDAL_CONTROLLERS: [u8; 3] = [64, 66, 67];
+
+/// Every pedal and wheel the player holds, on every channel, is let go.
+#[test]
+fn a_release_of_everything_lets_go_every_pedal_and_wheel_on_every_channel() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    for channel in 0..16i16 {
+        for controller in PEDAL_CONTROLLERS {
+            harness.send(live_on(channel, control(controller, 127)));
+        }
+        harness.send(live_on(channel, bend(12_000)));
+    }
+    harness.render(BLOCK);
+    let before = handed(&received).len();
+
+    harness.send(release_everything());
+    harness.render(BLOCK);
+
+    let mut expected = Vec::new();
+    for channel in 0..16i16 {
+        for controller in PEDAL_CONTROLLERS {
+            expected.push((channel, control(controller, 0)));
+        }
+        expected.push((channel, bend(8_192)));
+    }
+    assert_eq!(handed(&received).split_off(before), expected);
+}
+
+/// Each hold of each channel is let go on its own, and nothing beside it.
+#[test]
+fn a_release_of_one_hold_on_one_channel_lets_go_that_hold_alone() {
+    let holds = [
+        (
+            LiveHolds {
+                sustain: true,
+                ..LiveHolds::default()
+            },
+            (64, 0),
+        ),
+        (
+            LiveHolds {
+                sostenuto: true,
+                ..LiveHolds::default()
+            },
+            (66, 0),
+        ),
+        (
+            LiveHolds {
+                soft: true,
+                ..LiveHolds::default()
+            },
+            (67, 0),
+        ),
+        (
+            LiveHolds {
+                wheel: true,
+                ..LiveHolds::default()
+            },
+            (0, 0),
+        ),
+    ];
+    for channel in 0..16i16 {
+        for (hold, (controller, _)) in holds {
+            let mut harness = Harness::new(32);
+            let received = track_with_message_recorder(&mut harness, 1, 7);
+            harness.playing();
+            for pedal in PEDAL_CONTROLLERS {
+                harness.send(live_on(channel, control(pedal, 127)));
+            }
+            harness.send(live_on(channel, bend(12_000)));
+            harness.render(BLOCK);
+            let before = handed(&received).len();
+
+            harness.send(release(1u16 << channel, hold));
+            harness.render(BLOCK);
+
+            let expected = if hold.wheel {
+                (channel, bend(8_192))
+            } else {
+                (channel, control(controller, 0))
+            };
+            assert_eq!(
+                handed(&received).split_off(before),
+                vec![expected],
+                "channel {channel}, hold {hold:?}"
+            );
+        }
+    }
+}
+
+/// A release queues its lift on a device the same drain then detaches: the
+/// queue is discarded unread, the lift owed, and the instrument is handed it
+/// once, at the head of its first block after it is placed again.
+#[test]
+fn a_release_queued_on_a_device_the_drain_then_detaches_is_paid_once_it_runs_again() {
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(live_control(64, 127));
+    harness.render(BLOCK);
+
+    harness.send_in_one_drain([release_everything(), GraphCommand::RemoveTrack(1)]);
+    harness.render(BLOCK);
+    assert_eq!(handed(&received), vec![(0, control(64, 127))]);
+
+    harness.send(GraphCommand::AddTrack(TimelineTrack::new(2)));
+    harness.send(insert_track_device(2, generator(7), 0));
+    harness.render(BLOCK);
+    assert_eq!(
+        handed(&received),
+        vec![(0, control(64, 127)), (0, control(64, 0))]
+    );
+}
+
 /// A controller a bypassed device refused is owed and handed at the first
 /// block after the un-bypass, so it does not stay stale until moved again.
 #[test]
