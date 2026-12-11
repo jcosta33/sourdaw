@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 
-import { isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit, type YAMLMap } from 'yaml';
+import { isAlias, isMap, isNode, isScalar, isSeq, parseDocument, type YAMLMap } from 'yaml';
 
 import { git, parseChangedRecords, SELECTION_INPUTS, type ChangedRecord } from './prValidationScopeCheckout.ts';
 
@@ -38,6 +38,30 @@ function isOrdinaryCommand(command: string): boolean {
     );
 }
 
+function isUnambiguousYaml(node: unknown): boolean {
+    if (isAlias(node) || (isNode(node) && (node.anchor || node.tag))) {
+        return false;
+    }
+    if (isSeq(node)) {
+        return node.items.every(isUnambiguousYaml);
+    }
+    if (!isMap(node)) {
+        return true;
+    }
+    const keys = new Set<string>();
+    for (const { key, value } of node.items) {
+        if (!isScalar(key) || typeof key.value !== 'string' || !isUnambiguousYaml(key) || !isUnambiguousYaml(value)) {
+            return false;
+        }
+        const name = key.value.toLowerCase();
+        if (name === '<<' || keys.has(name)) {
+            return false;
+        }
+        keys.add(name);
+    }
+    return true;
+}
+
 function readWorkflow(source: string): YAMLMap | undefined {
     if (source.includes('\uFFFD')) {
         return undefined;
@@ -45,36 +69,17 @@ function readWorkflow(source: string): YAMLMap | undefined {
     const parsed = parseDocument(source, { strict: true, stringKeys: true, uniqueKeys: true });
     const { contents, directives } = parsed;
     if (
-        parsed.errors.length ||
-        parsed.warnings.length ||
-        directives?.docStart ||
-        directives?.docEnd ||
+        parsed.errors.length > 0 ||
+        parsed.warnings.length > 0 ||
+        directives.docStart ||
+        directives.docEnd ||
         !isMap(contents) ||
         contents.flow ||
         !hasKnownKeys(contents, WORKFLOW_KEYS)
     ) {
         return undefined;
     }
-    let ambiguous = false;
-    visit(parsed, (_key, node) => {
-        if (isAlias(node) || (isNode(node) && (node.anchor || node.tag))) {
-            ambiguous = true;
-            return visit.BREAK;
-        }
-        if (!isMap(node)) {
-            return;
-        }
-        const keys = new Set<string>();
-        for (const { key } of node.items) {
-            const name = isScalar(key) && typeof key.value === 'string' ? key.value.toLowerCase() : undefined;
-            if (name === undefined || name === '<<' || keys.has(name)) {
-                ambiguous = true;
-                return visit.BREAK;
-            }
-            keys.add(name);
-        }
-    });
-    return ambiguous ? undefined : contents;
+    return isUnambiguousYaml(contents) ? contents : undefined;
 }
 
 function staticResultsOnlyReachGate(jobs: YAMLMap): boolean {

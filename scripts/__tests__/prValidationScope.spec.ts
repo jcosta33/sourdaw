@@ -574,7 +574,7 @@ describe('required affected verification', () => {
 
     it('refuses an otherwise valid change when an unchanged browser job needs the static result', () => {
         const source = readFileSync(VALIDATION_WORKFLOW, 'utf8');
-        const before = source.replace(/(  smoke:\n    name: [^\n]+\n    needs:) decide/, '$1 [decide, static]');
+        const before = source.replace(/( {2}smoke:\n {4}name: [^\n]+\n {4}needs:) decide/, '$1 [decide, static]');
         const after = before.replace('run: pnpm typecheck:electron', 'run: pnpm run typecheck:electron');
         expect(before).not.toBe(source);
         expect(after).not.toBe(before);
