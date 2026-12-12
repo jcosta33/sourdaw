@@ -1,274 +1,406 @@
 {
-  "version": 1,
-  "entries": [
-    {
-      "spec": "tests/e2e/agentVibeRun.spec.ts",
-      "owners": [
-        "AiRuntime"
-      ]
-    },
-    {
-      "spec": "tests/e2e/bacteriaCulturesSearchTestId.spec.ts",
-      "owners": [
-        "Bacteria"
-      ]
-    },
-    {
-      "spec": "tests/e2e/browserAiAdmittedPresentation.spec.ts",
-      "owners": [
-        "BrowserAi"
-      ]
-    },
-    {
-      "spec": "tests/e2e/browserAiPanelsTestId.spec.ts",
-      "owners": [
-        "BrowserAi"
-      ]
-    },
-    {
-      "spec": "tests/e2e/browserAiRedetectKokoroTestId.spec.ts",
-      "owners": [
-        "BrowserAi"
-      ]
-    },
-    {
-      "spec": "tests/e2e/browserAiTestId.spec.ts",
-      "owners": [
+    "version": 1,
+    "entries": [
+        {
+            "spec": "tests/e2e/agentExecutionMode.spec.ts",
+            "owners": ["AiRuntime"]
+        },
+        {
+            "spec": "tests/e2e/agentVibeRun.spec.ts",
+            "owners": ["AiRuntime"]
+        },
+        {
+            "spec": "tests/e2e/aiBackendPreference.spec.ts",
+            "owners": ["BrowserAi", "Preferences"]
+        },
+        {
+            "spec": "tests/e2e/aiChatActionButtonsTestId.spec.ts",
+            "owners": ["AiRuntime"]
+        },
+        {
+            "spec": "tests/e2e/aiFeatures.spec.ts",
+            "owners": ["AiRuntime", "BrowserAi"]
+        },
+        {
+            "spec": "tests/e2e/aiGenerationPatternTestId.spec.ts",
+            "owners": ["AiGeneration", "AiRuntime"]
+        },
+        {
+            "spec": "tests/e2e/autoSaveInterval.spec.ts",
+            "owners": ["Preferences"]
+        },
+        {
+            "spec": "tests/e2e/bacteriaCulturesSearchTestId.spec.ts",
+            "owners": ["Bacteria"]
+        },
+        {
+            "spec": "tests/e2e/bakeryControlGeometry.spec.ts",
+            "owners": ["AudioRendering"]
+        },
+        {
+            "spec": "tests/e2e/browserAiAdmittedPresentation.spec.ts",
+            "owners": ["BrowserAi"]
+        },
+        {
+            "spec": "tests/e2e/browserAiPanelsTestId.spec.ts",
+            "owners": ["BrowserAi", "Preferences"]
+        },
+        {
+            "spec": "tests/e2e/browserAiRedetectKokoroTestId.spec.ts",
+            "owners": ["BrowserAi", "Preferences"]
+        },
+        {
+            "spec": "tests/e2e/browserAiTestId.spec.ts",
+            "owners": ["AiGeneration", "AiRuntime", "BrowserAi"]
+        },
+        {
+            "spec": "tests/e2e/browserAiWebGpuAdmission.spec.ts",
+            "owners": ["BrowserAi", "Preferences"]
+        },
+        {
+            "spec": "tests/e2e/chatComposerTestId.spec.ts",
+            "owners": ["AiRuntime", "BrowserAi"]
+        },
+        {
+            "spec": "tests/e2e/collaborationTestId.spec.ts",
+            "owners": ["Collaboration"]
+        },
+        {
+            "spec": "tests/e2e/collabPreferences.spec.ts",
+            "owners": ["Collaboration", "Preferences"]
+        },
+        {
+            "spec": "tests/e2e/crumbsCompactLayout.spec.ts",
+            "owners": ["Crumbs"]
+        },
+        {
+            "spec": "tests/e2e/crustAttackTimeTestId.spec.ts",
+            "owners": ["Crust"]
+        },
+        {
+            "spec": "tests/e2e/crustMeteringLayoutTestId.spec.ts",
+            "owners": ["Crust"]
+        },
+        {
+            "spec": "tests/e2e/crustParameterUndo.spec.ts",
+            "owners": ["Crust"]
+        },
+        {
+            "spec": "tests/e2e/crustPresetSelectTestId.spec.ts",
+            "owners": ["Crust"]
+        },
+        {
+            "spec": "tests/e2e/export.spec.ts",
+            "owners": ["AudioRendering"]
+        },
+        {
+            "spec": "tests/e2e/exportFilePickerCapture.spec.ts",
+            "owners": ["AudioRendering"]
+        },
+        {
+            "spec": "tests/e2e/exportRangeSelection.spec.ts",
+            "owners": ["AudioRendering"]
+        },
+        {
+            "spec": "tests/e2e/exportStemsModeTestId.spec.ts",
+            "owners": ["AudioRendering"]
+        },
+        {
+            "spec": "tests/e2e/exportTestId.spec.ts",
+            "owners": ["AudioRendering"]
+        },
+        {
+            "spec": "tests/e2e/fermenterPanelDeepTestId.spec.ts",
+            "owners": ["Fermenter"]
+        },
+        {
+            "spec": "tests/e2e/fermenterPresetSearchTestId.spec.ts",
+            "owners": ["Fermenter"]
+        },
+        {
+            "spec": "tests/e2e/fermenterWaveformTestId.spec.ts",
+            "owners": ["Fermenter"]
+        },
+        {
+            "spec": "tests/e2e/generatePanelTestId.spec.ts",
+            "owners": ["AiGeneration", "AiRuntime"]
+        },
+        {
+            "spec": "tests/e2e/glutenPresetSearchTestId.spec.ts",
+            "owners": ["Gluten"]
+        },
+        {
+            "spec": "tests/e2e/grinderPresetSearchTestId.spec.ts",
+            "owners": ["Grinder"]
+        },
+        {
+            "spec": "tests/e2e/grinderStackedLstmAdmission.spec.ts",
+            "owners": ["Grinder"]
+        },
+        {
+            "spec": "tests/e2e/instrumentPanelsTestId.spec.ts",
+            "owners": ["Fermenter", "Levain"]
+        },
+        {
+            "spec": "tests/e2e/levainArticulationTestId.spec.ts",
+            "owners": ["Levain"]
+        },
+        {
+            "spec": "tests/e2e/levainEngineStatusTestId.spec.ts",
+            "owners": ["Levain"]
+        },
+        {
+            "spec": "tests/e2e/levainFamilyFilterTestId.spec.ts",
+            "owners": ["Levain"]
+        },
+        {
+            "spec": "tests/e2e/levainSearchFilterTestId.spec.ts",
+            "owners": ["Levain"]
+        },
+        {
+            "spec": "tests/e2e/loopStationSlotsTestId.spec.ts",
+            "owners": ["SessionLauncher"]
+        },
+        {
+            "spec": "tests/e2e/masterChannelTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/masterGainKeyboardTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/meteringViewsTestId.spec.ts",
+            "owners": ["Metering", "MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixer.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerAdvanced.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerAiHealthTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerBusMasterChain.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerChannelContrast.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerChannelGainTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerDeepTemplateTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerFullWorkflowTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerSendsRoutingTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerSnapshotRecallTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerSnapshotTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerStripDeviceChain.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerUndoRedo.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/mixerWidthSendsTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/modelManagerAdmission.spec.ts",
+            "owners": ["BrowserAi", "Preferences"]
+        },
+        {
+            "spec": "tests/e2e/onboardingSkipFinishTestId.spec.ts",
+            "owners": ["Onboarding"]
+        },
+        {
+            "spec": "tests/e2e/onboardingTour.spec.ts",
+            "owners": ["Onboarding"]
+        },
+        {
+            "spec": "tests/e2e/preferencesDialogDeepTestId.spec.ts",
+            "owners": ["BrowserAi", "Preferences"]
+        },
+        {
+            "spec": "tests/e2e/proofChamberDecayMixTestId.spec.ts",
+            "owners": ["ProofChamber"]
+        },
+        {
+            "spec": "tests/e2e/proofChamberPanelTestId.spec.ts",
+            "owners": ["ProofChamber"]
+        },
+        {
+            "spec": "tests/e2e/proofChamberPreKnobTestId.spec.ts",
+            "owners": ["ProofChamber"]
+        },
+        {
+            "spec": "tests/e2e/proofChamberTailKnobsTestId.spec.ts",
+            "owners": ["ProofChamber"]
+        },
+        {
+            "spec": "tests/e2e/proofChamberWidthKnobTestId.spec.ts",
+            "owners": ["ProofChamber"]
+        },
+        {
+            "spec": "tests/e2e/proofMissionCeilingTestId.spec.ts",
+            "owners": ["Proof"]
+        },
+        {
+            "spec": "tests/e2e/proofPanelTestId.spec.ts",
+            "owners": ["Proof"]
+        },
+        {
+            "spec": "tests/e2e/proofPresetSelectTestId.spec.ts",
+            "owners": ["Proof"]
+        },
+        {
+            "spec": "tests/e2e/proofStreamingTargetTestId.spec.ts",
+            "owners": ["Proof"]
+        },
+        {
+            "spec": "tests/e2e/routingGraphTestId.spec.ts",
+            "owners": ["Routing"]
+        },
+        {
+            "spec": "tests/e2e/sessionLoopStationControlsDeep.spec.ts",
+            "owners": ["SessionLauncher"]
+        },
+        {
+            "spec": "tests/e2e/sessionViewTestId.spec.ts",
+            "owners": ["SessionLauncher"]
+        },
+        {
+            "spec": "tests/e2e/setlistAsRemoveTestId.spec.ts",
+            "owners": ["Setlist"]
+        },
+        {
+            "spec": "tests/e2e/setlistLoopStation.spec.ts",
+            "owners": ["SessionLauncher", "Setlist"]
+        },
+        {
+            "spec": "tests/e2e/setlistLoopStationTestId.spec.ts",
+            "owners": ["SessionLauncher", "Setlist"]
+        },
+        {
+            "spec": "tests/e2e/setlistMoveReorder.spec.ts",
+            "owners": ["Setlist"]
+        },
+        {
+            "spec": "tests/e2e/soloSafeToggleTestId.spec.ts",
+            "owners": ["MixerConsole"]
+        },
+        {
+            "spec": "tests/e2e/toasterEuclidTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterGrooveTemplateTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterKitPresetTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterKitSearchTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterKitSelectTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterKneadPanelsTestId.spec.ts",
+            "owners": ["Fermenter", "Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterLevelPanTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterPadInteractionTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterPadMixerTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterPerPadParamsTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterStepSequencerTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/toasterTransportChipsTestId.spec.ts",
+            "owners": ["Toaster"]
+        },
+        {
+            "spec": "tests/e2e/tuner.spec.ts",
+            "owners": ["Tuner"]
+        },
+        {
+            "spec": "tests/e2e/tunerReferenceHomeEnd.spec.ts",
+            "owners": ["Tuner"]
+        },
+        {
+            "spec": "tests/e2e/uiScaleKeyboardTestId.spec.ts",
+            "owners": ["Preferences"]
+        }
+    ],
+    "owners": [
+        "AiGeneration",
         "AiRuntime",
-        "BrowserAi"
-      ]
-    },
-    {
-      "spec": "tests/e2e/browserAiWebGpuAdmission.spec.ts",
-      "owners": [
-        "BrowserAi"
-      ]
-    },
-    {
-      "spec": "tests/e2e/crustAttackTimeTestId.spec.ts",
-      "owners": [
-        "Crust"
-      ]
-    },
-    {
-      "spec": "tests/e2e/crustPresetSelectTestId.spec.ts",
-      "owners": [
-        "Crust"
-      ]
-    },
-    {
-      "spec": "tests/e2e/fermenterPanelDeepTestId.spec.ts",
-      "owners": [
-        "Fermenter"
-      ]
-    },
-    {
-      "spec": "tests/e2e/fermenterPresetSearchTestId.spec.ts",
-      "owners": [
-        "Fermenter"
-      ]
-    },
-    {
-      "spec": "tests/e2e/fermenterWaveformTestId.spec.ts",
-      "owners": [
-        "Fermenter"
-      ]
-    },
-    {
-      "spec": "tests/e2e/glutenPresetSearchTestId.spec.ts",
-      "owners": [
-        "Gluten"
-      ]
-    },
-    {
-      "spec": "tests/e2e/grinderPresetSearchTestId.spec.ts",
-      "owners": [
-        "Grinder"
-      ]
-    },
-    {
-      "spec": "tests/e2e/levainArticulationTestId.spec.ts",
-      "owners": [
-        "Levain"
-      ]
-    },
-    {
-      "spec": "tests/e2e/levainEngineStatusTestId.spec.ts",
-      "owners": [
-        "Levain"
-      ]
-    },
-    {
-      "spec": "tests/e2e/levainFamilyFilterTestId.spec.ts",
-      "owners": [
-        "Levain"
-      ]
-    },
-    {
-      "spec": "tests/e2e/levainSearchFilterTestId.spec.ts",
-      "owners": [
-        "Levain"
-      ]
-    },
-    {
-      "spec": "tests/e2e/onboardingSkipFinishTestId.spec.ts",
-      "owners": [
-        "Onboarding"
-      ]
-    },
-    {
-      "spec": "tests/e2e/onboardingTour.spec.ts",
-      "owners": [
-        "Onboarding"
-      ]
-    },
-    {
-      "spec": "tests/e2e/proofChamberDecayMixTestId.spec.ts",
-      "owners": [
-        "ProofChamber"
-      ]
-    },
-    {
-      "spec": "tests/e2e/proofChamberPanelTestId.spec.ts",
-      "owners": [
-        "ProofChamber"
-      ]
-    },
-    {
-      "spec": "tests/e2e/proofChamberPreKnobTestId.spec.ts",
-      "owners": [
-        "ProofChamber"
-      ]
-    },
-    {
-      "spec": "tests/e2e/proofChamberTailKnobsTestId.spec.ts",
-      "owners": [
-        "ProofChamber"
-      ]
-    },
-    {
-      "spec": "tests/e2e/proofChamberWidthKnobTestId.spec.ts",
-      "owners": [
-        "ProofChamber"
-      ]
-    },
-    {
-      "spec": "tests/e2e/proofMissionCeilingTestId.spec.ts",
-      "owners": [
-        "Proof"
-      ]
-    },
-    {
-      "spec": "tests/e2e/proofPresetSelectTestId.spec.ts",
-      "owners": [
-        "Proof"
-      ]
-    },
-    {
-      "spec": "tests/e2e/setlistAsRemoveTestId.spec.ts",
-      "owners": [
-        "Setlist"
-      ]
-    },
-    {
-      "spec": "tests/e2e/setlistMoveReorder.spec.ts",
-      "owners": [
-        "Setlist"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterEuclidTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterGrooveTemplateTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterKitPresetTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterKitSearchTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterKitSelectTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterLevelPanTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterPadInteractionTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterPadMixerTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterPerPadParamsTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterStepSequencerTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/toasterTransportChipsTestId.spec.ts",
-      "owners": [
-        "Toaster"
-      ]
-    },
-    {
-      "spec": "tests/e2e/tuner.spec.ts",
-      "owners": [
+        "AudioRendering",
+        "Bacteria",
+        "BrowserAi",
+        "Collaboration",
+        "Crumbs",
+        "Crust",
+        "Fermenter",
+        "Gluten",
+        "Grinder",
+        "Levain",
+        "Metering",
+        "MixerConsole",
+        "Onboarding",
+        "Preferences",
+        "Proof",
+        "ProofChamber",
+        "Routing",
+        "SessionLauncher",
+        "Setlist",
+        "Toaster",
         "Tuner"
-      ]
-    },
-    {
-      "spec": "tests/e2e/tunerReferenceHomeEnd.spec.ts",
-      "owners": [
-        "Tuner"
-      ]
-    }
-  ],
-  "owners": [
-    "AiRuntime",
-    "Bacteria",
-    "BrowserAi",
-    "Crust",
-    "Fermenter",
-    "Gluten",
-    "Grinder",
-    "Levain",
-    "Onboarding",
-    "Proof",
-    "ProofChamber",
-    "Setlist",
-    "Toaster",
-    "Tuner"
-  ]
+    ]
 }
