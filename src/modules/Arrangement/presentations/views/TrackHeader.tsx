@@ -74,8 +74,40 @@ const REGULAR_HEADER_CLASSES = {
     actions: '@max-[175px]/track-header:[&>button]:size-6',
 };
 
-function getHeaderLayoutClasses(trackHeight: number) {
-    return trackHeight < MIN_REGULAR_STACKED_HEADER_HEIGHT ? COMPACT_HEADER_CLASSES : REGULAR_HEADER_CLASSES;
+function getHeaderLayoutClasses(track: Track, trackHeight: number) {
+    const bands = trackHeight < MIN_REGULAR_STACKED_HEADER_HEIGHT ? COMPACT_HEADER_CLASSES : REGULAR_HEADER_CLASSES;
+    const canReflow = (track.kind === 'audio' || track.kind === 'midi') && trackHeight >= MIN_STACKED_HEADER_HEIGHT;
+    const nested = Boolean(track.parentId);
+    return {
+        ...bands,
+        container: canReflow ? '@container/track-header' : '',
+        outerRow: cn(
+            'h-full px-2 @max-[240px]/track-header:px-1 @max-[175px]/track-header:grid @max-[175px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[175px]/track-header:content-start @max-[175px]/track-header:gap-y-0.5 @max-[175px]/track-header:pt-0.5',
+            canReflow && 'flex-wrap content-center',
+            canReflow &&
+                (nested
+                    ? '@min-[175px]/track-header:@max-[271px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:pb-1.5'
+                    : '@min-[175px]/track-header:@max-[251px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:pb-1.5'),
+            bands.rows
+        ),
+        identity: cn(
+            nested && 'pl-5',
+            canReflow && 'min-w-min flex-[1_1_min-content] @max-[175px]/track-header:min-w-0',
+            bands.meter,
+            '@max-[175px]/track-header:col-start-1 @max-[175px]/track-header:row-start-2'
+        ),
+        nameWrapper: canReflow
+            ? 'flex min-w-4 flex-1 [container-type:inline-size] @max-[175px]/track-header:min-w-0'
+            : 'contents',
+        selectorWrapper: cn(
+            'contents',
+            canReflow &&
+                (nested
+                    ? '@min-[175px]/track-header:@max-[271px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:basis-full'
+                    : '@min-[175px]/track-header:@max-[251px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:basis-full')
+        ),
+        controlsWrapper: canReflow ? 'ml-auto shrink-0 @max-[175px]/track-header:contents' : 'contents',
+    };
 }
 
 const INPUT_MONITORING_LABEL: Record<InputMonitoring, string> = {
@@ -98,7 +130,7 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
         view?.trackHeightPreview?.trackId === track.id ? view.trackHeightPreview : null
     );
     const trackHeight = getTimelineTrackHeight(track, heightScale, heightPreview);
-    const headerLayout = getHeaderLayoutClasses(trackHeight);
+    const headerLayout = getHeaderLayoutClasses(track, trackHeight);
     const isFreezing = track.freezeState.status === 'freezing';
     const isStale = track.freezeState.status === 'stale';
     const freezeErrorMessage =
@@ -235,14 +267,12 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
         );
     }
 
-    const canReflow = (track.kind === 'audio' || track.kind === 'midi') && trackHeight >= MIN_STACKED_HEADER_HEIGHT;
-
     return (
         <TrackContextMenu track={track}>
             <div
                 className={cn(
                     'relative flex shrink-0 flex-col border-b border-border-soft cursor-pointer transition-colors duration-fast',
-                    canReflow && '@container/track-header',
+                    headerLayout.container,
                     track.parentId ? 'border-l-2 border-l-white/5' : '',
                     isSelected ? 'bg-surface-base' : 'hover:bg-surface-panel',
                     getHiddenTrackRowClass(track.hidden),
@@ -258,28 +288,8 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                 role="row"
                 aria-selected={isSelected}
             >
-                <Row
-                    gap={1}
-                    className={cn(
-                        'h-full px-2 @max-[240px]/track-header:px-1 @max-[175px]/track-header:grid @max-[175px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[175px]/track-header:content-start @max-[175px]/track-header:gap-y-0.5 @max-[175px]/track-header:pt-0.5',
-                        canReflow && 'flex-wrap content-center',
-                        canReflow &&
-                            (track.parentId
-                                ? '@min-[175px]/track-header:@max-[271px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:pb-1.5'
-                                : '@min-[175px]/track-header:@max-[251px]/track-header:has-[select]:gap-y-0.5 @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:pb-1.5'),
-                        headerLayout.rows
-                    )}
-                >
-                    <Row
-                        gap={1}
-                        grow
-                        className={cn(
-                            track.parentId && 'pl-5',
-                            canReflow && 'min-w-min flex-[1_1_min-content] @max-[175px]/track-header:min-w-0',
-                            headerLayout.meter,
-                            '@max-[175px]/track-header:col-start-1 @max-[175px]/track-header:row-start-2'
-                        )}
-                    >
+                <Row gap={1} className={headerLayout.outerRow}>
+                    <Row gap={1} grow className={headerLayout.identity}>
                         <div
                             className={cn('h-6 w-1 shrink-0 rounded-full', headerLayout.color)}
                             style={{ backgroundColor: track.color }}
@@ -289,28 +299,14 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                         <TrackLevelIndicator trackId={track.id} height={Math.min(trackHeight - 8, 24)} />
                         {kindIconContent}
                         <LevainLoadingSpinner track={track} />
-                        <div
-                            className={
-                                canReflow
-                                    ? 'flex min-w-4 flex-1 [container-type:inline-size] @max-[175px]/track-header:min-w-0'
-                                    : 'contents'
-                            }
-                        >
+                        <div className={headerLayout.nameWrapper}>
                             <InlineTrackName track={track} />
                         </div>
                         <HiddenTrackBadge hidden={track.hidden} />
                         {freezeStateContent}
                     </Row>
 
-                    <div
-                        className={cn(
-                            'contents',
-                            canReflow &&
-                                (track.parentId
-                                    ? '@min-[175px]/track-header:@max-[271px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[271px]/track-header:has-[select]:basis-full'
-                                    : '@min-[175px]/track-header:@max-[251px]/track-header:has-[select]:order-first @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:flex @min-[175px]/track-header:@max-[251px]/track-header:has-[select]:basis-full')
-                        )}
-                    >
+                    <div className={headerLayout.selectorWrapper}>
                         {track.kind === 'audio' && isSelected ? (
                             <InputSelector
                                 trackId={track.id}
@@ -320,10 +316,7 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                         ) : null}
                     </div>
 
-                    <Row
-                        gap={1}
-                        className={canReflow ? 'ml-auto shrink-0 @max-[175px]/track-header:contents' : 'contents'}
-                    >
+                    <Row gap={1} className={headerLayout.controlsWrapper}>
                         <VariationLanesButton
                             trackName={track.name}
                             pressed={track.showVariationLanes === true}
