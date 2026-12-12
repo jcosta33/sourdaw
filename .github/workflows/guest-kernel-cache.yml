@@ -1,0 +1,39 @@
+name: Guest kernel cache
+
+# PR runs restore the default branch cache. Refresh it as the Ubuntu guest ABI rolls.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/actions/guest-kernel-archives/action.yml'
+      - '.github/workflows/guest-kernel-cache.yml'
+      - 'scripts/guestKernelArchives.py'
+  schedule:
+    - cron: '23 4 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guest-kernel-cache
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Refresh signed Ubuntu package metadata
+        shell: bash
+        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y --no-install-recommends python3-apt'
+
+      - name: Seed the generic guest kernel archive cache
+        uses: ./.github/actions/guest-kernel-archives
+        with:
+          seed-cache: 'true'
