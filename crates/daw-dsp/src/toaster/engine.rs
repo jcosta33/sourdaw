@@ -458,13 +458,7 @@ impl ToasterEngine {
         // Normalize velocity from MIDI 0-127 to 0.0-1.0
         let vel_norm = (velocity / 127.0).clamp(0.0, 1.0);
 
-        self.voices[voice_idx].trigger(
-            pad,
-            pad_cfg,
-            vel_norm * pad_cfg.volume,
-            midi_note,
-            self.sample_rate,
-        );
+        self.voices[voice_idx].trigger(pad, pad_cfg, vel_norm, midi_note, self.sample_rate);
         // The trigger-time parameters are baked into the voice from `pad_cfg`;
         // the render-time ones (pan gains, routing, sends, transient gains)
         // ride as per-voice snapshots so the locked hit — and only that hit —

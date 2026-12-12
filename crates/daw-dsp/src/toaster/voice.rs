@@ -223,9 +223,10 @@ impl DrumVoice {
         midi_note: u8,
         sample_rate: f32,
     ) {
+        let level = velocity * pad.volume;
         self.active = true;
         self.pad_index = pad_index;
-        self.velocity = velocity;
+        self.velocity = level;
         self.age = 0;
         self.choke_multiplier = 1.0;
         self.choke_decay = 1.0;
@@ -264,7 +265,12 @@ impl DrumVoice {
         if let Some(value) = pad.feedback {
             engine.set_param("feedback", value);
         }
-        engine.trigger(velocity, sample_rate);
+        match engine {
+            DrumSynthEngine::Cymbal(engine) => {
+                engine.trigger_pad(pad.cymbal_articulation, velocity, level, sample_rate);
+            }
+            _ => engine.trigger(level, sample_rate),
+        }
 
         // Setup filter
         self.filter.reset();

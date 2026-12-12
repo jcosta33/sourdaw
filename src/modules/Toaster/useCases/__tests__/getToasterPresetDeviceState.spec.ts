@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
+
 import { getToasterPresetDeviceState } from '../getToasterPresetDeviceState';
+import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
 
 describe('getToasterPresetDeviceState', () => {
     it('returns a serialized kit state for a known preset id', () => {
@@ -12,6 +15,86 @@ describe('getToasterPresetDeviceState', () => {
         const pads = kit?.pads as unknown[] | undefined;
         expect(pads).toBeDefined();
         expect(pads?.length).toBeGreaterThan(0);
+    });
+
+    it('round-trips the Blank Flour crash and ride without changing the engine or chunk ids', () => {
+        const original = getToasterPresetDeviceState('init');
+        expect(original?.version).toBe(1);
+        const restored = fromToasterKitState(original);
+        const reopened = toToasterKitState(restored);
+        expect(reopened).toEqual(original);
+
+        expect(restored.pads[9]).toMatchObject({
+            id: 9,
+            name: 'Crash',
+            engineType: 'cymbal',
+            engineParams: { cymbal_articulation: 2 },
+        });
+        expect(restored.pads[10]).toMatchObject({
+            id: 10,
+            name: 'Ride',
+            engineType: 'cymbal',
+            engineParams: { cymbal_articulation: 1 },
+        });
+
+        expect(projectToasterKitToNativePatch({ deviceState: reopened })).toMatchObject({
+            pad9_engine_type: 6,
+            pad9_cymbal_articulation: 2,
+            pad10_engine_type: 6,
+            pad10_cymbal_articulation: 1,
+        });
+    });
+
+    it('keeps old or missing state on the omitted voicing after re-save', () => {
+        const legacy = {
+            version: 1,
+            data: {
+                kit: {
+                    name: 'Blank Flour',
+                    pads: [
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        { name: 'Crash', engineType: 'cymbal', engineParams: { cymbal_articulation: 'bad' } },
+                        { name: 'Ride', engineType: 'cymbal' },
+                    ],
+                },
+            },
+        };
+        for (const prior of [legacy, undefined]) {
+            const reSaved = toToasterKitState(fromToasterKitState(prior));
+            const native = projectToasterKitToNativePatch({ deviceState: reSaved });
+            expect(native.pad9_engine_type).toBe(6);
+            expect(native.pad10_engine_type).toBe(6);
+            expect(native.pad9_cymbal_articulation).toBeUndefined();
+            expect(native.pad10_cymbal_articulation).toBeUndefined();
+        }
+    });
+
+    it('voices both DnB rides and leaves the Impact cymbal and hats on their original engines', () => {
+        const dnb = projectToasterKitToNativePatch({ deviceState: getToasterPresetDeviceState('dnb-roller') });
+        expect(dnb).toMatchObject({
+            pad5_engine_type: 6,
+            pad5_cymbal_articulation: 1,
+            pad9_cymbal_articulation: 2,
+            pad10_engine_type: 6,
+            pad10_cymbal_articulation: 1,
+        });
+        expect(dnb.pad5_decay).toBeLessThan(dnb.pad10_decay!);
+        expect(dnb.pad5_tone).toBeGreaterThan(dnb.pad10_tone!);
+        expect(dnb.pad2_cymbal_articulation).toBeUndefined();
+        expect(dnb.pad3_cymbal_articulation).toBeUndefined();
+
+        const festival = projectToasterKitToNativePatch({ deviceState: getToasterPresetDeviceState('edm-festival') });
+        expect(festival.pad5_engine_type).toBe(6);
+        expect(festival.pad5_cymbal_articulation).toBeUndefined();
+        expect(festival.pad9_cymbal_articulation).toBe(2);
     });
 
     it('returns null for an unknown preset id', () => {

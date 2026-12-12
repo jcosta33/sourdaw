@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
+import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
+
 import { projectToasterKitToEngineMessages } from '../projectToasterKitToEngineMessages';
 
 import type { ToasterKit } from '#/modules/Toaster/models/ToasterKit';
@@ -114,6 +116,34 @@ describe('projectToasterKitToEngineMessages — per-pad messages', () => {
         const engineType = messages.find((m) => m.type === 'padParam' && m.name === 'engine_type');
         expect(engineType?.type === 'padParam' && engineType.value).toBe(13);
     });
+
+    it.each([{}, { cymbal_articulation: 2 }])(
+        'clears cymbal articulation even if the engine id is unknown to this build (%j)',
+        (articulation) => {
+            const chunk = toToasterKitState(makeKit([makePad(0)]));
+            const kit = fromToasterKitState({
+                ...chunk,
+                data: {
+                    kit: {
+                        pads: [
+                            {
+                                engineType: 'custom-legacy-cymbal',
+                                engineParams: { ...articulation, old_override: 0.75 },
+                            },
+                        ],
+                    },
+                },
+            });
+            const messages = projectToasterKitToEngineMessages({ kit }).filter(
+                (message) => message.type === 'padParam' && message.pad === 0
+            );
+            expect(messages.filter((message) => message.name === 'cymbal_articulation')).toEqual([
+                { type: 'padParam', pad: 0, name: 'cymbal_articulation', value: 0 },
+            ]);
+            expect(messages).toContainEqual({ type: 'padParam', pad: 0, name: 'old_override', value: 0.75 });
+            expect(messages.some((message) => message.name === 'engine_type')).toBe(false);
+        }
+    );
 
     it('emits engine-specific voicing after engine_type and common pad state', () => {
         const kit = makeKit([
