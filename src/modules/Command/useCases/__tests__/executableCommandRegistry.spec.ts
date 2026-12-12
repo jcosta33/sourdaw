@@ -4,7 +4,7 @@ import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import {
@@ -38,6 +38,25 @@ function expectedCommand(...args: ExpectedCommandArgs) {
     const [name, description, properties, required, risk, requiresConfirmation] = args;
     return [name, description, properties, required, false, 'explicit', risk, requiresConfirmation] as const;
 }
+
+const TIME_RANGE_PROPERTY = {
+    type: 'object',
+    additionalProperties: false,
+    description:
+        'Exactly one form: section (barsBefore: bars ending where it starts); startBar with endBar; or startBeat with endBeat. Bars count from 1 through the project meter.',
+    properties: {
+        section: {
+            type: 'string',
+            description:
+                'Existing section name, optionally with an ordinal among sections of that name: "Chorus", "Chorus 2", "the second chorus", "the last verse"',
+        },
+        barsBefore: { type: 'integer', minimum: 1 },
+        startBar: { type: 'integer', minimum: 1, description: 'First bar of the range' },
+        endBar: { type: 'integer', minimum: 1, description: 'Last bar of the range, inclusive' },
+        startBeat: { type: 'number', minimum: 0, description: 'Range start, in beats' },
+        endBeat: { type: 'number', exclusiveMinimum: 0, description: 'Range end, in beats, exclusive' },
+    },
+} as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -1764,6 +1783,36 @@ const EXPECTED_COMMANDS = [
         'bounded-reversible',
         false
     ),
+    expectedCommand(
+        'addTimeSignatureChange',
+        'Change the meter from one bar on, leaving the bars before it alone. The bar must open a bar line; a meter already in force there is refused.',
+        {
+            range: {
+                ...TIME_RANGE_PROPERTY,
+                description:
+                    'The one bar the new meter starts at, as startBar equal to endBar, or a section whose start it starts at. Bars count from 1 through the project meter.',
+            },
+            numerator: { type: 'integer', minimum: 1, maximum: 32, description: 'Beats per bar' },
+            denominator: { type: 'integer', enum: [2, 4, 8, 16], description: 'Beat unit' },
+        },
+        ['range', 'numerator', 'denominator'],
+        'authority-sensitive',
+        true
+    ),
+    expectedCommand(
+        'removeTimeSignatureChange',
+        'Remove the meter change that starts at a bar, so the previous meter runs on. The project time signature at the start is not a change and cannot be removed.',
+        {
+            range: {
+                ...TIME_RANGE_PROPERTY,
+                description:
+                    'The one bar the meter change starts at, as startBar equal to endBar. Bars count from 1 through the project meter.',
+            },
+        },
+        ['range'],
+        'authority-sensitive',
+        true
+    ),
 ];
 
 const EXPECTED_GROUNDING = [
@@ -3223,6 +3272,38 @@ const EXPECTED_GROUNDING = [
         targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
         valueRules: [{ argument: 'notes', kind: 'text-after-connector', connector: 'to' }],
     },
+    {
+        actionType: 'addTimeSignatureChange',
+        intentPhrases: [
+            'add time signature change',
+            'add a time signature change',
+            'add meter change',
+            'add a meter change',
+            'insert time signature change',
+            'time signature change at',
+            'meter change at',
+        ],
+        targetRules: [],
+        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
+        figures: [{ arguments: ['numerator', 'denominator'], form: 'meter' }],
+        valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
+    },
+    {
+        actionType: 'removeTimeSignatureChange',
+        intentPhrases: [
+            'remove time signature change',
+            'remove the time signature change',
+            'remove meter change',
+            'remove the meter change',
+            'delete time signature change',
+            'delete the time signature change',
+            'delete the meter change',
+        ],
+        targetRules: [],
+        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
+        figures: [],
+        valueRules: [],
+    },
 ] as const;
 
 describe('executable command registry', () => {
@@ -3300,6 +3381,7 @@ describe('executable command registry', () => {
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
             getMidiGrooveHandlers(),
+            getChordTrackHandlers(),
             getTransportHandlers(),
             getYeastHandlers(),
         ];

@@ -39,6 +39,7 @@ import {
     type SectionPlanningSignature,
 } from '../../transformers/llmActionBridge';
 import { isValidParameterValue } from '../../transformers/llmActionStrategies/bridgeArgumentGuards';
+import { timelineEditActionNames } from '../../transformers/llmActionStrategies/timelineEditStrategy';
 import {
     hasHighLevelContentCreationEvidence,
     hasHighLevelCreationEvidence,
@@ -141,6 +142,7 @@ import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRange
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
 import { getAnchorReferences } from './groundingStrategies/getAnchorReferences';
 import { getAnchorValueScope } from './groundingStrategies/getAnchorValueScope';
+import { getCallOrderingRejection } from './groundingStrategies/getCallOrderingRejection';
 import { getCancellationCues } from './groundingStrategies/getCancellationCues';
 import { getGlueClipPairTargetPattern } from './groundingStrategies/getGlueClipPairTargetPattern';
 import { getIntentPhraseIndex } from './groundingStrategies/getIntentPhraseIndex';
@@ -171,9 +173,12 @@ import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTar
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
+import { readClauseLengthExpectation } from './groundingStrategies/readClauseLengthExpectation';
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
+import { readStatedTimelineEditRange } from './groundingStrategies/readStatedTimelineEditRange';
+import { readTimelineEditStatement } from './groundingStrategies/readTimelineEditStatement';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
@@ -181,8 +186,10 @@ import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseAc
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
+import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
 import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
+import { withActionClause } from './groundingStrategies/withActionClause';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { hasCompiledSelectionNumericTrackConflict } from './hasCompiledSelectionNumericTrackConflict';
@@ -2930,6 +2937,9 @@ function getExpectedNumbers(
     if (valueRule.kind !== 'number-if-present') {
         return [];
     }
+    if (valueRule.unit === 'bar-count') {
+        return readClauseLengthExpectation(actionScope.actionClause);
+    }
     const numbers = findPromptNumbers(actionScope.masked).filter((number) => {
         if (valueRule.descriptorUnitSource === undefined) {
             return true;
@@ -4153,6 +4163,34 @@ function getRangeStatementText(
 }
 
 /**
+ * The one range the request states for an action's range call. A timeline edit reads only the range in its own
+ * command clause and the leading clauses the whole-request time-phrase guard attributes to it, from the text that
+ * guard reads (object names and quoted labels blanked), since that guard alone decides whether the clause's other
+ * words may stand; every other range call reads up to the next clause of
+ * its own (`getRangeStatementText`) through the closed action-clause reading (`readStatedRangeBeats`).
+ */
+function readStatedRangeForAction({
+    actionName,
+    scopeStart,
+    prompt,
+    catalog,
+    context,
+}: {
+    actionName: string;
+    scopeStart: number;
+    prompt: string;
+    catalog: GroundingCatalog;
+    context: ProjectContext;
+}): ReturnType<typeof readStatedRangeBeats> {
+    if (timelineEditActionNames.some((name) => name === actionName)) {
+        return readStatedTimelineEditRange(readTimelineEditStatement(scopeStart, prompt, context, catalog), context);
+    }
+    const entry = catalog.find((candidate) => candidate.actionType === actionName);
+    const actionPhrases = [...(entry?.intentPhrases ?? []), ...(entry?.levelIntentPhrases ?? [])];
+    return readStatedRangeBeats(getRangeStatementText(scopeStart, prompt, catalog, context), context, actionPhrases);
+}
+
+/**
  * The refusal for a range call whose range is not the one the request states, or null when the
  * range resolves to the same beats as the request's one range phrase. The range is read in the
  * project the call writes to, so "Chorus 2", "the second chorus" and bars 9 to 12 agree when they
@@ -4172,13 +4210,7 @@ function groundStatedRange(
     if (asserted?.kind === 'ambiguous-section') {
         return null;
     }
-    const entry = catalog.find((candidate) => candidate.actionType === actionName);
-    const actionPhrases = [...(entry?.intentPhrases ?? []), ...(entry?.levelIntentPhrases ?? [])];
-    const stated = readStatedRangeBeats(
-        getRangeStatementText(scopeStart, prompt, catalog, context),
-        context,
-        actionPhrases
-    );
+    const stated = readStatedRangeForAction({ actionName, scopeStart, prompt, catalog, context });
     if (stated !== null && 'refusal' in stated) {
         return stated.refusal;
     }
@@ -4788,13 +4820,19 @@ function groundToolCall({
             plannedActionNames,
             statedNames,
         });
-    const actionScope =
+    const wholeOrResolvedScope =
         resolvedActionScope ??
         (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
-    const instruction = getInstructionRange(resolvedActionScope);
-    if (!actionScope) {
+    if (!wholeOrResolvedScope) {
         return rejection(index, call.name, readUngroundedReason(call.name, ranges));
     }
+    const actionScope = withActionClause(wholeOrResolvedScope, {
+        prompt,
+        valueRules: groundingRules.valueRules,
+        catalog,
+        context,
+    });
+    const instruction = getInstructionRange(resolvedActionScope);
     const clipRenameCarrier = call.name === 'renameClip' ? getClipRenameCarrier(actionScope, context) : null;
     if (clipRenameCarrier?.kind === 'invalid') {
         return rejection(index, call.name, 'Provider clip rename source is not grounded or ambiguous');
@@ -6581,7 +6619,14 @@ function validateBoundValue(
     if (proposalCommandShape.value(call.name, call.arguments)?.argument !== bound.argument) {
         return getValueMismatchReason(bound.argument);
     }
-    const scope = buildWholePromptActionScope(bound.clause.text, context);
+    const wholeClause = buildWholePromptActionScope(bound.clause.text, context);
+    const catalog = getExecutableAppActionGroundingCatalog();
+    const scope = withActionClause(wholeClause, {
+        prompt: bound.clause.text,
+        valueRules: groundingRules.valueRules,
+        catalog,
+        context,
+    });
     const groundedArguments = { ...call.arguments };
     const overrides = bound.expected === null ? undefined : new Map([[bound.argument, bound.expected]]);
     return (
@@ -6697,6 +6742,7 @@ function groundInheritedCall(input: {
         markerSignatures: bridgeInput.markerSignatures,
         projectPunchRegion: createPunchRegionPatch,
         sectionSignatures: bridgeInput.sectionSignatures,
+        timelineEditPorts,
     });
     const [conversionRejection] = converted.rejections;
     if (conversionRejection !== undefined) {
@@ -7641,6 +7687,7 @@ function bridgeUnrefinedLlmToolCalls(
             markerSignatures,
             projectPunchRegion: createPunchRegionPatch,
             sectionSignatures,
+            timelineEditPorts,
         });
     }
     const expandedBatch = bridgeApplicationExpandedBatch(input);
@@ -8263,18 +8310,22 @@ function bridgeUnrefinedLlmToolCalls(
             prompt,
             producedName: collectedBindings.bindingsByCallIndex.get(index)?.name,
         });
-        const createdDeviceOrderingRejection = getCreatedDeviceOrderingRejection({
-            binding: collectedBindings.bindingsByCallIndex.get(index),
-            call,
-            catalog,
-            context: prospectiveContext,
-            declaredBindings: collectedBindings.bindingsByName,
-            prompt,
-            visibleBindings,
-        });
+        const orderingRejection = getCallOrderingRejection(
+            getCreatedDeviceOrderingRejection({
+                binding: collectedBindings.bindingsByCallIndex.get(index),
+                call,
+                catalog,
+                context: prospectiveContext,
+                declaredBindings: collectedBindings.bindingsByName,
+                prompt,
+                visibleBindings,
+            }),
+            effectiveCalls,
+            index
+        );
         let grounded: ToolCallResult | LlmActionRejection;
-        if (createdDeviceOrderingRejection !== null) {
-            grounded = rejection(index, call.name, createdDeviceOrderingRejection);
+        if (orderingRejection !== null) {
+            grounded = rejection(index, call.name, orderingRejection);
         } else if (createdTargetIntent === 'mismatched') {
             grounded = rejection(
                 index,
@@ -8402,6 +8453,7 @@ function bridgeUnrefinedLlmToolCalls(
         projectPunchRegion: createPunchRegionPatch,
         sectionSignatures,
         sidechainRouteDeviceAdmissions,
+        timelineEditPorts,
     });
     if (mutedEmptyDeletionScope) {
         const targetIds = new Set(mutedEmptyDeletionScope.targetIds);
