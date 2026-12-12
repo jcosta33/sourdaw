@@ -225,6 +225,9 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
     if (typeof stored.name === 'string') {
         kit.name = stored.name;
     }
+    if (typeof stored.circuitCrunch === 'boolean') {
+        kit.circuitCrunch = stored.circuitCrunch;
+    }
     if (isFiniteNumber(stored.version)) {
         kit.version = stored.version;
     }
