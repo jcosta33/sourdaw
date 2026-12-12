@@ -238,7 +238,7 @@ impl DrumVoice {
         // applying these values afterwards makes a fresh/recycled voice play the
         // previous sound for its entire hit.
         let pitch_offset = midi_note as f32 - 60.0 + pad.tune;
-        engine.reset_engine_params();
+        engine.reset_engine_params(pad.modal_preset);
         engine.set_param("open", if pad.is_open { 1.0 } else { 0.0 });
         engine.set_param("tune", pitch_offset);
         engine.set_param("decay", pad.decay);

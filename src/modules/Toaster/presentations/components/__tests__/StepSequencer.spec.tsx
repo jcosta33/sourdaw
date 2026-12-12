@@ -281,11 +281,35 @@ describe('StepSequencer — sound locks', () => {
         expect(screen.queryByText('Sound Lock Engine')).not.toBeInTheDocument();
     });
 
-    it('calls onSetSoundLock(padIndex, stepIndex, null) when clearing an active sound lock', () => {
+    it('offers all four modal locks when the kit opts into named modal voicing', () => {
+        const onSetSoundLock = vi.fn();
+        render(
+            <StepSequencer
+                pattern={makePattern(1, 4)}
+                pads={[makePad(0)]}
+                modalVoicing="named"
+                currentStep={0}
+                isPlaying={false}
+                onToggleStep={vi.fn()}
+                onSetVelocity={vi.fn()}
+                onSetSoundLock={onSetSoundLock}
+            />
+        );
+
+        fireEvent.contextMenu(screen.getAllByRole('checkbox')[1]!);
+        for (const name of ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal']) {
+            expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
+        }
+        fireEvent.click(screen.getByRole('menuitem', { name: 'modal-metal' }));
+
+        expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, 'modal-metal');
+    });
+
+    it('keeps legacy choices and can clear a saved modal lock', () => {
         const onSetSoundLock = vi.fn();
         const pads = [makePad(0)];
         const pattern = makePattern(1, 4);
-        pattern.tracks[0]!.steps[2] = { ...baseStep, active: true, soundLock: 'snare-808' };
+        pattern.tracks[0]!.steps[2] = { ...baseStep, active: true, soundLock: 'modal-metal' };
 
         render(
             <StepSequencer
@@ -302,6 +326,9 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[2]!;
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
+        expect(cell).toHaveAccessibleName(/sound lock modal-metal/i);
+        expect(screen.queryByRole('menuitem', { name: /^modal-/ })).not.toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'snare-808' })).toBeInTheDocument();
         const clearButton = screen.getByRole('menuitem', { name: 'Clear Sound Lock' });
         fireEvent.click(clearButton);
 

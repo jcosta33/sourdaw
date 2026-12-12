@@ -1,8 +1,8 @@
-import { type DrumEngineType } from '../models/ToasterKit';
+import { type DrumEngineType, type ToasterKit } from '../models/ToasterKit';
 
 /**
- * Map TS engine type to Rust DrumEngineType index.
- * Must match toaster/src/pad.rs set_param("engine_type") match arms.
+ * Legacy engine_type wire IDs. Must match Pad::set_param in
+ * crates/daw-dsp/src/toaster/pad.rs.
  *
  * Indices 0-12: generic/legacy engines
  * Indices 13-28: circuit-faithful engines (808/909/CR-78)
@@ -47,3 +47,22 @@ export const TOASTER_ENGINE_MAP: Record<DrumEngineType, number> = {
     'fm-perc': 8,
     sample: 4,
 };
+
+export function getToasterEngineId(
+    engineType: DrumEngineType,
+    modalVoicing: ToasterKit['modalVoicing']
+): number | undefined {
+    if (modalVoicing === 'named') {
+        switch (engineType) {
+            case 'modal-bongo':
+                return 29;
+            case 'modal-woodblock':
+                return 30;
+            case 'modal-metal':
+                return 31;
+        }
+    }
+
+    // Kits from other builds can carry an engine name outside this union.
+    return Object.hasOwn(TOASTER_ENGINE_MAP, engineType) ? TOASTER_ENGINE_MAP[engineType] : undefined;
+}

@@ -4,11 +4,18 @@ import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row } from '#/components/layout';
 
-import { type DrumEngineType, type PadState, type Pattern, type StepCondition } from '../../models/ToasterKit';
+import {
+    type DrumEngineType,
+    type PadState,
+    type Pattern,
+    type StepCondition,
+    type ToasterKit,
+} from '../../models/ToasterKit';
 
 type StepSequencerProps = {
     pattern: Pattern;
     pads: PadState[];
+    modalVoicing?: ToasterKit['modalVoicing'];
     currentStep: number;
     isPlaying: boolean;
     onToggleStep: (padIndex: number, stepIndex: number) => void;
@@ -64,9 +71,12 @@ const SOUND_LOCK_ENGINES: DrumEngineType[] = [
     'fm-perc',
 ];
 
+const MODAL_SOUND_LOCK_ENGINES: DrumEngineType[] = ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal'];
+
 export const StepSequencer = ({
     pattern,
     pads,
+    modalVoicing,
     currentStep,
     isPlaying,
     onToggleStep,
@@ -85,6 +95,8 @@ export const StepSequencer = ({
         y: number;
     } | null>(null);
     const stepCount = pattern.stepsPerBar * pattern.bars;
+    const soundLockEngines =
+        modalVoicing === 'named' ? [...SOUND_LOCK_ENGINES, ...MODAL_SOUND_LOCK_ENGINES] : SOUND_LOCK_ENGINES;
     const hasContextMenu = Boolean(
         onSetSoundLock || onSetRetrigger || onSetCondition || onSetProbability || onSetMicroTiming
     );
@@ -397,7 +409,7 @@ export const StepSequencer = ({
                                     <DawMenuSeparator />
                                 </>
                             ) : null}
-                            {SOUND_LOCK_ENGINES.map((engine) => (
+                            {soundLockEngines.map((engine) => (
                                 <DawMenuButton
                                     key={engine}
                                     role="menuitem"

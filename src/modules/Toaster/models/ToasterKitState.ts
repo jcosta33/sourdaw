@@ -216,8 +216,10 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
     }
 
     const stored = chunk.data.kit;
+    const { modalVoicing: _modalVoicing, ...legacyFallback } = fallback;
     const kit: ToasterKit = {
-        ...fallback,
+        ...legacyFallback,
+        ...(stored.modalVoicing === 'named' ? { modalVoicing: 'named' } : {}),
         pads: readPads(stored.pads, fallback),
         patterns: readPatterns(stored.patterns, fallback),
     };

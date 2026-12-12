@@ -28995,6 +28995,34 @@ mod timeline_tests {
         );
     }
 
+    #[test]
+    fn a_toaster_patch_renders_the_selected_modal_model() {
+        let mut renders = Vec::new();
+        for engine_id in [7.0, 29.0, 30.0, 31.0] {
+            let events = [toaster_hit(40, 0)];
+            let actual = toaster_render(
+                &mut toaster_body(&[("pad4_engine_type", engine_id)]),
+                TOASTER_PARITY_FRAMES,
+                &events,
+            );
+            let expected = render_toaster_reference(TOASTER_PARITY_FRAMES, |run, instance| {
+                if run == 0 {
+                    instance.set_pad_param(4, "engine_type", engine_id);
+                    instance.note_on(4, f32::from(TOASTER_VELOCITY), TOASTER_REFERENCE_MIDI_NOTE);
+                }
+            });
+            assert_eq!(actual, expected);
+            let (left, right) = &actual;
+            assert!(left.iter().chain(right).all(|sample| sample.is_finite()));
+            assert!(left.iter().chain(right).any(|sample| *sample != 0.0));
+            assert!(
+                !renders.contains(&actual),
+                "engine {engine_id} must sound distinct"
+            );
+            renders.push(actual);
+        }
+    }
+
     /// A `pad<N>_<name>` address names the pad it spells and nothing else.
     ///
     /// The table is [`toaster_pad_key`]'s whole contract, including the four

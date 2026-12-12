@@ -26,11 +26,12 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 vi.mock('../getToasterControls', () => ({ getToasterControls: mocks.getToasterControls }));
 
-import { toToasterKitState } from '../../models/ToasterKitState';
+import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
 import { registerToasterDevice, toasterStore } from '../../stores/toasterStore';
 import { getToasterPresetKit } from '../getToasterPresetKit';
 import { loadToasterKitPreset } from '../loadToasterKit';
 import { prepareOfflineToaster } from '../prepareOfflineToaster';
+import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
 import { setPadParamImmediate } from '../setPadParamImmediate';
 import { TOASTER_ENGINE_MAP } from '../toasterEngineMap';
 import { initToasterSubscribers } from '../toasterSubscriber';
@@ -223,6 +224,43 @@ describe('Toaster live/offline parity', () => {
         expect(padValue(initial, 1, 'mod_ratio')).toBe(2.3);
         expect(padValue(initial, 1, 'mod_amount')).toBe(3);
         expect(padValue(initial, 1, 'feedback')).toBe(0.2);
+    });
+
+    it('uses the stored modal model on reload, offline construction and native writes, including a switch to a legacy kit', () => {
+        const kit = getToasterPresetKit('world-perc');
+        if (kit === null) {
+            throw new Error('expected the World Grain kit');
+        }
+        const named = toToasterKitState(kit);
+        delete kit.modalVoicing;
+        const legacy = toToasterKitState(kit);
+        const cases = [
+            { deviceState: named, engineIds: [7, 29, 29, 30, 31] },
+            { deviceState: legacy, engineIds: [7, 7, 7, 7, 7] },
+        ];
+
+        registerToasterDevice(DEVICE_ID);
+        const sent: Message[] = [];
+        mocks.getToasterControls.mockReturnValue({
+            setParam: (name: string, value: number) => sent.push({ type: 'param', name, value }),
+            setPadParam: (pad: number, name: string, value: number) =>
+                sent.push({ type: 'padParam', pad, name, value }),
+        });
+
+        for (const { deviceState, engineIds } of cases) {
+            sent.length = 0;
+            loadToasterKitPreset(DEVICE_ID, fromToasterKitState(deviceState));
+            const reloaded = captureLiveMessages();
+            const { port, sent: offline } = makeRecordingPort();
+            prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
+            const nativePatch = projectToasterKitToNativePatch({ deviceState });
+
+            expect(reloaded).toEqual(sent);
+            expect(offline).toEqual(sent);
+            expect(engineIds.map((_, index) => padValue(sent, index, 'engine_type'))).toEqual(engineIds);
+            expect(engineIds.map((_, index) => nativePatch[`pad${index}_engine_type`])).toEqual(engineIds);
+            expect(mocks.writeNativeBuiltinParameters).toHaveBeenLastCalledWith('track-1', DEVICE_ID, nativePatch);
+        }
     });
 
     it('projects the application default kit when no persisted or transient state exists', () => {

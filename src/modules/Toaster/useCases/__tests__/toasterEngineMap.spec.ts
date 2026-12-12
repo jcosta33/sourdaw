@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { TOASTER_ENGINE_MAP } from '../toasterEngineMap';
+import { getToasterEngineId, TOASTER_ENGINE_MAP } from '../toasterEngineMap';
 
 import type { DrumEngineType } from '../../models/ToasterKit';
 
@@ -49,10 +49,14 @@ describe('TOASTER_ENGINE_MAP', () => {
         expect(new Set([low, mid, high]).size).toBe(3);
     });
 
-    it('maps modal engines to index 7 (shared modal synthesis voice)', () => {
-        for (const engine of ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal'] as DrumEngineType[]) {
-            expect(TOASTER_ENGINE_MAP[engine]).toBe(7);
-        }
+    it.each([
+        ['modal-tabla', 7],
+        ['modal-bongo', 29],
+        ['modal-woodblock', 30],
+        ['modal-metal', 31],
+    ] as const)('selects %s only for kits with named modal voicing', (engine, namedId) => {
+        expect(getToasterEngineId(engine, 'named')).toBe(namedId);
+        expect(getToasterEngineId(engine, undefined)).toBe(7);
     });
 
     it('maps hihat-closed and hihat-open to the same 808 hihat index (16)', () => {

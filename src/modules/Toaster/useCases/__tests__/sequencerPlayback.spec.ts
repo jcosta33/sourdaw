@@ -103,10 +103,13 @@ function seedDevice(deviceId: string, step: Step): void {
 function seedDeviceWithPattern(
     deviceId: string,
     steps: Step[],
-    options: { stepsPerBar?: number; swing?: number } = {}
+    options: { stepsPerBar?: number; swing?: number; legacyModalVoicing?: boolean } = {}
 ): ToasterKit {
     const kit = createDefaultKit();
     kit.swing = options.swing ?? 0;
+    if (options.legacyModalVoicing) {
+        delete kit.modalVoicing;
+    }
     kit.patterns = [
         {
             id: 'A1',
@@ -378,30 +381,38 @@ describe('startSequencer', () => {
         expect(unlockedHits[1]?.targetTimeSeconds).toBeCloseTo(0.75, 10);
     });
 
-    it('applies sound locks to every retrigger hit and keeps unlocked steps on the base engine', () => {
-        seedDeviceWithPattern(DEVICE, [
-            activeStep({ retriggerCount: 3, soundLock: 'snare-808' }),
-            activeStep({ retriggerCount: 0 }),
-        ]);
+    it.each([
+        ['snare-808', false, 15],
+        ['modal-metal', false, 31],
+        ['modal-metal', true, 7],
+    ] as const)(
+        'applies %s to every retrigger (legacy modal: %s) and leaves the next step unlocked',
+        (soundLock, legacyModalVoicing, engineId) => {
+            seedDeviceWithPattern(
+                DEVICE,
+                [activeStep({ retriggerCount: 3, soundLock }), activeStep({ retriggerCount: 0 })],
+                { legacyModalVoicing }
+            );
 
-        startSequencer(DEVICE, 120);
+            startSequencer(DEVICE, 120);
 
-        const calls = vi.mocked(scheduleToasterHit).mock.calls.map(([input]) => input);
-        expect(calls).toHaveLength(5);
+            const calls = vi.mocked(scheduleToasterHit).mock.calls.map(([input]) => input);
+            expect(calls).toHaveLength(5);
 
-        const expectedSoundLock = [{ name: 'engineType', value: TOASTER_ENGINE_MAP['snare-808'] }];
-        const lockedHits = calls.slice(0, 4);
-        expect(lockedHits.map((hit) => hit.padParams)).toEqual([
-            expectedSoundLock,
-            expectedSoundLock,
-            expectedSoundLock,
-            expectedSoundLock,
-        ]);
-        for (const hit of lockedHits) {
-            expect(hit).not.toHaveProperty('restoreEngineType');
+            const expectedSoundLock = [{ name: 'engineType', value: engineId }];
+            const lockedHits = calls.slice(0, 4);
+            expect(lockedHits.map((hit) => hit.padParams)).toEqual([
+                expectedSoundLock,
+                expectedSoundLock,
+                expectedSoundLock,
+                expectedSoundLock,
+            ]);
+            for (const hit of lockedHits) {
+                expect(hit).not.toHaveProperty('restoreEngineType');
+            }
+            expect(calls[4]?.padParams).toEqual([]);
         }
-        expect(calls[4]?.padParams).toEqual([]);
-    });
+    );
 
     it('preserves combined parameter locks, sound lock, and shared projection timing/velocity parity on every retrigger hit', () => {
         const lockedStep = activeStep({

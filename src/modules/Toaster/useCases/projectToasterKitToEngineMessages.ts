@@ -1,15 +1,10 @@
 import { type ToasterKit } from '../models/ToasterKit';
 
-import { TOASTER_ENGINE_MAP } from './toasterEngineMap';
+import { getToasterEngineId } from './toasterEngineMap';
 
 /**
  * A single control write addressed to a Toaster engine, in the shape `ToasterNode`
  * already posts for `setParam` and `setPadParam`.
- *
- * `value` holds for every kit that type-checks: each number is read straight off
- * `ToasterKit`, and the one lookup involved is total over its key union. Malformed
- * data from another build is caught by the finite filter this function exits
- * through, so nothing downstream has to re-check.
  */
 export type ToasterEngineMessage =
     { type: 'param'; name: string; value: number } | { type: 'padParam'; pad: number; name: string; value: number };
@@ -57,15 +52,10 @@ export function projectToasterKitToEngineMessages({
     for (let index = 0; index < kit.pads.length; index++) {
         const pad = kit.pads[index]!;
 
-        // `TOASTER_ENGINE_MAP` is `Record<DrumEngineType, number>` — total over the
-        // union — so this lookup cannot miss for data that type-checks. There is
-        // deliberately no second guard here: the previous `?? 0` silently asserted
-        // "generic kick" for a pad whose engine could not be read, and a
-        // `!== undefined` check would be a condition the type says can never fire.
-        // A project written by a different build can still carry an engine name
-        // outside the union; that lands as `undefined`, which the finite filter at
-        // the end of this function drops. One net, at the exit, rather than two.
-        messages.push({ type: 'padParam', pad: index, name: 'engine_type', value: TOASTER_ENGINE_MAP[pad.engineType] });
+        const engineId = getToasterEngineId(pad.engineType, kit.modalVoicing);
+        if (engineId !== undefined) {
+            messages.push({ type: 'padParam', pad: index, name: 'engine_type', value: engineId });
+        }
 
         // The open/closed hi-hat pair share one engine index and are distinguished
         // by this flag, so it travels with the engine type rather than being

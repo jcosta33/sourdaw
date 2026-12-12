@@ -339,51 +339,57 @@ mod tests {
     #[test]
     fn pad_lock_overlay_engine_type_selects_the_engine_without_restore() {
         const ENGINE_TYPE_ID: u32 = 16; // TOASTER_PAD_PARAM_IDS.engineType
-        const KICK: f32 = 0.0; // DrumEngineType::Kick — pad 0's own engine
-        const SNARE: f32 = 1.0; // DrumEngineType::Snare
-        let mut locked = ToasterInstance::new(48_000.0, 16);
-        let mut persistent = ToasterInstance::new(48_000.0, 16);
-        let mut restored = ToasterInstance::new(48_000.0, 16);
-        let mut plain = ToasterInstance::new(48_000.0, 16);
+                                        // Include switches within the same modal engine, including a legacy
+                                        // pad's Tabla as well as a named base preset.
+        for (base, lock) in [(0.0, 1.0), (7.0, 31.0), (29.0, 30.0)] {
+            let mut locked = ToasterInstance::new(48_000.0, 16);
+            let mut persistent = ToasterInstance::new(48_000.0, 16);
+            let mut restored = ToasterInstance::new(48_000.0, 16);
+            let mut plain = ToasterInstance::new(48_000.0, 16);
+            locked.set_pad_param(0, "engine_type", base);
+            plain.set_pad_param(0, "engine_type", base);
 
-        // Pad 0 defaults to Kick; the lock swaps in Snare for its own hit.
-        locked.set_pad_param_lock_by_id(0, ENGINE_TYPE_ID, SNARE);
-        locked.note_on(0, 100.0, 60);
-        persistent.set_pad_param(0, "engine_type", SNARE);
-        persistent.note_on(0, 100.0, 60);
-        restored.set_pad_param(0, "engine_type", SNARE);
-        restored.note_on(0, 100.0, 60);
-        restored.set_pad_param(0, "engine_type", KICK);
-        plain.note_on(0, 100.0, 60);
+            assert_no_alloc(|| {
+                locked.set_pad_param_lock_by_id(0, ENGINE_TYPE_ID, lock);
+                locked.note_on(0, 100.0, 60);
+            });
+            persistent.set_pad_param(0, "engine_type", lock);
+            persistent.note_on(0, 100.0, 60);
+            restored.set_pad_param(0, "engine_type", lock);
+            restored.note_on(0, 100.0, 60);
+            restored.set_pad_param(0, "engine_type", base);
+            plain.note_on(0, 100.0, 60);
 
-        let locked_hit = render_left(&mut locked, 8);
-        assert_eq!(
-            locked_hit,
-            render_left(&mut persistent, 8),
-            "the sound-locked hit must render exactly as the persistent engine swap did"
-        );
-        assert_ne!(
-            locked_hit,
-            render_left(&mut plain, 8),
-            "the sound lock must be audible on its own hit"
-        );
+            let locked_hit = render_left(&mut locked, 8);
+            assert_eq!(locked_hit, render_left(&mut persistent, 8));
+            assert_eq!(
+                locked_hit,
+                render_left(&mut restored, 8),
+                "changing the pad must not retimbre a ringing voice"
+            );
+            assert_ne!(
+                locked_hit,
+                render_left(&mut plain, 8),
+                "the lock must sound"
+            );
 
-        drain_to_silence([&mut locked, &mut persistent, &mut restored]);
+            drain_to_silence([&mut locked, &mut persistent, &mut restored]);
 
-        locked.note_on(0, 100.0, 60);
-        persistent.note_on(0, 100.0, 60);
-        restored.note_on(0, 100.0, 60);
-        let locked_next = render_left(&mut locked, 8);
-        let restored_next = render_left(&mut restored, 8);
-        assert_eq!(
-            locked_next, restored_next,
-            "the pad's own engine voices the next hit with no restore write"
-        );
-        assert_ne!(
-            render_left(&mut persistent, 8),
-            restored_next,
-            "control: the persistent engine swap still leaks into the next hit"
-        );
+            locked.note_on(0, 100.0, 60);
+            persistent.note_on(0, 100.0, 60);
+            restored.note_on(0, 100.0, 60);
+            let locked_next = render_left(&mut locked, 8);
+            let restored_next = render_left(&mut restored, 8);
+            assert_eq!(
+                locked_next, restored_next,
+                "the pad's own engine voices the next hit with no restore write"
+            );
+            assert_ne!(
+                render_left(&mut persistent, 8),
+                restored_next,
+                "control: a persistent engine swap still changes the next hit"
+            );
+        }
     }
 
     #[test]

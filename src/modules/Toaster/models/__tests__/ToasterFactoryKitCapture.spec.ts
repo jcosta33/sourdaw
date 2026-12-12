@@ -22,6 +22,17 @@ describe('validToasterKitReplacement', () => {
         expect(validToasterKitReplacement(beyondLimit, beyondLimit)).toBe(false);
     });
 
+    it('can replace a legacy kit with a named-modal kit and replay the legacy snapshot', () => {
+        const kit = createDefaultKit();
+        kit.pads[0]!.engineType = 'modal-woodblock';
+        const named = toToasterKitState(kit);
+        delete kit.modalVoicing;
+        const legacy = toToasterKitState(kit);
+
+        expect(validToasterKitReplacement(legacy, named)).toBe(true);
+        expect(validToasterKitReplacement(named, legacy)).toBe(true);
+    });
+
     it('refuses a non-record kit while accepting the serialized kit', () => {
         const chunk = toToasterKitState(createDefaultKit());
         const malformed = { ...chunk, data: { kit: null } };
