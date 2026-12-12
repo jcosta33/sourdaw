@@ -71,6 +71,11 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/runLint.ts': { kind: 'step', step: 'Lint' },
     'scripts/lintQualityBudget.ts': { kind: 'step', step: 'Lint' },
     'scripts/lintSizeCeilings.ts': { kind: 'step', step: 'Size baseline only shrinks' },
+    'scripts/__tests__/lintNativeExceptionGrowth.spec.ts': {
+        kind: 'excluded',
+        reason: 'uses constructed fixture configs only',
+    },
+    'scripts/lintNativeExceptionGrowth.ts': { kind: 'step', step: 'Size baseline only shrinks' },
     'scripts/checkSizeBaselineShrinks.ts': { kind: 'step', step: 'Size baseline only shrinks' },
     'scripts/check-dependency-boundaries.mjs': { kind: 'step', step: 'Validate the dependency graph' },
     'scripts/__tests__/helpers/lintMigratedRules.ts': { kind: 'helper' },
