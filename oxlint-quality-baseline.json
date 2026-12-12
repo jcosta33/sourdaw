@@ -7727,11 +7727,6 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/useCases/rippleMove/planRippleMove.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/runtimeGraphTopology.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1

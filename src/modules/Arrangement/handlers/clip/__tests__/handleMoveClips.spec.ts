@@ -169,6 +169,28 @@ describe('handleMoveClips', () => {
         });
     });
 
+    it('omits net-zero clips that appear in both gapClosedClips and destinationOpenedClips of one plan', () => {
+        const plan = {
+            gapClosedClips: [
+                { clipId: 'c2', origStartBeat: 4, origEndBeat: 8 },
+                { clipId: 'c3', origStartBeat: 8, origEndBeat: 12 },
+            ],
+            destinationOpenedClips: [{ clipId: 'c3', origStartBeat: 8, origEndBeat: 12 }],
+        };
+        mocks.planRippleMove.mockReturnValue(plan);
+        const action = moveAction([{ clipId: 'c1', trackId: 't1', startBeat: 4 }], true);
+        const desc = handleMoveClips.describe(action);
+        void handleMoveClips.execute(action);
+
+        expect(desc.inverseAction).toEqual({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
+                neighborShifts: [{ clipId: 'c2', origStartBeat: 4, origEndBeat: 8 }],
+            },
+        });
+    });
+
     it('labels a mixed ripple gesture as a ripple move', () => {
         const action = moveAction(
             [
