@@ -288,11 +288,8 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         if (stereo && ring.length % 2 !== 0) {
             return RECORDING_DIAGNOSTIC.stereoCapacity;
         }
-        const start = this._startFrame;
-        const expected = this._nextContextFrame ?? start;
-        return (!stereo && start === undefined) || expected === undefined || firstFrame === expected
-            ? 0
-            : RECORDING_DIAGNOSTIC.continuity;
+        const expected = this._nextContextFrame ?? this._startFrame;
+        return expected === undefined || firstFrame === expected ? 0 : RECORDING_DIAGNOSTIC.continuity;
     }
 
     private acknowledgeStop(): void {
