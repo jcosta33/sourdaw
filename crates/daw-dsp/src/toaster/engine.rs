@@ -284,6 +284,7 @@ pub struct ToasterEngine {
     pad_dry_routed_mask: u16,
     sample_rate: f32,
     master_gain: f32,
+    balanced_voices: bool,
 }
 
 impl ToasterEngine {
@@ -373,6 +374,7 @@ impl ToasterEngine {
             pad_dry_routed_mask: 0,
             sample_rate,
             master_gain: 0.8,
+            balanced_voices: false,
         }
     }
 
@@ -458,7 +460,13 @@ impl ToasterEngine {
         // Normalize velocity from MIDI 0-127 to 0.0-1.0
         let vel_norm = (velocity / 127.0).clamp(0.0, 1.0);
 
-        self.voices[voice_idx].trigger(
+        let voice = &mut self.voices[voice_idx];
+        voice.source_gain = if self.balanced_voices {
+            pad_cfg.engine_type.balanced_source_gain()
+        } else {
+            1.0
+        };
+        voice.trigger(
             pad,
             pad_cfg,
             vel_norm * pad_cfg.volume,
@@ -470,7 +478,7 @@ impl ToasterEngine {
         // ride as per-voice snapshots so the locked hit — and only that hit —
         // sounds with them (#4636). Reassigned on every trigger: a recycled
         // voice starts clean.
-        self.voices[voice_idx].lock_overrides = match overlaid_pad.as_ref() {
+        voice.lock_overrides = match overlaid_pad.as_ref() {
             Some(overlaid) => PadLockOverrides::from_staged(&staged, overlaid),
             None => PadLockOverrides::default(),
         };
@@ -486,6 +494,7 @@ impl ToasterEngine {
 
     pub fn set_param(&mut self, name: &str, value: f32) {
         match name {
+            "voice_calibration" => self.balanced_voices = value == 1.0,
             MASTER_GAIN => self.master_gain = value.clamp(0.0, 2.0),
             n if n.starts_with("reverb_") => self.global_reverb.set_param(n, value),
             n if n.starts_with("delay_") => self.global_delay.set_param(n, value, self.sample_rate),

@@ -31,6 +31,9 @@ export function projectAddedDevice(
         type: plugin?.id ?? action.payload.deviceType,
         bypassed: false,
         parameterValues,
+        ...(action.payload.initialDeviceState
+            ? { deviceState: structuredClone(action.payload.initialDeviceState) }
+            : {}),
     };
     let anchor = chain.length - 1;
     if (action.payload.afterDeviceId) {

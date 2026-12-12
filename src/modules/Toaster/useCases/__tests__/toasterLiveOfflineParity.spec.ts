@@ -162,6 +162,7 @@ describe('Toaster live/offline parity', () => {
         expect(padValue(sent, 0, 'engine_type')).not.toBe(RUST_DEFAULT_ENGINE_INDEX_BY_PAD[0]);
         expect(padValue(sent, 1, 'engine_type')).toBe(TOASTER_ENGINE_MAP['snare-808']);
         expect(padValue(sent, 1, 'engine_type')).not.toBe(RUST_DEFAULT_ENGINE_INDEX_BY_PAD[1]);
+        expect(sent).toContainEqual({ type: 'param', name: 'voice_calibration', value: 0 });
     });
 
     it('projects persisted kit state when the transient session store is empty', () => {
@@ -179,6 +180,7 @@ describe('Toaster live/offline parity', () => {
         expect(padValue(sent, 1, 'mod_amount')).toBe(3);
         expect(padValue(sent, 1, 'feedback')).toBe(0.2);
         expect(sent).toContainEqual({ type: 'param', name: 'master_gain', value: kit.masterGain });
+        expect(sent).toContainEqual({ type: 'param', name: 'voice_calibration', value: 1 });
     });
 
     /**

@@ -98,8 +98,12 @@ export type MorphState = {
 
 export const DEFAULT_MORPH_STATE: MorphState = { enabled: false, targetPatternId: null, position: 0 };
 
+export const BALANCED_TOASTER_VOICES = 'balanced';
+
 export type ToasterKit = {
     version: number;
+    /** Legacy source levels apply when this choice is absent. */
+    voiceCalibration?: typeof BALANCED_TOASTER_VOICES;
     name: string;
     pads: PadState[];
     patterns: Pattern[];

@@ -51,16 +51,31 @@ function makeKit(pads: ToasterKit['pads'][number][], overrides: Partial<ToasterK
 }
 
 describe('projectToasterKitToEngineMessages — kit-level params', () => {
-    it('emits 9 kit-level param messages', () => {
+    it('includes calibration in the kit-level message contract', () => {
         const kit = makeKit([makePad(0)]);
         const messages = projectToasterKitToEngineMessages({ kit });
         const params = messages.filter((m) => m.type === 'param');
-        expect(params).toHaveLength(9);
-        const names = params.map((m) => m.name);
-        expect(names).toContain('master_gain');
-        expect(names).toContain('reverb_mix');
-        expect(names).toContain('delay_time');
-        expect(names).toContain('lofi_bits');
+        expect(params.map((message) => message.name)).toEqual([
+            'voice_calibration',
+            'master_gain',
+            'reverb_mix',
+            'reverb_decay',
+            'delay_time',
+            'delay_feedback',
+            'delay_mix',
+            'lofi_bits',
+            'lofi_rate',
+            'lofi_mix',
+        ]);
+    });
+
+    it('explicitly resets a live engine when a balanced kit is replaced by a historical kit', () => {
+        const balanced = projectToasterKitToEngineMessages({ kit: makeKit([], { voiceCalibration: 'balanced' }) });
+        const legacy = projectToasterKitToEngineMessages({ kit: makeKit([]) });
+        expect([...balanced, ...legacy].filter((message) => message.name === 'voice_calibration')).toEqual([
+            { type: 'param', name: 'voice_calibration', value: 1 },
+            { type: 'param', name: 'voice_calibration', value: 0 },
+        ]);
     });
 
     it('master_gain reflects kit.masterGain', () => {

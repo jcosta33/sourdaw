@@ -334,6 +334,7 @@ export { detectSongStructure } from './detectSongStructure';
 export { getFactoryPresets } from './soundPresetLibrary';
 // Published because the composition root registers the factory presets device modules ship.
 export { deviceFactoryPresetSources } from './deviceFactoryPresetSources';
+export { initialDeviceStates } from './device/initialDeviceStates';
 export { stripSilence } from './stripSilence';
 export { readTransientQuantizeOutcome } from './readTransientQuantizeOutcome';
 export { getBuiltinPlugins } from './getBuiltinPlugins';

@@ -187,6 +187,7 @@ pub struct DrumVoice {
     pub lock_overrides: PadLockOverrides,
     engines: [DrumSynthEngine; DrumEngineType::COUNT],
     active_engine_index: usize,
+    pub(super) source_gain: f32,
     filter: SvfFilter,
     amp_env: ExpDecayEnv,
     filter_active: bool,
@@ -206,6 +207,7 @@ impl DrumVoice {
                 DrumSynthEngine::new_with_resources(engine_type, sample_rate, resources)
             }),
             active_engine_index: DrumEngineType::Kick.index(),
+            source_gain: 1.0,
             filter: SvfFilter::new(),
             amp_env: ExpDecayEnv::new(),
             filter_active: false,
@@ -292,6 +294,9 @@ impl DrumVoice {
 
         let engine = &mut self.engines[self.active_engine_index];
         let mut sample = engine.tick(sample_rate);
+        if self.source_gain != 1.0 {
+            sample *= self.source_gain;
+        }
 
         // Apply choke fade out if released
         sample *= self.choke_multiplier;

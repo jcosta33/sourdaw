@@ -119,6 +119,23 @@ impl DrumEngineType {
     pub const fn index(self) -> usize {
         self as usize
     }
+
+    /// Fixed source trims measured on the factory pads before per-pad processing.
+    pub(super) fn balanced_source_gain(self) -> f32 {
+        match self {
+            Self::Kick => 0.32,
+            Self::Snare => 0.38,
+            Self::Snare808 => 0.04,
+            Self::Tom808Low => 0.24,
+            Self::Tom808Mid => 0.18,
+            Self::Tom808High => 0.13,
+            Self::Cowbell808 => 0.29,
+            Self::Clave808 => 0.06,
+            Self::Rimshot808 => 0.28,
+            Self::Modal => 40.0,
+            _ => 1.0,
+        }
+    }
 }
 
 /// Polymorphic drum synth engine wrapping all engine types.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { createInitialToasterDeviceState } from '../../useCases/createInitialToasterDeviceState';
 import { createDefaultKit } from '../ToasterKit';
 import { fromToasterKitState, toToasterKitState, TOASTER_KIT_STATE_VERSION } from '../ToasterKitState';
 
@@ -60,6 +61,17 @@ describe('toasterKitState codec', () => {
         expect(restored.patterns[0]?.tracks[3]?.steps[5]?.active).toBe(true);
         expect(restored.patterns[0]?.tracks[3]?.steps[5]?.condition).toBe('fill');
         expect(restored.patterns[0]?.tracks[3]?.steps[4]?.active).toBe(false);
+    });
+
+    it('preserves the explicit fresh-insert choice and keeps an absent or unknown value legacy on re-save', () => {
+        const fresh = createInitialToasterDeviceState();
+        expect(fresh.version).toBe(TOASTER_KIT_STATE_VERSION);
+        expect(fromToasterKitState(fresh).voiceCalibration).toBe('balanced');
+        const old = toToasterKitState(createDefaultKit());
+        expect(toToasterKitState(fromToasterKitState(old)).data.kit).not.toHaveProperty('voiceCalibration');
+        expect(fromToasterKitState(undefined)).not.toHaveProperty('voiceCalibration');
+        const unknown = { version: old.version, data: { kit: { voiceCalibration: 'another-mode' } } };
+        expect(toToasterKitState(fromToasterKitState(unknown)).data.kit).not.toHaveProperty('voiceCalibration');
     });
 
     it('stamps the envelope version so a later reader can identify the payload', () => {

@@ -1,4 +1,4 @@
-import { createDefaultKit, getValidMorphState, type ToasterKit } from './ToasterKit';
+import { BALANCED_TOASTER_VOICES, createDefaultKit, getValidMorphState, type ToasterKit } from './ToasterKit';
 
 /**
  * Wire version of the Toaster kit chunk. **Never renamed, never reused.** Bump this
@@ -222,6 +222,9 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
         patterns: readPatterns(stored.patterns, fallback),
     };
 
+    if (stored.voiceCalibration === BALANCED_TOASTER_VOICES) {
+        kit.voiceCalibration = BALANCED_TOASTER_VOICES;
+    }
     if (typeof stored.name === 'string') {
         kit.name = stored.name;
     }

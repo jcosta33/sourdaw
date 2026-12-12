@@ -1,4 +1,5 @@
 export { compileToasterTrackStackActions } from './compileToasterTrackStackActions';
+export { createInitialToasterDeviceState } from './createInitialToasterDeviceState';
 export { disposeEveryToasterDevice } from './disposeEveryToasterDevice';
 export { getDefaultPadNames } from './getDefaultPadNames';
 export { getToasterHandlers } from './getToasterHandlers';

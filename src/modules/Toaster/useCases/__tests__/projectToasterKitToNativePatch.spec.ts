@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createDefaultKit, type ToasterKit } from '../../models/ToasterKit';
 import { toToasterKitState } from '../../models/ToasterKitState';
+import { createInitialToasterDeviceState } from '../createInitialToasterDeviceState';
 import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
 
 /** `crates/sourdaw-native/src/commands/graph.rs`'s `builtin_named_parameter` shape. */
@@ -25,6 +26,13 @@ describe('projectToasterKitToNativePatch', () => {
         // Milliseconds, not seconds: the native door converts at its own door,
         // exactly as the worklet's `toEngineKitParamValue` does for the web path.
         expect(patch.delay_time).toBe(kit.delayTime);
+    });
+
+    it('writes the selected calibration and clears it for legacy snapshots on the same body', () => {
+        expect(
+            projectToasterKitToNativePatch({ deviceState: createInitialToasterDeviceState() }).voice_calibration
+        ).toBe(1);
+        expect(projectToasterKitToNativePatch({ deviceState: undefined }).voice_calibration).toBe(0);
     });
 
     it('produces only names the wire parameter carrier admits', () => {

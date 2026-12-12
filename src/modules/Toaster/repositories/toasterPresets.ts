@@ -2,7 +2,7 @@
  * Toaster factory kit presets — bread-themed drum kits.
  */
 
-import { type ToasterKit, createDefaultKit, createDefaultPad } from '../models/ToasterKit';
+import { BALANCED_TOASTER_VOICES, type ToasterKit, createDefaultKit, createDefaultPad } from '../models/ToasterKit';
 
 export type ToasterKitPreset = {
     id: string;
@@ -18,7 +18,7 @@ function kit(id: string, name: string, desc: string, tags: string[], overrides: 
         name,
         description: desc,
         tags: ['toaster', ...tags],
-        kit: { ...createDefaultKit(), name, ...overrides },
+        kit: { ...createDefaultKit(), name, ...overrides, voiceCalibration: BALANCED_TOASTER_VOICES },
     };
 }
 
@@ -162,7 +162,10 @@ export const TOASTER_PRESETS: ToasterKitPreset[] = [
                 { ...createDefaultPad(3), name: 'Crash', engineType: 'cymbal', decay: 0.7 },
                 { ...createDefaultPad(4), name: 'Clang', engineType: 'cowbell', drive: 3 },
                 { ...createDefaultPad(5), name: 'Rim', engineType: 'rimshot', drive: 2 },
-                ...Array.from({ length: 10 }, (_, index) => createDefaultPad(6 + index)),
+                ...Array.from({ length: 6 }, (_, index) => createDefaultPad(6 + index)),
+                // The clave is an accent against the kit's driven Noise Snare.
+                { ...createDefaultPad(12), volume: 0.25 },
+                ...Array.from({ length: 3 }, (_, index) => createDefaultPad(13 + index)),
             ],
         }
     ),
