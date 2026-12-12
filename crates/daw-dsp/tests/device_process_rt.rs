@@ -2491,6 +2491,14 @@ fn toaster_process_does_not_allocate_with_pads_triggered() {
     let mut instance = ToasterInstance::new(SAMPLE_RATE, 8);
     instance.note_on(0, 1.0, 36);
     instance.note_on(1, 0.8, 38);
+    instance.set_pad_param(2, "engine_type", 13.0);
+    instance.set_pad_param(2, "resonator_tuning", 1.0);
+    instance.set_pad_param(2, "tune", -24.0);
+    instance.set_pad_param(3, "engine_type", 22.0);
+    instance.set_pad_param(3, "resonator_tuning", 1.0);
+    instance.set_pad_param(3, "tune", 24.0);
+    instance.note_on(2, 100.0, 60);
+    instance.note_on(3, 80.0, 60);
     instance.set_pad_param(5, "engine_type", 6.0);
     instance.set_pad_param(5, "cymbal_articulation", 1.0);
     instance.set_pad_param(6, "engine_type", 6.0);
@@ -2505,6 +2513,8 @@ fn toaster_process_does_not_allocate_with_pads_triggered() {
     assert_all_finite(&warmup, "toaster");
 
     assert_no_alloc(|| {
+        instance.note_on(2, 100.0, 60);
+        instance.note_on(3, 80.0, 60);
         instance.note_on(5, 100.0, 60);
         instance.note_on(6, 100.0, 60);
         for _ in 0..GUARDED_BLOCKS {

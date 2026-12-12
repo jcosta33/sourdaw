@@ -9,7 +9,10 @@ import {
     type DeviceChainRuntimeDeltaDischarged,
     type DeviceChainRuntimeDeltaSuperseded,
 } from '../../../useCases/device/applyDeviceChainRuntimeDelta';
+import { setDeviceStateFactories } from '../../../useCases/device/deviceCreationState';
 import { handleAddDevice } from '../handleAddDevice';
+
+import type { AppAction } from '#/utils/handlerContract';
 
 const mocks = vi.hoisted(() => ({
     writeDeviceToProject: vi.fn(),
@@ -60,6 +63,7 @@ const dischargedAddDelta: DeviceChainRuntimeDeltaDischarged = {
 describe('handleAddDevice', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
+        setDeviceStateFactories({});
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
@@ -103,9 +107,43 @@ describe('handleAddDevice', () => {
             undefined,
             expect.stringMatching(/^device-/),
             undefined,
+            undefined,
             undefined
         );
         expect(result).toMatchObject({ status: 'written' });
+    });
+
+    it.each(['toaster', 'Toaster'])('records creation state and replays the recorded state for %s', (deviceType) => {
+        const initialState = { version: 1, data: { kit: { pads: [{ engineParams: { resonator_tuning: 1 } }] } } };
+        const olderState = { version: 1, data: { kit: { pads: [{ tune: -5 }] } } };
+        setDeviceStateFactories({ toaster: () => initialState });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] });
+        mocks.writeDeviceToProject.mockReturnValue({ id: 'device-1', parameterValues: {} });
+        const action: Extract<AppAction, { type: 'addDevice' }> = {
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceId: 'device-1', deviceType, initialDeviceState: olderState },
+        };
+
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'conflict' });
+        handleAddDevice.materializeCommandArguments?.(action);
+        expect(action.payload.initialDeviceState).toEqual(initialState);
+        expect(handleAddDevice.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'written' });
+        expect(mocks.writeDeviceToProject.mock.lastCall?.at(-1)).toEqual(initialState);
+
+        for (const initialDeviceState of [undefined, olderState]) {
+            const recorded = { ...action, payload: { ...action.payload, initialDeviceState } };
+            const replay = {
+                actions: [recorded],
+                actionIndex: 0,
+                undoEntryId: 'prior-add',
+                replaysRecordedHistory: true,
+            };
+            handleAddDevice.materializeCommandArguments?.(recorded, replay);
+            expect(handleAddDevice.validate?.(recorded, replay)).toBe(true);
+            expect(handleAddDevice.execute(recorded, replay)).toMatchObject({ status: 'written' });
+            expect(mocks.writeDeviceToProject.mock.lastCall?.at(-1)).toEqual(initialDeviceState);
+        }
     });
 
     it('returns no-write when the project writer rejects the target track', () => {

@@ -8,6 +8,9 @@ import {
     createDefaultKit,
     createDefaultPad,
     TOASTER_PAD_COUNT,
+    with808ResonatorTuning,
+    withCymbalArticulation,
+    withDefaultCymbalArticulation,
 } from '../models/ToasterKit';
 
 export type ToasterKitPreset = {
@@ -18,41 +21,24 @@ export type ToasterKitPreset = {
     kit: ToasterKit;
 };
 
-// These are persisted per-pad choices; the shared fallback kit stays legacy.
-const RIDE_ARTICULATION = 1;
-const CRASH_ARTICULATION = 2;
-
 function ride(index: number, controls: Partial<Pick<PadState, 'decay' | 'tone' | 'volume'>> = {}): PadState {
-    return {
-        ...createDefaultPad(index),
-        ...controls,
-        name: 'Ride',
-        engineType: 'cymbal',
-        engineParams: { cymbal_articulation: RIDE_ARTICULATION },
-    };
+    return withCymbalArticulation(
+        { ...createDefaultPad(index), ...controls, name: 'Ride', engineType: 'cymbal' },
+        'ride'
+    );
 }
 
 function crash(index: number, controls: Partial<Pick<PadState, 'decay' | 'sendReverb'>> = {}): PadState {
-    return {
-        ...createDefaultPad(index),
-        ...controls,
-        name: 'Crash',
-        engineType: 'cymbal',
-        engineParams: { cymbal_articulation: CRASH_ARTICULATION },
-    };
+    return withCymbalArticulation(
+        { ...createDefaultPad(index), ...controls, name: 'Crash', engineType: 'cymbal' },
+        'crash'
+    );
 }
 
 function factoryPadsFrom(start: number): PadState[] {
-    return Array.from({ length: TOASTER_PAD_COUNT - start }, (_, offset) => {
-        const index = start + offset;
-        if (index === 9) {
-            return crash(index);
-        }
-        if (index === 10) {
-            return ride(index);
-        }
-        return createDefaultPad(index);
-    });
+    return Array.from({ length: TOASTER_PAD_COUNT - start }, (_, offset) =>
+        withDefaultCymbalArticulation(createDefaultPad(start + offset))
+    );
 }
 
 function kit(id: string, name: string, desc: string, tags: string[], overrides: Partial<ToasterKit>): ToasterKitPreset {
@@ -61,13 +47,14 @@ function kit(id: string, name: string, desc: string, tags: string[], overrides: 
         name,
         description: desc,
         tags: ['toaster', ...tags],
-        kit: {
+        kit: with808ResonatorTuning({
             ...createDefaultKit(),
             name,
             ...overrides,
             circuitCrunch: true,
+            modalVoicing: 'named',
             pads: overrides.pads ?? factoryPadsFrom(0),
-        },
+        }),
     };
 }
 

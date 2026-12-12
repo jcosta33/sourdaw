@@ -61,7 +61,7 @@ export type PadState = {
     sendReverb: number; // 0-1
     sendDelay: number; // 0-1
 
-    // Engine-specific params (vary by engine type)
+    // Engine voicing overrides and persisted compatibility choices.
     engineParams: Record<string, number>;
 };
 
@@ -101,6 +101,8 @@ export const DEFAULT_MORPH_STATE: MorphState = { enabled: false, targetPatternId
 export type ToasterKit = {
     version: number;
     name: string;
+    // Saved kits without this opt-in play all modal engine names as Tabla.
+    modalVoicing?: 'named';
     pads: PadState[];
     patterns: Pattern[];
     activePatternId: string;
@@ -204,6 +206,26 @@ export function createDefaultPad(index: number): PadState {
     };
 }
 
+const CYMBAL_ARTICULATION = { ride: 1, crash: 2 };
+
+export function withCymbalArticulation(pad: PadState, articulation: keyof typeof CYMBAL_ARTICULATION): PadState {
+    return {
+        ...pad,
+        engineParams: { ...pad.engineParams, cymbal_articulation: CYMBAL_ARTICULATION[articulation] },
+    };
+}
+
+/** Opt the two cymbals in on a newly authored default pad layout. */
+export function withDefaultCymbalArticulation(pad: PadState): PadState {
+    if (pad.id === 9) {
+        return withCymbalArticulation(pad, 'crash');
+    }
+    if (pad.id === 10) {
+        return withCymbalArticulation(pad, 'ride');
+    }
+    return pad;
+}
+
 function createDefaultStep(): Step {
     return {
         active: false,
@@ -276,6 +298,19 @@ export function getValidMorphState(kit: ToasterKit): MorphState {
  * across it would leave pads unreachable or steps with no pad.
  */
 export const TOASTER_PAD_COUNT = 16;
+
+export const RESONATOR_TUNING_PARAM = 'resonator_tuning';
+
+/** Mark authored pads, including those that may later select an 808 engine. */
+export function with808ResonatorTuning(kit: ToasterKit): ToasterKit {
+    return {
+        ...kit,
+        pads: kit.pads.map((pad) => ({
+            ...pad,
+            engineParams: { ...pad.engineParams, [RESONATOR_TUNING_PARAM]: 1 },
+        })),
+    };
+}
 
 export function createDefaultKit(): ToasterKit {
     const numPads = TOASTER_PAD_COUNT;

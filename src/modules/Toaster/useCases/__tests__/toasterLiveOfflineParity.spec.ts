@@ -32,6 +32,7 @@ import { getToasterPresetDeviceState } from '../getToasterPresetDeviceState';
 import { getToasterPresetKit } from '../getToasterPresetKit';
 import { loadToasterKitPreset } from '../loadToasterKit';
 import { prepareOfflineToaster } from '../prepareOfflineToaster';
+import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
 import { setPadParamImmediate } from '../setPadParamImmediate';
 import { TOASTER_ENGINE_MAP } from '../toasterEngineMap';
 import { initToasterSubscribers } from '../toasterSubscriber';
@@ -275,6 +276,73 @@ describe('Toaster live/offline parity', () => {
                     message.type === 'padParam' && message.pad === pad && message.name === 'cymbal_articulation'
             );
             expect(articulationIndex).toBeGreaterThan(typeIndex);
+        }
+    });
+
+    it('uses the stored modal model on reload, offline construction and native writes, including a switch to a legacy kit', () => {
+        const kit = getToasterPresetKit('world-perc');
+        if (kit === null) {
+            throw new Error('expected the World Grain kit');
+        }
+        const named = toToasterKitState(kit);
+        delete kit.modalVoicing;
+        const legacy = toToasterKitState(kit);
+        const cases = [
+            { deviceState: named, engineIds: [7, 29, 29, 30, 31] },
+            { deviceState: legacy, engineIds: [7, 7, 7, 7, 7] },
+        ];
+
+        registerToasterDevice(DEVICE_ID);
+        const sent: Message[] = [];
+        mocks.getToasterControls.mockReturnValue({
+            setParam: (name: string, value: number) => sent.push({ type: 'param', name, value }),
+            setPadParam: (pad: number, name: string, value: number) =>
+                sent.push({ type: 'padParam', pad, name, value }),
+        });
+
+        for (const { deviceState, engineIds } of cases) {
+            sent.length = 0;
+            loadToasterKitPreset(DEVICE_ID, fromToasterKitState(deviceState));
+            const reloaded = captureLiveMessages();
+            const { port, sent: offline } = makeRecordingPort();
+            prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
+            const nativePatch = projectToasterKitToNativePatch({ deviceState });
+
+            expect(reloaded).toEqual(sent);
+            expect(offline).toEqual(sent);
+            expect(engineIds.map((_, index) => padValue(sent, index, 'engine_type'))).toEqual(engineIds);
+            expect(engineIds.map((_, index) => nativePatch[`pad${index}_engine_type`])).toEqual(engineIds);
+            expect(mocks.writeNativeBuiltinParameters).toHaveBeenLastCalledWith('track-1', DEVICE_ID, nativePatch);
+        }
+    });
+
+    it('replays the saved tuning mode and clears it on a legacy kit replacement', () => {
+        const kit = getToasterPresetKit('dnb-roller');
+        if (!kit) {
+            throw new Error('expected the DnB Roller factory kit');
+        }
+        const authoredState = toToasterKitState(kit);
+        const oldState = { version: 1, data: { kit: { pads: [{ engineType: 'kick-808', tune: -5 }] } } };
+        registerToasterDevice(DEVICE_ID);
+        const live: Message[] = [];
+        mocks.getToasterControls.mockReturnValue({
+            setParam: (name: string, value: number) => live.push({ type: 'param', name, value }),
+            setPadParam: (pad: number, name: string, value: number) =>
+                live.push({ type: 'padParam', pad, name, value }),
+        });
+
+        for (const [deviceState, mode] of [
+            [authoredState, 1],
+            [oldState, 0],
+        ] as const) {
+            live.length = 0;
+            loadToasterKitPreset(DEVICE_ID, fromToasterKitState(deviceState));
+            const { port, sent } = makeRecordingPort();
+            prepareOfflineToaster({ deviceId: DEVICE_ID, deviceState, port });
+            expect(padValue(live, 0, 'tune')).toBe(-5);
+            expect(padValue(live, 0, 'resonator_tuning')).toBe(mode);
+            expect(sent).toEqual(live);
+            expect(captureLiveMessages()).toEqual(live);
         }
     });
 

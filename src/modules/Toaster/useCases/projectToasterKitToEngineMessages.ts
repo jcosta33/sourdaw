@@ -1,15 +1,10 @@
-import { type ToasterKit } from '../models/ToasterKit';
+import { RESONATOR_TUNING_PARAM, type ToasterKit } from '../models/ToasterKit';
 
-import { TOASTER_ENGINE_MAP } from './toasterEngineMap';
+import { getToasterEngineId } from './toasterEngineMap';
 
 /**
  * A single control write addressed to a Toaster engine, in the shape `ToasterNode`
  * already posts for `setParam` and `setPadParam`.
- *
- * `value` holds for every kit that type-checks: each number is read straight off
- * `ToasterKit`, and the one lookup involved is total over its key union. Malformed
- * data from another build is caught by the finite filter this function exits
- * through, so nothing downstream has to re-check.
  */
 export type ToasterEngineMessage =
     { type: 'param'; name: string; value: number } | { type: 'padParam'; pad: number; name: string; value: number };
@@ -59,8 +54,10 @@ export function projectToasterKitToEngineMessages({
     for (let index = 0; index < kit.pads.length; index++) {
         const pad = kit.pads[index]!;
 
-        const engineType = TOASTER_ENGINE_MAP[pad.engineType];
-        messages.push({ type: 'padParam', pad: index, name: 'engine_type', value: engineType });
+        const engineId = getToasterEngineId(pad.engineType, kit.modalVoicing);
+        if (engineId !== undefined) {
+            messages.push({ type: 'padParam', pad: index, name: 'engine_type', value: engineId });
+        }
 
         // The open/closed hi-hat pair share one engine index and are distinguished
         // by this flag, so it travels with the engine type rather than being
@@ -106,11 +103,18 @@ export function projectToasterKitToEngineMessages({
         messages.push({ type: 'padParam', pad: index, name: 'send_reverb', value: pad.sendReverb });
         messages.push({ type: 'padParam', pad: index, name: 'send_delay', value: pad.sendDelay });
 
-        let engineParams = pad.engineParams;
-        if (!Number.isFinite(engineType)) {
-            // The finite filter drops an unknown engine id, so no engine-type
-            // reset will run. Clear the old cymbal articulation explicitly.
-            engineParams = { ...pad.engineParams, cymbal_articulation: 0 };
+        // This mode is pad provenance. An older kit on the same runtime needs
+        // an explicit zero, even when the engine type and saved tune match.
+        const { [RESONATOR_TUNING_PARAM]: resonatorTuning, ...engineParams } = pad.engineParams;
+        messages.push({
+            type: 'padParam',
+            pad: index,
+            name: RESONATOR_TUNING_PARAM,
+            value: resonatorTuning === 1 ? 1 : 0,
+        });
+        if (engineId === undefined) {
+            // No engine-type write will reset a previously loaded cymbal mode.
+            engineParams.cymbal_articulation = 0;
         }
         for (const [name, value] of Object.entries(engineParams)) {
             messages.push({ type: 'padParam', pad: index, name, value });

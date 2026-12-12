@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { createDefaultKit } from '../../models/ToasterKit';
+import { type PadState, createDefaultKit } from '../../models/ToasterKit';
 import { TOASTER_PRESETS } from '../toasterPresets';
 
 // Preset ids are the wire-format key used to look up a kit (getToasterPresetKit)
@@ -72,34 +72,56 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('builds Blank Flour from the legacy defaults with factory Crunch and cymbal articulations', () => {
+    it('builds Blank Flour from the legacy defaults with explicit factory voicing options', () => {
         const initPreset = TOASTER_PRESETS.find((preset) => preset.id === 'init');
         const legacyKit = createDefaultKit();
         const crash = legacyKit.pads[9]!;
         const ride = legacyKit.pads[10]!;
 
         expect(legacyKit).not.toHaveProperty('circuitCrunch');
-        expect(crash.engineParams).not.toHaveProperty('cymbal_articulation');
-        expect(ride.engineParams).not.toHaveProperty('cymbal_articulation');
+        expect(legacyKit).not.toHaveProperty('modalVoicing');
+        expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'resonator_tuning'))).toBe(true);
+        expect(legacyKit.pads.every((pad) => !Object.hasOwn(pad.engineParams, 'cymbal_articulation'))).toBe(true);
 
-        const pads = [...legacyKit.pads];
-        pads[9] = { ...crash, engineParams: { ...crash.engineParams, cymbal_articulation: 2 } };
-        pads[10] = { ...ride, engineParams: { ...ride.engineParams, cymbal_articulation: 1 } };
-        expect(initPreset?.kit).toEqual({ ...legacyKit, name: 'Blank Flour', circuitCrunch: true, pads });
+        const pads = legacyKit.pads.map<PadState>((pad) => ({
+            ...pad,
+            engineParams: { ...pad.engineParams, resonator_tuning: 1 },
+        }));
+        pads[9] = { ...crash, engineParams: { ...crash.engineParams, resonator_tuning: 1, cymbal_articulation: 2 } };
+        pads[10] = { ...ride, engineParams: { ...ride.engineParams, resonator_tuning: 1, cymbal_articulation: 1 } };
+        expect(initPreset?.kit).toEqual({
+            ...legacyKit,
+            name: 'Blank Flour',
+            circuitCrunch: true,
+            modalVoicing: 'named',
+            pads,
+        });
     });
 
     it('does not attach generic-kick controls to circuit-model kick presets', () => {
         const classic = TOASTER_PRESETS.find((preset) => preset.id === '808-classic');
         const punchy = TOASTER_PRESETS.find((preset) => preset.id === '909-punchy');
 
-        expect(classic?.kit.pads[0]?.engineParams).toEqual({});
-        expect(punchy?.kit.pads[0]?.engineParams).toEqual({});
+        expect(classic?.kit.pads[0]?.engineParams).toEqual({ resonator_tuning: 1 });
+        expect(punchy?.kit.pads[0]?.engineParams).toEqual({ resonator_tuning: 1 });
+        expect(classic?.kit.pads.slice(6, 9).map((pad) => pad.engineType)).toEqual(['tom', 'tom', 'tom']);
     });
 
     it('stores the audible FM voicing controls on metallic pads', () => {
         const metallic = TOASTER_PRESETS.find((preset) => preset.id === 'fm-metallic');
 
-        expect(metallic?.kit.pads[1]?.engineParams).toEqual({ mod_ratio: 2.3, mod_amount: 3, feedback: 0.2 });
+        expect(metallic?.kit.pads[1]?.engineParams).toEqual({
+            mod_ratio: 2.3,
+            mod_amount: 3,
+            feedback: 0.2,
+            resonator_tuning: 1,
+        });
+    });
+
+    it('marks 808 tuning on all authored pads after factory overrides', () => {
+        for (const preset of TOASTER_PRESETS) {
+            expect(preset.kit.pads.map((pad) => pad.engineParams.resonator_tuning)).toEqual(Array(16).fill(1));
+        }
     });
 
     it('overrides only the kit-level fields a preset specifies, keeping the rest at baseline', () => {
