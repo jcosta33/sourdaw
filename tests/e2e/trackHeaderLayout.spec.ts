@@ -142,8 +142,10 @@ async function expectName(row: Locator, trackName: string): Promise<Locator> {
         await name.evaluate((element) => ({
             fittingPrefix: element.clientWidth >= 16,
             overflow: getComputedStyle(element).textOverflow,
+            overflowX: getComputedStyle(element).overflowX,
+            whiteSpace: getComputedStyle(element).whiteSpace,
         }))
-    ).toEqual({ fittingPrefix: true, overflow: 'ellipsis' });
+    ).toEqual({ fittingPrefix: true, overflow: 'ellipsis', overflowX: 'hidden', whiteSpace: 'nowrap' });
     return name;
 }
 
