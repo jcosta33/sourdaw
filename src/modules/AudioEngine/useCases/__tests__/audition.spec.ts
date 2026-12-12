@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { asAudioNode, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { registerFaustDSP } from '#/modules/PluginHost/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 import {
@@ -289,7 +290,7 @@ describe('playAuditionNote', () => {
         const noteOn = vi.fn();
         const noteOff = vi.fn();
         mocks.trackStrips.set('parent', {
-            gainNode: {} as AudioNode,
+            gainNode: asAudioNode(createMockAudioNode('gain')),
             deviceNodes: [{ deviceId: 'toaster', type: 'toaster', toasterControls: { ready: true, noteOn, noteOff } }],
         });
         mocks.trackStoreValue = {
@@ -306,7 +307,7 @@ describe('playAuditionNote', () => {
         const noteOn = vi.fn();
         const noteOff = vi.fn();
         mocks.trackStrips.set('parent', {
-            gainNode: {} as AudioNode,
+            gainNode: asAudioNode(createMockAudioNode('gain')),
             deviceNodes: [{ deviceId: 'toaster', type: 'toaster', toasterControls: { ready: true, noteOn, noteOff } }],
         });
         mocks.trackStoreValue = {
