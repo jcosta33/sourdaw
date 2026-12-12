@@ -1,4 +1,4 @@
-import { deviceFactoryPresetSources, initialDeviceStates } from '#/modules/Arrangement/useCases';
+import { deviceFactoryPresetSources } from '#/modules/Arrangement/useCases';
 import {
     applyRuntimeGrinderPreset,
     builtinSynthVoice,
@@ -38,11 +38,7 @@ import {
     scheduleNoteOffline,
 } from '#/modules/Synth/useCases';
 import { toasterStore } from '#/modules/Toaster/stores';
-import {
-    createInitialToasterDeviceState,
-    getDefaultPadNames,
-    getStoredDrumVoiceMetadata,
-} from '#/modules/Toaster/useCases';
+import { getDefaultPadNames, getStoredDrumVoiceMetadata } from '#/modules/Toaster/useCases';
 import {
     deviceRuntimeParameterWriters,
     kitSwing,
@@ -57,7 +53,6 @@ type DeviceEnginePorts = {
     nativeBodyVocabularies: Parameters<typeof nativeBodyVocabularyRegistry.configure>[0];
     runtimeParameterWriters: Parameters<typeof deviceRuntimeParameterWriters.configure>[0];
     factoryPresetSources: Parameters<typeof deviceFactoryPresetSources.configure>[0];
-    initialDeviceStates: Parameters<typeof initialDeviceStates.configure>[0];
     liveMidiProcessor: Parameters<typeof liveMidiProcessor.configure>[0];
     notePanicParticipants: Parameters<typeof notePanicParticipants.configure>[0];
     kitSwing: Parameters<typeof kitSwing.configure>[0];
@@ -99,7 +94,6 @@ function buildProductionPorts(): DeviceEnginePorts {
             },
         },
         factoryPresetSources: [{ module: 'Fermenter', presets: getFermenterFactoryPresets }],
-        initialDeviceStates: { toaster: createInitialToasterDeviceState },
         liveMidiProcessor: {
             processBlock: processYeastMidi,
             readRackProcessors: (rackId) => readYeastRack(rackId).processors,
@@ -166,7 +160,6 @@ export function registerDeviceEnginePorts(): void {
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);
     deviceFactoryPresetSources.configure(productionPorts.factoryPresetSources);
-    initialDeviceStates.configure(productionPorts.initialDeviceStates);
     liveMidiProcessor.configure(productionPorts.liveMidiProcessor);
     notePanicParticipants.configure(productionPorts.notePanicParticipants);
     kitSwing.configure(productionPorts.kitSwing);

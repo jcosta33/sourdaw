@@ -912,6 +912,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                                         <StepSequencer
                                             pattern={activePattern}
                                             pads={kit.pads}
+                                            modalVoicing={kit.modalVoicing}
                                             currentStep={currentStep}
                                             isPlaying={isPlaying}
                                             onToggleStep={(trackId, stepIndex) =>

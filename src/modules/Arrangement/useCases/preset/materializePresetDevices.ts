@@ -4,7 +4,7 @@ import { type DeviceSnapshot } from '../../models/DeviceSnapshot';
 import { type SoundPreset } from '../../models/SoundPreset';
 
 import { canonicalPresetDeviceParameters } from './canonicalPresetDeviceParameters';
-import { initialSidebarPresetDeviceState } from './initialSidebarPresetDeviceState';
+import { createSidebarPresetDeviceState } from './sidebarInstrumentPresets';
 
 function nextId(prefix: string): string {
     return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
@@ -36,15 +36,18 @@ export function materializePresetDevices(preset: SoundPreset): readonly DeviceSn
         if (!parameterValues) {
             return null;
         }
-        const deviceState = initialSidebarPresetDeviceState(preset, device);
-        return {
+        const deviceState = createSidebarPresetDeviceState(preset, device.type);
+        const snapshot: DeviceSnapshot = {
             id: nextId('preset-device'),
             name: device.name,
             type: device.type,
             bypassed: false,
             parameterValues,
-            ...(deviceState ? { deviceState } : {}),
         };
+        if (deviceState) {
+            return { ...snapshot, deviceState };
+        }
+        return snapshot;
     });
     if (devices.some((device) => device === null)) {
         return null;

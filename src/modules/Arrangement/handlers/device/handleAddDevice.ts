@@ -2,14 +2,14 @@ import { hostsPadOutputs, updateDeviceParam } from '#/modules/AudioEngine/useCas
 import { createHandler } from '#/utils/createHandler';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
-import { valuesEqual } from '#/utils/structuralEquality';
+import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { type Device, type Track } from '../../stores/trackStore';
 import { writeDeviceToProject } from '../../useCases/device/addDevice';
 import { applyDeviceChainRuntimeDelta } from '../../useCases/device/applyDeviceChainRuntimeDelta';
+import { deviceCreationState } from '../../useCases/device/deviceCreationState';
 import { findAddedDevicePlugin } from '../../useCases/device/findAddedDevicePlugin';
-import { initialDeviceStates } from '../../useCases/device/initialDeviceStates';
 import {
     getRuntimeDeviceDeltaPostCommitFailure,
     type RuntimeDeviceDeltaPostCommitError,
@@ -183,42 +183,50 @@ function isCommittedDeviceStillAuthoritative(trackId: string, committedDevice: D
     );
 }
 
-function admitsInitialDeviceState(action: AddDeviceAction, context?: HandlerValidationContext): boolean {
+function resolveAddedDeviceType(deviceType: string): string {
+    return findAddedDevicePlugin(deviceType)?.id ?? deviceType;
+}
+
+function matchesDeviceCreationState(action: AddDeviceAction, context?: HandlerValidationContext): boolean {
     const { deviceType, initialDeviceState } = action.payload;
-    if (initialDeviceState === undefined || context?.replaysRecordedHistory || context?.recordedRedo) {
-        return true;
+    const addedDeviceType = resolveAddedDeviceType(deviceType);
+    if (context?.replaysRecordedHistory) {
+        return initialDeviceState === undefined || addedDeviceType === 'toaster';
     }
-    return valuesEqual(
-        initialDeviceState,
-        initialDeviceStates.create(findAddedDevicePlugin(deviceType)?.id ?? deviceType)
-    );
+    return jsonValuesEqual(initialDeviceState, deviceCreationState.create(addedDeviceType));
 }
 
 export const handleAddDevice = createHandler<'addDevice'>({
-    admitForwardDispatch: (action) =>
-        admitsInitialDeviceState(action) ? null : 'Initial device state must match the device catalog',
+    materializeCommandArguments: (action, context) => {
+        if (context?.undoEntryId !== undefined) {
+            return;
+        }
+        const state = deviceCreationState.create(resolveAddedDeviceType(action.payload.deviceType));
+        if (state === undefined) {
+            delete action.payload.initialDeviceState;
+        } else {
+            action.payload.initialDeviceState = state;
+        }
+    },
     validate: (action, context) =>
-        admitsInitialDeviceState(action, context) && resolveDeviceIndex(action, context).status === 'resolved',
+        matchesDeviceCreationState(action, context) && resolveDeviceIndex(action, context).status === 'resolved',
     execute: (action, context) => {
         const resolution = resolveDeviceIndex(action);
-        if (resolution.status === 'conflict') {
+        if (resolution.status === 'conflict' || !matchesDeviceCreationState(action, context)) {
             return { status: 'conflict' };
         }
         const deviceId = ensureDeviceId(action);
         const beforeTrack = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId);
         const before = beforeTrack ? structuredClone(beforeTrack) : null;
-        const args: Parameters<typeof writeDeviceToProject> = [
+        const addedDevice = writeDeviceToProject(
             action.payload.trackId,
             action.payload.deviceType,
             undefined,
             deviceId,
             resolution.deviceIndex,
             undefined,
-        ];
-        if (action.payload.initialDeviceState) {
-            args.push(action.payload.initialDeviceState);
-        }
-        const addedDevice = writeDeviceToProject(...args);
+            action.payload.initialDeviceState
+        );
         if (addedDevice !== null) {
             finalizeBareChain(action);
         }

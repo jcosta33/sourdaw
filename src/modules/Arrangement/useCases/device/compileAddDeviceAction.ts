@@ -3,9 +3,6 @@ import { type AppAction } from '#/utils/handlerContract';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { getTrackStoreState } from '../getTrackStoreState';
 
-import { findAddedDevicePlugin } from './findAddedDevicePlugin';
-import { initialDeviceStates } from './initialDeviceStates';
-
 type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;
 
 function nextDeviceId(): string {
@@ -27,7 +24,6 @@ export function compileAddDeviceAction(trackId: string, deviceType: string): Add
     if (new Set(expectedDeviceIds).size !== expectedDeviceIds.length) {
         return null;
     }
-    const initialDeviceState = initialDeviceStates.create(findAddedDevicePlugin(deviceType)?.id ?? deviceType);
     return {
         type: 'addDevice',
         payload: {
@@ -36,7 +32,6 @@ export function compileAddDeviceAction(trackId: string, deviceType: string): Add
             deviceId: nextDeviceId(),
             expectedDeviceIds,
             expectedFrozen: track.frozen,
-            ...(initialDeviceState ? { initialDeviceState } : {}),
         },
     };
 }

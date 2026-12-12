@@ -13,7 +13,7 @@ import {
     replaceCrdtDocInLineage,
 } from '#/modules/CrdtDocument/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
-import { createInitialToasterDeviceState, getToasterPresetDeviceState } from '#/modules/Toaster/useCases';
+import { createDefaultToasterDeviceState, getToasterPresetDeviceState } from '#/modules/Toaster/useCases';
 
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
 
@@ -354,7 +354,7 @@ describe('agent project repair inspection', () => {
     it.each(['active tracks', 'arrangement snapshot'])(
         'admits two saved Toaster kits with the same kit-local pattern id in %s',
         (location) => {
-            const initial = trackWithKit('track-a', 'toaster-a', createInitialToasterDeviceState());
+            const initial = trackWithKit('track-a', 'toaster-a', createDefaultToasterDeviceState());
             const factory = getToasterPresetDeviceState('909-punchy');
             expect(factory?.data.kit).toMatchObject({ patterns: [{ id: 'A1' }] });
             const second = trackWithKit('track-b', 'toaster-b', factory);
@@ -397,8 +397,8 @@ describe('agent project repair inspection', () => {
         {
             description: 'both device ids',
             tracks: [
-                trackWithKit('track-a', 'same-device', createInitialToasterDeviceState()),
-                trackWithKit('track-b', 'same-device', createInitialToasterDeviceState()),
+                trackWithKit('track-a', 'same-device', createDefaultToasterDeviceState()),
+                trackWithKit('track-b', 'same-device', createDefaultToasterDeviceState()),
             ],
         },
         {

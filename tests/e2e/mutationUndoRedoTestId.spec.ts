@@ -49,9 +49,14 @@ async function addMidiTrackFromEmptyState(page: Page): Promise<void> {
     const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
     await emptyStateMidiButton.waitFor({ state: 'visible' });
     await emptyStateMidiButton.click();
-    const midiRow = trackRows(page).filter({ hasText: /MIDI/i }).first();
+    const midiRow = trackRows(page).filter({ has: page.getByText('MIDI 1', { exact: true }) });
+    await expect(midiRow).toHaveCount(1);
     await midiRow.waitFor({ state: 'visible' });
-    await midiRow.click();
+    const variations = midiRow.getByRole('button', { name: 'Variation lanes for MIDI 1', exact: true });
+    await expect(variations).toHaveAttribute('aria-pressed', 'false');
+    await midiRow.getByText('MIDI 1', { exact: true }).click();
+    await expect(midiRow).toHaveAttribute('aria-selected', 'true');
+    await expect(variations).toHaveAttribute('aria-pressed', 'false');
     await page.waitForTimeout(300);
 }
 
@@ -62,8 +67,7 @@ function trackRows(page: Page): Locator {
         .getByRole('row');
 }
 
-// Each track nests two rows, so row counts are 2:1 with tracks; the arm
-// button is one-per-track, so mutation round-trips count these. NB: an armed
+// The arm button is one-per-track, so mutation round-trips count these. An armed
 // track relabels to "Disarm …" and drops out of /^Arm / — nothing arms tracks
 // in these tests.
 function trackArmButtons(page: Page): Locator {

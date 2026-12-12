@@ -87,6 +87,9 @@ jobs:
               - 'scripts/health-gates-server.sh'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
+              - 'scripts/guestKernelArchives.py'
+              - '.github/actions/guest-kernel-archives/action.yml'
+              - '.github/workflows/guest-kernel-cache.yml'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
             server:
@@ -172,6 +175,9 @@ jobs:
               - 'scripts/health-gates-server.sh'
               - 'scripts/health-gates-rust.sh'
               - 'scripts/ensurePinnedRustToolchain.sh'
+              - 'scripts/guestKernelArchives.py'
+              - '.github/actions/guest-kernel-archives/action.yml'
+              - '.github/workflows/guest-kernel-cache.yml'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
             server:
@@ -376,7 +382,7 @@ jobs:
         run: pnpm typecheck:electron
 
       - name: Format
-        run: pnpm exec prettier --check "src/**/*.{ts,tsx}" "scripts/**/*.ts" "electron/**/*.ts"
+        run: node scripts/checkAffectedFormat.ts
 
       - name: Command argument schemas
         if: needs.decide.outputs.tooling != 'true'
@@ -1104,34 +1110,40 @@ jobs:
       # The kernel is unpacked, never installed: the host keeps its own.
       # linux-modules carries every module of the 7.0 generic kernel, snd-seq
       # included; the archive publishes no linux-modules-extra for it.
-      - name: Fetch a generic kernel with the ALSA sequencer
+      - name: Install sequencer guest tools
         shell: bash
         timeout-minutes: 15
+        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt
+
+      - name: Fetch a generic kernel with the ALSA sequencer
+        id: guest-kernel
+        uses: ./.github/actions/guest-kernel-archives
+        timeout-minutes: 15
+
+      - name: Unpack the verified guest kernel
+        shell: bash
+        timeout-minutes: 5
+        env:
+          KERNEL_VERSION: ${{ steps.guest-kernel.outputs.kernel }}
+          KERNEL_ARCHIVES: ${{ steps.guest-kernel.outputs.directory }}
         run: |
           set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static
-          kernel_version=$(apt-cache depends linux-image-virtual | sed -n 's/^ *Depends: linux-image-\([0-9][^ ]*-generic\)$/\1/p')
-          if [ -z "$kernel_version" ] || [ "$(printf '%s\n' "$kernel_version" | wc -l)" -ne 1 ]; then
-            echo "::error::linux-image-virtual must depend on exactly one generic kernel image, got: ${kernel_version:-none}"
-            exit 1
-          fi
           guest_root="$RUNNER_TEMP/guest-kernel"
-          mkdir -p "$guest_root/debs"
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir="$guest_root/debs" apt-get download "linux-image-$kernel_version" "linux-modules-$kernel_version"
-          for package in "$guest_root"/debs/*.deb; do
+          mkdir -p "$guest_root"
+          for package in "${KERNEL_ARCHIVES:?missing kernel archives}"/*.deb; do
             dpkg-deb -x "$package" "$guest_root"
           done
           # vng reads a kernel's modules from <root>/lib/modules beside its image
           # and boots without any when that is absent; the packages ship them
           # under usr/lib, and the guest's 9p and virtiofs drivers are modules.
           ln -s usr/lib "$guest_root/lib"
-          depmod -b "$guest_root" "$kernel_version"
-          test -r "$guest_root/boot/vmlinuz-$kernel_version"
+          depmod -b "$guest_root" "$KERNEL_VERSION"
+          test -r "$guest_root/boot/vmlinuz-$KERNEL_VERSION"
           if [ -z "$(find "$guest_root" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)" ]; then
-            echo "::error::the generic kernel $kernel_version ships no snd-seq module"
+            echo "::error::the generic kernel $KERNEL_VERSION ships no snd-seq module"
             exit 1
           fi
-          echo "GUEST_KERNEL=$guest_root/boot/vmlinuz-$kernel_version" >> "$GITHUB_ENV"
+          echo "GUEST_KERNEL=$guest_root/boot/vmlinuz-$KERNEL_VERSION" >> "$GITHUB_ENV"
 
       # The rule GitHub documents for hosted Linux runners. Without it QEMU
       # falls back to emulation, which is slower but runs the same tests.

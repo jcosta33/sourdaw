@@ -284,6 +284,7 @@ pub struct ToasterEngine {
     pad_dry_routed_mask: u16,
     sample_rate: f32,
     master_gain: f32,
+    circuit_crunch: bool,
     balanced_voices: bool,
 }
 
@@ -374,6 +375,7 @@ impl ToasterEngine {
             pad_dry_routed_mask: 0,
             sample_rate,
             master_gain: 0.8,
+            circuit_crunch: false,
             balanced_voices: false,
         }
     }
@@ -472,6 +474,7 @@ impl ToasterEngine {
             vel_norm * pad_cfg.volume,
             midi_note,
             self.sample_rate,
+            self.circuit_crunch,
         );
         // The trigger-time parameters are baked into the voice from `pad_cfg`;
         // the render-time ones (pan gains, routing, sends, transient gains)
@@ -496,6 +499,7 @@ impl ToasterEngine {
         match name {
             "voice_calibration" => self.balanced_voices = value == 1.0,
             MASTER_GAIN => self.master_gain = value.clamp(0.0, 2.0),
+            "circuit_crunch" => self.circuit_crunch = value == 1.0,
             n if n.starts_with("reverb_") => self.global_reverb.set_param(n, value),
             n if n.starts_with("delay_") => self.global_delay.set_param(n, value, self.sample_rate),
             "lofi_bits" => self.global_lofi.set_bit_depth(value as u8),

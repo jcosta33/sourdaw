@@ -187,6 +187,7 @@ pub struct DrumVoice {
     pub lock_overrides: PadLockOverrides,
     engines: [DrumSynthEngine; DrumEngineType::COUNT],
     active_engine_index: usize,
+    crunch_mix: f32,
     pub(super) source_gain: f32,
     filter: SvfFilter,
     amp_env: ExpDecayEnv,
@@ -207,6 +208,7 @@ impl DrumVoice {
                 DrumSynthEngine::new_with_resources(engine_type, sample_rate, resources)
             }),
             active_engine_index: DrumEngineType::Kick.index(),
+            crunch_mix: 0.0,
             source_gain: 1.0,
             filter: SvfFilter::new(),
             amp_env: ExpDecayEnv::new(),
@@ -224,6 +226,7 @@ impl DrumVoice {
         velocity: f32,
         midi_note: u8,
         sample_rate: f32,
+        circuit_crunch: bool,
     ) {
         self.active = true;
         self.pad_index = pad_index;
@@ -233,14 +236,31 @@ impl DrumVoice {
         self.choke_decay = 1.0;
 
         self.active_engine_index = pad.engine_type.index();
+        self.crunch_mix = if circuit_crunch && pad.engine_type.uses_circuit_crunch() {
+            // Cap the wet share at 50% to keep loud transients and velocity contrast.
+            pad.drive * 0.05
+        } else {
+            0.0
+        };
         let engine = &mut self.engines[self.active_engine_index];
 
         // A voice snapshots the pad before it starts. Several engines derive their
         // oscillator frequency and envelope coefficients inside `trigger`, so
         // applying these values afterwards makes a fresh/recycled voice play the
         // previous sound for its entire hit.
-        let pitch_offset = midi_note as f32 - 60.0 + pad.tune;
-        engine.reset_engine_params();
+        let pitch_offset = if !pad.resonator_tuning
+            && matches!(
+                pad.engine_type,
+                DrumEngineType::Kick808
+                    | DrumEngineType::Tom808Low
+                    | DrumEngineType::Tom808Mid
+                    | DrumEngineType::Tom808High
+            ) {
+            0.0
+        } else {
+            midi_note as f32 - 60.0 + pad.tune
+        };
+        engine.reset_engine_params(pad.modal_preset);
         engine.set_param("open", if pad.is_open { 1.0 } else { 0.0 });
         engine.set_param("tune", pitch_offset);
         engine.set_param("decay", pad.decay);
@@ -294,6 +314,12 @@ impl DrumVoice {
 
         let engine = &mut self.engines[self.active_engine_index];
         let mut sample = engine.tick(sample_rate);
+        if self.crunch_mix > 0.0 {
+            // The softsign has unity slope near silence and bends even quiet
+            // circuit hits without increasing peak gain.
+            let saturated = sample / (1.0 + 16.0 * sample.abs());
+            sample += self.crunch_mix * (saturated - sample);
+        }
         if self.source_gain != 1.0 {
             sample *= self.source_gain;
         }

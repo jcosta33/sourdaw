@@ -28865,6 +28865,39 @@ mod timeline_tests {
         );
     }
 
+    #[test]
+    fn a_toaster_circuit_crunch_patch_reaches_the_native_render() {
+        let events = [toaster_hit(TOASTER_PARITY_KICK_NOTE, 0)];
+        let dry_patch = [("pad0_engine_type", 13.0), ("pad0_drive", 0.0)];
+        let legacy_patch = [("pad0_engine_type", 13.0), ("pad0_drive", 8.0)];
+        let patch = [
+            ("pad0_engine_type", 13.0),
+            ("pad0_drive", 8.0),
+            ("circuit_crunch", 1.0),
+        ];
+        let dry = toaster_render(
+            &mut toaster_body(&dry_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        let legacy = toaster_render(
+            &mut toaster_body(&legacy_patch),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        let enabled = toaster_render(&mut toaster_body(&patch), TOASTER_PARITY_FRAMES, &events);
+
+        assert!(dry.0.iter().any(|sample| *sample != 0.0));
+        assert!(
+            legacy == dry,
+            "a legacy native patch must keep its original render"
+        );
+        assert!(
+            enabled != dry,
+            "the opt-in must reach the native patch's PCM"
+        );
+    }
+
     /// The body joins what it renders to whatever already stands in the pair.
     ///
     /// An instrument is a generator, and the buffers it is handed carry the
@@ -28937,6 +28970,33 @@ mod timeline_tests {
     /// kept one.
     const TOASTER_KICK_BASE_FREQ: f32 = 120.0;
 
+    #[test]
+    fn a_toaster_patch_voices_an_authored_808_and_resets_to_legacy_in_place() {
+        let events = [toaster_hit(36, 0)];
+        let mut body = toaster_body(&[
+            ("pad0_resonator_tuning", 1.0),
+            ("pad0_tune", 12.0),
+            ("pad0_decay", 0.0),
+            ("pad0_engine_type", 22.0),
+        ]);
+        let authored = toaster_render(&mut body, 8192, &events);
+        let mut neutral_body = toaster_body(&[("pad0_engine_type", 22.0), ("pad0_decay", 0.0)]);
+        let neutral = toaster_render(&mut neutral_body, 8192, &events);
+        assert!(neutral.0.iter().any(|sample| sample.abs() > 0.1));
+        assert_ne!(authored.0, neutral.0);
+
+        // The short prior hit must end before reusing the engine for an older
+        // kit. Its Tune is still serialized, but absent tuning mode projects 0.
+        toaster_render(&mut body, TOASTER_RATE as usize, &[]);
+        body.load_patch(&toaster_patch(&[
+            ("pad0_resonator_tuning", 0.0),
+            ("pad0_tune", 12.0),
+            ("pad0_decay", 0.0),
+            ("pad0_engine_type", 22.0),
+        ]));
+        assert_eq!(toaster_render(&mut body, 8192, &events), neutral);
+    }
+
     /// A patch's `pad<N>_engine_type` lands before that pad's engine parameters,
     /// whichever order the record is drawn in.
     ///
@@ -28997,6 +29057,68 @@ mod timeline_tests {
             authored_left, selection_only_left,
             "the base frequency never reached the pad, so this patch would render the same \
              whatever order it carried its two keys in"
+        );
+    }
+
+    #[test]
+    fn a_toaster_patch_renders_the_selected_modal_model() {
+        let mut renders = Vec::new();
+        for engine_id in [7.0, 29.0, 30.0, 31.0] {
+            let events = [toaster_hit(40, 0)];
+            let actual = toaster_render(
+                &mut toaster_body(&[("pad4_engine_type", engine_id)]),
+                TOASTER_PARITY_FRAMES,
+                &events,
+            );
+            let expected = render_toaster_reference(TOASTER_PARITY_FRAMES, |run, instance| {
+                if run == 0 {
+                    instance.set_pad_param(4, "engine_type", engine_id);
+                    instance.note_on(4, f32::from(TOASTER_VELOCITY), TOASTER_REFERENCE_MIDI_NOTE);
+                }
+            });
+            assert_eq!(actual, expected);
+            let (left, right) = &actual;
+            assert!(left.iter().chain(right).all(|sample| sample.is_finite()));
+            assert!(left.iter().chain(right).any(|sample| *sample != 0.0));
+            assert!(
+                !renders.contains(&actual),
+                "engine {engine_id} must sound distinct"
+            );
+            renders.push(actual);
+        }
+    }
+
+    #[test]
+    fn a_toaster_patch_calibrates_a_named_modal_pad_and_clears_in_place() {
+        const WOODBLOCK: f32 = 30.0;
+        let events = [toaster_hit(40, 0)];
+        let named_only = [("pad4_engine_type", WOODBLOCK), ("pad4_decay", 0.0)];
+        let mut body = toaster_body(&[
+            ("voice_calibration", 1.0),
+            ("pad4_engine_type", WOODBLOCK),
+            ("pad4_decay", 0.0),
+        ]);
+        let balanced = toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events);
+        let unscaled = toaster_render(
+            &mut toaster_body(&named_only),
+            TOASTER_PARITY_FRAMES,
+            &events,
+        );
+        assert!(unscaled.0.iter().any(|sample| sample.abs() > 1e-5));
+        for (scaled, original) in balanced
+            .0
+            .iter()
+            .chain(&balanced.1)
+            .zip(unscaled.0.iter().chain(&unscaled.1))
+        {
+            assert!((scaled - original * 40.0).abs() < 1e-6);
+        }
+
+        toaster_render(&mut body, TOASTER_RATE as usize, &[]);
+        body.load_patch(&toaster_patch(&[("voice_calibration", 0.0)]));
+        assert_eq!(
+            toaster_render(&mut body, TOASTER_PARITY_FRAMES, &events),
+            unscaled
         );
     }
 

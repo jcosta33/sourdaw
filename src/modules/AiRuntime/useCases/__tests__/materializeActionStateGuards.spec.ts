@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getPluginById, initialDeviceStates } from '#/modules/Arrangement/useCases';
-import { createInitialToasterDeviceState } from '#/modules/Toaster/useCases';
+import { getPluginById } from '#/modules/Arrangement/useCases';
 
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 import { materializeActionStateGuards } from '../materializeActionStateGuards';
@@ -82,12 +81,8 @@ const toasterContext: ProjectContext = {
     tracks: [{ ...createExistingTrack(), kind: 'midi' }],
 };
 
-const toasterStateFactories = { toaster: createInitialToasterDeviceState };
-
 describe('materializeActionStateGuards', () => {
-    it('captures the device-owned kit on a fresh assistant Toaster insert', () => {
-        initialDeviceStates.configure(toasterStateFactories);
-
+    it('guards a fresh assistant Toaster insert before Command captures the device-owned kit', () => {
         const result = materializeActionStateGuards(
             [{ type: 'addDevice', payload: { trackId: 'track-existing', deviceType: 'toaster' } }],
             toasterContext
@@ -97,13 +92,11 @@ describe('materializeActionStateGuards', () => {
         if (added?.type !== 'addDevice') {
             throw new Error('Expected an admitted Toaster insert');
         }
-        expect(added.payload).toHaveProperty('initialDeviceState');
-        expect(added.payload.initialDeviceState).toEqual(createInitialToasterDeviceState());
+        expect(added.payload).not.toHaveProperty('initialDeviceState');
         expect(added.payload.expectedDeviceIds).toEqual(['filter-a']);
     });
 
     it('preserves an initial kit already captured by the application', () => {
-        initialDeviceStates.configure(toasterStateFactories);
         const capturedKit = { version: 1, data: { kit: { name: 'Earlier choice' } } };
 
         const result = materializeActionStateGuards(

@@ -195,6 +195,10 @@ function readPatterns(value: unknown, fallback: ToasterKit): ToasterKit['pattern
     return patterns;
 }
 
+function readModalVoicing(value: unknown): Pick<ToasterKit, 'modalVoicing'> {
+    return value === 'named' ? { modalVoicing: 'named' } : {};
+}
+
 function readVoiceCalibration(value: unknown): Pick<ToasterKit, 'voiceCalibration'> {
     return value === BALANCED_TOASTER_VOICES ? { voiceCalibration: value } : {};
 }
@@ -222,6 +226,7 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
     const stored = chunk.data.kit;
     const kit: ToasterKit = {
         ...fallback,
+        ...readModalVoicing(stored.modalVoicing),
         pads: readPads(stored.pads, fallback),
         patterns: readPatterns(stored.patterns, fallback),
         ...readVoiceCalibration(stored.voiceCalibration),
@@ -230,10 +235,11 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
     if (typeof stored.name === 'string') {
         kit.name = stored.name;
     }
-    if (isFiniteNumber(stored.version)) {
-        kit.version = stored.version;
+    if (typeof stored.circuitCrunch === 'boolean') {
+        kit.circuitCrunch = stored.circuitCrunch;
     }
     for (const key of [
+        'version',
         'swing',
         'masterGain',
         'reverbMix',

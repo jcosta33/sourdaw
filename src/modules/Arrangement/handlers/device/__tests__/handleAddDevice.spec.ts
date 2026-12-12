@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { type AppAction } from '#/utils/handlerContract';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 
@@ -10,8 +9,10 @@ import {
     type DeviceChainRuntimeDeltaDischarged,
     type DeviceChainRuntimeDeltaSuperseded,
 } from '../../../useCases/device/applyDeviceChainRuntimeDelta';
-import { initialDeviceStates } from '../../../useCases/device/initialDeviceStates';
+import { setDeviceStateFactories } from '../../../useCases/device/deviceCreationState';
 import { handleAddDevice } from '../handleAddDevice';
+
+import type { AppAction } from '#/utils/handlerContract';
 
 const mocks = vi.hoisted(() => ({
     writeDeviceToProject: vi.fn(),
@@ -62,6 +63,7 @@ const dischargedAddDelta: DeviceChainRuntimeDeltaDischarged = {
 describe('handleAddDevice', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
+        setDeviceStateFactories({});
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
@@ -105,52 +107,44 @@ describe('handleAddDevice', () => {
             undefined,
             expect.stringMatching(/^device-/),
             undefined,
+            undefined,
             undefined
         );
         expect(result).toMatchObject({ status: 'written' });
     });
 
-    it('replays an exact captured initial chunk and leaves a historical bare insert bare', () => {
-        const latestState = { version: 1, data: { kit: { voiceCalibration: 'balanced', laterCalibration: true } } };
-        initialDeviceStates.configure({ toaster: () => structuredClone(latestState) });
-        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'midi', devices: [] }] });
+    it.each(['toaster', 'Toaster'])('records creation state and replays the recorded state for %s', (deviceType) => {
+        const initialState = { version: 1, data: { kit: { pads: [{ engineParams: { resonator_tuning: 1 } }] } } };
+        const olderState = { version: 1, data: { kit: { pads: [{ tune: -5 }] } } };
+        setDeviceStateFactories({ toaster: () => initialState });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] });
         mocks.writeDeviceToProject.mockReturnValue({ id: 'device-1', parameterValues: {} });
-        const capturedState = { version: 1, data: { kit: { voiceCalibration: 'balanced' } } };
-        const bare = {
+        const action: Extract<AppAction, { type: 'addDevice' }> = {
             type: 'addDevice',
-            payload: { trackId: 't1', deviceType: 'toaster', deviceId: 'device-1' },
-        } satisfies AppAction;
-        const captured = { ...bare, payload: { ...bare.payload, initialDeviceState: capturedState } };
-        const replay = { actions: [captured], actionIndex: 0, replaysRecordedHistory: true };
+            payload: { trackId: 't1', deviceId: 'device-1', deviceType, initialDeviceState: olderState },
+        };
 
-        expect(handleAddDevice.admitForwardDispatch?.(captured)).toMatch(/initial device state/i);
-        expect(
-            handleAddDevice.admitForwardDispatch?.({
-                ...captured,
-                payload: { ...captured.payload, initialDeviceState: latestState },
-            })
-        ).toBeNull();
-        expect(handleAddDevice.validate?.(captured, replay)).toBe(true);
-        expect(handleAddDevice.execute(captured, replay)).toMatchObject({ status: 'written' });
-        expect(mocks.writeDeviceToProject).toHaveBeenLastCalledWith(
-            't1',
-            'toaster',
-            undefined,
-            'device-1',
-            undefined,
-            undefined,
-            capturedState
-        );
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'conflict' });
+        handleAddDevice.materializeCommandArguments?.(action);
+        expect(action.payload.initialDeviceState).toEqual(initialState);
+        expect(handleAddDevice.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'written' });
+        expect(mocks.writeDeviceToProject.mock.lastCall?.at(-1)).toEqual(initialState);
 
-        expect(handleAddDevice.execute(bare, { ...replay, actions: [bare] })).toMatchObject({ status: 'written' });
-        expect(mocks.writeDeviceToProject).toHaveBeenLastCalledWith(
-            't1',
-            'toaster',
-            undefined,
-            'device-1',
-            undefined,
-            undefined
-        );
+        const calibrationOnlyState = { version: 1, data: { kit: { voiceCalibration: 'balanced' } } };
+        for (const initialDeviceState of [undefined, olderState, calibrationOnlyState]) {
+            const recorded = { ...action, payload: { ...action.payload, initialDeviceState } };
+            const replay = {
+                actions: [recorded],
+                actionIndex: 0,
+                undoEntryId: 'prior-add',
+                replaysRecordedHistory: true,
+            };
+            handleAddDevice.materializeCommandArguments?.(recorded, replay);
+            expect(handleAddDevice.validate?.(recorded, replay)).toBe(true);
+            expect(handleAddDevice.execute(recorded, replay)).toMatchObject({ status: 'written' });
+            expect(mocks.writeDeviceToProject.mock.lastCall?.at(-1)).toEqual(initialDeviceState);
+        }
     });
 
     it('returns no-write when the project writer rejects the target track', () => {

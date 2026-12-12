@@ -35,7 +35,7 @@ use hihat_909::{HiHat909Buffer, HiHat909Engine};
 use kick::KickEngine;
 use kick_808::Kick808Engine;
 use kick_909::Kick909Engine;
-use modal::ModalEngine;
+use modal::{ModalEngine, ModalPreset};
 use perc::PercEngine;
 use perc_808::{Perc808Engine, Perc808Mode};
 use snare::SnareEngine;
@@ -84,6 +84,40 @@ pub enum DrumEngineType {
 
 impl DrumEngineType {
     pub const COUNT: usize = 29;
+
+    pub(super) fn uses_circuit_crunch(self) -> bool {
+        match self {
+            Self::Kick808
+            | Self::Kick909
+            | Self::Snare808
+            | Self::HiHat808
+            | Self::HiHat909
+            | Self::Clap808
+            | Self::Clap909
+            | Self::Tom808Low
+            | Self::Tom808Mid
+            | Self::Tom808High
+            | Self::Cowbell808
+            | Self::Clave808
+            | Self::Rimshot808
+            | Self::Maracas808
+            | Self::Cr78Drum
+            | Self::Cr78Metallic => true,
+            Self::Kick
+            | Self::Snare
+            | Self::HiHat
+            | Self::Clap
+            | Self::Perc
+            | Self::Tom
+            | Self::Cymbal
+            | Self::Modal
+            | Self::FmPerc
+            | Self::Cowbell
+            | Self::Clave
+            | Self::Shaker
+            | Self::Rim => false,
+        }
+    }
     pub const ALL: [Self; Self::COUNT] = [
         Self::Kick,
         Self::Snare,
@@ -309,12 +343,12 @@ impl DrumSynthEngine {
         }
     }
 
-    pub fn reset_engine_params(&mut self) {
+    pub fn reset_engine_params(&mut self, modal_preset: ModalPreset) {
         match self {
             Self::Kick(engine) => engine.reset_base_freq(),
             Self::Tom(engine) => engine.reset_base_freq(),
             Self::FmPerc(engine) => engine.reset_engine_params(),
-            Self::Modal(engine) => engine.reset_engine_params(),
+            Self::Modal(engine) => engine.reset_engine_params(modal_preset),
             Self::Perc(engine)
             | Self::Cowbell(engine)
             | Self::Clave(engine)

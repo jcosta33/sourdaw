@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createInitialToasterDeviceState } from '../../useCases/createInitialToasterDeviceState';
+import { createDefaultToasterDeviceState } from '../../useCases/createDefaultToasterDeviceState';
 import { createDefaultKit } from '../ToasterKit';
 import { fromToasterKitState, toToasterKitState, TOASTER_KIT_STATE_VERSION } from '../ToasterKitState';
 
@@ -12,6 +12,32 @@ import { fromToasterKitState, toToasterKitState, TOASTER_KIT_STATE_VERSION } fro
  * directly and a missing pad or pattern is a crash rather than a wrong sound.
  */
 describe('toasterKitState codec', () => {
+    it('round-trips the authored default without opting older or partial chunks in', () => {
+        const created = createDefaultToasterDeviceState();
+        const authored = fromToasterKitState(created);
+        expect(authored.pads.map((pad) => pad.engineParams.resonator_tuning)).toEqual(Array(16).fill(1));
+        expect(authored.modalVoicing).toBe('named');
+        expect(authored).not.toHaveProperty('circuitCrunch');
+        expect(toToasterKitState(authored)).toEqual(created);
+
+        const legacyPad = { engineType: 'kick-808', tune: -5 };
+        for (const chunk of [
+            undefined,
+            { version: 1, data: { kit: {} } },
+            { version: 1, data: { kit: { pads: [null] } } },
+            { version: 1, data: { kit: { pads: [legacyPad] } } },
+            { version: 1, data: { kit: { pads: [{ ...legacyPad, engineParams: { resonator_tuning: '1' } }] } } },
+        ]) {
+            const reopened = fromToasterKitState(toToasterKitState(fromToasterKitState(chunk)));
+            expect(reopened).not.toHaveProperty('modalVoicing');
+            expect(reopened).not.toHaveProperty('circuitCrunch');
+            expect(reopened.pads.every((pad) => pad.engineParams.resonator_tuning === undefined)).toBe(true);
+        }
+        const legacy = fromToasterKitState({ version: 1, data: { kit: { pads: [legacyPad] } } });
+        expect(legacy.pads[0]?.tune).toBe(-5);
+        expect(fromToasterKitState(toToasterKitState(legacy)).pads[0]?.tune).toBe(-5);
+    });
+
     it('restores the B pattern and morph controls while accepting older payloads without morph', () => {
         const kit = createDefaultKit();
         const b = structuredClone(kit.patterns[0]!);
@@ -64,7 +90,7 @@ describe('toasterKitState codec', () => {
     });
 
     it('preserves the explicit fresh-insert choice and keeps an absent or unknown value legacy on re-save', () => {
-        const fresh = createInitialToasterDeviceState();
+        const fresh = createDefaultToasterDeviceState();
         expect(fresh.version).toBe(TOASTER_KIT_STATE_VERSION);
         expect(fromToasterKitState(fresh).voiceCalibration).toBe('balanced');
         const old = toToasterKitState(createDefaultKit());
@@ -72,6 +98,35 @@ describe('toasterKitState codec', () => {
         expect(fromToasterKitState(undefined)).not.toHaveProperty('voiceCalibration');
         const unknown = { version: old.version, data: { kit: { voiceCalibration: 'another-mode' } } };
         expect(toToasterKitState(fromToasterKitState(unknown)).data.kit).not.toHaveProperty('voiceCalibration');
+    });
+
+    it('round-trips named modal voicing and preserves its absence on re-save for legacy pads and locks', () => {
+        const kit = fromToasterKitState(createDefaultToasterDeviceState());
+        kit.pads[0]!.engineType = 'modal-bongo';
+        kit.patterns[0]!.tracks[0]!.steps[0]!.soundLock = 'modal-metal';
+        const named = toToasterKitState(kit);
+        const restored = fromToasterKitState(named);
+        expect(restored.modalVoicing).toBe('named');
+        expect(toToasterKitState(restored)).toStrictEqual(named);
+
+        delete kit.modalVoicing;
+        const legacy = toToasterKitState(kit);
+        const restoredLegacy = fromToasterKitState(legacy);
+        expect(restoredLegacy).not.toHaveProperty('modalVoicing');
+        expect(restoredLegacy.pads[0]?.engineType).toBe('modal-bongo');
+        expect(restoredLegacy.patterns[0]?.tracks[0]?.steps[0]?.soundLock).toBe('modal-metal');
+        expect(toToasterKitState(restoredLegacy)).toStrictEqual(legacy);
+
+        restoredLegacy.pads[0]!.decay = 0.25;
+        const edited = fromToasterKitState(toToasterKitState(restoredLegacy));
+        expect(edited).not.toHaveProperty('modalVoicing');
+        expect(edited.pads[0]?.decay).toBe(0.25);
+    });
+
+    it.each([true, 1, null, 'future-mode'])('ignores a modal voicing marker of %j', (marker) => {
+        const chunk = toToasterKitState(createDefaultKit());
+        (chunk.data.kit as Record<string, unknown>).modalVoicing = marker;
+        expect(fromToasterKitState(chunk)).not.toHaveProperty('modalVoicing');
     });
 
     it('stamps the envelope version so a later reader can identify the payload', () => {

@@ -1,11 +1,11 @@
 import { findWithheldDeviceType } from '#/infra/release/deviceReleaseAdmission';
-import { valuesEqual } from '#/utils/structuralEquality';
+import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { type DeviceSnapshot } from '../../models/DeviceSnapshot';
 import { type SoundPreset } from '../../models/SoundPreset';
 
 import { canonicalPresetDeviceParameters } from './canonicalPresetDeviceParameters';
-import { initialSidebarPresetDeviceState } from './initialSidebarPresetDeviceState';
+import { createSidebarPresetDeviceState } from './sidebarInstrumentPresets';
 
 function hasUniqueIds(values: readonly string[]): boolean {
     return new Set(values).size === values.length;
@@ -19,7 +19,7 @@ function hasBoundedId(value: string): boolean {
 export function matchesMaterializedPresetDevices(
     preset: SoundPreset,
     devices: readonly DeviceSnapshot[],
-    replaysCapturedDevices = false
+    replaysRecordedHistory = false
 ): boolean {
     if (
         preset.devices.length !== devices.length ||
@@ -34,9 +34,9 @@ export function matchesMaterializedPresetDevices(
         if (!device || !parameterValues) {
             return false;
         }
-        const initialState = initialSidebarPresetDeviceState(preset, presetDevice);
-        if (initialState && !replaysCapturedDevices && !valuesEqual(device.deviceState, initialState)) {
-            return false;
+        let deviceState: DeviceSnapshot['deviceState'];
+        if (!replaysRecordedHistory) {
+            deviceState = createSidebarPresetDeviceState(preset, presetDevice.type);
         }
         const parameterIds = Object.keys(parameterValues);
         return (
@@ -44,6 +44,7 @@ export function matchesMaterializedPresetDevices(
             device.name === presetDevice.name &&
             device.type === presetDevice.type &&
             device.bypassed === false &&
+            (deviceState === undefined || jsonValuesEqual(deviceState, device.deviceState)) &&
             Object.keys(device.parameterValues).length === parameterIds.length &&
             parameterIds.every((parameterId) => device.parameterValues[parameterId] === parameterValues[parameterId])
         );

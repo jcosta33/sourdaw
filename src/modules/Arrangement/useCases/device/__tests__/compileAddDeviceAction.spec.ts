@@ -1,7 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { compileAddDeviceAction } from '../compileAddDeviceAction';
-import { initialDeviceStates } from '../initialDeviceStates';
 
 const mocks = vi.hoisted(() => ({
     getTrackStoreState: vi.fn(),
@@ -34,14 +33,6 @@ describe('compileAddDeviceAction', () => {
                 expectedFrozen: false,
             },
         });
-    });
-
-    it('captures the registered initial state only in a new Toaster insert', () => {
-        const initialState = { version: 1, data: { kit: { voiceCalibration: 'balanced' } } };
-        initialDeviceStates.configure({ toaster: () => structuredClone(initialState) });
-
-        expect(compileAddDeviceAction('track-1', 'toaster')?.payload.initialDeviceState).toEqual(initialState);
-        expect(compileAddDeviceAction('track-1', 'builtin-compressor')?.payload.initialDeviceState).toBeUndefined();
     });
 
     it('refuses an ambiguous or duplicate chain before dispatch', () => {

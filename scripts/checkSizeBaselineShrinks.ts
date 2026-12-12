@@ -22,6 +22,7 @@ import {
 
 const BASE_REF = 'refs/remotes/origin/main';
 const BASELINE_PATH = 'eslint.size-baseline.mjs';
+const NATIVE_CONFIG = '.oxlintrc.json';
 const COMPLEXITY_RULE = 'eslint/complexity';
 function git(root: string, args: string[]): string {
     return execFileSync('git', args, {
@@ -183,7 +184,25 @@ export function isEntryModule(moduleUrl: string, entry: string | undefined): boo
 
 export async function runSizeBaselineCheck(root: string): Promise<number> {
     try {
-        const findings = [...(await checkSizeBaselineShrinks(root)), ...(await checkQualityBudgetShrinks(root))];
+        const mergeBase = resolveMergeBase(root);
+        const nativeAtBase = existsAtCommit(root, mergeBase, NATIVE_CONFIG);
+        const nativeAtHead = existsSync(resolve(root, NATIVE_CONFIG));
+        if (!nativeAtBase && nativeAtHead) {
+            throw new Error(`${NATIVE_CONFIG}: absent at merge base; cannot verify exemptions.`);
+        }
+        let nativeFindings: string[] = [];
+        if (nativeAtBase) {
+            const { findNativeExceptionGrowth } = await import('./lintNativeExceptionGrowth.ts');
+            nativeFindings = findNativeExceptionGrowth(
+                git(root, ['show', `${mergeBase}:${NATIVE_CONFIG}`]),
+                readFileSync(resolve(root, NATIVE_CONFIG), 'utf8')
+            );
+        }
+        const findings = [
+            ...(await checkSizeBaselineShrinks(root)),
+            ...(await checkQualityBudgetShrinks(root)),
+            ...nativeFindings,
+        ];
         if (findings.length > 0) {
             process.stderr.write(`${findings.join('\n')}\n`);
             return 1;

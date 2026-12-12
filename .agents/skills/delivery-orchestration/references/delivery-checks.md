@@ -182,7 +182,7 @@ transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`.
 
 A lint-ledger crossing is a file that `main` and the pull request both touched since their merge
 base and that a lint ledger (`LINT_LEDGER_FILES` in `scripts/lintLedgerCrossing.ts`) binds. The
-ledgers include the six dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
+ledgers include the contract re-export baseline and historical dependency-boundary baselines (`.dependency-cruiser-known-violations*.json`),
 which bind the `from` file of each row. A side touches a file by editing it or by changing what a
 ledger records for it, so a ledger-only edit counts; when `main` changed the reachability baseline,
 every pull-request file the reachability gate cruises crosses. A ledger that does not parse as JSON,

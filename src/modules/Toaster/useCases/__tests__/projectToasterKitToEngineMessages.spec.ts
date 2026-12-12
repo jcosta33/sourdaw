@@ -66,16 +66,30 @@ describe('projectToasterKitToEngineMessages — kit-level params', () => {
             'lofi_bits',
             'lofi_rate',
             'lofi_mix',
+            'circuit_crunch',
         ]);
     });
 
     it('explicitly resets a live engine when a balanced kit is replaced by a historical kit', () => {
         const balanced = projectToasterKitToEngineMessages({ kit: makeKit([], { voiceCalibration: 'balanced' }) });
-        const legacy = projectToasterKitToEngineMessages({ kit: makeKit([]) });
-        expect([...balanced, ...legacy].filter((message) => message.name === 'voice_calibration')).toEqual([
-            { type: 'param', name: 'voice_calibration', value: 1 },
-            { type: 'param', name: 'voice_calibration', value: 0 },
-        ]);
+        const crunch = projectToasterKitToEngineMessages({ kit: makeKit([], { circuitCrunch: true }) });
+        expect(balanced).toContainEqual({ type: 'param', name: 'voice_calibration', value: 1 });
+        expect(balanced).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 0 });
+        expect(crunch).toContainEqual({ type: 'param', name: 'voice_calibration', value: 0 });
+        expect(crunch).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 1 });
+    });
+
+    it('also sends a reset for a kit with no saved Crunch flag', () => {
+        const kit = makeKit([makePad(0)]);
+        const messages = projectToasterKitToEngineMessages({ kit });
+        const params = messages.filter((m) => m.type === 'param');
+        expect(params).toHaveLength(11);
+        expect(params).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 0 });
+        const names = params.map((m) => m.name);
+        expect(names).toContain('master_gain');
+        expect(names).toContain('reverb_mix');
+        expect(names).toContain('delay_time');
+        expect(names).toContain('lofi_bits');
     });
 
     it('master_gain reflects kit.masterGain', () => {
@@ -113,7 +127,21 @@ describe('projectToasterKitToEngineMessages — per-pad messages', () => {
             'filter_resonance',
             'send_reverb',
             'send_delay',
+            'resonator_tuning',
         ]);
+    });
+
+    it('sends the pad tuning mode once, including zero on an old or invalid pad', () => {
+        const kit = makeKit([
+            makePad(0, { engineParams: { resonator_tuning: 1 } }),
+            makePad(1),
+            makePad(2, { engineParams: { resonator_tuning: 1.25 } }),
+            makePad(3, { engineParams: { resonator_tuning: NaN } }),
+        ]);
+
+        expect(projectToasterKitToEngineMessages({ kit }).filter(({ name }) => name === 'resonator_tuning')).toEqual(
+            [1, 0, 0, 0].map((value, pad) => ({ type: 'padParam', pad, name: 'resonator_tuning', value }))
+        );
     });
 
     it('emits messages with correct pad index for each pad', () => {

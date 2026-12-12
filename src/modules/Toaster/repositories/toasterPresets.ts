@@ -2,7 +2,13 @@
  * Toaster factory kit presets — bread-themed drum kits.
  */
 
-import { BALANCED_TOASTER_VOICES, type ToasterKit, createDefaultKit, createDefaultPad } from '../models/ToasterKit';
+import {
+    BALANCED_TOASTER_VOICES,
+    type ToasterKit,
+    createDefaultKit,
+    createDefaultPad,
+    with808ResonatorTuning,
+} from '../models/ToasterKit';
 
 export type ToasterKitPreset = {
     id: string;
@@ -18,7 +24,14 @@ function kit(id: string, name: string, desc: string, tags: string[], overrides: 
         name,
         description: desc,
         tags: ['toaster', ...tags],
-        kit: { ...createDefaultKit(), name, ...overrides, voiceCalibration: BALANCED_TOASTER_VOICES },
+        kit: with808ResonatorTuning({
+            ...createDefaultKit(),
+            name,
+            ...overrides,
+            circuitCrunch: true,
+            modalVoicing: 'named',
+            voiceCalibration: BALANCED_TOASTER_VOICES,
+        }),
     };
 }
 

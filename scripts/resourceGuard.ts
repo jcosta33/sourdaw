@@ -207,7 +207,7 @@ const measuredScriptBudgets = new Map<string, number>([
     ['test:command-schema', 2 * 1024 ** 3],
     // A guarded pnpm typecheck peaked at 4101 MiB under the guard.
     ['typecheck', 4864 * 1024 ** 2],
-    // A guarded pnpm typecheck:test (tsc -p tsconfig.test.json) peaked at 7966 MiB.
+    // A guarded pnpm typecheck:test peaked at 7966 MiB.
     ['typecheck:test', 9216 * 1024 ** 2],
     // A single-worker targeted browser diagnostic peaked at 7034 MiB under the guard.
     ['test:e2e', 8 * 1024 ** 3],

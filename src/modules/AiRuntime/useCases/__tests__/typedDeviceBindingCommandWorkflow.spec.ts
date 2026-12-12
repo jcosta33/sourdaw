@@ -9,7 +9,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import {
     deviceFactoryPresetSources,
     getArrangementHandlers,
-    initialDeviceStates,
+    setDeviceStateFactories,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -37,7 +37,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
-import { createInitialToasterDeviceState } from '#/modules/Toaster/useCases';
+import { createDefaultToasterDeviceState } from '#/modules/Toaster/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
@@ -389,7 +389,7 @@ describe('typed created-device binding Command workflow', () => {
 
     it('previews, commits and redoes the app-owned Toaster kit from a provider insert', async () => {
         deviceFactoryPresetSources.configure([]);
-        initialDeviceStates.configure({ toaster: createInitialToasterDeviceState });
+        setDeviceStateFactories({ toaster: createDefaultToasterDeviceState });
         const trackId = 'track-toaster-host';
         await executeAppAction({ type: 'addTrack', payload: { id: trackId, name: 'Drums', kind: 'midi' } });
         const before = structuredClone(trackStore.value?.tracks);
@@ -424,9 +424,9 @@ describe('typed created-device binding Command workflow', () => {
         if (action?.type !== 'addDevice') {
             throw new Error('Expected an addDevice action');
         }
-        const deviceState = createInitialToasterDeviceState();
+        const deviceState = createDefaultToasterDeviceState();
         const device = { id: action.payload.deviceId, type: 'toaster', deviceState };
-        expect(action.payload.initialDeviceState).toEqual(deviceState);
+        expect(action.payload).not.toHaveProperty('initialDeviceState');
 
         const options = {
             actions: grounded.actions,
@@ -472,9 +472,10 @@ describe('typed created-device binding Command workflow', () => {
             throw new Error('Expected a valid Toaster command envelope');
         }
         const [command] = parsed.envelope.commands;
-        expect(command.arguments).toEqual(action.payload);
+        const capturedArguments = { ...action.payload, initialDeviceState: deviceState };
+        expect(command.arguments).toEqual(capturedArguments);
         expect(command.argumentsDigest).toBe(
-            getVersionedCommandArgumentsDigest({ operation: 'addDevice', arguments: action.payload })
+            getVersionedCommandArgumentsDigest({ operation: 'addDevice', arguments: capturedArguments })
         );
         expect(await executeVersionedCommandBatchEnvelope(commitBatch)).toMatchObject({ status: 'committed' });
         const readToaster = () =>

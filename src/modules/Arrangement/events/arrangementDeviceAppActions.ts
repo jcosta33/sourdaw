@@ -22,10 +22,10 @@ export type ArrangementDeviceAppAction =
               afterDeviceId?: string;
               deviceId?: string;
               expectedDeviceIds?: readonly string[];
-              /** Device-owned state captured by the app's fresh insert compiler. */
-              initialDeviceState?: DeviceStateChunkSnapshot;
               /** Internal AI replay guard. Provider payloads cannot set this field. */
               expectedFrozen?: boolean;
+              /** Application-owned creation state, captured so redo does not revoice the device. */
+              initialDeviceState?: DeviceStateChunkSnapshot;
           };
       }
     | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean } }

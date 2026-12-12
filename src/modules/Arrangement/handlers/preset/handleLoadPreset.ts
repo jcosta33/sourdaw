@@ -24,6 +24,7 @@ import {
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { findPresetById } from '../../useCases/preset/findPresetById';
 import { matchesMaterializedPresetDevices } from '../../useCases/preset/matchesMaterializedPresetDevices';
+import { TOASTER_DEFAULT_PRESET_ID } from '../../useCases/preset/sidebarInstrumentPresets';
 import { runtimeGraphTopology } from '../../useCases/runtimeGraphTopology';
 import { updateTrack } from '../../useCases/updateTrack';
 import { getPlannedTrackState } from '../getPlannedTrackState';
@@ -327,7 +328,7 @@ export const handleLoadPreset = createHandler<'loadPreset'>({
             matchesMaterializedPresetDevices(
                 preset,
                 action.payload.devices,
-                context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined
+                context.replaysRecordedHistory === true || context.recordedRedo !== undefined
             ) &&
             resolveReplacement(
                 {
@@ -342,6 +343,12 @@ export const handleLoadPreset = createHandler<'loadPreset'>({
         );
     },
     execute: (action, context) => {
+        if (action.payload.presetId === TOASTER_DEFAULT_PRESET_ID && !context?.replaysRecordedHistory) {
+            const preset = findPresetById(action.payload.presetId);
+            if (!preset || !matchesMaterializedPresetDevices(preset, action.payload.devices)) {
+                return { status: 'conflict' };
+            }
+        }
         const replacedTrack = resolveReplacement(
             {
                 trackId: action.payload.trackId,

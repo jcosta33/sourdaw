@@ -1,6 +1,6 @@
 //! Pad configuration for a single drum pad in the Toaster drum machine.
 
-use super::engines::DrumEngineType;
+use super::engines::{modal::ModalPreset, DrumEngineType};
 use crate::params::{DECAY, DRIVE, TONE, TUNE};
 use crate::primitives::{normalized_cutoff_from_hz, normalized_resonance_from_q};
 
@@ -58,6 +58,7 @@ pub const EMPTY_PAD_LOCK_OVERLAY: PadLockOverlay = [None; PAD_LOCK_PARAM_COUNT];
 #[derive(Clone)]
 pub struct Pad {
     pub engine_type: DrumEngineType,
+    pub modal_preset: ModalPreset,
     pub choke_group: u8, // 0 = none, 1-16 = group
     pub volume: f32,
     pub pan: f32, // -1 (left) to +1 (right)
@@ -66,6 +67,8 @@ pub struct Pad {
     /// `ToasterEngine::note_on` — a lone flag says nothing on its own, because
     /// "solo" means "and every pad that is not soloed goes quiet".
     pub soloed: bool,
+    /// Persisted pad choice, retained through an engine change or per-hit sound lock.
+    pub resonator_tuning: bool,
     pub tune: f32,              // semitones
     pub decay: f32,             // 0-1 normalized
     pub tone: f32,              // 0-1 normalized
@@ -95,11 +98,13 @@ impl Pad {
     pub fn new(engine_type: DrumEngineType) -> Self {
         Self {
             engine_type,
+            modal_preset: ModalPreset::Tabla,
             choke_group: 0,
             volume: 0.8,
             pan: 0.0,
             muted: false,
             soloed: false,
+            resonator_tuning: false,
             tune: 0.0,
             decay: 0.5,
             tone: 0.5,
@@ -142,6 +147,7 @@ impl Pad {
             "pan" => self.pan = value.clamp(-1.0, 1.0),
             "muted" => self.muted = value > 0.5,
             "soloed" => self.soloed = value > 0.5,
+            "resonator_tuning" => self.resonator_tuning = value == 1.0,
             TUNE => self.tune = value.clamp(-24.0, 24.0),
             DECAY => self.decay = value.clamp(0.0, 1.0),
             TONE => self.tone = value.clamp(0.0, 1.0),
@@ -165,7 +171,8 @@ impl Pad {
             "transient_sustain" => self.transient_sustain = value.clamp(0.0, 2.0),
             "bus_route" => self.bus_route = (value as u8).min(4),
             "engine_type" => {
-                self.engine_type = match value as u32 {
+                let engine_id = value as u32;
+                self.engine_type = match engine_id {
                     // Generic engines (legacy / non-808 voices)
                     0 => DrumEngineType::Kick,
                     1 => DrumEngineType::Snare,
@@ -174,7 +181,7 @@ impl Pad {
                     4 => DrumEngineType::Perc,
                     5 => DrumEngineType::Tom,
                     6 => DrumEngineType::Cymbal,
-                    7 => DrumEngineType::Modal,
+                    7 | 29..=31 => DrumEngineType::Modal,
                     8 => DrumEngineType::FmPerc,
                     9 => DrumEngineType::Cowbell,
                     10 => DrumEngineType::Clave,
@@ -198,6 +205,14 @@ impl Pad {
                     27 => DrumEngineType::Cr78Drum,
                     28 => DrumEngineType::Cr78Metallic,
                     _ => DrumEngineType::Kick,
+                };
+                // 7 is the original modal route. Every selection replaces
+                // the preset, including a switch from a named model to 7.
+                self.modal_preset = match engine_id {
+                    29 => ModalPreset::Bongo,
+                    30 => ModalPreset::Woodblock,
+                    31 => ModalPreset::Metal,
+                    _ => ModalPreset::Tabla,
                 };
                 self.reset_engine_params();
             }
