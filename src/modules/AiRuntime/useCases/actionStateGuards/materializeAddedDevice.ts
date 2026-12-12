@@ -1,3 +1,5 @@
+import { initialDeviceStates } from '#/modules/Arrangement/useCases';
+
 import { type MaterializableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import { type ProjectContextDevice } from '../../models/ProjectContext';
 
@@ -68,6 +70,8 @@ export function materializeAddedDevice(action: Action, state: MaterializationSta
         deviceCount: projectedDevices.length,
         devices: projectedDevices,
     });
+    const initialDeviceState =
+        action.payload.initialDeviceState ?? initialDeviceStates.create(action.payload.deviceType);
     return {
         status: 'accepted',
         actions: [
@@ -78,6 +82,7 @@ export function materializeAddedDevice(action: Action, state: MaterializationSta
                     deviceId,
                     expectedDeviceIds,
                     expectedFrozen,
+                    ...(initialDeviceState ? { initialDeviceState } : {}),
                 },
             },
         ],

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { getPluginById } from '#/modules/Arrangement/useCases';
+import { getPluginById, initialDeviceStates } from '#/modules/Arrangement/useCases';
+import { createInitialToasterDeviceState } from '#/modules/Toaster/useCases';
 
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 import { materializeActionStateGuards } from '../materializeActionStateGuards';
@@ -75,7 +76,52 @@ function createExistingTrack(frozen = false): ProjectContextTrack {
     };
 }
 
+const toasterContext: ProjectContext = {
+    ...context,
+    availableDeviceTypes: [{ id: 'toaster', name: 'Toaster', parameters: [] }],
+    tracks: [{ ...createExistingTrack(), kind: 'midi' }],
+};
+
+const toasterStateFactories = { toaster: createInitialToasterDeviceState };
+
 describe('materializeActionStateGuards', () => {
+    it('captures the device-owned kit on a fresh assistant Toaster insert', () => {
+        initialDeviceStates.configure(toasterStateFactories);
+
+        const result = materializeActionStateGuards(
+            [{ type: 'addDevice', payload: { trackId: 'track-existing', deviceType: 'toaster' } }],
+            toasterContext
+        );
+
+        const added = result.status === 'accepted' ? result.actions[0] : undefined;
+        if (added?.type !== 'addDevice') {
+            throw new Error('Expected an admitted Toaster insert');
+        }
+        expect(added.payload).toHaveProperty('initialDeviceState');
+        expect(added.payload.initialDeviceState).toEqual(createInitialToasterDeviceState());
+        expect(added.payload.expectedDeviceIds).toEqual(['filter-a']);
+    });
+
+    it('preserves an initial kit already captured by the application', () => {
+        initialDeviceStates.configure(toasterStateFactories);
+        const capturedKit = { version: 1, data: { kit: { name: 'Earlier choice' } } };
+
+        const result = materializeActionStateGuards(
+            [
+                {
+                    type: 'addDevice',
+                    payload: { trackId: 'track-existing', deviceType: 'toaster', initialDeviceState: capturedKit },
+                },
+            ],
+            toasterContext
+        );
+
+        expect(result).toMatchObject({
+            status: 'accepted',
+            actions: [{ type: 'addDevice', payload: { initialDeviceState: capturedKit } }],
+        });
+    });
+
     it.each([undefined, 'Hz', 'ms'] as const)(
         'stamps only an omitted native unit after validating the actual created owner: %s',
         (valueUnit) => {
