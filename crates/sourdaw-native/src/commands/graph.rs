@@ -5304,7 +5304,9 @@ fn map_command(
             let pan = pan_position(state.pan)?;
             let native_id = registry.allocate_node_id();
 
-            ops.push(GraphCommand::AddTrack(TimelineTrack::new(native_id)));
+            ops.push(GraphCommand::AddTrack(
+                TimelineTrack::new_with_initial_mute(native_id, *honor_muted && state.muted),
+            ));
             push_automation(
                 AutomationTarget::TrackGain(native_id),
                 immediate_write(gain),
@@ -5318,9 +5320,6 @@ fn map_command(
                     budgets,
                     ops,
                 )?;
-            }
-            if *honor_muted && state.muted {
-                ops.push(GraphCommand::SetTrackMute(native_id, true));
             }
             if state.solo_gated {
                 ops.push(GraphCommand::SetTrackSoloGate(native_id, true));
@@ -5417,7 +5416,10 @@ fn map_command(
             let pan = pan_position(state.pan)?;
             let native_id = registry.allocate_node_id();
 
-            ops.push(GraphCommand::AddBus(TimelineBus::new(native_id)));
+            ops.push(GraphCommand::AddBus(TimelineBus::new_with_initial_mute(
+                native_id,
+                *honor_muted && state.muted,
+            )));
             push_automation(
                 AutomationTarget::BusGain(native_id),
                 immediate_write(gain),
@@ -5431,9 +5433,6 @@ fn map_command(
                     budgets,
                     ops,
                 )?;
-            }
-            if *honor_muted && state.muted {
-                ops.push(GraphCommand::SetBusMute(native_id, true));
             }
             if state.solo_gated {
                 ops.push(GraphCommand::SetBusSoloGate(native_id, true));
@@ -9605,7 +9604,7 @@ mod tests {
         assert!(mapped
             .ops
             .iter()
-            .any(|op| matches!(op, GraphCommand::SetBusMute(1, true))));
+            .any(|op| matches!(op, GraphCommand::AddBus(bus) if bus.id() == 1 && bus.is_muted())));
         assert!(mapped
             .ops
             .iter()
@@ -16501,6 +16500,203 @@ mod tests {
                 "{tap}: every sample is bus B's copy of the send, expected {expected}, \
                  got {:?}",
                 &settled[..4]
+            );
+        }
+    }
+
+    #[test]
+    fn an_initially_muted_dry_bus_is_silent_from_the_first_offline_frame() {
+        const FRAMES: usize = 4_096;
+        const RATE: f32 = 48_000.0;
+        const SOURCE: [f32; 2] = [0.5, -0.25];
+        const SEND_LEVEL: f32 = 0.501_187_2;
+
+        let mut samples = TimelineSamplePool::default();
+        samples.insert(
+            "source-a".to_string(),
+            TimelineSample {
+                left: vec![SOURCE[0]; FRAMES].into(),
+                right: vec![SOURCE[1]; FRAMES].into(),
+                sample_rate: RATE,
+            },
+        );
+        let render = |dry_muted: bool, send_level: f32| {
+            render_offline_batch(
+                &batch(json!([
+                    {
+                        "kind": "create-track-strip", "trackId": "source", "name": "Source",
+                        "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                        "contributesAudio": true
+                    },
+                    {
+                        "kind": "create-bus-strip", "busId": "witness", "name": "Witness Bus",
+                        "state": strip_state(0.5), "devices": [], "honorMuted": true,
+                        "contributesAudio": true
+                    },
+                    {
+                        "kind": "create-bus-strip", "busId": "dry", "name": "Dry Sink",
+                        "state": { "gain": 1.0, "pan": 0, "muted": dry_muted,
+                                   "soloGated": false, "vcaMultiplier": 1 },
+                        "devices": [], "honorMuted": true, "contributesAudio": !dry_muted
+                    },
+                    {
+                        "kind": "create-bus-strip", "busId": "return", "name": "Witness Return",
+                        "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                        "contributesAudio": true
+                    },
+                    { "kind": "set-track-output", "trackId": "source",
+                      "target": { "kind": "bus", "busId": "witness" } },
+                    { "kind": "set-track-output", "trackId": "witness",
+                      "target": { "kind": "bus", "busId": "dry" } },
+                    { "kind": "add-send", "trackId": "witness", "busId": "return",
+                      "tap": "post-fader", "level": send_level },
+                    { "kind": "schedule-clip",
+                      "playback": {
+                          "trackId": "source", "source": { "sourceId": "source-a" },
+                          "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.1,
+                          "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                      } }
+                ])),
+                &samples,
+                &mut LevainBankStore::default(),
+                FRAMES,
+                RATE,
+            )
+            .unwrap()
+        };
+
+        let dry = render(false, 0.0);
+        let dry_frame = SOURCE.map(|sample| sample * 0.5);
+        assert_eq!(dry, dry_frame.repeat(FRAMES), "dry-only positive control");
+
+        let zero = render(true, 0.0);
+        assert_eq!(zero.len(), FRAMES * 2);
+        let is_audible = |frame: &[f32]| frame.iter().any(|sample| sample.to_bits() != 0);
+        let first_nonzero = zero.chunks_exact(2).position(is_audible);
+        let settled_silence = zero
+            .chunks_exact(2)
+            .rposition(is_audible)
+            .map(|frame| frame + 1);
+        assert!(
+            first_nonzero.is_none(),
+            "zero return leaked from frame {first_nonzero:?} until frame {settled_silence:?} (exclusive); first stereo frame {:?}",
+            &zero[..2]
+        );
+
+        let restored = render(true, SEND_LEVEL);
+        assert_eq!(
+            restored,
+            dry_frame.map(|sample| sample * SEND_LEVEL).repeat(FRAMES),
+            "restored post-fader return must be the only audible path"
+        );
+    }
+
+    #[test]
+    fn an_initially_muted_strip_distinguishes_replacement_from_rolling_changes() {
+        for muted_strip in ["source", "dry"] {
+            let saved_state = |strip_id: &str| {
+                let mut state = strip_state(1.0);
+                state["muted"] = json!(strip_id == muted_strip);
+                state
+            };
+            let topology = |honor_muted: bool| {
+                json!([
+                    { "kind": "create-track-strip", "trackId": "source", "name": "Source",
+                      "state": saved_state("source"), "devices": [], "honorMuted": honor_muted,
+                      "contributesAudio": true },
+                    { "kind": "create-bus-strip", "busId": "dry", "name": "Dry Sink",
+                      "state": saved_state("dry"), "devices": [], "honorMuted": honor_muted,
+                      "contributesAudio": true },
+                    { "kind": "set-track-output", "trackId": "source",
+                      "target": { "kind": "bus", "busId": "dry" } },
+                    { "kind": "schedule-clip", "playback": {
+                        "trackId": "source", "source": { "sourceId": "source-a" },
+                        "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
+                        "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                    } },
+                    { "kind": "set-transport", "playing": true, "positionSeconds": 0,
+                      "locate": false }
+                ])
+            };
+            let mute_write = |level: f64| {
+                json!([{ "kind": "write-parameter",
+                         "target": { "kind": "track-mute-gate", "trackId": muted_strip },
+                         "write": { "shape": "step", "time": 0, "value": level } }])
+            };
+
+            let samples = sample_pool();
+            let mut registry = GraphRegistry::default();
+            let mut renderer = OfflineRenderer::new(48_000.0, 128);
+            admit_and_send(&mut registry, &mut renderer, topology(false), &samples).unwrap();
+            assert_eq!(
+                renderer.render(2),
+                (vec![0.5; 2], vec![0.5; 2]),
+                "{muted_strip}: ignoring saved mute leaves the source audible from frame zero"
+            );
+
+            admit_and_send(&mut registry, &mut renderer, mute_write(0.0), &samples).unwrap();
+            let (closing, closing_right) = renderer.render(2);
+            assert_eq!(closing, closing_right);
+            assert_eq!(
+                closing[0], 0.5,
+                "{muted_strip}: the mute edge holds its level"
+            );
+            assert!(closing[1] > 0.0 && closing[1] < closing[0]);
+
+            admit_and_send(
+                &mut registry,
+                &mut renderer,
+                json!([{ "kind": "create-bus-strip", "busId": "idle", "name": "Idle",
+                         "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                         "contributesAudio": false }]),
+                &samples,
+            )
+            .unwrap();
+            let (preserved, preserved_right) = renderer.render(2);
+            assert_eq!(preserved, preserved_right);
+            assert!(
+                preserved[0] < closing[1] && preserved[1] < preserved[0] && preserved[1] > 0.0,
+                "{muted_strip}: adding another strip preserves the in-flight mute"
+            );
+
+            admit_and_send(&mut registry, &mut renderer, mute_write(1.0), &samples).unwrap();
+            let (reopening, reopening_right) = renderer.render(2);
+            assert_eq!(reopening, reopening_right);
+            assert!(
+                reopening[0] > 0.0
+                    && reopening[0] < preserved[1]
+                    && reopening[1] > reopening[0]
+                    && reopening[1] < 0.5,
+                "{muted_strip}: reopening reverses from the current level"
+            );
+            renderer.render(4_096);
+            assert_eq!(renderer.render(2), (vec![0.5; 2], vec![0.5; 2]));
+
+            let replacement = map_unbound_batch(
+                &replacing_batch(topology(true)),
+                &mut registry,
+                &samples,
+                48_000.0,
+            )
+            .unwrap();
+            send_mapped(&mut renderer, replacement.ops);
+            let (replaced, replaced_right) = renderer.render(2);
+            assert!(
+                replaced.iter().chain(&replaced_right).all(|sample| sample.to_bits() == 0),
+                "{muted_strip}: the new strip starts at exact silence, got {replaced:?} / {replaced_right:?}"
+            );
+
+            admit_and_send(&mut registry, &mut renderer, mute_write(1.0), &samples).unwrap();
+            let (released, released_right) = renderer.render(2);
+            assert_eq!(released, released_right);
+            assert_eq!(released[0].to_bits(), 0);
+            assert!(
+                released[1] > 0.0 && released[1] < 0.5,
+                "{muted_strip}: the replacement is sounding when its initial mute glides open"
+            );
+            assert_eq!(
+                renderer.timeline_diagnostics(),
+                TimelineRtDiagnosticsSnapshot::default()
             );
         }
     }
