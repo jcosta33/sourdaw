@@ -224,18 +224,10 @@ code: no (all dormant).
   Blocks code: no. Source:
   `src/modules/MIDI/useCases/midiNoteCrud/duplicateClipNotes.ts` (relocated from
   `stores/`).
-- **Close the main-cruise validator config gaps.** Historical snapshot: these
-  gaps were repaired after the cited revision. At that revision, the main cruise
-  (`.dependency-cruiser.cjs`) does not set `tsPreCompilationDeps`, so type-only
-  imports are invisible to its rules — only the types
-  (`.dependency-cruiser.types.cjs:79`) and tests
-  (`.dependency-cruiser.tests.cjs:177`) cruises enable it; and the
-  `src/helpers/` shadow-layer exclusion anchor at `.dependency-cruiser.cjs:752`
-  (`^src/helpers/Store/Storage/AutomergeStorage\.ts$`) points at a retired file
-  location — the live file is `src/infra/store/storage/createAutomergeStorage.ts`.
-  Options: enable `tsPreCompilationDeps` on main + repoint/remove the stale
-  anchor vs accept the blind spots. Blocks code: no. Source:
-  `.dependency-cruiser.cjs:269,752,918`.
+- **Close the main-cruise validator config gaps — resolved.** At commit
+  [`234c41b19344a1a11766aad7416f13e3010675ae`](https://github.com/jcosta33/sourdaw/tree/234c41b19344a1a11766aad7416f13e3010675ae),
+  the main cruise omitted type-only edges and its storage exclusion named a retired path.
+  #357 (`35d195874155`) enabled type edges; #339 (`e046b68562ed`) removed the dead exclusion.
 - **Retire the live `no-orphans` warn backlog: 2 orphans remain.** The main
   cruise reports `src/modules/ControlSurface/repositories/pushDisplayProtocol.ts`
   and `pushMidiCodec.ts`: both implement Push 2 protocol primitives, but no
