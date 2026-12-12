@@ -48,21 +48,19 @@ export const TOASTER_ENGINE_MAP: Record<DrumEngineType, number> = {
     sample: 4,
 };
 
+const NAMED_TOASTER_ENGINE_MAP: Record<DrumEngineType, number> = {
+    ...TOASTER_ENGINE_MAP,
+    'modal-bongo': 29,
+    'modal-woodblock': 30,
+    'modal-metal': 31,
+};
+
 export function getToasterEngineId(
     engineType: DrumEngineType,
     modalVoicing: ToasterKit['modalVoicing']
 ): number | undefined {
-    if (modalVoicing === 'named') {
-        switch (engineType) {
-            case 'modal-bongo':
-                return 29;
-            case 'modal-woodblock':
-                return 30;
-            case 'modal-metal':
-                return 31;
-        }
-    }
+    const engineMap = modalVoicing === 'named' ? NAMED_TOASTER_ENGINE_MAP : TOASTER_ENGINE_MAP;
 
     // Kits from other builds can carry an engine name outside this union.
-    return Object.hasOwn(TOASTER_ENGINE_MAP, engineType) ? TOASTER_ENGINE_MAP[engineType] : undefined;
+    return Object.hasOwn(engineMap, engineType) ? engineMap[engineType] : undefined;
 }
