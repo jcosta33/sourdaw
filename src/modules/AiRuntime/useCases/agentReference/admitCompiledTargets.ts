@@ -17,6 +17,7 @@ import { findAgentReferenceNameSpans, type AgentReferenceTextRange } from './fin
 import { DEMONSTRATIVE_TRACK_REFERENCE, findBackReference, SELECTION_PRONOUN } from './findBackReference';
 import { type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
 import { getCompiledTargetProtectedIds } from './getCompiledTargetProtectedIds';
+import { getMaskedInstructionEnd } from './getMaskedInstructionEnd';
 import { type NegatedActionRange } from './getNegatedActionRanges';
 import { getProjectObjectNames } from './getProjectObjectNames';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
@@ -30,6 +31,7 @@ import { maskNumericTrackNonPositions } from './maskNumericTrackNonPositions';
 import { maskScopedWrittenValues } from './maskScopedWrittenValues';
 import { namesTrackSelectorForm } from './namesTrackSelectorForm';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
+import { stateProtectionClauses } from './readExplicitProtections';
 import { readFamilyStatement, type FamilyStatement } from './readFamilyStatement';
 import { readInstructionExclusions } from './readInstructionExclusions';
 import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
@@ -387,7 +389,35 @@ function listActedDeviceNames(input: RequestReadingInput): string[] {
         .map((type) => type.name);
 }
 
-/** The whole request with its restrictions, negated action clauses, and the values the batch writes blanked. */
+/**
+ * Every negated state verb clause ("don't mute Keys"), up to where admission ends its instruction, so a clause the
+ * protection reader runs past a later instruction ("don't mute Keys, change Bass to -6 dB") never hides that one's
+ * targets.
+ */
+function getStateProhibitionRanges(
+    input: RequestReadingInput,
+    request: MaskedRequest,
+    negatedStarts: ReadonlySet<number>
+): AgentReferenceTextRange[] {
+    return stateProtectionClauses.read(input.prompt, input.context).map((clause) => ({
+        start: clause.start,
+        end: Math.min(
+            clause.end,
+            getMaskedInstructionEnd({
+                maskedText: request.maskedPrompt,
+                clauses: request.clauses,
+                start: clause.start,
+                catalog: input.catalog,
+                negatedStarts,
+            })
+        ),
+    }));
+}
+
+/**
+ * The whole request with its restrictions, negated action clauses, negated state verb clauses, and the values the
+ * batch writes blanked.
+ */
 function getRequestText(params: {
     input: RequestReadingInput;
     request: MaskedRequest;
@@ -396,7 +426,8 @@ function getRequestText(params: {
     negatedStarts: ReadonlySet<number>;
 }): string {
     const { input, request, restrictionRanges, negatedActionRanges, negatedStarts } = params;
-    const excludedRanges = [...restrictionRanges, ...negatedActionRanges];
+    const stateClauses = getStateProhibitionRanges(input, request, negatedStarts);
+    const excludedRanges = [...restrictionRanges, ...negatedActionRanges, ...stateClauses];
     const unrestricted = blankRanges(request.prompt, excludedRanges, ' ');
     return maskScopedWrittenValues({
         context: input.context,

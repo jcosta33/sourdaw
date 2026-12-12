@@ -1028,6 +1028,80 @@ describe('readExplicitProtections', () => {
         });
     });
 
+    describe('a negated state verb protects only the state it names', () => {
+        it.each([
+            ["set Keys volume to 75% and don't mute Keys", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
+            ["don't unmute Keys", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
+            ["don't solo Keys", [{ trackId: keys.id, actionTypes: ['soloTrack'] }]],
+            ['do not arm Keys', [{ trackId: keys.id, actionTypes: ['armTrack'] }]],
+            ['never bypass Keys', [{ trackId: keys.id, actionTypes: ['bypassDevice'] }]],
+            ["don't lock Keys", [{ trackId: keys.id, actionTypes: ['lockClip'] }]],
+            [
+                'do not mute Keys or Drums',
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: drums.id, actionTypes: ['muteTrack'] },
+                ],
+            ],
+            ["Don't mute Keys, mute Drums", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
+            ["don't solo Keys, solo Bass", [{ trackId: keys.id, actionTypes: ['soloTrack'] }]],
+        ])('keeps only the named state in "%s"', (prompt, protectedControls) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedControls });
+        });
+
+        // A state verb ends the prohibition only once it has bound an owner and only after a comma or `and`; before
+        // its owner, or after `or`/`nor`, the negation carries on, and a member stating its own verb keeps only that.
+        it.each([
+            [
+                'Raise Drums by 2 dB, but do not change solo and mute for Keys',
+                [{ trackId: keys.id, actionTypes: ['soloTrack', 'muteTrack'] }],
+            ],
+            ["don't change pan and mute for Keys", [{ trackId: keys.id, actionTypes: ['setTrackPan', 'muteTrack'] }]],
+            ["don't mute and solo Keys", [{ trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack'] }]],
+            ['do not mute, solo and arm Keys', [{ trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack', 'armTrack'] }]],
+            [
+                "Mute Drums, don't mute Keys or solo Drums",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: drums.id, actionTypes: ['soloTrack'] },
+                ],
+            ],
+            [
+                "Don't mute Keys or solo Drums, mute Drums",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: drums.id, actionTypes: ['soloTrack'] },
+                ],
+            ],
+            [
+                "don't mute Keys, or solo Drums",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: drums.id, actionTypes: ['soloTrack'] },
+                ],
+            ],
+            [
+                "don't mute Keys or bypass Drums",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: drums.id, actionTypes: ['bypassDevice'] },
+                ],
+            ],
+            ["don't mute Keys and solo Drums", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
+            ["don't mute Keys, change the Bass volume to -6 dB", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
+        ])('reads where the prohibition ends in "%s"', (prompt, protectedControls) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedControls });
+        });
+
+        it('ends a prohibition at a member that states its own instruction: "do not change Keys, mute Drums"', () => {
+            expect(readExplicitProtections('do not change Keys, mute Drums', context)).toEqual({
+                ...NOTHING,
+                protectedTrackIds: [keys.id],
+                namedTrackIds: [keys.id],
+            });
+        });
+    });
+
     describe('every control a protection lists binds its owner', () => {
         it.each([
             ['leave the fader and pan of the selected track alone', ['setTrackGain', 'setTrackPan']],
