@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
-
 import { getToasterPresetDeviceState } from '../getToasterPresetDeviceState';
 import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
 

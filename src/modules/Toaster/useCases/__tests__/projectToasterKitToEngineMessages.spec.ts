@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
 import { fromToasterKitState, toToasterKitState } from '../../models/ToasterKitState';
-
 import { projectToasterKitToEngineMessages } from '../projectToasterKitToEngineMessages';
 
 import type { ToasterKit } from '#/modules/Toaster/models/ToasterKit';
