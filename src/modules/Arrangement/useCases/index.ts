@@ -361,3 +361,4 @@ export { isImportedStemSetApplied } from './stemImport/isImportedStemSetApplied'
 export { hasAutomaticRecordingMidiCapture } from './recording/hasAutomaticRecordingMidiCapture';
 export { changesTrackOutsideDevicePlan } from './device/changesTrackOutsideDevicePlan';
 export { setDeviceStateCopiers } from './device/deviceStateCopiers';
+export { setDeviceStateFactories } from './device/deviceCreationState';

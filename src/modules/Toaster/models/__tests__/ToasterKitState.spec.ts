@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { createDefaultToasterDeviceState } from '../../useCases/createDefaultToasterDeviceState';
 import { createDefaultKit } from '../ToasterKit';
 import { fromToasterKitState, toToasterKitState, TOASTER_KIT_STATE_VERSION } from '../ToasterKitState';
 
@@ -11,6 +12,30 @@ import { fromToasterKitState, toToasterKitState, TOASTER_KIT_STATE_VERSION } fro
  * directly and a missing pad or pattern is a crash rather than a wrong sound.
  */
 describe('toasterKitState codec', () => {
+    it('round-trips the authored default without opting older or partial chunks in', () => {
+        const created = createDefaultToasterDeviceState();
+        const authored = fromToasterKitState(created);
+        expect(authored.pads.map((pad) => pad.engineParams.resonator_tuning)).toEqual(Array(16).fill(1));
+        expect(authored).not.toHaveProperty('circuitCrunch');
+        expect(toToasterKitState(authored)).toEqual(created);
+
+        const legacyPad = { engineType: 'kick-808', tune: -5 };
+        for (const chunk of [
+            undefined,
+            { version: 1, data: { kit: {} } },
+            { version: 1, data: { kit: { pads: [null] } } },
+            { version: 1, data: { kit: { pads: [legacyPad] } } },
+            { version: 1, data: { kit: { pads: [{ ...legacyPad, engineParams: { resonator_tuning: '1' } }] } } },
+        ]) {
+            const reopened = fromToasterKitState(toToasterKitState(fromToasterKitState(chunk)));
+            expect(reopened).not.toHaveProperty('circuitCrunch');
+            expect(reopened.pads.every((pad) => pad.engineParams.resonator_tuning === undefined)).toBe(true);
+        }
+        const legacy = fromToasterKitState({ version: 1, data: { kit: { pads: [legacyPad] } } });
+        expect(legacy.pads[0]?.tune).toBe(-5);
+        expect(fromToasterKitState(toToasterKitState(legacy)).pads[0]?.tune).toBe(-5);
+    });
+
     it('restores the B pattern and morph controls while accepting older payloads without morph', () => {
         const kit = createDefaultKit();
         const b = structuredClone(kit.patterns[0]!);

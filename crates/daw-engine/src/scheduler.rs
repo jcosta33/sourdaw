@@ -28965,6 +28965,33 @@ mod timeline_tests {
     /// kept one.
     const TOASTER_KICK_BASE_FREQ: f32 = 120.0;
 
+    #[test]
+    fn a_toaster_patch_voices_an_authored_808_and_resets_to_legacy_in_place() {
+        let events = [toaster_hit(36, 0)];
+        let mut body = toaster_body(&[
+            ("pad0_resonator_tuning", 1.0),
+            ("pad0_tune", 12.0),
+            ("pad0_decay", 0.0),
+            ("pad0_engine_type", 22.0),
+        ]);
+        let authored = toaster_render(&mut body, 8192, &events);
+        let mut neutral_body = toaster_body(&[("pad0_engine_type", 22.0), ("pad0_decay", 0.0)]);
+        let neutral = toaster_render(&mut neutral_body, 8192, &events);
+        assert!(neutral.0.iter().any(|sample| sample.abs() > 0.1));
+        assert_ne!(authored.0, neutral.0);
+
+        // The short prior hit must end before reusing the engine for an older
+        // kit. Its Tune is still serialized, but absent tuning mode projects 0.
+        toaster_render(&mut body, TOASTER_RATE as usize, &[]);
+        body.load_patch(&toaster_patch(&[
+            ("pad0_resonator_tuning", 0.0),
+            ("pad0_tune", 12.0),
+            ("pad0_decay", 0.0),
+            ("pad0_engine_type", 22.0),
+        ]));
+        assert_eq!(toaster_render(&mut body, 8192, &events), neutral);
+    }
+
     /// A patch's `pad<N>_engine_type` lands before that pad's engine parameters,
     /// whichever order the record is drawn in.
     ///
