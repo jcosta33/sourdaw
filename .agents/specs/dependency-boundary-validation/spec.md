@@ -148,7 +148,7 @@ presenting app typechecking as evidence for excluded specs.
 | App source | `pnpm typecheck` includes `src` and `vite-env.d.ts`, excluding `src/**/*.spec.ts` and `src/**/*.spec.tsx`. |
 | Spec-inclusive source | `pnpm typecheck:test` includes `src` and `vite-env.d.ts`, including src specs. |
 
-Verify with: compare this table with `tsconfig.app.json` and `tsconfig.json`; verify both `pnpm typecheck` and `pnpm typecheck:test` in CI.
+Verify with: compare the project inputs in `tsconfig.app.json` and `tsconfig.json`, and check both typecheck commands in CI.
 
 ## Open questions
 
