@@ -881,7 +881,7 @@
         ]
       },
       "unit": {
-        "name": "Unit suite ${{ matrix.shard }}/6",
+        "name": "Unit suite ${{ matrix.shard }}/8",
         "needs": "decide",
         "if": "(needs.decide.outputs.web == 'true')",
         "runs-on": "ubuntu-latest",
@@ -895,7 +895,9 @@
               3,
               4,
               5,
-              6
+              6,
+              7,
+              8
             ]
           }
         },
@@ -952,7 +954,7 @@
             "env": {
               "VITEST_MAX_WORKERS": 2
             },
-            "run": "node scripts/runIsolatedUnitShard.ts coverage-shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/6"
+            "run": "node scripts/runIsolatedUnitShard.ts coverage-shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/8"
           },
           {
             "name": "Report shard failure",

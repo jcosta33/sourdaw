@@ -5694,12 +5694,11 @@ describe('health gates workflow contract', () => {
             'health-gates.yml drifted from the recorded workflow snapshot'
         );
 
-        // Mutation-kill: a shrunk unit matrix reports green while a quarter of
-        // the suite never runs — the review-found hole.
+        // A shrunk unit matrix can report green without running the terminal shard.
         const shrunkMatrix = cloneWorkflows('shrunk unit shard matrix');
-        recordAt(recordAt(jobAt(shrunkMatrix.validation, 'unit'), 'strategy'), 'matrix').shard = [1, 2, 3];
+        recordAt(recordAt(jobAt(shrunkMatrix.validation, 'unit'), 'strategy'), 'matrix').shard = [1, 2, 3, 4, 5, 6, 7];
         expect(() => assertShardMatrices(shrunkMatrix)).toThrow(
-            'validation.yml job unit must shard across exactly 1, 2, 3, 4, 5, 6'
+            'validation.yml job unit must shard across exactly 1, 2, 3, 4, 5, 6, 7, 8'
         );
 
         // Mutation-kill: a job-level permissions block widens one leg's token
@@ -6310,42 +6309,47 @@ describe('health gates workflow contract', () => {
     // process; the hosted runner account has them, so every unit shard route,
     // scheduled or required, enters the fresh unprivileged account.
     it.each([
-        ['validation.yml', validationWorkflow],
-        ['nightly.yml', nightly],
-    ])('runs %s unit install and shards through a fresh unprivileged identity', (file, workflow) => {
-        const unit = jobAt(workflow, 'unit');
-        const prepare = stepNamed(unit, 'Prepare isolated unit account');
-        const install = stepNamed(unit, 'Install dependencies');
-        const shard = stepNamed(unit, 'Run shard');
-        const steps = arrayAt(unit, 'steps');
-        const tools = stepNamed(unit, 'Prepare unit tool directory');
-        expect(tools.id).toBe('unit_tools');
-        expect(steps.indexOf(tools)).toBeLessThan(steps.indexOf(stepNamed(unit, 'Set up pnpm')));
-        expect(recordAt(stepNamed(unit, 'Set up pnpm'), 'with').dest).toBe('${{ steps.unit_tools.outputs.root }}');
-        expect(recordAt(prepare, 'env').SOURDAW_UNIT_TOOL_ROOT).toBe('${{ steps.unit_tools.outputs.root }}');
-        expect(prepare.id).toBe('unit_isolation');
-        expect(stringAt(prepare, 'run')).toBe('node scripts/runIsolatedUnitShard.ts prepare');
-        expect(steps.indexOf(prepare)).toBeLessThan(steps.indexOf(install));
-        expect(stringAt(install, 'run')).toBe(
-            'node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"'
-        );
-        const phase = file === 'validation.yml' ? 'coverage-shard' : 'shard';
-        expect(stringAt(shard, 'run')).toBe(
-            `node scripts/runIsolatedUnitShard.ts ${phase} ` +
-                '--context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6'
-        );
-        for (const step of [prepare, install, shard]) {
-            expect(step.if).toBeUndefined();
-            expect(step['continue-on-error']).toBeUndefined();
+        ['validation.yml', validationWorkflow, 'coverage-shard', 8],
+        ['nightly.yml', nightly, 'shard', 6],
+    ] as const)(
+        'runs %s unit install and shards through a fresh unprivileged identity',
+        (_file, workflow, phase, count) => {
+            const unit = jobAt(workflow, 'unit');
+            const prepare = stepNamed(unit, 'Prepare isolated unit account');
+            const install = stepNamed(unit, 'Install dependencies');
+            const shard = stepNamed(unit, 'Run shard');
+            const steps = arrayAt(unit, 'steps');
+            const tools = stepNamed(unit, 'Prepare unit tool directory');
+            expect(tools.id).toBe('unit_tools');
+            expect(steps.indexOf(tools)).toBeLessThan(steps.indexOf(stepNamed(unit, 'Set up pnpm')));
+            expect(recordAt(stepNamed(unit, 'Set up pnpm'), 'with').dest).toBe('${{ steps.unit_tools.outputs.root }}');
+            expect(recordAt(prepare, 'env').SOURDAW_UNIT_TOOL_ROOT).toBe('${{ steps.unit_tools.outputs.root }}');
+            expect(prepare.id).toBe('unit_isolation');
+            expect(stringAt(prepare, 'run')).toBe('node scripts/runIsolatedUnitShard.ts prepare');
+            expect(steps.indexOf(prepare)).toBeLessThan(steps.indexOf(install));
+            expect(stringAt(install, 'run')).toBe(
+                'node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"'
+            );
+            expect(stringAt(shard, 'run')).toBe(
+                `node scripts/runIsolatedUnitShard.ts ${phase} ` +
+                    '--context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/' +
+                    count
+            );
+            const strategy = recordAt(unit, 'strategy');
+            expect(recordAt(strategy, 'matrix').shard).toEqual(Array.from({ length: count }, (_, index) => index + 1));
+            for (const step of [prepare, install, shard]) {
+                expect(step.if).toBeUndefined();
+                expect(step['continue-on-error']).toBeUndefined();
+            }
+            expect(recordAt(stepNamed(unit, 'Checkout'), 'with')).toMatchObject({
+                'fetch-depth': 0,
+                'persist-credentials': false,
+            });
+            expect(recordAt(shard, 'env').VITEST_MAX_WORKERS).toBe(2);
+            // One shard's failure must not cancel the others' evidence.
+            expect(recordAt(unit, 'strategy')['fail-fast']).toBe(false);
         }
-        expect(recordAt(stepNamed(unit, 'Checkout'), 'with')).toMatchObject({
-            'fetch-depth': 0,
-            'persist-credentials': false,
-        });
-        expect(recordAt(shard, 'env').VITEST_MAX_WORKERS).toBe(2);
-        // One shard's failure must not cancel the others' evidence.
-        expect(recordAt(unit, 'strategy')['fail-fast']).toBe(false);
-    });
+    );
 
     // Without the pinned build the real-render specs cold-start the image's full
     // Chrome under shard load, which outran a 120s warm-up (run 42099824047).

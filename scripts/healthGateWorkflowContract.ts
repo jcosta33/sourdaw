@@ -33,6 +33,7 @@ import { parseDocument } from 'yaml';
 
 import { DESKTOP_MEASURE_CONDITIONAL_STEPS, DESKTOP_MEASURE_STEPS } from './desktopMeasureWorkflowContract.ts';
 import { LEDGER_MEASUREMENT_STEPS } from './ledgerMeasurementWorkflowContract.ts';
+import { unitCoverageShardCount } from './unitCoveragePaths.ts';
 
 export const HEALTH_GATE_WORKFLOW_FILES = [
     'health-gates.yml',
@@ -52,14 +53,14 @@ export const WORKFLOW_SNAPSHOT_PATH = 'scripts/__tests__/fixtures/health-gate-wo
 
 export const WORKFLOW_FILE_INVENTORY_KEY = 'workflowFileInventory';
 
-// The full nightly train and required unit suite retain their fixed shards.
 // The pull-request browser matrix is generated from a validated affected plan.
-export const UNIT_SHARDS = [1, 2, 3, 4, 5, 6] as const;
+const PR_UNIT_SHARDS = Array.from({ length: unitCoverageShardCount }, (_, index) => index + 1);
+const NIGHTLY_UNIT_SHARDS = [1, 2, 3, 4, 5, 6] as const;
 export const E2E_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export const SHARD_MATRIX_JOBS: ReadonlyArray<readonly [string, string, readonly number[]]> = [
-    ['validation.yml', 'unit', UNIT_SHARDS],
-    ['nightly.yml', 'unit', UNIT_SHARDS],
+    ['validation.yml', 'unit', PR_UNIT_SHARDS],
+    ['nightly.yml', 'unit', NIGHTLY_UNIT_SHARDS],
     ['nightly.yml', 'e2e', E2E_SHARDS],
     ['nightly.yml', 'e2e-coverage', E2E_SHARDS],
 ];
