@@ -1,7 +1,7 @@
 {
     // Build-tooling typecheck gate (`pnpm typecheck:scripts`).
     //
-    // `tsconfig.app.json` and `tsconfig.test.json` both scope themselves to
+    // `tsconfig.app.json` and `tsconfig.json` both scope themselves to
     // `src`, so until this gate existed nothing ran `tsc` over `scripts/` at
     // all — including the generators that write the shipped worklet glue into
     // `src/modules/AudioEngine/wasm/`. Those generators are the reason this
