@@ -20,6 +20,21 @@ function failureReason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
+type PreviewValidationContext = {
+    actions: AppAction[];
+    actionIndex: number;
+    executionMode: 'isolated-preview';
+};
+
+function readPreviewValidationRefusal(
+    workspace: ReturnType<typeof commandBatchPreviewPort.create>,
+    handler: PreviewActionHandler,
+    action: AppAction,
+    context: PreviewValidationContext
+): string | null {
+    return workspace.scope(() => handler.validationRefusalReason?.(action, context) ?? null);
+}
+
 export function previewVersionedCommandBatchEnvelope(envelope: VersionedCommandBatchEnvelope) {
     const actions = envelope.commands.map(
         (command) => ({ type: command.operation, payload: command.arguments }) as AppAction
@@ -153,8 +168,11 @@ export function previewVersionedCommandBatchEnvelope(envelope: VersionedCommandB
                 () => !prepared.handler.validate || prepared.handler.validate(prepared.action, validationContext)
             );
             if (!valid) {
-                const refusal = workspace.scope(
-                    () => prepared.handler.validationRefusalReason?.(prepared.action, validationContext) ?? null
+                const refusal = readPreviewValidationRefusal(
+                    workspace,
+                    prepared.handler,
+                    prepared.action,
+                    validationContext
                 );
                 const incompatibleDivergence = divergence?.mayReapply
                     ? commandProjectDivergencePort.classify({
