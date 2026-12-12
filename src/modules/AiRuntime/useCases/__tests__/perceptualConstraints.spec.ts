@@ -3659,8 +3659,11 @@ describe('reading only governed protections and whole object names', () => {
         "you don't need to stop the mix from getting wider",
         'no need to prevent the vocal from getting louder',
         "there's no need to leave the width alone",
-        // a negation right before the keep permits the move too
+        // a negation right before the keep permits the move too, past comma-set stressing adverbs
         "don't keep the mix from getting wider",
+        "don't, ever, keep the mix wide",
+        "don't, ever, keep the vocal bright",
+        "don't really, keep the vocal bright",
         // the held-noun keep, the same-level keep and the low-end keep read the same guard
         "there's no need to keep the level of the vocal",
         "you don't have to keep the Keys at the same level",
@@ -3801,6 +3804,7 @@ describe('reading only governed protections and whole object names', () => {
         ["I don't care about the reverb, keep the vocal bright", [VOCAL_BRIGHT], []],
         ["don't over-compress keep the vocal bright", [VOCAL_BRIGHT], []],
         ["don't over-compress, keep the vocal bright", [VOCAL_BRIGHT], []],
+        ["don't, keep the vocal bright", [VOCAL_BRIGHT], []],
         [
             'no fx please keep the vocal bright and the mix from getting wider',
             [
