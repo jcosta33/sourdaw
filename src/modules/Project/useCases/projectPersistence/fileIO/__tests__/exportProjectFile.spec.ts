@@ -7,8 +7,8 @@ import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { CANONICAL_PROJECT_ID_VERSION, type ProjectData } from '../../../../models/ProjectData';
+import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
-import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 import { pluginStateEditCount } from '../../saveProject/pluginStateEditCount';
 import { cvGateProjection } from '../cvGateProjection';
 import { exportProjectFile } from '../exportProjectFile';

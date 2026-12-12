@@ -96,7 +96,7 @@ useCases
                       models
 
 Cross-module access is narrow:
-- other modules import only from the contract-folder barrels the target module exposes (up to four — see §3.3)
+- other modules import only from the contract-folder barrels the target module exposes (up to four — see §3.3); the fifth, `ports/`, is for the composition root alone
 - private internals stay private
 ```
 
@@ -108,13 +108,14 @@ A TypeScript module is composed of a **public contract surface** and **private i
 
 ## 3.1 Public contract surface
 
-Each module may expose **up to four** independently-importable contract surfaces — create only those it actually needs. Other modules target exactly one of these per import:
+Each module may expose **up to five** independently-importable contract surfaces — create only those it actually needs. Other modules target exactly one of the first four per import; `ports/index.ts` is imported only by the composition root (`src/app/`) and test helpers:
 
 ```text
 <module>/useCases/index.ts
 <module>/events/index.ts
 <module>/stores/index.ts
 <module>/presentations/views/index.ts
+<module>/ports/index.ts
 ```
 
 `errors/` stays internal. Cross-module **named types** surface through **`events/index.ts`** or as a **local duplicate** in the consumer — not via `export type` from `useCases/`. A consumer may also derive a type reachable from `AppAction` (the argument type of `executeAppAction`) with `Extract<AppAction, …>` (ADR 0058). A variant union or an events-defined snapshot type is re-exported through `events/index.ts` only when another module consumes it by name; model-defined snapshots are not. `AppAction` is composed through the registry augmentation, which needs no barrel entry.
@@ -127,6 +128,9 @@ Each module may expose **up to four** independently-importable contract surfaces
 | `events/`              | domain event payload types and app-action variants (`<area>AppActions.ts`, ADR 0058) | `#/modules/<M>/events` — `export type` / values as needed                                                                              |
 | `stores/`              | shared business/read state                                                           | `#/modules/<M>/stores`                                                                                                                 |
 | `presentations/views/` | composable UI entry points                                                           | `#/modules/<M>/presentations/views`                                                                                                    |
+| `ports/`               | registered-port fills (ADR 0065, ADR 0070)                                           | `#/modules/<M>/ports` — from `src/app/` and test helpers only (`ports-barrel-composition-root-only`)                                   |
+
+A port's fill lives in `ports/`; a port other modules read exposes its reader through a `useCases/` function that calls it, and code inside the module reads it through a relative import of the `ports/` file. No module file outside a `ports/` folder, other than a test helper, re-exports from it (`no-port-reexports-outside-ports` in `scripts/check-dependency-boundaries.mjs`).
 
 A module needs an `events/index.ts` only when its `events/` holds something another module consumes: an event payload, an app-action variant or a snapshot. Modules with no cross-module views do not need a `presentations/views/index.ts`.
 
@@ -161,7 +165,7 @@ These are private unless explicitly promoted to a contract-folder barrel.
 
 ## 3.3 Module boundaries — contract-folder barrels
 
-No module has a root `index.ts`. Each module exposes up to four `<contract-folder>/index.ts` files. Each barrel is self-contained: it re-exports only from files within its own folder.
+No module has a root `index.ts`. Each module exposes up to five `<contract-folder>/index.ts` files. Each barrel is self-contained: it re-exports only from files within its own folder.
 
 ```text
 ModuleName/
@@ -180,6 +184,9 @@ ModuleName/
     views/
       index.ts      ← re-exports from presentations/views/** only (if views cross modules)
       ...
+  ports/
+    index.ts        ← re-exports from ports/** only; imported by src/app and test helpers alone
+    ...
   models/           ← private
   repositories/     ← private
   ...
@@ -187,7 +194,7 @@ ModuleName/
 
 ### Rules
 
-1. **Cross-module imports must target a contract-folder barrel** — `<module>/useCases`, `<module>/stores`, `<module>/events`, or `<module>/presentations/views`. Importing any other path from outside the module is forbidden.
+1. **Cross-module imports must target a contract-folder barrel** — `<module>/useCases`, `<module>/stores`, `<module>/events`, or `<module>/presentations/views`; the composition root and test helpers may also import `<module>/ports`. Importing any other path from outside the module is forbidden.
 2. **Each `<contract>/index.ts` re-exports only from its own folder** — `useCases/index.ts` must not import from `stores/`, `models/`, `repositories/`, or any other folder. `stores/index.ts` must not import from `useCases/`. Each barrel is self-contained.
 3. **No module-root `index.ts`** — the aggregated root barrel pattern is retired. Do not add a `<module>/index.ts` or `<module>/contract.ts` aggregation shim.
 4. **Same module — never import from own contract barrels** — files inside `src/modules/<M>/` must **not** import from `#/modules/<M>/useCases`, `#/modules/<M>/stores`, etc. Use **relative** imports to the implementation (`./useCases/…`, `../stores/…`, etc.).

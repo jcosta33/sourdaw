@@ -11,6 +11,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { projectDirectory } from '../../../repositories/project/projectDirectory';
 import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
 import { writeNamedProjectJsonByKey } from '../../../repositories/project/writeNamedProjectJsonByKey';
@@ -24,7 +25,6 @@ import { collectProjectFreezeOnlyBufferIds } from '../helpers/collectProjectFree
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 import { migrateActiveProjectIdentity } from '../migrateActiveProjectIdentity';
-import { projectOriginalMediaPort } from '../projectOriginalMediaPort';
 
 import { buildPreparedProjectSaveData } from './buildPreparedProjectSaveData';
 import { captureExternalPluginStates } from './captureExternalPluginStates';

@@ -1950,6 +1950,99 @@ describe('check-dependency-boundaries', () => {
         }
     });
 
+    it('should refuse re-exports of a ports file from any other contract folder', () => {
+        let repositoryRoot: string | undefined;
+
+        try {
+            repositoryRoot = mkdtempSync(join(tmpdir(), 'check-dependency-boundaries-ports-reexport-'));
+            const moduleDirectory = join(repositoryRoot, 'src/modules/Foo');
+            const portsDirectory = join(moduleDirectory, 'ports');
+            const useCasesDirectory = join(moduleDirectory, 'useCases');
+            const handlersDirectory = join(moduleDirectory, 'handlers');
+            const testHelpersDirectory = join(moduleDirectory, '__tests__');
+            const useCasesTestHelpersDirectory = join(useCasesDirectory, '__tests__');
+            const modelsDirectory = join(moduleDirectory, 'models');
+            mkdirSync(portsDirectory, { recursive: true });
+            mkdirSync(useCasesDirectory, { recursive: true });
+            mkdirSync(handlersDirectory, { recursive: true });
+            mkdirSync(testHelpersDirectory, { recursive: true });
+            mkdirSync(useCasesTestHelpersDirectory, { recursive: true });
+            mkdirSync(modelsDirectory, { recursive: true });
+
+            writeFixtureFiles(modelsDirectory, {
+                'ScaleSteps.ts': 'export type ScaleSteps = readonly number[];\n',
+            });
+            writeFixtureFiles(portsDirectory, {
+                'scalePort.ts': [
+                    'let configuredSteps: readonly number[] = [];',
+                    'export function configureScaleSteps(steps: readonly number[]): void {',
+                    '    configuredSteps = steps;',
+                    '}',
+                    'export const readConfiguredScaleSteps = (): readonly number[] => configuredSteps;',
+                ],
+                // A ports file is a contract folder, so it may not re-export a private model.
+                'scaleStepsModel.ts': "export type { ScaleSteps } from '../models/ScaleSteps';\n",
+                // The ports barrel re-exports its own folder; that is the composition root's surface.
+                'index.ts': "export { configureScaleSteps } from './scalePort';\n",
+            });
+            writeFixtureFiles(useCasesDirectory, {
+                // Each carrier would hand the fill to every importer of the useCases barrel.
+                'scaleFillCarrier.ts': "export { configureScaleSteps } from '../ports/scalePort';\n",
+                'scaleBoundFillCarrier.ts': [
+                    "import { configureScaleSteps } from '../ports/scalePort';",
+                    'export { configureScaleSteps as fillScaleSteps };',
+                ],
+                'scaleAliasedFillCarrier.ts': [
+                    "import { configureScaleSteps as refillScaleSteps } from '../ports/scalePort';",
+                    'export { refillScaleSteps };',
+                ],
+                // Reading the port for internal use is not a re-export and must stay clean.
+                'readScaleSteps.ts': [
+                    "import { readConfiguredScaleSteps } from '../ports/scalePort';",
+                    'export const readScaleSteps = (): readonly number[] => readConfiguredScaleSteps();',
+                ],
+                // A useCases file relaying a private-folder carrier passes the fill on unchanged.
+                'scaleRelay.ts': "export { relayedScaleSteps } from '../handlers/scaleFillRelay';\n",
+                'index.ts': [
+                    "export { configureScaleSteps } from './scaleFillCarrier';",
+                    "export { fillScaleSteps } from './scaleBoundFillCarrier';",
+                    "export { refillScaleSteps } from './scaleAliasedFillCarrier';",
+                    "export { readScaleSteps } from './readScaleSteps';",
+                    "export { relayedScaleSteps } from './scaleRelay';",
+                ],
+            });
+            writeFixtureFiles(handlersDirectory, {
+                'scaleFillRelay.ts': "export { configureScaleSteps as relayedScaleSteps } from '../ports/scalePort';\n",
+            });
+            writeFixtureFiles(testHelpersDirectory, {
+                // A test helper may hand a spec the fill, as the ports barrel does for src/app.
+                'scaleFillHelper.ts': "export { configureScaleSteps } from '../ports/scalePort';\n",
+            });
+            writeFixtureFiles(useCasesTestHelpersDirectory, {
+                // A helper inside a contract folder is scanned, and the test-helper exemption keeps it clean.
+                'scaleSpecFillHelper.ts': "export { configureScaleSteps } from '../../ports/scalePort';\n",
+            });
+
+            const rows = findContractReexportFindings(repositoryRoot);
+            expect(
+                rows.map(
+                    ({ from, to, rule }: { from: string; to: string; rule: { name: string } }) =>
+                        `${rule.name}: ${from} -> ${to}`
+                )
+            ).toEqual([
+                'no-port-reexports-outside-ports: src/modules/Foo/handlers/scaleFillRelay.ts -> src/modules/Foo/ports/scalePort.ts',
+                'no-models-repos-transformers-in-contract-folders: src/modules/Foo/ports/scaleStepsModel.ts -> src/modules/Foo/models/ScaleSteps.ts',
+                'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleAliasedFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
+                'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleBoundFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
+                'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
+            ]);
+        } finally {
+            if (repositoryRoot) {
+                rmSync(repositoryRoot, { force: true, recursive: true });
+            }
+        }
+    });
+
     it('should reject symlinked model directories and source files before walking targets', ({ skip }) => {
         let repositoryRoot: string | undefined;
         let targetDirectory: string | undefined;

@@ -1771,7 +1771,10 @@ describe('useTimelineFileDrop', () => {
         const collaboration = await vi.importActual<typeof import('#/modules/Collaboration/useCases')>(
             '#/modules/Collaboration/useCases'
         );
-        collaboration.configureCollaborationAssetOwner({
+        const collaborationPorts = await vi.importActual<typeof import('#/modules/Collaboration/ports')>(
+            '#/modules/Collaboration/ports'
+        );
+        collaborationPorts.configureCollaborationAssetOwner({
             captureOwnerId: () => 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
         });
         const transfer = collaboration.getAssetTransfer();
