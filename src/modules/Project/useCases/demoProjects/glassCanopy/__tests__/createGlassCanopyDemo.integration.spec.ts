@@ -28,10 +28,11 @@ import { transportStore } from '#/modules/Transport/stores';
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
 import { arrangementStore } from '../../../../stores/arrangementStore';
 import { projectStore } from '../../../../stores/projectStore';
+
 import {
     GLASS_CANOPY_EXPECTED_AUTOMATION,
     GLASS_CANOPY_EXPECTED_FERMENTER_PARAMETERS,
-} from '../glassCanopyExpectedState';
+} from './glassCanopyExpectedState';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { ChordTrackState, MidiNote } from '#/modules/MIDI/stores';
@@ -97,6 +98,21 @@ function durableSnapshot(
                 },
             ];
         }),
+        fermenter: tracks.flatMap((track) => {
+            const device = track.devices.find((candidate) => candidate.type === 'fermenter');
+            if (!device) {
+                return [];
+            }
+            return [
+                {
+                    trackId: track.id,
+                    trackName: track.name,
+                    deviceId: device.id,
+                    deviceState: device.deviceState === undefined ? null : structuredClone(device.deviceState),
+                    parameterValues: structuredClone(device.parameterValues),
+                },
+            ];
+        }),
         chordTrack: {
             enabled: chordTrack?.enabled ?? false,
             events: structuredClone(chordTrack?.events ?? []),
@@ -126,6 +142,7 @@ function expectColdReopenPreservesDurableState(): void {
     expect(Object.keys(originalRaw.notesByClipId)).toHaveLength(30);
     expect(Object.values(originalRaw.notesByClipId).every((notes) => notes.length > 0)).toBe(true);
     expect(originalRaw.levain).toHaveLength(10);
+    expect(originalRaw.fermenter).toHaveLength(4);
     expect(originalRaw.chordTrack.events).not.toHaveLength(0);
 
     flushAutomergeStorageWrites();
@@ -614,20 +631,19 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         ['Afterglow', 272],
         ['Final Theme', 320],
     ]);
+    const expectedChordCycle = [
+        [2, 'maj7'],
+        [11, 'min7'],
+        [7, 'maj7'],
+        [9, 'major'],
+    ] as const;
+    const expectedChords = Array.from({ length: 84 }, (_, index) => {
+        const [root, quality] = expectedChordCycle[index % expectedChordCycle.length]!;
+        return [index * 4, root, quality, 4];
+    });
     expect(
-        chordTrackStore.value?.events
-            .slice(0, 8)
-            .map((event) => [event.beat, event.root, event.quality, event.duration])
-    ).toEqual([
-        [0, 2, 'maj7', 4],
-        [4, 11, 'min7', 4],
-        [8, 7, 'maj7', 4],
-        [12, 9, 'major', 4],
-        [16, 2, 'maj7', 4],
-        [20, 11, 'min7', 4],
-        [24, 7, 'maj7', 4],
-        [28, 9, 'major', 4],
-    ]);
+        chordTrackStore.value?.events.map((event) => [event.beat, event.root, event.quality, event.duration])
+    ).toEqual(expectedChords);
     expect(grooveTemplateStore.value?.assignments).toContainEqual({
         consumerType: 'sequencer',
         consumerId: 'project',
