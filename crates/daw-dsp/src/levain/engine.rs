@@ -4128,6 +4128,34 @@ mod tests {
     }
 
     #[test]
+    fn an_unheard_replacement_still_owns_the_next_synthetic_glide() {
+        let mut engine = ensemble_legato_engine(false, LoopMode::Forward);
+        engine.set_param("attack_spread", 3.23);
+        assert_eq!(
+            engine.ensemble_timing.onset_delay_samples(67, SAMPLE_RATE),
+            128
+        );
+        engine.note_on(67, 100);
+        assert!(render(&mut engine, 1).iter().all(|sample| *sample == 0.0));
+        engine.note_on(69, 100);
+        assert_eq!(engine.active_voice_count(), 1);
+        assert!(render(&mut engine, 8)
+            .iter()
+            .any(|sample| sample.abs() > 1e-6));
+
+        engine.note_on(71, 100);
+
+        assert_eq!(
+            engine.active_voice_count(),
+            1,
+            "the third note must follow the replacement voice that actually sounded"
+        );
+        assert!(render(&mut engine, 8)
+            .iter()
+            .any(|sample| sample.abs() > 1e-6));
+    }
+
+    #[test]
     fn a_fresh_legato_fallback_starts_bowed_realism_on_its_audible_frame() {
         fn prepared(recorded_transition: bool, ensemble_timing: bool) -> LevainEngine {
             let mut engine = ensemble_legato_engine(recorded_transition, LoopMode::NoLoop);
