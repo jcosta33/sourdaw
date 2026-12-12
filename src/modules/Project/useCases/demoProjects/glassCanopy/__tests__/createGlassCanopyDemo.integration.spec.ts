@@ -1,0 +1,360 @@
+import { assert, expect, it, vi } from 'vitest';
+
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { markerStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { automationStore } from '#/modules/Automation/stores';
+import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
+import { registerHandlerMap } from '#/modules/Command/stores';
+import { executeAppAction } from '#/modules/Command/useCases';
+import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
+import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
+import { transportStore } from '#/modules/Transport/stores';
+
+import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
+import { arrangementStore } from '../../../../stores/arrangementStore';
+import { projectStore } from '../../../../stores/projectStore';
+
+import type { Track } from '#/modules/Arrangement/stores';
+
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
+    projectTrackToLiveStrip: vi.fn(),
+}));
+
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [] })),
+}));
+
+function absoluteNotes(track: Track) {
+    return track.clips.flatMap((clip) => {
+        const notes = midiStore.value?.notesByClipId[clip.id];
+        assert.isDefined(notes, clip.name);
+        return notes.map((note) => ({ ...note, absoluteStart: clip.startBeat + note.startBeat }));
+    });
+}
+
+it('loads Glass Canopy as a complete editable orchestral performance with ten Levain sections', async () => {
+    fillActionDispatchRegisteredPorts();
+    registerDeviceEnginePorts();
+    registerProjectLifecycle();
+    registerHandlerMap({ createProjectFromTemplate: handleCreateProjectFromTemplate });
+
+    await executeAppAction({ type: 'createProjectFromTemplate', payload: { templateId: 'demo-glass-canopy' } });
+
+    expect(projectStore.value).toMatchObject({ name: 'Glass Canopy (Demo)', keyRoot: 2, scaleName: 'major' });
+    expect(transportStore.value).toMatchObject({ tempo: 74, loopEnd: 336, isLooping: true });
+    expect(336 * (60 / 74)).toBeCloseTo(272.43, 2);
+
+    const tracks = trackStore.value?.tracks ?? [];
+    const trackByName = new Map(tracks.map((track) => [track.name, track]));
+    expect(tracks.map((track) => track.name)).toEqual([
+        'Master',
+        'Canopy Hall',
+        'Cathedral Air',
+        'Dotted Echo',
+        'Strings Bus',
+        'Winds Bus',
+        'Brass Bus',
+        'Colors Bus',
+        'Percussion Bus',
+        'Levain Strings',
+        'Violins I — Theme',
+        'Violins II — Ribbon Harmony',
+        'Violins I — High Canopy',
+        'Violins II — Inner Motion',
+        'Violas — Warm Sustains',
+        'Violas — Forest Pulse',
+        'Celli — Lyric Line',
+        'Celli — Pulsing Roots',
+        'Basses — Deep Foundation',
+        'Basses — Soft Steps',
+        'Woodwinds',
+        'Flute — Morning Calls',
+        'Oboe — Pastoral Answer',
+        'Clarinet — Woven Line',
+        'Bassoon — Woodland Bass',
+        'Brass',
+        'Horns — Open Sky',
+        'Trumpets — Sunlit Theme',
+        'Trombones — Warm Swell',
+        'Tuba — Deep Root',
+        'Keys & Colors',
+        'Grand Boule — Piano',
+        'Concert Harp',
+        'Celesta — Dew',
+        'Choir — Distant Canopy',
+        'Glass Bells',
+        'Pullman Organ — Halo',
+        'Orchestral Percussion',
+        'Timpani',
+        'Concert Bass Drum',
+        'Concert Snare',
+        'Suspended Cymbals',
+        'Glockenspiel & Triangle',
+        'Atmosphere',
+        'Forest Air',
+    ]);
+
+    const playableTracks = tracks.filter((track) => track.kind === 'midi');
+    expect(playableTracks).toHaveLength(30);
+    for (const track of playableTracks) {
+        const notes = absoluteNotes(track);
+        expect(notes, `${track.name}: playable MIDI content`).not.toHaveLength(0);
+        expect(track.clips.map((clip) => [clip.startBeat, clip.endBeat])).toEqual([[0, 336]]);
+        for (const note of notes) {
+            expect(note.startBeat, `${track.name}: note starts inside its clip`).toBeGreaterThanOrEqual(0);
+            expect(note.startBeat + note.duration, `${track.name}: note ends inside its clip`).toBeLessThanOrEqual(336);
+            expect(note.pitch, `${track.name}: audible MIDI pitch`).toBeGreaterThanOrEqual(28);
+        }
+    }
+
+    const expectedLevainSections = [
+        ['Violins I — Theme', 'violin-1'],
+        ['Violins II — Ribbon Harmony', 'violin-2'],
+        ['Violins I — High Canopy', 'violin-1'],
+        ['Violins II — Inner Motion', 'violin-2'],
+        ['Violas — Warm Sustains', 'viola'],
+        ['Violas — Forest Pulse', 'viola'],
+        ['Celli — Lyric Line', 'cello'],
+        ['Celli — Pulsing Roots', 'cello'],
+        ['Basses — Deep Foundation', 'double-bass'],
+        ['Basses — Soft Steps', 'double-bass'],
+    ] as const;
+    for (const [trackName, instrumentId] of expectedLevainSections) {
+        const track = trackByName.get(trackName);
+        assert.isDefined(track, trackName);
+        expect(track.outputId).toBe(trackByName.get('Strings Bus')?.id);
+        expect(track.devices[0]).toMatchObject({
+            type: 'levain',
+            parameterValues: { legatoEnabled: 1, ensembleTiming: 1 },
+            deviceState: {
+                version: 1,
+                data: { instrumentId, currentArticulation: 'sustain', disclosureTier: 'basic' },
+            },
+        });
+        expect(track.sends).toContainEqual({
+            busId: trackByName.get('Canopy Hall')?.id,
+            level: 0.38,
+            preFader: false,
+        });
+        const range = {
+            'violin-1': [55, 103],
+            'violin-2': [55, 103],
+            viola: [48, 93],
+            cello: [36, 84],
+            'double-bass': [28, 67],
+        }[instrumentId];
+        for (const note of absoluteNotes(track)) {
+            expect(note.pitch, `${trackName}: ${note.pitch} is inside the Levain key range`).toBeGreaterThanOrEqual(
+                range[0]
+            );
+            expect(note.pitch, `${trackName}: ${note.pitch} is inside the Levain key range`).toBeLessThanOrEqual(
+                range[1]
+            );
+        }
+    }
+
+    const theme = trackByName.get('Violins I — Theme');
+    assert.isDefined(theme);
+    const themeNotes = absoluteNotes(theme);
+    expect(themeNotes.slice(0, 12).map((note) => [note.absoluteStart, note.pitch])).toEqual([
+        [0, 74],
+        [1.5, 78],
+        [2.5, 81],
+        [4, 76],
+        [5, 74],
+        [6, 71],
+        [8, 74],
+        [9, 79],
+        [10, 83],
+        [12, 81],
+        [13, 78],
+        [14, 76],
+    ]);
+    expect(themeNotes[0]?.duration).toBeGreaterThan(1.5);
+    expect(themeNotes.some((note) => note.absoluteStart === 160)).toBe(true);
+    expect(themeNotes.some((note) => note.absoluteStart === 320)).toBe(true);
+    expect(themeNotes.every((note) => (note.pressure ?? 0) > 0)).toBe(true);
+
+    const expectedDeviceTypes = {
+        'Flute — Morning Calls': 'builtin-synth',
+        'Oboe — Pastoral Answer': 'builtin-synth',
+        'Clarinet — Woven Line': 'builtin-synth',
+        'Bassoon — Woodland Bass': 'builtin-synth',
+        'Horns — Open Sky': 'builtin-synth',
+        'Trumpets — Sunlit Theme': 'builtin-synth',
+        'Trombones — Warm Swell': 'builtin-synth',
+        'Tuba — Deep Root': 'builtin-synth',
+        'Grand Boule — Piano': 'grand-boule',
+        'Concert Harp': 'builtin-synth',
+        'Celesta — Dew': 'fermenter',
+        'Choir — Distant Canopy': 'builtin-synth',
+        'Glass Bells': 'fermenter',
+        'Pullman Organ — Halo': 'fermenter',
+        Timpani: 'builtin-synth',
+        'Concert Bass Drum': 'builtin-drum-kit',
+        'Concert Snare': 'builtin-drum-kit',
+        'Suspended Cymbals': 'builtin-synth',
+        'Glockenspiel & Triangle': 'builtin-synth',
+        'Forest Air': 'fermenter',
+    } as const;
+    for (const [trackName, deviceType] of Object.entries(expectedDeviceTypes)) {
+        expect(trackByName.get(trackName)?.devices[0]?.type, trackName).toBe(deviceType);
+    }
+    const expectedDrumPitches = { 'Concert Bass Drum': 36, 'Concert Snare': 38 } as const;
+    for (const [trackName, expectedPitch] of Object.entries(expectedDrumPitches)) {
+        const track = trackByName.get(trackName);
+        assert.isDefined(track, trackName);
+        expect(new Set(absoluteNotes(track).map((note) => note.pitch))).toEqual(new Set([expectedPitch]));
+        const synthKit = resolveDrumKitBy(track.devices, getDrumKitDefByIndex);
+        const factoryKit = synthKit ? null : resolveDrumKitBy(track.devices, getFactoryDrumKitByIndex);
+        const unsupportedPitches = absoluteNotes(track)
+            .filter(({ pitch }) => {
+                if (synthKit) {
+                    return !synthKit.voices.some((voice) => voice.midiNote === pitch);
+                }
+                return !factoryKit?.voices.some(
+                    (voice) => pitch >= voice.pitchRange[0] && pitch <= voice.pitchRange[1]
+                );
+            })
+            .map(({ pitch }) => pitch);
+        expect(unsupportedPitches, `${trackName}: every note has a drum voice`).toEqual([]);
+    }
+
+    expect(vcaGroupStore.value?.groups.map((group) => group.name)).toEqual([
+        'Strings VCA',
+        'Winds VCA',
+        'Brass VCA',
+        'Colors VCA',
+        'Percussion VCA',
+        'Atmosphere VCA',
+    ]);
+    const vcaMembership = vcaGroupStore.value?.groups.flatMap((group) => group.trackIds) ?? [];
+    expect(new Set(vcaMembership).size).toBe(30);
+    expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
+
+    expect(markerStore.value?.sections.map((section) => [section.name, section.startBeat, section.endBeat])).toEqual([
+        ['First Light', 0, 32],
+        ['Woven Branches', 32, 96],
+        ['Open Sky', 96, 160],
+        ['Sunlit Canopy', 160, 272],
+        ['Afterglow', 272, 336],
+    ]);
+    expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
+        ['First Light', 0],
+        ['Woven Branches', 32],
+        ['Open Sky', 96],
+        ['Sunlit Canopy', 160],
+        ['Full Orchestra', 224],
+        ['Afterglow', 272],
+        ['Final Theme', 320],
+    ]);
+    expect(
+        chordTrackStore.value?.events
+            .slice(0, 8)
+            .map((event) => [event.beat, event.root, event.quality, event.duration])
+    ).toEqual([
+        [0, 2, 'maj7', 4],
+        [4, 11, 'min7', 4],
+        [8, 7, 'maj7', 4],
+        [12, 9, 'major', 4],
+        [16, 2, 'maj7', 4],
+        [20, 11, 'min7', 4],
+        [24, 7, 'maj7', 4],
+        [28, 9, 'major', 4],
+    ]);
+    expect(grooveTemplateStore.value?.assignments).toContainEqual({
+        consumerType: 'sequencer',
+        consumerId: 'project',
+        templateId: 'glass-canopy-breath',
+        amount: 0.16,
+    });
+
+    const themeClip = theme.clips[0];
+    assert.isDefined(themeClip);
+    const themeControllers = midiStore.value?.ccByClipId[themeClip.id] ?? [];
+    expect(themeControllers.map((event) => [event.controller, event.value, event.beat])).toEqual([
+        [11, 36, 0],
+        [1, 28, 0],
+        [11, 58, 32],
+        [1, 52, 32],
+        [11, 84, 96],
+        [1, 72, 96],
+        [11, 108, 160],
+        [1, 94, 160],
+        [11, 96, 224],
+        [1, 82, 224],
+        [11, 48, 272],
+        [1, 38, 272],
+        [11, 28, 332],
+        [1, 20, 332],
+    ]);
+    expect(midiStore.value?.pitchBendByClipId[themeClip.id]?.map((event) => [event.value, event.beat])).toEqual([
+        [0, 0],
+        [350, 98.5],
+        [0, 99.5],
+        [-250, 225.5],
+        [0, 226.5],
+        [0, 332],
+    ]);
+
+    expect(trackByName.get('Canopy Hall')?.devices[0]?.type).toBe('builtin-reverb');
+    expect(trackByName.get('Cathedral Air')?.devices[0]?.type).toBe('dutch-oven');
+    expect(trackByName.get('Dotted Echo')?.devices[0]?.type).toBe('faust-tape-delay');
+    const master = trackByName.get('Master');
+    assert.isDefined(master);
+    expect(master.devices.map((device) => device.type)).toEqual([
+        'builtin-eq',
+        'gluten',
+        'proof',
+        'builtin-lufs-meter',
+        'builtin-stereo-widener',
+    ]);
+    expect(master.devices.find((device) => device.type === 'builtin-lufs-meter')?.parameterValues).toMatchObject({
+        'lufs-target': -18,
+    });
+
+    const lanePoints = (trackName: string, parameterId: string) => {
+        const lane = automationStore.value?.lanes.find(
+            (candidate) => candidate.trackId === trackByName.get(trackName)?.id && candidate.parameterId === parameterId
+        );
+        assert.isDefined(lane, `${trackName}: ${parameterId}`);
+        return lane.points.map((point) => [point.beat, point.value]);
+    };
+    expect(lanePoints('Strings Bus', 'gain')).toEqual([
+        [0, 0.45],
+        [32, 0.65],
+        [96, 0.75],
+        [160, 0.9],
+        [224, 1],
+        [272, 0.65],
+        [336, 0.35],
+    ]);
+    expect(lanePoints('Violins I — Theme', 'masterGain')).toEqual([
+        [0, 0.58],
+        [32, 0.68],
+        [96, 0.78],
+        [160, 0.92],
+        [224, 1],
+        [272, 0.62],
+        [336, 0.42],
+    ]);
+    expect(lanePoints('Grand Boule — Piano', 'masterGain')).toEqual([
+        [0, 0.5],
+        [96, 0.62],
+        [160, 0.72],
+        [272, 0.58],
+        [336, 0.36],
+    ]);
+
+    const arrangementState = arrangementStore.value;
+    const arrangement = arrangementState?.arrangements.find(({ id }) => id === arrangementState.activeArrangementId);
+    assert.isDefined(arrangement);
+    expect(arrangement.tracks.tracks.map((track) => track.id)).toEqual(tracks.map((track) => track.id));
+    expect(arrangement.midi.notesByClipId).toEqual(midiStore.value?.notesByClipId);
+    expect(arrangement.midi.ccByClipId).toEqual(midiStore.value?.ccByClipId);
+    expect(arrangement.midi.pitchBendByClipId).toEqual(midiStore.value?.pitchBendByClipId);
+});
