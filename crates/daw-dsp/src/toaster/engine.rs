@@ -284,6 +284,7 @@ pub struct ToasterEngine {
     pad_dry_routed_mask: u16,
     sample_rate: f32,
     master_gain: f32,
+    circuit_crunch: bool,
 }
 
 impl ToasterEngine {
@@ -373,6 +374,7 @@ impl ToasterEngine {
             pad_dry_routed_mask: 0,
             sample_rate,
             master_gain: 0.8,
+            circuit_crunch: false,
         }
     }
 
@@ -458,7 +460,14 @@ impl ToasterEngine {
         // Normalize velocity from MIDI 0-127 to 0.0-1.0
         let vel_norm = (velocity / 127.0).clamp(0.0, 1.0);
 
-        self.voices[voice_idx].trigger(pad, pad_cfg, vel_norm, midi_note, self.sample_rate);
+        self.voices[voice_idx].trigger(
+            pad,
+            pad_cfg,
+            vel_norm,
+            midi_note,
+            self.sample_rate,
+            self.circuit_crunch,
+        );
         // The trigger-time parameters are baked into the voice from `pad_cfg`;
         // the render-time ones (pan gains, routing, sends, transient gains)
         // ride as per-voice snapshots so the locked hit — and only that hit —
@@ -481,6 +490,7 @@ impl ToasterEngine {
     pub fn set_param(&mut self, name: &str, value: f32) {
         match name {
             MASTER_GAIN => self.master_gain = value.clamp(0.0, 2.0),
+            "circuit_crunch" => self.circuit_crunch = value == 1.0,
             n if n.starts_with("reverb_") => self.global_reverb.set_param(n, value),
             n if n.starts_with("delay_") => self.global_delay.set_param(n, value, self.sample_rate),
             "lofi_bits" => self.global_lofi.set_bit_depth(value as u8),

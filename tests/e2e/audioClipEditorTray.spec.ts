@@ -110,7 +110,9 @@ test('audio editor omits MIDI automation and preserves MIDI tray preference', as
     const midiMute = page.getByTestId(`track-mute-${midiTrack.id}`);
     await expect(audioMute).toBeVisible();
     await expect(midiMute).toBeVisible();
-    await midiMute.locator('xpath=ancestor::*[@role="row"][1]').click({ button: 'right' });
+    const midiRow = trackList.getByRole('row').filter({ has: midiMute });
+    await expect(midiRow).toHaveCount(1);
+    await midiRow.click({ button: 'right' });
     const midiChooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();
     await (await midiChooser).setFiles({ name: 'hybrid-tone.wav', mimeType: 'audio/wav', buffer: buildSineWav() });

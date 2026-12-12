@@ -52,11 +52,12 @@ function makeKit(pads: ToasterKit['pads'][number][], overrides: Partial<ToasterK
 }
 
 describe('projectToasterKitToEngineMessages — kit-level params', () => {
-    it('emits 9 kit-level param messages', () => {
+    it('also sends a reset for a kit with no saved Crunch flag', () => {
         const kit = makeKit([makePad(0)]);
         const messages = projectToasterKitToEngineMessages({ kit });
         const params = messages.filter((m) => m.type === 'param');
-        expect(params).toHaveLength(9);
+        expect(params).toHaveLength(10);
+        expect(params).toContainEqual({ type: 'param', name: 'circuit_crunch', value: 0 });
         const names = params.map((m) => m.name);
         expect(names).toContain('master_gain');
         expect(names).toContain('reverb_mix');

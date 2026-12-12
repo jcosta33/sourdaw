@@ -11,7 +11,9 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
 import { arrangementStore } from '../../../../stores/arrangementStore';
 
-import type { MidiNote } from '#/modules/MIDI/stores';
+import type { MidiStoreState } from '#/modules/MIDI/stores';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),

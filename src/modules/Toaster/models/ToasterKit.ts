@@ -106,6 +106,8 @@ export type ToasterKit = {
     activePatternId: string;
     // Optional for older presets; project hydration supplies the default.
     morph?: MorphState;
+    /** Old kits omit this flag and keep the circuit voices’ original drive behavior. */
+    circuitCrunch?: boolean;
     swing: number; // 0-1
     masterGain: number; // 0-2
     reverbMix: number; // 0-1

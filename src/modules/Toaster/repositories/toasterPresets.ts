@@ -61,7 +61,13 @@ function kit(id: string, name: string, desc: string, tags: string[], overrides: 
         name,
         description: desc,
         tags: ['toaster', ...tags],
-        kit: { ...createDefaultKit(), name, ...overrides, pads: overrides.pads ?? factoryPadsFrom(0) },
+        kit: {
+            ...createDefaultKit(),
+            name,
+            ...overrides,
+            circuitCrunch: true,
+            pads: overrides.pads ?? factoryPadsFrom(0),
+        },
     };
 }
 

@@ -12,12 +12,10 @@ sources:
     - ../../../.dependency-cruiser.cjs
     - ../../../.dependency-cruiser.reachability.cjs
     - ../../../scripts/check-dependency-boundaries.mjs
+    - ../../../.dependency-cruiser-known-violations-contract-reexports.json
+    - ../../../.dependency-cruiser.module-tiers.cjs
     - ../../../.dependency-cruiser.types.cjs
     - ../../../.dependency-cruiser.tests.cjs
-    - ../../../.dependency-cruiser-known-violations.json
-    - ../../../.dependency-cruiser-known-violations-reachability.json
-    - ../../../.dependency-cruiser-known-violations-types.json
-    - ../../../.dependency-cruiser-known-violations-tests.json
     - ../../../package.json
     - ../../../src/modules/MIDI/workers/controllerScriptingWorker.ts
     - ../../../src/modules/AudioEngine/stores/rave.ts
@@ -39,7 +37,7 @@ claims not reproducible from those checked-in sources are outside this research'
 | Evidence                                | Checked-in authority                                                                                                                |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Rule behavior and graph options         | `.dependency-cruiser.cjs`, `.dependency-cruiser.reachability.cjs`, `.dependency-cruiser.types.cjs`, `.dependency-cruiser.tests.cjs` |
-| Gate orchestration and exact error rows | `scripts/check-dependency-boundaries.mjs` and the four `.dependency-cruiser-known-violations*.json` files                           |
+| Gate orchestration and exact error rows | `scripts/check-dependency-boundaries.mjs`, the contract re-export ledger, and the module-tier manifest                              |
 | Public commands                         | `package.json`                                                                                                                      |
 | Current warning behavior                | The five warning source paths listed in frontmatter and their owning durable specs                                                  |
 
@@ -57,14 +55,8 @@ checkout: the first excludes the worker's own definition; the second excludes te
 
 ## Reproducible current evidence
 
-`pnpm deps:validate` reports four exact error baselines and five visible warnings:
-
-```text
-main: 68 exact baseline row(s); 5 warning(s) remain visible
-reachability: 9 exact baseline row(s)
-types: 53 exact baseline row(s)
-tests: 387 exact baseline row(s)
-```
+`pnpm deps:validate` requires zero error rows for the four cruises and the
+worker-spawn guard. Warnings remain visible.
 
 The five visible `no-orphans` warnings are:
 
@@ -74,9 +66,9 @@ The five visible `no-orphans` warnings are:
 - `src/modules/AudioEngine/useCases/rave/encodeAudio.ts`
 - `src/modules/AudioEngine/useCases/rave/decodeLatent.ts`
 
-`scripts/check-dependency-boundaries.mjs` runs four no-cache cruises. It compares
-only error rows to exact JSON baselines, rejecting both new and stale rows; warning
-rows remain visible in the cruise summary and do not become baseline errors.
+`scripts/check-dependency-boundaries.mjs` runs four no-cache cruises and requires
+zero error rows. The contract re-export ledger and module-tier manifest allowances
+are compared exactly; warning rows remain visible in the cruise summary.
 
 ## Current validator behavior
 
