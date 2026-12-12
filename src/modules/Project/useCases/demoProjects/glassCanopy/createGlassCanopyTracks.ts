@@ -1,11 +1,11 @@
 import { addSend } from '../../projectTemplates/templateHelpers/addSend';
 import { buildDevice } from '../../projectTemplates/templateHelpers/buildDevice';
-import { createBus } from '../../projectTemplates/templateHelpers/createBus';
 import { createFolder } from '../../projectTemplates/templateHelpers/createFolder';
 import { createInstrumentTrack } from '../../projectTemplates/templateHelpers/createInstrumentTrack';
 import { initProject } from '../../projectTemplates/templateHelpers/initProject';
 import { applyPreset } from '../demoUtils/applyPreset';
 
+import { createGlassCanopyBuses } from './createGlassCanopyBuses';
 import { BPM, TOTAL_BEATS } from './glassCanopyConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';
@@ -15,6 +15,15 @@ type StringSectionInstrument = 'violin-1' | 'violin-2' | 'viola' | 'cello' | 'do
 export type LevainPart = {
     track: Track;
     instrumentId: StringSectionInstrument;
+};
+
+type ColorParts = {
+    piano: Track;
+    harp: Track;
+    celesta: Track;
+    choir: Track;
+    glass: Track;
+    organ: Track;
 };
 
 export type GlassCanopyTracks = {
@@ -31,6 +40,7 @@ export type GlassCanopyTracks = {
     winds: Track[];
     brass: Track[];
     colors: Track[];
+    colorParts: ColorParts;
     percussion: Track[];
     atmosphere: Track;
     orderedTracks: Track[];
@@ -76,145 +86,26 @@ function createFermenter(input: Omit<SynthInput, 'deviceParams'>, presetId: stri
     return track;
 }
 
-function createBuses() {
-    const hallBus = createBus({
-        name: 'Canopy Hall',
-        color: 'oklch(0.5 0.08 210)',
-        gain: 0.64,
-        devices: [
-            {
-                type: 'builtin-reverb',
-                name: 'Canopy Hall',
-                params: { 'rev-size': 0.96, 'rev-decay': 5.8, 'rev-damping': 0.24, 'rev-mix': 1 },
-            },
-        ],
-    });
-    const cathedralBus = createBus({
-        name: 'Cathedral Air',
-        color: 'oklch(0.52 0.08 275)',
-        gain: 0.45,
-        devices: [
-            {
-                type: 'dutch-oven',
-                name: 'Cathedral Air',
-                params: {
-                    fdn_damping_version: 2,
-                    mix: 1,
-                    decay: 0.86,
-                    damping: 0.28,
-                    predelay: 34,
-                    size: 0.94,
-                    mod_rate: 0.22,
-                    mod_depth: 0.32,
-                    diffusion: 0.88,
-                    high_cut: 10_500,
-                    low_cut: 110,
-                    width: 1.7,
-                    shimmer: 1,
-                    shimmer_amount: 0.12,
-                },
-            },
-        ],
-    });
-    const delayBus = createBus({
-        name: 'Dotted Echo',
-        color: 'oklch(0.58 0.1 180)',
-        gain: 0.5,
-        devices: [
-            {
-                type: 'faust-tape-delay',
-                name: 'Dotted Echo',
-                params: { delay: (60 / BPM) * 0.75, feedback: 0.3, dry_wet: 1 },
-            },
-        ],
-    });
-    const stringsBus = createBus({
-        name: 'Strings Bus',
-        color: 'oklch(0.58 0.1 325)',
-        gain: 0.45,
-        devices: [
-            {
-                type: 'builtin-eq',
-                name: 'String Focus',
-                params: {
-                    'eq-low-gain': -1,
-                    'eq-low-freq': 90,
-                    'eq-low-q': 0.8,
-                    'eq-mid-gain': 0.8,
-                    'eq-mid-freq': 2400,
-                    'eq-mid-q': 0.8,
-                    'eq-high-gain': 1,
-                    'eq-high-freq': 10_000,
-                    'eq-high-q': 0.6,
-                },
-            },
-        ],
-    });
-    const windsBus = createBus({
-        name: 'Winds Bus',
-        color: 'oklch(0.66 0.1 155)',
-        gain: 0.58,
-        devices: [],
-    });
-    const brassBus = createBus({
-        name: 'Brass Bus',
-        color: 'oklch(0.64 0.13 65)',
-        gain: 0.5,
-        devices: [],
-    });
-    const colorsBus = createBus({
-        name: 'Colors Bus',
-        color: 'oklch(0.64 0.1 210)',
-        gain: 0.58,
-        devices: [],
-    });
-    const percussionBus = createBus({
-        name: 'Percussion Bus',
-        color: 'oklch(0.56 0.12 35)',
-        gain: 0.54,
-        devices: [
-            {
-                type: 'gluten',
-                name: 'Percussion Glue',
-                params: {
-                    topology: 1,
-                    amount: 18,
-                    threshold: -20,
-                    ratio: 1.5,
-                    attack: 40,
-                    release: 240,
-                    knee: 10,
-                    makeup: 0,
-                    mix: 1,
-                    autoMakeup: 1,
-                    autoRelease: 1,
-                },
-            },
-        ],
-    });
-    return { hallBus, cathedralBus, delayBus, stringsBus, windsBus, brassBus, colorsBus, percussionBus };
-}
-
 function createLevainParts(parentId: string, outputId: string): LevainPart[] {
     const specifications = [
-        ['Violins I — Theme', 'violin-1', -28, 0.58, 0.34, 0.2],
-        ['Violins II — Ribbon Harmony', 'violin-2', -14, 0.52, 0.4, 0.16],
-        ['Violins I — High Canopy', 'violin-1', -34, 0.42, 0.46, 0.24],
-        ['Violins II — Inner Motion', 'violin-2', -8, 0.45, 0.3, 0.12],
-        ['Violas — Warm Sustains', 'viola', 7, 0.54, 0.38, 0.18],
-        ['Violas — Forest Pulse', 'viola', 15, 0.44, 0.28, 0.1],
-        ['Celli — Lyric Line', 'cello', 23, 0.56, 0.36, 0.2],
-        ['Celli — Pulsing Roots', 'cello', 29, 0.46, 0.3, 0.1],
-        ['Basses — Deep Foundation', 'double-bass', 34, 0.58, 0.24, 0.08],
-        ['Basses — Soft Steps', 'double-bass', 39, 0.42, 0.22, 0.06],
+        ['Violins I — Theme', 'violin-1', -28, 0.58, 0.34, 0.2, 1],
+        ['Violins II — Ribbon Harmony', 'violin-2', -14, 0.52, 0.4, 0.16, 0],
+        ['Violins I — High Canopy', 'violin-1', -34, 0.42, 0.46, 0.24, 0],
+        ['Violins II — Inner Motion', 'violin-2', -8, 0.45, 0.3, 0.12, 1],
+        ['Violas — Warm Sustains', 'viola', 7, 0.54, 0.38, 0.18, 0],
+        ['Violas — Forest Pulse', 'viola', 15, 0.44, 0.28, 0.1, 1],
+        ['Celli — Lyric Line', 'cello', 23, 0.56, 0.36, 0.2, 1],
+        ['Celli — Pulsing Roots', 'cello', 29, 0.46, 0.3, 0.1, 1],
+        ['Basses — Deep Foundation', 'double-bass', 34, 0.58, 0.24, 0.08, 1],
+        ['Basses — Soft Steps', 'double-bass', 39, 0.42, 0.22, 0.06, 1],
     ] as const;
-    return specifications.map(([name, instrumentId, pan, masterGain, humanize, vibratoDepth], index) => {
+    return specifications.map(([name, instrumentId, pan, masterGain, humanize, vibratoDepth, legatoEnabled], index) => {
         const track = createInstrumentTrack({
             name,
             parentId,
             deviceType: 'levain',
             deviceName: name,
-            deviceParams: { masterGain, humanize, vibratoDepth, legatoEnabled: 1, autoDivisi: 0, ensembleTiming: 1 },
+            deviceParams: { masterGain, humanize, vibratoDepth, legatoEnabled, autoDivisi: 0, ensembleTiming: 1 },
             color: `oklch(${0.58 + (index % 3) * 0.03} 0.09 ${310 + index * 5})`,
             gain: 0.62,
             pan,
@@ -314,7 +205,7 @@ function createBrass(parentId: string, outputId: string): Track[] {
     ];
 }
 
-function createColors(parentId: string, outputId: string): Track[] {
+function createPiano(parentId: string, outputId: string): Track {
     const piano = createInstrumentTrack({
         name: 'Grand Boule — Piano',
         parentId,
@@ -332,7 +223,11 @@ function createColors(parentId: string, outputId: string): Track[] {
         pan: 10,
     });
     piano.outputId = outputId;
-    const harp = createSynth({
+    return piano;
+}
+
+function createHarp(parentId: string, outputId: string): Track {
+    return createSynth({
         name: 'Concert Harp',
         parentId,
         outputId,
@@ -349,7 +244,10 @@ function createColors(parentId: string, outputId: string): Track[] {
             gain: 0.22,
         },
     });
-    const celesta = createFermenter(
+}
+
+function createCelesta(parentId: string, outputId: string): Track {
+    return createFermenter(
         {
             name: 'Celesta — Dew',
             parentId,
@@ -360,7 +258,10 @@ function createColors(parentId: string, outputId: string): Track[] {
         },
         'fermenter-fm-bell'
     );
-    const choir = createSynth({
+}
+
+function createChoir(parentId: string, outputId: string): Track {
+    return createSynth({
         name: 'Choir — Distant Canopy',
         parentId,
         outputId,
@@ -379,6 +280,9 @@ function createColors(parentId: string, outputId: string): Track[] {
             gain: 0.24,
         },
     });
+}
+
+function createGlass(parentId: string, outputId: string): Track {
     const glass = createFermenter(
         { name: 'Glass Bells', parentId, outputId, pan: 32, gain: 0.3, color: 'oklch(0.75 0.07 190)' },
         'fermenter-fm-bell'
@@ -391,11 +295,34 @@ function createColors(parentId: string, outputId: string): Track[] {
             params: { 'chorus-rate': 0.16, 'chorus-depth': 7, 'chorus-feedback': 0.18, 'chorus-mix': 0.28 },
         }),
     ];
-    const organ = createFermenter(
+    return glass;
+}
+
+function createOrgan(parentId: string, outputId: string): Track {
+    return createFermenter(
         { name: 'Pullman Organ — Halo', parentId, outputId, pan: -8, gain: 0.32, color: 'oklch(0.59 0.09 135)' },
         'fermenter-fm-organ'
     );
-    return [piano, harp, celesta, choir, glass, organ];
+}
+
+function createColors(parentId: string, outputId: string): { colors: Track[]; colorParts: ColorParts } {
+    const colorParts = {
+        piano: createPiano(parentId, outputId),
+        harp: createHarp(parentId, outputId),
+        celesta: createCelesta(parentId, outputId),
+        choir: createChoir(parentId, outputId),
+        glass: createGlass(parentId, outputId),
+        organ: createOrgan(parentId, outputId),
+    };
+    const colors = [
+        colorParts.piano,
+        colorParts.harp,
+        colorParts.celesta,
+        colorParts.choir,
+        colorParts.glass,
+        colorParts.organ,
+    ];
+    return { colors, colorParts };
 }
 
 function createPercussion(parentId: string, outputId: string): Track[] {
@@ -456,47 +383,70 @@ function createPercussion(parentId: string, outputId: string): Track[] {
     return [timpani, ...drums, cymbals, glockenspiel];
 }
 
-function addTrackSends(tracks: Omit<GlassCanopyTracks, 'orderedTracks'>): void {
-    const theme = tracks.levainParts[0]?.track;
-    const flute = tracks.winds[0];
-    const oboe = tracks.winds[1];
-    if (theme === undefined || flute === undefined || oboe === undefined) {
-        throw new Error('Glass Canopy requires its theme, flute and oboe sends');
+type RoutingTracks = Omit<GlassCanopyTracks, 'orderedTracks'>;
+
+function requiredTrack(track: Track | undefined, role: string): Track {
+    if (track === undefined) {
+        throw new Error(`Glass Canopy requires its ${role} send`);
     }
-    for (const { track } of tracks.levainParts) {
-        addSend({ from: track, to: tracks.hallBus, level: 0.38 });
-        addSend({ from: track, to: tracks.cathedralBus, level: 0.18 });
+    return track;
+}
+
+function addSends(fromTracks: readonly Track[], to: Track, level: number): void {
+    for (const from of fromTracks) {
+        addSend({ from, to, level });
     }
+}
+
+function addSpaceSends(
+    fromTracks: readonly Track[],
+    tracks: RoutingTracks,
+    hallLevel: number,
+    cathedralLevel: number
+): void {
+    addSends(fromTracks, tracks.hallBus, hallLevel);
+    addSends(fromTracks, tracks.cathedralBus, cathedralLevel);
+}
+
+function addLevainSends(tracks: RoutingTracks): void {
+    const levainTracks = tracks.levainParts.map(({ track }) => track);
+    addSpaceSends(levainTracks, tracks, 0.38, 0.18);
+    const theme = requiredTrack(tracks.levainParts[0]?.track, 'theme');
     addSend({ from: theme, to: tracks.delayBus, level: 0.18 });
-    for (const track of tracks.winds) {
-        addSend({ from: track, to: tracks.hallBus, level: 0.32 });
-        addSend({ from: track, to: tracks.cathedralBus, level: 0.16 });
-    }
+}
+
+function addWindSends(tracks: RoutingTracks): void {
+    addSpaceSends(tracks.winds, tracks, 0.32, 0.16);
+    const flute = requiredTrack(tracks.winds[0], 'flute');
+    const oboe = requiredTrack(tracks.winds[1], 'oboe');
     addSend({ from: flute, to: tracks.delayBus, level: 0.2 });
     addSend({ from: oboe, to: tracks.delayBus, level: 0.16 });
-    for (const track of tracks.brass) {
-        addSend({ from: track, to: tracks.hallBus, level: 0.3 });
-        addSend({ from: track, to: tracks.cathedralBus, level: 0.2 });
-    }
-    for (const track of tracks.colors) {
-        addSend({ from: track, to: tracks.hallBus, level: 0.28 });
-    }
-    for (const track of [tracks.colors[0], tracks.colors[1], tracks.colors[2], tracks.colors[4]]) {
-        if (track !== undefined) {
-            addSend({ from: track, to: tracks.delayBus, level: 0.16 });
-        }
-    }
-    for (const track of [tracks.colors[2], tracks.colors[4], tracks.colors[5]]) {
-        if (track !== undefined) {
-            addSend({ from: track, to: tracks.cathedralBus, level: 0.35 });
-        }
-    }
-    for (const track of tracks.percussion) {
-        addSend({ from: track, to: tracks.hallBus, level: 0.18 });
-    }
+}
+
+function addBrassSends(tracks: RoutingTracks): void {
+    addSpaceSends(tracks.brass, tracks, 0.3, 0.2);
+}
+
+function addColorSends(tracks: RoutingTracks): void {
+    const { piano, harp, celesta, glass, organ } = tracks.colorParts;
+    addSends(tracks.colors, tracks.hallBus, 0.28);
+    addSends([piano, harp, celesta, glass], tracks.delayBus, 0.16);
+    addSends([celesta, glass, organ], tracks.cathedralBus, 0.35);
+}
+
+function addAtmosphereSends(tracks: RoutingTracks): void {
     addSend({ from: tracks.atmosphere, to: tracks.hallBus, level: 0.5 });
     addSend({ from: tracks.atmosphere, to: tracks.cathedralBus, level: 0.35 });
     addSend({ from: tracks.atmosphere, to: tracks.delayBus, level: 0.15 });
+}
+
+function addTrackSends(tracks: RoutingTracks): void {
+    addLevainSends(tracks);
+    addWindSends(tracks);
+    addBrassSends(tracks);
+    addColorSends(tracks);
+    addSends(tracks.percussion, tracks.hallBus, 0.18);
+    addAtmosphereSends(tracks);
 }
 
 export function createGlassCanopyTracks(): GlassCanopyTracks {
@@ -508,7 +458,7 @@ export function createGlassCanopyTracks(): GlassCanopyTracks {
         scaleName: 'major',
         loopEnd: TOTAL_BEATS,
     });
-    const buses = createBuses();
+    const buses = createGlassCanopyBuses();
     const stringsFolder = createFolder({ name: 'Levain Strings', color: 'oklch(0.58 0.1 325)', collapsed: false });
     const windsFolder = createFolder({ name: 'Woodwinds', color: 'oklch(0.66 0.1 155)', collapsed: false });
     const brassFolder = createFolder({ name: 'Brass', color: 'oklch(0.64 0.13 65)', collapsed: false });
@@ -522,7 +472,7 @@ export function createGlassCanopyTracks(): GlassCanopyTracks {
     const levainParts = createLevainParts(stringsFolder.id, buses.stringsBus.id);
     const winds = createWinds(windsFolder.id, buses.windsBus.id);
     const brass = createBrass(brassFolder.id, buses.brassBus.id);
-    const colors = createColors(colorsFolder.id, buses.colorsBus.id);
+    const { colors, colorParts } = createColors(colorsFolder.id, buses.colorsBus.id);
     const percussion = createPercussion(percussionFolder.id, buses.percussionBus.id);
     const atmosphere = createFermenter(
         {
@@ -542,6 +492,7 @@ export function createGlassCanopyTracks(): GlassCanopyTracks {
         winds,
         brass,
         colors,
+        colorParts,
         percussion,
         atmosphere,
     };

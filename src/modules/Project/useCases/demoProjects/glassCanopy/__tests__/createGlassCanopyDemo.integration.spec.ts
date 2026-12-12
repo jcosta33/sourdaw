@@ -4,8 +4,8 @@ import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDis
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { markerStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
-import { automationStore } from '#/modules/Automation/stores';
 import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
+import { automationStore } from '#/modules/Automation/stores';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
@@ -112,34 +112,97 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
     }
 
     const expectedLevainSections = [
-        ['Violins I — Theme', 'violin-1'],
-        ['Violins II — Ribbon Harmony', 'violin-2'],
-        ['Violins I — High Canopy', 'violin-1'],
-        ['Violins II — Inner Motion', 'violin-2'],
-        ['Violas — Warm Sustains', 'viola'],
-        ['Violas — Forest Pulse', 'viola'],
-        ['Celli — Lyric Line', 'cello'],
-        ['Celli — Pulsing Roots', 'cello'],
-        ['Basses — Deep Foundation', 'double-bass'],
-        ['Basses — Soft Steps', 'double-bass'],
+        [
+            'Violins I — Theme',
+            'violin-1',
+            { masterGain: 0.58, humanize: 0.34, vibratoDepth: 0.2, legatoEnabled: 1, autoDivisi: 0, ensembleTiming: 1 },
+        ],
+        [
+            'Violins II — Ribbon Harmony',
+            'violin-2',
+            { masterGain: 0.52, humanize: 0.4, vibratoDepth: 0.16, legatoEnabled: 0, autoDivisi: 0, ensembleTiming: 1 },
+        ],
+        [
+            'Violins I — High Canopy',
+            'violin-1',
+            {
+                masterGain: 0.42,
+                humanize: 0.46,
+                vibratoDepth: 0.24,
+                legatoEnabled: 0,
+                autoDivisi: 0,
+                ensembleTiming: 1,
+            },
+        ],
+        [
+            'Violins II — Inner Motion',
+            'violin-2',
+            { masterGain: 0.45, humanize: 0.3, vibratoDepth: 0.12, legatoEnabled: 1, autoDivisi: 0, ensembleTiming: 1 },
+        ],
+        [
+            'Violas — Warm Sustains',
+            'viola',
+            {
+                masterGain: 0.54,
+                humanize: 0.38,
+                vibratoDepth: 0.18,
+                legatoEnabled: 0,
+                autoDivisi: 0,
+                ensembleTiming: 1,
+            },
+        ],
+        [
+            'Violas — Forest Pulse',
+            'viola',
+            { masterGain: 0.44, humanize: 0.28, vibratoDepth: 0.1, legatoEnabled: 1, autoDivisi: 0, ensembleTiming: 1 },
+        ],
+        [
+            'Celli — Lyric Line',
+            'cello',
+            { masterGain: 0.56, humanize: 0.36, vibratoDepth: 0.2, legatoEnabled: 1, autoDivisi: 0, ensembleTiming: 1 },
+        ],
+        [
+            'Celli — Pulsing Roots',
+            'cello',
+            { masterGain: 0.46, humanize: 0.3, vibratoDepth: 0.1, legatoEnabled: 1, autoDivisi: 0, ensembleTiming: 1 },
+        ],
+        [
+            'Basses — Deep Foundation',
+            'double-bass',
+            {
+                masterGain: 0.58,
+                humanize: 0.24,
+                vibratoDepth: 0.08,
+                legatoEnabled: 1,
+                autoDivisi: 0,
+                ensembleTiming: 1,
+            },
+        ],
+        [
+            'Basses — Soft Steps',
+            'double-bass',
+            {
+                masterGain: 0.42,
+                humanize: 0.22,
+                vibratoDepth: 0.06,
+                legatoEnabled: 1,
+                autoDivisi: 0,
+                ensembleTiming: 1,
+            },
+        ],
     ] as const;
-    for (const [trackName, instrumentId] of expectedLevainSections) {
+    for (const [trackName, instrumentId, parameterValues] of expectedLevainSections) {
         const track = trackByName.get(trackName);
         assert.isDefined(track, trackName);
         expect(track.outputId).toBe(trackByName.get('Strings Bus')?.id);
         expect(track.devices[0]).toMatchObject({
             type: 'levain',
-            parameterValues: { legatoEnabled: 1, ensembleTiming: 1 },
             deviceState: {
                 version: 1,
                 data: { instrumentId, currentArticulation: 'sustain', disclosureTier: 'basic' },
             },
         });
-        expect(track.sends).toContainEqual({
-            busId: trackByName.get('Canopy Hall')?.id,
-            level: 0.38,
-            preFader: false,
-        });
+        expect(track.devices[0]?.parameterValues, trackName).toEqual(parameterValues);
         const range = {
             'violin-1': [55, 103],
             'violin-2': [55, 103],
@@ -205,6 +268,78 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         expect(trackByName.get(trackName)?.devices[0]?.type, trackName).toBe(deviceType);
     }
 
+    const expectedFermenterPresetParameters = {
+        'Celesta — Dew': {
+            oscEngine: 2,
+            fmAlgorithm: 2,
+            fmRatio2: 3.5,
+            fmRatio3: 7.1,
+            fmRatio4: 11,
+            fmModAmount: 2,
+            filterCutoff: 16000,
+            ampDecay: 2.5,
+            ampSustain: 0,
+            ampRelease: 1.5,
+            reverbMix: 0.5,
+            reverbDecay: 0.7,
+        },
+        'Glass Bells': {
+            oscEngine: 2,
+            fmAlgorithm: 2,
+            fmRatio1: 1,
+            fmRatio2: 3.5,
+            fmRatio3: 7.1,
+            fmRatio4: 11,
+            fmLevel2: 0.6,
+            fmLevel3: 0.3,
+            fmLevel4: 0.2,
+            fmModAmount: 2,
+            ampAttack: 0.001,
+            ampDecay: 2.5,
+            ampSustain: 0,
+        },
+        'Pullman Organ — Halo': {
+            oscEngine: 2,
+            fmAlgorithm: 3,
+            fmRatio1: 1,
+            fmRatio2: 2,
+            fmRatio3: 4,
+            fmRatio4: 6,
+            fmLevel2: 0.6,
+            fmLevel3: 0.3,
+            fmLevel4: 0.15,
+            filterCutoff: 8000,
+            ampAttack: 0.003,
+            ampDecay: 0.1,
+            ampSustain: 0.85,
+            ampRelease: 0.1,
+            chorusMix: 0.2,
+            reverbMix: 0.2,
+        },
+        'Forest Air': {
+            oscWaveform: 3,
+            unisonVoices: 5,
+            unisonDetune: 20,
+            unisonSpread: 1,
+            noiseLevel: 0.04,
+            filterMode: 1,
+            filterCutoff: 300,
+            ampAttack: 1.5,
+            ampSustain: 0.8,
+            ampRelease: 3,
+            lfoRate: 0.2,
+            lfoFilterAmount: 0.2,
+            reverbMix: 0.65,
+            reverbDecay: 0.85,
+            chorusMix: 0.35,
+        },
+    } as const;
+    for (const [trackName, parameterValues] of Object.entries(expectedFermenterPresetParameters)) {
+        const track = trackByName.get(trackName);
+        assert.isDefined(track, trackName);
+        expect(track.devices[0]?.parameterValues, trackName).toMatchObject(parameterValues);
+    }
+
     const expectedSynthParameters = {
         'Flute — Morning Calls': {
             waveform: 0,
@@ -260,6 +395,125 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         const track = trackByName.get(trackName);
         assert.isDefined(track, trackName);
         expect(track.devices[0]?.parameterValues, trackName).toMatchObject(parameterValues);
+    }
+
+    const expectedSendMatrix: Record<string, readonly (readonly [string, number, boolean])[]> = {
+        'Violins I — Theme': [
+            ['Canopy Hall', 0.38, false],
+            ['Cathedral Air', 0.18, false],
+            ['Dotted Echo', 0.18, false],
+        ],
+        'Violins II — Ribbon Harmony': [
+            ['Canopy Hall', 0.38, false],
+            ['Cathedral Air', 0.18, false],
+        ],
+        'Violins I — High Canopy': [
+            ['Canopy Hall', 0.38, false],
+            ['Cathedral Air', 0.18, false],
+        ],
+        'Violins II — Inner Motion': [
+            ['Canopy Hall', 0.38, false],
+            ['Cathedral Air', 0.18, false],
+        ],
+        'Violas — Warm Sustains': [
+            ['Canopy Hall', 0.38, false],
+            ['Cathedral Air', 0.18, false],
+        ],
+        'Violas — Forest Pulse': [
+            ['Canopy Hall', 0.38, false],
+            ['Cathedral Air', 0.18, false],
+        ],
+        'Celli — Lyric Line': [
+            ['Canopy Hall', 0.38, false],
+            ['Cathedral Air', 0.18, false],
+        ],
+        'Celli — Pulsing Roots': [
+            ['Canopy Hall', 0.38, false],
+            ['Cathedral Air', 0.18, false],
+        ],
+        'Basses — Deep Foundation': [
+            ['Canopy Hall', 0.38, false],
+            ['Cathedral Air', 0.18, false],
+        ],
+        'Basses — Soft Steps': [
+            ['Canopy Hall', 0.38, false],
+            ['Cathedral Air', 0.18, false],
+        ],
+        'Flute — Morning Calls': [
+            ['Canopy Hall', 0.32, false],
+            ['Cathedral Air', 0.16, false],
+            ['Dotted Echo', 0.2, false],
+        ],
+        'Oboe — Pastoral Answer': [
+            ['Canopy Hall', 0.32, false],
+            ['Cathedral Air', 0.16, false],
+            ['Dotted Echo', 0.16, false],
+        ],
+        'Clarinet — Woven Line': [
+            ['Canopy Hall', 0.32, false],
+            ['Cathedral Air', 0.16, false],
+        ],
+        'Bassoon — Woodland Bass': [
+            ['Canopy Hall', 0.32, false],
+            ['Cathedral Air', 0.16, false],
+        ],
+        'Horns — Open Sky': [
+            ['Canopy Hall', 0.3, false],
+            ['Cathedral Air', 0.2, false],
+        ],
+        'Trumpets — Sunlit Theme': [
+            ['Canopy Hall', 0.3, false],
+            ['Cathedral Air', 0.2, false],
+        ],
+        'Trombones — Warm Swell': [
+            ['Canopy Hall', 0.3, false],
+            ['Cathedral Air', 0.2, false],
+        ],
+        'Tuba — Deep Root': [
+            ['Canopy Hall', 0.3, false],
+            ['Cathedral Air', 0.2, false],
+        ],
+        'Grand Boule — Piano': [
+            ['Canopy Hall', 0.28, false],
+            ['Dotted Echo', 0.16, false],
+        ],
+        'Concert Harp': [
+            ['Canopy Hall', 0.28, false],
+            ['Dotted Echo', 0.16, false],
+        ],
+        'Celesta — Dew': [
+            ['Canopy Hall', 0.28, false],
+            ['Dotted Echo', 0.16, false],
+            ['Cathedral Air', 0.35, false],
+        ],
+        'Choir — Distant Canopy': [['Canopy Hall', 0.28, false]],
+        'Glass Bells': [
+            ['Canopy Hall', 0.28, false],
+            ['Dotted Echo', 0.16, false],
+            ['Cathedral Air', 0.35, false],
+        ],
+        'Pullman Organ — Halo': [
+            ['Canopy Hall', 0.28, false],
+            ['Cathedral Air', 0.35, false],
+        ],
+        Timpani: [['Canopy Hall', 0.18, false]],
+        'Concert Bass Drum': [['Canopy Hall', 0.18, false]],
+        'Concert Snare': [['Canopy Hall', 0.18, false]],
+        'Suspended Cymbals': [['Canopy Hall', 0.18, false]],
+        'Glockenspiel & Triangle': [['Canopy Hall', 0.18, false]],
+        'Forest Air': [
+            ['Canopy Hall', 0.5, false],
+            ['Cathedral Air', 0.35, false],
+            ['Dotted Echo', 0.15, false],
+        ],
+    };
+    for (const track of tracks) {
+        const expectedSends = (expectedSendMatrix[track.name] ?? []).map(([busName, level, preFader]) => {
+            const bus = trackByName.get(busName);
+            assert.isDefined(bus, busName);
+            return { busId: bus.id, level, preFader };
+        });
+        expect(track.sends, `${track.name}: complete send matrix`).toEqual(expectedSends);
     }
 
     const expectedDrumPitches = { 'Concert Bass Drum': 36, 'Concert Snare': 38 } as const;
