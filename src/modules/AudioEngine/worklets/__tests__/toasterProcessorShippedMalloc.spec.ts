@@ -67,6 +67,20 @@ afterEach(() => {
     vi.resetModules();
 });
 
+async function loadProcessorFactory(): Promise<() => ToasterProcessorLike> {
+    const { registry } = installWorkletGlobals<ToasterProcessorLike>();
+    await import('../toasterProcessor');
+    const Processor = registry.get('toaster-processor');
+    if (!Processor) {
+        throw new TypeError('Expected toaster-processor registration');
+    }
+    return () => {
+        const processor = new Processor({ processorOptions: { wasmModule } });
+        send(processor, { type: 'init' });
+        return processor;
+    };
+}
+
 describe('shipped ToasterProcessor parameter-locked hits', () => {
     // The message contract carries numeric TOASTER_PAD_PARAM_IDS entries: the
     // producer translates names on the main thread so the worklet never
@@ -80,14 +94,8 @@ describe('shipped ToasterProcessor parameter-locked hits', () => {
         ['a sound-locked hit', [{ id: padParamId('engineType'), value: 2 }]],
     ] as const)('plays %s without allocator calls on the render thread', async (_name, padParams) => {
         const malloc = installMallocCounter();
-        const { registry } = installWorkletGlobals<ToasterProcessorLike>();
-        await import('../toasterProcessor');
-        const Processor = registry.get('toaster-processor');
-        if (!Processor) {
-            throw new TypeError('Expected toaster-processor registration');
-        }
-        const processor = new Processor({ processorOptions: { wasmModule } });
-        send(processor, { type: 'init' });
+        const createProcessor = await loadProcessorFactory();
+        const processor = createProcessor();
 
         const output = makeChannels(2, FRAMES);
         vi.stubGlobal('currentFrame', 0);
@@ -110,5 +118,41 @@ describe('shipped ToasterProcessor parameter-locked hits', () => {
 
         expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
         expect(malloc.count()).toBe(0);
+    });
+
+    it('applies Crunch to a circuit sound lock without allocating in the render quantum', async () => {
+        const malloc = installMallocCounter();
+        const createProcessor = await loadProcessorFactory();
+
+        const renderHit = (enabled: 0 | 1, drive: number) => {
+            const processor = createProcessor();
+            const output = makeChannels(2, FRAMES);
+            send(processor, { type: 'param', name: 'circuit_crunch', value: enabled });
+            send(processor, {
+                type: 'scheduledHit',
+                pad: 0,
+                velocity: 100,
+                note: 60,
+                sampleFrame: 0,
+                padParams: [
+                    { id: padParamId('drive'), value: drive },
+                    { id: padParamId('engineType'), value: 13 },
+                ],
+            });
+            vi.stubGlobal('currentFrame', 0);
+            malloc.reset();
+            processor.process([], [output]);
+            expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+            expect(malloc.count()).toBe(0);
+            send(processor, { type: 'dispose' });
+            return output;
+        };
+
+        const legacy = renderHit(0, 8);
+        const dry = renderHit(1, 0);
+        const crunched = renderHit(1, 8);
+        expect(dry[0]?.some((sample) => sample !== 0)).toBe(true);
+        expect(legacy).toEqual(dry);
+        expect(crunched).not.toEqual(dry);
     });
 });

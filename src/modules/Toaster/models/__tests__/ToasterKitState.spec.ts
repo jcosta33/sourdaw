@@ -16,6 +16,7 @@ describe('toasterKitState codec', () => {
         const created = createDefaultToasterDeviceState();
         const authored = fromToasterKitState(created);
         expect(authored.pads.map((pad) => pad.engineParams.resonator_tuning)).toEqual(Array(16).fill(1));
+        expect(authored).not.toHaveProperty('circuitCrunch');
         expect(toToasterKitState(authored)).toEqual(created);
 
         const legacyPad = { engineType: 'kick-808', tune: -5 };
@@ -27,6 +28,7 @@ describe('toasterKitState codec', () => {
             { version: 1, data: { kit: { pads: [{ ...legacyPad, engineParams: { resonator_tuning: '1' } }] } } },
         ]) {
             const reopened = fromToasterKitState(toToasterKitState(fromToasterKitState(chunk)));
+            expect(reopened).not.toHaveProperty('circuitCrunch');
             expect(reopened.pads.every((pad) => pad.engineParams.resonator_tuning === undefined)).toBe(true);
         }
         const legacy = fromToasterKitState({ version: 1, data: { kit: { pads: [legacyPad] } } });

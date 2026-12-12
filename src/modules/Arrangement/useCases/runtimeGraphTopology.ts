@@ -5,9 +5,14 @@ import {
     isMidiTransformDevice,
 } from '#/modules/AudioEngine/useCases';
 
+import { GRINDER_DESCRIPTOR } from '../models/PluginDescriptors/GrinderDescriptor';
 import { getAllTracks } from '../repositories/track/getAllTracks';
 
 import type { Track, TrackKind } from '../stores/trackStore';
+
+const GRINDER_WEB_AUDIO_CONTROL_IDS = Object.freeze(
+    GRINDER_DESCRIPTOR.parameters.map(({ id }) => id).sort((left, right) => left.localeCompare(right))
+);
 
 export type RuntimeGraphTopologyNode = Readonly<{
     id: string;
@@ -41,7 +46,15 @@ function createWebAudioGraphTopologyNode(track: Track): RuntimeGraphTopologyNode
     const node = createRuntimeGraphTopologyNode(track);
     return {
         ...node,
-        devices: node.devices.filter((device) => !isBuiltinSynthDevice(device.type) && !isDrumDevice(device.type)),
+        devices: node.devices
+            .filter((device) => !isBuiltinSynthDevice(device.type) && !isDrumDevice(device.type))
+            // Grinder presets persist additional patch fields without changing the node's declared controls.
+            .map((device) => {
+                if (device.type !== GRINDER_DESCRIPTOR.id) {
+                    return device;
+                }
+                return { ...device, parameterIds: GRINDER_WEB_AUDIO_CONTROL_IDS };
+            }),
     };
 }
 
@@ -73,7 +86,7 @@ function doesTrackMatchRuntimeGraphTopologyNode(track: Track, node: RuntimeGraph
     );
 }
 
-/** Project/action identity stays full; only the Web Audio projection omits scheduler instruments. */
+/** Project actions and Web Audio have separate topology projections. */
 export const runtimeGraphTopology = Object.freeze({
     createNode: createRuntimeGraphTopologyNode,
     createWebAudioNode: createWebAudioGraphTopologyNode,

@@ -49,9 +49,10 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('names every kit after its preset', () => {
+    it('uses each factory preset’s name and enables circuit Crunch', () => {
         for (const preset of TOASTER_PRESETS) {
             expect(preset.kit.name).toBe(preset.name);
+            expect(preset.kit.circuitCrunch, preset.id).toBe(true);
         }
     });
 
@@ -71,14 +72,17 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('builds the init preset as an unmodified default kit renamed to "Blank Flour"', () => {
+    it('builds Blank Flour from the default kit with the factory name and both voicing opt-ins', () => {
         const initPreset = TOASTER_PRESETS.find((preset) => preset.id === 'init');
+        const baseline = createDefaultKit();
         expect(initPreset).toBeDefined();
+        expect(baseline).not.toHaveProperty('circuitCrunch');
 
         expect(initPreset?.kit).toEqual({
-            ...createDefaultKit(),
+            ...baseline,
             name: 'Blank Flour',
-            pads: createDefaultKit().pads.map((pad) => ({ ...pad, engineParams: { resonator_tuning: 1 } })),
+            circuitCrunch: true,
+            pads: baseline.pads.map((pad) => ({ ...pad, engineParams: { resonator_tuning: 1 } })),
         });
     });
 

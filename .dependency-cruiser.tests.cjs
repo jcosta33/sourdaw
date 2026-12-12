@@ -16,7 +16,7 @@
  * Orphan / dev-dependency rules intentionally omitted — those are
  * production-specific and already pathNot-exempt specs on the main cruise.
  *
- * Run via `pnpm deps:validate` with its own known-violations baseline.
+ * Run via `pnpm deps:validate`; error rows must be empty.
  */
 
 const {

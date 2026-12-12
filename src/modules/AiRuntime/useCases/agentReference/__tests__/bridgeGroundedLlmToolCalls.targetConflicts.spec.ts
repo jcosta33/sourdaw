@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { defaultMidiStoreState, midiStore, type MidiNote } from '#/modules/MIDI/stores';
+import { defaultMidiStoreState, midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 
 import { CREATIVE_INTERPRETATION_TOOL_NAME } from '../../../models/CreativeInterpretation';
 import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack } from '../../../models/ProjectContext';
 import { admitCreativeInterpretation } from '../../admitCreativeInterpretation';
 import { prepareCreativeInterpretationCatalog } from '../../prepareCreativeInterpretationCatalog';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 const projectRevision = 'revision-target-conflicts';
 const defaultContext: ProjectContext = {

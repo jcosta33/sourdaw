@@ -18,7 +18,7 @@ function kit(id: string, name: string, desc: string, tags: string[], overrides: 
         name,
         description: desc,
         tags: ['toaster', ...tags],
-        kit: with808ResonatorTuning({ ...createDefaultKit(), name, ...overrides }),
+        kit: with808ResonatorTuning({ ...createDefaultKit(), name, ...overrides, circuitCrunch: true }),
     };
 }
 
