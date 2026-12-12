@@ -24,6 +24,8 @@ const FAMILIES: Record<DrumEngineType, Family | null> = {
     clave: 'percussion',
     rimshot: 'percussion',
     maracas: 'percussion',
+    'conga-808-low': 'percussion',
+    'conga-808-high': 'percussion',
     shaker: 'percussion',
     'perc-generic': 'percussion',
     // This resonator engine covers several drum families; its id declares no single voice.

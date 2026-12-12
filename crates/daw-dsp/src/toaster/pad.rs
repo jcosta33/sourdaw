@@ -204,6 +204,8 @@ impl Pad {
                     26 => DrumEngineType::Maracas808,
                     27 => DrumEngineType::Cr78Drum,
                     28 => DrumEngineType::Cr78Metallic,
+                    32 => DrumEngineType::Conga808Low,
+                    33 => DrumEngineType::Conga808High,
                     _ => DrumEngineType::Kick,
                 };
                 // 7 is the original modal route. Every selection replaces
