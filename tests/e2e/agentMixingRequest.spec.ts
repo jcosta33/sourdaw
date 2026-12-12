@@ -818,23 +818,34 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 let fitEvidence: 'not-selected' | 'unavailable' | 'disagrees' | 'agrees' = 'not-selected';
                 if (candidate !== null && fitted.length === 8) {
                     fitEvidence = 'unavailable';
-                    const independentlyDated = fitted.every(
-                        (block, index) =>
-                            block.clock.native !== null &&
-                            block.selected.length === 128 &&
-                            (index === 0 ||
-                                (fitted[index - 1].clock.native !== null &&
-                                    block.clock.native === fitted[index - 1].clock.native! + 128 &&
-                                    block.clock.ordinal === fitted[index - 1].clock.ordinal + 1))
-                    );
+                    const independentlyDated = fitted.every((block, index) => {
+                        const date = block.clock.native;
+                        if (date === null || block.selected.length !== 128) {
+                            return false;
+                        }
+                        if (index === 0) {
+                            return true;
+                        }
+                        const previous = fitted[index - 1];
+                        const previousDate = previous.clock.native;
+                        return (
+                            previousDate !== null &&
+                            date === previousDate + 128 &&
+                            block.clock.ordinal === previous.clock.ordinal + 1
+                        );
+                    });
                     if (independentlyDated) {
                         const independentOrigin = candidate.date - firstExpected;
-                        const agrees = fitted.every((block) =>
-                            block.selected.every((sample, index) => {
-                                const expectedIndex = block.clock.native! - independentOrigin + index;
+                        const agrees = fitted.every((block) => {
+                            const date = block.clock.native;
+                            if (date === null) {
+                                return false;
+                            }
+                            return block.selected.every((sample, index) => {
+                                const expectedIndex = date - independentOrigin + index;
                                 return Math.abs(sample - (source[expectedIndex] ?? 0) * start.gain) < 1e-5;
-                            })
-                        );
+                            });
+                        });
                         fitEvidence = agrees ? 'agrees' : 'disagrees';
                     }
                 }
@@ -1426,7 +1437,7 @@ test('auditions one genuine retained measured request before Confirm without pro
             }
         }
     };
-    const attachFailureReceipt = async (error: unknown): Promise<boolean> => {
+    const attachFailureReceipt = async (error: unknown): Promise<void> => {
         try {
             const receipt = await page.evaluate(() => window.measuredAuditionProbe?.failureReceipt());
             if (receipt !== null && receipt !== undefined) {
@@ -1435,9 +1446,11 @@ test('auditions one genuine retained measured request before Confirm without pro
                     body: JSON.stringify({ receipt, error: String(error) }),
                 });
             }
-            return true;
         } catch {
-            return false;
+            test.info().annotations.push({
+                type: 'audition-receipt',
+                description: 'Failure receipt extraction or attachment was unavailable.',
+            });
         }
     };
     try {
