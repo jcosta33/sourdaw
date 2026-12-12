@@ -829,9 +829,9 @@ describe('playAuditionNote device dispatch', () => {
             ],
         });
 
-        const stop = playAuditionNote('child-b', 50, 80);
+        const stop = playAuditionNote('child-b', 55, 80);
 
-        expect(toasterNoteOn).toHaveBeenCalledExactlyOnceWith(1, 80, 50);
+        expect(toasterNoteOn).toHaveBeenCalledExactlyOnceWith(1, 80, 55);
         expect(aheadNoteOn).not.toHaveBeenCalled();
         expect(startFaustNote).not.toHaveBeenCalled();
         expect(mocks.scheduleNote).not.toHaveBeenCalled();
