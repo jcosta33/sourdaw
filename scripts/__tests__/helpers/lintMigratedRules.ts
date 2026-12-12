@@ -41,7 +41,6 @@ export function createLintWorkspace(server = false) {
         'pnpm-workspace.yaml',
         'tsconfig.json',
         'tsconfig.eslint.json',
-        'tsconfig.e2e.json',
         'tsconfig.eslint-config.json',
         'scripts/tsconfig.json',
         'tests/tsconfig.json',

@@ -70,7 +70,6 @@
                 "pnpm-workspace.yaml",
                 "rust-toolchain.toml",
                 "tsconfig.app.json",
-                "tsconfig.e2e.json",
                 "tsconfig.eslint-config.json",
                 "tsconfig.eslint.json",
                 "tsconfig.json",
