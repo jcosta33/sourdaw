@@ -341,6 +341,11 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
     }
     process(inputs, [[output]], { phase }) {
         const frame = advanceWorkletFrameClock(this.clock, currentFrame, output.length);
+        // The live source is connected after the clock has seen a silent quantum.
+        if (!this.ready) {
+            this.ready = true;
+            this.port.postMessage({ ready: true });
+        }
         const samples = inputs[0]?.[0] ?? [];
         if (this.capture && (!this.found || this.afterCrossing++ < 2)) {
             let first = -1;
@@ -359,11 +364,6 @@ const ONSET_PROCESSOR_SOURCE = `class AuditionOnset extends AudioWorkletProcesso
             this.history[offset + 6] = crossing;
         }
         this.ordinal++;
-        // The live source is connected after the clock has seen a silent quantum.
-        if (!this.ready) {
-            this.ready = true;
-            this.port.postMessage({ ready: true });
-        }
         // The first sample of the source's raw output at the threshold is the frame it sounded.
         if (this.found) {
             return true;
@@ -470,10 +470,16 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             URL.revokeObjectURL(url);
         }
         const futurePhaseStart = () => Math.ceil((context.currentTime * context.sampleRate) / 128) * 128 + 4096;
-        const schedulePhase = (node: AudioWorkletNode, start: number) => {
-            const phase = node.parameters.get('phase');
-            phase?.setValueAtTime(0, start / context.sampleRate);
-            phase?.linearRampToValueAtTime(0.5, (start + 2 ** 21) / context.sampleRate);
+        const schedulePhase = (node: AudioWorkletNode, start: number): 'scheduled' | 'unavailable' => {
+            try {
+                const phase = node.parameters.get('phase');
+                if (phase === undefined) return 'unavailable';
+                phase.setValueAtTime(0, start / context.sampleRate);
+                phase.linearRampToValueAtTime(0.5, (start + 2 ** 21) / context.sampleRate);
+                return 'scheduled';
+            } catch {
+                return 'unavailable';
+            }
         };
         const tapPhaseStart = futurePhaseStart();
         const tap = new AudioWorkletNode(context, 'measured-audition-tap', {
@@ -482,7 +488,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
             numberOfOutputs: 1,
             outputChannelCount: [1],
         });
-        schedulePhase(tap, tapPhaseStart);
+        const tapPhase = schedulePhase(tap, tapPhaseStart);
         const silentPull = context.createGain();
         silentPull.gain.value = 0;
         audio.readAudioEngine().audioPreviewOutput.connect(tap, 0, 0);
@@ -498,6 +504,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         let onsetFrame: number | null = null;
         let onsetHistory: ((history: OnsetHistory) => void) | null = null;
         let armCount = 0;
+        let onsetPhase: 'scheduled' | 'unavailable' = 'unavailable';
         const disconnectOnset = () => {
             onsetNode?.disconnect();
             onsetNode = null;
@@ -521,7 +528,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 outputChannelCount: [1],
                 processorOptions: { threshold, phaseStart, capture },
             });
-            schedulePhase(node, phaseStart);
+            onsetPhase = schedulePhase(node, phaseStart);
             const ready = Promise.withResolvers<void>();
             node.port.onmessage = (
                 event: MessageEvent<{ ready?: true; onsetFrame?: number; flushed?: true } & Partial<OnsetHistory>>
@@ -703,10 +710,18 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 const source = start ? sideBuffer(start.side).getChannelData(0) : null;
                 const origin = onsetFrame === null || firstExpected < 0 ? null : onsetFrame - firstExpected;
                 const fitted = origin === null ? [] : blocks.filter((block) => block.frame >= origin + 512).slice(0, 8);
-                const expectedPrefix = source ? Array.from(source.subarray(0, Math.min(source.length, 4096))) : [];
+                const expectedPrefix =
+                    source && firstExpected >= 0 ? Array.from(source.subarray(0, firstExpected + 32)) : [];
                 // Only contiguous, independently dated output can establish an inferred source origin.
                 const matches: { block: number; index: number; date: number }[] = [];
-                if (source && start && firstExpected >= 0 && firstExpected + 32 <= source.length && start.gain > 0) {
+                if (
+                    tapPhase === 'scheduled' &&
+                    source &&
+                    start &&
+                    firstExpected >= 0 &&
+                    firstExpected + 32 <= source.length &&
+                    start.gain > 0
+                ) {
                     for (let b = 1; b + 1 < blocks.length; b++) {
                         const previous = blocks[b - 1];
                         const block = blocks[b];
@@ -746,7 +761,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 }
                 // A prefix repeated later in the retained source cannot establish its first sound.
                 let sourceMatches = 0;
-                if (source && start && firstExpected >= 0 && firstExpected + 32 <= expectedPrefix.length) {
+                if (source && start && firstExpected >= 0 && firstExpected + 32 <= source.length) {
                     for (let i = 0; i + 32 <= source.length; i++) {
                         let matchesPrefix = true;
                         for (let j = 0; j < 32; j++) {
@@ -777,6 +792,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                               };
                           });
                 const correlated =
+                    onsetPhase === 'scheduled' &&
                     match !== null &&
                     rows.some(
                         (row, i) =>
@@ -789,23 +805,36 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                             rows[i + 1].native === row.native + 128
                     );
                 const crossingIndex = rows.findIndex((row) => row.firstThreshold >= 0);
-                const candidateIndex =
+                const nativeCandidateIndex =
                     match === null
                         ? -1
                         : rows.findIndex(
                               (row) => row.native !== null && row.native <= match.date && match.date < row.native + 128
                           );
+                const tentativeFrame = match === null ? (start?.frame ?? null) : blocks[match.block].frame;
+                const tentativeIndex =
+                    tentativeFrame === null || rows.length === 0
+                        ? -1
+                        : rows.reduce(
+                              (best, row, index) =>
+                                  Math.abs(row.corrected - tentativeFrame) <
+                                  Math.abs(rows[best].corrected - tentativeFrame)
+                                      ? index
+                                      : best,
+                              0
+                          );
+                const candidateIndex = correlated ? nativeCandidateIndex : tentativeIndex;
                 const retainedRows = rows.filter(
                     (_, index) =>
                         (Math.abs(index - crossingIndex) <= 1 && crossingIndex >= 0) ||
-                        (Math.abs(index - candidateIndex) <= 1 && candidateIndex >= 0)
+                        (Math.abs(index - candidateIndex) <= (correlated ? 1 : 2) && candidateIndex >= 0)
                 );
                 const nearbyFrame = onsetFrame ?? start?.frame ?? 0;
                 const nearbyIndex = blocks.findIndex((block) => block.frame + block.clock.length > nearbyFrame);
                 const nearbyStart = nearbyIndex < 0 ? Math.max(0, blocks.length - 3) : Math.max(0, nearbyIndex - 1);
-                const neighbors = match
-                    ? blocks.slice(match.block - 1, match.block + 2)
-                    : blocks.slice(nearbyStart, nearbyStart + 3);
+                const neighbors = (
+                    match ? blocks.slice(match.block - 1, match.block + 2) : blocks.slice(nearbyStart, nearbyStart + 3)
+                ).map(({ frame, clock, selected }) => ({ frame, clock, selected }));
                 const fitPcm = fitted.map(({ frame, clock, selected }) => ({ frame, clock, selected }));
                 const fitFrom = origin === null ? 0 : Math.max(0, (fitted[0]?.frame ?? origin) - origin - 256);
                 const fitTo =
@@ -824,7 +853,14 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                     expectedFit: { from: fitFrom, samples: expectedFit },
                     fitted: fitPcm,
                     neighbors,
-                    onset: { threshold: history?.threshold ?? null, correlated, rows: retainedRows },
+                    phase: { tap: tapPhase, onset: onsetPhase },
+                    onset: {
+                        threshold: history?.threshold ?? null,
+                        correlated,
+                        candidateAlignment: correlated ? 'native' : 'tentative corrected-label proximity',
+                        tentativeFrame,
+                        rows: retainedRows,
+                    },
                     inference: {
                         match,
                         sourceMatches,
