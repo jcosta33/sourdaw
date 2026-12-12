@@ -715,14 +715,19 @@ describe('required affected verification', () => {
             const command = workflowOnly ? 'pnpm run typecheck:electron' : `node scripts/${checker}.ts`;
             const modified = source.replace('run: pnpm typecheck:electron', `run: ${command}`);
             expect(modified).not.toBe(source);
+            const expectedPaths = [VALIDATION_WORKFLOW];
             write(VALIDATION_WORKFLOW, modified);
             if (!workflowOnly) {
-                write(`scripts/${checker}.ts`, 'export const validate = true;\n');
-                write(`scripts/__tests__/${checker}.spec.ts`, 'export {};\n');
+                const checkerPath = `scripts/${checker}.ts`;
+                const specPath = `scripts/__tests__/${checker}.spec.ts`;
+                write(checkerPath, 'export const validate = true;\n');
+                write(specPath, 'export {};\n');
                 write(snapshot, '{"validation":{}}\n');
+                expectedPaths.push(checkerPath, specPath, snapshot);
             }
             if (mixedPath !== undefined) {
                 appendFileSync(join(root, mixedPath), '// mixed edit\n');
+                expectedPaths.push(mixedPath);
             }
             git('add', '.');
             git('commit', '-qm', 'candidate');
@@ -733,9 +738,8 @@ describe('required affected verification', () => {
             git('add', '.');
             git('commit', '-qm', 'advance base');
             git('merge', '-q', '--no-ff', '-m', 'integrate candidate', 'candidate');
-            if (workflowOnly) {
-                expect(git('diff', '--name-only', 'HEAD^1', 'HEAD')).toBe(VALIDATION_WORKFLOW);
-            }
+            const changedPaths = git('diff', '--name-only', 'HEAD^1', 'HEAD').split('\n').sort();
+            expect(changedPaths).toEqual(expectedPaths.sort());
 
             const output = join(root, 'github-output');
             const result = spawnSync(process.execPath, [resolve('scripts/prValidationScope.ts'), 'plan'], {
