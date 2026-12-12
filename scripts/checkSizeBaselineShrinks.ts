@@ -68,12 +68,17 @@ function readHeadCeilings(root: string): Record<string, number> {
     return existsSync(path) ? parseSizeCeilingsText(readFileSync(path, 'utf8')) : {};
 }
 
+function readBaseBaselineFiles(root: string, mergeBase: string): string[] {
+    if (existsAtCommit(root, mergeBase, BASELINE_PATH)) {
+        return parseSizeBaselineFilesText(git(root, ['show', `${mergeBase}:${BASELINE_PATH}`]));
+    }
+    return parseNativeSizeBaseline(git(root, ['show', `${mergeBase}:${SIZE_PLUGIN_CONFIG_PATH}`]));
+}
+
 /** Compares the current native warning list with the authoritative list at the merge base. */
 export function checkSizeBaselineShrinks(root: string): string[] {
     const mergeBase = resolveMergeBase(root);
-    const baseFiles = existsAtCommit(root, mergeBase, BASELINE_PATH)
-        ? parseSizeBaselineFilesText(git(root, ['show', `${mergeBase}:${BASELINE_PATH}`]))
-        : parseNativeSizeBaseline(git(root, ['show', `${mergeBase}:${SIZE_PLUGIN_CONFIG_PATH}`]));
+    const baseFiles = readBaseBaselineFiles(root, mergeBase);
     const headFiles = readNativeSizeBaseline(root);
     const growth = findSizeBaselineGrowth(
         { baselineFiles: baseFiles, ceilings: readBaseCeilings(root, mergeBase) },
