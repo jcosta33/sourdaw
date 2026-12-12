@@ -130,7 +130,6 @@ async function hitArea(control: Locator) {
 }
 
 async function expectSelectedAudioControlsHit(row: Locator): Promise<void> {
-    await row.scrollIntoViewIfNeeded();
     for (const kind of ['variations', 'monitor', 'arm', 'mute', 'solo'] as const) {
         expect((await hitArea(trackControl(row, kind))).hitTest, `${kind} accepts pointer input`).toBe(true);
     }
@@ -330,6 +329,7 @@ for (const scale of [100, 125]) {
         await audio.click({ position: { x: 6, y: 8 } });
         await expect(audio).toHaveAttribute('aria-selected', 'true');
         await expect(midi).toHaveAttribute('aria-selected', 'false');
+        await audio.scrollIntoViewIfNeeded();
         const initialInput = await hitArea(audio.getByRole('combobox', { name: 'Audio input device' }));
         const audioVariation = await hitArea(trackControl(audio, 'variations'));
         const audioMute = await hitArea(trackControl(audio, 'mute'));
@@ -344,6 +344,7 @@ for (const scale of [100, 125]) {
         expect(audioMute.bottom).toBeGreaterThan(selectedName.top);
         const kick = trackRow(app, 'Kick');
         await kick.click({ position: { x: 6, y: 8 } });
+        await kick.scrollIntoViewIfNeeded();
         const kickName = await kick
             .getByText('Kick', { exact: true })
             .evaluate((element) => element.getBoundingClientRect().toJSON());
