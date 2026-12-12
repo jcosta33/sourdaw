@@ -27,6 +27,7 @@ import {
     validateProjectLicense,
     validateServerThirdPartyNotices,
 } from '../checkProjectLicense';
+import { readReleaseInventory } from '../checkReleaseInventory';
 import { licenceInputDigest } from '../dependencyLicenseInputProjection';
 import {
     assertLicenseExpressionEvidence,
@@ -211,12 +212,12 @@ describe('project license', () => {
     });
 
     it('covers every relocated boundary config in the source inventory and ownership check', () => {
-        const inventory = JSON.parse(
-            readFileSync(join(process.cwd(), 'release/open-source-inventory.json'), 'utf8')
-        ) as {
-            surfaces: Array<{ id: string; paths: string[] }>;
-        };
-        const paths = inventory.surfaces.find(({ id }) => id === 'project-source')!.paths;
+        const inventory = readReleaseInventory(process.cwd());
+        const source = inventory.surfaces.find(({ id }) => id === 'project-source');
+        if (source === undefined) {
+            throw new Error('project-source surface is absent from the release inventory');
+        }
+        const paths = source.paths;
         for (const file of ownershipFiles.filter((path) => path.startsWith('scripts/boundaries/'))) {
             expect(paths.some((pattern) => matchesGlob(file, pattern))).toBe(true);
             write(root, file, 'all rights reserved');
