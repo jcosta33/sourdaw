@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import {
-    readRecordingPublication,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
     RECORDING_RING_COUNT_LOW_INDEX,
@@ -9,6 +8,12 @@ import {
     RECORDING_RING_SAMPLE_ZERO_FRAME_LOW_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX,
     RECORDING_RING_SEQUENCE_INDEX,
+} from '#/infra/audioWorklet/recordingRingLayout';
+
+import {
+    readRecordingProducerDiagnostic,
+    readRecordingPublication,
+    RECORDING_DIAGNOSTIC,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../../models/RecordingRingProtocol';
@@ -242,6 +247,78 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(proc.port.postMessage).not.toHaveBeenCalled();
     });
 
+    it('publishes the first producer rejection operands before the terminal ring fault', () => {
+        const { sab, control } = makeSab(8);
+        const sideband = new Int32Array(
+            new SharedArrayBuffer(RECORDING_DIAGNOSTIC.words * Int32Array.BYTES_PER_ELEMENT)
+        );
+        send(proc, { type: 'init', sab, channelCount: 2, ringDiagnosticSab: sideband.buffer });
+        const start = 0x1_0000_0000 + 23;
+        send(proc, { type: 'start', startFrame: start });
+        vi.stubGlobal('currentFrame', start);
+        let reasonAtTerminalStore: number | null = null;
+        const originalStore = Atomics.store;
+        const storeSpy = vi.spyOn(Atomics, 'store').mockImplementation((array, index, value) => {
+            if (
+                array.buffer === control.buffer &&
+                index === RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX &&
+                Object.is(value, -1)
+            ) {
+                reasonAtTerminalStore = Atomics.load(sideband, 0);
+            }
+            return originalStore(array, index, value);
+        });
+        try {
+            expect(proc.process([[new Float32Array([1, 2]), new Float32Array([3])]])).toBe(false);
+        } finally {
+            storeSpy.mockRestore();
+        }
+        expect(reasonAtTerminalStore).toBe(2);
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+        expect(Array.from(sideband)).toEqual([
+            2, 23, 1, 2, 0, 1, 0, 23, 1, 25, 1, 23, 1, -1, -1, 23, 1, 2, 0, 8, 0, 0, 0, 0,
+        ]);
+        expect(proc.process([[new Float32Array([1]), new Float32Array([])]])).toBe(true);
+        expect(Atomics.load(sideband, 0)).toBe(2);
+        expect(readRecordingProducerDiagnostic(sideband)).toMatchObject({
+            reason: 'unequal or missing stereo channels',
+            substitutedSilence: false,
+            currentFrame: start,
+            leftLength: 2,
+            rightLength: 1,
+            firstFrame: start,
+            lastFrameExclusive: start + 2,
+            startFrame: start,
+            endFrame: null,
+            expectedFrame: start,
+            channelCount: 2,
+            ringCapacity: 8,
+            publishedSampleCount: 0,
+        });
+    });
+
+    it('distinguishes missing input from the silence substituted in a rejected quantum', () => {
+        const { sab, control } = makeSab(512);
+        const sideband = new Int32Array(
+            new SharedArrayBuffer(RECORDING_DIAGNOSTIC.words * Int32Array.BYTES_PER_ELEMENT)
+        );
+        send(proc, { type: 'init', sab, channelCount: 2, ringDiagnosticSab: sideband.buffer });
+        send(proc, { type: 'start', startFrame: 100 });
+        send(proc, { type: 'stop', endFrame: 100 });
+        vi.stubGlobal('currentFrame', 100);
+        expect(proc.process([[]])).toBe(false);
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+        expect(readRecordingProducerDiagnostic(sideband)).toMatchObject({
+            reason: 'empty chosen range',
+            currentFrame: 100,
+            firstFrame: 100,
+            lastFrameExclusive: 100,
+            leftLength: null,
+            rightLength: null,
+            substitutedSilence: true,
+        });
+    });
+
     it('rejects a discontinuity rather than dating later stereo frames to the discarded interval', () => {
         const { sab, control } = makeSab(8);
         send(proc, { type: 'init', sab, channelCount: 2 });
@@ -369,6 +446,75 @@ describe('RecordingWorkletProcessor (real instance)', () => {
             expect(proc.process([[]])).toBe(false);
             expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
             expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(QUANTUM * 2);
+        });
+    });
+
+    describe('a currentFrame that Chrome left on the previous quantum', () => {
+        const QUANTUM = 128;
+        const quantum = (value: number): Float32Array => new Float32Array(QUANTUM).fill(value);
+        const at = (frame: number): void => {
+            vi.stubGlobal('currentFrame', frame);
+        };
+        const stableCorrectedQuanta = (control: Int32Array): number => {
+            const publication = readRecordingPublication(control);
+            if (publication.status !== 'stable') {
+                throw new Error(`expected stable publication, got ${publication.status}`);
+            }
+            return publication.correctedQuanta;
+        };
+
+        it('records the repeated quantum on its own frames and counts the correction', () => {
+            const { sab, control, ring } = makeSab(2048);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start', startFrame: 384 });
+
+            at(384);
+            expect(proc.process([[quantum(1), quantum(-1)]])).toBe(true);
+            at(384);
+            expect(proc.process([[quantum(2), quantum(-2)]])).toBe(true);
+            send(proc, { type: 'stop', endFrame: 768 });
+            at(640);
+            expect(proc.process([[quantum(3), quantum(-3)]])).toBe(true);
+
+            expect(publishedSampleZeroFrame(control)).toBe(384);
+            expect(publishedCount(control)).toBe(3 * QUANTUM * 2);
+            expect(stableCorrectedQuanta(control)).toBe(1);
+            expect(Array.from(ring.slice(254, 258))).toEqual([1, -1, 2, -2]);
+            expect(Array.from(ring.slice(510, 514))).toEqual([2, -2, 3, -3]);
+            expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+                type: 'stopped',
+                publishedSampleCount: 3 * QUANTUM * 2,
+            });
+        });
+
+        it('still abandons a take whose next quantum skipped one', () => {
+            const { sab, control } = makeSab(2048);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start', startFrame: 384 });
+
+            at(384);
+            proc.process([[quantum(1), quantum(-1)]]);
+            at(640);
+
+            expect(proc.process([[quantum(2), quantum(-2)]])).toBe(false);
+            expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+            expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(QUANTUM * 2);
+        });
+
+        it('still abandons a take whose currentFrame went back', () => {
+            const { sab, control } = makeSab(2048);
+            send(proc, { type: 'init', sab, channelCount: 2 });
+            send(proc, { type: 'start', startFrame: 384 });
+
+            at(384);
+            proc.process([[quantum(1), quantum(-1)]]);
+            at(512);
+            proc.process([[quantum(2), quantum(-2)]]);
+            at(384);
+
+            expect(proc.process([[quantum(3), quantum(-3)]])).toBe(false);
+            expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+            expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(2 * QUANTUM * 2);
         });
     });
 

@@ -2,30 +2,12 @@ import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 async function openYeast(page: import('@playwright/test').Page): Promise<void> {
-    // Yeast needs a selected track to attach to.
-    const midi = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
-    await midi.click();
-    const trackList = page.getByRole('grid', { name: /Track list/i }).first();
-    await trackList.getByRole('row').first().click();
-    await page.waitForTimeout(300);
-
-    const search = page.getByTestId('browser-search');
-    if (!(await search.isVisible().catch(() => false))) {
-        await page.getByTestId('toggle-browser').click();
-        await page.waitForTimeout(500);
-    }
-    const effectsTab = page.getByRole('tab', { name: 'Effects', exact: true }).first();
-    if (await effectsTab.isVisible().catch(() => false)) {
-        await effectsTab.click();
-        await page.waitForTimeout(400);
-    }
-    await search.fill('yeast');
-    await page.waitForTimeout(500);
-    await page
-        .getByRole('button', { name: /^Yeast/i })
-        .first()
-        .click();
-    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: 'MIDI Keys & synths' }).click();
+    const browser = page.getByRole('complementary', { name: 'Browser panel' });
+    await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
+    await browser.getByRole('button', { name: 'MIDI FX' }).click();
+    await browser.getByRole('button', { name: /^Yeast MIDI FX/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Yeast', exact: true })).toBeVisible();
 }
 
 test.describe('Yeast MIDI FX rack — deep', () => {
@@ -36,55 +18,153 @@ test.describe('Yeast MIDI FX rack — deep', () => {
         await openYeast(page);
     });
 
-    test('added processor shows as Live in the rack read', async ({ page }) => {
-        // Build level exposes the sprout shelf and the rack read.
-        await page.getByRole('button', { name: 'Build' }).first().click();
-        await page.waitForTimeout(400);
-        await expect(page.getByText(/No processors yet/i)).toBeVisible();
+    test('shows a processor in the chain and opens inspection by keyboard', async ({ page }) => {
+        const panel = page.getByRole('region', { name: 'Yeast rack panel' });
+        await panel.getByRole('button', { name: 'Rack', exact: true }).click();
+        const chain = panel.getByRole('region', { name: 'Rack chain' });
+        await expect(chain.getByText('No processors yet.')).toBeVisible();
 
-        await page
-            .getByRole('button', { name: /\+ Arpeggiator/i })
-            .first()
-            .click();
-        await page.waitForTimeout(500);
-
-        // The processor mounts and the rack read reports it as Live (not Bypass).
-        await expect(page.getByText('Arpeggiator', { exact: false }).first()).toBeVisible();
-        await expect(page.getByText('Live', { exact: true }).first()).toBeVisible();
-        await expect(page.getByText(/No processors yet/i)).toHaveCount(0);
+        const standard = panel.getByRole('group', { name: 'Standard' });
+        await standard.getByRole('button', { name: '+ Arpeggiator', exact: true }).click();
+        const inspect = chain.getByRole('button', { name: 'Inspect Arpeggiator' });
+        await expect(inspect).toHaveAttribute('aria-expanded', 'false');
+        await expect(chain.getByRole('button', { name: 'Arpeggiator enabled' })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
+        await inspect.press('Enter');
+        await expect(inspect).toHaveAttribute('aria-expanded', 'true');
+        await expect(chain.getByRole('combobox', { name: 'Mode', exact: true })).toBeVisible();
     });
 
-    test('navigating levels swaps the section title', async ({ page }) => {
-        // Wait for the panel to mount at the default Play level.
-        await expect(page.getByRole('button', { name: /Arp/i }).first()).toBeVisible({ timeout: 15_000 });
+    test('switches from Phrase to Notes without hiding the rack frame', async ({ page }) => {
+        const panel = page.getByRole('region', { name: 'Yeast rack panel' });
+        await expect(panel.getByRole('button', { name: 'Phrase', exact: true })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
+        await expect(panel.getByRole('region', { name: 'Arpeggiator controls' })).toBeVisible();
 
-        // Level 1 (Play) shows the level-1 title.
-        await expect(page.getByText('Play', { exact: true }).first()).toBeVisible();
-
-        // Switch to Build (level 3) — the rack view.
-        await page.getByRole('button', { name: 'Build' }).first().click();
-        await page.waitForTimeout(400);
-        await expect(page.getByText('Build', { exact: true }).first()).toBeVisible();
-        // The rack view surfaces its empty-state guidance.
-        await expect(page.getByText(/No processors yet/i)).toBeVisible();
+        const notes = panel.getByRole('button', { name: 'Notes', exact: true });
+        await notes.press('Space');
+        await expect(notes).toHaveAttribute('aria-pressed', 'true');
+        await expect(panel.getByRole('heading', { name: 'Rack frame' })).toBeVisible();
+        await expect(panel.getByRole('region', { name: 'Note activity' })).toBeVisible();
+        await expect(panel.getByRole('region', { name: 'Scheduled event preview' })).toBeVisible();
+        await expect(panel.getByRole('region', { name: 'Arpeggiator controls' })).toHaveCount(0);
     });
 
-    test('sprout shelf adds a processor to the rack', async ({ page }) => {
-        // Go to the Build level to see the rack.
-        await page.getByRole('button', { name: 'Build' }).first().click();
-        await page.waitForTimeout(400);
-        await expect(page.getByText(/No processors yet/i)).toBeVisible();
+    test('aligns Rack cards and scrolls only the keyboard-focusable controls at the host floor', async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const dialog = page.getByRole('dialog', { name: 'Yeast', exact: true });
+        const panelBody = dialog.getByTestId('floating-device-panel-body');
+        const panel = panelBody.getByRole('region', { name: 'Yeast rack panel' });
+        const controls = panel.getByRole('region', { name: 'Rack controls' });
+        const rack = panel.getByRole('button', { name: 'Rack', exact: true });
+        await rack.click();
 
-        // The Sprout shelf exposes "+ <Processor>" chips. Adding one mounts it
-        // in the rack and removes the empty-state message.
-        await page
-            .getByRole('button', { name: /\+ Scale Quantizer/i })
-            .first()
-            .click();
-        await page.waitForTimeout(500);
+        const chain = controls.getByRole('region', { name: 'Rack chain' });
+        const add = controls.getByRole('region', { name: 'Add processor' });
+        await expect
+            .poll(async () => {
+                const a = await chain.boundingBox();
+                const b = await add.boundingBox();
+                return (
+                    a !== null &&
+                    b !== null &&
+                    b.x >= a.x + a.width &&
+                    Math.abs(a.y - b.y) < 1 &&
+                    Math.abs(a.y + a.height - b.y - b.height) < 1
+                );
+            })
+            .toBe(true);
 
-        await expect(page.getByText(/No processors yet/i)).toHaveCount(0);
-        // The processor is now listed by name in the rack.
-        await expect(page.getByText('Scale Quantizer', { exact: false }).first()).toBeVisible();
+        await dialog.getByLabel('Resize Yeast width', { exact: true }).press('Home');
+        await dialog.getByLabel('Resize Yeast height', { exact: true }).press('Home');
+        await expect
+            .poll(async () => {
+                const box = await dialog.boundingBox();
+                return box && [Math.round(box.width), Math.round(box.height)];
+            })
+            .toEqual([320, 160]);
+
+        await expect
+            .poll(async () => {
+                const a = await chain.boundingBox();
+                const b = await add.boundingBox();
+                return (
+                    a !== null &&
+                    b !== null &&
+                    b.y >= a.y + a.height &&
+                    Math.abs(a.x - b.x) < 1 &&
+                    Math.abs(a.width - b.width) < 1
+                );
+            })
+            .toBe(true);
+        for (const surface of [panelBody, panel, controls]) {
+            await expect.poll(() => surface.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+        }
+        const arp = panel.getByRole('button', { name: 'Arp Off' });
+        await arp.focus();
+        await page.keyboard.press('Tab');
+        await expect(controls).toBeFocused();
+        await page.keyboard.press('PageDown');
+        await expect.poll(() => controls.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
+        await expect(rack).toBeInViewport();
+        await expect(arp).toBeInViewport();
+
+        await panel.getByRole('button', { name: 'Notes', exact: true }).press('Enter');
+        const frame = panel.getByRole('heading', { name: 'Rack frame' });
+        const frameBox = await frame.boundingBox();
+        if (!frameBox) {
+            throw new Error('The Rack frame has no pointer target');
+        }
+        const preview = controls.getByRole('region', { name: 'Scheduled event preview' });
+        const canvas = preview.getByRole('img');
+        await arp.focus();
+        await page.keyboard.press('Tab');
+        await expect(controls).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(canvas).toBeFocused();
+        await expect.poll(() => controls.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+        await expect(preview.getByRole('status')).toContainText('Scheduling latency');
+
+        await page.mouse.move(frameBox.x + frameBox.width / 2, frameBox.y + frameBox.height / 2);
+        await page.mouse.wheel(0, 400);
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
+        expect(await frame.boundingBox()).toEqual(frameBox);
+        await expect(arp).toBeInViewport();
+        await rack.click();
+
+        await panel.getByRole('button', { name: 'Notes', exact: true }).press('Enter');
+        const keyboard = controls.getByRole('region', { name: 'Note activity' });
+        await expect
+            .poll(() =>
+                keyboard.evaluate((section) => {
+                    const keys = section.querySelectorAll<HTMLElement>('div[style*="left"]');
+                    const rightEdges = Array.from(keys, (key) => key.getBoundingClientRect().right);
+                    const keyboardBounds = keys[0]?.parentElement?.getBoundingClientRect();
+                    return (
+                        keyboardBounds !== undefined &&
+                        keys.length === 60 &&
+                        Math.abs(Math.max(...rightEdges) - keyboardBounds.right) < 1
+                    );
+                })
+            )
+            .toBe(true);
+    });
+
+    test('adds standard and generative processors to the same chain', async ({ page }) => {
+        const panel = page.getByRole('region', { name: 'Yeast rack panel' });
+        await panel.getByRole('button', { name: 'Rack', exact: true }).click();
+        const chain = panel.getByRole('region', { name: 'Rack chain' });
+        await expect(chain.getByText('No processors yet.')).toBeVisible();
+
+        await panel.getByRole('group', { name: 'Standard' }).getByRole('button', { name: '+ Scale Quantizer' }).click();
+        await expect(chain.getByRole('button', { name: 'Inspect Scale Quantizer' })).toBeVisible();
+        await panel.getByRole('group', { name: 'Generative' }).getByRole('button', { name: '+ Euclidean' }).click();
+        await expect(chain.getByRole('button', { name: 'Inspect Euclidean' })).toBeVisible();
     });
 });

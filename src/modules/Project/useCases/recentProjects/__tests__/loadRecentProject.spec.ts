@@ -128,7 +128,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         importCachedAudioBuffers: vi.fn().mockResolvedValue({ persist: () => Promise.resolve(true), publish: () => 0 }),
         prepareCachedAudioBuffersFromIdb: vi.fn().mockResolvedValue({ cancel: () => undefined, publish: () => 0 }),
         applyNoteExpression: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         clearRuntimeCachedAudioBuffers: vi.fn(),
         getCompensationDelay: vi.fn(),
@@ -136,6 +136,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getFactoryDrumKitByIndex: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
         // Reached transitively through the load graph but never invoked by these

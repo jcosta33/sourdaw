@@ -14,11 +14,11 @@ import {
     runtimeGraphTopology,
 } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
     configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
+    readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import {
     captureProjectRevision,
@@ -31,6 +31,9 @@ import { sidechainStore } from '#/modules/Routing/stores';
 
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { ensureTrackStrips } from '../ensureTrackStrips';
+
+fillAudioEngineToken();
+const audioEngine = readAudioEngine();
 
 // Only platform primitives are controlled. The projector, compiler, engine,
 // TrackNode, BusNode and builtin EQ factory all execute their production code.

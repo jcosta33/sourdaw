@@ -1,18 +1,18 @@
+import { setImmediate as drainEventLoop } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
-import { Container } from '#/infra/di/Container';
 import { logger } from '#/infra/logger/appLogger';
 
-import { type AudioEngine } from '../../models/AudioEngineState';
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../models/AudioGraphBackend';
 import { stoppedEngineTransportPosition } from '../../models/EngineTransportPosition';
 import { composeWebAudioEngine } from '../../repositories/createWebAudioEngine';
 import { getEngineTransportPosition } from '../../repositories/engineTransport/getEngineTransportPosition';
 import { type createNativeLiveGraphBackend } from '../../repositories/nativeGraph/createNativeLiveGraphBackend';
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
-import { AudioEngineToken } from '../engineAccess/audioEngineToken';
+import { registerAudioEngine } from '../engineAccess/audioEngineToken';
 import { abandonNativeLiveGraphSession } from '../livePlayback/abandonNativeLiveGraphSession';
 import { nativeLiveGraphSessionOffered } from '../livePlayback/nativeLiveGraphSessionOffered';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../livePlayback/nativeLiveGraphSessionState';
@@ -24,43 +24,13 @@ registerDeviceEnginePorts();
 
 const fixture = vi.hoisted(() => {
     const current: {
-        engine: AudioEngine | null;
-        engineKey: object;
-        importing: boolean;
         startBackend: NativeStartBackend | null;
     } = {
-        engine: null,
-        engineKey: {},
-        importing: true,
         startBackend: null,
     };
     return current;
 });
-vi.mock('../../repositories/createWebAudioEngine', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../../repositories/createWebAudioEngine')>();
-    return {
-        ...actual,
-        get audioEngine() {
-            if (fixture.engine !== null) {
-                return fixture.engine;
-            }
-            // Injected modules capture this export once at import as their DI key.
-            if (fixture.importing) {
-                return fixture.engineKey;
-            }
-            throw new Error('The real fixture engine is not installed.');
-        },
-    };
-});
 
-function installEngine(engine: AudioEngine): void {
-    fixture.engine = engine;
-    Container.set(AudioEngineToken, engine);
-}
-
-function uninstallEngine(): void {
-    fixture.engine = null;
-}
 vi.mock('../../repositories/engineTransport/getEngineTransportPosition', () => ({
     getEngineTransportPosition: vi.fn(),
 }));
@@ -112,9 +82,6 @@ vi.mock('../livePlayback/armNativeLiveMidiWriter', () => ({ armNativeLiveMidiWri
 vi.mock('../livePlayback/startNativeEnginePlayheadFeed', () => ({ startNativeEnginePlayheadFeed: vi.fn() }));
 vi.mock('../livePlayback/watchNativeEngineLiveness', () => ({ startNativeEngineLivenessWatch: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
-
-// Imports have all evaluated by here, so the import-time key capture is over.
-fixture.importing = false;
 
 const START = {
     positionSeconds: 0,
@@ -201,7 +168,7 @@ function contextFixture() {
     // Same structural context boundary as the existing listening-path model;
     // no hardware readiness is supplied by this cast or asserted by these tests.
     const engine = composeWebAudioEngine(context as unknown as AudioContext).engine;
-    installEngine(engine);
+    registerAudioEngine(engine);
     const gate = analysers[0]?.connections[0];
     if (gate === undefined) {
         throw new Error('The real constructor must wire its programme gate.');
@@ -277,7 +244,6 @@ describe('exclusive retained buffer listening lifetime', () => {
     afterEach(async () => {
         await driven.engine.dispose();
         await nativeLiveGraphSession.pending;
-        uninstallEngine();
     });
 
     it('closes the real programme gate before suspended-context resume and starts only after resume settles', async () => {
@@ -295,6 +261,8 @@ describe('exclusive retained buffer listening lifetime', () => {
             onEnded: vi.fn(),
         });
         expect(driven.context.resume).toHaveBeenCalledTimes(1);
+        // Drain the resolved programme gate and every continuation while resume remains pending.
+        await drainEventLoop();
         expect(driven.sources).toHaveLength(0);
         resume.resolve();
         await playback.ready;

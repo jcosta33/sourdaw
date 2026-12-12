@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 
-import { audioEngine, getAudioContext } from '#/modules/AudioEngine/useCases';
+import { getAudioContext, readAudioEngine } from '#/modules/AudioEngine/useCases';
 
 export type PreviewHandle = {
     playingId: string | null;
@@ -31,7 +31,7 @@ function createBufferSourceNode(
     const gain = ctx.createGain();
     gain.gain.value = 0.7;
     source.connect(gain);
-    gain.connect(audioEngine.auditionMainOutput);
+    gain.connect(readAudioEngine().auditionMainOutput);
     return { source, gain };
 }
 
@@ -49,7 +49,7 @@ function createToneOscillator(
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durationSec);
 
     osc.connect(gain);
-    gain.connect(audioEngine.auditionMainOutput);
+    gain.connect(readAudioEngine().auditionMainOutput);
     return { osc, gain };
 }
 

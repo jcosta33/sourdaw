@@ -7,12 +7,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { assertCollectedBrowserInventory } from './e2eCollectorInventory.ts';
 import { partitionByDuration, readSpecDurations, type SpecDurations } from './e2eShardPartition.ts';
 import { TEST_FIXTURE_REASON, testSidePathSelection, testSideRoutes, type TestSideRoute } from './e2eTestSideRoute.ts';
+import { planPrLint } from './prLintScope.ts';
 import {
     parseChangedPaths,
     parseChangedRecords,
     readCheckoutDiff,
     SELECTION_INPUTS,
 } from './prValidationScopeCheckout.ts';
+import { hasIsolatedValidationCommandChange, VALIDATION_WORKFLOW } from './prValidationWorkflowScope.ts';
 import { isRepositoryTooling } from './repositoryToolingPaths.ts';
 import { isPlaywrightCollected, isVitestCollected } from './vitestCollectionPatterns.ts';
 
@@ -32,6 +34,7 @@ const REVIEW_TOOLING = new Set([
     'cleanupLanesCli',
     'installCleanupLanes',
     'laneActivity',
+    'laneOperationProbe',
     'confirmReviewRepairs',
     'deliverPullRequest',
     'fileTrackerIssue',
@@ -319,32 +322,59 @@ function browserPathSelection(
     };
 }
 
-type PathSelection = { browser: false; reason: string } | ({ browser: true } & ReturnType<typeof browserPathSelection>);
+type PathSelection =
+    | { browser: false; profile: ValidationPlan['profile']; reason: string }
+    | ({ browser: true } & ReturnType<typeof browserPathSelection>);
 
-/** A unit spec or unit-only test fixture runs no browser; every other product path selects specs. */
+function broadNonBrowserPath(reason: string): PathSelection {
+    return { browser: false, profile: 'broad', reason };
+}
+
 function pathSelection(
     path: string,
     available: ReadonlySet<string>,
-    selections: { affected?: AffectedSelection; coverage?: CoverageSelection; testSide?: readonly TestSideRoute[] }
+    selections: {
+        packageScriptOnly: boolean;
+        isolatedValidationCommands: boolean;
+        affected?: AffectedSelection;
+        coverage?: CoverageSelection;
+        testSide?: readonly TestSideRoute[];
+    }
 ): PathSelection {
+    if (isDocumentation(path)) {
+        return { browser: false, profile: 'docs', reason: 'documentation; no browser execution' };
+    }
+    if (selections.isolatedValidationCommands && path === VALIDATION_WORKFLOW) {
+        return broadNonBrowserPath('isolated static validation commands; broad non-browser validation');
+    }
+    const reason = toolingReason(path, selections.packageScriptOnly);
+    if (reason !== null) {
+        return { browser: false, profile: 'tooling', reason };
+    }
+    if (isRepositoryTooling(path)) {
+        return broadNonBrowserPath('repository tooling; broad non-browser validation without browser execution');
+    }
     if (isProductUnitSpec(path)) {
-        return { browser: false, reason: 'unit test source; broad non-browser validation without browser execution' };
+        return broadNonBrowserPath('unit test source; broad non-browser validation without browser execution');
     }
     const side = selections.testSide?.find((route) => route.path === path);
     if (side === undefined) {
         return { browser: true, ...browserPathSelection(path, available, selections.affected, selections.coverage) };
     }
     if (side.kind === 'specs' && side.specs.length === 0) {
-        return { browser: false, reason: TEST_FIXTURE_REASON };
+        return broadNonBrowserPath(TEST_FIXTURE_REASON);
     }
     return { browser: true, ...testSidePathSelection(side, available, FULL_COVERAGE_REASON) };
 }
 
-function planProfile(broad: boolean, tooling: boolean): ValidationPlan['profile'] {
-    if (broad) {
+function broaderProfile(
+    current: ValidationPlan['profile'],
+    next: ValidationPlan['profile']
+): ValidationPlan['profile'] {
+    if (current === 'broad' || next === 'broad') {
         return 'broad';
     }
-    return tooling ? 'tooling' : 'docs';
+    return current === 'tooling' || next === 'tooling' ? 'tooling' : 'docs';
 }
 
 export function selectValidationPlan(
@@ -354,7 +384,8 @@ export function selectValidationPlan(
     packageScriptOnly = false,
     affected?: AffectedSelection,
     coverage?: CoverageSelection,
-    testSide?: readonly TestSideRoute[]
+    testSide?: readonly TestSideRoute[],
+    isolatedValidationCommands = false
 ): ValidationPlan {
     if (paths.length === 0) {
         throw new Error('Changed path list is empty');
@@ -370,41 +401,23 @@ export function selectValidationPlan(
     let browser = false;
     let browserAi = false;
     let codeql = false;
-    let tooling = false;
-    let nonBrowser = false;
+    let profile: ValidationPlan['profile'] = 'docs';
+    const selections = { packageScriptOnly, isolatedValidationCommands, affected, coverage, testSide };
     for (const path of paths) {
-        if (isDocumentation(path)) {
-            reasons.push({ path, reason: 'documentation; no browser execution' });
-            continue;
-        }
+        const selection = pathSelection(path, available, selections);
+        reasons.push({ path, reason: selection.reason });
         codeql ||= needsCodeql(path);
-        const reason = toolingReason(path, packageScriptOnly);
-        if (reason !== null) {
-            tooling = true;
-            reasons.push({ path, reason });
-            continue;
-        }
-        if (isRepositoryTooling(path)) {
-            nonBrowser = true;
-            reasons.push({
-                path,
-                reason: 'repository tooling; broad non-browser validation without browser execution',
-            });
-            continue;
-        }
-        const selection = pathSelection(path, available, { affected, coverage, testSide });
         if (!selection.browser) {
-            nonBrowser = true;
-            reasons.push({ path, reason: selection.reason });
+            profile = broaderProfile(profile, selection.profile);
             continue;
         }
+        profile = 'broad';
         browser = true;
         for (const spec of selection.specs) {
             selected.add(spec);
         }
         broad ||= selection.broad;
         browserAi ||= selection.browserAi;
-        reasons.push({ path, reason: selection.reason });
     }
     if (browser && !available.has(SMOKE_SPEC)) {
         throw new Error(`Required smoke spec is missing: ${SMOKE_SPEC}`);
@@ -414,7 +427,6 @@ export function selectValidationPlan(
         throw new Error('Full browser coverage has no specs');
     }
     const matrix = browserMatrix(specs, durations);
-    const profile = planProfile(browser || nonBrowser, tooling);
     return { version: 1, profile, browser, browserAi, codeql, matrix, reasons };
 }
 
@@ -493,17 +505,22 @@ async function affectedFromCheckout(
     root: string,
     base: string,
     head: string,
-    diff: string,
+    integration: ReturnType<typeof readCheckoutDiff>,
     specs: readonly string[],
     coverageMap: { path: string | undefined; createdAt: string | undefined }
 ): Promise<{
     paths: string[];
     packageScriptOnly: boolean;
+    isolatedValidationCommands?: boolean;
     affected?: AffectedSelection;
     coverage?: CoverageSelection;
     testSide?: TestSideRoute[];
 }> {
+    const { diff } = integration;
     const paths = parseChangedPaths(diff);
+    if (paths.includes(VALIDATION_WORKFLOW) && hasIsolatedValidationCommandChange(root, integration)) {
+        return { paths, packageScriptOnly: false, isolatedValidationCommands: true };
+    }
     const packageScriptOnly = paths.includes('package.json') && isOperationalPackageScriptChange(diff, base, head);
     const changedProductPaths = productPathsOf(paths, specs, packageScriptOnly);
     const graphInputsDirty = spawnSync(
@@ -578,21 +595,28 @@ async function main(): Promise<void> {
     if (!base || !head || !/^[a-f0-9]{40}$/.test(base) || !/^[a-f0-9]{40}$/.test(head) || !output) {
         throw new Error('Plan requires immutable base/head SHAs and GITHUB_OUTPUT');
     }
-    const { checkout, firstParent, diff } = readCheckoutDiff(root, base, head);
+    const integration = readCheckoutDiff(root, base, head);
+    const { checkout, firstParent } = integration;
     const specs = listSpecs(root);
-    const { paths, packageScriptOnly, affected, coverage, testSide } = await affectedFromCheckout(
-        root,
-        firstParent,
-        checkout,
-        diff,
-        specs,
-        { path: process.env.E2E_COVERAGE_MAP, createdAt: process.env.E2E_COVERAGE_MAP_CREATED_AT }
-    );
+    const { paths, packageScriptOnly, affected, coverage, testSide, isolatedValidationCommands } =
+        await affectedFromCheckout(root, firstParent, checkout, integration, specs, {
+            path: process.env.E2E_COVERAGE_MAP,
+            createdAt: process.env.E2E_COVERAGE_MAP_CREATED_AT,
+        });
     console.log(
         JSON.stringify({ eventBase: base, candidateHead: head, integrationFirstParent: firstParent, checkout })
     );
     const durations = readSpecDurations();
-    const plan = selectValidationPlan(paths, specs, durations, packageScriptOnly, affected, coverage, testSide);
+    const plan = selectValidationPlan(
+        paths,
+        specs,
+        durations,
+        packageScriptOnly,
+        affected,
+        coverage,
+        testSide,
+        isolatedValidationCommands
+    );
     if (affected?.kind === 'full') {
         plan.reasons.push({ path: 'affected graph', reason: affected.reason });
     }
@@ -602,12 +626,14 @@ async function main(): Promise<void> {
             ...plan.matrix.include.flatMap((group) => group.specs),
         ]);
     }
-    writeFileSync('pr-validation-scope.json', `${JSON.stringify(plan, null, 2)}\n`);
+    const lint = planPrLint(root, head, integration);
+    const manifest = { ...plan, lint };
+    writeFileSync('pr-validation-scope.json', `${JSON.stringify(manifest, null, 2)}\n`);
     appendFileSync(
         output,
-        `profile=${plan.profile}\nbrowser=${plan.browser}\nbrowser-ai=${plan.browserAi}\ncodeql=${plan.codeql}\nmatrix=${JSON.stringify(plan.matrix)}\n`
+        `profile=${plan.profile}\nbrowser=${plan.browser}\nbrowser-ai=${plan.browserAi}\ncodeql=${plan.codeql}\nmatrix=${JSON.stringify(plan.matrix)}\nlint=${JSON.stringify(lint)}\n`
     );
-    console.log(JSON.stringify(plan, null, 2));
+    console.log(JSON.stringify(manifest, null, 2));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

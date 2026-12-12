@@ -25,7 +25,7 @@ import { ProofPanel } from '../ProofPanel';
 // Mock it so the latency readout assertion can pin a known, non-44100 rate.
 // getAudioSampleRate, getDeviceOutputNode, and isEngineAudioAvailable are wired
 // spies; the other AudioEngine keys listed in the mock are unread graph-coverage
-// stubs (`vi.fn()` and `audioEngine: {}`).
+// stubs (`vi.fn()`).
 const sampleRateMock = vi.fn<() => number>(() => 48_000);
 const { persistDevicePatchMock, persistedProjectPatches } = vi.hoisted(() => {
     const persistedProjectPatches = new Map<string, Record<string, unknown>>();
@@ -90,7 +90,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
@@ -145,6 +145,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
@@ -246,7 +248,7 @@ const CURVE_KNOB_OVERLAP_CASES = CURVE_KNOB_ENDINGS.flatMap(([end, endGesture]) 
 type ProofRotaryShape = readonly [
     label: string,
     uiLevel: ProofState['uiLevel'],
-    knobIndex: number,
+    slider: string,
     replacement: (patch: ProofState['patch']) => ProofState['patch'],
 ];
 
@@ -257,15 +259,15 @@ const replaceProofPatch = (label: string, patch: ProofState['patch']): ProofStat
 });
 
 const PROOF_ROTARY_SHAPES: readonly ProofRotaryShape[] = [
-    ['scalar', 3, 56, (patch) => replaceProofPatch('scalar', patch)],
-    ['indexed band', 3, 25, (patch) => replaceProofPatch('indexed-band', patch)],
-    ['top-level panel', 1, 1, (patch) => replaceProofPatch('top-level-panel', patch)],
-    ['route', 4, 1, (patch) => replaceProofPatch('route', patch)],
+    ['scalar', 3, 'Limiter release', (patch) => replaceProofPatch('scalar', patch)],
+    ['indexed band', 3, 'Dynamics Sub threshold', (patch) => replaceProofPatch('indexed-band', patch)],
+    ['top-level panel', 1, 'Master limiter ceiling', (patch) => replaceProofPatch('top-level-panel', patch)],
+    ['route', 4, 'Output gain', (patch) => replaceProofPatch('route', patch)],
 ];
 
 const PROOF_ROTARY_REPLACEMENT_CASES = EQ_ROTARY_ENDINGS.flatMap(([end, endGesture]) =>
     PROOF_ROTARY_SHAPES.map(
-        ([shape, uiLevel, knobIndex, replacement]) => [shape, end, uiLevel, knobIndex, replacement, endGesture] as const
+        ([shape, uiLevel, slider, replacement]) => [shape, end, uiLevel, slider, replacement, endGesture] as const
     )
 );
 
@@ -377,17 +379,22 @@ function deviceWrites(deviceId: string): Array<[string, number]> {
         .map(([, , name, value]): [string, number] => [name, value]);
 }
 
-// Keep the existing rotary-index probes bound to their original depth and
-// shared rail controls. Lower stages now coexist; the cumulative view test
-// separately observes their presence and preservation.
-function knobsForSelectedTier(container: HTMLElement): HTMLElement[] {
-    const name = ['Play controls', 'Shape controls', 'Build controls', 'Route controls', 'Lab controls'][
-        getProofState(DEVICE_ID).uiLevel - 1
+function selectSection(name: string): void {
+    fireEvent.click(within(screen.getByRole('group', { name: 'Proof editor sections' })).getByRole('button', { name }));
+}
+
+function renderProofPanel() {
+    const rendered = render(<ProofPanel deviceId={DEVICE_ID} />);
+    const section = ({ 1: 'Macros', 2: 'Macros', 3: 'EQ', 4: 'Signal Chain', 5: 'Metering' } as const)[
+        getProofState(DEVICE_ID).uiLevel
     ];
-    return Array.from(container.querySelectorAll<HTMLElement>('.cursor-ns-resize')).filter((knob) => {
-        const stage = knob.closest('section[aria-label$=" controls"]');
-        return stage === null || stage.getAttribute('aria-label') === name;
-    });
+    selectSection(section);
+    return rendered;
+}
+
+function knobsForSelectedSection(container: HTMLElement): HTMLElement[] {
+    const section = container.querySelector('section[aria-label$=" controls"]');
+    return Array.from(section?.querySelectorAll<HTMLElement>('.cursor-ns-resize') ?? []);
 }
 
 function seedState(overrides: Partial<ProofState> = {}): void {
@@ -412,136 +419,60 @@ afterEach(() => {
 });
 
 describe('ProofPanel', () => {
+    it('opens Signal Chain independently of the stored detail level', () => {
+        render(<ProofPanel deviceId="a" />);
+        const sections = screen.getByRole('group', { name: 'Proof editor sections' });
+        fireEvent.click(within(sections).getByRole('button', { name: 'Signal Chain' }));
+        expect(screen.getByRole('group', { name: 'Signal Chain Order' })).toHaveAttribute(
+            'aria-labelledby',
+            'a-chain-order-label'
+        );
+    });
+
     it('renders the panel for the given device without crashing', () => {
-        render(<ProofPanel deviceId={DEVICE_ID} />);
-        expect(screen.getByText('Mission')).toBeInTheDocument();
+        renderProofPanel();
+        expect(screen.getByText('Mastering desk')).toBeInTheDocument();
 
         const compareToggle = screen.getByRole('button', { name: 'A/B compare' });
         expect(compareToggle).toHaveAttribute('aria-pressed', String(getProofState(DEVICE_ID).abBypass));
     });
 
     it('exposes the compare control inside the mastering region', () => {
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
         const panel = screen.getByRole('region', { name: 'Proof mastering panel' });
         const compare = within(panel).getByRole('button', { name: 'A/B compare' });
         compare.focus();
         expect(compare).toHaveFocus();
     });
 
-    it('keeps rail cards at their intrinsic height so the rail owns overflow', () => {
-        render(<ProofPanel deviceId={DEVICE_ID} />);
-
-        const missionCard = screen.getByText('Mission').closest('section');
-        expect(missionCard).toHaveClass('shrink-0');
-    });
-
-    it('reserves a desk-column minimum that covers the EQ surface so the rails cannot crush it', () => {
-        seedState({ uiLevel: 3 });
-        render(<ProofPanel deviceId={DEVICE_ID} />);
-
-        const canvas = screen.getByLabelText('8-band parametric EQ frequency response');
-        const surfaceWidth = Number.parseFloat(canvas.style.width);
-        expect(surfaceWidth).toBeGreaterThan(0);
-
-        const grid = document.querySelector('.proof-faceplate > div');
-        const deskColumnMin = /minmax\((\d+(?:\.\d+)?)rem,1fr\)/.exec(grid?.className ?? '');
-        expect(deskColumnMin).not.toBeNull();
-        // The desk minimum must cover the EQ canvas plus the section (px-2)
-        // and desk (p-3) padding around it, so the surface is fully visible
-        // without scrolling whenever the desk column is at its minimum.
-        expect(Number.parseFloat(deskColumnMin![1]!) * 16).toBeGreaterThanOrEqual(surfaceWidth + 40);
-    });
-
-    it('keeps the desk window at a usable minimum height instead of letting the header starve it', () => {
-        seedState({ uiLevel: 3 });
-        render(<ProofPanel deviceId={DEVICE_ID} />);
-
-        const canvas = screen.getByLabelText('8-band parametric EQ frequency response');
-        const deskWindow = canvas.closest('.proof-window');
-        expect(deskWindow).toHaveClass('min-h-40');
-        expect(deskWindow).not.toHaveClass('min-h-0');
-    });
-
-    it.each<{ uiLevel: ProofState['uiLevel']; surface: string }>([
-        { uiLevel: 3, surface: '8-band parametric EQ frequency response' },
-        { uiLevel: 5, surface: 'Loudness history graph' },
-    ])('leaves no overflow trap between the desk window and the level-$uiLevel surface', ({ uiLevel, surface }) => {
-        seedState({ uiLevel });
-        render(<ProofPanel deviceId={DEVICE_ID} />);
-
-        const canvas = within(
-            screen.getByRole('region', { name: uiLevel === 3 ? 'Build controls' : 'Lab controls' })
-        ).getByLabelText(surface);
-        const deskWindow = canvas.closest('.proof-window');
-        expect(deskWindow).toHaveClass('overflow-auto');
-
-        // Any clipping or scrolling box between the desk window and its
-        // surfaces reintroduces the collapse: a scroll container's automatic
-        // minimum size is zero, so a fixed-width aside crushes the surface
-        // column and paints where the surface reports its hit targets, and a
-        // clipping box hides the overflow the desk window exists to scroll.
-        const traps: string[] = [];
-        for (let node = canvas.parentElement; node !== null && node !== deskWindow; node = node.parentElement) {
-            if (/(^|\s)overflow-/.test(node.className)) {
-                traps.push(node.className);
-            }
+    it.each([
+        ['EQ', '8-band parametric EQ frequency response'],
+        ['Metering', 'Loudness history graph'],
+    ])('keeps %s content inside the single scroll region', (section, surface) => {
+        renderProofPanel();
+        selectSection(section);
+        const panel = screen.getByRole('region', { name: 'Proof mastering panel' });
+        const canvas = within(panel).getByLabelText(surface);
+        expect(panel).toHaveClass('overflow-y-auto');
+        for (let node = canvas.parentElement; node !== null && node !== panel; node = node.parentElement) {
+            expect(node.className).not.toMatch(/(?:^|\s)overflow-(?:auto|scroll|x-auto|y-auto)(?:\s|$)/);
         }
-        expect(traps).toEqual([]);
     });
 
-    it.each<{ uiLevel: ProofState['uiLevel']; expectedNames: string[] }>([
-        {
-            uiLevel: 1,
-            expectedNames: ['Mission limiter ceiling', 'Master limiter ceiling'],
-        },
-        {
-            uiLevel: 2,
-            expectedNames: [
-                'Dynamics Threshold',
-                'Imager Width',
-                'Exciter Drive',
-                'Limiter Ceiling',
-                'Master limiter ceiling',
-            ],
-        },
-        {
-            uiLevel: 3,
-            expectedNames: [
-                'EQ Low Cut frequency',
-                'Dynamics Sub threshold',
-                'Imager Sub width',
-                'Exciter Sub drive',
-                'Limiter ceiling',
-                'Master limiter ceiling',
-            ],
-        },
-        {
-            uiLevel: 4,
-            expectedNames: ['Input gain', 'Output gain', 'Master limiter ceiling'],
-        },
-    ])('gives level $uiLevel controls stable, distinct accessible names', ({ uiLevel, expectedNames }) => {
-        seedState({ uiLevel });
-        render(<ProofPanel deviceId={DEVICE_ID} />);
-
-        const names = screen.getAllByRole('slider').map((control) => control.getAttribute('aria-label'));
-
-        expect(names).toEqual(expect.arrayContaining(expectedNames));
-        expect(names.every((name) => name !== null && name !== 'Parameter control')).toBe(true);
-        expect(new Set(names).size).toBe(names.length);
-
-        if (uiLevel === 2) {
-            const moduleButtons = [
-                ['EQ module', 'eqBypassed'],
-                ['Dynamics module', 'dynBypassed'],
-                ['Imager module', 'imgBypassed'],
-                ['Exciter module', 'excBypassed'],
-                ['Limiter module', 'limBypassed'],
-            ] as const;
-            const patch = getProofState(DEVICE_ID).patch;
-            for (const [name, key] of moduleButtons) {
-                expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', String(!patch[key]));
-            }
-        }
+    it.each([
+        ['Macros', ['Dynamics Threshold', 'Imager Width', 'Exciter Drive']],
+        ['EQ', ['EQ Low Cut frequency']],
+        ['Dynamics', ['Dynamics Sub threshold']],
+        ['Imager', ['Imager Sub width']],
+        ['Exciter', ['Exciter Sub drive']],
+        ['Limiter', ['Limiter ceiling']],
+        ['Signal Chain', ['Input gain', 'Output gain']],
+    ])('exposes named %s controls', (section, names) => {
+        renderProofPanel();
+        selectSection(section);
+        const labels = screen.getAllByRole('slider').map((control) => control.getAttribute('aria-label'));
+        expect(labels).toEqual(expect.arrayContaining([...names, 'Master limiter ceiling']));
+        expect(new Set(labels).size).toBe(labels.length);
     });
 
     it('finalizes a rotary preview before dispatching an interrupted target selection', () => {
@@ -549,7 +480,7 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
         const knob = screen.getByRole('slider', { name: 'EQ Low Cut frequency' });
         const initialFrequency = getProofState(DEVICE_ID).patch.eqBands[0]?.freq;
@@ -561,7 +492,7 @@ describe('ProofPanel', () => {
         expect(previewFrequency).not.toBe(initialFrequency);
         expect(persistDevicePatchMock).not.toHaveBeenCalled();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Broadcast' }));
+        fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value: 'broadcast' } });
 
         expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
         expect(persistDevicePatchMock).toHaveBeenNthCalledWith(
@@ -591,7 +522,7 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
 
-        const { container } = render(<ProofPanel deviceId={DEVICE_ID} />);
+        const { container } = renderProofPanel();
         const canvas = container.querySelector<HTMLCanvasElement>(
             'canvas[aria-label="8-band parametric EQ frequency response"]'
         );
@@ -624,7 +555,7 @@ describe('ProofPanel', () => {
         expect(previewBand?.gain).not.toBe(initialBand.gain);
         expect(persistDevicePatchMock).not.toHaveBeenCalled();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Broadcast' }));
+        fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value: 'broadcast' } });
 
         expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
         expect(persistDevicePatchMock).toHaveBeenNthCalledWith(
@@ -660,7 +591,7 @@ describe('ProofPanel', () => {
         bridges.set(OTHER_DEVICE_ID, bridgeB);
         seedState({ uiLevel: 4 });
 
-        const { rerender } = render(<ProofPanel deviceId={DEVICE_ID} />);
+        const { rerender } = renderProofPanel();
         const staleKnob = screen.getByRole('slider', { name: 'Input gain' });
         const initialGain = getProofState(DEVICE_ID).patch.inputGain;
 
@@ -694,6 +625,7 @@ describe('ProofPanel', () => {
         expect(deviceWrites(DEVICE_ID)).toHaveLength(1);
         expect(deviceWrites(OTHER_DEVICE_ID)).toEqual([]);
 
+        selectSection('Signal Chain');
         const freshKnob = screen.getByRole('slider', { name: 'Input gain' });
         const initialDeviceBGain = getProofState(OTHER_DEVICE_ID).patch.inputGain;
         fireEvent.pointerDown(freshKnob, { button: 0, pointerId: 67, clientY: 100 });
@@ -742,9 +674,9 @@ describe('ProofPanel', () => {
             expect(options?.shouldExecute?.()).toBe(true);
             options?.onCommitted?.();
         });
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
-        const knob = screen.getByRole('slider', { name: 'Limiter Ceiling' });
+        const knob = screen.getByRole('slider', { name: 'Master limiter ceiling' });
         const initialCeiling = getProofState(DEVICE_ID).patch.limCeiling;
         fireEvent.pointerDown(knob, { button: 0, pointerId: 63, clientY: 100 });
         fireEvent.pointerMove(knob, { pointerId: 63, clientY: 70 });
@@ -790,7 +722,7 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
 
-        const { container } = render(<ProofPanel deviceId={DEVICE_ID} />);
+        const { container } = renderProofPanel();
         const canvas = container.querySelector<HTMLCanvasElement>(
             'canvas[aria-label="8-band parametric EQ frequency response"]'
         );
@@ -824,7 +756,7 @@ describe('ProofPanel', () => {
         expect(persistDevicePatchMock).not.toHaveBeenCalled();
 
         fireEvent.click(
-            within(screen.getByRole('region', { name: 'Build controls' })).getByRole('button', { name: 'EQ module' })
+            within(screen.getByRole('region', { name: 'EQ controls' })).getByRole('button', { name: 'EQ module' })
         );
 
         expect(persistDevicePatchMock).toHaveBeenCalledTimes(2);
@@ -870,7 +802,7 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 4 });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
         const knob = screen.getByRole('slider', { name: 'Input gain' });
         const initialGain = getProofState(DEVICE_ID).patch.inputGain;
@@ -925,9 +857,9 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 2 });
 
-        const { container } = render(<ProofPanel deviceId={DEVICE_ID} />);
-        const knobs = knobsForSelectedTier(container);
-        expect(knobs).toHaveLength(5);
+        const { container } = renderProofPanel();
+        const knobs = knobsForSelectedSection(container);
+        expect(knobs).toHaveLength(3);
         const exciterKnob = knobs[2]!;
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 7, clientY: 100 });
@@ -951,9 +883,9 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 2 });
 
-        const { container, unmount } = render(<ProofPanel deviceId={DEVICE_ID} />);
-        const knobs = knobsForSelectedTier(container);
-        expect(knobs).toHaveLength(5);
+        const { container, unmount } = renderProofPanel();
+        const knobs = knobsForSelectedSection(container);
+        expect(knobs).toHaveLength(3);
         const exciterKnob = knobs[2]!;
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 8, clientY: 100 });
@@ -974,7 +906,7 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
 
-        const { container, unmount } = render(<ProofPanel deviceId={DEVICE_ID} />);
+        const { container, unmount } = renderProofPanel();
         const canvas = container.querySelector<HTMLCanvasElement>(
             'canvas[aria-label="8-band parametric EQ frequency response"]'
         );
@@ -990,7 +922,7 @@ describe('ProofPanel', () => {
         expect(persistDevicePatchMock).not.toHaveBeenCalled();
 
         fireEvent.click(
-            within(screen.getByRole('group', { name: 'Effect control detail' })).getByRole('button', { name: 'shape' })
+            within(screen.getByRole('group', { name: 'Proof editor sections' })).getByRole('button', { name: 'Macros' })
         );
 
         expect(persistDevicePatchMock).toHaveBeenCalledTimes(1);
@@ -1011,7 +943,7 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
 
-        const { container } = render(<ProofPanel deviceId={DEVICE_ID} />);
+        const { container } = renderProofPanel();
         const canvas = container.querySelector<HTMLCanvasElement>(
             'canvas[aria-label="8-band parametric EQ frequency response"]'
         );
@@ -1022,7 +954,7 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 15 });
         fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 15 });
-        fireEvent.click(screen.getByRole('button', { name: /Streaming Master/ }));
+        fireEvent.change(screen.getByRole('combobox', { name: 'Preset' }), { target: { value: 'streaming' } });
 
         expect(prepareProofPatchSelection).toHaveBeenCalledExactlyOnceWith(DEVICE_ID, {
             kind: 'preset',
@@ -1040,23 +972,23 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
 
-        const { container, unmount } = render(<ProofPanel deviceId={DEVICE_ID} />);
+        const { container, unmount } = renderProofPanel();
         const canvas = container.querySelector<HTMLCanvasElement>(
             'canvas[aria-label="8-band parametric EQ frequency response"]'
         );
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const knobs = knobsForSelectedTier(container);
-        const dynamicsCrossover = knobs[24];
-        if (!dynamicsCrossover) {
-            throw new Error('Expected the first Dynamics crossover knob');
-        }
         const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
 
         fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 21 });
         fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 21 });
         const curveBand = getProofState(DEVICE_ID).patch.eqBands[2];
+        selectSection('Dynamics');
+        const dynamicsCrossover = knobsForSelectedSection(container)[0];
+        if (!dynamicsCrossover) {
+            throw new Error('Expected the first Dynamics crossover knob');
+        }
 
         fireEvent.pointerDown(dynamicsCrossover, { button: 0, pointerId: 22, clientY: 100 });
         fireEvent.pointerMove(dynamicsCrossover, { pointerId: 22, clientY: 80 });
@@ -1099,14 +1031,14 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
 
-        const { container, unmount } = render(<ProofPanel deviceId={DEVICE_ID} />);
+        const { container, unmount } = renderProofPanel();
         const canvas = container.querySelector<HTMLCanvasElement>(
             'canvas[aria-label="8-band parametric EQ frequency response"]'
         );
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const knobs = knobsForSelectedTier(container);
+        const knobs = knobsForSelectedSection(container);
         const otherEqGain = knobs[10];
         if (!otherEqGain) {
             throw new Error('Expected the next EQ band gain knob');
@@ -1164,8 +1096,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 3, patch: factoryPreset.patch });
 
-        const { container, unmount } = render(<ProofPanel deviceId={DEVICE_ID} />);
-        const knobs = knobsForSelectedTier(container);
+        const { container, unmount } = renderProofPanel();
+        const knobs = knobsForSelectedSection(container);
         expect(knobs.length).toBeGreaterThan(10);
         const firstKnob = knobs[6];
         const secondKnob = knobs[10];
@@ -1220,14 +1152,14 @@ describe('ProofPanel', () => {
             bridges.set(DEVICE_ID, bridge);
             seedState({ uiLevel: 3 });
 
-            const { container, unmount } = render(<ProofPanel deviceId={DEVICE_ID} />);
+            const { container, unmount } = renderProofPanel();
             const canvas = container.querySelector<HTMLCanvasElement>(
                 'canvas[aria-label="8-band parametric EQ frequency response"]'
             );
             if (!canvas) {
                 throw new Error('Expected the Level 3 EQ curve canvas');
             }
-            const knobs = knobsForSelectedTier(container);
+            const knobs = knobsForSelectedSection(container);
             const knob = knobs[field === 'frequency' ? 6 : 7];
             if (!knob) {
                 throw new Error(`Expected the EQ band 2 ${field} knob`);
@@ -1346,8 +1278,8 @@ describe('ProofPanel', () => {
             bridges.set(DEVICE_ID, bridge);
             seedState({ uiLevel: 3 });
 
-            const { container, unmount } = render(<ProofPanel deviceId={DEVICE_ID} />);
-            const knobs = knobsForSelectedTier(container);
+            const { container, unmount } = renderProofPanel();
+            const knobs = knobsForSelectedSection(container);
             const knob = knobs[6 + fieldIndex];
             if (!knob) {
                 throw new Error(`Expected the EQ ${_field} knob`);
@@ -1357,7 +1289,7 @@ describe('ProofPanel', () => {
             fireEvent.pointerMove(knob, { pointerId: 16, clientY: 80 });
             expect(getProofState(DEVICE_ID).patch.presetId).toBeUndefined();
 
-            fireEvent.click(screen.getByRole('button', { name: /Streaming Master/ }));
+            fireEvent.change(screen.getByRole('combobox', { name: 'Preset' }), { target: { value: 'streaming' } });
             expect(prepareProofPatchSelection).toHaveBeenCalledExactlyOnceWith(DEVICE_ID, {
                 kind: 'preset',
                 presetId: 'streaming',
@@ -1379,17 +1311,19 @@ describe('ProofPanel', () => {
 
     it.each(PROOF_ROTARY_REPLACEMENT_CASES)(
         'preserves an authoritative replacement after a stale Proof %s drag via %s',
-        (_shape, _end, uiLevel, knobIndex, replacement, endGesture) => {
+        (_shape, _end, uiLevel, slider, replacement, endGesture) => {
             const bridge = makeBridge();
             bridges.set(DEVICE_ID, bridge);
             seedState({ uiLevel });
 
-            const { container, unmount } = render(<ProofPanel deviceId={DEVICE_ID} />);
-            const knobs = knobsForSelectedTier(container);
-            const knob = knobs[knobIndex];
-            if (!knob) {
-                throw new Error(`Expected the ${_shape} Proof rotary`);
+            const { unmount } = renderProofPanel();
+            if (_shape === 'scalar') {
+                selectSection('Limiter');
             }
+            if (_shape === 'indexed band') {
+                selectSection('Dynamics');
+            }
+            const knob = screen.getByRole('slider', { name: slider });
 
             fireEvent.pointerDown(knob, { button: 0, pointerId: 16, clientY: 100 });
             fireEvent.pointerMove(knob, { pointerId: 16, clientY: 80 });
@@ -1418,8 +1352,8 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
 
-        const { container } = render(<ProofPanel deviceId={DEVICE_ID} />);
-        const knobs = knobsForSelectedTier(container);
+        const { container } = renderProofPanel();
+        const knobs = knobsForSelectedSection(container);
         const knob = knobs[6 + fieldIndex];
         if (!knob) {
             throw new Error(`Expected the EQ ${_field} knob`);
@@ -1440,7 +1374,7 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ abBypass: false });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
         // Clicking the compare chip must route through setProofParam (engine) and
         // setProofAbBypass (store) — the prior implementation poked proofStore.set
@@ -1456,7 +1390,7 @@ describe('ProofPanel', () => {
         sampleRateMock.mockReturnValue(48_000);
         seedState({ uiLevel: 4, latency: 480 });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
         // 480 samples / 48000 Hz = 10.0 ms. At the old hard-coded 44100 it would read 10.9 ms.
         expect(screen.getByText(/\(10\.0ms\)/)).toBeInTheDocument();
@@ -1467,11 +1401,12 @@ describe('ProofPanel', () => {
     it('exposes keyboard-labelled chain-reorder controls and a live order announcement', () => {
         seedState({ uiLevel: 4 });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
         expect(screen.getByLabelText('Move EQ later in the chain')).toBeInTheDocument();
         expect(screen.getByLabelText('Move Limiter earlier in the chain')).toBeInTheDocument();
-        const status = screen.getByRole('status');
+        const status = within(screen.getByRole('region', { name: 'Signal Chain controls' })).getByRole('status');
+        expect(status.parentElement).toHaveClass('relative');
         expect(status).toHaveTextContent('Signal chain order: EQ, Dynamics, Imager, Exciter, Limiter');
     });
 
@@ -1489,7 +1424,7 @@ describe('ProofPanel', () => {
             ],
         });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
         const inputMeter = screen.getByLabelText('IN peak left');
         expect(inputMeter).toHaveAttribute('role', 'meter');
@@ -1502,7 +1437,7 @@ describe('ProofPanel', () => {
     it('announces the streaming loudness warning as an alert', () => {
         seedState({ uiLevel: 1, integratedLufs: -8 }); // well above the -14 streaming target
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
         const alert = screen.getByRole('alert');
         expect(alert).toHaveTextContent(/turned down/);
@@ -1519,9 +1454,9 @@ describe('ProofPanel', () => {
                 patch: { ...getProofState(DEVICE_ID).patch, target, targetLufs },
             });
 
-            render(<ProofPanel deviceId={DEVICE_ID} />);
+            renderProofPanel();
 
-            expect(screen.getByRole('alert').textContent).toBe(message);
+            expect(screen.getByRole('alert').textContent).toContain(message);
         }
     );
 
@@ -1534,7 +1469,7 @@ describe('ProofPanel', () => {
                 patch: { ...getProofState(DEVICE_ID).patch, target, targetLufs },
             });
 
-            render(<ProofPanel deviceId={DEVICE_ID} />);
+            renderProofPanel();
 
             expect(screen.getByRole('alert').textContent).toBe(`${message} ${advice}`);
         }
@@ -1547,15 +1482,15 @@ describe('ProofPanel', () => {
             patch: { ...getProofState(DEVICE_ID).patch, target: 'streaming', targetLufs: -14 },
         });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('announces and clears each Lab meter warning at its own threshold for the selected Proof', () => {
         seedState({ uiLevel: 5 });
-        render(<ProofPanel deviceId={DEVICE_ID} />);
-        const lab = within(screen.getByRole('region', { name: 'Lab controls' }));
+        renderProofPanel();
+        const lab = within(screen.getByRole('region', { name: 'Metering controls' }));
         const boundaryFrame = { ...METER_FRAME, integratedLufs: -14.5, truePeakDb: -1, correlation: 0.3 };
         const truePeakWarning = /^True Peak out of range:/;
         const correlationWarning = /^Correlation out of range:/;
@@ -1587,10 +1522,25 @@ describe('ProofPanel', () => {
         expect(lab.queryByRole('alert', { name: correlationWarning })).not.toBeInTheDocument();
     });
 
+    it('places the metering plots and comparison in separate narrow grid rows', () => {
+        renderProofPanel();
+        selectSection('Metering');
+        const history = screen.getByLabelText('Loudness history graph');
+        const balance = screen.getByLabelText('Tonal balance display with Harman target curve');
+        const comparison = screen.getByText('Gain Applied').parentElement?.parentElement;
+        const chartColumn = history.parentElement?.parentElement;
+        const grid = chartColumn?.parentElement;
+        expect(chartColumn).toContainElement(balance);
+        expect(chartColumn).toHaveClass('min-w-0');
+        expect(comparison).toHaveClass('min-w-0');
+        expect(grid).toHaveClass('grid', 'grid-cols-1', '@3xl:grid-cols-[minmax(0,1fr)_10rem]');
+        expect(comparison?.parentElement).toBe(grid);
+    });
+
     it('shows signed Lab gain from live input and output only when both readings are available', () => {
         seedState({ uiLevel: 5 });
-        render(<ProofPanel deviceId={DEVICE_ID} />);
-        const lab = within(screen.getByRole('region', { name: 'Lab controls' }));
+        renderProofPanel();
+        const lab = within(screen.getByRole('region', { name: 'Metering controls' }));
         const gain = lab.getByText('Gain Applied').parentElement;
         const frame = { ...METER_FRAME, integratedLufs: -14.5 };
 
@@ -1616,7 +1566,7 @@ describe('ProofPanel', () => {
         const snapshot = vi.mocked(getProofPatchSnapshot);
         seedState({ uiLevel: 3 });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
         snapshot.mockClear();
 
         act(() => {
@@ -1647,7 +1597,7 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ abBypass: false });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
         fireEvent.click(screen.getByText('B / wet'));
 
         // `ab_bypass` is runtime state: a persisted 1 replays as a fully
@@ -1667,8 +1617,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 2, patch: edm.patch });
 
-        const { container } = render(<ProofPanel deviceId={DEVICE_ID} />);
-        const imagerKnob = knobsForSelectedTier(container)[1]!;
+        const { container } = renderProofPanel();
+        const imagerKnob = knobsForSelectedSection(container)[1]!;
 
         fireEvent.pointerDown(imagerKnob, { button: 0, pointerId: 71, clientY: 100 });
         fireEvent.pointerMove(imagerKnob, { pointerId: 71, clientY: 80 });
@@ -1691,8 +1641,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 2, patch: warm.patch });
 
-        const { container } = render(<ProofPanel deviceId={DEVICE_ID} />);
-        const exciterKnob = knobsForSelectedTier(container)[2]!;
+        const { container } = renderProofPanel();
+        const exciterKnob = knobsForSelectedSection(container)[2]!;
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 72, clientY: 100 });
         fireEvent.pointerMove(exciterKnob, { pointerId: 72, clientY: 80 });
@@ -1718,8 +1668,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 2, patch: edm.patch });
 
-        const { container } = render(<ProofPanel deviceId={DEVICE_ID} />);
-        const dynamicsKnob = knobsForSelectedTier(container)[0]!;
+        const { container } = renderProofPanel();
+        const dynamicsKnob = knobsForSelectedSection(container)[0]!;
 
         fireEvent.pointerDown(dynamicsKnob, { button: 0, pointerId: 73, clientY: 100 });
         fireEvent.pointerMove(dynamicsKnob, { pointerId: 73, clientY: 80 });
@@ -1750,7 +1700,8 @@ describe('ProofPanel', () => {
                 patch: { ...getProofState(DEVICE_ID).patch, target: 'custom', targetLufs: -18 },
             });
 
-            render(<ProofPanel deviceId={DEVICE_ID} />);
+            renderProofPanel();
+            selectSection('Metering');
 
             expect(fillText).toHaveBeenCalledWith('-18 LUFS', expect.any(Number), expect.any(Number));
         } finally {
@@ -1762,7 +1713,7 @@ describe('ProofPanel', () => {
     it('does not render the no-op EQ Output Gain knob in the shape view', () => {
         seedState({ uiLevel: 2 });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
         expect(screen.queryByText('Output Gain')).not.toBeInTheDocument();
     });
@@ -1772,9 +1723,10 @@ describe('ProofPanel', () => {
         bridges.set(DEVICE_ID, bridge);
         seedState({ uiLevel: 3 });
 
-        render(<ProofPanel deviceId={DEVICE_ID} />);
+        renderProofPanel();
 
-        const limiterToggle = within(screen.getByRole('region', { name: 'Build controls' })).getByRole('button', {
+        selectSection('Limiter');
+        const limiterToggle = within(screen.getByRole('region', { name: 'Limiter controls' })).getByRole('button', {
             name: 'Limiter module',
         });
         expect(limiterToggle).toHaveAttribute('aria-pressed', 'true');
@@ -1789,21 +1741,21 @@ describe('ProofPanel', () => {
         (element?.className ?? '').split(/\s+/).filter((token) => token.startsWith('min-h-'));
 
     it('keeps the faceplate overflow-auto with no min-height floor so it scrolls instead of clipping', () => {
-        const { container } = render(<ProofPanel deviceId={DEVICE_ID} />);
+        const { container } = renderProofPanel();
         const faceplate = container.querySelector<HTMLElement>('.proof-faceplate');
         expect(faceplate).not.toBeNull();
         expect(faceplate).toHaveClass('h-full');
-        expect(faceplate).toHaveClass('overflow-auto');
+        expect(faceplate).toHaveClass('overflow-y-auto');
+        expect(faceplate?.tagName).toBe('SECTION');
+        expect(faceplate).toHaveAttribute('tabindex', '0');
+        expect(faceplate).toHaveClass('[&>*]:shrink-0');
         expect(faceplate).not.toHaveClass('overflow-hidden');
         expect(minHeightClasses(faceplate)).toEqual(['min-h-0']);
     });
 
-    it('keeps the grid row min-h-0 with no min-height floor so rails own their overflow', () => {
-        const { container } = render(<ProofPanel deviceId={DEVICE_ID} />);
-        const faceplate = container.querySelector<HTMLElement>('.proof-faceplate');
-        const grid = faceplate?.querySelector<HTMLElement>('.grid');
-        expect(grid).not.toBeNull();
-        expect(grid).toHaveClass('h-full');
-        expect(minHeightClasses(grid)).toEqual(['min-h-0']);
+    it('lets the readout grid shrink inside the scroll region', () => {
+        const { container } = renderProofPanel();
+        const grid = container.querySelector<HTMLElement>('.proof-faceplate .grid');
+        expect(grid).toHaveClass('min-w-0');
     });
 });

@@ -13,7 +13,7 @@ import {
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, markerStore, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getAutomationParameterRange, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
 import { setAutomationParameterRangeResolver } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
@@ -65,7 +65,7 @@ describe('Inspector device automation target admission', () => {
 
     beforeEach(async () => {
         fillAudioEngineToken();
-        Object.assign(audioEngine.context, createMockAudioContext());
+        Object.assign(readAudioEngine().context, createMockAudioContext());
         initEngineDeviceCollaborators();
         setAutomationParameterRangeResolver(getAutomationParameterRange);
         Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
@@ -119,7 +119,7 @@ describe('Inspector device automation target admission', () => {
     afterEach(() => {
         cleanup();
         vi.restoreAllMocks();
-        audioEngine.setUseCaseDeviceCollaborators(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
         commandUseCases.clearUndoHistory();
         commandUseCases.resetActionReplayAuthority();
         clearHandlerRegistry();

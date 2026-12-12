@@ -16,7 +16,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type Page } from 'playwright';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { runGrandBouleBufferComparison } from '../compareDesktopGrandBouleBuffer.ts';
 import { type EditorFamilyDrive } from '../desktopEditorFamilyEvidence.ts';
@@ -43,7 +44,9 @@ import {
     measureSignalWindow,
     type AuditionObservations,
 } from '../desktopGrandBouleAuditionEvidence.ts';
+import { type captureReferencePair } from '../desktopGrandBouleReferenceTap.ts';
 import { readPayloadIdentity } from '../desktopLatencyRecord.ts';
+import { runGrandBouleReferenceWitness } from '../diagnoseDesktopGrandBouleReference.ts';
 import {
     captureBuildReceipt,
     runEditorWorkspaceProof,
@@ -51,6 +54,7 @@ import {
     runProof,
     runGrandBouleAuditionProof,
     runCrumbsSamplerProof,
+    writeFinalJson,
 } from '../proveDesktopFermenter.ts';
 
 const tempDirs: string[] = [];
@@ -1113,6 +1117,132 @@ describe('packaged editor workspace proof', () => {
         const record = JSON.parse(readFileSync(output, 'utf8'));
         expect(record).toMatchObject({ verdict: 'not-run', scope: 'packaged-premium-editor-workspace' });
         expect(record.observations.stages).toHaveLength(WORKSPACE_STAGES.length);
+    });
+});
+
+describe('bound Grand Boule reference tap startup', () => {
+    async function startWitness(script: string, canonicalFailure = 'reference-continuity-invalid') {
+        const { options, receipt, env } = fixture('1');
+        const canonical = join(options.checkout, 'canonical.json');
+        const canonicalBytes = JSON.stringify({
+            schemaVersion: 1,
+            scope: 'packaged-grand-boule-output-audition',
+            expected: { sourceSha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT },
+            build: receipt,
+            verdict: 'failed',
+            failureCode: canonicalFailure,
+        });
+        writeFileSync(canonical, canonicalBytes);
+        const observe = vi.fn(async () => {});
+        const compile = vi.fn((_checkout: string, directory: string) => {
+            const helper = join(directory, 'tap-fixture');
+            writeFileSync(helper, `#!/usr/bin/env node\n${script}\n`, { mode: 0o700 });
+            return helper;
+        });
+        const page = {
+            context: () => ({
+                browser: () => ({
+                    newBrowserCDPSession: async () => ({
+                        send: async () => ({ processInfo: [{ type: 'browser', id: process.pid }] }),
+                        detach: async () => {},
+                    }),
+                }),
+            }),
+        } as unknown as Page;
+        const report = await runGrandBouleReferenceWitness(
+            options,
+            canonical,
+            {
+                ...env,
+                RUNNER_ENVIRONMENT: 'github-hosted',
+                GITHUB_EVENT_NAME: 'schedule',
+                GITHUB_REF: 'refs/heads/main',
+            },
+            {
+                hostSupported: true,
+                compile,
+                async drive(_binary, observations, _latency, witness) {
+                    if (!witness) {
+                        throw new Error('missing paired-reference observer');
+                    }
+                    await witness(page, observe);
+                    observations.appQuit = true;
+                },
+            }
+        );
+        const output = join(options.checkout, 'witness.json');
+        writeFinalJson(output, report);
+        return { report, receipt, canonicalBytes, observe, compile, written: readFileSync(output, 'utf8') };
+    }
+
+    it.each([
+        [3, 'process-or-device-validation'],
+        [4, 'process-tap-creation'],
+        [7, 'aggregate-creation'],
+        [8, 'io-proc-start'],
+        [19, 'child-failure'],
+    ])('retains pre-ready exit %i and its startup stage in the bound receipt', async (code, startupFailure) => {
+        const { report, receipt, canonicalBytes, observe, written } = await startWitness(`process.exit(${code});`);
+        expectTypeOf(report.witness).toEqualTypeOf<Awaited<ReturnType<typeof captureReferencePair>> | null>();
+        expectTypeOf(report.canonicalSha256).toEqualTypeOf<string | null>();
+        expectTypeOf(report.unavailable).toEqualTypeOf<string | null>();
+        expect(JSON.parse(written)).toMatchObject({
+            scope: 'packaged-grand-boule-reference-witness',
+            build: receipt,
+            failureCode: null,
+            canonicalSha256: createHash('sha256').update(canonicalBytes).digest('hex'),
+            witness: { state: 'unavailable', reason: 'tap-admission', startupFailure },
+            observations: { appQuit: true },
+        });
+        expect(report).not.toHaveProperty('verdict');
+        expect(observe).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes a living helper that never reports ready from an early child failure', async () => {
+        const { report, receipt, observe } = await startWitness('setInterval(() => {}, 1000);');
+        expect(report.build).toEqual(receipt);
+        expect(report.witness).toEqual({ state: 'unavailable', reason: 'tap-admission', startupFailure: 'timeout' });
+        expect(observe).not.toHaveBeenCalled();
+    }, 25_000);
+
+    it('starts observation after ready and preserves the existing abnormal-exit result', async () => {
+        const { report, receipt, observe } = await startWitness(
+            "process.stdout.write('ready\\n'); setInterval(() => {}, 1000);"
+        );
+        expect(report.build).toEqual(receipt);
+        expect(report.witness).toEqual({ state: 'unavailable', reason: 'tap-exit' });
+        expect(observe).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('reads both capture files after a ready helper exits cleanly', async () => {
+        const { report, receipt, observe } = await startWitness(`
+            const { writeFileSync } = require('node:fs');
+            process.on('SIGTERM', () => {
+                writeFileSync(process.argv[4], 'fixture source');
+                writeFileSync(process.argv[5], 'fixture input');
+                process.exit(0);
+            });
+            process.stdout.write('ready\\n');
+            setInterval(() => {}, 1000);
+        `);
+        expect(report.build).toEqual(receipt);
+        expect(report.witness).toMatchObject({
+            state: 'measured',
+            pair: { status: 'inconclusive', reason: 'records-incomplete' },
+        });
+        expect(observe).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('preserves canonical failure admission before compiling or starting a helper', async () => {
+        const { report, receipt, compile, observe } = await startWitness('process.exit(3);', 'driver-failed');
+        expect(report).toMatchObject({
+            build: receipt,
+            unavailable: 'canonical-reference-failure-unavailable',
+            canonicalSha256: null,
+            witness: null,
+        });
+        expect(compile).not.toHaveBeenCalled();
+        expect(observe).not.toHaveBeenCalled();
     });
 });
 

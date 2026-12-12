@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createTrack } from '#/modules/Arrangement/useCases';
+import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
 
 import { ensureTrackStrips } from '../ensureTrackStrips';
 
@@ -166,7 +167,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
         readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
@@ -201,6 +202,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxParam: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -533,6 +536,79 @@ describe('ensureTrackStrips', () => {
         expect(mocks.projectTrackToLiveStrip).toHaveBeenCalledTimes(2);
         expect(mocks.projectTrackToLiveStrip).toHaveBeenLastCalledWith({ mode: 'sends', trackId: 'audio' });
         expect(mocks.wireSidechainRoutes).toHaveBeenCalledOnce();
+    });
+
+    it('collects only exact scan-known hosted effects, including descriptor IDs', () => {
+        const activation = Promise.resolve({ status: 'active' as const });
+        const device = (id: string, reference: string) => ({
+            id,
+            name: id,
+            type: 'external-plugin',
+            bypassed: false,
+            parameterValues: {},
+            externalPluginId: reference,
+            externalInstanceId: `instance-${id}`,
+        });
+        const devices = [
+            device('effect', 'effect-id'),
+            device('descriptor', 'descriptor-id'),
+            device('instrument', 'instrument-id'),
+            device('unknown', 'unknown-id'),
+            device('name', 'Display Name'),
+        ];
+        mocks.trackStoreValue.value = {
+            tracks: [{ ...createTrack({ id: 'audio', name: 'Audio', kind: 'audio' }), devices }],
+            selectedTrackId: null,
+        };
+        const scanned = (id: string, descriptor_id: string, category: string, name = id) => ({
+            id,
+            descriptor_id,
+            category,
+            name,
+            vendor: '',
+            format: 'clap',
+            path: '',
+            version: '',
+            num_inputs: 2,
+            num_outputs: 2,
+            num_parameters: 0,
+            has_custom_ui: false,
+        });
+        pluginScanStore.set({
+            ...defaultPluginScanState,
+            scannedPlugins: [
+                scanned('effect-id', 'effect-descriptor', 'effect'),
+                scanned('other-id', 'descriptor-id', 'reverb'),
+                scanned('instrument-id', 'instrument-descriptor', 'instrument'),
+                scanned('name-id', 'name-descriptor', 'effect', 'Display Name'),
+            ],
+        });
+        mocks.projectTrackToLiveStrip.mockImplementation(
+            (input: {
+                mode?: string;
+                onExternalPluginActivation?: (promise: typeof activation, id: string) => void;
+            }) => {
+                if (input.mode === 'sends') {
+                    return { status: 'projected' };
+                }
+                for (const item of devices) {
+                    input.onExternalPluginActivation?.(activation, item.externalInstanceId);
+                }
+                return { acceptance: 'accepted', application: 'applied', runtimeRevision: 1 };
+            }
+        );
+        try {
+            expect(ensureTrackStrips({ collectHostedEffectActivations: true })).toEqual({
+                status: 'ready',
+                externalPluginActivations: [],
+                hostedEffectActivations: [
+                    { instanceId: 'instance-effect', activation },
+                    { instanceId: 'instance-descriptor', activation },
+                ],
+            });
+        } finally {
+            pluginScanStore.set(defaultPluginScanState);
+        }
     });
 
     it('reports send owner admission failure before final sidechain wiring', () => {

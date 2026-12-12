@@ -1,4 +1,4 @@
-import { type MelodyScaleType } from '../../useCases/generateMelody/algorithm';
+import { type MelodyScaleType } from '../../models/GenerationStyles';
 import { applyMelodyToTrack } from '../../useCases/generateMelody/applyToTrack';
 
 import { createGenerationHandler } from './createGenerationHandler';

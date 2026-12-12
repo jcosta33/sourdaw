@@ -334,7 +334,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         relocateNoteExpression: ({ timeline }: { timeline: unknown }) => ({ timeline, expression: undefined }),
         registerScheduledSource: vi.fn(),
         scheduleFaustNote: vi.fn(),
-        audioEngine: {
+        AudioEngineToken: {
             beginAudioPreviewIntent: () => ({
                 signal: new AbortController().signal,
                 isCurrent: () => true,
@@ -364,6 +364,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         readNativeEnginePlayheadSeconds: (): number | null => null,
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };

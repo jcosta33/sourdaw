@@ -823,11 +823,11 @@
                 },
                 {
                     "path": "src/app/__tests__/agentSourceExamples.spec.ts",
-                    "digest": "125b82ad7a7902cd0ac93285f0209042c2192439ba53da28986e9a16316d0868"
+                    "digest": "2b2f6beeece57562e09138103a1c825410f9795f236f482eb26003dde3ed177f"
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
-                    "digest": "61a1730a917acb8c9dbed987e5e7c9b41f75c5cf07506f22aa9c7a6ec451c412"
+                    "digest": "8082ab1018c6a446a5f66a815c23c9a688f7ea1823032d05b5c2c7c606ca9158"
                 }
             ]
         },
@@ -883,7 +883,7 @@
                 },
                 {
                     "path": "src/app/__tests__/agentCampaignBaseline.spec.ts",
-                    "digest": "fbe8b0c8aaaadcbb6602199302a435c0b966ea024dafd179b401c798ffc447e7"
+                    "digest": "cb959c43e2a18b1862ca4949c20b0065d9c47a1c176acca0bc72d662d329505a"
                 }
             ]
         },

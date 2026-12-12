@@ -25,16 +25,48 @@ function getKnownActionTypes(): ReadonlySet<string> {
     return new Set([...handlerTypes, ...getRuntimeActionTypes()]);
 }
 
+type RunnableRegistration = Pick<ReturnType<typeof getExecutableCommandRegistrations>[number], 'discoverability'> & {
+    readonly actionType: string;
+};
+
 /**
  * What an agent can run, read from neither contract under check: a visible executable registration
  * (the rule `agentProtocolHiddenCommands.spec.ts` applies) that the AI runtime vocabulary also
  * names. An interim-unsupported type has no executable registration, so it is already outside.
  */
-function getAgentRunnableNames(): ReadonlySet<string> {
-    const runtimeTypes = new Set<string>(getRuntimeActionTypes());
-    const visible = getExecutableCommandRegistrations().filter(({ discoverability }) => discoverability === 'visible');
+function deriveRunnableNames(
+    registrations: readonly RunnableRegistration[],
+    runtimeTypes: ReadonlySet<string>
+): ReadonlySet<string> {
+    const visible = registrations.filter(({ discoverability }) => discoverability === 'visible');
     const runnable = visible.filter(({ actionType }) => runtimeTypes.has(actionType));
     return new Set(runnable.map(({ actionType }) => actionType));
+}
+
+function getAgentRunnableNames(): ReadonlySet<string> {
+    return deriveRunnableNames(getExecutableCommandRegistrations(), new Set<string>(getRuntimeActionTypes()));
+}
+
+function buildContractManifest(contractId: string, operationNames: readonly string[]): ProtocolManifest {
+    return [
+        {
+            id: contractId,
+            owner: 'MIDI',
+            schemaVersion: 1,
+            capabilities: ['x'],
+            operations: operationNames.map((name) => ({ name, version: '1', availability: 'available' })),
+            availability: 'available',
+            compatibility: {
+                mode: 'discard-retired',
+                behavior: 'x',
+                canonicalProjectRequiresCommandReplay: false,
+            },
+        },
+    ];
+}
+
+function buildTransformManifest(operationNames: readonly string[]): ProtocolManifest {
+    return buildContractManifest('transform', operationNames);
 }
 
 function findUnrunnableOperations(
@@ -74,30 +106,67 @@ describe('agent protocol catalog operations the agent can run', () => {
     });
 
     it('reports a contract and operation the agent cannot run', () => {
-        const manifest = [
-            {
-                id: 'transform',
-                owner: 'MIDI',
-                schemaVersion: 1,
-                capabilities: ['x'],
-                operations: [
-                    { name: 'quantizeNotes', version: '1', availability: 'available' },
-                    { name: 'restoreMidiClipNotes', version: '1', availability: 'available' },
-                ],
-                availability: 'available',
-                compatibility: {
-                    mode: 'discard-retired' as const,
-                    behavior: 'x',
-                    canonicalProjectRequiresCommandReplay: false as const,
-                },
-            },
-        ];
+        const manifest = buildTransformManifest(['quantizeNotes', 'restoreMidiClipNotes']);
 
         expect(
             findUnrunnableOperations(
                 manifest,
                 new Set(['quantizeNotes', 'restoreMidiClipNotes']),
                 new Set(['quantizeNotes'])
+            )
+        ).toEqual([
+            'contract "transform" publishes operation "restoreMidiClipNotes" as available, but the agent cannot run it',
+        ]);
+    });
+
+    it('reports unknown operations only for contracts that name action types', () => {
+        const operationName = 'syntheticUnrunnableOperation';
+        const manifest = [
+            ...buildContractManifest('transform', [operationName]),
+            ...buildContractManifest('query', [operationName]),
+        ];
+
+        expect(findUnrunnableOperations(manifest, new Set(), new Set())).toEqual([
+            `contract "transform" publishes operation "${operationName}" as available, but the agent cannot run it`,
+        ]);
+    });
+
+    it('treats a hidden registration as unrunnable even when the runtime names it', () => {
+        const runtimeTypes = new Set(['quantizeNotes', 'restoreMidiClipNotes']);
+        const runnable = deriveRunnableNames(
+            [
+                { actionType: 'quantizeNotes', discoverability: 'visible' },
+                { actionType: 'restoreMidiClipNotes', discoverability: 'hidden' },
+            ],
+            runtimeTypes
+        );
+
+        expect(
+            findUnrunnableOperations(
+                buildTransformManifest(['quantizeNotes', 'restoreMidiClipNotes']),
+                runtimeTypes,
+                runnable
+            )
+        ).toEqual([
+            'contract "transform" publishes operation "restoreMidiClipNotes" as available, but the agent cannot run it',
+        ]);
+    });
+
+    it('treats a visible registration as unrunnable when the runtime does not name it', () => {
+        const knownTypes = new Set(['quantizeNotes', 'restoreMidiClipNotes']);
+        const runnable = deriveRunnableNames(
+            [
+                { actionType: 'quantizeNotes', discoverability: 'visible' },
+                { actionType: 'restoreMidiClipNotes', discoverability: 'visible' },
+            ],
+            new Set(['quantizeNotes'])
+        );
+
+        expect(
+            findUnrunnableOperations(
+                buildTransformManifest(['quantizeNotes', 'restoreMidiClipNotes']),
+                knownTypes,
+                runnable
             )
         ).toEqual([
             'contract "transform" publishes operation "restoreMidiClipNotes" as available, but the agent cannot run it',

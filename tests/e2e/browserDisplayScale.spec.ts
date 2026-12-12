@@ -361,20 +361,17 @@ async function expectRecentProjectsMenuUsable(frame: Frame, app: FrameLocator, s
 async function expectEqCanvasDrag(page: Page, app: FrameLocator): Promise<void> {
     const inspector = app.getByRole('complementary', { name: 'Inspector panel' });
     await inspector.getByText('Proof', { exact: false }).first().click();
-    await expect(app.getByRole('button', { name: /reset loudness/i })).toBeVisible({ timeout: 15_000 });
-    await app
-        .locator('.proof-faceplate')
-        .getByRole('group', { name: 'Effect control detail' })
-        .getByRole('button', { name: 'build', exact: true })
+    const dialog = app.getByRole('dialog', { name: 'Proof', exact: true });
+    await expect(dialog.getByRole('button', { name: /reset loudness/i })).toBeVisible({ timeout: 15_000 });
+    await dialog
+        .getByRole('group', { name: 'Proof editor sections', exact: true })
+        .getByRole('button', { name: 'EQ', exact: true })
         .click();
-    const canvas = app.getByLabel('8-band parametric EQ frequency response');
-    const band = app.getByRole('slider', { name: /EQ band 1/i });
+    const canvas = dialog.getByLabel('8-band parametric EQ frequency response');
+    const band = dialog.getByRole('slider', { name: /EQ band 1/i });
     await canvas.scrollIntoViewIfNeeded();
     await expect(canvas).toBeVisible();
-    // Scroll the drag target itself into view, as a user would: at 200% scale
-    // the plugin window is narrower than the fixed-size EQ surface, and
-    // scrolling the canvas centers it, which leaves the lowest band outside
-    // the visible slice.
+    // Scroll the drag target itself into view before dragging at every scale.
     await band.scrollIntoViewIfNeeded();
     const bandBox = requireBox(await band.boundingBox(), 'EQ band handle');
     const before = Number(await band.getAttribute('aria-valuenow'));
@@ -385,7 +382,7 @@ async function expectEqCanvasDrag(page: Page, app: FrameLocator): Promise<void> 
     await page.mouse.up();
 
     await expect.poll(async () => Number(await band.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
-    await app.getByRole('button', { name: 'Close Proof' }).click();
+    await dialog.getByRole('button', { name: 'Close Proof' }).click();
     await expect(canvas).toHaveCount(0);
 }
 
@@ -674,7 +671,8 @@ test('failed initial App graph recovers in the same child document and preserves
         .getByRole('grid', { name: 'Track list', exact: true })
         .locator('[role="row"][draggable="true"]')
         .filter({ has: frame.getByText(owner.name, { exact: true }) });
-    const lane = requireBox(await row.getByRole('row').boundingBox(), 'MIDI content lane');
+    const header = row.locator(':scope > div > div').filter({ has: frame.getByText(owner.name, { exact: true }) });
+    const lane = requireBox(await header.boundingBox(), 'MIDI content lane');
     const timeline = frame.getByLabel('Timeline editor surface');
     const canvas = requireBox(await timeline.boundingBox(), 'Timeline');
     const view = await frame.evaluate(async () => {
