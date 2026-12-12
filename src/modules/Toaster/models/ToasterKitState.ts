@@ -195,6 +195,10 @@ function readPatterns(value: unknown, fallback: ToasterKit): ToasterKit['pattern
     return patterns;
 }
 
+function readModalVoicing(value: unknown): Pick<ToasterKit, 'modalVoicing'> {
+    return value === 'named' ? { modalVoicing: 'named' } : {};
+}
+
 /**
  * Rebuild a kit from a stored device-state chunk, degrading to the default kit
  * rather than failing.
@@ -219,7 +223,7 @@ export function fromToasterKitState(chunk: unknown): ToasterKit {
     const { modalVoicing: _modalVoicing, ...legacyFallback } = fallback;
     const kit: ToasterKit = {
         ...legacyFallback,
-        ...(stored.modalVoicing === 'named' ? { modalVoicing: 'named' } : {}),
+        ...readModalVoicing(stored.modalVoicing),
         pads: readPads(stored.pads, fallback),
         patterns: readPatterns(stored.patterns, fallback),
     };

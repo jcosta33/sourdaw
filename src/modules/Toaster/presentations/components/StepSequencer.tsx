@@ -55,7 +55,7 @@ const MICRO_TIMING_OPTIONS: Array<{ value: number; label: string }> = [
     { value: 0.25, label: '+25%' },
 ];
 
-const SOUND_LOCK_ENGINES: DrumEngineType[] = [
+const LEGACY_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
     'kick-808',
     'snare-808',
     'clap',
@@ -71,7 +71,17 @@ const SOUND_LOCK_ENGINES: DrumEngineType[] = [
     'fm-perc',
 ];
 
-const MODAL_SOUND_LOCK_ENGINES: DrumEngineType[] = ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal'];
+const NAMED_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
+    ...LEGACY_SOUND_LOCK_ENGINES,
+    'modal-tabla',
+    'modal-bongo',
+    'modal-woodblock',
+    'modal-metal',
+];
+
+function getSoundLockEngines(modalVoicing: ToasterKit['modalVoicing']): readonly DrumEngineType[] {
+    return modalVoicing === 'named' ? NAMED_SOUND_LOCK_ENGINES : LEGACY_SOUND_LOCK_ENGINES;
+}
 
 export const StepSequencer = ({
     pattern,
@@ -95,8 +105,7 @@ export const StepSequencer = ({
         y: number;
     } | null>(null);
     const stepCount = pattern.stepsPerBar * pattern.bars;
-    const soundLockEngines =
-        modalVoicing === 'named' ? [...SOUND_LOCK_ENGINES, ...MODAL_SOUND_LOCK_ENGINES] : SOUND_LOCK_ENGINES;
+    const soundLockEngines = getSoundLockEngines(modalVoicing);
     const hasContextMenu = Boolean(
         onSetSoundLock || onSetRetrigger || onSetCondition || onSetProbability || onSetMicroTiming
     );
