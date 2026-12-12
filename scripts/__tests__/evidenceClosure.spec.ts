@@ -296,8 +296,9 @@ describe('dependency boundary runtime inputs', () => {
             '.dependency-cruiser.reachability.cjs',
             '.dependency-cruiser.tests.cjs',
             '.dependency-cruiser.types.cjs',
-        ])
+        ]) {
             write(root, path, 'module.exports = {};');
+        }
         write(root, ledger, '[]');
         const closure = async () => (await readLiveClosures(root, [suite], io)).get(suite.id)!;
         const before = await closure();

@@ -2338,7 +2338,9 @@ function printRows(label, rows, rowDetails) {
 
 export function gateVerdict(name, cruise, repositoryRoot = root) {
     const gate = gates[name];
-    if (!gate) throw new Error(`Unknown gate: ${name}`);
+    if (!gate) {
+        throw new Error(`Unknown gate: ${name}`);
+    }
     const current = currentRows(gate, cruise);
     const known = readBaseline(gate, repositoryRoot);
     return { current, ...compareRows({ current, known }) };
@@ -2354,7 +2356,7 @@ function validateGate(name, cruise, rowDetails) {
 
     const warningCount = (cruise.summary?.violations ?? []).filter((entry) => entry.rule?.severity === 'warn').length;
     const warningSuffix = warningCount > 0 ? `; ${warningCount} warning(s) remain visible` : '';
-    const success = name === 'contractReexports' ? `${current.length} exact ledger row(s)` : 'zero violations';
+    const success = name === 'contractReexports' ? `${current.length} exact ledger row(s)` : 'zero errors';
     console.log(`✔ ${name}: ${success}${warningSuffix}`);
     return true;
 }
