@@ -13,11 +13,9 @@ const { mocks } = vi.hoisted(() => {
     };
 });
 
-vi.mock('../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        initialize: mocks.initialize,
-    },
-}));
+const audioEngine = {
+    initialize: mocks.initialize,
+};
 
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
@@ -29,7 +27,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
 
 describe('initializeAudioEngine', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
         mocks.initialize.mockResolvedValue(undefined);
     });

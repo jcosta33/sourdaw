@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { type releaseNativeLiveHolds, type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 import { tempoMapStore } from '#/modules/Transport/stores';
 
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
@@ -44,25 +45,20 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         setTrackPan: set_track_pan,
     };
     return {
-        findPadOutputHost: actual.findPadOutputHost,
-        hasPadOutputHost: actual.hasPadOutputHost,
-        isMidiTransformDevice: actual.isMidiTransformDevice,
-        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
-        resolveDrumKitBy: actual.resolveDrumKitBy,
-        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
-        resolveLiveNoteControls: actual.resolveLiveNoteControls,
-        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
-        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        ...actual,
         builtinSynthVoice: { read: vi.fn() },
         writeNativeBuiltinParameters: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         applyNoteExpression: apply_note_expression,
         getDefaultBendRangeSemitones: () => 48,
         getCompensationDelay: () => 0,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
     };
@@ -106,6 +102,8 @@ function make_dependencies(overrides: Partial<HandleWebMidiCCDependencies> = {})
         eventBus: { emit: () => Promise.resolve(), on: () => () => {} },
         panicLiveNotes: () => {},
         isDeviceCarriedByNativeSession: () => false,
+        takesCarriedNativeNotes: () => false,
+        releaseNativeLiveHolds: async () => undefined,
         sendNativeLiveMidiControl: send_native_live_midi_control,
         getTransportStoreValue: () => ({ isRecording: false, overdubEnabled: false, isLooping: false, tempo: 120 }),
         getCompensationDelay: () => 0,
@@ -1139,5 +1137,324 @@ describe('handleWebMidiCC', () => {
             expect(noteStartBeat).toBeCloseTo(1.625, 9);
             expect(recorded_cc_rows()[0]?.beat).toBeCloseTo(1.625, 9);
         });
+    });
+});
+
+describe('handleWebMidiCC passing a controller through to a hosted instrument (#7685)', () => {
+    const send_native_live_midi_channel = vi.fn<typeof sendNativeLiveMidiChannel>(async () => true);
+    const hosted_track_state = () => ({
+        tracks: [{ id: 'track-1', devices: [{ id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' }] }],
+        selectedTrackId: 'track-1',
+    });
+
+    function hosted_handler(overrides: Partial<HandleWebMidiCCDependencies> = {}) {
+        return handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: hosted_track_state,
+                isDeviceCarriedByNativeSession: () => true,
+                takesCarriedNativeNotes: () => false,
+                sendNativeLiveMidiChannel: send_native_live_midi_channel,
+                ...overrides,
+            })
+        );
+    }
+
+    beforeEach(() => {
+        resetLiveInputDispatchFrameFloor();
+        resetChannelControllerState();
+        mpe_enabled.value = false;
+        target_track_id.value = 'track-1';
+        send_native_live_midi_channel.mockClear();
+        set_track_gain.mockClear();
+        set_track_pan.mockClear();
+    });
+
+    it('sends the controller as the raw message the keyboard sent, on its channel', () => {
+        hosted_handler()(0, 1, 90);
+
+        expect(send_native_live_midi_channel).toHaveBeenCalledTimes(1);
+        expect(send_native_live_midi_channel).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            deviceId: 'plugin-1',
+            channel: 0,
+            message: { kind: 'control-change', controller: 1, value: 90 },
+        });
+    });
+
+    it('sends an unmapped LSB under its own controller number, never the MSB number it resolves to', () => {
+        const fn = hosted_handler();
+
+        fn(0, 1, 64);
+        fn(0, 33, 20);
+
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => sent.message)).toEqual([
+            { kind: 'control-change', controller: 1, value: 64 },
+            { kind: 'control-change', controller: 33, value: 20 },
+        ]);
+    });
+
+    describe('with MIDI Learn mappings', () => {
+        const mapping = (channel: number, cc: number) => ({
+            id: `mapping-${channel}-${cc}`,
+            channel,
+            cc,
+            targetType: 'trackPan' as const,
+            trackId: 'track-1',
+            minValue: -50,
+            maxValue: 50,
+        });
+        const mappedHandler = (...mappings: ReturnType<typeof mapping>[]) =>
+            hosted_handler({
+                getMidiLearnState: () => ({
+                    mappingsSchemaVersion: 1,
+                    mappings,
+                    isLearning: false,
+                    learningTarget: null,
+                }),
+            });
+        const sentMessages = () =>
+            send_native_live_midi_channel.mock.calls.map(([sent]) => [sent.channel, sent.message]);
+
+        it('never moves the instrument with a controller a mapping owns', () => {
+            mappedHandler(mapping(0, 74))(0, 74, 40);
+
+            expect(sentMessages()).toEqual([]);
+        });
+
+        it('still sends an unmapped controller, a mapped number on a channel the mapping does not name, and an RPN select whose number a mapping names', () => {
+            const fn = mappedHandler(mapping(0, 74), mapping(0, 101));
+
+            fn(0, 1, 30);
+            fn(1, 74, 50);
+            fn(0, 101, 0);
+
+            expect(sentMessages()).toEqual([
+                [0, { kind: 'control-change', controller: 1, value: 30 }],
+                [1, { kind: 'control-change', controller: 74, value: 50 }],
+                [0, { kind: 'control-change', controller: 101, value: 0 }],
+            ]);
+        });
+
+        // The decoder consumes a Data Entry only while a parameter is selected: after the Null
+        // RPN controller 6 is an ordinary controller again, and the mapping naming it owns it.
+        it('sends a Data Entry whose number a mapping names while a parameter is selected, and withholds it after the Null RPN', () => {
+            const fn = mappedHandler(mapping(3, 6));
+
+            fn(3, 101, 0);
+            fn(3, 100, 0);
+            fn(3, 6, 12);
+            fn(3, 101, 127);
+            fn(3, 100, 127);
+            fn(3, 6, 20);
+
+            expect(sentMessages()).toEqual([
+                [3, { kind: 'control-change', controller: 101, value: 0 }],
+                [3, { kind: 'control-change', controller: 100, value: 0 }],
+                [3, { kind: 'control-change', controller: 6, value: 12 }],
+                [3, { kind: 'control-change', controller: 101, value: 127 }],
+                [3, { kind: 'control-change', controller: 100, value: 127 }],
+            ]);
+        });
+
+        it('withholds the LSB of a controller a mapping owns, which drives the same mapped parameter', () => {
+            const fn = mappedHandler(mapping(0, 1));
+
+            fn(0, 1, 64);
+            fn(0, 33, 20);
+
+            expect(sentMessages()).toEqual([]);
+        });
+
+        it('still sends a channel mode message where a mapping names the number', () => {
+            mappedHandler(mapping(0, 121))(0, 121, 0);
+
+            expect(sentMessages()).toEqual([[0, { kind: 'control-change', controller: 121, value: 0 }]]);
+        });
+    });
+
+    it('keeps Channel Volume and Pan, their LSBs included, on the track strip they drive and off the instrument', () => {
+        const fn = hosted_handler();
+
+        fn(0, 7, 100);
+        fn(0, 39, 43);
+        fn(0, 10, 32);
+        fn(0, 42, 5);
+        fn(0, 11, 90);
+
+        expect(set_track_gain).toHaveBeenCalled();
+        expect(set_track_pan).toHaveBeenCalled();
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => sent.message)).toEqual([
+            { kind: 'control-change', controller: 11, value: 90 },
+        ]);
+    });
+
+    it('sends an RPN select and its data entry raw although the decoder consumes them', () => {
+        const fn = hosted_handler();
+
+        fn(2, 101, 0);
+        fn(2, 100, 0);
+        fn(2, 6, 12);
+
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => sent.message)).toEqual([
+            { kind: 'control-change', controller: 101, value: 0 },
+            { kind: 'control-change', controller: 100, value: 0 },
+            { kind: 'control-change', controller: 6, value: 12 },
+        ]);
+    });
+
+    it('sends All Sound Off and All Notes Off on to the instrument although the input panics its own notes on them', () => {
+        const fn = hosted_handler();
+
+        fn(4, 120, 0);
+        fn(4, 123, 0);
+
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => [sent.channel, sent.message])).toEqual([
+            [4, { kind: 'control-change', controller: 120, value: 0 }],
+            [4, { kind: 'control-change', controller: 123, value: 0 }],
+        ]);
+    });
+
+    it('sends an MPE member channel slide controller on to the instrument as well as to its note', () => {
+        mpe_enabled.value = true;
+
+        hosted_handler()(2, 74, 55);
+
+        expect(send_native_live_midi_channel.mock.calls.map(([sent]) => [sent.channel, sent.message])).toEqual([
+            [2, { kind: 'control-change', controller: 74, value: 55 }],
+        ]);
+    });
+
+    it('sends nothing for a controller MIDI Learn captured', () => {
+        const fn = hosted_handler({
+            getMidiLearnState: () => ({
+                mappingsSchemaVersion: 1,
+                mappings: [],
+                isLearning: true,
+                learningTarget: { targetType: 'trackGain', trackId: 'track-1' },
+            }),
+        });
+
+        fn(0, 1, 90);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
+    });
+
+    describe('releasing a pedal lift that stops going through', () => {
+        const release = vi.fn<typeof releaseNativeLiveHolds>(async () => undefined);
+        const learning = () => ({
+            mappingsSchemaVersion: 1,
+            mappings: [],
+            isLearning: true,
+            learningTarget: { targetType: 'trackGain' as const, trackId: 'track-1' },
+        });
+        const owning = (channel: number, cc: number) => () => ({
+            mappingsSchemaVersion: 1,
+            mappings: [
+                {
+                    id: `mapping-${channel}-${cc}`,
+                    channel,
+                    cc,
+                    targetType: 'trackPan' as const,
+                    trackId: 'track-1',
+                    minValue: -50,
+                    maxValue: 50,
+                },
+            ],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        beforeEach(() => {
+            release.mockClear();
+        });
+
+        it('releases the sustain on its channel when MIDI Learn captures the lift', () => {
+            hosted_handler({ getMidiLearnState: learning, releaseNativeLiveHolds: release })(2, 64, 0);
+
+            expect(release.mock.calls).toEqual([[{ channel: 2, holds: ['sustain'] }]]);
+            expect(send_native_live_midi_channel).not.toHaveBeenCalled();
+        });
+
+        it('releases the pedal a mapping owns when its lift is withheld, naming the pedal', () => {
+            const fn = hosted_handler({ getMidiLearnState: owning(0, 66), releaseNativeLiveHolds: release });
+
+            fn(0, 66, 0);
+
+            expect(release.mock.calls).toEqual([[{ channel: 0, holds: ['sostenuto'] }]]);
+            expect(send_native_live_midi_channel).not.toHaveBeenCalled();
+        });
+
+        it('releases the soft pedal a mapping owns on a lift below the latch threshold', () => {
+            hosted_handler({ getMidiLearnState: owning(5, 67), releaseNativeLiveHolds: release })(5, 67, 63);
+
+            expect(release.mock.calls).toEqual([[{ channel: 5, holds: ['soft'] }]]);
+        });
+
+        it('asks for nothing when the withheld message presses the pedal', () => {
+            hosted_handler({ getMidiLearnState: owning(0, 64), releaseNativeLiveHolds: release })(0, 64, 127);
+            hosted_handler({ getMidiLearnState: learning, releaseNativeLiveHolds: release })(0, 64, 127);
+
+            expect(release).not.toHaveBeenCalled();
+        });
+
+        it('asks for nothing when the withheld controller is no pedal', () => {
+            hosted_handler({ getMidiLearnState: owning(0, 74), releaseNativeLiveHolds: release })(0, 74, 0);
+            hosted_handler({ getMidiLearnState: learning, releaseNativeLiveHolds: release })(0, 1, 0);
+
+            expect(release).not.toHaveBeenCalled();
+        });
+
+        it('asks for nothing for a lift of another channel than the mapping names, which goes through', () => {
+            hosted_handler({ getMidiLearnState: owning(0, 64), releaseNativeLiveHolds: release })(1, 64, 0);
+
+            expect(release).not.toHaveBeenCalled();
+            expect(send_native_live_midi_channel).toHaveBeenCalledTimes(1);
+        });
+
+        it('asks for nothing for a lift that goes through to the instrument, which takes the lift itself', () => {
+            hosted_handler({ releaseNativeLiveHolds: release })(0, 64, 0);
+
+            expect(release).not.toHaveBeenCalled();
+            expect(send_native_live_midi_channel).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it('sends nothing to a built-in instrument sink', () => {
+        const fn = hosted_handler({
+            getTrackStoreState: () => ({
+                tracks: [{ id: 'track-1', devices: [{ id: 'fermenter-1', type: 'fermenter' }] }],
+                selectedTrackId: 'track-1',
+            }),
+            takesCarriedNativeNotes: () => true,
+        });
+
+        fn(0, 1, 90);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when the track holds a MIDI transform device, whose notes never reach the hosted instrument', () => {
+        hosted_handler({
+            getTrackStoreState: () => ({
+                tracks: [
+                    {
+                        id: 'track-1',
+                        devices: [
+                            { id: 'yeast-1', type: 'yeast' },
+                            { id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' },
+                        ],
+                    },
+                ],
+                selectedTrackId: 'track-1',
+            }),
+        })(0, 1, 90);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing to a hosted instrument the session does not carry', () => {
+        hosted_handler({ isDeviceCarriedByNativeSession: () => false })(0, 1, 90);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
 });

@@ -211,15 +211,11 @@ operation receipt verified-batch-receipt 2 available
 operation transform addNotes 1 available
 operation transform copyMidiArticulations 1 available
 operation transform editMidiNotes 1 available
-operation transform humanizeNotes 1 available
 operation transform invertNotes 1 available
 operation transform quantizeNoteLengths 1 available
 operation transform quantizeNotes 1 available
 operation transform removeShortMidiOverlaps 1 available
-operation transform replaceOriginalMidiBaseRow 1 available
-operation transform restoreMidiClipNotes 1 available
 operation transform retrogradeNotes 1 available
 operation transform scaleAllVelocities 1 available
-operation transform scaleVelocities 1 available
 operation transform setAllVelocities 1 available
 operation transform transposeNotes 1 available

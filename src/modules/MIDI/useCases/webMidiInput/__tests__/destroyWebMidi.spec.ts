@@ -15,20 +15,59 @@ vi.mock('../../../repositories/webMidi/lifecycle/destroyWebMidi', () => ({
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     sendNativeLiveMidiControl: vi.fn(async () => true),
     sendNativeLiveMidiNote: vi.fn(async () => true),
-    audioEngine: {},
+    releaseNativeLiveHolds: vi.fn(async () => undefined),
+    discardNativeLiveHoldReleases: vi.fn(async () => undefined),
+    AudioEngineToken: {},
 }));
 
-type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
+type AudioEngine = ReturnType<(typeof import('#/modules/AudioEngine/useCases'))['readAudioEngine']>;
 type TeardownEngine = Pick<AudioEngine, 'getTrackStrip'>;
 
 const getTrackStrip = vi.fn();
+const releaseNativeLiveHolds = vi.fn<(request: { channel?: number }) => Promise<void>>(async () => undefined);
+const discardNativeLiveHoldReleases = vi.fn(async () => undefined);
 
 describe('destroyWebMidi', () => {
     beforeEach(() => {
-        vi.mocked(repoTeardown).mockClear();
+        vi.mocked(repoTeardown).mockReset();
         getTrackStrip.mockReset();
+        releaseNativeLiveHolds.mockReset();
+        releaseNativeLiveHolds.mockImplementation(async () => undefined);
+        discardNativeLiveHoldReleases.mockClear();
         const engine: TeardownEngine = { getTrackStrip };
-        injectDependencies(destroyWebMidi, { audioEngine: engine });
+        injectDependencies(destroyWebMidi, {
+            audioEngine: engine,
+            releaseNativeLiveHolds,
+            discardNativeLiveHoldReleases,
+        });
+    });
+
+    it('releases every hold on every channel, then drops what the engine could not take', () => {
+        const order: string[] = [];
+        vi.mocked(repoTeardown).mockImplementation(() => {
+            order.push('teardown');
+        });
+        releaseNativeLiveHolds.mockImplementation(async () => {
+            order.push('release');
+        });
+        discardNativeLiveHoldReleases.mockImplementation(async () => {
+            order.push('discard');
+        });
+
+        destroyWebMidi();
+
+        expect(releaseNativeLiveHolds.mock.calls).toEqual([[{}]]);
+        expect(discardNativeLiveHoldReleases).toHaveBeenCalledTimes(1);
+        expect(order).toEqual(['teardown', 'release', 'discard']);
+    });
+
+    it('still discards the owed releases when the release is refused', async () => {
+        releaseNativeLiveHolds.mockRejectedValueOnce(new Error('bridge closed'));
+
+        destroyWebMidi();
+        await Promise.resolve();
+
+        expect(discardNativeLiveHoldReleases).toHaveBeenCalledTimes(1);
     });
 
     it('should delegate to the Web MIDI lifecycle repository', () => {

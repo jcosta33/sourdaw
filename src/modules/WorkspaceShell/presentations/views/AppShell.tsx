@@ -260,6 +260,7 @@ function ActiveDeviceEditor({
             {...accent}
             otherSurfaceOwnsEscape={otherSurfaceOwnsDevicePanelEscape}
             geometry={geometry}
+            openingPointer={panel.openingPointer}
             setGeometry={setGeometry}
             onClose={onClose}
         >

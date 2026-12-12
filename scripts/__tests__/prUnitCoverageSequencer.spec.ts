@@ -6,6 +6,8 @@ import { appendUnitShardExclusions } from '../vitestUnitShardExclusions';
 
 const agentSpec = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
 const decoy = 'scripts/__tests__/agentSystemAcceptance.spec.ts';
+const largestMovableSpec = 'scripts/__tests__/oxlintPluginMigration.spec.ts';
+const secondLargestMovableSpec = 'src/modules/AiRuntime/__tests__/mixRecipeRenderLaw.spec.ts';
 const coverageArgs = appendUnitShardExclusions([
     '--shard=1/6',
     '--coverage',
@@ -18,7 +20,9 @@ type Partitions = { native: string[][]; configured: string[][] };
 type Probe = {
     repository: Partitions;
     decoy: Partitions;
-    alreadyLast: Partitions;
+    weighted: Partitions;
+    reordered: string[][];
+    withNewSpec: string[][];
     workerMarker: string;
     missing: string | null;
     duplicate: string | null;
@@ -36,7 +40,7 @@ function probeConfiguredShard(): Probe {
             import { relative, resolve } from 'node:path';
             import { BaseSequencer, createVitest, parseCLI } from 'vitest/node';
 
-            const [args, agentPath, decoyPath] = JSON.parse(process.argv[1]);
+            const [args, agentPath, decoyPath, largest, secondLargest] = JSON.parse(process.argv[1]);
             // Vitest normalizes command-line exclusions after parseCLI so they append to config exclusions.
             const { options: { exclude, ...options } } = parseCLI(['vitest', 'run', ...args]);
             const context = await createVitest({ ...options, cliExclude: exclude, watch: false, run: true });
@@ -49,10 +53,17 @@ function probeConfiguredShard(): Probe {
                 const configured = context.config.sequence.sequencer;
                 const partitions = async (Sequencer, candidates) => {
                     const result = [];
+                    const originals = new Set(candidates);
                     for (const index of [1, 2, 3, 4, 5, 6]) {
                         context.config.shard = { index, count: 6 };
                         const shard = await new Sequencer(context).shard(candidates);
-                        result.push(shard.map(({ moduleId }) => relative(root, moduleId)));
+                        if (shard.some((spec) => !originals.has(spec))) {
+                            throw new Error('the sequencer replaced a collected specification object');
+                        }
+                        result.push(shard.map(({ moduleId, project }) => {
+                            const path = relative(root, moduleId);
+                            return project.name ? project.name + ':' + path : path;
+                        }));
                     }
                     return result;
                 };
@@ -60,10 +71,22 @@ function probeConfiguredShard(): Probe {
                     native: await partitions(BaseSequencer, candidates),
                     configured: await partitions(configured, candidates),
                 });
-                const fixture = (path) => ({ moduleId: resolve(root, path) });
+                const fixture = (path, project = '') => ({
+                    moduleId: resolve(root, path),
+                    project: { name: project },
+                    pool: 'forks',
+                    taskId: project + ':' + path,
+                });
                 const peer = (index) => fixture('scripts/__tests__/fixture' + index + '.spec.ts');
                 const withDecoy = [agent, fixture(decoyPath), peer(0), peer(1), peer(2), peer(3)];
-                const alreadyLast = [agent, peer(0), peer(5), peer(6), peer(7), peer(8)];
+                const weighted = [
+                    agent,
+                    fixture(largest),
+                    fixture(secondLargest, 'first'),
+                    fixture(secondLargest, 'second'),
+                    ...Array.from({ length: 600 }, (_, index) => peer(index)),
+                    fixture('scripts/__tests__/fixture1.spec.ts', 'other'),
+                ];
                 const errorFor = async (candidates, topology) => {
                     context.config.shard = topology;
                     try {
@@ -77,7 +100,9 @@ function probeConfiguredShard(): Probe {
                 const result = {
                     repository: await compare(files),
                     decoy: await compare(withDecoy),
-                    alreadyLast: await compare(alreadyLast),
+                    weighted: await compare(weighted),
+                    reordered: await partitions(configured, [...weighted].reverse()),
+                    withNewSpec: await partitions(configured, [...weighted, peer(600)]),
                     workerMarker: context.config.env?.SOURDAW_PR_UNIT_COVERAGE_SHARD,
                     missing: await errorFor(withDecoy.slice(1), { index: 1, count: 6 }),
                     duplicate: await errorFor([...withDecoy, agent], { index: 1, count: 6 }),
@@ -97,7 +122,7 @@ function probeConfiguredShard(): Probe {
                 await context.close();
             }
             `,
-            JSON.stringify([coverageArgs, agentSpec, decoy]),
+            JSON.stringify([coverageArgs, agentSpec, decoy, largestMovableSpec, secondLargestMovableSpec]),
         ],
         {
             env: { ...process.env, SOURDAW_PR_UNIT_COVERAGE_SHARD: '1' },
@@ -118,27 +143,48 @@ describe('PR unit coverage sequencer', () => {
         result = probeConfiguredShard();
     }, 25_000);
 
-    it('collects the full default union once and preserves every other assignment and its order', () => {
+    it('keeps the full collected corpus with limited changes to existing assignments', () => {
         const { native, configured } = result.repository;
-        expect(configured.flat().sort()).toEqual(native.flat().sort());
-        expect(configured.map((files) => files.filter((path) => path !== agentSpec))).toEqual(
-            native.map((files) => files.filter((path) => path !== agentSpec))
-        );
+        expect(configured.flat().toSorted()).toEqual(native.flat().toSorted());
+        const existingShards = new Map(native.flatMap((files, index) => files.map((path) => [path, index] as const)));
+        const moved = configured.flatMap((files, index) => files.filter((path) => existingShards.get(path) !== index));
+        expect(moved.length).toBeLessThan(native.flat().length / 10);
         expect(configured.map((files) => files.includes(agentSpec))).toEqual([false, false, false, false, false, true]);
     });
 
-    it('relocates only the exact repository file even when another spec has the same basename', () => {
-        const { native, configured } = result.decoy;
-        expect(native.map((files) => files.includes(agentSpec))).toEqual([false, true, false, false, false, false]);
-        expect(native[5]).toEqual([decoy]);
-        expect(configured[1]).toEqual([]);
-        expect(configured[5]).toEqual([decoy, agentSpec]);
+    it('leaves space for expensive specs and distributes ordinary ones across available shards', () => {
+        const { native, configured } = result.weighted;
+        expect(configured.flat().toSorted()).toEqual(native.flat().toSorted());
+        expect(configured[0]).toEqual([largestMovableSpec]);
+        expect(configured[1]).toContain(`first:${secondLargestMovableSpec}`);
+        expect(configured[2]).toContain(`second:${secondLargestMovableSpec}`);
+        expect(configured[5]).toEqual([agentSpec]);
+        const [fourth = 0, fifth = 0] = configured
+            .slice(3, 5)
+            .map((files) => files.filter((path) => path.includes('/fixture')).length);
+        expect(fourth).toBeGreaterThan(100);
+        expect(fifth).toBeGreaterThan(100);
+        expect(Math.abs(fourth - fifth)).toBeLessThanOrEqual(1);
     });
 
-    it('keeps the default assignment and order when the Agent spec already belongs to shard six', () => {
-        const { native, configured } = result.alreadyLast;
-        expect(native[5]).toEqual([agentSpec]);
-        expect(configured).toEqual(native);
+    it('keeps assignments stable across collection order and limits movement when an ordinary spec is added', () => {
+        const { configured } = result.weighted;
+        expect(result.reordered).toEqual(configured);
+        const added = 'scripts/__tests__/fixture600.spec.ts';
+        expect(result.withNewSpec.flat().toSorted()).toEqual([...configured.flat(), added].sort());
+        const previousShards = new Map(
+            configured.flatMap((files, index) => files.map((path) => [path, index] as const))
+        );
+        const moved = result.withNewSpec.flatMap((files, index) =>
+            files.filter((path) => path !== added && previousShards.get(path) !== index)
+        );
+        expect(moved.length).toBeLessThanOrEqual(12);
+    });
+
+    it('pins only the Agent spec at the exact repository path', () => {
+        const { native, configured } = result.decoy;
+        expect(configured.flat().toSorted()).toEqual(native.flat().toSorted());
+        expect(configured[5]).toEqual([agentSpec]);
     });
 
     it('keeps the activation marker out of worker subprocesses', () => {

@@ -221,7 +221,7 @@ describe('projectTrackToLiveStrip', () => {
             activateDormantExternalPlugins: true,
             onExternalPluginActivation,
         });
-        expect(onExternalPluginActivation).toHaveBeenCalledWith(expect.any(Promise));
+        expect(onExternalPluginActivation).toHaveBeenCalledWith(expect.any(Promise), 'persisted-native-instance');
     });
 
     it('replays the captured device after initialization replaces the current project projection', () => {
@@ -310,7 +310,7 @@ describe('projectTrackToLiveStrip', () => {
             stateChunk: 'current-state',
             onLatencyMs: expect.any(Function),
         });
-        expect(onExternalPluginActivation).toHaveBeenCalledWith(expect.any(Promise));
+        expect(onExternalPluginActivation).toHaveBeenCalledWith(expect.any(Promise), 'current-instance');
         expect(mocks.updateDeviceParam.mock.calls).toEqual([[track.id, 'plugin-1', 'cutoff', 1000]]);
         expect(mocks.updateDeviceBypass.mock.calls).toEqual([[track.id, 'plugin-1', true]]);
         expect(mocks.initializeTrackStripFromSnapshot).not.toHaveBeenCalled();
@@ -691,7 +691,7 @@ describe('projectTrackToLiveStrip', () => {
         expect(mocks.updateDeviceParam).toHaveBeenCalledExactlyOnceWith(track.id, 'plugin', 'mix', 0.5);
         expect(mocks.updateDeviceBypass).toHaveBeenCalledExactlyOnceWith(track.id, 'plugin', true);
         expect(mocks.activateExternalPlugin).toHaveBeenCalledOnce();
-        expect(onExternalPluginActivation).toHaveBeenCalledExactlyOnceWith(activation);
+        expect(onExternalPluginActivation).toHaveBeenCalledExactlyOnceWith(activation, 'instance-id');
         expect(mocks.wireSidechainRoutes).not.toHaveBeenCalled();
     });
 

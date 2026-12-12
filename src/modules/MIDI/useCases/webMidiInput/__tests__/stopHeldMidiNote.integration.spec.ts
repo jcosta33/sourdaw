@@ -27,7 +27,7 @@ import {
     selectTake,
     resolveClipsWithComping,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -70,6 +70,7 @@ beforeEach(() => {
 });
 
 registerDeviceEnginePorts();
+const audioEngine = readAudioEngine();
 
 const TRACK_ID = 'track-recording';
 let restorePunchHardware = (): void => {};

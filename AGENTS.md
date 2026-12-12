@@ -2,12 +2,10 @@
 
 Read any nested `AGENTS.md` before editing its subtree. It overrides this file there.
 
-- **Before changing files** — survey ownership, open an owned [worktree](#worktrees), and read the
-  applicable [repository skills](./.agents/skills/) for the paths and behavior you will touch.
+- **Before changing files** — survey ownership and open an owned [worktree](#worktrees).
 - **Before running checks** — use [Resource Safety](#resource-safety) and the exact affected
   [Checks](#checks). PR CI owns broad validation.
-- **Before orchestrating a change or running any review or delivery script** — load
-  [delivery-orchestration]. Run trusted GitHub writes through the protected primary package route.
+- **For trusted GitHub writes** — use the protected primary package route under [Delivery](#delivery).
 - **Before dispatching reviewers or approving** — apply [Review](#review), including independent
   blind stances and a global review of the exact head.
 
@@ -62,19 +60,17 @@ of `main` with `origin/main`. Keep loose files out of the primary.
   Campaign slices use `lane:publish --relates` to leave the umbrella open.
 - Stack only on a clean, committed, owned parent in the same repository. Publish parents first.
   Synchronize a child through `lane:sync-parent` before main-only delivery. Preserve exact parent
-  lineage and verify the combined outcome on the final head. [Stack procedure](./.agents/skills/delivery-orchestration/references/lane-publication.md#stack-synchronization)
+  lineage and verify the combined outcome on the final head.
 - Stage and commit with `node scripts/gitCheckpoint.ts add -- <paths>` and
   `node scripts/gitCheckpoint.ts commit <git arguments>` in the lane. Retain private receipts on
   failure. Enable hooks with `git config core.hooksPath .githooks`. Use a conventional
   `type(scope)!: subject` subject with at most 100 characters, free of control characters and
   closing keywords. `lane:open` stamps the author App identity. `pnpm lane:identity` restamps it.
-  [Checkpoint receipts](./.agents/skills/delivery-orchestration/references/lane-operations.md#checkpoint-receipts)
 - Give browser verification a lane-unique `SOURDAW_E2E_PORT` derived from the slug. Warmup and
   UI scripts verify the server belongs to your checkout.
 - Delivery queues guarded local cleanup. Consult `pnpm lane:cleanup --status` for pending work.
   Clean up finished lanes using native proof before removal, and strand abandoned work to
   preserve its tip. If cleanup is blocked, hand off the lane path, tip, branch if present, and blocker.
-  [Cleanup and preservation procedure](./.agents/skills/delivery-orchestration/references/lane-operations.md#local-cleanup-after-delivery)
 
 ## Resource Safety
 
@@ -124,7 +120,7 @@ locally at other lanes' expense.
 
 `pnpm release:restamp:tracked-set` rewrites only the content-pinned Grand Boule boundaries: the admitted DSP source and ADR 0036.
 
-Structural code search uses the pinned read-only `ast-grep` (`pnpm exec ast-grep run`) per [`.agents/skills/ast-grep/`](./.agents/skills/ast-grep/); rewrite modes are forbidden.
+Structural code search uses the pinned read-only `ast-grep` (`pnpm exec ast-grep run`). Rewrite modes are forbidden.
 
 Tests use at most two workers. Playwright uses one. See [testing](./docs/06-testing.md).
 
@@ -133,9 +129,16 @@ clean. Infrastructure retries discharge nothing: a retry-dependent pass is a fla
 same duty as failure. Without relevant change, a vanished failure is a defect (race, ordering,
 isolation, leaked state, or environment); fix it, open a lane, or file it. Green-by-retry launders
 failure like weakened tests. DAW concurrency and scheduling make flakes likely real timing defects.
-For a pull request blocked by a filed failure, use the
-[failed-Gate recovery procedure](./.agents/skills/delivery-orchestration/SKILL.md#recovering-a-blocked-gate);
-a retry never authorizes delivery. GitHub's ruleset counts the newest run of `Gate`, so a green
+For a pull request blocked by a filed failure, record the original run URL and attempt, full head
+SHA, failed check and matrix shard, relevant excerpt, and retained artifacts on the owning issue.
+Keep the PR blocked and the issue open until a verified fix lands on `main`. Verify the fix changes
+the cause and a regression test exercises the reported failure conditions and outcome. For a scope
+fix, inspect the changed-path decision and prove that `Gate` still requires every selected check.
+
+Once the fix lands on `main`, check whether the blocked lane contains its commit. If missing, merge
+that fix from `main` into the lane. Publish the repaired head through `lane:publish` and require a
+fresh `Gate` and review. Preserve any new failure on its own head and continue fixing the cause.
+A retry never authorizes delivery. GitHub's ruleset counts the newest run of `Gate`, so a green
 retry satisfies the ruleset; `deliver` itself refuses a head on which any non-draft `health-gates.yml`
 attempt failed, and the remedy is a new push.
 
@@ -160,7 +163,7 @@ Give authors and repair agents implementation guidance in prose, with more detai
 For handwritten paths under `src/modules/`, `src/components/`, or `electron/`, specify
 user-observable How to test steps. Give reviewers only neutral conditions from the request and
 governing contract with the fixed head, bundle, and stance. Keep author and repair reasoning away
-from reviewers and PR bodies. [Dispatch briefs](./.agents/skills/delivery-orchestration/SKILL.md#briefs)
+from reviewers and PR bodies.
 
 ## Review
 
@@ -180,8 +183,7 @@ proposed guidance at `headSha`.
 
 Keep each reviewer blind. Give them the fixed head, bundle and one stance. Exclude other reports,
 author transcripts, and orchestrator reasoning. Reviewers report to the orchestrator and never
-confer. Use the most specific matching [stance reference](./.agents/skills/review-stances/README.md)
-when one exists.
+confer. Use the most specific matching review stance when one exists.
 
 Enumerate the material risks introduced by the diff. Assign one stance to each independent
 failure mode, named for the input or state that breaks. Correctness is every reviewer's baseline.
@@ -201,7 +203,7 @@ project state, and trusted GitHub-write closure paths, regardless of size. Fresh
 publication counts distinct stance names before any remote write. Its machine floor is one for
 `docs-only` and `test-only`, two for `small` (handwritten product code under `src/` only), and
 otherwise three or every stance the classes earn when fewer. The orchestrator judges independence
-and the human minimum. [Risk classes](./.agents/skills/delivery-orchestration/references/review-records.md#risk-classes)
+and the human minimum.
 
 Use fast, low-cost mid-tier models or below for every stance, including real-time audio, security,
 data loss, irreversible change, and disputed findings. Use economy or standard. Fable, Astra,
@@ -216,7 +218,7 @@ a model within the cost ceiling remains the orchestrator's duty.
 
 ### Evidence and adjudication
 
-For the delivery-orchestration pilot, the senior worker reviews the entire exact coder diff and
+For the senior-worker review pilot, the senior worker reviews the entire exact coder diff and
 records sign-off with evidence before blind dispatch. A changed head requires fresh applicable
 sign-off. The worker adjudicates findings and owns rework. The policy change itself remains subject
 to its governing merge-base rules.
@@ -229,7 +231,6 @@ A probe that stays green fails the round. This is a reviewer duty even though pu
 not gate on it. Read the fixed commit and bundle. Run probes only after exclusive handoff of the
 clean, committed author lane. Reviewers never create a worktree or clone. When a probe cannot run,
 return the exact mutation, named check, and limitation. An unrun probe records no pass.
-[Reviewer isolation](./.agents/skills/review-stances/README.md#reviewer-isolation)
 
 For UI specs, remove the required entry point and require the check to fail. A body guarded by
 `if (await locator.isVisible().catch(() => false))` can pass without assertions when the locator
@@ -255,7 +256,7 @@ Use only `review.json` as caller input. Include a `draws` entry for every comple
 and record discarded candidates privately. Publication derives the head-bound record that
 `deliver` reads. Keep recorded values single-line, trimmed, bounded, and free of credential
 shapes, private-key headers, JWTs, bearer tokens, and raw transcript markers. Keep private
-reviewer prose out of the record. [Schema, replay, legacy admission and freeze](./.agents/skills/delivery-orchestration/references/review-records.md)
+reviewer prose out of the record.
 
 Publish all validated blockers in a reviewer-App `REQUEST_CHANGES` against the reviewed head
 **before** dispatching repairs. Restate findings for the author. Authors never adjudicate their
@@ -275,11 +276,9 @@ narration, inventories, check-status links, role announcements, hash footers, an
 provenance. Disclose material failed, skipped, or incomplete verification in approvals,
 delivery summaries, and closing comments. Skip closing comments that only repeat merged state.
 
-When the [review freeze](./.agents/skills/delivery-orchestration/references/review-records.md#review-bundles-and-publication)
-refuses fresh publication, respin the change as one consolidated PR and use `pr:supersede` after
-its replacement merges. Repairs and confirmations remain available. For an obsolete PR without
-a truthful merged replacement, follow the
-[retirement requirements](./.agents/skills/delivery-orchestration/references/closure-and-retirement.md).
+When the review freeze refuses fresh publication, respin the change as one consolidated PR and use
+`pr:supersede` after its replacement merges. Repairs and confirmations remain available. For an owner-released obsolete
+PR without a truthful merged replacement, use `pr:retire` with its required retirement record.
 For defects reaching `main`, fix or hand off under [Ownership](#ownership), trace the introducing
 PR and missing, mis-tiered, or mis-prompted stance, and record the escape in every standing stance
 file whose probes could have caught it. Use the behavior-and-invariant file when nothing more
@@ -306,7 +305,6 @@ convention unless Sourdaw deliberately differs.
 - `src/components/`: shared UI; never import stores or use cases directly.
 - `electron/`: desktop shell — main process, preload bridge, and IPC router.
 - `crates/`: Rust, native audio, and DSP.
-- `.agents/skills/`: repository-specific skills.
 - `.agents/worktrees/`: gitignored author lanes.
 - `.agents/review-bundles/`: gitignored review material for one PR head.
 
@@ -371,13 +369,10 @@ pnpm issue:file <template> --title "…" --fields <json> [--milestone <m>] [--pr
 
 After create, attach parent/child issues as GitHub sub-issues.
 
-Use live labels, open milestone titles, and applicable roadmap projects. See
-[issue filing and reconciliation](./.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
-for routes, metadata, and when to use an operator correction.
+Use live labels, open milestone titles, and applicable roadmap projects. See [Delivery](#delivery)
+for permitted operator corrections.
 
 ## Delivery
-
-[delivery-orchestration]: ./.agents/skills/delivery-orchestration/SKILL.md
 
 Use trusted `pnpm` scripts for covered GitHub writes. Lane tooling owns every push. Run trusted
 GitHub-write scripts and `review:prepare` from the protected primary checkout. Scripts read lane
@@ -397,32 +392,30 @@ files as data. A refusal requires fixing its named cause and using the same rout
   recovery. The ruleset command selects it on `github.com` and verifies actor type `User` and
   immutable node ID `MDQ6VXNlcjg5NzgyNzA=` in an isolated API session. Never add credentials or
   grant this role to workers. Merge, receipts, and tracker completion retain the author App's identity.
-  [Launcher trust boundary](./.agents/skills/delivery-orchestration/references/trust-boundary.md)
 
 Preserve workflow separation. Only `health-gates.yml` mints `Gate`, on the pull-request events
 it already handles. Keep `always()` on the gate job and assertion, require successful selected
 checks and the exact selected CodeQL result, and fail drafts, cancellation, and unexpectedly
 skipped checks. A skipped required check can pass GitHub's ruleset. Keep heavy checks reusable,
 nightly unconditional and the sole production web deploy. Review workflow changes for ways a head
-can weaken its own gate. [Workflow separation](./.agents/skills/delivery-orchestration/references/delivery-checks.md#workflow-separation)
+can weaken its own gate.
 
 Inspect the live non-strict `main` ruleset. Honor squash-only PRs, current-head approval,
 resolved threads, and GitHub Actions' exact-head `Gate`. Only `pnpm ruleset:harden` may change the
 four approved controls. Keep the shadow status and other CI contexts non-required. Attribute
 unexplained failures to the change or a named pre-existing defect. A filed cause or retry alone
-never clears red. Require the whole `Health gates` workflow on the exact head and fresh review
-after a head change. Unrelated `origin/main` movement alone does not require a merge or stale the
+never clears red. Run blind review alongside CI on the fixed published head. Before approval and
+delivery, require the whole exact-head `Health gates` workflow to succeed. A changed head requires
+fresh CI and review. Unrelated `origin/main` movement alone does not require a merge or stale the
 review. Take main for a real conflict or mergeability requirement, or to acquire the actual fix
 for a blocked Gate under its recovery procedure.
-[Ruleset controls](./.agents/skills/delivery-orchestration/references/delivery-checks.md#ruleset-and-shadow-status)
 
 Settle generated artifacts in the lane before publishing, including WASM, evidence digests, and
-release inventory rewrites when triggered. [Affected generators](./.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication)
+release inventory rewrites when triggered.
 
 `pnpm deliver` is the only merge route. It serves non-draft structurally mergeable PRs targeting
 `main`. It verifies the immutable reviewer Bot's APPROVE of the exact live head and that review's
 recorded authorization, with every thread resolved, and squash-merges as the immutable author App.
-[Validation, admission and retry semantics](./.agents/skills/delivery-orchestration/references/delivery-checks.md#validation-order)
 
 Keep batches small and merge each once CI and review permit.
 Open a lane for independent work as soon as its dependencies are ready, regardless of how many

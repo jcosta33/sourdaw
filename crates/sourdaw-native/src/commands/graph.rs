@@ -173,6 +173,7 @@ use daw_dsp::proof::parameter_registry::{
     self as proof_parameters, NativeAdmission, ParameterKind, ParameterRoute,
 };
 use daw_engine::midi::note_store::{MidiNoteStore, TimedMidiNote, MIDI_NOTE_STORE_CAPACITY};
+use daw_engine::midi::stored_pedals::LiveHolds;
 use daw_engine::midi_fx::{probability_percent_to_cutoff, PROBABILITY_CUTOFF_RANGE};
 use daw_engine::offline::OfflineRenderer;
 use daw_engine::plugin_slot::{
@@ -702,6 +703,56 @@ pub enum GraphCommandPayload {
         channel: i16,
         is_note_on: bool,
     },
+    /// One raw channel voice message the player sent, to a hosted instrument.
+    ///
+    /// MIDI thru: it reaches the plugin at the head of the first block the
+    /// engine renders after this batch is applied, playing or stopped, and
+    /// merges with stored playback rather than taking over from it. It is the
+    /// player's hands: no stop, locate or loop wrap lifts a pedal it pressed.
+    /// Reset All Controllers on a channel, and the player's own lift, hand its
+    /// pedals back (All Notes Off ends the player's claim for the transport's
+    /// edges but leaves the pedal down on the instrument). When input stops
+    /// reaching the device nothing sends either on its own: the producer sends
+    /// [`GraphCommandPayload::ReleaseLiveHolds`], which lets go the pedals and
+    /// the wheel the player holds. No edge moves a bend, pressure or controller
+    /// it set. A controller or pressure the device refuses, or a discard or a
+    /// full buffer takes before the instrument reads it, is owed: the latest
+    /// value is paid at the device's next block, except the pedals (which have
+    /// their lift ledger), the channel mode messages and the parameter family
+    /// (6, 38, 96 to 101), which are messages to a state machine and are never
+    /// replayed as a latest value.
+    /// Refused for any device that is not an engine-hosted plugin.
+    #[serde(rename_all = "camelCase")]
+    SendMidiChannel {
+        track_id: String,
+        device_id: String,
+        // Wide enough that a channel outside 0..=15 decodes and is refused by
+        // name, as `send-midi-control` refuses one.
+        channel: i16,
+        message: MidiChannelMessagePayload,
+    },
+    /// Let go the pedals and the wheel the player holds live, when input stops
+    /// reaching the hosted instrument that took it.
+    ///
+    /// `channel` (0 to 15) names one MIDI channel, and absent means all sixteen;
+    /// one outside 0 to 15 is refused by name, as `send-midi-channel` refuses
+    /// it. `holds` names the holds to let go, any of `sustain`, `sostenuto`,
+    /// `soft` and `wheel`, and absent means all four; an empty list is refused
+    /// by name, and an unknown name fails to decode. A field this payload does
+    /// not name fails to decode.
+    ///
+    /// The engine answers from its own record of what the player holds: a pedal
+    /// the player claims, or has down on the instrument, is lifted as the
+    /// player's own lift would be, unless stored playback holds it too, in which
+    /// case only the claim ends; the wheel is recentred where the player left it
+    /// off centre.
+    ///
+    /// It addresses no track or device. Live input reaches exactly one target at
+    /// a time, and the only payload that sets a live claim is `send-midi-channel`,
+    /// which has one producer in the app, that single input target. So every
+    /// device's live claims are that input's, and a device address could only be
+    /// stale after a sink move or a teardown.
+    ReleaseLiveHolds(ReleaseLiveHoldsPayload),
     /// Apply one live controller message now at a device that sinks notes.
     ///
     /// The pedal wire. A MIDI clip carries no controller lanes, so a controller
@@ -1004,6 +1055,65 @@ impl From<&Vst3DetectorTargetPayload> for DetectorTarget {
             port: DetectorEndpointPort::Vst3(target.port_identity),
         }
     }
+}
+
+/// The fields of [`GraphCommandPayload::ReleaseLiveHolds`], a type of its own so
+/// that a field it does not name fails to decode.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseLiveHoldsPayload {
+    // Wide enough that a channel outside 0..=15 decodes and is refused by name.
+    channel: Option<i16>,
+    holds: Option<Vec<LiveHoldPayload>>,
+}
+
+/// One live hold a release can let go.
+#[derive(Debug, Deserialize, Clone, Copy)]
+#[serde(rename_all = "kebab-case")]
+pub enum LiveHoldPayload {
+    Sustain,
+    Sostenuto,
+    Soft,
+    Wheel,
+}
+
+/// The channel mask and holds a release names, refused by name where it names
+/// nothing or a channel the wire has no room for.
+fn map_release_live_holds(
+    payload: &ReleaseLiveHoldsPayload,
+) -> Result<(u16, LiveHolds), GraphRefusal> {
+    let channels = match payload.channel {
+        None => u16::MAX,
+        Some(channel) => {
+            check_channel_address(channel, "release-live-holds")?;
+            1u16 << channel
+        }
+    };
+    let holds = match &payload.holds {
+        None => LiveHolds::ALL,
+        Some(named) if named.is_empty() => return Err(GraphRefusal::NoLiveHoldNamed),
+        Some(named) => named
+            .iter()
+            .fold(LiveHolds::default(), |holds, hold| match hold {
+                LiveHoldPayload::Sustain => LiveHolds {
+                    sustain: true,
+                    ..holds
+                },
+                LiveHoldPayload::Sostenuto => LiveHolds {
+                    sostenuto: true,
+                    ..holds
+                },
+                LiveHoldPayload::Soft => LiveHolds {
+                    soft: true,
+                    ..holds
+                },
+                LiveHoldPayload::Wheel => LiveHolds {
+                    wheel: true,
+                    ..holds
+                },
+            }),
+    };
+    Ok((channels, holds))
 }
 
 #[derive(Debug, Deserialize)]
@@ -2964,17 +3074,31 @@ fn map_midi_channel_message(
     payload: &MidiChannelEventPayload,
     sample_rate: f32,
 ) -> Result<TimedMidiNote, GraphRefusal> {
-    let channel = i16::from(payload.channel);
-    check_channel_address(channel, "schedule-midi")?;
-    let message = match payload.message {
+    let event = build_channel_event(i16::from(payload.channel), payload.message, "schedule-midi")?;
+    Ok(TimedMidiNote {
+        at_frame: seconds_to_frames(payload.time, sample_rate, "schedule-midi time")?,
+        event,
+    })
+}
+
+/// The event one wire channel message is, with no frame of its own: stamped at
+/// the head of the block that renders it.
+fn build_channel_event(
+    channel: i16,
+    message: MidiChannelMessagePayload,
+    command: &'static str,
+) -> Result<MidiNoteEvent, GraphRefusal> {
+    check_channel_address(channel, command)?;
+    let message = match message {
         MidiChannelMessagePayload::ControlChange { controller, value } => {
-            check_seven_bit("controller", controller)?;
-            check_seven_bit("controller value", value)?;
+            check_seven_bit(command, "controller", controller)?;
+            check_seven_bit(command, "controller value", value)?;
             MidiChannelMessage::ControlChange { controller, value }
         }
         MidiChannelMessagePayload::PitchBend { value } => {
             if value > PITCH_BEND_MAX {
                 return Err(GraphRefusal::ChannelMessageOutOfRange {
+                    command,
                     what: "pitch bend",
                     value,
                     max: PITCH_BEND_MAX,
@@ -2983,19 +3107,44 @@ fn map_midi_channel_message(
             MidiChannelMessage::PitchBend { value }
         }
         MidiChannelMessagePayload::ChannelPressure { value } => {
-            check_seven_bit("channel pressure", value)?;
+            check_seven_bit(command, "channel pressure", value)?;
             MidiChannelMessage::ChannelPressure { value }
         }
     };
-    Ok(TimedMidiNote {
-        at_frame: seconds_to_frames(payload.time, sample_rate, "schedule-midi time")?,
-        event: MidiNoteEvent::channel_message(channel, message),
-    })
+    Ok(MidiNoteEvent::channel_message(channel, message))
 }
 
-fn check_seven_bit(what: &'static str, value: u8) -> Result<(), GraphRefusal> {
+/// The engine plugin id of a device the engine hosts as a plugin, refused by
+/// name for a built-in body or a sampler: raw channel messages are for the
+/// instruments that read them.
+fn hosted_device_plugin_id(
+    registry: &GraphRegistry,
+    track_id: &str,
+    device_id: &str,
+    command: &'static str,
+) -> Result<usize, GraphRefusal> {
+    let plugin_id = midi_device_plugin_id(registry, track_id, device_id, command)?;
+    let hosted = registry
+        .devices
+        .get(device_id)
+        .is_some_and(|device| device.origin == DeviceOrigin::Hosted);
+    if !hosted {
+        return Err(GraphRefusal::NotHostedDevice {
+            command,
+            device_id: device_id.to_string(),
+        });
+    }
+    Ok(plugin_id)
+}
+
+fn check_seven_bit(
+    command: &'static str,
+    what: &'static str,
+    value: u8,
+) -> Result<(), GraphRefusal> {
     if value > MAX_MIDI_CONTROLLER_VALUE {
         return Err(GraphRefusal::ChannelMessageOutOfRange {
+            command,
             what,
             value: u16::from(value),
             max: u16::from(MAX_MIDI_CONTROLLER_VALUE),
@@ -6234,6 +6383,31 @@ fn map_command(
                     message: MidiChannelMessage::Note,
                 },
             ));
+            Ok(())
+        }
+
+        GraphCommandPayload::SendMidiChannel {
+            track_id,
+            device_id,
+            channel,
+            message,
+        } => {
+            let plugin_id =
+                hosted_device_plugin_id(registry, track_id, device_id, "send-midi-channel")?;
+            let event = build_channel_event(*channel, *message, "send-midi-channel")?;
+            // No budget charge, for the reason `send-midi-note` states.
+            ops.push(GraphCommand::SendMidiNote(plugin_id, event));
+            Ok(())
+        }
+
+        GraphCommandPayload::ReleaseLiveHolds(payload) => {
+            let (channels, holds) = map_release_live_holds(payload)?;
+            // No budget charge, for the reason `send-midi-note` states. It
+            // names no strip or device either: live input reaches exactly one
+            // target at a time and `send-midi-channel`, the only payload that
+            // sets a live claim, has one producer, so every device's claims
+            // are that input's.
+            ops.push(GraphCommand::ReleaseLiveHolds { channels, holds });
             Ok(())
         }
 

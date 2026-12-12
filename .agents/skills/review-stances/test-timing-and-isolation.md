@@ -180,6 +180,18 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    a collection failure such as `Electron failed to install correctly` is the red result.
    (#3141, #4289, #5700)
 
+6. **A bound written as a count of sleeps is not a time bound.**
+   Probe: a wait whose bound is N attempts times a sleep interval holds for N times the real sleep length.
+   On a loaded host every sleep oversleeps, so a "1 s" bound of 500 attempts of 2 ms held the engine lock
+   6.98 s on a CI runner. Require the bound as a monotonic deadline computed once before the loop. Require
+   that the check asserting it fails when the deadline is raised (for example to 30 s), and that it does not
+   rely on slack a loaded runner exceeds.
+   Escape: in PR 7735 (#7655) round 1, five blind draws approved a "bounded ~1 s" wait in
+   `provision_command_channel` that was `SWAP_PUSH_ATTEMPTS` times `SWAP_PUSH_INTERVAL`. No stance asked how
+   the bound behaves under scheduler delay. The Gate's macOS native job caught it, and the repair made it an
+   `Instant` deadline.
+   (#7655, #7735)
+
 ## Relocated
 
 - Overlapping nameless track additions reading default names before the snapshot wait (#6202) →

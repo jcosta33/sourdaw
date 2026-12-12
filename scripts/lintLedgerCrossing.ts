@@ -6,6 +6,7 @@ import { fail } from './prContract.ts';
  * since changed a file the pull request also changed, and a ledger binds that file, the squash can
  * combine two green measurements into a red `main`. Every entry is read as text and never evaluated.
  */
+// Historical paths must remain readable across older Git trees, including retired empty baselines.
 export const DEPENDENCY_BOUNDARY_BASELINE_FILES = [
     // Dependency-boundary baselines: rows whose `from` names a file, compared exactly by
     // `scripts/check-dependency-boundaries.mjs`. A row deleted on one side while the other edits its file

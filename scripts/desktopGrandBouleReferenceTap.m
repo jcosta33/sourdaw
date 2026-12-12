@@ -11,6 +11,14 @@
 #import <stdint.h>
 
 enum { MaxFrames = 48000 * 16, MaxBlocks = 8192 };
+// The launcher classifies these exit codes only before the ready sentinel.
+enum TapStartupExit {
+    ProcessOrDeviceValidation = 3,
+    ProcessTapCreation = 4,
+    AggregateCreation = 7,
+    IOProcStart = 8,
+    CaptureAllocation = 9,
+};
 typedef struct {
     uint64_t hostNs;
     double sampleTime;
@@ -179,14 +187,14 @@ int main(int argc, const char *argv[]) {
         long pid = strtol(argv[1], &end, 10);
         if (*end || pid <= 1 || pid > INT32_MAX) return 2;
         char processPath[PROC_PIDPATHINFO_MAXSIZE];
-        if (proc_pidpath((pid_t)pid, processPath, sizeof(processPath)) <= 0 || strcmp(processPath, argv[2])) return 3;
+        if (proc_pidpath((pid_t)pid, processPath, sizeof(processPath)) <= 0 || strcmp(processPath, argv[2])) return ProcessOrDeviceValidation;
         AudioObjectID target = processObject((pid_t)pid);
         AudioObjectID inputId = systemDevice(kAudioHardwarePropertyDefaultInputDevice);
         AudioObjectID outputId = systemDevice(kAudioHardwarePropertyDefaultOutputDevice);
         NSString *uid = stringProperty(outputId, kAudioDevicePropertyDeviceUID);
         if (!target || !uid || inputId != outputId ||
             ![stringProperty(inputId, kAudioObjectPropertyName) isEqualToString:@"BlackHole 2ch"] ||
-            !stereo48k(inputId)) return 3;
+            !stereo48k(inputId)) return ProcessOrDeviceValidation;
 
         CATapDescription *description = [[CATapDescription alloc] initWithProcesses:@[@(target)]
                                                                        andDeviceUID:uid
@@ -194,14 +202,15 @@ int main(int argc, const char *argv[]) {
         description.privateTap = YES;
         description.muteBehavior = CATapUnmuted;
         AudioObjectID tap = kAudioObjectUnknown;
-        if (AudioHardwareCreateProcessTap(description, &tap) != noErr) return 4;
+        if (AudioHardwareCreateProcessTap(description, &tap) != noErr) return ProcessTapCreation;
         AudioObjectID aggregate = kAudioObjectUnknown;
         Input source = {0}, receiver = {0};
         Capture *sourceCapture = allocateCapture();
         Capture *inputCapture = allocateCapture();
-        int result = 4;
         NSString *tapUID = stringProperty(tap, kAudioTapPropertyUID);
+        int result = tapUID ? CaptureAllocation : ProcessTapCreation;
         if (tapUID && sourceCapture && inputCapture) {
+            result = AggregateCreation;
             NSDictionary *settings = @{
                 @kAudioAggregateDeviceNameKey: @"Sourdaw Grand Boule observer",
                 @kAudioAggregateDeviceUIDKey: [[NSUUID UUID] UUIDString],
@@ -210,16 +219,21 @@ int main(int argc, const char *argv[]) {
                 @kAudioAggregateDeviceTapListKey: @[@{@kAudioSubTapUIDKey: tapUID}]
             };
             if (AudioHardwareCreateAggregateDevice((__bridge CFDictionaryRef)settings, &aggregate) == noErr &&
-                stereo48k(aggregate) && startInput(&source, aggregate, sourceCapture, false) == noErr &&
-                startInput(&receiver, inputId, inputCapture, true) == noErr) {
-                signal(SIGTERM, stopCapture);
-                signal(SIGINT, stopCapture);
-                puts("ready");
-                fflush(stdout);
-                for (uint32_t elapsed = 0; elapsed < 1500 && !stopped; elapsed++) {
-                    [NSThread sleepForTimeInterval:0.01];
+                stereo48k(aggregate)) {
+                result = IOProcStart;
+                if (startInput(&source, aggregate, sourceCapture, false) == noErr &&
+                    startInput(&receiver, inputId, inputCapture, true) == noErr) {
+                    result = 0;
                 }
-                result = 0;
+            }
+        }
+        if (result == 0) {
+            signal(SIGTERM, stopCapture);
+            signal(SIGINT, stopCapture);
+            puts("ready");
+            fflush(stdout);
+            for (uint32_t elapsed = 0; elapsed < 1500 && !stopped; elapsed++) {
+                [NSThread sleepForTimeInterval:0.01];
             }
         }
         bool receiverClosed = endInput(&receiver);

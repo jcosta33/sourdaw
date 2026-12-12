@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { audioEngine, stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken, stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
 import { resetMidiState } from '#/modules/MIDI/useCases';
 
 import { getTempoAtBeat } from '../../models/TempoMap';
@@ -18,7 +18,7 @@ import { captureManualRecordingEnd } from './captureManualRecordingEnd';
 import { panicYeastRuntime } from './panicYeastRuntime';
 import { stopActiveRecording } from './stopActiveRecording';
 
-export const pausePlayback = inject({ audioEngine })(
+export const pausePlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function pausePlayback(): void {
             audioEngine.beginAudioPreviewIntent().release();

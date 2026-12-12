@@ -108,6 +108,7 @@ async function applyUndo({ entry, runExecuteAppAction }: ExecuteUndoInput): Prom
             undoEntryId: entry.id,
             skipUndo: true,
             skipMacroRecording: true,
+            replaysRecordedAction: true,
             onCommitted: () => {
                 applied = true;
             },

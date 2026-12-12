@@ -4,7 +4,15 @@ import { dirname, join, resolve, sep } from 'node:path';
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { completeRuntimeGraph, loadAffectedE2e, selectAffectedE2e, type SourceNode } from '../e2eAffectedGraph';
+import {
+    completeRuntimeGraph,
+    loadAffectedE2e,
+    selectAffectedE2e,
+    specsForOwners,
+    type SourceNode,
+} from '../e2eAffectedGraph';
+import suiteOwnership from '../e2eSuiteOwners.json';
+import { listSpecs, SMOKE_SPEC } from '../prValidationScope';
 
 const observedGraphs = vi.hoisted(() => new Array<string>());
 const observedRoots = vi.hoisted(() => new Array<string>());
@@ -155,6 +163,51 @@ function selectCompleted(root: string, nodes: SourceNode[]) {
         completed.opaqueSources.has(path)
     );
 }
+
+describe('repository E2E suite ownership', () => {
+    const collected = listSpecs(resolve(import.meta.dirname, '../..'));
+
+    it.each([
+        ['aiChatActionButtonsTestId', ['AiRuntime']],
+        ['browserAiTestId', ['AiGeneration', 'AiRuntime', 'BrowserAi']],
+        ['browserAiWebGpuAdmission', ['BrowserAi', 'Preferences']],
+        ['collabPreferences', ['Collaboration', 'Preferences']],
+        ['crumbsCompactLayout', ['Crumbs']],
+        ['crustParameterUndo', ['Crust']],
+        ['exportFilePickerCapture', ['AudioRendering']],
+        ['grinderStackedLstmAdmission', ['Grinder']],
+        ['instrumentPanelsTestId', ['Fermenter', 'Levain']],
+        ['masterGainKeyboardTestId', ['MixerConsole']],
+        ['meteringViewsTestId', ['Metering', 'MixerConsole']],
+        ['modelManagerAdmission', ['BrowserAi', 'Preferences']],
+        ['proofStreamingTargetTestId', ['Proof']],
+        ['routingGraphTestId', ['Routing']],
+        ['setlistLoopStationTestId', ['SessionLauncher', 'Setlist']],
+        ['toasterKneadPanelsTestId', ['Fermenter', 'Toaster']],
+    ] as const)('selects %s for each feature it exercises and omits it for a Tuner edit', (name, owners) => {
+        const spec = `tests/e2e/${name}.spec.ts`;
+        for (const owner of owners) {
+            expect(specsForOwners(new Set([owner]), collected, suiteOwnership)).toContain(spec);
+        }
+        expect(specsForOwners(new Set(['Tuner']), collected, suiteOwnership)).not.toContain(spec);
+    });
+
+    it('retains Tuner and unowned workflows in the affected matrix and reserves smoke for validation', () => {
+        const selected = specsForOwners(new Set(['Tuner']), collected, suiteOwnership);
+
+        expect(selected).toEqual(
+            expect.arrayContaining([
+                'tests/e2e/tuner.spec.ts',
+                'tests/e2e/tunerReferenceHomeEnd.spec.ts',
+                'tests/e2e/devicePanelAllTestId.spec.ts',
+                'tests/e2e/fullWorkflowTestId.spec.ts',
+                'tests/e2e/audioEnginePickersTestId.spec.ts',
+                'tests/e2e/audioOwnership.native.spec.ts',
+            ])
+        );
+        expect(selected).not.toContain(SMOKE_SPEC);
+    });
+});
 
 describe('affected E2E graph', () => {
     beforeAll(async () => {
@@ -514,12 +567,15 @@ describe('affected E2E graph', () => {
         withRuntimeSources(
             known,
             {
-                [host]: `new Worker(new URL('./crustWorker.ts', import.meta.url), { type: 'module' });`,
+                [host]: `if (typeof Worker === 'function') {
+                    new Worker(new URL('./crustWorker.ts', import.meta.url), { type: 'module' });
+                }`,
                 [worker]: 'export const ready = true;',
             },
             (root) => {
                 expect(selectCompleted(root, known)).toMatchObject({ kind: 'narrow', owners: ['Tuner'] });
                 const completed = completeRuntimeGraph(root, known);
+                expect(completed.workerEntries.has(worker)).toBe(true);
                 expect(completed.graph.find((node) => node.source === host)?.dependencies).toContainEqual({
                     resolved: worker,
                 });

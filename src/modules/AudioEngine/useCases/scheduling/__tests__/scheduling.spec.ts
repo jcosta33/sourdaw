@@ -16,13 +16,9 @@ const mocks = vi.hoisted(() => ({
     },
 }));
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: mocks,
-}));
-
 describe('Scheduling Use Cases', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(mocks as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
     });
 

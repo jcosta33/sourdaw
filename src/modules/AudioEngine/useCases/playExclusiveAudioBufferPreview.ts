@@ -14,6 +14,8 @@ const unsafeOutputContexts = new WeakSet<AudioContext>();
 
 type ExclusiveInput = { buffer: AudioBuffer; gain: number; isCurrent: () => boolean; onEnded: () => void };
 type ExclusiveOperation = {
+    /** Read once when the audition begins; every step of it addresses this engine. */
+    engine: ReturnType<typeof readAudioEngine>;
     input: ExclusiveInput;
     owner: symbol;
     acquisition: AbortController;
@@ -32,7 +34,7 @@ function current(operation: ExclusiveOperation): boolean {
         !operation.stopped &&
         operation.intent?.isCurrent() === true &&
         operation.input.isCurrent() &&
-        !unsafeOutputContexts.has(readAudioEngine().context)
+        !unsafeOutputContexts.has(operation.engine.context)
     );
 }
 
@@ -44,7 +46,7 @@ function stopExclusive(operation: ExclusiveOperation): Promise<void> {
     // Every caller then waits for this same real restoration, never an idle no-op.
     const settled = Promise.withResolvers<void>();
     operation.restoration = settled.promise;
-    const engine = readAudioEngine();
+    const { engine } = operation;
     engine.holdAudioPreviewRestoration(operation.restoration);
     if (operation.stopped) {
         return retryRestoration(operation, settled);
@@ -87,7 +89,7 @@ function restoreProgramme(operation: ExclusiveOperation, settled: PromiseWithRes
         isCurrent: () =>
             nativeLiveGraphSession.auditionOwner === null &&
             nativeLiveGraphSession.auditionRestorationOwner === operation.owner,
-        restoreWebProgramme: () => readAudioEngine().setAudioPreviewProgrammeSuppressed(false),
+        restoreWebProgramme: () => operation.engine.setAudioPreviewProgrammeSuppressed(false),
     }).then(
         () => settled.resolve(),
         (error: unknown) => {
@@ -123,7 +125,7 @@ function recoverWhenSessionChanges(operation: ExclusiveOperation): void {
 
 /** A Stop after a rejected restoration: the source is already gone, only the output is retried. */
 function retryRestoration(operation: ExclusiveOperation, settled: PromiseWithResolvers<void>): Promise<void> {
-    if (unsafeOutputContexts.has(readAudioEngine().context)) {
+    if (unsafeOutputContexts.has(operation.engine.context)) {
         settled.reject(new Error('Audition source cleanup failed. Reload to restore listening.'));
         return settled.promise;
     }
@@ -153,7 +155,7 @@ function attachRetainedSource(operation: ExclusiveOperation, witness: { isCurren
         buffer: operation.input.buffer,
         gain: operation.input.gain,
         intent: operation.intent ?? undefined,
-        destination: readAudioEngine().audioPreviewOutput,
+        destination: operation.engine.audioPreviewOutput,
         onEnded: () => {
             stopExclusiveDetached(operation);
             operation.input.onEnded();
@@ -172,7 +174,7 @@ function prepareSource(operation: ExclusiveOperation): Promise<void> {
         }
         // beginExclusive has already set programme gain0. Resume stays in the
         // actual activation, before any native await, including on suspension.
-        resuming = readAudioEngine().context.resume();
+        resuming = operation.engine.context.resume();
     } catch (error) {
         return failed(operation, error);
     }
@@ -217,6 +219,7 @@ export function playExclusiveAudioBufferPreview(input: ExclusiveInput): {
         throw new Error('The retained audition is no longer available.');
     }
     const operation: ExclusiveOperation = {
+        engine,
         input,
         owner: Symbol('retained-audition'),
         acquisition: new AbortController(),

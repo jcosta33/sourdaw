@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { logger } from '#/infra/logger/appLogger';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
-import { audioEngine } from '../../createWebAudioEngine';
 import { cleanupNodesForRecordingSession } from '../cleanupNodesForRecordingSession';
 import { startAudioRecording } from '../recording';
 import { activeSessions, sharedStreamState, type RecordingResult } from '../recordingSession';
@@ -19,19 +20,21 @@ vi.mock('#/infra/logger/appLogger', () => ({
     },
 }));
 
-vi.mock('#/modules/AudioEngine/repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        context: {
-            sampleRate: 48000,
-            createMediaStreamSource: vi.fn(),
-            createBuffer: vi.fn(),
-            decodeAudioData: vi.fn(),
-        },
-        ensureTrackStrip: vi.fn(() => ({
-            gainNode: { connect: vi.fn() },
-        })),
+const audioEngine = {
+    context: {
+        sampleRate: 48000,
+        createMediaStreamSource: vi.fn(),
+        createBuffer: vi.fn(),
+        decodeAudioData: vi.fn(),
     },
-}));
+    ensureTrackStrip: vi.fn(() => ({
+        gainNode: { connect: vi.fn() },
+    })),
+} as unknown as AudioEngine;
+
+beforeEach(() => {
+    fillAudioEngineToken(audioEngine);
+});
 
 class FakeWorker {
     static last: FakeWorker | null = null;

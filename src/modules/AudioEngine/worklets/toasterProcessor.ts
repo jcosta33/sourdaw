@@ -17,6 +17,13 @@
  *   { type: 'resetPadDryRouting' }
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { TOASTER_AUTOMATION_PARAM_IDS } from '../models/ToasterAutomationParams';
 import { mapToasterKitParamToDspParam } from '../models/ToasterKitParamNames';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
@@ -197,6 +204,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
     _instance: ToasterInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
     _queue: ToasterQueued[] = [];
     _queueHead = 0;
@@ -310,7 +318,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
             return;
         }
         if (msg.type === 'noteOn' || msg.type === 'noteOff' || msg.type === 'scheduledHit') {
-            if (msg.sampleFrame !== undefined && msg.sampleFrame > currentFrame) {
+            if (msg.sampleFrame !== undefined && msg.sampleFrame > nextWorkletFrame(this._clock, currentFrame)) {
                 this._enqueue({ ...msg, sampleFrame: msg.sampleFrame });
                 return;
             }
@@ -461,6 +469,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (this._disposed) {
             return false;
         }
@@ -493,7 +502,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
         }
 
         try {
-            const blockEndFrame = currentFrame + frames;
+            const blockEndFrame = blockStart + frames;
             this._drainQueue(blockEndFrame);
             const inst = this._instance;
             const mem = this._memory?.buffer;
@@ -501,7 +510,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
                 return true;
             }
 
-            this._applyParamAutomation(currentFrame);
+            this._applyParamAutomation(blockStart);
             const lifecycleState = inst.lifecycle_state();
             if (lifecycleState === PROCESS_LIFECYCLE_SLEEP) {
                 inst.advance_silence(frames);

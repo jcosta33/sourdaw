@@ -34,7 +34,9 @@ jobs:
         shell: bash
     timeout-minutes: 75
     strategy:
-      fail-fast: false
+      # A failed test shard can finish its diagnostic steps before GitHub
+      # cancels unfinished jobs in this matrix.
+      fail-fast: true
       matrix: ${{ fromJSON(inputs.matrix) }}
     steps:
       - name: Checkout
@@ -116,6 +118,7 @@ jobs:
   e2e-report:
     name: End-to-end report
     needs: e2e
+    # Merge the available blobs even when a failed shard stops its siblings.
     if: ${{ !cancelled() && needs.e2e.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20

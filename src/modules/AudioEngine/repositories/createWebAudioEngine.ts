@@ -1,3 +1,4 @@
+import { createDependencyToken } from '#/infra/di/DependencyToken';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { createAdjustmentLayerRuntime } from '../engine/AdjustmentLayerRuntime';
@@ -522,8 +523,8 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
     return { engine, internals };
 }
 
-const importTimeEngine = composeWebAudioEngine();
-
-export const audioEngine = importTimeEngine.engine;
-/** The import-time engine's internals, for browser specs that drive it; never re-exported from a barrel. */
-export const audioEngineInternals = importTimeEngine.internals;
+/** Where the composition root parks the running engine's internals, for browser specs that drive it; never re-exported from a barrel. */
+export const AudioEngineInternalsToken = createDependencyToken<WebAudioEngineInternals>(
+    'AudioEngineInternals',
+    'createAudioEngine in src/modules/AudioEngine/useCases/engineAccess/createAudioEngine.ts'
+);
