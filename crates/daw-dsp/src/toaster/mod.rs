@@ -339,8 +339,9 @@ mod tests {
     #[test]
     fn pad_lock_overlay_engine_type_selects_the_engine_without_restore() {
         const ENGINE_TYPE_ID: u32 = 16; // TOASTER_PAD_PARAM_IDS.engineType
-                                        // Include switches within the same modal engine, including a legacy
-                                        // pad's Tabla as well as a named base preset.
+
+        // Include switches within the same modal engine for both a legacy
+        // Tabla base and a named base preset.
         for (base, lock) in [(0.0, 1.0), (7.0, 31.0), (29.0, 30.0)] {
             let mut locked = ToasterInstance::new(48_000.0, 16);
             let mut persistent = ToasterInstance::new(48_000.0, 16);

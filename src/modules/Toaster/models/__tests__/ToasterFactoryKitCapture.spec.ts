@@ -22,7 +22,7 @@ describe('validToasterKitReplacement', () => {
         expect(validToasterKitReplacement(beyondLimit, beyondLimit)).toBe(false);
     });
 
-    it('can replace a legacy kit with a named-modal kit and replay the legacy snapshot', () => {
+    it('accepts named and legacy factory kit replay captures in both directions', () => {
         const kit = createDefaultKit();
         kit.pads[0]!.engineType = 'modal-woodblock';
         const named = toToasterKitState(kit);
