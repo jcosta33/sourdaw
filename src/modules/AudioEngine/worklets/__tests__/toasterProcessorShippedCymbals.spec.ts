@@ -79,9 +79,8 @@ it('renders different ride and crash envelopes from a persisted factory kit thro
     if (factoryState === null) {
         throw new Error('Expected a saved Blank Flour kit');
     }
-    const restoredState: unknown = JSON.parse(JSON.stringify(factoryState));
-    const crash = renderHit(Processor, wasmModule, restoredState, CRASH_PAD);
-    const ride = renderHit(Processor, wasmModule, restoredState, RIDE_PAD);
+    const crash = renderHit(Processor, wasmModule, factoryState, CRASH_PAD);
+    const ride = renderHit(Processor, wasmModule, factoryState, RIDE_PAD);
     const legacyCrash = renderHit(Processor, wasmModule, null, CRASH_PAD);
     const legacyRide = renderHit(Processor, wasmModule, null, RIDE_PAD);
 

@@ -104,11 +104,12 @@ export function projectToasterKitToEngineMessages({
         messages.push({ type: 'padParam', pad: index, name: 'send_reverb', value: pad.sendReverb });
         messages.push({ type: 'padParam', pad: index, name: 'send_delay', value: pad.sendDelay });
 
-        // The finite filter drops an unknown engine id, so no engine-type
-        // reset will run. Clear the old cymbal articulation explicitly.
-        const engineParams = Number.isFinite(engineType)
-            ? pad.engineParams
-            : { ...pad.engineParams, cymbal_articulation: 0 };
+        let engineParams = pad.engineParams;
+        if (!Number.isFinite(engineType)) {
+            // The finite filter drops an unknown engine id, so no engine-type
+            // reset will run. Clear the old cymbal articulation explicitly.
+            engineParams = { ...pad.engineParams, cymbal_articulation: 0 };
+        }
         for (const [name, value] of Object.entries(engineParams)) {
             messages.push({ type: 'padParam', pad: index, name, value });
         }
