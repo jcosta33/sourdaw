@@ -38,6 +38,7 @@ import {
     CLAUSE_HEAD,
     CLAUSE_JOINING_AMPERSAND,
     KEEP,
+    NOT_PERMITTED,
     PURPOSE_HEAD,
     RELEASED_GERUND,
     SCOPE_WORD,
@@ -4648,6 +4649,11 @@ describe('whitespace guards in the clause vocabulary', () => {
         const run = 300_000;
         expect(firstMatch(RELEASED_GERUND, `stop${spaces(run)}!`)).toBeNull();
         expect(firstMatch(RELEASED_GERUND, `stop${spaces(run)}keeping`)).toEqual({ index: 4 + run, length: 7 });
+    });
+
+    it('reads permission once after a whitespace-only prefix', () => {
+        const run = 300_000;
+        expect(firstMatch(`${NOT_PERMITTED}keep`, `${spaces(run)}keep`)).toEqual({ index: run, length: 4 });
     });
 
     it('reads a whitespace run once for a clause-joining ampersand it never finds', () => {

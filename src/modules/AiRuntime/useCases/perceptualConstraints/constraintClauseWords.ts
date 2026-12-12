@@ -561,10 +561,11 @@ const UNRELEASED_NEGATION = String.raw`(?<!${UNREFUSED_RELEASE}(?:\s+${RELEASED_
  * gives it up ("stop trying to not keep …"). A negation governing an earlier verb
  * ("without changing the tempo keep the vocal bright") permits nothing. Every use precedes a verb, so the
  * word boundary keeps its whitespace-consuming lookbehinds from being retried inside a whitespace run.
- * No negation or release crosses a clause mark, which therefore needs none of those lookbehinds. The
- * enclosing lookahead keeps a later pattern failure from backtracking into that cheap clause-mark choice.
+ * No negation or release crosses a clause mark, which therefore needs none of those lookbehinds. Neither
+ * can a whitespace-only prefix, including a segment sliced after a clause mark. The enclosing lookahead
+ * keeps a later pattern failure from backtracking into either cheap choice.
  */
-export const NOT_PERMITTED = String.raw`\b(?=(?:(?<=${CLAUSE_PUNCTUATION}\s+)|(?<!${UNRELEASED_NEGATION})(?!${RELEASED_GERUND})(?<!${UNREFUSED_RELEASE}\s+${RELEASED_INTENT}\s+)))`;
+export const NOT_PERMITTED = String.raw`\b(?=(?:(?<=${CLAUSE_PUNCTUATION}\s+)|(?<=^\s+)|(?<!${UNRELEASED_NEGATION})(?!${RELEASED_GERUND})(?<!${UNREFUSED_RELEASE}\s+${RELEASED_INTENT}\s+)))`;
 /**
  * The one leading words a move clause names its move through: "sound louder", "getting any wider",
  * "going brighter". The verb is never part of the object, so "sound louder" is a louder clause.
