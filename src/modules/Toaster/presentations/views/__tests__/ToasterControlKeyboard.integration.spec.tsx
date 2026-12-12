@@ -31,10 +31,12 @@ import {
     type NotifyPayload,
     type PromptPayload,
 } from '#/utils/Notification/notificationEventBus';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { createDefaultKit } from '../../../models/ToasterKit';
 import { fromToasterKitState, toToasterKitState } from '../../../models/ToasterKitState';
 import { registerToasterDevice, resetToasterDeviceLifecycleState, toasterStore } from '../../../stores/toasterStore';
+import { createDefaultToasterDeviceState } from '../../../useCases/createDefaultToasterDeviceState';
 import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { stopSequencer } from '../../../useCases/stopSequencer';
@@ -201,6 +203,64 @@ describe('Toaster real controls', () => {
             expect(toasterStore.value?.[OTHER]).toBe(other);
         }
     );
+    it.each([
+        ['newly authored device', createDefaultToasterDeviceState(), { kind: 'value', value: 1 }, 'named'],
+        ['historical chunkless device', undefined, { kind: 'missing-chunk' }, undefined],
+        ['markerless kit', { version: 1, data: { kit: { name: 'Legacy' } } }, { kind: 'missing-gain' }, undefined],
+    ] as const)('captures and persists Master gain for a %s', async (_label, chunk, before, voicing) => {
+        const snapshot = trackStore.value;
+        if (!snapshot) {
+            throw new Error('Expected tracks');
+        }
+        trackStore.set({
+            ...snapshot,
+            tracks: snapshot.tracks.map((track) => ({
+                ...track,
+                devices: track.devices.map((device) => {
+                    if (device.id !== DEVICE) {
+                        return device;
+                    }
+                    const { deviceState: _deviceState, ...withoutState } = device;
+                    return chunk ? { ...withoutState, deviceState: chunk } : withoutState;
+                }),
+            })),
+        });
+        flushAutomergeStorageWrites();
+        render(<ToasterPanel deviceId={DEVICE} />);
+        const control = screen.getByRole('slider', { name: 'Master' });
+        control.focus();
+        fireEvent.keyDown(control, { key: 'ArrowUp' });
+        fireEvent.keyUp(control, { key: 'ArrowUp' });
+        await waitFor(() => {
+            expect(undoHistoryStore.value?.past).toMatchObject([
+                {
+                    action: {
+                        type: 'setToasterMasterGain',
+                        payload: { before, after: { kind: 'value', value: 1.01 } },
+                    },
+                },
+            ]);
+            expect(savedKit().masterGain).toBeCloseTo(1.01);
+            expect(savedKit().modalVoicing).toBe(voicing);
+            expect(state().kit.modalVoicing).toBe(voicing);
+        });
+        const entry = undoHistoryStore.value?.past[0];
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected a Master gain action in undo history');
+        }
+        expect(JSON.stringify(entry.action)).toContain(`"before":${JSON.stringify(before)}`);
+        const rawKit = trackStore.value?.tracks[0]?.devices[0]?.deviceState?.data.kit;
+        const originalKit = isRecord(chunk?.data.kit) ? chunk.data.kit : {};
+        expect(rawKit).toEqual({ ...originalKit, masterGain: 1.01 });
+
+        fireEvent.click(screen.getByRole('button', { name: /^Pattern$/ }));
+        fireEvent.contextMenu(screen.getByRole('checkbox', { name: /^Kick step 1, off$/ }));
+        expect(screen.getByRole('menuitem', { name: 'kick-808' })).toBeInTheDocument();
+        const modalChoices = screen.queryAllByRole('menuitem', { name: /^modal-/ }).map((item) => item.textContent);
+        expect(modalChoices).toEqual(
+            voicing === 'named' ? ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal'] : []
+        );
+    });
     it('filters kits without changing the current pad or kit', () => {
         render(<ToasterPanel deviceId={DEVICE} />);
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Snare' }));

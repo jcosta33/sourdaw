@@ -4,11 +4,18 @@ import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row } from '#/components/layout';
 
-import { type DrumEngineType, type PadState, type Pattern, type StepCondition } from '../../models/ToasterKit';
+import {
+    type DrumEngineType,
+    type PadState,
+    type Pattern,
+    type StepCondition,
+    type ToasterKit,
+} from '../../models/ToasterKit';
 
 type StepSequencerProps = {
     pattern: Pattern;
     pads: PadState[];
+    modalVoicing?: ToasterKit['modalVoicing'];
     currentStep: number;
     isPlaying: boolean;
     onToggleStep: (padIndex: number, stepIndex: number) => void;
@@ -48,7 +55,7 @@ const MICRO_TIMING_OPTIONS: Array<{ value: number; label: string }> = [
     { value: 0.25, label: '+25%' },
 ];
 
-const SOUND_LOCK_ENGINES: DrumEngineType[] = [
+const LEGACY_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
     'kick-808',
     'snare-808',
     'clap',
@@ -64,9 +71,22 @@ const SOUND_LOCK_ENGINES: DrumEngineType[] = [
     'fm-perc',
 ];
 
+const NAMED_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
+    ...LEGACY_SOUND_LOCK_ENGINES,
+    'modal-tabla',
+    'modal-bongo',
+    'modal-woodblock',
+    'modal-metal',
+];
+
+function getSoundLockEngines(modalVoicing: ToasterKit['modalVoicing']): readonly DrumEngineType[] {
+    return modalVoicing === 'named' ? NAMED_SOUND_LOCK_ENGINES : LEGACY_SOUND_LOCK_ENGINES;
+}
+
 export const StepSequencer = ({
     pattern,
     pads,
+    modalVoicing,
     currentStep,
     isPlaying,
     onToggleStep,
@@ -85,6 +105,7 @@ export const StepSequencer = ({
         y: number;
     } | null>(null);
     const stepCount = pattern.stepsPerBar * pattern.bars;
+    const soundLockEngines = getSoundLockEngines(modalVoicing);
     const hasContextMenu = Boolean(
         onSetSoundLock || onSetRetrigger || onSetCondition || onSetProbability || onSetMicroTiming
     );
@@ -397,7 +418,7 @@ export const StepSequencer = ({
                                     <DawMenuSeparator />
                                 </>
                             ) : null}
-                            {SOUND_LOCK_ENGINES.map((engine) => (
+                            {soundLockEngines.map((engine) => (
                                 <DawMenuButton
                                     key={engine}
                                     role="menuitem"

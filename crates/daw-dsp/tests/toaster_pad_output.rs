@@ -3,7 +3,7 @@
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
 use daw_dsp::toaster::{
     engine::ToasterEngine,
-    engines::{DrumEngineResources, DrumEngineType},
+    engines::{modal::ModalEngine, DrumEngineResources, DrumEngineType},
     pad::Pad,
     voice::DrumVoice,
     ToasterInstance,
@@ -22,6 +22,7 @@ fn energy(samples: &[f32]) -> f32 {
 }
 
 fn assert_bit_identical(actual: &[f32], expected: &[f32]) {
+    assert_eq!(actual.len(), expected.len());
     for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
         assert_eq!(actual.to_bits(), expected.to_bits(), "sample {index}");
     }
@@ -330,6 +331,40 @@ fn voice_hit(voice: &mut DrumVoice, pad: &Pad) -> Vec<f32> {
     (0..160 * FRAMES).map(|_| voice.tick(48_000.0)).collect()
 }
 
+#[test]
+fn modal_wire_ids_render_their_existing_models() {
+    let resources = DrumEngineResources::new();
+    let renders =
+        [(7.0, 0.0), (29.0, 1.0), (30.0, 2.0), (31.0, 3.0)].map(|(wire_id, preset_id)| {
+            let mut pad = Pad::new(DrumEngineType::Kick);
+            pad.set_param("engine_type", wire_id);
+            let actual = voice_hit(&mut DrumVoice::new(48_000.0, &resources), &pad);
+
+            let mut modal = ModalEngine::new(48_000.0);
+            modal.set_param("preset", preset_id);
+            modal.set_param("decay", pad.decay);
+            modal.set_param("tone", pad.tone);
+            modal.set_param("drive", pad.drive);
+            modal.trigger(1.0, 48_000.0);
+            let expected: Vec<_> = (0..actual.len()).map(|_| modal.tick(48_000.0)).collect();
+
+            assert!(actual.iter().all(|sample| sample.is_finite()));
+            assert!(energy(&actual) > 0.0, "engine {wire_id} must sound");
+            assert_bit_identical(&actual, &expected);
+            actual
+        });
+
+    for (index, render) in renders.iter().enumerate() {
+        for other in &renders[..index] {
+            assert_ne!(render, other, "each modal model must sound distinct");
+        }
+    }
+    assert!(
+        energy(&renders[3][10_000..]) > energy(&renders[2][10_000..]),
+        "Metal must ring longer than Woodblock"
+    );
+}
+
 /// Modal's DECAY arm scales the mode decay coefficients multiplicatively, so
 /// a recycled voice must restore the preset's base coefficients per hit or
 /// every hit decays differently than the pad states (#4856): with the reset
@@ -350,6 +385,18 @@ fn recycled_modal_voice_does_not_compound_decay_across_hits() {
     let control = voice_hit(&mut fresh, &modal_pad);
 
     assert_bit_identical(&second, &control);
+
+    for (engine_id, tune, decay) in [(31.0, 7.0, 0.2), (30.0, -8.0, 0.8), (7.0, 0.0, 0.5)] {
+        modal_pad.set_param("engine_type", engine_id);
+        modal_pad.set_param("tune", tune);
+        modal_pad.set_param("decay", decay);
+        let switched = voice_hit(&mut reused, &modal_pad);
+        let mut fresh = DrumVoice::new(48_000.0, &resources);
+        assert_bit_identical(&switched, &voice_hit(&mut fresh, &modal_pad));
+    }
+
+    // A pad moved back to legacy ID 7 must sound like the untouched Tabla.
+    assert_bit_identical(&voice_hit(&mut reused, &modal_pad), &first);
 }
 
 #[test]

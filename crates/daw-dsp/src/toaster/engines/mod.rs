@@ -35,7 +35,7 @@ use hihat_909::{HiHat909Buffer, HiHat909Engine};
 use kick::KickEngine;
 use kick_808::Kick808Engine;
 use kick_909::Kick909Engine;
-use modal::ModalEngine;
+use modal::{ModalEngine, ModalPreset};
 use perc::PercEngine;
 use perc_808::{Perc808Engine, Perc808Mode};
 use snare::SnareEngine;
@@ -326,12 +326,12 @@ impl DrumSynthEngine {
         }
     }
 
-    pub fn reset_engine_params(&mut self) {
+    pub fn reset_engine_params(&mut self, modal_preset: ModalPreset) {
         match self {
             Self::Kick(engine) => engine.reset_base_freq(),
             Self::Tom(engine) => engine.reset_base_freq(),
             Self::FmPerc(engine) => engine.reset_engine_params(),
-            Self::Modal(engine) => engine.reset_engine_params(),
+            Self::Modal(engine) => engine.reset_engine_params(modal_preset),
             Self::Perc(engine)
             | Self::Cowbell(engine)
             | Self::Clave(engine)

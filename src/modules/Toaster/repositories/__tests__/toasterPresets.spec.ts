@@ -72,16 +72,18 @@ describe('TOASTER_PRESETS', () => {
         }
     });
 
-    it('builds Blank Flour from the default kit with the factory name and both voicing opt-ins', () => {
+    it('builds Blank Flour from the default kit with the factory name and explicit voicing options', () => {
         const initPreset = TOASTER_PRESETS.find((preset) => preset.id === 'init');
         const baseline = createDefaultKit();
         expect(initPreset).toBeDefined();
         expect(baseline).not.toHaveProperty('circuitCrunch');
+        expect(baseline).not.toHaveProperty('modalVoicing');
 
         expect(initPreset?.kit).toEqual({
             ...baseline,
             name: 'Blank Flour',
             circuitCrunch: true,
+            modalVoicing: 'named',
             pads: baseline.pads.map((pad) => ({ ...pad, engineParams: { resonator_tuning: 1 } })),
         });
     });

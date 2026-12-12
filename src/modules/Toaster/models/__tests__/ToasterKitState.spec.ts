@@ -16,6 +16,7 @@ describe('toasterKitState codec', () => {
         const created = createDefaultToasterDeviceState();
         const authored = fromToasterKitState(created);
         expect(authored.pads.map((pad) => pad.engineParams.resonator_tuning)).toEqual(Array(16).fill(1));
+        expect(authored.modalVoicing).toBe('named');
         expect(authored).not.toHaveProperty('circuitCrunch');
         expect(toToasterKitState(authored)).toEqual(created);
 
@@ -28,6 +29,7 @@ describe('toasterKitState codec', () => {
             { version: 1, data: { kit: { pads: [{ ...legacyPad, engineParams: { resonator_tuning: '1' } }] } } },
         ]) {
             const reopened = fromToasterKitState(toToasterKitState(fromToasterKitState(chunk)));
+            expect(reopened).not.toHaveProperty('modalVoicing');
             expect(reopened).not.toHaveProperty('circuitCrunch');
             expect(reopened.pads.every((pad) => pad.engineParams.resonator_tuning === undefined)).toBe(true);
         }
@@ -85,6 +87,35 @@ describe('toasterKitState codec', () => {
         expect(restored.patterns[0]?.tracks[3]?.steps[5]?.active).toBe(true);
         expect(restored.patterns[0]?.tracks[3]?.steps[5]?.condition).toBe('fill');
         expect(restored.patterns[0]?.tracks[3]?.steps[4]?.active).toBe(false);
+    });
+
+    it('round-trips named modal voicing and preserves its absence on re-save for legacy pads and locks', () => {
+        const kit = fromToasterKitState(createDefaultToasterDeviceState());
+        kit.pads[0]!.engineType = 'modal-bongo';
+        kit.patterns[0]!.tracks[0]!.steps[0]!.soundLock = 'modal-metal';
+        const named = toToasterKitState(kit);
+        const restored = fromToasterKitState(named);
+        expect(restored.modalVoicing).toBe('named');
+        expect(toToasterKitState(restored)).toStrictEqual(named);
+
+        delete kit.modalVoicing;
+        const legacy = toToasterKitState(kit);
+        const restoredLegacy = fromToasterKitState(legacy);
+        expect(restoredLegacy).not.toHaveProperty('modalVoicing');
+        expect(restoredLegacy.pads[0]?.engineType).toBe('modal-bongo');
+        expect(restoredLegacy.patterns[0]?.tracks[0]?.steps[0]?.soundLock).toBe('modal-metal');
+        expect(toToasterKitState(restoredLegacy)).toStrictEqual(legacy);
+
+        restoredLegacy.pads[0]!.decay = 0.25;
+        const edited = fromToasterKitState(toToasterKitState(restoredLegacy));
+        expect(edited).not.toHaveProperty('modalVoicing');
+        expect(edited.pads[0]?.decay).toBe(0.25);
+    });
+
+    it.each([true, 1, null, 'future-mode'])('ignores a modal voicing marker of %j', (marker) => {
+        const chunk = toToasterKitState(createDefaultKit());
+        (chunk.data.kit as Record<string, unknown>).modalVoicing = marker;
+        expect(fromToasterKitState(chunk)).not.toHaveProperty('modalVoicing');
     });
 
     it('stamps the envelope version so a later reader can identify the payload', () => {
