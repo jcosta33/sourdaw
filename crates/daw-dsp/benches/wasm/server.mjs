@@ -31,15 +31,6 @@
  *    bundler resolves them.
  */
 
-/**
- * What `startServer` hands back: the origin the harness drives the browser at
- * and the close that ends the listener.
- *
- * @typedef {object} StartedServer
- * @property {string} origin
- * @property {() => Promise<void>} close
- */
-
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
@@ -56,7 +47,7 @@ const CONTENT_TYPES = {
 
 /**
  * @param {string} repoRoot absolute path served at `/`
- * @returns {Promise<StartedServer>}
+ * @returns {Promise<import('./server.d.mts').StartedServer>}
  */
 export function startServer(repoRoot) {
     const root = resolve(repoRoot);
