@@ -473,7 +473,9 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         const schedulePhase = (node: AudioWorkletNode, start: number): 'scheduled' | 'unavailable' => {
             try {
                 const phase = node.parameters.get('phase');
-                if (phase === undefined) return 'unavailable';
+                if (phase === undefined) {
+                    return 'unavailable';
+                }
                 phase.setValueAtTime(0, start / context.sampleRate);
                 phase.linearRampToValueAtTime(0.5, (start + 2 ** 21) / context.sampleRate);
                 return 'scheduled';
@@ -691,6 +693,10 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 tap.port.close();
             },
             failureReceipt: async () => {
+                const start = starts.findLast((entry) => entry.side === 'baseline');
+                if (start === undefined) {
+                    return null;
+                }
                 const node = onsetNode;
                 const history =
                     node === null
@@ -704,20 +710,23 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                               node.port.postMessage({ flush: true });
                           });
                 onsetHistory = null;
-                const start = starts.at(-1);
                 const result = window.measuredAuditionProbe?.residual() ?? null;
-                const firstExpected = start ? firstSoundingIndex(start.side) : -1;
-                const source = start ? sideBuffer(start.side).getChannelData(0) : null;
+                const supportedStart =
+                    Number.isFinite(start.callTime) &&
+                    (start.requestedWhen === null ||
+                        (Number.isFinite(start.requestedWhen) && start.requestedWhen <= start.callTime)) &&
+                    start.offset === 0 &&
+                    start.duration === null;
+                const firstExpected = firstSoundingIndex(start.side);
+                const source = sideBuffer(start.side).getChannelData(0);
                 const origin = onsetFrame === null || firstExpected < 0 ? null : onsetFrame - firstExpected;
                 const fitted = origin === null ? [] : blocks.filter((block) => block.frame >= origin + 512).slice(0, 8);
-                const expectedPrefix =
-                    source && firstExpected >= 0 ? Array.from(source.subarray(0, firstExpected + 32)) : [];
+                const expectedPrefix = firstExpected >= 0 ? Array.from(source.subarray(0, firstExpected + 32)) : [];
                 // Only contiguous, independently dated output can establish an inferred source origin.
                 const matches: { block: number; index: number; date: number }[] = [];
                 if (
                     tapPhase === 'scheduled' &&
-                    source &&
-                    start &&
+                    supportedStart &&
                     firstExpected >= 0 &&
                     firstExpected + 32 <= source.length &&
                     start.gain > 0
@@ -733,11 +742,12 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                             next.clock.native !== date + 128 ||
                             previous.clock.ordinal + 1 !== block.clock.ordinal ||
                             block.clock.ordinal + 1 !== next.clock.ordinal ||
-                            (previous.selected.length !== 128 && previous.selected.length !== 0) ||
+                            (previous.selected.length !== 128 && previous.selected.length > 0) ||
                             block.selected.length !== 128 ||
                             next.selected.length !== 128
-                        )
+                        ) {
                             continue;
+                        }
                         const samples = [
                             ...(previous.selected.length === 0 ? Array(128).fill(0) : previous.selected),
                             ...block.selected,
@@ -745,8 +755,12 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         ];
                         for (let i = 128; i < 256; i++) {
                             const soundDate = date + i - 128;
-                            if (soundDate < start.frame || soundDate > start.frame + source.length + 4096) continue;
-                            if (samples.slice(i - 128, i).some((sample) => Math.abs(sample) > 1e-7)) continue;
+                            if (soundDate < start.frame || soundDate > start.frame + 4096) {
+                                continue;
+                            }
+                            if (samples.slice(i - 128, i).some((sample) => Math.abs(sample) > 1e-7)) {
+                                continue;
+                            }
                             if (
                                 samples
                                     .slice(i, i + 32)
@@ -761,7 +775,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 }
                 // A prefix repeated later in the retained source cannot establish its first sound.
                 let sourceMatches = 0;
-                if (source && start && firstExpected >= 0 && firstExpected + 32 <= source.length) {
+                if (firstExpected >= 0 && firstExpected + 32 <= source.length) {
                     for (let i = 0; i + 32 <= source.length; i++) {
                         let matchesPrefix = true;
                         for (let j = 0; j < 32; j++) {
@@ -770,7 +784,9 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                                 break;
                             }
                         }
-                        if (matchesPrefix) sourceMatches++;
+                        if (matchesPrefix) {
+                            sourceMatches++;
+                        }
                     }
                 }
                 const match = matches.length === 1 && sourceMatches === 1 ? matches[0] : null;
@@ -811,9 +827,9 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         : rows.findIndex(
                               (row) => row.native !== null && row.native <= match.date && match.date < row.native + 128
                           );
-                const tentativeFrame = match === null ? (start?.frame ?? null) : blocks[match.block].frame;
+                const tentativeFrame = match === null ? start.frame : blocks[match.block].frame;
                 const tentativeIndex =
-                    tentativeFrame === null || rows.length === 0
+                    rows.length === 0
                         ? -1
                         : rows.reduce(
                               (best, row, index) =>
@@ -829,7 +845,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         (Math.abs(index - crossingIndex) <= 1 && crossingIndex >= 0) ||
                         (Math.abs(index - candidateIndex) <= (correlated ? 1 : 2) && candidateIndex >= 0)
                 );
-                const nearbyFrame = onsetFrame ?? start?.frame ?? 0;
+                const nearbyFrame = onsetFrame ?? start.frame;
                 const nearbyIndex = blocks.findIndex((block) => block.frame + block.clock.length > nearbyFrame);
                 const nearbyStart = nearbyIndex < 0 ? Math.max(0, blocks.length - 3) : Math.max(0, nearbyIndex - 1);
                 const neighbors = (
@@ -840,8 +856,14 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                 const fitTo =
                     origin === null
                         ? 0
-                        : Math.min(source?.length ?? 0, (fitted.at(-1)?.frame ?? origin) - origin + 128 + 256);
-                const expectedFit = source ? Array.from(source.subarray(fitFrom, fitTo)) : [];
+                        : Math.min(source.length, (fitted.at(-1)?.frame ?? origin) - origin + 128 + 256);
+                const expectedFit = Array.from(source.subarray(fitFrom, fitTo));
+                let limitation: string | null = null;
+                if (!supportedStart) {
+                    limitation = 'unavailable: scheduled, offset, or duration-limited source start';
+                } else if (match === null) {
+                    limitation = 'unavailable: ambiguous, truncated, interfered, or unadmitted phase';
+                }
                 return {
                     observation:
                         'selected output and onset input; source first sound inferred only by a unique PCM match',
@@ -866,7 +888,7 @@ async function installOutputProbe(page: Page, confirmationId: string) {
                         sourceMatches,
                         outputMatches: matches.length,
                         firstSound: match?.date ?? null,
-                        limitation: match ? null : 'unavailable: ambiguous, truncated, interfered, or unadmitted phase',
+                        limitation,
                     },
                 };
             },
@@ -1311,7 +1333,16 @@ test('auditions one genuine retained measured request before Confirm without pro
             },
         ];
     });
-    let firstBaselineFailure = false;
+    const failureState: { baselineFailure: boolean } = { baselineFailure: false };
+    const cleanupAfterFailure = async (cleanup: () => Promise<unknown>) => {
+        try {
+            await cleanup();
+        } catch (error) {
+            if (!failureState.baselineFailure) {
+                throw error;
+            }
+        }
+    };
     try {
         await admitLoopbackProvider(page, provider);
         await page.getByTestId('transport-metronome').click();
@@ -1412,13 +1443,15 @@ test('auditions one genuine retained measured request before Confirm without pro
                     expect(await projectTruth(page)).toEqual(beforeAudition);
                 } catch (error) {
                     if (passIndex === 0) {
-                        firstBaselineFailure = true;
+                        failureState.baselineFailure = true;
                         try {
                             const receipt = await page.evaluate(() => window.measuredAuditionProbe?.failureReceipt());
-                            await test.info().attach('measured-audition-baseline-failure.json', {
-                                contentType: 'application/json',
-                                body: JSON.stringify({ receipt, error: String(error) }),
-                            });
+                            if (receipt !== null && receipt !== undefined) {
+                                await test.info().attach('measured-audition-baseline-failure.json', {
+                                    contentType: 'application/json',
+                                    body: JSON.stringify({ receipt, error: String(error) }),
+                                });
+                            }
                         } catch {
                             // The original verdict must survive failed diagnostic extraction or attachment.
                         }
@@ -1427,13 +1460,11 @@ test('auditions one genuine retained measured request before Confirm without pro
                 }
             }
         } finally {
-            try {
-                await page.evaluate(() => {
+            await cleanupAfterFailure(() =>
+                page.evaluate(() => {
                     window.__auditionStartLagFrames = 0;
-                });
-            } catch (error) {
-                if (!firstBaselineFailure) throw error;
-            }
+                })
+            );
         }
         const groups = comparison.locator('..').getByRole('checkbox', { name: /^Include group / });
         await expect(groups).toHaveCount(2);
@@ -1588,18 +1619,12 @@ test('auditions one genuine retained measured request before Confirm without pro
             /channelData|baselineIntegratedLoudness|previewIntegratedLoudness/
         );
     } finally {
-        try {
-            await test.info().attach('configured-provider-wire', {
+        await cleanupAfterFailure(() =>
+            test.info().attach('configured-provider-wire', {
                 body: JSON.stringify({ failures: provider.failures, requests: provider.requests }),
                 contentType: 'application/json',
-            });
-        } catch (error) {
-            if (!firstBaselineFailure) throw error;
-        }
-        try {
-            await provider.close();
-        } catch (error) {
-            if (!firstBaselineFailure) throw error;
-        }
+            })
+        );
+        await cleanupAfterFailure(() => provider.close());
     }
 });
