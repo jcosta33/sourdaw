@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { logger } from '#/infra/logger/appLogger';
 import { defaultTrackState, trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import {
     copyPianoRollNotes,
@@ -701,7 +702,7 @@ describe('PianoRollContextMenu', () => {
         });
         let emptySourceError: unknown;
         try {
-            getMidiGrooveHandlers().extractGroove.execute({
+            await getMidiGrooveHandlers().extractGroove.execute({
                 type: 'extractGroove',
                 payload: { clipId: 'clip-empty', sourceName: 'clip-empty' },
             });
@@ -733,6 +734,21 @@ describe('PianoRollContextMenu', () => {
             expect(screen.getByText('Apply Groove (50%)')).toBeDisabled();
         } finally {
             process.off('unhandledRejection', recordUnhandled);
+        }
+    });
+
+    it('rethrows unexpected extraction failures without emitting the empty-source warning', async () => {
+        vi.mocked(executeUserAppAction).mockRejectedValueOnce(new Error('Extraction transport failed'));
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        try {
+            renderWithTooltip(<PianoRollContextMenu {...defaultProps} clipId="clip-error" />);
+            fireEvent.click(screen.getByText('Extract Groove'));
+
+            await waitFor(() => expect(warn).toHaveBeenCalledExactlyOnceWith('Could not extract groove'));
+            expect(notifyUser).not.toHaveBeenCalled();
+            expect(screen.getByText('Apply Groove (50%)')).toBeDisabled();
+        } finally {
+            warn.mockRestore();
         }
     });
 
