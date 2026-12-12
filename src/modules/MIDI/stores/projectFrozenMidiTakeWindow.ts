@@ -10,7 +10,12 @@ import {
     reconcileRegisteredParameterMessages,
 } from '../services/registeredParameterState';
 
-import { frozenMidiTakeRepeat, type FrozenMidiTakeFragment, type FrozenMidiTakeRepeat } from './frozenMidiTakeRepeats';
+import {
+    frozenMidiTakeRepeat,
+    frozenMidiTakeSourceBeat,
+    type FrozenMidiTakeFragment,
+    type FrozenMidiTakeRepeat,
+} from './frozenMidiTakeRepeats';
 import { isFrozenMidiTakeSource, type FrozenMidiTakeSource } from './isFrozenMidiTakeSource';
 import { selectMidiNotesForRecordingPass } from './selectMidiNotesForRecordingPass';
 
@@ -140,7 +145,7 @@ function repeatFoldedNotes(
     const loop = {
         passHeadBeat: repeat.passHeadBeat,
         loopLengthBeats: repeat.strideBeats,
-        loopStartSourceBeat: source.sourceEntryBeat + repeat.startBeat - repeat.passHeadBeat,
+        loopStartSourceBeat: frozenMidiTakeSourceBeat(source, repeat.startBeat, repeat.passHeadBeat),
     };
     return foldedNotes(source, notes, loop, { startBeat, endBeat });
 }
