@@ -25,7 +25,7 @@ test('keyboard height resize keeps the nested audio track selected and grid arro
             { id: 'resize-folder', name: 'DRUMS', kind: 'folder' },
             { id: 'resize-kick', name: 'Kick', kind: 'audio', parentId: 'resize-folder' },
             { id: 'resize-clap', name: 'Clap', kind: 'audio', parentId: 'resize-folder' },
-        ]) {
+        ] as const) {
             await command.executeAppAction({ type: 'addTrack', payload });
         }
     }, HYDRATION_ENTRY);
