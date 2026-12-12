@@ -6151,14 +6151,6 @@
             "count": 3
         }
     },
-    "src/modules/Arrangement/presentations/views/TrackHeader.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/presentations/views/TrackHeader/TrackLevelIndicator.tsx": {
         "typescript/no-non-null-assertion": {
             "count": 2
@@ -7314,9 +7306,6 @@
         }
     },
     "src/modules/Arrangement/useCases/device/addDevice.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }
