@@ -396,10 +396,8 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
 
 // Every step condition in the registered workflows, keyed by file, job, and step
 // name. A step condition is legitimate only when it is one of these exact,
-// individually pinned exceptions — the shard-failure reporters, the blob
-// uploads that must outlive their shard, and the deploy legs already pinned
-// beside the job that owns them. An `if` anywhere else retires a proof by
-// flipping the condition while every other pin stays green.
+// individually pinned exceptions. An `if` anywhere else can retire a proof
+// by flipping the condition while every other pin stays green.
 export type ConditionalStepPin = Readonly<{
     workflow: string;
     job: string;
@@ -409,6 +407,7 @@ export type ConditionalStepPin = Readonly<{
 
 const SHARD_FAIL = "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}";
 const BLOB_UPLOAD = '${{ !cancelled() }}';
+const KOKORO_FIXTURE_CONSUMER = "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}";
 const ALWAYS_EXPRESSION = '${{ always() }}';
 const WASM_SELECT = "steps.plan.outputs.selected == 'true'";
 const DEPLOY_CRED = "env.DEPLOY_CREDENTIAL_PRESENT == 'true'";
@@ -481,6 +480,7 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         'Barrel mock coverage',
         'Device write boundary census',
     ].map((step) => pin('validation.yml', 'static', step, PRODUCT_SCOPE)),
+    ...KOKORO_FIXTURE_STEPS.map((step) => pin('heavy-gates.yml', 'e2e', step, KOKORO_FIXTURE_CONSUMER)),
     pin('heavy-gates.yml', 'e2e', 'Report shard failure', SHARD_FAIL),
     pin('heavy-gates.yml', 'e2e', 'Upload blob report', BLOB_UPLOAD),
     pin('heavy-gates.yml', 'browser-ai-webgpu', 'Upload Browser AI WebGPU diagnostics', ALWAYS_EXPRESSION),
