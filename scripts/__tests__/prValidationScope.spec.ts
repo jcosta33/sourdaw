@@ -2680,6 +2680,16 @@ describe('repository tooling selects no browser suite', () => {
     });
 
     it.each([
+        '.dependency-cruiser-known-violations.json',
+        '.dependency-cruiser-known-violations-worker-spawns.json',
+        '.dependency-cruiser-known-violations-reachability.json',
+        '.dependency-cruiser-known-violations-types.json',
+        '.dependency-cruiser-known-violations-tests.json',
+    ])('keeps deletion of %s on broad non-browser validation', (path) => {
+        expect(selectValidationPlan(parseChangedPaths(`D\0${path}\0`), INVENTORY)).toMatchObject(BROAD_WITHOUT_BROWSER);
+    });
+
+    it.each([
         'crates/sourdaw-native/src/lib.rs',
         'crates/daw-dsp/src/filters.rs',
         'crates/daw-dsp/Cargo.toml',
@@ -2690,6 +2700,8 @@ describe('repository tooling selects no browser suite', () => {
         'evidence/agent-campaign/manifest.json',
         'evidence/agent-campaign/corpora/held-out.json',
         '.dependency-cruiser.cjs',
+        '.dependency-cruiser.shared.cjs',
+        '.dependency-cruiser-known-violations-contract-reexports.json',
         '.dependency-cruiser.module-tiers.cjs',
         '.dependency-cruiser-known-violations.json',
         '.prettierignore',

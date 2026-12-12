@@ -89,6 +89,10 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: "imports runLint.ts's argument parser only; opens no ledger",
     },
+    'scripts/__tests__/evidenceClosure.spec.ts': {
+        kind: 'excluded',
+        reason: 'reads synthetic fixture ledgers, not a merged-tree ledger',
+    },
     'scripts/__tests__/prValidationScope.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/deliverPullRequest.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },

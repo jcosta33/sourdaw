@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import {
     existsSync,
     lstatSync,
@@ -22,13 +23,14 @@ import { describe, expect, it } from 'vitest';
 import {
     collectCausalEdges,
     compareRows,
+    computeModuleTierRows,
     findContractReexportFindings,
     findMixedTypeValueExports,
     findModelCasingFindings,
-    computeModuleTierRows,
     findModuleTierState,
     findStaticGuardFindings,
     findWorkerSpawnState,
+    gateVerdict,
     isModuleRootIndex,
     isUseCaseBarrel,
     judgeModuleTierRows,
@@ -2216,13 +2218,99 @@ describe('check-dependency-boundaries', () => {
         });
     });
 
+    describe('baseline admission', () => {
+        it('ignores an allowance-shaped file for zero debt and requires a valid contract ledger', () => {
+            const fixture = mkdtempSync(join(tmpdir(), 'boundary-ledger-'));
+            try {
+                const row = {
+                    type: 'worker-spawn',
+                    from: 'src/a.ts',
+                    to: 'src/b.ts',
+                    rule: { severity: 'error', name: 'worker' },
+                };
+                writeFileSync(
+                    join(fixture, '.dependency-cruiser-known-violations-worker-spawns.json'),
+                    JSON.stringify([row])
+                );
+                expect(gateVerdict('workerSpawns', [row], fixture).novel).toEqual([row]);
+                expect(() => gateVerdict('contractReexports', [], fixture)).toThrow();
+                writeFileSync(join(fixture, '.dependency-cruiser-known-violations-contract-reexports.json'), '{}');
+                expect(() => gateVerdict('contractReexports', [], fixture)).toThrow();
+                writeFileSync(join(fixture, '.dependency-cruiser-known-violations-contract-reexports.json'), '[]');
+                expect(gateVerdict('contractReexports', [], fixture)).toEqual({ current: [], novel: [], stale: [] });
+                const ledgerRow = {
+                    type: 'contract-reexport',
+                    from: 'src/a.ts',
+                    to: 'src/old.ts',
+                    rule: { severity: 'error', name: 'contract' },
+                };
+                const changedRow = { ...ledgerRow, to: 'src/new.ts' };
+                writeFileSync(
+                    join(fixture, '.dependency-cruiser-known-violations-contract-reexports.json'),
+                    JSON.stringify([ledgerRow])
+                );
+                expect(gateVerdict('contractReexports', [ledgerRow], fixture)).toEqual({
+                    current: [ledgerRow],
+                    novel: [],
+                    stale: [],
+                });
+                expect(gateVerdict('contractReexports', [changedRow], fixture)).toEqual({
+                    current: [changedRow],
+                    novel: [changedRow],
+                    stale: [ledgerRow],
+                });
+                for (const name of ['main', 'types', 'tests']) {
+                    expect(gateVerdict(name, { summary: { violations: [row] } }, fixture).novel).toEqual([row]);
+                }
+                const reachability = {
+                    summary: {
+                        violations: [
+                            {
+                                ...row,
+                                from: 'src/components/A.tsx',
+                                to: 'src/modules/A/useCases/run.ts',
+                                rule: { severity: 'error', name: 'components-no-usecase-transitively' },
+                            },
+                        ],
+                    },
+                };
+                expect(gateVerdict('reachability', reachability, fixture).novel).toEqual([
+                    {
+                        type: 'reachability-causal',
+                        from: 'src/components/A.tsx',
+                        to: 'src/modules/A/useCases/run.ts',
+                        rule: { severity: 'error', name: 'components-no-usecase-transitively' },
+                    },
+                ]);
+            } finally {
+                rmSync(fixture, { recursive: true, force: true });
+            }
+        });
+    });
+
     describe('baseline write refusal', () => {
+        it.each(['main', 'workerSpawns', 'reachability', 'types', 'tests', 'moduleTiers', 'unknown'])(
+            'refuses the wired CLI write before scanning for %s',
+            (name) => {
+                const result = spawnSync(
+                    process.execPath,
+                    [resolve(import.meta.dirname, '../check-dependency-boundaries.mjs'), '--write-baseline', name],
+                    { encoding: 'utf8' }
+                );
+                expect(result.status).toBe(1);
+                expect(result.stderr).toContain('Only contractReexports has a writable baseline');
+            }
+        );
+
         it('should refuse to write a baseline for the manifest-governed moduleTiers gate', () => {
             expect(refusesBaselineWrite('moduleTiers')).toBe(true);
         });
 
-        it('should accept a real baseline gate name', () => {
-            expect(refusesBaselineWrite('workerSpawns')).toBe(false);
+        it('should refuse zero-debt and unknown gates and accept only the contract ledger', () => {
+            for (const name of ['main', 'workerSpawns', 'reachability', 'types', 'tests', 'unknown', '']) {
+                expect(refusesBaselineWrite(name)).toBe(true);
+            }
+            expect(refusesBaselineWrite('contractReexports')).toBe(false);
         });
     });
 
