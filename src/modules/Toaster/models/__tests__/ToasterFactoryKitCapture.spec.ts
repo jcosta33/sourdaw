@@ -25,8 +25,7 @@ describe('validToasterKitReplacement', () => {
     it('accepts named and legacy factory kit replay captures in both directions', () => {
         const kit = createDefaultKit();
         kit.pads[0]!.engineType = 'modal-woodblock';
-        const named = toToasterKitState(kit);
-        delete kit.modalVoicing;
+        const named = toToasterKitState({ ...kit, modalVoicing: 'named' });
         const legacy = toToasterKitState(kit);
 
         expect(validToasterKitReplacement(legacy, named)).toBe(true);

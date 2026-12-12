@@ -25,21 +25,8 @@ function isMasterCapture(value: unknown): value is ToasterMasterGainCapture {
                 gain
         );
     }
-    return isMissingMasterCapture(value);
-}
-
-function isMissingMasterCapture(value: Record<string, unknown>): boolean {
-    const keys = Object.keys(value);
-    if (value.kind === 'missing-chunk' && 'seedModalVoicing' in value) {
-        return (
-            keys.length === 2 &&
-            keys.includes('kind') &&
-            keys.includes('seedModalVoicing') &&
-            value.seedModalVoicing === 'named'
-        );
-    }
     return (
-        keys.length === 1 &&
+        Object.keys(value).length === 1 &&
         (value.kind === 'missing-chunk' || value.kind === 'missing-kit' || value.kind === 'missing-gain')
     );
 }

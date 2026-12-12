@@ -67,6 +67,8 @@ pub struct Pad {
     /// `ToasterEngine::note_on` — a lone flag says nothing on its own, because
     /// "solo" means "and every pad that is not soloed goes quiet".
     pub soloed: bool,
+    /// Persisted pad choice, retained through an engine change or per-hit sound lock.
+    pub resonator_tuning: bool,
     pub tune: f32,              // semitones
     pub decay: f32,             // 0-1 normalized
     pub tone: f32,              // 0-1 normalized
@@ -102,6 +104,7 @@ impl Pad {
             pan: 0.0,
             muted: false,
             soloed: false,
+            resonator_tuning: false,
             tune: 0.0,
             decay: 0.5,
             tone: 0.5,
@@ -144,6 +147,7 @@ impl Pad {
             "pan" => self.pan = value.clamp(-1.0, 1.0),
             "muted" => self.muted = value > 0.5,
             "soloed" => self.soloed = value > 0.5,
+            "resonator_tuning" => self.resonator_tuning = value == 1.0,
             TUNE => self.tune = value.clamp(-24.0, 24.0),
             DECAY => self.decay = value.clamp(0.0, 1.0),
             TONE => self.tone = value.clamp(0.0, 1.0),

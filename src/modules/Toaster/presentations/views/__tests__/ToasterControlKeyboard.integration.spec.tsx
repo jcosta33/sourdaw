@@ -31,10 +31,12 @@ import {
     type NotifyPayload,
     type PromptPayload,
 } from '#/utils/Notification/notificationEventBus';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { createDefaultKit } from '../../../models/ToasterKit';
 import { fromToasterKitState, toToasterKitState } from '../../../models/ToasterKitState';
 import { registerToasterDevice, resetToasterDeviceLifecycleState, toasterStore } from '../../../stores/toasterStore';
+import { createDefaultToasterDeviceState } from '../../../useCases/createDefaultToasterDeviceState';
 import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { stopSequencer } from '../../../useCases/stopSequencer';
@@ -202,7 +204,8 @@ describe('Toaster real controls', () => {
         }
     );
     it.each([
-        ['fresh device', undefined, { kind: 'missing-chunk', seedModalVoicing: 'named' }, 'named'],
+        ['newly authored device', createDefaultToasterDeviceState(), { kind: 'value', value: 1 }, 'named'],
+        ['historical chunkless device', undefined, { kind: 'missing-chunk' }, undefined],
         ['markerless kit', { version: 1, data: { kit: { name: 'Legacy' } } }, { kind: 'missing-gain' }, undefined],
     ] as const)('captures and persists Master gain for a %s', async (_label, chunk, before, voicing) => {
         const snapshot = trackStore.value;
@@ -239,6 +242,7 @@ describe('Toaster real controls', () => {
             ]);
             expect(savedKit().masterGain).toBeCloseTo(1.01);
             expect(savedKit().modalVoicing).toBe(voicing);
+            expect(state().kit.modalVoicing).toBe(voicing);
         });
         const entry = undoHistoryStore.value?.past[0];
         if (entry?.kind !== 'action') {
@@ -246,8 +250,15 @@ describe('Toaster real controls', () => {
         }
         expect(JSON.stringify(entry.action)).toContain(`"before":${JSON.stringify(before)}`);
         const rawKit = trackStore.value?.tracks[0]?.devices[0]?.deviceState?.data.kit;
-        expect(rawKit).toEqual(
-            chunk ? { name: 'Legacy', masterGain: 1.01 } : { modalVoicing: 'named', masterGain: 1.01 }
+        const originalKit = isRecord(chunk?.data.kit) ? chunk.data.kit : {};
+        expect(rawKit).toEqual({ ...originalKit, masterGain: 1.01 });
+
+        fireEvent.click(screen.getByRole('button', { name: /^Pattern$/ }));
+        fireEvent.contextMenu(screen.getByRole('checkbox', { name: /^Kick step 1, off$/ }));
+        expect(screen.getByRole('menuitem', { name: 'kick-808' })).toBeInTheDocument();
+        const modalChoices = screen.queryAllByRole('menuitem', { name: /^modal-/ }).map((item) => item.textContent);
+        expect(modalChoices).toEqual(
+            voicing === 'named' ? ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal'] : []
         );
     });
     it('filters kits without changing the current pad or kit', () => {

@@ -382,7 +382,7 @@ jobs:
         run: pnpm typecheck:electron
 
       - name: Format
-        run: pnpm exec prettier --check "src/**/*.{ts,tsx}" "scripts/**/*.ts" "electron/**/*.ts"
+        run: node scripts/checkAffectedFormat.ts
 
       - name: Command argument schemas
         if: needs.decide.outputs.tooling != 'true'

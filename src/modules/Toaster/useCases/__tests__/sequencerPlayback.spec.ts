@@ -103,12 +103,12 @@ function seedDevice(deviceId: string, step: Step): void {
 function seedDeviceWithPattern(
     deviceId: string,
     steps: Step[],
-    options: { stepsPerBar?: number; swing?: number; legacyModalVoicing?: boolean } = {}
+    options: { stepsPerBar?: number; swing?: number; modalVoicing?: ToasterKit['modalVoicing'] } = {}
 ): ToasterKit {
     const kit = createDefaultKit();
     kit.swing = options.swing ?? 0;
-    if (options.legacyModalVoicing) {
-        delete kit.modalVoicing;
+    if (options.modalVoicing === 'named') {
+        kit.modalVoicing = options.modalVoicing;
     }
     kit.patterns = [
         {
@@ -383,15 +383,15 @@ describe('startSequencer', () => {
 
     it.each([
         ['snare-808', false, 15],
-        ['modal-metal', false, 31],
-        ['modal-metal', true, 7],
+        ['modal-metal', 'named', 31],
+        ['modal-metal', undefined, 7],
     ] as const)(
-        'applies %s to every retrigger (legacy modal: %s) and leaves the next step unlocked',
-        (soundLock, legacyModalVoicing, engineId) => {
+        'applies %s to every retrigger (modal voicing: %s) and leaves the next step unlocked',
+        (soundLock, modalVoicing, engineId) => {
             seedDeviceWithPattern(
                 DEVICE,
                 [activeStep({ retriggerCount: 3, soundLock }), activeStep({ retriggerCount: 0 })],
-                { legacyModalVoicing }
+                { modalVoicing }
             );
 
             startSequencer(DEVICE, 120);
