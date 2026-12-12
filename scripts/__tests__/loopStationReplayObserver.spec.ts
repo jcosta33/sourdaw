@@ -82,11 +82,12 @@ function installWitnessWithStartupBlock(): LoopReplayWitness {
             Float32Array.from({ length: quantum }, (_, index) => sample(frame + index, channel))
         );
         const output = [0, 1].map((channel) =>
-            Float32Array.from({ length: quantum }, (_, index) =>
-                frame < launchFrame
-                    ? 0
-                    : sample(captureFrame + ((frame + index - launchFrame) % frames), channel) / (2 + channel * 2)
-            )
+            Float32Array.from({ length: quantum }, (_, index) => {
+                if (frame < launchFrame) {
+                    return 0;
+                }
+                return sample(captureFrame + ((frame + index - launchFrame) % frames), channel) / (2 + channel * 2);
+            })
         );
         blocks.set(frame, { frame, output, input, reference: [] });
     }
