@@ -6,7 +6,7 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
-import { markerStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { markerStore, sanitizeTrackSnapshot, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
 import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { registerHandlerMap } from '#/modules/Command/stores';
@@ -35,7 +35,8 @@ import {
 } from './glassCanopyExpectedState';
 
 import type { Track } from '#/modules/Arrangement/stores';
-import type { ChordTrackState, MidiNote } from '#/modules/MIDI/stores';
+import type { AutomationLane } from '#/modules/Automation/stores';
+import type { ChordTrackState, MidiStoreState } from '#/modules/MIDI/stores';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
@@ -55,64 +56,34 @@ function absoluteNotes(track: Track) {
     });
 }
 
+type DurableMidiState = Pick<MidiStoreState, 'notesByClipId' | 'ccByClipId' | 'pitchBendByClipId'>;
+
 type RawProjectRoot = {
     tracks: { tracks: Track[] };
-    midi: { notesByClipId: Record<string, MidiNote[]> };
+    midi: DurableMidiState;
+    automation: { lanes: AutomationLane[] };
     chordTrack: {
         enabled: boolean;
         events: Record<string, { deleted: boolean; value: ChordTrackState['events'][number] }>;
     };
 };
 
+function cloneDurableTracks(tracks: readonly Track[]): Track[] {
+    return sanitizeTrackSnapshot({ tracks: structuredClone(tracks), selectedTrackId: null }).tracks;
+}
+
 function durableSnapshot(
     tracks: readonly Track[],
-    notesByClipId: Record<string, MidiNote[]>,
-    chordTrack: ChordTrackState | undefined
+    midi: DurableMidiState,
+    chordTrack: ChordTrackState | undefined,
+    automationLanes: readonly AutomationLane[]
 ) {
     return {
-        midiTracks: tracks
-            .filter((track) => track.kind === 'midi')
-            .map((track) => ({
-                trackId: track.id,
-                trackName: track.name,
-                clips: track.clips.map((clip) => ({
-                    id: clip.id,
-                    name: clip.name,
-                    startBeat: clip.startBeat,
-                    endBeat: clip.endBeat,
-                })),
-            })),
-        notesByClipId: structuredClone(notesByClipId),
-        levain: tracks.flatMap((track) => {
-            const device = track.devices.find((candidate) => candidate.type === 'levain');
-            if (!device) {
-                return [];
-            }
-            return [
-                {
-                    trackId: track.id,
-                    trackName: track.name,
-                    deviceId: device.id,
-                    deviceState: structuredClone(device.deviceState),
-                    parameterValues: structuredClone(device.parameterValues),
-                },
-            ];
-        }),
-        fermenter: tracks.flatMap((track) => {
-            const device = track.devices.find((candidate) => candidate.type === 'fermenter');
-            if (!device) {
-                return [];
-            }
-            return [
-                {
-                    trackId: track.id,
-                    trackName: track.name,
-                    deviceId: device.id,
-                    deviceState: device.deviceState === undefined ? null : structuredClone(device.deviceState),
-                    parameterValues: structuredClone(device.parameterValues),
-                },
-            ];
-        }),
+        tracks: cloneDurableTracks(tracks),
+        notesByClipId: structuredClone(midi.notesByClipId),
+        ccByClipId: structuredClone(midi.ccByClipId),
+        pitchBendByClipId: structuredClone(midi.pitchBendByClipId),
+        automationLanes: structuredClone(automationLanes),
         chordTrack: {
             enabled: chordTrack?.enabled ?? false,
             events: structuredClone(chordTrack?.events ?? []),
@@ -125,11 +96,22 @@ function rawDurableSnapshot(doc: Automerge.Doc<RawProjectRoot>) {
     const activeEntities = Object.values(raw.chordTrack.events).filter((entity) => !entity.deleted);
     const events = activeEntities.map((entity) => entity.value);
     events.sort((left, right) => left.beat - right.beat || left.id.localeCompare(right.id));
-    return durableSnapshot(raw.tracks.tracks, raw.midi.notesByClipId, { enabled: raw.chordTrack.enabled, events });
+    return durableSnapshot(
+        raw.tracks.tracks,
+        raw.midi,
+        { enabled: raw.chordTrack.enabled, events },
+        raw.automation.lanes
+    );
 }
 
 function projectedDurableSnapshot() {
-    return durableSnapshot(trackStore.value?.tracks ?? [], midiStore.value?.notesByClipId ?? {}, chordTrackStore.value);
+    const midi = midiStore.value ?? { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} };
+    return durableSnapshot(
+        trackStore.value?.tracks ?? [],
+        midi,
+        chordTrackStore.value,
+        automationStore.value?.lanes ?? []
+    );
 }
 
 function expectColdReopenPreservesDurableState(): void {
@@ -138,12 +120,20 @@ function expectColdReopenPreservesDurableState(): void {
     const originalRaw = rawDurableSnapshot(current);
     const originalProjection = projectedDurableSnapshot();
     expect(originalRaw, 'initial raw CRDT truth matches its projections').toEqual(originalProjection);
-    expect(originalRaw.midiTracks).toHaveLength(30);
+    expect(originalRaw.tracks).toHaveLength(45);
+    expect(originalRaw.tracks.filter((track) => track.kind === 'midi')).toHaveLength(30);
+    expect(
+        originalRaw.tracks.flatMap((track) => track.devices).filter((device) => device.type === 'levain')
+    ).toHaveLength(10);
+    expect(
+        originalRaw.tracks.flatMap((track) => track.devices).filter((device) => device.type === 'fermenter')
+    ).toHaveLength(4);
     expect(Object.keys(originalRaw.notesByClipId)).toHaveLength(30);
     expect(Object.values(originalRaw.notesByClipId).every((notes) => notes.length > 0)).toBe(true);
-    expect(originalRaw.levain).toHaveLength(10);
-    expect(originalRaw.fermenter).toHaveLength(4);
-    expect(originalRaw.chordTrack.events).not.toHaveLength(0);
+    expect(Object.keys(originalRaw.ccByClipId)).not.toHaveLength(0);
+    expect(Object.keys(originalRaw.pitchBendByClipId)).not.toHaveLength(0);
+    expect(originalRaw.automationLanes).toHaveLength(11);
+    expect(originalRaw.chordTrack.events).toHaveLength(84);
 
     flushAutomergeStorageWrites();
     const loaded = Automerge.load<RawProjectRoot>(Automerge.save(current));
@@ -400,6 +390,19 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
     for (const [trackName, deviceType] of Object.entries(expectedDeviceTypes)) {
         expect(trackByName.get(trackName)?.devices[0]?.type, trackName).toBe(deviceType);
     }
+
+    const glassDevices = trackByName.get('Glass Bells')?.devices;
+    expect(glassDevices).toHaveLength(2);
+    expect(glassDevices?.[1]).toMatchObject({
+        type: 'builtin-chorus',
+        name: 'Glass Width',
+        parameterValues: {
+            'chorus-rate': 0.16,
+            'chorus-depth': 7,
+            'chorus-feedback': 0.18,
+            'chorus-mix': 0.28,
+        },
+    });
 
     for (const [trackName, parameterValues] of Object.entries(GLASS_CANOPY_EXPECTED_FERMENTER_PARAMETERS)) {
         const track = trackByName.get(trackName);
