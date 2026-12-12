@@ -71,10 +71,10 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = join(repoRoot, 'src');
 
 /**
- * The four contract-folder barrels (ADR 0006). A module's public surface is only
- * ever one of these, so this list is the population definition, not a sample.
+ * The five contract-folder barrels (ADR 0006, ADR 0070). A module's public surface
+ * is only ever one of these, so this list is the population definition, not a sample.
  */
-export const allBarrelKinds = ['useCases', 'stores', 'events', 'presentations/views'] as const;
+export const allBarrelKinds = ['useCases', 'stores', 'events', 'ports', 'presentations/views'] as const;
 
 /**
  * Contract barrels enforced by the default gate. Existing graph-reachable but
@@ -88,6 +88,7 @@ export const gatedBarrelKinds: ReadonlyArray<(typeof allBarrelKinds)[number]> = 
     'presentations/views',
     'stores',
     'events',
+    'ports',
     'useCases',
 ];
 

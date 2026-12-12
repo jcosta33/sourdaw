@@ -1593,17 +1593,51 @@ function hidesSourceFromTheWalk(absolutePath, file) {
 // publication carries its own reason at the site), so the guard's rows go through the same
 // exact-baseline comparison as every cruise: a hop is legal only once registered, and any
 // unregistered hop — the laundering shape — fails the gate naming the edge.
-const contractFolderPath = /^src\/modules\/[^/]+\/(?:useCases|events|stores|presentations\/views)\//;
+const contractFolderPath = /^src\/modules\/[^/]+\/(?:useCases|events|stores|ports|presentations\/views)\//;
 const privateSurfaceSegmentPath = /\/(models|repositories|transformers)\//;
 const contractReexportRule = {
     severity: 'error',
     name: 'no-models-repos-transformers-in-contract-folders',
 };
+// A ports/ file holds a registered-port fill that only the composition root may reach (ADR 0070).
+// Re-exported from any other production file, the fill could be relayed onto a contract barrel
+// and reach every importer, so only the module's own ports/ folder and test helpers may re-export it.
+const portsFolderPath = /^src\/modules\/[^/]+\/ports\//;
+const testHelperPath = /\/(?:__tests__|testing)\//;
+const portReexportRule = {
+    severity: 'error',
+    name: 'no-port-reexports-outside-ports',
+};
+
+function isReexportScanned(repoPath) {
+    return contractFolderPath.test(repoPath) || !testHelperPath.test(repoPath);
+}
+
+function contractReexportRuleFor(repoPath, targetPath) {
+    if (!targetPath?.startsWith('src/')) {
+        return null;
+    }
+    if (privateSurfaceSegmentPath.test(targetPath)) {
+        return contractFolderPath.test(repoPath) ? contractReexportRule : null;
+    }
+    if (
+        portsFolderPath.test(targetPath) &&
+        !sharesPortsFolder(repoPath, targetPath) &&
+        !testHelperPath.test(repoPath)
+    ) {
+        return portReexportRule;
+    }
+    return null;
+}
+
+function sharesPortsFolder(repoPath, targetPath) {
+    return repoPath.match(portsFolderPath)?.[0] === targetPath.match(portsFolderPath)?.[0];
+}
 
 function collectContractReexportRows({ files, repositoryRoot, sourceFilesByPath, options, compilerHost }) {
     const rowsByKey = new Map();
     for (const { absolutePath, repoPath } of files) {
-        if (!contractFolderPath.test(repoPath)) {
+        if (!isReexportScanned(repoPath)) {
             continue;
         }
         const sourceFile = sourceFilesByPath.get(normalizeFileName(absolutePath));
@@ -1626,7 +1660,7 @@ function collectContractReexportRows({ files, repositoryRoot, sourceFilesByPath,
                         clause.name?.text,
                         namedBindings && ts.isNamespaceImport(namedBindings) ? namedBindings.name.text : null,
                         ...(namedBindings && ts.isNamedImports(namedBindings)
-                            ? namedBindings.elements.map((element) => (element.propertyName ?? element.name).text)
+                            ? namedBindings.elements.map((element) => element.name.text)
                             : []),
                     ].filter(Boolean);
                     for (const localName of localNames) {
@@ -1652,16 +1686,10 @@ function collectContractReexportRows({ files, repositoryRoot, sourceFilesByPath,
                     compilerHost
                 );
                 const targetPath = targetFile ? toPosixPath(relative(repositoryRoot, targetFile)) : null;
+                const rule = contractReexportRuleFor(repoPath, targetPath);
                 privateRowBySpecifier.set(
                     moduleSpecifier,
-                    targetPath?.startsWith('src/') && privateSurfaceSegmentPath.test(targetPath)
-                        ? {
-                              type: 'contract-reexport',
-                              from: repoPath,
-                              to: targetPath,
-                              rule: contractReexportRule,
-                          }
-                        : null
+                    rule ? { type: 'contract-reexport', from: repoPath, to: targetPath, rule } : null
                 );
             }
             return privateRowBySpecifier.get(moduleSpecifier);

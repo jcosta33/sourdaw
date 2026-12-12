@@ -199,15 +199,6 @@
   },
   {
     "type": "contract-reexport",
-    "from": "src/modules/TimelineEditor/presentations/views/Inspector/deviceLayoutRegistry.ts",
-    "to": "src/modules/TimelineEditor/models/TrackViewTypes.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
     "from": "src/modules/Transport/stores/transportStore.ts",
     "to": "src/modules/Transport/models/TransportState.ts",
     "rule": {

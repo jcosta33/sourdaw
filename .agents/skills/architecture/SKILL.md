@@ -26,6 +26,7 @@ A module exposes only these surfaces, and only the ones it needs:
 - `#/modules/<M>/stores` — **read** contract for domain/UI working state
 - `#/modules/<M>/events` — typed cross-module payloads
 - `#/modules/<M>/presentations/views` — composable view entry points
+- `#/modules/<M>/ports` — registered-port fills, importable only from `src/app/` and test helpers (ADR 0070, `ports-barrel-composition-root-only`). A new fill goes in `ports/`, never `useCases/`; a reader foreign modules need goes through a `useCases/` function that calls it, never a re-export (`no-port-reexports-outside-ports`).
 
 There is **no** module-root `index.ts`; the architecture checker rejects one even when empty. Deep imports into private paths (`models/`, `repositories/`, `handlers/`, `engine/`, …) are forbidden, including from tests and shared/app/route code.
 

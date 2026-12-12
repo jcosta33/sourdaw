@@ -1,4 +1,4 @@
-import { startAssetBitmapLifecycle } from '../assetBitmapLifecycle';
+import { startAssetBitmapLifecycle } from '../useCases/assetBitmapLifecycle';
 
 type CollaborationAssetOwnershipProvider = {
     captureOwnerId: () => string | undefined;

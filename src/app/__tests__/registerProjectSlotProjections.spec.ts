@@ -11,7 +11,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 async function loadFreshModules() {
     vi.resetModules();
     const [crdtDocument, midi, arrangementStores, midiStores, app] = await Promise.all([
-        import('#/modules/CrdtDocument/useCases'),
+        import('#/modules/CrdtDocument/ports'),
         import('#/modules/MIDI/useCases'),
         import('#/modules/Arrangement/stores'),
         import('#/modules/MIDI/stores'),
