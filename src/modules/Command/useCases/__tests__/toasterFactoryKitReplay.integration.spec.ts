@@ -536,6 +536,20 @@ describe('Toaster factory kit history through production Command and document st
         }
     );
 
+    it.each(['inherited', 'non-enumerable'])('rejects a non-serialized seed when it is %s', async (placement) => {
+        seed();
+        const action = masterGain({ kind: 'missing-chunk' }, 0.3);
+        if (placement === 'inherited') {
+            Object.setPrototypeOf(action.payload.before, { seedModalVoicing: 'named' });
+        } else {
+            Object.defineProperty(action.payload.before, 'seedModalVoicing', { value: 'named' });
+        }
+
+        await expect(executeAppAction(action)).rejects.toMatchObject({ name: 'AppActionConflictError' });
+        expectChunk(null);
+        expect(undoStore.value?.past).toEqual([]);
+    });
+
     it.each([
         {
             name: 'a stale missing-chunk capture after another writer creates the kit',

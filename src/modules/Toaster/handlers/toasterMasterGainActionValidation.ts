@@ -29,13 +29,19 @@ function isMasterCapture(value: unknown): value is ToasterMasterGainCapture {
 }
 
 function isMissingMasterCapture(value: Record<string, unknown>): boolean {
-    const keys = Object.keys(value).length;
-    if (value.kind === 'missing-chunk') {
+    const keys = Object.keys(value);
+    if (value.kind === 'missing-chunk' && 'seedModalVoicing' in value) {
         return (
-            keys === 1 || (keys === 2 && Object.hasOwn(value, 'seedModalVoicing') && value.seedModalVoicing === 'named')
+            keys.length === 2 &&
+            keys.includes('kind') &&
+            keys.includes('seedModalVoicing') &&
+            value.seedModalVoicing === 'named'
         );
     }
-    return keys === 1 && (value.kind === 'missing-kit' || value.kind === 'missing-gain');
+    return (
+        keys.length === 1 &&
+        (value.kind === 'missing-chunk' || value.kind === 'missing-kit' || value.kind === 'missing-gain')
+    );
 }
 
 function hasDistinctDeviceIds(deviceIds: unknown, deviceId: string): boolean {
