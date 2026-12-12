@@ -391,7 +391,11 @@ export const TrackListView = ({
                 role="presentation"
                 className="min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden"
                 onScroll={handleScroll}
-                onKeyDown={handleKeyDown}
+                onKeyDown={(event) => {
+                    if (!event.defaultPrevented) {
+                        handleKeyDown(event);
+                    }
+                }}
                 onClick={handleRowClick}
             >
                 <div
