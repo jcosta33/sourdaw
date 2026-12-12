@@ -35,6 +35,7 @@ const PUNCH_IN = 10;
 const PUNCH_OUT = 14;
 const TEMPO = 120;
 const MIC_SAMPLE_RATE = 48_000;
+const MIC_CARRIER_HZ = 440;
 const MIC_SECONDS = 24;
 const MARKER_SECONDS = 0.4;
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -94,7 +95,7 @@ function fakeMicrophoneWav(): Buffer {
         const marker = Math.floor(seconds / MARKER_SECONDS);
         const phase = seconds % MARKER_SECONDS;
         const edge = Math.min(1, phase / 0.005, (MARKER_SECONDS - phase) / 0.005);
-        const sample = markerAmplitude(marker) * Math.max(0, edge) * Math.sin(2 * Math.PI * 440 * seconds);
+        const sample = markerAmplitude(marker) * Math.max(0, edge) * Math.sin(2 * Math.PI * MIC_CARRIER_HZ * seconds);
         wav.writeInt16LE(Math.round(sample * 32_000), 44 + frame * 2);
     }
     return wav;
@@ -1964,9 +1965,8 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
         const tailStart = frames - tailFrames;
         const tailEnd = frames;
         expect(tailStart).toBeGreaterThanOrEqual(0);
-        expect(tailEnd - tailStart).toBe(tailFrames);
         const terminalAmplitude = await page.evaluate(
-            async ({ id, start, end }) => {
+            async ({ id, start, end, carrierHz }) => {
                 const { audioBufferCache } = await import('/src/modules/AudioEngine/stores/audioBufferCache.ts');
                 const buffer = id ? audioBufferCache.get(id) : undefined;
                 if (!buffer || start < 0 || end > buffer.length || end <= start) {
@@ -1976,17 +1976,21 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
                 let sine = 0;
                 let cosine = 0;
                 for (let frame = start; frame < end; frame++) {
-                    const phase = (2 * Math.PI * 440 * frame) / buffer.sampleRate;
+                    const phase = (2 * Math.PI * carrierHz * frame) / buffer.sampleRate;
                     sine += samples[frame] * Math.sin(phase);
                     cosine += samples[frame] * Math.cos(phase);
                 }
                 return (2 * Math.hypot(sine, cosine)) / (end - start);
             },
-            { id: audio.bufferId, start: tailStart, end: tailEnd }
+            { id: audio.bufferId, start: tailStart, end: tailEnd, carrierHz: MIC_CARRIER_HZ }
         );
+        // The 0.07 minimum marker can cross both 5 ms taper sides; allow another 128 frames
+        // of frontier uncertainty at 48 kHz while retaining a conservative carrier floor.
         const terminalAmplitudeFloor = 0.02;
         await testInfo.attach('automatic-punch-terminal-pcm', {
             body: JSON.stringify({
+                frames,
+                requiredFrames,
                 tailStart,
                 tailEnd,
                 sampleRate: pcm.sampleRate,
@@ -1995,6 +1999,7 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
             }),
             contentType: 'application/json',
         });
+        expect(Number.isFinite(terminalAmplitude), 'terminal PCM amplitude is finite').toBe(true);
         expect(terminalAmplitude, 'terminal PCM retains the filled microphone marker').toBeGreaterThan(
             terminalAmplitudeFloor
         );
